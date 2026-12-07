@@ -7,6 +7,29 @@
 //! GUI loop on this, the process main thread, until shutdown is requested from
 //! the menu, the control plane, or a replacing instance.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+// Its Windows calls are made here until the shared safe wrappers take them
+// (`docs/design/lints-and-unsafe.md`, section 5, "Safe wrappers"), which is
+// open work in the skeleton phase.
+#![allow(unsafe_code)]
+
 mod clipboard;
 mod datetime;
 mod error_sound;
@@ -398,10 +421,8 @@ fn run(
 
     // The one gesture table, from which the gesture map the hook decides
     // keys against is built.
-    let tables = verbatim_input::Tables::for_layout(
-        keyboard_layout,
-        GestureId::parse(SHOW_MENU_GESTURE).expect("valid binding"),
-    );
+    let tables =
+        verbatim_input::Tables::for_layout(keyboard_layout, GestureId::parse(SHOW_MENU_GESTURE)?);
 
     // Keyboard hook. Everything it decides goes to the reducer's port, and
     // a key that cancels speech to the speech queue's, both made before
@@ -497,7 +518,9 @@ fn run(
     };
     // The reducer decides what is heard of the exit; this thread waits
     // until it has been.
-    let deadline = Instant::now() + EXIT_SOUND_TIMEOUT;
+    let deadline = Instant::now()
+        .checked_add(EXIT_SOUND_TIMEOUT)
+        .ok_or("the exit sound's deadline is past the clock's range")?;
     let replaced = instance.being_replaced();
     let (heard_tx, heard_rx) = crossbeam_channel::bounded(1);
     let _ = command_tx.send(ShellCommand::Exiting {
@@ -522,7 +545,9 @@ fn run(
     // utterance, then the saver writes what it was given, the synth
     // thread's commit included, both within one bound
     // (`books/dev/src/explanation/design/ownership.md`).
-    let deadline = Instant::now() + EXIT_SAVE_TIMEOUT;
+    let deadline = Instant::now()
+        .checked_add(EXIT_SAVE_TIMEOUT)
+        .ok_or("the exit save's deadline is past the clock's range")?;
     if !manager.settle(deadline) {
         tracing::warn!(
             timeout = ?EXIT_SAVE_TIMEOUT,
@@ -761,7 +786,10 @@ fn register_test_audio(registry: &mut SynthRegistry) {
     registry.register(
         SynthId::new("capture"),
         "Capture (test audio)",
-        Box::new(|| Ok(Box::new(CaptureSynth::new()) as Box<dyn verbatim_speech::SynthDriver>)),
+        Box::new(|| {
+            let synth: Box<dyn verbatim_speech::SynthDriver> = Box::new(CaptureSynth::new());
+            Ok(synth)
+        }),
     );
 }
 
@@ -844,7 +872,7 @@ fn taskbar_window() -> Option<isize> {
     }
     .ok()
     .filter(|hwnd| !hwnd.is_invalid())?;
-    Some(taskbar.0 as isize)
+    Some(taskbar.0.expose_provenance().cast_signed())
 }
 
 /// The application holding the system foreground right now, read with a
@@ -1007,14 +1035,18 @@ impl ReducerThread<'_> {
                 ..
             } => {
                 self.live.started(outpost);
-                self.context.outposts.lock().expect("outposts lock").insert(
-                    target_pid,
-                    OutpostStatus {
+                self.context
+                    .outposts
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(
                         target_pid,
-                        outpost_pid: None,
-                        state: OutpostState::Starting,
-                    },
-                );
+                        OutpostStatus {
+                            target_pid,
+                            outpost_pid: None,
+                            state: OutpostState::Starting,
+                        },
+                    );
                 self.queue(QueueInput::Process(ProcessFact::OutpostStarted {
                     process: target_pid,
                     generation: outpost.0,
@@ -1226,7 +1258,11 @@ impl ReducerThread<'_> {
             process: target_pid,
             application_gone,
         }));
-        let mut outposts = self.context.outposts.lock().expect("outposts lock");
+        let mut outposts = self
+            .context
+            .outposts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if outposts
             .get(&target_pid)
             .is_some_and(|status| status.outpost_pid.is_none())
@@ -1252,14 +1288,18 @@ impl ReducerThread<'_> {
                 target_pid,
             } => {
                 tracing::info!(%outpost, %outpost_pid, %target_pid, "outpost ready");
-                self.context.outposts.lock().expect("outposts lock").insert(
-                    target_pid,
-                    OutpostStatus {
+                self.context
+                    .outposts
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(
                         target_pid,
-                        outpost_pid: Some(outpost_pid),
-                        state: OutpostState::Ready,
-                    },
-                );
+                        OutpostStatus {
+                            target_pid,
+                            outpost_pid: Some(outpost_pid),
+                            state: OutpostState::Ready,
+                        },
+                    );
                 self.queue(QueueInput::ReaderReady(outpost_instance(
                     target_pid, outpost,
                 )));
@@ -1882,7 +1922,7 @@ impl ReducerThread<'_> {
             self.context
                 .outposts
                 .lock()
-                .expect("outposts lock")
+                .unwrap_or_else(PoisonError::into_inner)
                 .remove(&target_pid);
         }
         if let Some(server) = self.context.server_slot.get() {
@@ -1905,9 +1945,9 @@ impl ReducerThread<'_> {
                     .map(|(_, due_ms)| ms_to_us(due_ms)),
             )
             .min()
-            .map(instant_at)
+            .and_then(instant_at)
             .into_iter()
-            .chain(self.queue_due.map(instant_at))
+            .chain(self.queue_due.and_then(instant_at))
             .min()
     }
 
@@ -2131,11 +2171,14 @@ fn ms_to_us(ms: u64) -> u64 {
 /// microsecond past and with the shared clock read first, so that once the
 /// monotonic clock has passed it the shared clock has passed `due_us`, and
 /// the deadline the wait was for is expired when the thread checks. Both
-/// clocks are the performance counter.
-fn instant_at(due_us: u64) -> Instant {
+/// clocks are the performance counter. `None` for a due past the
+/// monotonic clock's range, which no wait reaches.
+fn instant_at(due_us: u64) -> Option<Instant> {
     let shared = now_us();
     let monotonic = Instant::now();
-    monotonic + Duration::from_micros(due_us.saturating_sub(shared).saturating_add(1))
+    monotonic.checked_add(Duration::from_micros(
+        due_us.saturating_sub(shared).saturating_add(1),
+    ))
 }
 
 /// What the reducer thread's wait for its next command came to.
@@ -2270,8 +2313,18 @@ fn gui_event_loop(
 fn request_shutdown(gui_handle: &Arc<OnceLock<GuiHandle>>) {
     match gui_handle.get() {
         Some(handle) => handle.send(GuiCommand::Shutdown),
-        None => std::process::exit(0),
+        None => exit_without_gui(),
     }
+}
+
+/// Ends the process when the GUI, whose loop's end unwinds `main`, never
+/// came up: the shell's one exit outside `main`'s return.
+#[expect(
+    clippy::exit,
+    reason = "with no GUI loop to unwind, this is the only way the process ends"
+)]
+fn exit_without_gui() -> ! {
+    std::process::exit(0)
 }
 
 /// The app's live pieces [`control_handlers`] wires into [`ServerHandlers`];
@@ -2311,7 +2364,7 @@ fn control_handlers(config: ControlHandlersConfig) -> ServerHandlers {
         status: Box::new(move || {
             let outposts: Vec<OutpostStatus> = outposts
                 .lock()
-                .expect("outposts lock")
+                .unwrap_or_else(PoisonError::into_inner)
                 .values()
                 .cloned()
                 .collect();

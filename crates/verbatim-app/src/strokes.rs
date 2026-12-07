@@ -182,7 +182,7 @@ fn held_inputs(held: &HeldStroke, inputs: &mut Vec<INPUT>) {
         .filter(|&vk| !is_down(vk))
         .collect();
     // Each transition as a stroke and whether it is a release.
-    let mut transitions = Vec::with_capacity(2 * modifiers.len() + 3);
+    let mut transitions = Vec::with_capacity(modifiers.len().saturating_mul(2).saturating_add(3));
     if is_down(stroke.vk) {
         transitions.push((stroke, true));
     }
@@ -190,18 +190,16 @@ fn held_inputs(held: &HeldStroke, inputs: &mut Vec<INPUT>) {
     transitions.push((stroke, false));
     transitions.push((stroke, true));
     transitions.extend(modifiers.iter().rev().map(|&vk| (modifier(vk), true)));
-    let last = transitions.len() - 1;
-    inputs.extend(
-        transitions
-            .into_iter()
-            .enumerate()
-            .map(|(at, (sent, up))| key(sent, up, if at == last { stroke.sequence } else { 0 })),
-    );
+    let events = transitions.len();
+    if let Some((final_event, earlier)) = transitions.split_last() {
+        inputs.extend(earlier.iter().map(|&(sent, up)| key(sent, up, 0)));
+        inputs.push(key(final_event.0, final_event.1, stroke.sequence));
+    }
     tracing::debug!(
         modifiers = ?held.modifiers,
         sent_modifiers = ?modifiers,
         key = stroke.vk,
-        events = last + 1,
+        events,
         "passing a held key on"
     );
 }

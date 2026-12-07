@@ -529,7 +529,7 @@ impl RawPipe {
                 true,
             )
         } {
-            Ok(()) => Ok(transferred as usize),
+            Ok(()) => usize::try_from(transferred).map_err(io::Error::other),
             Err(error) if error.code() == HRESULT::from_win32(ERROR_BROKEN_PIPE.0) => Ok(0),
             Err(error) => Err(io::Error::other(error)),
         }
@@ -564,7 +564,10 @@ impl RawPipe {
                 )
             }
             .map_err(io::Error::other)?;
-            buf = &buf[transferred as usize..];
+            let written = usize::try_from(transferred).map_err(io::Error::other)?;
+            buf = buf.get(written..).ok_or_else(|| {
+                io::Error::other(format!("a write of {} bytes reported {written}", buf.len()))
+            })?;
         }
         Ok(())
     }
@@ -658,7 +661,7 @@ fn current_user_sid_string() -> io::Result<String> {
         // `Vec<u64>`, not `Vec<u8>`, so the buffer is 8-byte aligned: it is
         // read back below as a `TOKEN_USER`, which contains a pointer-sized
         // field and would otherwise be under-aligned.
-        let mut buffer = vec![0u64; needed.div_ceil(8) as usize];
+        let mut buffer = vec![0u64; usize::try_from(needed.div_ceil(8)).map_err(io::Error::other)?];
         // SAFETY: `buffer` is sized to `needed` (rounded up) as reported
         // above, and valid for writes of that length.
         unsafe {
@@ -738,7 +741,7 @@ fn create_pipe_instance(
     let wide: Vec<u16> = pipe_name.encode_utf16().chain(std::iter::once(0)).collect();
     let attributes = SECURITY_ATTRIBUTES {
         nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>())
-            .expect("SECURITY_ATTRIBUTES size fits in u32"),
+            .map_err(io::Error::other)?,
         lpSecurityDescriptor: security.0.0,
         bInheritHandle: false.into(),
     };
@@ -810,13 +813,18 @@ fn create_pipe_instance(
 /// instance, registering it in `registry` for the duration of the session
 /// and in `connections` for the duration of the pipe instance's lifetime
 /// (the latter is removed by the reader thread once `run_session` returns).
+///
+/// # Errors
+///
+/// When either thread cannot be started; the pipe is disconnected and
+/// unregistered, and a writer already started ends with it.
 fn spawn_connection(
     raw: RawPipe,
     conn_id: ConnectionId,
     handlers: Arc<ServerHandlers>,
     (registry, history): (Registry, SpeechHistory),
-    connections: Connections,
-) {
+    connections: &Connections,
+) -> io::Result<()> {
     let raw = Arc::new(raw);
     connections
         .lock()
@@ -826,7 +834,7 @@ fn spawn_connection(
     let (outbound_tx, outbound_rx) = bounded::<Frame>(OUTBOUND_QUEUE_DEPTH);
 
     let writer_raw = Arc::clone(&raw);
-    thread::Builder::new()
+    let writer = thread::Builder::new()
         .name(format!("verbatim-control-writer-{conn_id}"))
         .spawn(move || {
             run_writer(PipeWriter(Arc::clone(&writer_raw)), &outbound_rx, conn_id);
@@ -838,10 +846,21 @@ fn spawn_connection(
             // simply never speak again, instead of the end-of-stream that
             // tells it to fail loudly.
             writer_raw.disconnect();
-        })
-        .expect("spawning the control-plane writer thread");
+        });
+    let unregister = move |connections: &Connections| {
+        connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&conn_id);
+    };
+    if let Err(error) = writer {
+        raw.disconnect();
+        unregister(connections);
+        return Err(error);
+    }
 
-    thread::Builder::new()
+    let reader_connections = Arc::clone(connections);
+    let reader = thread::Builder::new()
         .name(format!("verbatim-control-reader-{conn_id}"))
         .spawn(move || {
             let reader = io::BufReader::new(PipeReader(raw));
@@ -852,12 +871,15 @@ fn spawn_connection(
                 (&registry, &history),
                 &outbound_tx,
             );
-            connections
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&conn_id);
-        })
-        .expect("spawning the control-plane reader thread");
+            unregister(&reader_connections);
+        });
+    // A reader that never started drops its sender with its closure, which
+    // ends the writer, and the writer disconnects the pipe.
+    if let Err(error) = reader {
+        unregister(connections);
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Drains outbound frames onto the wire until the channel disconnects
@@ -878,7 +900,7 @@ fn run_writer<W: Write>(mut writer: W, outbound_rx: &Receiver<Frame>, conn_id: C
             );
             break;
         }
-        frames += 1;
+        frames = frames.saturating_add(1);
     }
     // One line per connection close: with the agent relay logging its own
     // per-direction totals, this count is the server-side half of the
@@ -929,13 +951,15 @@ fn accept_loop(
         }
 
         let conn_id = next_conn_id.fetch_add(1, Ordering::Relaxed);
-        spawn_connection(
+        if let Err(error) = spawn_connection(
             raw,
             conn_id,
             Arc::clone(handlers),
             (Arc::clone(registry), Arc::clone(history)),
-            Arc::clone(connections),
-        );
+            connections,
+        ) {
+            warn!(conn_id, %error, "a control-plane connection's threads did not start");
+        }
     }
 }
 

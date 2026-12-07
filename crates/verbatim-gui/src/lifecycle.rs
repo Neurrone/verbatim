@@ -151,17 +151,19 @@ impl Lifecycle {
 
     /// Records that a modal message box is about to be shown.
     pub(crate) fn message_box_shown(&mut self) {
-        self.message_boxes += 1;
+        self.message_boxes = self.message_boxes.saturating_add(1);
     }
 
     /// Records that a modal message box shown through
     /// [`message_box_shown`](Self::message_box_shown) closed, and says what
     /// to do with the frame.
     pub(crate) fn message_box_closed(&mut self) -> Frame {
-        self.message_boxes = self
-            .message_boxes
-            .checked_sub(1)
-            .expect("only a box recorded as shown closes");
+        // The native layer's guard pairs each return with its show; a
+        // return with none counted is logged and leaves the count at zero.
+        self.message_boxes = self.message_boxes.checked_sub(1).unwrap_or_else(|| {
+            tracing::warn!("a native box returned that was not counted as shown");
+            0
+        });
         self.frame_after_popup()
     }
 

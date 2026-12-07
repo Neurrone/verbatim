@@ -32,13 +32,20 @@ pub fn accessible_name(label: &str) -> String {
 /// (Ctrl+Shift+Tab). Returns `current` unchanged for an empty list.
 #[must_use]
 pub fn cycle_index(current: usize, len: usize, forward: bool) -> usize {
-    if len == 0 {
+    let Some(last) = len.checked_sub(1) else {
         return current;
-    }
+    };
     if forward {
-        (current + 1) % len
+        if current >= last {
+            0
+        } else {
+            current.saturating_add(1)
+        }
     } else {
-        (current + len - 1) % len
+        match current.checked_sub(1) {
+            Some(previous) if previous < last => previous,
+            _ => last,
+        }
     }
 }
 

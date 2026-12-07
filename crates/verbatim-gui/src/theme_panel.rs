@@ -189,12 +189,21 @@ impl ThemePanel {
         };
     }
 
+    /// The selected installed theme, as saved. The selection's index is
+    /// set only with `themes` (`reload` and the list's choice, which checks
+    /// it), so it always names one.
+    fn selected_theme(&self) -> Option<&LoadedTheme> {
+        self.selected
+            .installed()
+            .and_then(|index| self.themes.get(index))
+    }
+
     /// The selected theme as it is now, with its unsaved changes.
     fn current(&self) -> LoadedTheme {
-        let mut loaded = match self.selected.installed() {
-            Some(index) => self.themes[index].clone(),
-            None => LoadedTheme::builtin(),
-        };
+        let mut loaded = self
+            .selected_theme()
+            .cloned()
+            .unwrap_or_else(LoadedTheme::builtin);
         if let Some(edited) = self.edited.get(&loaded.theme.id) {
             loaded.theme = edited.clone();
             loaded.problems =
@@ -453,7 +462,7 @@ impl ThemePanel {
             .voice
             .as_ref()
             .and_then(|name| voices.iter().position(|style| *style == name))
-            .map_or(0, |index| index + 1);
+            .map_or(0, |index| index.saturating_add(1));
         let speaks = setting.report.speaks();
         let controls = ffi::IndicationControls {
             report_options,
@@ -464,7 +473,7 @@ impl ThemePanel {
                 .map(|choice| self.choice_name(choice))
                 .collect(),
             sound: index_of(choices.iter().position(|choice| *choice == chosen)),
-            sound_browse: index_of(Some(choices.len() - 1)),
+            sound_browse: index_of(choices.len().checked_sub(1)),
             sound_enabled: setting.report.sounds(),
             words: setting.words.clone().unwrap_or_default(),
             words_enabled: speaks,
@@ -788,8 +797,8 @@ impl ThemePanel {
     /// Writes the selected theme, as saved, as a package at `path`.
     /// Returns why it failed, or empty.
     pub(crate) fn export(&self, path: &Path) -> String {
-        let exported = match self.selected.installed() {
-            Some(index) => themes::export_theme(&self.themes[index], path),
+        let exported = match self.selected_theme() {
+            Some(theme) => themes::export_theme(theme, path),
             None => Err(ThemeError::NotFound(self.committed.0.clone())),
         };
         match exported {
@@ -834,8 +843,8 @@ impl ThemePanel {
                     true
                 }
             });
-        let id = match self.selected.installed() {
-            Some(index) => self.themes[index].theme.id.clone(),
+        let id = match self.selected_theme() {
+            Some(theme) => theme.theme.id.clone(),
             None => self.committed.0.clone(),
         };
         self.host.persist(&id, self.options);

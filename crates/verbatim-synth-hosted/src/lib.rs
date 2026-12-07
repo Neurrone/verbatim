@@ -49,6 +49,24 @@
 //! host writes to has a small buffer, so the host's synthesizer waits when
 //! the audio device is behind.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
 #![forbid(unsafe_code)]
 
 use std::collections::VecDeque;
@@ -203,7 +221,9 @@ impl HostedSynth {
                 "the synthesizer host ended while idle".to_owned(),
             ));
         }
-        if self.host.is_none() {
+        let host = if let Some(host) = self.host.take() {
+            host
+        } else {
             warn!(target: "verbatim::speech", synth = %self.synth, "starting the synthesizer host again");
             let (mut host, started) = Host::start(&self.exe, &self.synth)?;
             // A host lost part way leaves the values as they were, to give
@@ -220,9 +240,9 @@ impl HostedSynth {
             }
             self.values_changed |= values != self.description.values;
             self.description.values = values;
-            self.host = Some(host);
-        }
-        Ok(self.host.as_mut().expect("a host was just started"))
+            host
+        };
+        Ok(self.host.insert(host))
     }
 
     /// Ends the host after `error`, so the next request starts a new one.
@@ -289,7 +309,12 @@ impl Host {
         .map_err(unavailable)?;
         let mut host = Self {
             commands: EventWriter::new(to_host).map_err(unavailable)?,
-            replies: EventReader::new(from_host, PIPE_BUFFER as usize).map_err(unavailable)?,
+            replies: EventReader::new(
+                from_host,
+                usize::try_from(PIPE_BUFFER)
+                    .map_err(|error| unavailable(io::Error::other(error)))?,
+            )
+            .map_err(unavailable)?,
             read: VecDeque::new(),
             ended: None,
             draining: VecDeque::new(),
@@ -304,6 +329,10 @@ impl Host {
             Ok(Next::Message(message)) => Err(SynthError::Unavailable(format!(
                 "the synthesizer host began with {message:?}"
             ))),
+            #[expect(
+                clippy::unreachable,
+                reason = "`next(None)` watches no cancel, so it never answers `Cancelled`"
+            )]
             Ok(Next::Cancelled) => unreachable!("no cancel is watched"),
             Err(lost) => Err(SynthError::Unavailable(lost.error().to_string())),
         }
@@ -336,6 +365,10 @@ impl Host {
     }
 
     /// When the host is judged hung if it sends nothing before then.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "rewritten by the native synthesizer host; a clock reading plus seconds stays in the clock's range"
+    )]
     fn hung_at(&self) -> Instant {
         self.silent_since + HANG_TIMEOUT
     }
@@ -471,6 +504,10 @@ impl Host {
             Ok(Next::Message(message)) => Err(SynthError::Synthesis(format!(
                 "the synthesizer host answered a setting with {message:?}"
             ))),
+            #[expect(
+                clippy::unreachable,
+                reason = "`next(None)` watches no cancel, so it never answers `Cancelled`"
+            )]
             Ok(Next::Cancelled) => unreachable!("no cancel is watched"),
             Err(lost) => Err(lost.error()),
         }
@@ -530,20 +567,23 @@ impl SynthDriver for HostedSynth {
         // utterance cut off part-way fails, and so does one whose host hung
         // or answered out of turn, which a second host would likely repeat.
         let mut relayed = false;
-        for round in 0..2 {
-            let host = self.host()?;
-            match speak_with(host, sequence, sink, &mut relayed) {
-                Ok(outcome) => return outcome,
-                Err(lost) => {
-                    let error = lost.error();
-                    self.lose_host(&error);
-                    if relayed || lost.misbehaved() || round == 1 || sink.is_cancelled() {
-                        return Err(error);
-                    }
+        let host = self.host()?;
+        match speak_with(host, sequence, sink, &mut relayed) {
+            Ok(outcome) => return outcome,
+            Err(lost) => {
+                let error = lost.error();
+                self.lose_host(&error);
+                if relayed || lost.misbehaved() || sink.is_cancelled() {
+                    return Err(error);
                 }
             }
         }
-        unreachable!("the second attempt always returns")
+        let host = self.host()?;
+        speak_with(host, sequence, sink, &mut relayed).unwrap_or_else(|lost| {
+            let error = lost.error();
+            self.lose_host(&error);
+            Err(error)
+        })
     }
 }
 
@@ -684,7 +724,8 @@ fn split_synthesis(driver: &DriverStamps, host: HostTiming) -> SynthTiming {
 /// A [`SynthFactory`] that starts a host for `synth` from `exe`.
 pub fn factory(exe: PathBuf, synth: SynthId) -> SynthFactory {
     Box::new(move || {
-        Ok(Box::new(HostedSynth::start(exe.clone(), synth.clone())?) as Box<dyn SynthDriver>)
+        let synth: Box<dyn SynthDriver> = Box::new(HostedSynth::start(exe.clone(), synth.clone())?);
+        Ok(synth)
     })
 }
 

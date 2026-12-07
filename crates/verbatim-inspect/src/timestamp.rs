@@ -37,9 +37,8 @@ fn in_zone(unix_ms: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> String {
 fn to_zone_systemtime(unix_ms: u64, zone: Option<&TIME_ZONE_INFORMATION>) -> Option<SYSTEMTIME> {
     let ticks = UNIX_EPOCH_AS_FILETIME.checked_add(unix_ms.checked_mul(10_000)?)?;
     let filetime = FILETIME {
-        #[expect(clippy::cast_possible_truncation, reason = "low half by construction")]
-        dwLowDateTime: ticks as u32,
-        dwHighDateTime: (ticks >> 32) as u32,
+        dwLowDateTime: u32::try_from(ticks & u64::from(u32::MAX)).ok()?,
+        dwHighDateTime: u32::try_from(ticks >> 32).ok()?,
     };
     let mut utc = SYSTEMTIME::default();
     // SAFETY: valid pointers to a FILETIME and out SYSTEMTIME.

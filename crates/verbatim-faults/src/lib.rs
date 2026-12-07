@@ -16,6 +16,24 @@
 //! arm points run one at a time in their binary, or select subjects no
 //! other test of the binary makes.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
 #![forbid(unsafe_code)]
 
 use std::any::Any;
@@ -144,7 +162,9 @@ pub fn arm<S: Any>(
 ) -> Guard {
     let mut table = table();
     let id = table.next;
-    table.next += 1;
+    // An arming's id is a sequence, modular by intent; a u64 does not wrap
+    // in practice.
+    table.next = table.next.wrapping_add(1);
     table.armed.push(Armed {
         id,
         fault,
@@ -167,8 +187,8 @@ pub fn hit<S: Any>(fault: Fault, subject: &S) -> bool {
     else {
         return false;
     };
-    armed.left -= 1;
-    armed.fired += 1;
+    armed.left = armed.left.saturating_sub(1);
+    armed.fired = armed.fired.saturating_add(1);
     FIRED.notify_all();
     true
 }
@@ -189,7 +209,7 @@ pub fn reach<S: Any>(fault: Fault, subject: &S) {
         .filter(|armed| armed.fault == fault && (armed.selects)(subject))
     {
         armed.left = armed.left.saturating_sub(1);
-        armed.fired += 1;
+        armed.fired = armed.fired.saturating_add(1);
         fired = true;
     }
     if fired {

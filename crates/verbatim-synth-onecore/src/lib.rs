@@ -16,6 +16,29 @@
 //! the audio up to a mark, reports the mark, and carries on: marks are
 //! exact.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+// A wrapper crate: it wraps a Windows or C interface behind a safe API, so
+// its unsafe code is allowed here and denied in every crate that uses it
+// (`docs/design/lints-and-unsafe.md`, section 5).
+#![allow(unsafe_code)]
+
 use std::ops::ControlFlow;
 
 use std::sync::{Arc, mpsc};
@@ -142,7 +165,8 @@ impl OneCoreSynth {
         let count = all
             .Size()
             .map_err(|error| unavailable("voice count", &error))?;
-        let mut voices = Vec::with_capacity(count as usize);
+        // A capacity is a hint only.
+        let mut voices = Vec::with_capacity(usize::try_from(count).unwrap_or_default());
         for index in 0..count {
             let info = all
                 .GetAt(index)
@@ -166,11 +190,11 @@ impl OneCoreSynth {
                 language,
             });
         }
-        if voices.is_empty() {
+        let Some(first) = voices.first() else {
             return Err(SynthError::Unavailable(
                 "no OneCore voices installed".to_owned(),
             ));
-        }
+        };
 
         // Prefer the synthesizer's own default voice; fall back to the first.
         let current_voice_id = synth
@@ -179,7 +203,7 @@ impl OneCoreSynth {
             .and_then(|voice| voice.Id().ok())
             .map(|id| id.to_string())
             .filter(|id| voices.iter().any(|voice| &voice.id == id))
-            .unwrap_or_else(|| voices[0].id.clone());
+            .unwrap_or_else(|| first.id.clone());
 
         Ok(Self {
             synth,
@@ -381,7 +405,10 @@ impl SynthDriver for OneCoreSynth {
         let (format, samples) = parse_wav(&wav)?;
 
         let channels = usize::from(format.channels.max(1));
-        let frames = samples.len() / channels;
+        // At least one channel, so the division cannot fail.
+        let frames = samples.len().div_euclid(channels);
+        // The samples not yet pushed, which begin at frame `pushed`.
+        let mut rest = samples.as_slice();
         let mut pushed = 0;
         for (ticks, mark) in marks {
             let at = usize::try_from(
@@ -389,13 +416,20 @@ impl SynthDriver for OneCoreSynth {
             )
             .unwrap_or(usize::MAX)
             .clamp(pushed, frames);
-            if push_frames(sink, format, &samples[pushed * channels..at * channels]).is_break() {
+            // `at` is at most `frames`, so its samples are within `rest`.
+            let (now, after) = rest.split_at(
+                at.saturating_sub(pushed)
+                    .saturating_mul(channels)
+                    .min(rest.len()),
+            );
+            if push_frames(sink, format, now).is_break() {
                 return Ok(());
             }
+            rest = after;
             pushed = at;
             sink.index_reached(mark);
         }
-        let _ = push_frames(sink, format, &samples[pushed * channels..]);
+        let _ = push_frames(sink, format, rest);
         Ok(())
     }
 }
@@ -469,7 +503,15 @@ fn push_frames(sink: &mut dyn SynthSink, format: PcmFormat, samples: &[i16]) -> 
 /// 50: the configured `pitch` (0 to 100) raised by the change, as a
 /// multiple of `pitch`, taken from 50, so 50 raised by 30 is "30%".
 fn ssml(sequence: &SpeechSequence, language: &str, pitch: i32) -> String {
-    let relative = |offset: i32| 50 * (pitch + offset).clamp(0, 100) / pitch.max(1) - 50;
+    // The divisor is at least 1, so the division cannot fail.
+    let relative = |offset: i32| {
+        pitch
+            .saturating_add(offset)
+            .clamp(0, 100)
+            .saturating_mul(50)
+            .div_euclid(pitch.max(1))
+            .saturating_sub(50)
+    };
     format!(
         "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"{}\">{}</speak>",
         escape(language, Controls::Space),
@@ -535,7 +577,12 @@ fn read_stream(
         .map_err(|error| synthesis("load stream", &error))?;
     load.join()
         .map_err(|error| synthesis("finish load", &error))?;
-    let mut bytes = vec![0u8; size as usize];
+    let mut bytes = vec![
+        0u8;
+        usize::try_from(size).map_err(|error| SynthError::Synthesis(format!(
+            "a stream of {size} bytes does not fit in memory: {error}"
+        )))?
+    ];
     reader
         .ReadBytes(&mut bytes)
         .map_err(|error| synthesis("read bytes", &error))?;
@@ -545,15 +592,17 @@ fn read_stream(
 /// Reads a little-endian `u32` at `offset`, or `None` when out of bounds.
 fn read_u32(bytes: &[u8], offset: usize) -> Option<u32> {
     bytes
-        .get(offset..offset + 4)
-        .map(|slice| u32::from_le_bytes(slice.try_into().expect("4-byte slice")))
+        .get(offset..)?
+        .first_chunk::<4>()
+        .map(|read| u32::from_le_bytes(*read))
 }
 
 /// Reads a little-endian `u16` at `offset`, or `None` when out of bounds.
 fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
     bytes
-        .get(offset..offset + 2)
-        .map(|slice| u16::from_le_bytes(slice.try_into().expect("2-byte slice")))
+        .get(offset..)?
+        .first_chunk::<2>()
+        .map(|read| u16::from_le_bytes(*read))
 }
 
 /// Parses a 16-bit PCM WAV, returning its format and interleaved samples.
@@ -561,7 +610,10 @@ fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
 /// Walks the RIFF chunks rather than assuming a fixed header layout, since the
 /// `fmt ` chunk size and the presence of a `fact` chunk vary.
 fn parse_wav(bytes: &[u8]) -> Result<(PcmFormat, Vec<i16>), SynthError> {
-    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+    let Some((header, mut rest)) = bytes.split_first_chunk::<12>() else {
+        return Err(SynthError::Synthesis("not a RIFF/WAVE stream".to_owned()));
+    };
+    if !header.starts_with(b"RIFF") || !header.ends_with(b"WAVE") {
         return Err(SynthError::Synthesis("not a RIFF/WAVE stream".to_owned()));
     }
 
@@ -570,27 +622,29 @@ fn parse_wav(bytes: &[u8]) -> Result<(PcmFormat, Vec<i16>), SynthError> {
     let mut bits = None;
     let mut data: Option<&[u8]> = None;
 
-    let mut offset = 12;
-    while offset + 8 <= bytes.len() {
-        let chunk_id = &bytes[offset..offset + 4];
-        let chunk_size = read_u32(bytes, offset + 4)
-            .ok_or_else(|| SynthError::Synthesis("truncated chunk header".to_owned()))?
-            as usize;
-        let body_start = offset + 8;
-        let body_end = body_start.saturating_add(chunk_size).min(bytes.len());
-        match chunk_id {
+    // Each chunk: its id, its size, then its body, which runs to the end of
+    // the stream when the size says more.
+    while let Some(([id_0, id_1, id_2, id_3, size_0, size_1, size_2, size_3], after)) = rest
+        .split_first_chunk::<8>()
+        .map(|(head, after)| (*head, after))
+    {
+        let chunk_size = usize::try_from(u32::from_le_bytes([size_0, size_1, size_2, size_3]))
+            .map_err(|_| SynthError::Synthesis("a chunk too large to address".to_owned()))?;
+        match &[id_0, id_1, id_2, id_3] {
             b"fmt " => {
-                channels = read_u16(bytes, body_start + 2);
-                sample_rate = read_u32(bytes, body_start + 4);
-                bits = read_u16(bytes, body_start + 14);
+                channels = read_u16(after, 2);
+                sample_rate = read_u32(after, 4);
+                bits = read_u16(after, 14);
             }
             b"data" => {
-                data = Some(&bytes[body_start..body_end]);
+                data = Some(after.get(..chunk_size).unwrap_or(after));
             }
             _ => {}
         }
         // Chunks are word-aligned: an odd size carries a pad byte.
-        offset = body_start + chunk_size + (chunk_size & 1);
+        rest = after
+            .get(chunk_size.saturating_add(chunk_size & 1)..)
+            .unwrap_or_default();
     }
 
     let sample_rate =

@@ -182,7 +182,9 @@ impl<W> IdleBarrier<W> {
                 waiters,
             });
         }
-        self.next += 1;
+        // A round's number is a sequence, modular by intent; a u64 does not
+        // wrap in practice.
+        self.next = self.next.wrapping_add(1);
         Some(number)
     }
 

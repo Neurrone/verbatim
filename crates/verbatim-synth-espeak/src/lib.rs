@@ -29,6 +29,29 @@
 //! utterance to the next and survives the driver, so an utterance spoken
 //! again later in the same process need not give the same samples.)
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+// A wrapper crate: it wraps a Windows or C interface behind a safe API, so
+// its unsafe code is allowed here and denied in every crate that uses it
+// (`docs/design/lints-and-unsafe.md`, section 5).
+#![allow(unsafe_code)]
+
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -192,28 +215,35 @@ impl Synthesis<'_> {
     /// before it and the sample at it. `marks` are each mark's sample,
     /// counted from the start of the synthesis, in order.
     fn deliver(&mut self, samples: &[i16], marks: &[(usize, IndexMark)]) -> ControlFlow<()> {
-        let mut start = 0;
+        // The samples not yet pushed, which begin `start` samples into the
+        // chunk.
+        let mut rest = samples;
+        let mut start = 0_usize;
         for &(sample, mark) in marks {
             let at = sample.saturating_sub(self.delivered);
             if at > samples.len() {
                 tracing::warn!(
                     mark = mark.0,
                     sample,
-                    chunk_end = self.delivered + samples.len(),
+                    chunk_end = self.delivered.saturating_add(samples.len()),
                     "eSpeak NG placed a mark after the audio it came with; it is placed at the chunk's end"
                 );
             }
-            let at = at.clamp(start, samples.len());
-            if at > start {
-                self.sink.push_pcm(self.format, &samples[start..at])?;
+            // A mark before the samples already pushed is reported where the
+            // chunk stands, and one past its end at the end.
+            let ahead = at.saturating_sub(start).min(rest.len());
+            let (before, after) = rest.split_at(ahead);
+            if !before.is_empty() {
+                self.sink.push_pcm(self.format, before)?;
             }
             self.sink.index_reached(mark);
             self.reported.push(mark);
-            start = at;
+            rest = after;
+            start = start.saturating_add(ahead);
         }
-        self.delivered += samples.len();
-        if start < samples.len() {
-            self.sink.push_pcm(self.format, &samples[start..])?;
+        self.delivered = self.delivered.saturating_add(samples.len());
+        if !rest.is_empty() {
+            self.sink.push_pcm(self.format, rest)?;
         }
         ControlFlow::Continue(())
     }
@@ -379,7 +409,7 @@ fn list(spec: Option<&EspeakVoice>) -> Vec<Choice> {
 
 /// Maps a 0 to 100 percent onto `min..=max`.
 fn percent_to_param(percent: i32, min: i32, max: i32) -> i32 {
-    min + (max - min) * percent / 100
+    min.saturating_add(max.saturating_sub(min).saturating_mul(percent) / 100)
 }
 
 impl EspeakSynth {
@@ -428,7 +458,12 @@ impl EspeakSynth {
         // buffer of `_MAX_PATH` bytes, NUL included. A longer path would be
         // cut short, fail its check, and send eSpeak NG on to the other
         // places, so it is refused here instead.
-        if path.as_bytes().len() + "/espeak-ng-data".len() >= MAX_PATH_BYTES {
+        if path
+            .as_bytes()
+            .len()
+            .saturating_add("/espeak-ng-data".len())
+            >= MAX_PATH_BYTES
+        {
             return Err(unavailable(format!(
                 "the eSpeak NG data path is too long: {}",
                 data.display()
@@ -502,11 +537,11 @@ impl EspeakSynth {
             inflection: 80,
             volume: 100,
         };
-        if synth.voices.is_empty() {
+        let Some(first) = synth.voices.first() else {
             return Err(unavailable("eSpeak NG found no voices in its data"));
-        }
+        };
         if !synth.voices.iter().any(|voice| voice.id == synth.voice) {
-            synth.voice.clone_from(&synth.voices[0].id);
+            synth.voice.clone_from(&first.id);
         }
         if !synth
             .variants
@@ -680,14 +715,14 @@ impl SynthDriver for EspeakSynth {
         sink: &mut dyn SynthSink,
     ) -> Result<(), SynthError> {
         let pieces = syntheses(&sequence.items);
-        let last = pieces.len() - 1;
         for (index, items) in pieces.iter().enumerate() {
+            let last = index.saturating_add(1) == pieces.len();
             if sink.is_cancelled() {
                 break;
             }
             // A piece that ends at a sentence end, before a mark, keeps the
             // pause eSpeak NG gives a sentence end within one synthesis.
-            if self.synthesize(items, sink, index < last)?.is_break() {
+            if self.synthesize(items, sink, !last)?.is_break() {
                 break;
             }
         }
@@ -739,7 +774,14 @@ impl EspeakSynth {
         let (text, mut flags) = if markup {
             // The new pitch as a percentage of the configured one (0 to
             // 100), as NVDA's driver gives it, so 50 raised by 30 is 160%.
-            let percent = |offset: i32| (pitch + offset).clamp(0, 100) * 100 / pitch.max(1);
+            // The divisor is at least 1, so the division cannot fail.
+            let percent = |offset: i32| {
+                pitch
+                    .saturating_add(offset)
+                    .clamp(0, 100)
+                    .saturating_mul(100)
+                    .div_euclid(pitch.max(1))
+            };
             (
                 ssml(items, Controls::Keep, percent),
                 ESPEAK_CHARS_UTF8 | ESPEAK_SSML,

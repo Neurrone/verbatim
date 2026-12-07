@@ -93,8 +93,8 @@ fn format_date(locale: Option<&str>, on: Option<&SYSTEMTIME>) -> Option<String> 
 /// Decodes a formatting call's output: `written` counts UTF-16 units
 /// including the terminating null, and zero means the call failed.
 fn string_from(buffer: &[u16], written: i32) -> Option<String> {
-    let written = usize::try_from(written).ok().filter(|&len| len > 0)?;
-    Some(String::from_utf16_lossy(buffer.get(..written - 1)?))
+    let text = usize::try_from(written).ok()?.checked_sub(1)?;
+    Some(String::from_utf16_lossy(buffer.get(..text)?))
 }
 
 #[cfg(test)]

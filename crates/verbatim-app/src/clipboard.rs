@@ -110,7 +110,7 @@ fn clipboard_text() -> Option<String> {
         let memory = HGLOBAL(handle.0);
         // SAFETY: `memory` is the clipboard's global handle; its size, in
         // bytes, bounds the read below.
-        let units = unsafe { GlobalSize(memory) } / size_of::<u16>();
+        let units = unsafe { GlobalSize(memory) }.div_euclid(size_of::<u16>());
         // SAFETY: locking the clipboard's global handle, unlocked below.
         let pointer = unsafe { GlobalLock(memory) }.cast::<u16>();
         if pointer.is_null() {
@@ -120,8 +120,9 @@ fn clipboard_text() -> Option<String> {
         // UTF-16 units, aligned for them as global memory always is, and
         // unchanged while it is locked.
         let data = unsafe { std::slice::from_raw_parts(pointer, units) };
-        let length = data.iter().position(|&unit| unit == 0).unwrap_or(units);
-        let text = String::from_utf16_lossy(&data[..length]);
+        let text: String = char::decode_utf16(data.iter().copied().take_while(|&unit| unit != 0))
+            .map(|decoded| decoded.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect();
         // SAFETY: unlocks the lock taken above; `data` is not used after.
         let _ = unsafe { GlobalUnlock(memory) };
         Some(text)

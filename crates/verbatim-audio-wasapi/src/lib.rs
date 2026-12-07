@@ -18,6 +18,29 @@
 //! the default; for any other failure, which Windows need send no such
 //! notification for clearing, also a second later.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+// A wrapper crate: it wraps a Windows or C interface behind a safe API, so
+// its unsafe code is allowed here and denied in every crate that uses it
+// (`docs/design/lints-and-unsafe.md`, section 5).
+#![allow(unsafe_code)]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -57,12 +80,9 @@ const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x0000_0003_0000_0010_8000_00aa_0038_9b71);
 
 /// `E_NOTFOUND`, what `GetDefaultAudioEndpoint` returns when the system has
-/// no render device: `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`.
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "an HRESULT is the bit pattern of a u32"
-)]
-const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32 as i32);
+/// no render device: `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`, the bit
+/// pattern of a `u32` read as the signed value the type holds.
+const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32.cast_signed());
 
 /// How long after a failed open, other than for a missing device, to try
 /// it again, since Windows sends no notification when such a failure
@@ -394,13 +414,24 @@ impl WasapiDevice {
         // allocator and is not used again.
         unsafe { CoTaskMemFree(Some(mix.cast_const().cast())) };
 
-        let block_align = channels * 4;
+        // Four bytes a sample, the float format asked for below.
+        let block_align = channels.checked_mul(4).ok_or_else(|| {
+            AudioError::Device(format!("a mix format of {channels} channels is too wide"))
+        })?;
+        let bytes_per_second =
+            sample_rate
+                .checked_mul(u32::from(block_align))
+                .ok_or_else(|| {
+                    AudioError::Device(format!(
+                        "a mix format of {sample_rate} Hz and {channels} channels is too fast"
+                    ))
+                })?;
         let format = WAVEFORMATEXTENSIBLE {
             Format: WAVEFORMATEX {
                 wFormatTag: WAVE_FORMAT_EXTENSIBLE,
                 nChannels: channels,
                 nSamplesPerSec: sample_rate,
-                nAvgBytesPerSec: sample_rate * u32::from(block_align),
+                nAvgBytesPerSec: bytes_per_second,
                 nBlockAlign: block_align,
                 wBitsPerSample: 32,
                 cbSize: 22,
@@ -559,7 +590,10 @@ impl AudioDevice for WasapiDevice {
 
     fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
         let stream = self.stream()?;
-        let frames = samples.len() / stream.channels;
+        let frames = samples
+            .len()
+            .checked_div(stream.channels)
+            .ok_or_else(|| AudioError::Stream("the stream has no channels".to_owned()))?;
         if frames == 0 {
             // Less than a frame is nothing to play, and GetBuffer(0) need
             // not return a pointer to copy into.
@@ -567,7 +601,10 @@ impl AudioDevice for WasapiDevice {
         }
         let frame_count = u32::try_from(frames)
             .map_err(|_| AudioError::Stream("write larger than the buffer".to_owned()))?;
-        let bytes = frames * stream.channels * std::mem::size_of::<f32>();
+        // At most `samples.len()` floats, which already fit in memory.
+        let bytes = frames
+            .saturating_mul(stream.channels)
+            .saturating_mul(std::mem::size_of::<f32>());
         // SAFETY: GetBuffer returns room for `frames` frames of the stream's
         // float format, `bytes` bytes, which is exactly what is copied, byte
         // by byte, so the buffer's alignment, which WASAPI does not
@@ -632,14 +669,18 @@ impl AudioDevice for WasapiDevice {
         unsafe { QueryPerformanceCounter(&raw mut counter) }.ok()?;
         // SAFETY: as above.
         unsafe { QueryPerformanceFrequency(&raw mut frequency) }.ok()?;
-        let now =
-            u128::try_from(counter).ok()? * 10_000_000 / u128::try_from(frequency).ok()?.max(1);
+        // In 100-nanosecond units, as `taken` is.
+        let now = u128::try_from(counter)
+            .ok()?
+            .checked_mul(10_000_000)?
+            .checked_div(u128::try_from(frequency).ok()?.max(1))?;
         let age_units = now.saturating_sub(u128::from(taken));
-        let frames = u128::from(position) * u128::from(stream.sample_rate)
-            / u128::from(stream.clock_frequency.max(1));
+        let frames = u128::from(position)
+            .checked_mul(u128::from(stream.sample_rate))?
+            .checked_div(u128::from(stream.clock_frequency.max(1)))?;
         Some(ClockReading {
             frames: u64::try_from(frames).ok()?,
-            age: Duration::from_nanos(u64::try_from(age_units * 100).ok()?),
+            age: Duration::from_nanos(u64::try_from(age_units.checked_mul(100)?).ok()?),
         })
     }
 

@@ -7,6 +7,24 @@
 //! variant can be forgotten. It reads the declaration's tokens itself, since
 //! it needs no more of one than its fields' names.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
 #![forbid(unsafe_code)]
 
 use std::fmt::Write as _;
@@ -137,7 +155,7 @@ fn parts(group: &Group) -> Vec<Vec<TokenTree>> {
             _ => None,
         };
         match mark {
-            Some('<') => depth += 1,
+            Some('<') => depth = depth.saturating_add(1),
             // The end of `->` closes nothing.
             Some('>') if !after_dash => depth = depth.saturating_sub(1),
             _ => {}

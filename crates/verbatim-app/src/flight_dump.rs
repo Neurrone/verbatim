@@ -86,9 +86,8 @@ fn utc_now() -> UtcNow {
 fn to_utc_systemtime(unix_ms: u64) -> Option<SYSTEMTIME> {
     let ticks = UNIX_EPOCH_AS_FILETIME.checked_add(unix_ms.checked_mul(10_000)?)?;
     let filetime = FILETIME {
-        #[expect(clippy::cast_possible_truncation, reason = "low half by construction")]
-        dwLowDateTime: ticks as u32,
-        dwHighDateTime: (ticks >> 32) as u32,
+        dwLowDateTime: u32::try_from(ticks & u64::from(u32::MAX)).ok()?,
+        dwHighDateTime: u32::try_from(ticks >> 32).ok()?,
     };
     let mut systemtime = SYSTEMTIME::default();
     // SAFETY: `filetime` is a valid, initialized FILETIME; `systemtime` is

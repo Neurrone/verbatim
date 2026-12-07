@@ -137,7 +137,8 @@ impl SpeechControls {
     /// Numbers a change of `id` to `value` about to be sent, and keeps it
     /// as outstanding until answered.
     pub(crate) fn sent(&mut self, id: &SettingId, value: &SettingValue) -> u64 {
-        self.last_change += 1;
+        // A change's number is a sequence; a u64 does not wrap in practice.
+        self.last_change = self.last_change.wrapping_add(1);
         let change = self.last_change;
         self.outstanding.retain(|(pending, _, _)| pending != id);
         self.outstanding.push((id.clone(), change, value.clone()));
@@ -170,14 +171,15 @@ impl SpeechControls {
             if *value == sent {
                 continue;
             }
-            let Some(control) = self
+            let Some((control, descriptor)) = self
                 .descriptors
                 .iter()
-                .position(|descriptor| *descriptor.id() == id)
+                .enumerate()
+                .find(|(_, descriptor)| *descriptor.id() == id)
             else {
                 continue;
             };
-            if let Some(value) = control_value(&self.descriptors[control], value) {
+            if let Some(value) = control_value(descriptor, value) {
                 snaps.push(Snap {
                     generation: self.generation,
                     control,

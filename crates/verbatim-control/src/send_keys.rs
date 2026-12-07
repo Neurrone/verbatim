@@ -187,10 +187,21 @@ pub fn inject(combos: &[ParsedCombo]) -> io::Result<()> {
 ///
 /// # Errors
 ///
-/// As [`inject`].
+/// As [`inject`], and when the numbers would pass `u64`'s range, before
+/// anything is injected.
 pub fn inject_numbered(combos: &[ParsedCombo], first: u64) -> io::Result<u64> {
+    let last = u64::try_from(combos.len())
+        .ok()
+        .and_then(|count| first.checked_add(count))
+        .and_then(|next| next.checked_sub(1))
+        .ok_or_else(|| {
+            io::Error::other(format!(
+                "{} combos cannot be numbered from {first}",
+                combos.len()
+            ))
+        })?;
     inject_inputs(&build(combos, Some(first)))?;
-    Ok(first + combos.len() as u64 - 1)
+    Ok(last)
 }
 
 /// The key events for `combos`, numbered from `first` when given.
@@ -199,7 +210,8 @@ fn build(combos: &[ParsedCombo], first: Option<u64>) -> Vec<INPUT> {
     for (index, combo) in combos.iter().enumerate() {
         let extra = |last: bool| {
             first.map_or(0, |first| {
-                let number = first + index as u64;
+                // Within `inject_numbered`'s checked range.
+                let number = first.saturating_add(u64::try_from(index).unwrap_or(u64::MAX));
                 usize::try_from(verbatim_input::harness::encode(number, last)).unwrap_or(0)
             })
         };
@@ -214,7 +226,11 @@ fn build(combos: &[ParsedCombo], first: Option<u64>) -> Vec<INPUT> {
         ));
         let count = combo.modifiers.len();
         for (position, modifier) in combo.modifiers.iter().rev().enumerate() {
-            inputs.push(keybd_input(*modifier, true, extra(position + 1 == count)));
+            inputs.push(keybd_input(
+                *modifier,
+                true,
+                extra(position.saturating_add(1) == count),
+            ));
         }
     }
     inputs
@@ -225,13 +241,12 @@ fn inject_inputs(inputs: &[INPUT]) -> io::Result<()> {
     if inputs.is_empty() {
         return Ok(());
     }
-    let input_size =
-        i32::try_from(std::mem::size_of::<INPUT>()).expect("INPUT's size fits comfortably in i32");
+    let input_size = i32::try_from(std::mem::size_of::<INPUT>()).map_err(io::Error::other)?;
     // SAFETY: `inputs` is a valid, live slice of properly initialized
     // `INPUT` values for the duration of this call; `SendInput` does not
     // retain the pointer afterward.
     let sent = unsafe { SendInput(inputs, input_size) };
-    if sent as usize != inputs.len() {
+    if usize::try_from(sent).ok() != Some(inputs.len()) {
         return Err(io::Error::other(format!(
             "SendInput injected {sent} of {} events",
             inputs.len()

@@ -23,7 +23,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use verbatim_control::protocol::{LatencyRecord, LatencyStage, LatencyStageKind};
 use verbatim_control::server::ControlServer;
@@ -102,7 +102,7 @@ impl Entry {
     /// An estimate of the memory this entry holds, in bytes: its inline size
     /// plus its utterance text's buffer, the only part that grows.
     fn estimated_bytes(&self) -> usize {
-        size_of::<Self>() + self.stages.text.capacity()
+        size_of::<Self>().saturating_add(self.stages.text.capacity())
     }
 
     /// When the OS event or key behind the trace was first observed, in
@@ -418,7 +418,7 @@ impl LatencyLedger {
     /// first utterance is `utterance` and its audio has started.
     fn write_line(&self, utterance: UtteranceId, trace_id: TraceId) {
         let line = {
-            let mut timelines = self.timelines.lock().expect("ledger lock");
+            let mut timelines = self.timelines();
             timelines
                 .entries
                 .iter_mut()
@@ -443,12 +443,12 @@ impl LatencyLedger {
 
     /// The most recent timelines, newest first, at most `n`.
     pub fn recent(&self, n: u32) -> Vec<LatencyRecord> {
-        let timelines = self.timelines.lock().expect("ledger lock");
+        let timelines = self.timelines();
         timelines
             .entries
             .iter()
             .rev()
-            .take(n as usize)
+            .take(usize::try_from(n).unwrap_or(usize::MAX))
             .map(|entry| LatencyRecord {
                 trace_id: entry.trace_id,
                 // A timeline that started in Core (the startup announcement,
@@ -465,19 +465,30 @@ impl LatencyLedger {
             .collect()
     }
 
+    /// The timelines, locked; a poisoned lock is recovered.
+    fn timelines(&self) -> MutexGuard<'_, Timelines> {
+        // The ledger is diagnostics: what a panicking writer left is still
+        // worth reporting.
+        self.timelines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Applies `apply` to the entry for `trace_id`, creating it when new and
     /// evicting entries beyond either bound, the oldest whose speech is not
     /// owed first ([`Entry::speech_owed`]), then the oldest; returns `apply`'s
     /// result, so callers can read fields under the same lock they write
     /// under.
     fn update<R>(&self, trace_id: TraceId, apply: impl FnOnce(&mut Entry) -> R) -> R {
-        let mut timelines = self.timelines.lock().expect("ledger lock");
+        let mut timelines = self.timelines();
         let Timelines { entries, bytes } = &mut *timelines;
         let result = if let Some(entry) = entries.iter_mut().rev().find(|e| e.trace_id == trace_id)
         {
             let before = entry.estimated_bytes();
             let result = apply(entry);
-            *bytes = *bytes - before + entry.estimated_bytes();
+            *bytes = bytes
+                .saturating_sub(before)
+                .saturating_add(entry.estimated_bytes());
             result
         } else {
             let mut entry = Entry {
@@ -488,18 +499,18 @@ impl LatencyLedger {
                 stages: Stages::default(),
             };
             let result = apply(&mut entry);
-            *bytes += entry.estimated_bytes();
+            *bytes = bytes.saturating_add(entry.estimated_bytes());
             entries.push_back(entry);
             result
         };
         while entries.len() > 1 && (entries.len() > self.capacity || *bytes > self.max_bytes) {
             let at = entries
                 .iter()
-                .take(entries.len() - 1)
+                .take(entries.len().saturating_sub(1))
                 .position(|entry| !entry.speech_owed())
                 .unwrap_or(0);
             if let Some(evicted) = entries.remove(at) {
-                *bytes -= evicted.estimated_bytes();
+                *bytes = bytes.saturating_sub(evicted.estimated_bytes());
             }
         }
         result
@@ -650,14 +661,10 @@ impl SpeechEvents for LatencyLedger {
         // be read.
         self.write_line(utterance, trace_id);
         // Its speech is no longer owed, measured or not.
-        if let Some(entry) = self
-            .timelines
-            .lock()
-            .expect("ledger lock")
-            .entries
-            .iter_mut()
-            .rev()
-            .find(|entry| entry.trace_id == trace_id && entry.stages.utterance == Some(utterance))
+        if let Some(entry) =
+            self.timelines().entries.iter_mut().rev().find(|entry| {
+                entry.trace_id == trace_id && entry.stages.utterance == Some(utterance)
+            })
         {
             entry.stages.ended = true;
         }
