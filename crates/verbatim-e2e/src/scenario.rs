@@ -3400,7 +3400,6 @@ fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<String> {
             agent,
             launched.pid,
             "launched with no window of its own",
-            false,
         ));
     }
     if let Some(document) = &launched.document
@@ -3449,9 +3448,8 @@ fn end_owners_and_launch(
             )),
         }
     }
-    let waited = owners.contains(&launched.pid) || launched.also_exit.contains(&launched.pid);
     let launch = format!("launched to open the window titled {title:?}");
-    problems.extend(end_launch(agent, launched.pid, &launch, waited));
+    problems.extend(end_launch(agent, launched.pid, &launch));
     (problems, document)
 }
 
@@ -3481,9 +3479,11 @@ impl HarnessDocument {
 
 /// Waits for process `pid`, `launch` (as "launched to open the window
 /// titled ..." says), and everything in its job, to exit once its windows
-/// have closed, for up to the close timeout, or not at all when `waited`,
-/// since it owned the window and was waited for already; and when any of
-/// them still runs, ends the job through the agent's own handles, as
+/// have closed, for up to the close timeout, even when it owned the window
+/// and was waited for already, since what it started can outlive it by a
+/// moment, as the console host a console program such as mockapp is given
+/// does, so a job judged at once after its program exited was ended in
+/// clean runs (2026-12-08); and when any of them still runs, ends the job through the agent's own handles, as
 /// [`AgentClient::end_launched`] ends a launch an earlier run left, and
 /// reports that, so a run that had to end something fails; a launch the
 /// agent no longer holds has exited, and its pid, which may name another
@@ -3493,13 +3493,8 @@ impl HarnessDocument {
 /// for nothing here. The job holds only the launch and what it started,
 /// never a shared process such as the desktop's `explorer.exe`, so
 /// nothing else is ended. Returns each failure.
-fn end_launch(agent: &mut AgentClient, pid: u32, launch: &str, waited: bool) -> Vec<String> {
-    let wait = if waited {
-        Duration::ZERO
-    } else {
-        CLOSE_TIMEOUT
-    };
-    match agent.end_launch(pid, wait, CLOSE_TIMEOUT) {
+fn end_launch(agent: &mut AgentClient, pid: u32, launch: &str) -> Vec<String> {
+    match agent.end_launch(pid, CLOSE_TIMEOUT, CLOSE_TIMEOUT) {
         Ok(LaunchEnd::Exited) => Vec::new(),
         Ok(LaunchEnd::Ended) => vec![format!(
             "process {pid}, {launch}, or a process it started, was still running after {CLOSE_TIMEOUT:?}, so it was ended with everything it started"
