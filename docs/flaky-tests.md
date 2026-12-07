@@ -203,6 +203,13 @@ These are `.local_only` in the registry, each with its reason; the `e2e` job lea
   - Cause: not yet named. The test reads only windows its own thread made: the dialog's visibility (`IsWindowVisible`) and its client object's role through oleacc's own proxy, in this process, with no clock, no wait and no state shared with the crate's other tests, so the code shows no ordering or timing it depends on.
   - Fix: the skeleton phase's verification tooling ([skeleton phase](roadmap/skeleton.md)). The next failure's left and right values are kept, and they name which read differed before anything is changed.
 
+## A parent window's `WM_GETOBJECT`s counted from other test processes
+
+- `mockapp::call_counts uia_focus_chains_stop_below_the_process_boundary`, once in `cargo xtask ci` locally (2026-12-07, its 50th test, beside the other `call_counts` tests that start at once); alone it passed 6 of 6 runs, and in three runs of mockapp's whole suite under nextest 3 of 3. With six copies of it at once, 9 of 90 failed (2026-12-07).
+  - How: the "child, classic" path's assertion that the parent took 2 `WM_GETOBJECT`s while the listener read found 3, and under six copies 3 to 6, sometimes with an `accParent` too. By kind, the extra ones were `UiaRootObjectId` with a nonzero and a zero `wParam` and `OBJID_CLIENT`: UI Automation's and MSAA's requests from a client other than the read under test.
+  - Cause: mockapp's hit counter (`crates/mockapp/src/hits.rs`) counts every message the parent's window takes, from any process. The parent is a visible top-level window, so another process's UI Automation or MSAA client on the desktop at the same moment, another test's listener and outpost reads among them, can ask it for its object during the test's read window, and the count then includes those requests. Nothing in the read under test varies.
+  - Fix: mockapp's tests that drive Core are removed area by area in [the skeleton phase](roadmap/skeleton.md) ("mockapp's tests that drive Core"); until then a failure with more `WM_GETOBJECT`s than expected, and other UI Automation clients running, is matched to this entry.
+
 ## Replays that do not yet say NVDA's speech
 
 - `cargo xtask scenario replay` of `explorer_focus`, `terminal_output` and `mockapp_dialog`, both worlds of each, locally (2026-12-07); none is in GitHub's runs, which run the replay crate's tests alone.
