@@ -731,7 +731,7 @@ macro_rules! steps {
                 "`Op` in crates/core/src/state.rs is written by a macro, so the walk cannot read its fields: add a `root` line for each type they hold, and `macro crates/core/src/state.rs Op` in xtask/ownership-baseline/state-ledger.txt"
             ]
         );
-        let (_, problems) = reached(&roots(), &[], &[op.clone()], &sources);
+        let (_, problems) = reached(&roots(), &[], std::slice::from_ref(&op), &sources);
         assert_eq!(problems, Vec::<String>::new());
         let (_, problems) = reached(&roots(), &[], &[op], &BTreeMap::new());
         assert_eq!(problems.len(), 2, "{problems:?}");

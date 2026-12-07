@@ -800,7 +800,8 @@ mod tests {
 
 /// The API of a window crossed, in NVDA's order, over a recording of
 /// `switching_windows`.
-#[cfg(all(test, feature = "world"))]
+#[cfg(test)]
+#[cfg(feature = "world")]
 mod api_tests {
     use std::cell::RefCell;
     use std::rc::Rc;
