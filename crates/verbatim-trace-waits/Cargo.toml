@@ -6,6 +6,12 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+# The workspace programs this package's code starts, which no cargo
+# edge records: a change to one reaches this package in `cargo xtask
+# check` (`xtask/src/reach.rs`).
+[package.metadata.verbatim]
+runs = ["verbatim", "verbatim-listener", "verbatim-outpost", "verbatim-synth-host"]
+
 [dependencies]
 windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

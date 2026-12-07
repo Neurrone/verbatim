@@ -61,7 +61,9 @@ pub struct DumpHeader {
     /// gives it, or [`UNKNOWN_COMMIT`].
     pub commit: String,
     /// Whether the working tree of the writing build had uncommitted
-    /// changes; false when its commit is unknown.
+    /// changes when HEAD last moved, which is when the build stamps its
+    /// commit (`build-support/source_commit.rs`): true shows changes, but
+    /// false does not show a clean tree; false when its commit is unknown.
     pub uncommitted_changes: bool,
     /// When the dump was written, in whatever format the caller chose; this
     /// crate never reads a clock, so it neither validates nor parses this

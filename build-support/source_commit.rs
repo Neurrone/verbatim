@@ -9,13 +9,17 @@ use std::process::Command;
 /// rev-parse HEAD`) and `VERBATIM_UNCOMMITTED_CHANGES` to whether its
 /// working tree has uncommitted changes (`git status --porcelain` prints
 /// anything), or to `unknown` and `false` when git cannot answer, as in a
-/// source archive. Reruns when HEAD, the ref it points to or the packed
-/// refs change, so a commit or a checkout does not leave a stale hash; a
-/// ref kept only in the packed refs has no file yet, so its folder is
-/// watched instead, which the commit that writes it changes. The index is
-/// not watched, because git rewrites it on nearly every command, which
-/// rebuilt this script's crates and everything after them each time; so
-/// the uncommitted-changes flag is as it was when HEAD last moved.
+/// source archive. Reruns when HEAD, its reflog, the ref it points to or
+/// the packed refs change, so a commit or a checkout does not leave a
+/// stale hash: git appends to HEAD's reflog whenever HEAD's commit moves,
+/// even when the branch's ref is kept only in the packed refs and has no
+/// file of its own. With no reflog and no such file, the missing file is
+/// watched, which reruns this script on every build. No folder is watched,
+/// since cargo would rerun this script on a commit by any other worktree.
+/// The index is not watched either, because git rewrites it on nearly
+/// every command, which rebuilt this script's crates and everything after
+/// them each time; so the uncommitted-changes flag is as it was when HEAD
+/// last moved.
 pub fn source_commit(manifest_dir: &Path) {
     let git = |args: &[&str]| -> Option<String> {
         let output = Command::new("git")
@@ -39,18 +43,18 @@ pub fn source_commit(manifest_dir: &Path) {
 
     let path_of =
         |name: &str| git(&["rev-parse", "--git-path", name]).map(|path| manifest_dir.join(path));
-    // A path that does not exist would rerun this script on every build.
-    let mut watched: Vec<_> = ["HEAD", "packed-refs"]
+    // A path that does not exist reruns this script on every build, so one
+    // is watched only where nothing else would see HEAD move.
+    let mut watched: Vec<_> = ["HEAD", "logs/HEAD", "packed-refs"]
         .into_iter()
         .filter_map(path_of)
         .filter(|path| path.exists())
         .collect();
-    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]).and_then(|name| path_of(&name)) {
-        if branch.exists() {
-            watched.push(branch);
-        } else if let Some(folder) = branch.parent().filter(|folder| folder.exists()) {
-            watched.push(folder.to_path_buf());
-        }
+    let reflog = path_of("logs/HEAD").is_some_and(|path| path.exists());
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]).and_then(|name| path_of(&name))
+        && (branch.exists() || !reflog)
+    {
+        watched.push(branch);
     }
     for path in watched {
         println!("cargo:rerun-if-changed={}", path.display());
