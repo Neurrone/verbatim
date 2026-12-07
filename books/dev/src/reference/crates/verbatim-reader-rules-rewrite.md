@@ -49,8 +49,12 @@ request's `deadline` fails with the steps after it. A step is `Skipped` only for
 condition, so one that names the answer of a step not run is "not there".
 A step the root answers takes no condition but `WaitForCaret`'s, which tests
 an earlier step alone (`Run::unless`). A kept id whose check finds its object
-gone is "not there"; a check that failed or was refused fails the step, as it
-learnt nothing (`by_id`).
+gone is "not there". `by_id` would fail the step on a check that failed or
+was refused, as it learnt nothing, but no check can end that way yet: a
+window's place is read only through calls that answer "not there"
+(`Platform::window` and the ancestor reads give `Option`). This is the
+protocol design's sequence 12, built ahead of a check that can refuse, and
+so untested.
 
 `Segment::look` is one look for a caret key's effect.
 

@@ -78,7 +78,7 @@ enum Item {
     /// A worker that could not start, with why.
     Unstarted(WorkerId, String),
     Delivered(Delivered),
-    /// A process's exit, told by the waiter at this place, or by the root
+    /// A process's exit, told by the waiter at this place, or by the main
     /// thread itself for one that had exited.
     Exited(Option<usize>, ProcessRun),
 }
@@ -512,6 +512,7 @@ mod tests {
 
     use super::{Ending, Item, Root, Shell, ShellInput, exit_code};
     use crate::platform::{CallsOnly, Element, WinPlatform};
+    use verbatim_reader_rules_rewrite::crew::WorkerId;
 
     /// A root whose due has passed until it is stepped with `Due`, which
     /// writes down each input's kind.
@@ -622,5 +623,60 @@ mod tests {
         assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
         assert_eq!(stepped, 0);
         assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
+    }
+
+    /// A worker that could not start ends the reader as `StartFailed`
+    /// before its root is stepped with what is queued behind it, which is
+    /// kept for the shutdown to release.
+    #[test]
+    fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
+        let (ending, stepped, left) = std::thread::spawn(|| {
+            let (_core_writes, commands) =
+                pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+            let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+            let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
+            let unstarted = Item::Unstarted(WorkerId(3), "no apartment".to_owned());
+            shell.inbox.send(unstarted).expect("queued");
+            let run = ProcessRun {
+                pid: Pid(4),
+                created: 1,
+            };
+            shell.inbox.send(Item::Exited(None, run)).expect("queued");
+            let mut root = Counting::default();
+            let ending = loop {
+                if let Err(ending) = shell.turn(&mut root) {
+                    break ending;
+                }
+            };
+            (ending, root.stepped, shell.left.len())
+        })
+        .join()
+        .expect("the shell's thread");
+        assert!(
+            matches!(&ending, Ending::WorkerUnstarted(WorkerId(3), error) if error == "no apartment"),
+            "{ending:?}"
+        );
+        assert_eq!((stepped, left), (0, 1));
+        assert_eq!(exit_code(&ending), ReaderEnd::StartFailed);
+    }
+
+    /// Each ending exits with its deliberate end's code.
+    #[test]
+    fn each_ending_exits_with_its_code() {
+        let error = || std::io::Error::other("failed");
+        let cases = [
+            (Ending::PipeEnded, ReaderEnd::PipeClosed),
+            (Ending::PipeFailed(error()), ReaderEnd::PipeBroke),
+            (Ending::Undecoded("bad".to_owned()), ReaderEnd::Malformed),
+            (Ending::WriteFailed(error()), ReaderEnd::PipeBroke),
+            (Ending::Port(error()), ReaderEnd::Defect),
+            (
+                Ending::WorkerUnstarted(WorkerId(1), "no apartment".to_owned()),
+                ReaderEnd::StartFailed,
+            ),
+        ];
+        for (ending, end) in cases {
+            assert_eq!(exit_code(&ending), end, "{ending:?}");
+        }
     }
 }

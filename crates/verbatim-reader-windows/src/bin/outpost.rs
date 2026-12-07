@@ -81,8 +81,8 @@ impl Root for OutpostRoot {
 }
 
 fn main() {
-    init_tracing();
     shell::install_panic_hook();
+    init_tracing();
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         shell::start_failed();

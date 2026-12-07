@@ -263,7 +263,7 @@ Narrowed so it cannot be written:
 | Combination always refused or meaningless | Evidence | Narrowed to |
 |---|---|---|
 | `Ping`, `Barrier` or `Follow` in a batch with other steps or with a condition | `Batch::new` allows one `Follow` alone; a condition on a root step is refused (`run.rs` 174 to 176) | asks of their own (change 3) |
-| `Holds::NotAfter` on a step with no text: `Read`, `Test`, `Related`, `Ancestors`, `Descendants`, `IsOneOf`, `TakeFocus`, or a root step | refused `Unsupported` (`execute.rs` 333 to 337; `run.rs` 176) | `Condition { test: StepHolds { on, check }, negated }` for those steps; a text step's `TextCondition { test: Holds, negated }` holds both; `BatchStep<C>` takes the step's own |
+| `Holds::NotAfter` on a step with no text: `Read`, `Test`, `Related`, `Ancestors`, `Descendants`, `IsOneOf`, `TakeFocus`, or a root step | a root step's refused `Unsupported` (`run.rs` 176); on any other step with a subject the executor compared the points of whatever text the subject had (`execute.rs` 333 to 337), which no Core job asked (no `add_if` outside tests) | `Condition { test: StepHolds { on, check }, negated }` for those steps; a text step's `TextCondition { test: Holds, negated }` holds both; `BatchStep<C>` takes the step's own |
 | `WindowOf::ClassPath` | refused always (`node.rs` 313 to 314, "TODO(port) ... the shell phase") | the peer's own `WindowOf`, without `ClassPath` until the shell phase; the old `crate::batch::WindowOf` stays for the old crates (`verbatim-core/src/outside.rs`) until they are deleted |
 | `IsOneOf` with no `equal` and no `at_address` | answers `None` whatever the object | `candidates: Candidates { Equal(IdRef<Node>, Vec<IdRef<Node>>), AtAddress(NonEmpty<IdRef<Node>>) }` |
 
@@ -277,7 +277,7 @@ Left as run-time refusals, each depending on the live object or on the port's pr
 - `OutsideText`: a held point past the text's end now.
 - Call failures, `Failed`, and objects gone, `NotThere`.
 
-And `by_id` (`execute.rs` 562 to 584) answers a "still there" check that failed or was refused as `Failed`; only a check that found the object gone (`CallError::Gone`) answers it gone, and the `clippy::map_err_ignore` exemption goes. This changes what Core is told: a kept id whose window check failed or was refused was answered as an id no longer there, so Core dropped the object; now the step fails and Core keeps it (sequence 12, and its own test).
+And `by_id` (`execute.rs` 562 to 584) answers a "still there" check that failed or was refused as `Failed`; only a check that found the object gone (`CallError::Gone`) answers it gone, and the `clippy::map_err_ignore` exemption goes. This changes what Core is told: a kept id whose window check failed or was refused was answered as an id no longer there, so Core dropped the object; now the step fails and Core keeps it (sequence 12). No check can fail or be refused yet: a window's place is read only through calls that answer "not there" (`Platform::window` and the ancestor reads give `Option`), so this is built ahead of a check that can refuse, and has no test until one can.
 
 ### Change 8: one watcher of programs and windows
 
@@ -468,7 +468,7 @@ enum SpeechProgress { Mark { utterance: UtteranceId, mark: SpeechMark, reached: 
 - Every check is shown to fail once on a broken case: a request written before `Assign`, a second `Assign`, a `Barrier` while unassigned.
 - Core's unit tests of change 1 and 2: a peer's end is queued at its child's `Exited`, and its re-run starts at an empty address; a late `Exited` of a dropped generation releases only its resources (sequence 20); a frame of an `Ending` child is dropped (sequence 21); a late `Launched` is ended; a stuck launch's deadline; an unassigned outpost taken writes `Assign` before the waiting requests; `Unopened` takes the `Gone` path; `Watch` written at a listener's start and at a program's first record, and an exit told for a watched program already gone missing a known program ends it; the status read of change 9; each `ChildEnd`'s log.
 - Narrowing is checked by `compile_fail` doc tests for each narrowed type of change 7, each run once against a broken case, since rustdoc checks an error code only on nightly.
-- `by_id`: a refused window check answers `Failed`, run first on today's code, where it answers gone.
+- `by_id`: a refused window check answers `Failed`, once a window check can refuse (change 7).
 - Program keys (change 19), each run first against today's pid-keyed code, where it fails: a job about a run whose id was reused asks no outpost of the new run and writes no verdict into its record (sequence 18); a listener's restart across a reuse ends the old run's record and keeps the new one (sequence 16); the first focus of a new program names it from the answer (sequence 17); an `Unopenable` record ends at a `Process` of an opened run of its id.
 - `reattach`: a detached focus becomes live at its program's new outpost's `Up` with nothing spoken; a focus committed while it waits, or another element read, leaves the focus as it is; each run first against today's code, where the focus stays detached.
 - An unassigned outpost answers more than 64 `Ping`s while Core tells it `Handled`, and the listener's messages before its first `Ping` answer are counted.
