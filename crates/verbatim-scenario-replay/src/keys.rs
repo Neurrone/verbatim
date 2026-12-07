@@ -74,7 +74,8 @@ impl Replay {
             now: self.now.0,
             num_lock: false,
             source: KeySource::User,
-            // No input method composes in a recording.
+            // The hook's composition condition is not applied here (the
+            // crate guide's "Limits").
             permit: HoldPermit::in_front(text, event.vk, || false),
             may_mask: false,
         });

@@ -83,30 +83,34 @@ fn held(served: &Served) -> Vec<Id> {
     ids.map(|(id, _)| id).collect()
 }
 
-/// The outcomes of the steps of the one answer sent.
-fn outcomes(served: &mut Served) -> Vec<StepOutcome> {
-    let sent = served.bench.sent();
+/// The outcomes of the steps of the one answer sent, and the shape of
+/// every other effect, for the test to assert.
+#[must_use = "a test asserts every effect"]
+fn outcomes(served: &mut Served) -> (Vec<StepOutcome>, Vec<String>) {
+    let (sent, rest) = served.bench.sent_and();
     match <[Answer; 1]>::try_from(sent).map(|[answer]| answer.part) {
-        Ok(Part::Final(Outcome::Result(Results { steps }))) => steps,
+        Ok(Part::Final(Outcome::Result(Results { steps }))) => (steps, shape(&rest)),
         sent => panic!("{sent:?}"),
     }
 }
 
-/// The elements of the caret's events sent.
-fn elements(served: &mut Served) -> Vec<IdRef<Token>> {
-    let sent = served.bench.sent().into_iter();
-    let told = sent.filter_map(|answer| match answer.part {
+/// The elements of the caret's events sent, which were every message, and
+/// the shape of every other effect, for the test to assert.
+#[must_use = "a test asserts every effect"]
+fn elements(served: &mut Served) -> (Vec<IdRef<Token>>, Vec<String>) {
+    let (sent, rest) = served.bench.sent_and();
+    let told = sent.into_iter().map(|answer| match answer.part {
         Part::Item {
             item: Item::Event(tell),
             ..
-        } => Some(tell.object),
-        _ => None,
+        } => tell.object,
+        part => panic!("{part:?}"),
     });
-    let elements = told.filter_map(|told| match told {
-        Told::Element { token, .. } => Some(token),
-        _ => None,
+    let elements = told.map(|told| match told {
+        Told::Element { token, .. } => token,
+        told => panic!("{told:?}"),
     });
-    elements.collect()
+    (elements.collect(), shape(&rest))
 }
 
 #[test]
@@ -139,7 +143,9 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         let mut served = Served::over(gone, now);
         served.send(1, vec![options()]);
         served.work();
-        let done = matches!(outcomes(&mut served).as_slice(), [StepOutcome::Done(_)]);
+        let (steps, rest) = outcomes(&mut served);
+        assert_eq!(rest, ["Gave(0, Steps(1))"]);
+        let done = matches!(steps.as_slice(), [StepOutcome::Done(_)]);
         assert_eq!((done, served.bench.kept(READING)), (kept > 0, kept));
     }
 }
@@ -196,7 +202,11 @@ fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root()
     ];
     assert_eq!(served.bench.did(), did);
     served.work();
-    let steps = outcomes(&mut served);
+    let (steps, rest) = outcomes(&mut served);
+    assert_eq!(
+        rest,
+        ["Ended(0)", "Logged(\"an abandoned worker's answer\")"]
+    );
     let [StepOutcome::Done(Done::Read(node)), barrier, last] = steps.as_slice() else {
         panic!("{steps:?}");
     };
@@ -209,7 +219,9 @@ fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root()
     served.send(3, vec![read(&node.node)]);
     served.work();
     let missing = [StepOutcome::NotThere(Missing::Id)];
-    assert_eq!(text(&outcomes(&mut served)), text(&missing));
+    let (steps, rest) = outcomes(&mut served);
+    assert_eq!(text(&steps), text(&missing));
+    assert_eq!(rest, ["Gave(2, Steps(3))"]);
 }
 
 #[test]
@@ -239,7 +251,9 @@ fn an_event_merged_into_a_newer_one_releases_its_element() {
     assert_eq!(served.bench.did(), released);
     let ack = served.bench.hold(1, &[node.id()]);
     served.input(Input::Core(ack));
-    let [newer] = elements(&mut served).try_into().expect("one event");
+    let (elements, rest) = elements(&mut served);
+    assert_eq!(rest, [""; 0]);
+    let [newer] = elements.try_into().expect("one event");
     assert!(held(&served).contains(&newer.id()));
 }
 
@@ -262,11 +276,15 @@ fn a_reference_to_what_was_released_or_is_of_the_wrong_sort_is_not_there() {
     served.send(3, vec![step(read_text((&node.node).into(), place))]);
     // Both are released by now.
     let ack = served.bench.hold(3, &[]);
-    for number in [2, 3] {
+    let given = ["Gave(0, Steps(2))"];
+    assert_eq!(shape(&served.bench.did()), given);
+    // The second job is given once the first is done.
+    for (number, given) in [(2, &["Gave(0, Steps(3))"][..]), (3, &[])] {
         let (worker, ran) = served.bench.run(0).expect("a job");
         served.input(Input::Completed(worker, ran));
         let missing = [StepOutcome::NotThere(Missing::Id)];
-        let steps = outcomes(&mut served);
+        let (steps, rest) = outcomes(&mut served);
+        assert_eq!(rest, given, "{number}");
         assert_eq!(text(&steps), text(&missing), "{number}");
     }
     served.input(Input::Core(ack));
@@ -274,7 +292,16 @@ fn a_reference_to_what_was_released_or_is_of_the_wrong_sort_is_not_there() {
     served.send(4, vec![read(&node.node)]);
     served.work();
     let missing = [StepOutcome::NotThere(Missing::Id)];
-    assert_eq!(text(&outcomes(&mut served)), text(&missing));
+    let (steps, rest) = outcomes(&mut served);
+    assert_eq!(text(&steps), text(&missing));
+    assert_eq!(
+        rest,
+        [
+            "Gave(0, Release(1, 0))",
+            "Gave(0, Release(1, 0))",
+            "Gave(0, Steps(4))"
+        ]
+    );
 }
 
 #[test]
@@ -296,7 +323,8 @@ fn a_reference_to_what_another_reader_keeps_is_not_there() {
         ],
     );
     served.work();
-    let steps = outcomes(&mut served);
+    let (steps, rest) = outcomes(&mut served);
+    assert_eq!(rest, ["Gave(0, Steps(1))"]);
     let [by_node, by_place, StepOutcome::Done(_)] = steps.as_slice() else {
         panic!("{steps:?}");
     };
@@ -309,16 +337,33 @@ fn no_two_objects_ever_share_an_id() {
     let mut served = Served::new(0);
     let node = served.focus(1);
     served.follow(20, &node);
-    served.ask(2, vec![options(), options()]);
+    let opened = ["Gave(0, Steps(20))", "Gave(1, Register(20))"];
+    assert_eq!(shape(&served.bench.did()), opened);
+    let done = served.ask(2, vec![options(), options()]);
+    let found = done.iter().map(|done| match done {
+        Done::Descendants(found) => found.nodes.len(),
+        done => panic!("{done:?}"),
+    });
+    assert_eq!(found.collect::<Vec<_>>(), [3, 3]);
     let caret = EventKind::UiaTextSelectionChanged;
     served.heard(20, caret);
     served.heard(20, caret);
     served.work();
-    let mut ids: Vec<_> = elements(&mut served).iter().map(IdRef::id).collect();
-    assert_eq!(ids.len(), 2);
-    // The reading worker, its successor, and the successor's own.
-    for (number, reading, next) in [(3, 0, 2), (5, 2, 3), (7, 3, 4)] {
-        let done = served.ask(number, vec![options(), options()]);
+    let (elements, rest) = elements(&mut served);
+    assert_eq!(rest, [""; 0]);
+    let mut ids: Vec<_> = elements.iter().map(IdRef::id).collect();
+    assert_eq!(ids, [0, 1].map(|number| Id::mint(Keeper::Root, number)));
+    // The reading worker, its successor, and the successor's own; the
+    // worker abandoned before ends as its late answer comes.
+    let turns = [(3, 0, 2, None), (5, 2, 3, Some(0)), (7, 3, 4, Some(2))];
+    for (number, reading, next, abandoned) in turns {
+        let (done, rest) = served.ask_and(number, vec![options(), options()]);
+        let mut given = vec![Did::Gave(reading, Given::Steps(number))];
+        if let Some(abandoned) = abandoned {
+            given.push(Did::Ended(abandoned));
+            given.push(Did::Logged("an abandoned worker's answer"));
+        }
+        assert_eq!(rest, given, "{number}");
         for done in &done {
             let Done::Descendants(found) = done else {
                 panic!("{done:?}");
@@ -360,7 +405,8 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
     let new = served.focus(2);
     served.send(3, vec![read(&old), read(&new)]);
     served.work();
-    let steps = outcomes(&mut served);
+    let (steps, rest) = outcomes(&mut served);
+    assert_eq!(rest, ["Gave(0, Steps(3))"]);
     // The old one is not there, and the new one is read, named by the
     // reading worker's next number.
     let window = NodeWindow {

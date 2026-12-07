@@ -138,10 +138,14 @@ fn watch(replay: &mut Replay, at: u64, window: NodeWindow, subject: Subject) -> 
     told
 }
 
-/// Whether Core was told of an event of this kind.
-fn told(replay: &Replay, kind: EventKind) -> bool {
+/// How many events of this kind Core was told.
+fn told(replay: &Replay, kind: EventKind) -> usize {
     let event = format!("Event(Tell {{ kind: {kind:?},");
-    replay.trace.iter().any(|line| line.contains(&event))
+    replay
+        .trace
+        .iter()
+        .filter(|line| line.contains(&event))
+        .count()
 }
 
 /// What a replay of `world` missed, its setup's included, but for the
@@ -262,8 +266,8 @@ fn the_held_step_of_switching_windows_misses_only_what_it_pins() {
     assert_eq!(all, pinned);
 }
 
-/// Replays `world` to the end, and checks that its setup told Core of a
-/// UI Automation focus and missed nothing, that each of its steps ended, and
+/// Replays `world` to the end, and checks that its setup told Core of its
+/// UI Automation focuses and missed nothing, that each of its steps ended, and
 /// that none missed anything ([`missed`]).
 fn every_step_replays(replay: &mut Replay, world: &str, steps: u32) {
     let mut ended = Vec::new();
@@ -277,7 +281,13 @@ fn every_step_replays(replay: &mut Replay, world: &str, steps: u32) {
             _ => {}
         }
     }
-    assert_eq!(setup, Some((Vec::new(), true)), "the setup");
+    // The UI Automation focuses each scenario's setup tells Core.
+    let focuses = if world == SWITCHING || world == SWITCHING_AGAIN {
+        12
+    } else {
+        7
+    };
+    assert_eq!(setup, Some((Vec::new(), focuses)), "the setup");
     assert_eq!(ended, Vec::from_iter(1..=steps));
     assert_eq!(missed(replay, world), []);
 }
@@ -436,9 +446,7 @@ fn what_a_focus_is_told_by_replays() {
         });
         replay.probe(SimTime(0), asks);
         every_step_replays(&mut replay, world, 3);
-        for kind in wanted {
-            assert!(told(&replay, kind), "{kind:?}");
-        }
+        assert_eq!(wanted.map(|kind| told(&replay, kind)), [15, 5]);
     }
 }
 
@@ -914,7 +922,7 @@ fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
             && !matches!(due.what, What::Step(_))
         {}
         assert_eq!(missed(&replay, world), []);
-        assert!(told(&replay, EventKind::MsaaFocus));
+        assert_eq!(told(&replay, EventKind::MsaaFocus), 12);
         let core = replay.records();
         let focus = core.focus();
         let window = focus.window().map(|window| window.handle);

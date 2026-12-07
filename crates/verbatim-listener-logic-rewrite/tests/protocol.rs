@@ -225,19 +225,109 @@ impl Served {
         self.input(Input::Heard(heard));
     }
 
-    /// The events told, each with the number of its follow.
+    /// The events told, which were every effect.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
     fn told(&mut self) -> Vec<Tell> {
-        let told = self.bench.sent().into_iter().filter_map(event);
-        told.collect()
-    }
-
-    fn kinds(&mut self) -> Vec<(EventKind, u64)> {
-        let told = self.told().into_iter().map(|tell| match tell.object {
-            Told::Msaa(ids) => (tell.kind, ids.window.0),
-            object => panic!("{object:?}"),
+        let told = self.bench.sent().into_iter().map(|answer| {
+            let text = format!("{answer:?}");
+            event(answer).unwrap_or_else(|| panic!("an effect other than an event: {text}"))
         });
         told.collect()
     }
+
+    /// The events told, and the shape of every other effect in order, for
+    /// the test to assert.
+    #[must_use = "a test asserts every effect"]
+    fn told_and(&mut self) -> (Vec<Tell>, Vec<String>) {
+        let mut told = Vec::new();
+        let mut rest = Vec::new();
+        for did in self.bench.did() {
+            match did {
+                Did::Sent(Answer {
+                    part:
+                        Part::Item {
+                            item: Item::Event(tell),
+                            ..
+                        },
+                    ..
+                }) => told.push(*tell),
+                did => rest.push(did),
+            }
+        }
+        (told, shape(&rest))
+    }
+
+    /// The one event told, beside effects of these shapes.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
+    fn tell(&mut self, rest: &[&str]) -> Tell {
+        let (mut told, others) = self.told_and();
+        assert_eq!(others, rest);
+        assert_eq!(told.len(), 1, "{told:?}");
+        told.remove(0)
+    }
+
+    /// The MSAA events told, each by its kind and window, which were every
+    /// effect.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
+    fn kinds(&mut self) -> Vec<(EventKind, u64)> {
+        let (kinds, rest) = self.kinds_and();
+        assert_eq!(rest, [""; 0], "effects beside the events");
+        kinds
+    }
+
+    /// The same, and the shape of every other effect in order, for the test
+    /// to assert.
+    #[must_use = "a test asserts every effect"]
+    fn kinds_and(&mut self) -> (Vec<(EventKind, u64)>, Vec<String>) {
+        let (told, rest) = self.told_and();
+        let told = told.into_iter().map(|tell| match tell.object {
+            Told::Msaa(ids) => (tell.kind, ids.window.0),
+            object => panic!("{object:?}"),
+        });
+        (told.collect(), rest)
+    }
+}
+
+/// What the first event of Notepad's process brings beside its tell: its
+/// exit is awaited, the application's two workers start, the process is told,
+/// and the event's calls are given.
+const FIRST_EVENT: [&str; 5] = [
+    "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+    "Started(1)",
+    "Started(2)",
+    "sent 10 process 8120",
+    "Gave(1, Check)",
+];
+
+/// Each effect: a message by its request's number and what it is, a
+/// process by its id, and any other effect as its `Debug` text.
+fn shape(did: &[Did]) -> Vec<String> {
+    let did = did.iter().map(|did| match did {
+        Did::Sent(answer) => {
+            let part = match &answer.part {
+                Part::Item {
+                    item: Item::Event(_),
+                    ..
+                } => "event".to_owned(),
+                Part::Item {
+                    item: Item::Process { pid, .. },
+                    ..
+                } => format!("process {}", pid.0),
+                Part::Item {
+                    item: Item::ProcessExited { pid },
+                    ..
+                } => format!("exited {}", pid.0),
+                Part::Item { .. } => "item".to_owned(),
+                Part::Final(_) => "final".to_owned(),
+            };
+            format!("sent {} {part}", answer.number.0)
+        }
+        did => format!("{did:?}"),
+    });
+    did.collect()
 }
 
 fn event(answer: Answer) -> Option<Tell> {
@@ -333,9 +423,14 @@ fn the_desktops_follow_is_updated_in_place() {
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     assert_eq!(served.bench.did(), []);
     served.msaa(EventKind::SystemCaret, NOTEPAD, NOTEPAD);
-    let sent = served.bench.sent();
-    let of: Vec<_> = sent.iter().map(|answer| answer.number).collect();
-    assert_eq!(of, [request(10), request(10)]);
+    assert_eq!(
+        shape(&served.bench.did()),
+        [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "sent 10 process 8120",
+            "sent 10 event"
+        ]
+    );
     served.cancel(10, CancelReason::Withdrawn);
     assert_eq!(
         served.bench.did(),
@@ -537,7 +632,13 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
     served.process = conhost();
     served.uia(EventKind::UiaFocus);
     served.work();
-    let told = served.told().pop().expect("a tell");
+    let told = served.tell(&[
+        "Awaits(ProcessKey { pid: Pid(9000), created: Some(1) })",
+        "Started(1)",
+        "Started(2)",
+        "sent 10 process 9000",
+        "Gave(1, Check)",
+    ]);
     served.send(2, vec![change(KINDS)]);
     assert_eq!(served.bench.did(), [answered(2, Done::Follow(()))]);
     served.send(3, vec![read(&token(&told))]);
@@ -606,7 +707,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let told = served.told().pop().expect("a tell");
+    let told = served.tell(&FIRST_EVENT);
     let first = token(&told);
     let TellWindow::Found(facts) = &told.window else {
         panic!("{told:?}");
@@ -631,7 +732,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
     served.now = 500_000;
     served.uia(EventKind::UiaFocus);
     served.work();
-    let next = served.told().pop().expect("a tell");
+    let next = served.tell(&["Gave(1, Check)"]);
     let checked = next.checked.expect("its calls");
     assert_eq!(checked.probe, Some(probe));
     assert_eq!(checked.kept.of(&first), Some(Answered::Answered(true)));
@@ -654,7 +755,19 @@ fn a_probe_of_one_window_decides_no_others() {
     served.work();
     served.uia(EventKind::UiaFocus);
     served.work();
-    let probed = served.told().into_iter().map(|tell| {
+    let (told, rest) = served.told_and();
+    assert_eq!(
+        rest,
+        [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "Started(1)",
+            "Started(2)",
+            "sent 10 process 8120",
+            "Gave(1, Check)",
+            "Gave(1, Check)"
+        ]
+    );
+    let probed = told.into_iter().map(|tell| {
         let probe = tell.checked.and_then(|checked| checked.probe);
         probe.map(|probe| probe.window.0)
     });
@@ -668,7 +781,28 @@ fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
     served.process.1 = Some(running(2));
     served.uia(EventKind::UiaFocus);
     served.work();
-    assert_eq!(served.told().len(), 1);
+    // The first process is told, then its exit and the next one's start; the
+    // one event told comes after them, as the next process's.
+    assert_eq!(
+        shape(&served.bench.did()),
+        [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "Started(1)",
+            "Started(2)",
+            "sent 10 process 8120",
+            "Gave(1, Check)",
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(2) })",
+            "Started(3)",
+            "Started(4)",
+            "sent 10 exited 8120",
+            "sent 10 process 8120",
+            "Ended(2)",
+            "Gave(3, Check)",
+            "Gave(1, Release(0, 1))",
+            "sent 10 event",
+            "Ended(1)"
+        ]
+    );
 }
 
 #[test]
@@ -681,7 +815,19 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     served.work();
     served.uia(EventKind::UiaFocus);
     served.work();
-    let told = served.told();
+    let (told, rest) = served.told_and();
+    assert_eq!(
+        rest,
+        [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "Started(1)",
+            "Started(2)",
+            "sent 10 process 8120",
+            "Gave(1, Check)",
+            "Gave(1, Check)",
+            "Gave(1, Check)"
+        ]
+    );
     let [focused, selected, last] = told.as_slice() else {
         panic!("{told:?}");
     };
@@ -696,7 +842,7 @@ fn elements_are_released_once_core_names_them_no_more() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let token = token(&served.told().pop().expect("a tell"));
+    let token = token(&served.tell(&FIRST_EVENT));
     // Its messages were the process and the event.
     let ack = served.bench.hold(1, &[]);
     served.input(Input::Core(ack));
@@ -717,7 +863,7 @@ fn a_foreground_stop_loses_no_element_the_root_keeps() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let token = token(&served.told().pop().expect("a tell"));
+    let token = token(&served.tell(&FIRST_EVENT));
     served.send(2, vec![read(&token)]);
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(2))]);
     let late = served.bench.run(0).expect("a job");
@@ -746,7 +892,7 @@ fn a_request_ends_when_its_process_does() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let token = token(&served.told().pop().expect("a tell"));
+    let token = token(&served.tell(&FIRST_EVENT));
     served.send(2, vec![read(&token)]);
     let late = served.bench.run(0).expect("a job");
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(2))]);
@@ -846,7 +992,7 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let token = token(&served.told().pop().expect("a tell"));
+    let token = token(&served.tell(&FIRST_EVENT));
     for (number, reason) in [
         (2, CancelReason::Withdrawn),
         (4, CancelReason::ForegroundStop),
@@ -889,16 +1035,31 @@ fn a_foreground_that_never_comes_is_told_after_its_wait() {
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.now = FOREGROUND_HOLD_US - 1;
     served.input(Input::Due(front_of(NOTEPAD)));
-    assert_eq!(served.kinds(), []);
+    let (kinds, rest) = served.kinds_and();
+    assert!(kinds.is_empty());
+    assert_eq!(
+        rest,
+        [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "sent 10 process 8120"
+        ]
+    );
     served.now = FOREGROUND_HOLD_US;
     served.input(Input::Due(front_of(NOTEPAD)));
-    assert_eq!(served.kinds(), [(EventKind::Foreground, 40)]);
+    let (kinds, rest) = served.kinds_and();
+    assert_eq!(kinds, [(EventKind::Foreground, 40)]);
+    assert_eq!(rest, [""; 0]);
 }
 
 /// How each event told stands to the window in front, and its root owner to
-/// it, by the window in front as it was told.
-fn judged(served: &mut Served) -> Vec<(WindowHandle, Relation, Relation)> {
-    let told = served.told().into_iter().map(|tell| match tell.window {
+/// it, by the window in front as it was told, beside effects of these
+/// shapes.
+#[track_caller]
+#[must_use = "a test asserts every effect"]
+fn judged(served: &mut Served, others: &[&str]) -> Vec<(WindowHandle, Relation, Relation)> {
+    let (told, rest) = served.told_and();
+    assert_eq!(rest, others);
+    let told = told.into_iter().map(|tell| match tell.window {
         TellWindow::Found(facts) => {
             let relations = (facts.window_to_foreground, facts.root_owner_to_foreground);
             (facts.foreground, relations.0, relations.1)
@@ -915,14 +1076,19 @@ fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
         let mut served = Served::following(&[]);
         served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
         served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
-        assert_eq!(judged(&mut served), []);
+        // Notepad's process is told as the first event names it.
+        let process = [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "sent 10 process 8120",
+        ];
+        assert_eq!(judged(&mut served, &process), []);
         if by_event {
             served.msaa(EventKind::Alert, TERMINAL, TERMINAL);
-            assert_eq!(judged(&mut served), [in_terminal; 3]);
+            assert_eq!(judged(&mut served, &[]), [in_terminal; 3]);
         } else {
             served.now = FOREGROUND_HOLD_US;
             served.input(Input::Due(front_of(TERMINAL)));
-            assert_eq!(judged(&mut served), [in_terminal; 2]);
+            assert_eq!(judged(&mut served, &[]), [in_terminal; 2]);
         }
     }
 }
@@ -934,7 +1100,16 @@ fn no_other_input_ends_a_hold_by_time() {
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.now = FOREGROUND_HOLD_US;
     served.send(2, vec![step(Ping {}.into())]);
-    assert_eq!(served.kinds(), []);
+    let (kinds, rest) = served.kinds_and();
+    assert!(kinds.is_empty());
+    assert_eq!(
+        rest,
+        [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "sent 10 process 8120",
+            "sent 2 final"
+        ]
+    );
 }
 
 /// The document's root is the window in front, and a pop-up's owner is not
@@ -965,7 +1140,18 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
     served.uia(EventKind::UiaFocus);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let told = served.told();
+    let (told, rest) = served.told_and();
+    assert_eq!(
+        rest,
+        [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "Started(1)",
+            "Started(2)",
+            "sent 10 process 8120",
+            "Gave(1, Check)",
+            "Gave(1, Check)"
+        ]
+    );
     let [first, second] = told.as_slice() else {
         panic!("{told:?}");
     };
@@ -992,14 +1178,18 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let own = token(&served.told().pop().expect("a tell"));
+    let own = token(&served.tell(&FIRST_EVENT));
     let other = IdRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
     served.send(2, vec![read(&other)]);
     let not_there = ended(request(2), Outcome::NotThere);
     assert_eq!(served.bench.did(), [Did::Sent(not_there)]);
     served.send(3, vec![read(&other), read(&own)]);
     served.work();
-    let sent = served.bench.sent().pop().expect("an answer");
+    let (mut sent, rest) = served.bench.sent_and();
+    assert_eq!(shape(&rest), ["Gave(2, Steps(3))"]);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let sent = sent.remove(0);
+    assert_eq!(sent.number, request(3));
     let Part::Final(Outcome::Result(results)) = sent.part else {
         panic!("{sent:?}");
     };
@@ -1015,12 +1205,16 @@ fn gone() -> Item {
 }
 
 /// The items sent, and no other message.
-fn items(sent: Vec<Answer>) -> Vec<Item> {
+/// The items sent, which were every message, and the shape of every other
+/// effect, for the test to assert.
+#[must_use = "a test asserts every effect"]
+fn items(served: &mut Served) -> (Vec<Item>, Vec<String>) {
+    let (sent, rest) = served.bench.sent_and();
     let items = sent.into_iter().map(|answer| match answer.part {
         Part::Item { item, .. } => item,
         part @ Part::Final(_) => panic!("{part:?}"),
     });
-    items.collect()
+    (items.collect(), shape(&rest))
 }
 
 #[test]
@@ -1038,7 +1232,9 @@ fn nothing_of_a_process_is_told_after_its_exit() {
     ];
     assert_eq!(served.bench.did(), checks);
     served.input(Input::Exited(KEY));
-    assert_eq!(text(&items(served.bench.sent())), text(&[gone()]));
+    let (items, rest) = items(&mut served);
+    assert_eq!(text(&items), text(&[gone()]));
+    assert_eq!(rest, ["Ended(2)"]);
     // Its check was running, and its element is released where it ran.
     served.now = FOREGROUND_HOLD_US;
     served.work();
@@ -1067,7 +1263,15 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
     served.process.0 = web.pid;
     served.uia(EventKind::UiaFocus);
     served.work();
-    let token = token(&served.told().pop().expect("a tell"));
+    let token = token(&served.tell(&[
+        "Awaits(ProcessKey { pid: Pid(7000), created: Some(1) })",
+        "Started(1)",
+        "Started(2)",
+        "sent 10 process 7000",
+        "Gave(1, Check)",
+        "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+        "sent 10 process 8120",
+    ]));
     served.send(2, vec![read(&token)]);
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(2))]);
     served.work();
@@ -1111,7 +1315,9 @@ fn a_replaced_listener_tells_which_processes_have_exited() {
     served.work();
     // It had gone before the listener started.
     served.input(Input::Exited(KEY));
-    assert_eq!(text(&items(served.bench.sent())), text(&[gone()]));
+    let (items, rest) = items(&mut served);
+    assert_eq!(text(&items), text(&[gone()]));
+    assert_eq!(rest, [""; 0]);
     served.input(Input::Exited(KEY));
     assert_eq!(served.bench.did(), []);
 }
@@ -1130,7 +1336,11 @@ fn a_process_with_a_reused_id_ends_the_one_before() {
     );
     served.process.1 = Some(running(2));
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
-    let told = items(served.bench.sent());
+    let (told, rest) = items(&mut served);
+    assert_eq!(
+        rest,
+        ["Awaits(ProcessKey { pid: Pid(8120), created: Some(2) })"]
+    );
     let [exited, known, Item::Event(_)] = told.as_slice() else {
         panic!("{told:?}");
     };
@@ -1150,7 +1360,15 @@ fn a_popups_end_is_told_once_its_window_has_gone() {
     let gone = WindowHandle(999);
     served.msaa(EventKind::PopupEnd, gone, NOTEPAD);
     // Of the desktop, as NVDA takes it.
-    assert_eq!(served.kinds(), [(EventKind::PopupEnd, 10)]);
+    let (kinds, rest) = served.kinds_and();
+    assert_eq!(kinds, [(EventKind::PopupEnd, 10)]);
+    assert_eq!(
+        rest,
+        [
+            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+            "sent 10 process 8120"
+        ]
+    );
     served.msaa(EventKind::Alert, gone, NOTEPAD);
     assert_eq!(served.bench.did(), []);
 }
@@ -1166,7 +1384,10 @@ fn a_windows_own_show_is_told_of_the_one_in_front() {
         object: -4,
         child: 0,
     };
-    let told = served.told().pop().expect("a tell");
+    let told = served.tell(&[
+        "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+        "sent 10 process 8120",
+    ]);
     assert_eq!(text(&told.object), text(&Told::Msaa(ids)));
     served.object(EventKind::Show, (TERMINAL, -2), NOTEPAD);
     assert_eq!(served.bench.did(), []);
@@ -1189,7 +1410,18 @@ fn an_event_replaces_one_whose_calls_wait() {
     ];
     assert_eq!(served.bench.did(), checks);
     served.work();
-    let kinds: Vec<_> = served.told().into_iter().map(|tell| tell.kind).collect();
+    let (told, rest) = served.told_and();
+    assert_eq!(
+        rest,
+        [
+            "Gave(1, Release(0, 1))",
+            "Gave(1, Release(0, 1))",
+            "Gave(1, Check)",
+            "Gave(1, Check)",
+            "Gave(1, Check)"
+        ]
+    );
+    let kinds: Vec<_> = told.into_iter().map(|tell| tell.kind).collect();
     let selected = EventKind::UiaElementSelected;
     let focus = EventKind::UiaFocus;
     assert_eq!(kinds, [selected, selected, focus, focus]);
@@ -1234,7 +1466,7 @@ fn two_workers_of_an_application_are_abandoned_at_most() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let token = token(&served.told().pop().expect("a tell"));
+    let token = token(&served.tell(&FIRST_EVENT));
     for number in 2..5 {
         served.send(number, vec![read(&token)]);
         served.cancel(number, CancelReason::ForegroundStop);
@@ -1259,7 +1491,7 @@ fn it_follows_no_object_and_drops_a_cancelled_barrier() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let token = token(&served.told().pop().expect("a tell"));
+    let token = token(&served.tell(&FIRST_EVENT));
     let object = step(Op::Follow(Box::new(Follow {
         of: Followed::Object {
             node: verbatim_model::peer::fixtures::sent(0, 1),
@@ -1291,7 +1523,7 @@ fn the_focus_walk_from_a_token_makes_no_new_connection() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
-    let token = token(&served.told().pop().expect("a tell"));
+    let token = token(&served.tell(&FIRST_EVENT));
     let before = served.bench.connections();
     let walk = Ancestors {
         subject: Subject::Token(token, Sealed::fixture()),
@@ -1303,7 +1535,9 @@ fn the_focus_walk_from_a_token_makes_no_new_connection() {
     };
     served.send(2, vec![step(walk.into())]);
     served.work();
-    let done = served.bench.result(2);
+    // It runs on the application's reading worker.
+    let (done, rest) = served.bench.result_and(2);
+    assert_eq!(rest, [Did::Gave(READING, Given::Steps(2))]);
     let [Done::Ancestors(walked)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -1313,4 +1547,15 @@ fn the_focus_walk_from_a_token_makes_no_new_connection() {
     assert_eq!(windows.collect::<Vec<_>>(), [31, 30]);
     assert_eq!(walked.end, WalkEnd::Top);
     assert_eq!(served.bench.connections(), before);
+}
+
+/// The rig's own check: an effect never taken fails the test at its end.
+/// One taken and discarded is refused when the test is built, since the
+/// bench's `did` must be used.
+#[test]
+#[should_panic(expected = "effects never taken: [Gave(0, Register(10))]")]
+fn an_effect_never_taken_fails_the_test() {
+    let mut served = Served::new();
+    served.send(10, vec![follow(KINDS, &[])]);
+    served.work();
 }

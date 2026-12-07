@@ -166,7 +166,11 @@ fn a_caret_key_is_read_once_its_effect_shows() {
     assert_eq!(served.outpost.next_due(), Some(Time(1_020_400)));
     served.now = 1_020_400;
     served.due();
-    let done = served.bench.result(2);
+    let (done, rest) = served.bench.result_and(2);
+    assert_eq!(
+        shape(&rest),
+        ["Gave(0, Look(2))", "Gave(0, Look(2))", "Gave(0, Look(2))"]
+    );
     let [
         Done::WaitForCaret(waited),
         Done::Caret(now),
@@ -231,7 +235,16 @@ fn a_key_that_collapses_a_selection_has_had_its_effect() {
     done.expect("the recording has the act");
     served.now = 4_000_000;
     watching(&mut served, 5_000_000, None, 2);
-    let done = served.bench.result(3);
+    let (done, rest) = served.bench.result_and(3);
+    assert_eq!(
+        shape(&rest),
+        [
+            "Gave(0, Steps(20))",
+            "Gave(1, Register(20))",
+            "Gave(0, Look(3))",
+            "Gave(0, Look(3))"
+        ]
+    );
     // The second watch looks at once, as the first did.
     let effect = || Done::WaitForCaret(Waited::Effect);
     assert_eq!(text(&done), text(&[effect(), effect()]));
@@ -247,7 +260,17 @@ fn a_watchs_bound_is_counted_from_its_start() {
     assert_eq!(served.outpost.next_due(), Some(Time(600_000)));
     served.now = 600_000;
     served.due();
-    let done = served.bench.result(3);
+    let (done, rest) = served.bench.result_and(3);
+    assert_eq!(
+        shape(&rest),
+        [
+            "Gave(0, Steps(20))",
+            "Gave(1, Register(20))",
+            "Gave(0, Look(3))",
+            "Gave(0, Look(3))",
+            "Gave(0, Look(3))"
+        ]
+    );
     assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Bound)]));
 }
 
@@ -260,7 +283,7 @@ fn a_text_with_no_selection_has_no_caret() {
     let mut served = Served::over(NO_SELECTION, 2_500_000);
     served.send(1, vec![step(caret(Subject::Focus(Sealed::fixture())))]);
     served.work();
-    let sent = served.bench.sent().pop().expect("an answer");
+    let sent = served.answer(1);
     let Part::Final(Outcome::Result(results)) = sent.part else {
         panic!("{sent:?}");
     };
@@ -294,7 +317,16 @@ fn a_watch_that_finds_no_caret_goes_on_looking() {
     assert_eq!(served.outpost.next_due(), Some(Time(2_510_000)));
     served.now = 2_600_000;
     served.due();
-    let done = served.bench.result(3);
+    let (done, rest) = served.bench.result_and(3);
+    assert_eq!(
+        shape(&rest),
+        [
+            "Gave(0, Steps(20))",
+            "Gave(1, Register(20))",
+            "Gave(0, Look(3))",
+            "Gave(0, Look(3))"
+        ]
+    );
     assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Bound)]));
 }
 
@@ -318,7 +350,11 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
     );
     served.heard(20, EventKind::UiaTextChanged);
     served.work();
-    let done = served.bench.result(3);
+    let (done, rest) = served.bench.result_and(3);
+    assert_eq!(
+        shape(&rest),
+        ["sent 20 item", "Gave(0, Look(3))", "Gave(1, Release(0, 1))"]
+    );
     assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Effect)]));
     assert_eq!(served.outpost.next_due(), None);
 }
@@ -336,6 +372,8 @@ fn an_event_of_another_followed_node_brings_no_look_forward() {
         panic!("{done:?}");
     };
     served.follow(21, &parent[0].node);
+    let opened = ["Gave(0, Steps(21))", "Gave(1, Register(21))"];
+    assert_eq!(shape(&served.bench.did()), opened);
     watching(&mut served, 100_000, Some("one "), 1);
     served.now = 101_000;
     served.heard(21, EventKind::UiaTextChanged);
@@ -363,7 +401,16 @@ fn a_watched_node_that_is_read_again_still_brings_its_looks_forward() {
     let mut served = Served::new(0);
     watching(&mut served, 100_000, Some("one "), 1);
     served.now = 101_000;
-    served.focus(4);
+    let (_, rest) = served.focus_and(4);
+    assert_eq!(
+        shape(&rest),
+        [
+            "Gave(0, Steps(20))",
+            "Gave(1, Register(20))",
+            "Gave(0, Look(3))",
+            "Gave(0, Steps(4))"
+        ]
+    );
     // The first event's element is kept, as another object again.
     for now in [102_000, 103_000] {
         served.now = now;
@@ -429,9 +476,10 @@ fn a_barrier_waits_for_a_caret_watch() {
     served.now = 101_000;
     served.heard(20, EventKind::UiaTextChanged);
     served.work();
-    let sent = served.bench.sent().into_iter();
-    let numbers: Vec<_> = sent.map(|answer| answer.number).collect();
+    let (sent, rest) = served.bench.sent_and();
+    let numbers: Vec<_> = sent.into_iter().map(|answer| answer.number).collect();
     assert_eq!(numbers, [20, 3, 4].map(request));
+    assert_eq!(shape(&rest), ["Gave(0, Look(3))", "Gave(1, Release(0, 1))"]);
 }
 
 #[test]
@@ -453,7 +501,7 @@ fn an_act_past_its_due_time_fails() {
         }
         served.input(Input::Core(batch));
         served.work();
-        let sent = served.bench.sent().pop().expect("an answer");
+        let sent = served.answer(number);
         let Part::Final(Outcome::Result(results)) = sent.part else {
             panic!("{sent:?}");
         };
@@ -547,7 +595,7 @@ fn a_step_is_skipped_for_its_condition_alone() {
     let (steps, expected): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
     served.send(2, steps);
     served.work();
-    let sent = served.bench.sent().pop().expect("an answer");
+    let sent = served.answer(2);
     let Part::Final(Outcome::Result(results)) = sent.part else {
         panic!("{sent:?}");
     };
@@ -646,6 +694,7 @@ fn an_edit_controls_text_is_not_built_yet() {
         now: 55_000_000,
     };
     served.input(Input::Due);
+    assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
     let edit = Subject::Msaa {
         ids: MsaaIds {
             window: WindowHandle(2_230_500),
@@ -656,7 +705,7 @@ fn an_edit_controls_text_is_not_built_yet() {
     };
     served.send(1, vec![step(caret(edit))]);
     served.work();
-    let sent = served.bench.sent().pop().expect("an answer");
+    let sent = served.answer(1);
     let Part::Final(Outcome::Result(results)) = sent.part else {
         panic!("{sent:?}");
     };
@@ -687,6 +736,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
             now: 260_000,
         };
         served.input(Input::Due);
+        assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
         let done = served.ask(
             1,
             vec![step(Op::Read(Box::new(Read {
@@ -734,6 +784,7 @@ fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
     };
     served.bench.busy.insert(edit);
     served.input(Input::Due);
+    assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
     let done = served.ask(
         1,
         vec![step(Op::Read(Box::new(Read {
@@ -768,6 +819,7 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
             now: 55_000_000,
         };
         served.input(Input::Due);
+        assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
         let edit = Subject::Msaa {
             ids: MsaaIds {
                 window: WindowHandle(2_230_500),
@@ -835,6 +887,7 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
         now: 55_000_000,
     };
     served.input(Input::Due);
+    assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
     let ids = |window, object| MsaaIds {
         window,
         object,
@@ -974,6 +1027,8 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
     };
     let screen = &screen[0].node;
     served.follow(20, screen);
+    let opened = ["Gave(0, Steps(20))", "Gave(1, Register(20))"];
+    assert_eq!(shape(&served.bench.did()), opened);
     let visible = || {
         step(Op::Visible(Box::new(Visible {
             subject: screen.into(),
@@ -993,7 +1048,10 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
     let own = platform.walk(&window, Walk::FirstChild, &Condition::Raw, &[]);
     let own = own.expect("a walk").expect("the terminal");
     served.heard_of(20, EventKind::TerminalChanged, own, None);
-    let told = served.bench.sent().pop().expect("a tell");
+    let (mut told, rest) = served.bench.sent_and();
+    assert_eq!(shape(&rest), ["Gave(1, Release(0, 1))"]);
+    assert_eq!(told.len(), 1, "{told:?}");
+    let told = told.remove(0);
     let Part::Item {
         item: Item::Event(tell),
         ..
@@ -1077,7 +1135,7 @@ fn a_window_that_is_not_there_is_no_object() {
     let mut served = Served::new(0);
     served.send(1, vec![read_of(msaa_window(99), Vec::new())]);
     served.work();
-    let sent = served.bench.sent().pop().expect("an answer");
+    let sent = served.answer(1);
     let Part::Final(Outcome::Result(results)) = sent.part else {
         panic!("{sent:?}");
     };

@@ -8,13 +8,13 @@ use verbatim_model::peer::batch::{
     BatchStep, Done, Follow, Followed, Op, Point, Read, ReadText, Subject,
 };
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{IdRef, Part, Time};
+use verbatim_model::peer::{Answer, IdRef, Part, Time};
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::tell::{AcceptanceFacts, Payload, TellWindow};
 use verbatim_model::{Pid, TextDetails, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, step};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
 use verbatim_reader_rules_rewrite::event::{About, Heard, Object};
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
@@ -37,6 +37,17 @@ pub fn shape(did: &[Did]) -> Vec<String> {
         did => format!("{did:?}"),
     });
     did.collect()
+}
+
+/// Checks that the effects beside request `number`'s answer were the job of
+/// its steps alone, given to whichever worker reads.
+#[track_caller]
+fn its_job(number: u64, rest: &[Did]) {
+    let one_job = matches!(rest, [Did::Gave(_, Given::Steps(steps))] if *steps == number);
+    assert!(
+        one_job,
+        "effects beside request {number}'s answer: {rest:?}"
+    );
 }
 
 /// More jobs than any test gives at one time.
@@ -140,22 +151,66 @@ impl Served {
         self.input(Input::Core(batch));
     }
 
-    /// Sends a batch, runs it, and takes its answer.
+    /// Sends a batch, runs it, and takes its answer: its effects were the
+    /// job of its steps and the answer.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
     pub fn ask(&mut self, number: u64, steps: Vec<BatchStep>) -> Vec<Done> {
-        self.send(number, steps);
-        self.work();
-        self.bench.result(number)
+        let (done, rest) = self.ask_and(number, steps);
+        its_job(number, &rest);
+        done
     }
 
-    /// Reads the focus, for a reference to it.
+    /// Takes the one answer to `number`, whatever its outcome: its effects
+    /// were the job of its steps and the answer.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
+    pub fn answer(&mut self, number: u64) -> Answer {
+        let (mut sent, rest) = self.bench.sent_and();
+        its_job(number, &rest);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        let answer = sent.remove(0);
+        assert_eq!(answer.number, request(number), "{answer:?}");
+        answer
+    }
+
+    /// Sends a batch, runs it, and takes its answer and every other effect,
+    /// the job of its steps among them, for the test to assert.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
+    pub fn ask_and(&mut self, number: u64, steps: Vec<BatchStep>) -> (Vec<Done>, Vec<Did>) {
+        self.send(number, steps);
+        self.work();
+        self.bench.result_and(number)
+    }
+
+    /// Reads the focus, for a reference to it: its effects were the job of
+    /// its steps and the answer.
     ///
     /// # Panics
     ///
     /// When it is not read.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
     pub fn focus(&mut self, number: u64) -> IdRef {
-        match self.ask(number, vec![step(focus())]).pop() {
-            Some(Done::Read(read)) => read.node,
-            done => panic!("{done:?}"),
+        let (node, rest) = self.focus_and(number);
+        its_job(number, &rest);
+        node
+    }
+
+    /// Reads the focus, for a reference to it, and takes every other
+    /// effect, for the test to assert.
+    ///
+    /// # Panics
+    ///
+    /// When it is not read.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
+    pub fn focus_and(&mut self, number: u64) -> (IdRef, Vec<Did>) {
+        let (mut done, rest) = self.ask_and(number, vec![step(focus())]);
+        match done.pop() {
+            Some(Done::Read(read)) if done.is_empty() => (read.node, rest),
+            read => panic!("{read:?} after {done:?}"),
         }
     }
 

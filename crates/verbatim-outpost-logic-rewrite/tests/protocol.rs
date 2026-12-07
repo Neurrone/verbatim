@@ -225,7 +225,10 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
 
     let both = |served: &mut Served, number| {
         let steps = vec![step(Ping {}.into()), step(Barrier {}.into())];
-        text(&served.ask(number, steps))
+        // The root answers both, with no job.
+        let (done, rest) = served.ask_and(number, steps);
+        assert_eq!(rest, []);
+        text(&done)
     };
     assert_eq!(both(&mut served, 4), text(&[vitals(1), Done::Barrier(())]));
     served.input(Input::Completed(worker, late));
@@ -284,16 +287,17 @@ fn a_hung_window_is_reported_and_its_event_told() {
         let (kind, hung) = (EventKind::UiaTextChanged, Some(hung.clone()));
         served.heard_of(20, kind, element, hung);
     }
+    // The events told, and every other effect.
     let reports = |served: &mut Served| {
-        let sent = served.bench.sent().into_iter();
-        let told = sent.filter_map(|answer| match answer.part {
+        let (sent, rest) = served.bench.sent_and();
+        let told = sent.into_iter().map(|answer| match answer.part {
             Part::Item {
                 item: Item::Event(tell),
                 ..
-            } => Some((tell.kind, tell.object)),
-            _ => None,
+            } => (tell.kind, tell.object),
+            part => panic!("{part:?}"),
         });
-        told.collect::<Vec<_>>()
+        (told.collect::<Vec<_>>(), shape(&rest))
     };
     let report = || {
         let ids = MsaaIds {
@@ -307,12 +311,18 @@ fn a_hung_window_is_reported_and_its_event_told() {
         let runtime_id = RuntimeId(vec![42, 31]);
         (EventKind::UiaTextChanged, Told::Followed { runtime_id })
     };
-    let first = reports(&mut served);
-    assert_eq!(first.len(), 63);
-    assert_eq!(text(&&first[..2]), text(&[report(), changed()]));
+    let (first, rest) = reports(&mut served);
+    // Each event is told after its window's report, as far as room allows.
+    let told = std::iter::repeat_with(|| [report(), changed()]).take(32);
+    let mut told: Vec<_> = told.flatten().collect();
+    told.pop();
+    assert_eq!(text(&first), text(&told));
+    assert_eq!(rest, ["Gave(1, Release(0, 1))"]);
     let ack = served.bench.hold(64, &[node]);
     served.input(Input::Core(ack));
-    assert_eq!(text(&reports(&mut served)), text(&[report(), changed()]));
+    let (then, rest) = reports(&mut served);
+    assert_eq!(text(&then), text(&[report(), changed()]));
+    assert_eq!(rest, [""; 0]);
 }
 
 #[test]
@@ -378,7 +388,10 @@ fn a_cancelled_follow_tells_no_more() {
         [Did::Gave(REGISTERING, Given::Unregister(20))]
     );
     served.heard(20, EventKind::UiaTextChanged);
-    assert!(served.bench.sent().is_empty());
+    assert_eq!(
+        served.bench.did(),
+        [Did::Logged("an event of a follow that has ended")]
+    );
 }
 
 /// How far a follow has come.
@@ -452,7 +465,11 @@ fn a_follow_goes_on_from_each_stage_until_it_is_open() {
         served.work();
         assert_eq!(served.bench.did(), did, "{stage:?}");
         served.heard(20, EventKind::UiaTextChanged);
-        assert_eq!(served.bench.sent().len(), 1, "{stage:?}");
+        assert_eq!(
+            shape(&served.bench.did()),
+            ["sent 20 item", "Gave(1, Release(0, 1))"],
+            "{stage:?}"
+        );
     }
 }
 
@@ -542,8 +559,7 @@ fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
     served.follow(20, &read.node);
     assert_eq!(served.bench.registered().count(), 0);
     // Open: it was sent no ending.
-    let sent = served.bench.sent();
-    assert!(sent.is_empty(), "{sent:?}");
+    assert_eq!(shape(&served.bench.did()), ["Gave(0, Steps(20))"]);
     let cancel = served.bench.cancel(20, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     served.work();
@@ -604,12 +620,18 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
     for _ in 1..64 {
         served.heard(20, EventKind::UiaPropertyChanged);
     }
-    assert_eq!(served.bench.sent().len(), 63);
+    let did = [
+        &["sent 20 item"][..],
+        &["Gave(1, Release(0, 1))"][..],
+        &["sent 20 item"; 62][..],
+    ]
+    .concat();
+    assert_eq!(shape(&served.bench.did()), did);
     served.heard(20, EventKind::UiaTextChanged);
     served.heard(20, EventKind::UiaTextSelectionChanged);
     // The newer of a kind replaces the older, and comes last.
     served.heard(20, EventKind::UiaTextChanged);
-    assert!(served.bench.sent().is_empty());
+    assert_eq!(shape(&served.bench.did()), [""; 0]);
     let ack = served.bench.hold(1, &[node]);
     served.input(Input::Core(ack));
     let kind = |answer: &Answer| match &answer.part {
@@ -619,12 +641,17 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
         } => tell.kind,
         part => panic!("{part:?}"),
     };
-    let kinds = |sent: Vec<Answer>| sent.iter().map(kind).collect::<Vec<_>>();
+    // The kinds told, and every other effect.
+    let kinds = |served: &mut Served| {
+        let (sent, rest) = served.bench.sent_and();
+        (sent.iter().map(kind).collect::<Vec<_>>(), shape(&rest))
+    };
     let selection = EventKind::UiaTextSelectionChanged;
-    assert_eq!(kinds(served.bench.sent()), [selection]);
+    assert_eq!(kinds(&mut served), (vec![selection], Vec::new()));
     let ack = served.bench.hold(3, &[node]);
     served.input(Input::Core(ack));
-    assert_eq!(kinds(served.bench.sent()), [EventKind::UiaTextChanged]);
+    let changed = EventKind::UiaTextChanged;
+    assert_eq!(kinds(&mut served), (vec![changed], Vec::new()));
 }
 
 /// A barrier's answer says that all before it is sent.

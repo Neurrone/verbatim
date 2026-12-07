@@ -262,23 +262,73 @@ impl Bench {
         })
     }
 
-    /// Takes the messages sent.
+    /// Takes the messages sent, which were every effect.
+    ///
+    /// # Panics
+    ///
+    /// When there was any other effect.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
     pub fn sent(&mut self) -> Vec<Answer> {
-        let sent = self.did().into_iter().filter_map(|did| match did {
-            Did::Sent(answer) => Some(answer),
-            _ => None,
+        let sent = self.did().into_iter().map(|did| match did {
+            Did::Sent(answer) => answer,
+            did => panic!("an effect other than a message: {did:?}"),
         });
         sent.collect()
     }
 
-    /// Takes a batch's answer, the one message sent, each step done.
+    /// Takes the messages sent, and every other effect in order, for the
+    /// test to assert.
+    #[must_use = "a test asserts every effect"]
+    pub fn sent_and(&mut self) -> (Vec<Answer>, Vec<Did>) {
+        let mut sent = Vec::new();
+        let mut rest = Vec::new();
+        for did in self.did() {
+            match did {
+                Did::Sent(answer) => sent.push(answer),
+                did => rest.push(did),
+            }
+        }
+        (sent, rest)
+    }
+
+    /// Takes a batch's answer, which was the one effect, each step done.
     ///
     /// # Panics
     ///
-    /// When it is not.
+    /// When it was not.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
     pub fn result(&mut self, number: u64) -> Vec<Done> {
-        let answer = self.sent().pop().expect("an answer");
-        assert_eq!(answer.number, request(number), "{answer:?}");
+        let (done, rest) = self.result_and(number);
+        assert_eq!(rest, [], "effects beside request {number}'s answer");
+        done
+    }
+
+    /// Takes a batch's answer, each step done, and every other effect in
+    /// order, for the test to assert.
+    ///
+    /// # Panics
+    ///
+    /// When the request was not answered exactly once, or a step was not
+    /// done.
+    #[must_use = "a test asserts every effect"]
+    #[track_caller]
+    pub fn result_and(&mut self, number: u64) -> (Vec<Done>, Vec<Did>) {
+        let mut answers = Vec::new();
+        let mut rest = Vec::new();
+        for did in self.did() {
+            match did {
+                Did::Sent(answer) if answer.number == request(number) => answers.push(answer),
+                did => rest.push(did),
+            }
+        }
+        assert_eq!(
+            answers.len(),
+            1,
+            "request {number} answered not once: {answers:?}"
+        );
+        let answer = answers.remove(0);
         let Part::Final(Ending::Result(results)) = answer.part else {
             panic!("{answer:?}");
         };
@@ -286,7 +336,7 @@ impl Bench {
             StepOutcome::Done(done) => done,
             missed => panic!("{missed:?}"),
         });
-        done.collect()
+        (done.collect(), rest)
     }
 
     /// Checks that the world answered every read.
@@ -297,5 +347,26 @@ impl Bench {
     #[track_caller]
     pub fn no_misses(&self) {
         assert_eq!(self.server.borrow().misses(), []);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use verbatim_model::peer::batch::Results;
+
+    /// The bench's own check: a request answered twice fails its result,
+    /// since every request has one answer.
+    #[test]
+    #[should_panic(expected = "request 1 answered not once")]
+    fn a_request_answered_twice_fails_its_result() {
+        let world = include_str!("../tests/worlds/readers.jsonl");
+        let mut bench = Bench::new(world).expect("the world loads");
+        let answer = || Answer {
+            number: request(1),
+            part: Part::Final(Ending::Result(Results { steps: Vec::new() })),
+        };
+        bench.take(vec![Effect::Send(answer()), Effect::Send(answer())]);
+        let _ = bench.result(1);
     }
 }

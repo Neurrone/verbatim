@@ -114,7 +114,7 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     rig.does(move |cx| cx.review_to(&older, Review::Unset))
         .nothing();
     assert_eq!(review(&mut rig), "text");
-    assert_eq!(not_focused(&rig).len(), 1);
+    assert_eq!(not_focused(&rig), [&Decision::NotFocused(NotKept::Review)]);
 }
 
 /// Asserting that `Focus::review` is `None` once detached would pass by

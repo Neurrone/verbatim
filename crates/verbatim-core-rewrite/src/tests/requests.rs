@@ -449,7 +449,10 @@ fn an_event_under_the_desktops_watch_reaches_its_job() {
     rig.tell(follow, EventKind::Selection, 7).nothing();
     assert_eq!(rig.woke(), []);
     let told = rig.read(|core| core.features.probe.told().to_vec());
-    assert_eq!(told.len(), 1);
+    assert_eq!(
+        format!("{told:?}"),
+        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(5))") }]"#
+    );
 }
 
 /// What it is told before then is no ending, and reaches its job.
@@ -459,7 +462,11 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     let watch = watch_node(&mut rig);
     let tell = fixtures::tell(EventKind::NameChange, 7);
     rig.item(APP, watch, Item::Event(Box::new(tell))).nothing();
-    assert_eq!(rig.driver.core().features.probe.told().len(), 1);
+    let told = format!("{:?}", rig.driver.core().features.probe.told());
+    assert_eq!(
+        told,
+        r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(6))") }]"#
+    );
     assert_eq!(rig.decisions, []);
     rig.answer(APP, Outcome::Ended(EndReason::FollowEnded))
         .nothing();
@@ -956,7 +963,12 @@ fn a_full_window_is_acknowledged() {
         ["ack Listener"]
     );
     let side = &rig.peers[&rig.generation(Peer::Listener)];
-    assert_eq!(side.kept.len(), 2, "the record names the last two alone");
+    let kept = format!("{:?}", side.kept);
+    assert_eq!(
+        kept,
+        r#"{Id { keeper: Root, number: 63 }: Position(63), Id { keeper: Root, number: 64 }: Position(64)}"#,
+        "the record names the last two alone"
+    );
 }
 
 /// An ask the shell refuses to send tells the reader nothing.

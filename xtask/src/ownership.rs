@@ -569,15 +569,10 @@ fn expand(tree: &str) -> Vec<String> {
 /// covered crate may (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"): the
 /// two cost measurements, which time with `Instant`;
 /// the replay fixtures' tests, which read their files; the mint's own test;
-/// the conformance corpus's reader and its test; and the reducer rigs of
-/// Core, the outpost and the listener, whose end fails a test with an
-/// effect left unasserted unless the test already failed, since a second
-/// panic would abort every test (Claude, 2026-12-07). The rule of whole modules excepts them too, but for the
-/// mint's test, which names no module.
-const EXCEPTIONS: [&str; 11] = [
-    "crates/verbatim-core-rewrite/src/tests.rs",
-    "crates/verbatim-outpost-logic-rewrite/tests/served/mod.rs",
-    "crates/verbatim-listener-logic-rewrite/tests/protocol.rs",
+/// and the conformance corpus's reader and its test. The rule of whole
+/// modules excepts them too, but for the mint's test, which names no module.
+/// [`RIGS`] may `expect` the two lints as well.
+const EXCEPTIONS: [&str; 8] = [
     "crates/verbatim-text/tests/terminal_cost.rs",
     "crates/verbatim-core/tests/terminal_cost.rs",
     "crates/verbatim-core/tests/replay_fixture.rs",
@@ -587,6 +582,20 @@ const EXCEPTIONS: [&str; 11] = [
     "crates/verbatim-term-sim/src/conformance.rs",
     "crates/verbatim-term-sim/tests/conformance.rs",
 ];
+
+/// The reducer rigs of Core, the outpost and the listener, which may
+/// `expect` the two disallowed lints to name [`PANICKING`] and nothing else
+/// of a forbidden module: each rig's end fails a test with an effect left
+/// unasserted unless the test already failed, since a second panic would
+/// abort every test (Claude, 2026-12-07).
+const RIGS: [&str; 3] = [
+    "crates/verbatim-core-rewrite/src/tests.rs",
+    "crates/verbatim-outpost-logic-rewrite/tests/served/mod.rs",
+    "crates/verbatim-listener-logic-rewrite/tests/protocol.rs",
+];
+
+/// The one path of a forbidden module that [`RIGS`] may name.
+const PANICKING: &str = "std::thread::panicking";
 
 /// The mint's own test, in [`EXCEPTIONS`] but held to the rule of whole
 /// modules.
@@ -788,7 +797,8 @@ fn determinism_findings(path: &str, source: &str) -> Vec<String> {
         .map(|line| strip_strings(&strip_comments(line)))
         .collect();
     let excepted = EXCEPTIONS.contains(&path);
-    let mut found = silencing_findings(&code, excepted);
+    let rig = RIGS.contains(&path);
+    let mut found = silencing_findings(&code, excepted || rig);
     if !excepted || path == MINT_TEST {
         for (line, used) in uses(&code) {
             if forbidden_std(&used) {
@@ -797,7 +807,7 @@ fn determinism_findings(path: &str, source: &str) -> Vec<String> {
         }
         for (index, line) in code.iter().enumerate() {
             for written in std_paths(line) {
-                if forbidden_std(&written) {
+                if forbidden_std(&written) && !(rig && written == PANICKING) {
                     found.push(format!("{}: names `{written}`", index + 1));
                 }
             }
@@ -1166,6 +1176,30 @@ fn after() { GetMessageW(); }
         assert_eq!(
             determinism_findings("crates/verbatim-core/tests/terminal_cost.rs", source),
             Vec::<String>::new()
+        );
+    }
+
+    /// A reducer rig may name whether its thread is panicking, and no other
+    /// path of a forbidden module.
+    #[test]
+    fn a_rig_names_only_whether_its_thread_is_panicking() {
+        let source = "use std::env;\nfn a() {\n    let failed = std::thread::panicking();\n    let at = std::time::Instant::now();\n}\n";
+        assert_eq!(
+            determinism_findings(RIGS[1], source),
+            [
+                "1: uses `std::env`",
+                "1: names `std::env`",
+                "4: names `std::time::Instant::now`"
+            ]
+        );
+        assert_eq!(
+            determinism_findings("crates/verbatim-core/src/a.rs", source),
+            [
+                "1: uses `std::env`",
+                "1: names `std::env`",
+                "3: names `std::thread::panicking`",
+                "4: names `std::time::Instant::now`"
+            ]
         );
     }
 

@@ -290,7 +290,24 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
     );
     let held = held(&mut rig);
     assert!(held.detached);
-    assert_eq!(held.line.len(), 5);
+    // The UI Automation entries keep their identities; the MSAA ones, whose
+    // reader ended, are left with none.
+    let line = held
+        .line
+        .iter()
+        .map(|entry| (entry.identity.as_deref(), entry.window));
+    let element = |n| format!("Identity(Element(RuntimeId([42, {n}])))");
+    let (first, second) = (element(1), element(2));
+    assert_eq!(
+        line.collect::<Vec<_>>(),
+        [
+            (Some(first.as_str()), 1),
+            (Some(second.as_str()), 1),
+            (None, 1),
+            (None, 5),
+            (None, 5)
+        ]
+    );
 }
 
 #[test]
