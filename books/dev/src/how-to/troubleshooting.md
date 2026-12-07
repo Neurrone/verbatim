@@ -126,7 +126,10 @@ appears only once the old process answers. A process killed just after it
 opened its window can leave its hand-off behind, and the next launch then
 waits 5 s before opening a process of its own. So when a scenario fails
 with "no window titled verbatim-e2e-... opened", look for any
-`Notepad.exe` process, not for a Notepad window (2026-12-07).
+`Notepad.exe` process, not for a Notepad window (2026-12-07). `cargo xtask
+scenario nvda` refuses to start a run of a scenario with a Notepad fixture
+while any `Notepad.exe` is alive, and names each live one, with its process
+id and start time, when such a run fails.
 
 **Crash dumps.** Any of Verbatim's own processes that exits unexpectedly
 during a scenario fails it, read from the exits the agent records for

@@ -8,9 +8,11 @@ use std::process::{Command, ExitCode};
 use verbatim_e2e::nvda_run::{self, COMMIT_ENV, ENV, RUNS};
 use verbatim_e2e::{artifacts, scenario_file};
 use verbatim_scenario::files::{self, Found};
+use verbatim_scenario::scenario::Fixture;
 use verbatim_scenario::{accept, speech};
 
 use crate::agent::{self, Agent};
+use crate::notepads;
 use crate::workspace_root;
 
 const USAGE: &str =
@@ -62,7 +64,19 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
     let _agent = Agent::start(root, &logs, agent::PORT)?;
     for found in found {
         let name = &found.scenario.name;
+        let mut fixtures = found.scenario.fixtures.iter();
+        let notepad = fixtures.any(|fixture| matches!(fixture, Fixture::Notepad(_)));
         for run in RUNS {
+            if notepad {
+                let live = notepads::live()?;
+                if !live.is_empty() {
+                    let heading = format!(
+                        "{name}: before run {run}, a Notepad is running, to which a new one \
+                         would hand its window (books/dev/src/how-to/troubleshooting.md):"
+                    );
+                    return Err(notepads::listed(&heading, &live));
+                }
+            }
             println!("xtask scenario: {name} with NVDA, run {run}");
             let test = Command::new(env!("CARGO"))
                 .args(["test", "-p", "verbatim-e2e", "--test", "e2e", "--"])
@@ -75,7 +89,16 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
                 .status()
                 .map_err(|error| error.to_string())?;
             if !test.success() {
-                return Err(format!("{name}: run {run} made no recording"));
+                let failed = format!("{name}: run {run} made no recording");
+                if !notepad {
+                    return Err(failed);
+                }
+                // A launch that opened no window waited on one of these.
+                let live = notepads::live()?;
+                if live.is_empty() {
+                    return Err(format!("{failed}; no Notepad.exe is alive"));
+                }
+                return Err(notepads::listed(&format!("{failed}; alive now:"), &live));
             }
         }
         nvda_run::keep(found).map_err(|error| format!("{name}: {error}"))?;

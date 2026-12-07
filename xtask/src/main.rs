@@ -149,6 +149,8 @@ mod group;
 #[cfg(windows)]
 mod local_e2e;
 #[cfg(windows)]
+mod notepads;
+#[cfg(windows)]
 mod nvda;
 #[cfg(windows)]
 mod park;
