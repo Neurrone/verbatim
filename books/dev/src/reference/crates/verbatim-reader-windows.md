@@ -128,10 +128,14 @@ under the refusing gate (`Refusing`, a call gate whose charge is always
 dead), with the listener's `WinEvent` kinds over the desktop or an outpost's
 windows' destruction on its application.
 
-The `waiter` module's `Waiters`, on the main thread, open each run
-(`ProcessRun`) the root awaits and hand its handle to a waiter thread with
-room, which waits on up to 63 and tells each exit; one that has exited
-already, or whose id names a later process, is told at once.
+The shell opens each run (`ProcessRun`) the root awaits and waits on its
+handle on Windows' thread pool (`verbatim-win32`'s `ExitWait`), whose
+callback only posts the exit to the main thread's inbox; one that has
+exited already, or whose id names a later process, is told at once. The
+shell holds each wait in its table, keyed by the run, until the exit is
+told (`docs/design/protocol.md`, change 17, for why there and not in the
+root's record); the root awaits each run once, while it is watched, so
+each exit is told once, and a second wait on one run is logged as a defect.
 
 ## The shell and the executables
 
@@ -148,8 +152,8 @@ crew posts (reader-rules' `Posted`). At
 the end of Core's pipe, an undecodable frame or a failed write it ends
 cleanly: every worker sent its end and joined, abandoned ones included;
 then every keyed registration closed, so that a `Register` job a worker
-still held opens none after the close; the hooks removed; the waiters
-ended; and the process ended without detach code, which releases nothing
+still held opens none after the close; the hooks removed; the exit waits
+cancelled; and the process ended without detach code, which releases nothing
 the root holds. A panic on one of its own threads ends the process
 through `install_panic_hook`, before any unwinding.
 

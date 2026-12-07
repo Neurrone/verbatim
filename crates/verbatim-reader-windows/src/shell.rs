@@ -9,8 +9,10 @@
 //! ended without running DLLs' detach code.
 //!
 //! The main thread holds no fact but the root: the worker table holds only
-//! each live worker's channel, lease and thread, and the waiters only the
-//! handles the root asked to wait on.
+//! each live worker's channel, lease and thread, and the exit waits only
+//! the processes the root asked to wait on, each a wait on Windows' thread
+//! pool that posts the exit to the main thread's inbox
+//! (`docs/design/protocol.md`, change 17).
 
 use std::collections::BTreeMap;
 use std::os::windows::io::OwnedHandle;
@@ -34,10 +36,10 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_uia::{Mta, Registration};
+use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
 
 use crate::events::{Delivered, Hearing, Hooked, Hooks, refuse_calls};
 use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
-use crate::waiter::Waiters;
 use crate::worker::{self, Done, Lease, ToWorker};
 
 /// What a root takes.
@@ -78,9 +80,9 @@ enum Item {
     /// A worker that could not start, with why.
     Unstarted(WorkerId, String),
     Delivered(Delivered),
-    /// A process's exit, told by the waiter at this place, or by the main
-    /// thread itself for one that had exited.
-    Exited(Option<usize>, ProcessRun),
+    /// A process's exit, told by its wait, or by the main thread itself for
+    /// one that had exited.
+    Exited(ProcessRun),
 }
 
 /// Why the reader ends.
@@ -119,7 +121,7 @@ enum Leased {
 }
 
 /// Ends the process at a panic on one of the reader's own threads (its main
-/// thread, which runs the root, and its workers, hook thread and waiters,
+/// thread, which runs the root, and its workers and hook thread,
 /// each named `verbatim-…`), logging it first, before any unwinding, so
 /// that no object the root holds is released on the main thread. A panic on one of
 /// UI Automation's threads goes on to the default hook and is caught by the
@@ -184,7 +186,9 @@ struct Shell<M, F> {
     workers: BTreeMap<WorkerId, Live>,
     /// The threads of workers sent their end and not yet joined.
     ended: Vec<JoinHandle<()>>,
-    waiters: Waiters,
+    /// The wait on each process whose exit the root awaits, until it is
+    /// told; its drop cancels it.
+    exits: BTreeMap<ProcessRun, ExitWait>,
     /// The inbox's items not stepped when the reader came to its end, kept
     /// unreleased until the process ends.
     left: Vec<Item>,
@@ -205,10 +209,6 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             let _ = delivering.send(Item::Delivered(delivered));
         });
         let hearing = Hearing::new(&mta, deliver).map_err(std::io::Error::other)?;
-        let exiting = inbox.clone();
-        let waiters = Waiters::new(Arc::new(move |at, key| {
-            let _ = exiting.send(Item::Exited(at, key));
-        }));
         let reader = PortReader::new(port.associate(commands)?);
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
@@ -221,7 +221,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             writer,
             workers: BTreeMap::new(),
             ended: Vec::new(),
-            waiters,
+            exits: BTreeMap::new(),
             left: Vec::new(),
             hearing,
             platform,
@@ -266,10 +266,10 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                             return Err(Ending::WorkerUnstarted(worker, error));
                         }
                         Item::Delivered(delivered) => ShellInput::Delivered(delivered),
-                        Item::Exited(at, key) => {
-                            if let Some(at) = at {
-                                self.waiters.exited(at);
-                            }
+                        Item::Exited(key) => {
+                            // Its wait has called back, so its drop waits on
+                            // no more than that call's return.
+                            drop(self.exits.remove(&key));
                             ShellInput::Exited(key)
                         }
                     };
@@ -388,15 +388,53 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 Some(live) => live.lease = Leased::Dropped,
                 None => defect("the abandonment of a worker the shell has no channel for"),
             },
-            Effect::Await(run) => {
-                if let Err(error) = self.waiters.await_exit(run) {
-                    tracing::error!(target: DEFECT_TARGET, %error,
-                        "a process's exit cannot be waited for");
-                }
-            }
+            Effect::Await(run) => self.await_exit(run),
             Effect::Log(what) => tracing::debug!(what, "the root dropped something"),
         }
         Ok(())
+    }
+
+    /// Tells the root when `run`'s process exits: at once for one that has,
+    /// or whose id names a later process now; otherwise by a wait on
+    /// Windows' thread pool, which posts the exit to the inbox.
+    fn await_exit(&mut self, run: ProcessRun) {
+        let exiting = match open_to_wait(run.pid.0, run.created) {
+            Opened::Running(exiting) => exiting,
+            Opened::Exited => {
+                let _ = self.inbox.send(Item::Exited(run));
+                return;
+            }
+            Opened::Refused => {
+                tracing::debug!(
+                    pid = run.pid.0,
+                    "a process to wait for cannot be opened now"
+                );
+                return;
+            }
+            // It may run, so its exit is not told; it is not waited on.
+            Opened::Failed(error) => {
+                tracing::warn!(pid = run.pid.0, %error,
+                    "a process to wait for could not be opened");
+                return;
+            }
+        };
+        let inbox = self.inbox.clone();
+        match ExitWait::start(exiting, move || {
+            let _ = inbox.send(Item::Exited(run));
+        }) {
+            Ok(wait) => {
+                // The root awaits each run once, while it is watched, so a
+                // run already waited on is a defect of the root's.
+                if self.exits.insert(run, wait).is_some() {
+                    tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
+                        "a run already waited on was awaited again");
+                }
+            }
+            // A failure of Windows' pool, such as no memory, outside
+            // Verbatim's code: the run's exit is not told.
+            Err(error) => tracing::warn!(pid = run.pid.0, %error,
+                "a process's exit cannot be waited for"),
+        }
     }
 
     /// Joins each ended worker's thread that has finished, which does not
@@ -439,7 +477,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     /// abandoned ones included, so that no call is cut off; then every
     /// registration closed, which waits for running callbacks, after the
     /// workers so that a `Register` job they still held opens none after
-    /// the close; the hooks removed; the waiters ended; and the process ended
+    /// the close; the hooks removed; the exit waits cancelled; and the process ended
     /// without detach code, which releases nothing the root holds, nor the
     /// inbox's items left.
     fn end(mut self, ending: &Ending, hooks: Option<Hooks>) -> ! {
@@ -453,7 +491,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         }
         Registration::close_every_key();
         drop(hooks);
-        self.waiters.end();
+        drop(std::mem::take(&mut self.exits));
         end_without_detach(code)
     }
 }
@@ -556,7 +594,7 @@ mod tests {
                 pid: Pid(4),
                 created: 1,
             };
-            shell.inbox.send(Item::Exited(None, run)).expect("queued");
+            shell.inbox.send(Item::Exited(run)).expect("queued");
             let mut root = Overdue::default();
             while !root.stepped.contains(&"exited") {
                 shell.turn(&mut root).expect("a turn");
@@ -641,7 +679,7 @@ mod tests {
                 pid: Pid(4),
                 created: 1,
             };
-            shell.inbox.send(Item::Exited(None, run)).expect("queued");
+            shell.inbox.send(Item::Exited(run)).expect("queued");
             let mut root = Counting::default();
             let ending = loop {
                 if let Err(ending) = shell.turn(&mut root) {

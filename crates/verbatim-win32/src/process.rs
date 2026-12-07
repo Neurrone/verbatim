@@ -1,19 +1,20 @@
 //! What Windows says of a process by its id, read with local calls: whether
 //! it runs, when it was created and its executable, as the readers tell
 //! Core of a process they meet (`verbatim_model::peer::Running`); and a
-//! wait for processes' exits ([`open_to_wait`], [`wait_any`]), as a
-//! reader's waiter thread makes it.
+//! wait for a process's exit on Windows' thread pool ([`open_to_wait`],
+//! [`ExitWait`]; `docs/design/protocol.md`, change 17).
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use windows::Win32::Foundation::{
     CloseHandle, E_ACCESSDENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, FILETIME,
-    HANDLE, STILL_ACTIVE, WAIT_FAILED, WAIT_OBJECT_0,
+    HANDLE, STILL_ACTIVE,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess,
+    CloseThreadpoolWait, CreateThreadpoolWait, GetExitCodeProcess, GetProcessTimes, OpenProcess,
     PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, SetEvent, WaitForMultipleObjects,
+    PROCESS_SYNCHRONIZE, PTP_CALLBACK_INSTANCE, PTP_WAIT, QueryFullProcessImageNameW,
+    SetThreadpoolWait, WaitForThreadpoolWaitCallbacks,
 };
 use windows::core::PWSTR;
 
@@ -148,7 +149,7 @@ fn image(handle: HANDLE, units: usize) -> windows::core::Result<String> {
     }
 }
 
-/// A process opened to wait for its exit ([`wait_any`]).
+/// A process opened to wait for its exit ([`ExitWait`]).
 #[derive(Debug)]
 pub struct Exiting(OwnedHandle);
 
@@ -186,81 +187,94 @@ pub fn open_to_wait(pid: u32, created: u64) -> Opened {
     }
 }
 
-/// How many processes one [`wait_any`] waits on beside its wake:
-/// `WaitForMultipleObjects`'s limit of 64 handles, less the wake.
-pub const MOST_WAITED: usize = 63;
+/// What an [`ExitWait`] calls at its process's exit, on a thread of
+/// Windows' pool: it posts to its owner's inbox and does nothing else.
+type Told = Box<dyn Fn() + Send + Sync>;
 
-/// What a waiter waits on beside its processes, set by another thread to
-/// wake it: an auto-reset event.
-#[derive(Debug)]
-pub struct Wake(OwnedHandle);
+/// A wait for a process's exit on Windows' thread pool, armed once: at the
+/// exit, its `told` is called once, on a pool thread. Its drop cancels the
+/// wait and returns only once no call of `told` runs or can start, so that
+/// what `told` holds is freed with the wait and nothing is told after the
+/// drop (`docs/design/protocol.md`, change 17).
+pub struct ExitWait {
+    wait: PTP_WAIT,
+    /// The boxed [`Told`], read by the callback through the pointer the
+    /// pool holds; freed only after the wait's callbacks are waited out.
+    told: *mut Told,
+    /// The process, whose handle the pool waits on while the wait lives.
+    _process: Exiting,
+}
 
-impl Wake {
-    /// A new wake, not set.
+impl std::fmt::Debug for ExitWait {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("ExitWait").finish_non_exhaustive()
+    }
+}
+
+/// The pool's callback: calls the wait's [`Told`].
+unsafe extern "system" fn exited(
+    _instance: PTP_CALLBACK_INSTANCE,
+    context: *mut core::ffi::c_void,
+    _wait: PTP_WAIT,
+    _result: u32,
+) {
+    // SAFETY: `context` is the `Told` its `ExitWait` boxed, which is freed
+    // only after `WaitForThreadpoolWaitCallbacks` has returned, so it lives
+    // while any call of this runs; it is only read.
+    let told = unsafe { &*context.cast::<Told>() };
+    told();
+}
+
+impl ExitWait {
+    /// Waits for `process`'s exit, at which `told` is called once. A
+    /// process that has exited already is told at once.
     ///
     /// # Errors
     ///
-    /// The error when the event cannot be made.
-    pub fn new() -> std::io::Result<Self> {
-        // SAFETY: an unnamed auto-reset event, not set, with no security
-        // attributes.
-        let event =
-            unsafe { CreateEventW(None, false, false, None) }.map_err(std::io::Error::other)?;
-        // SAFETY: a handle just made, owned by nothing else.
-        Ok(Self(unsafe { OwnedHandle::from_raw_handle(event.0) }))
-    }
-
-    /// Wakes the waiter.
-    pub fn set(&self) {
-        // SAFETY: the event this value owns, open for its life.
-        let _ = unsafe { SetEvent(HANDLE(self.0.as_raw_handle())) };
+    /// The error when the pool's wait cannot be made.
+    pub fn start(
+        process: Exiting,
+        told: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<Self> {
+        let boxed: Told = Box::new(told);
+        let told: *mut Told = Box::into_raw(Box::new(boxed));
+        // SAFETY: a callback of the pool's signature and a context that
+        // lives until the wait's callbacks are waited out (`Drop`).
+        let made = unsafe { CreateThreadpoolWait(Some(exited), Some(told.cast()), None) };
+        let wait = match made {
+            Ok(wait) => wait,
+            Err(error) => {
+                // SAFETY: the box made above, which no wait holds.
+                drop(unsafe { Box::from_raw(told) });
+                return Err(std::io::Error::other(error));
+            }
+        };
+        let handle = HANDLE(process.0.as_raw_handle());
+        // SAFETY: a wait just made, and a handle that `_process` keeps open
+        // until the wait is closed; no time out.
+        unsafe { SetThreadpoolWait(wait, Some(handle), None) };
+        Ok(Self {
+            wait,
+            told,
+            _process: process,
+        })
     }
 }
 
-/// What ended a [`wait_any`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Waited {
-    /// The wake was set.
-    Woken,
-    /// This process, by its place in the slice waited on, has exited.
-    Exited(usize),
-}
-
-/// Waits until `wake` is set or one of `processes`, at most
-/// [`MOST_WAITED`], exits; the wake first when both are.
-///
-/// # Errors
-///
-/// The error when the wait fails, or when `processes` holds more than
-/// [`MOST_WAITED`].
-pub fn wait_any(wake: &Wake, processes: &[Exiting]) -> std::io::Result<Waited> {
-    if processes.len() > MOST_WAITED {
-        return Err(std::io::Error::other("more processes than one wait takes"));
-    }
-    let mut handles = Vec::with_capacity(processes.len().saturating_add(1));
-    handles.push(HANDLE(wake.0.as_raw_handle()));
-    handles.extend(
-        processes
-            .iter()
-            .map(|process| HANDLE(process.0.as_raw_handle())),
-    );
-    // SAFETY: every handle is open, owned by `wake` or `processes`, which
-    // outlive the wait.
-    let waited = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
-    if waited == WAIT_FAILED {
-        return Err(std::io::Error::last_os_error());
-    }
-    // A result below `WAIT_OBJECT_0` wraps to a large index, which is
-    // answered as an unknown result below.
-    let at =
-        usize::try_from(waited.0.wrapping_sub(WAIT_OBJECT_0.0)).map_err(std::io::Error::other)?;
-    match at.checked_sub(1) {
-        None => Ok(Waited::Woken),
-        Some(index) if index < processes.len() => Ok(Waited::Exited(index)),
-        Some(_) => Err(std::io::Error::other(format!(
-            "a wait ended with {}",
-            waited.0
-        ))),
+impl Drop for ExitWait {
+    fn drop(&mut self) {
+        // Disarming the wait, then waiting out its callbacks and cancelling
+        // those not begun, leaves none running or to come, so its context is
+        // freed after; this is the one place that does so.
+        // SAFETY: the wait this value made, open until it is closed below.
+        unsafe { SetThreadpoolWait(self.wait, None, None) };
+        // SAFETY: the same; called on no callback of its own, so it cannot
+        // wait on itself.
+        unsafe { WaitForThreadpoolWaitCallbacks(self.wait, true) };
+        // SAFETY: the same, closed once, here.
+        unsafe { CloseThreadpoolWait(self.wait) };
+        // SAFETY: the box `start` made, which no callback can read now.
+        drop(unsafe { Box::from_raw(self.told) });
     }
 }
 
@@ -279,9 +293,11 @@ pub fn identity(image: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Open, Opened, PROCESS_QUERY_LIMITED_INFORMATION, ProcessRead, Waited, Wake, identity,
-        image, open, open_failed, open_to_wait, read_process, wait_any,
+        ExitWait, Open, Opened, PROCESS_QUERY_LIMITED_INFORMATION, ProcessRead, identity, image,
+        open, open_failed, open_to_wait, read_process,
     };
+    use std::sync::mpsc::{self, TryRecvError};
+    use std::time::Duration;
 
     /// This process runs, and its executable is the test binary's.
     #[test]
@@ -341,12 +357,10 @@ mod tests {
         assert_eq!(error.code(), ERROR_NOT_ENOUGH_MEMORY.to_hresult());
     }
 
-    /// A process is waited on until it exits, and the wake ends a wait
-    /// first; a process opened with another creation time has exited. The
-    /// child, Windows' `sort`, runs until the test closes its input.
-    #[test]
-    fn a_wait_ends_at_its_wake_or_a_process_exit() {
-        let mut child = std::process::Command::new("sort.exe")
+    /// Windows' `sort`, which runs until its input is closed, and its
+    /// creation time.
+    fn sort() -> (std::process::Child, u64) {
+        let child = std::process::Command::new("sort.exe")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .spawn()
@@ -354,22 +368,51 @@ mod tests {
         let ProcessRead::Running { created, .. } = read_process(child.id()) else {
             panic!("the child does not run");
         };
+        (child, created)
+    }
+
+    /// A process opened with another creation time than its own has exited.
+    #[test]
+    fn a_process_of_another_creation_time_has_exited() {
+        let (mut child, created) = sort();
         assert!(matches!(
             open_to_wait(child.id(), created + 1),
             Opened::Exited
         ));
+        drop(child.stdin.take());
+        child.wait().expect("the child ends");
+    }
+
+    /// A wait calls its `told` at its process's exit, and its drop then
+    /// frees what `told` holds.
+    #[test]
+    fn a_wait_tells_its_process_exit() {
+        let (mut child, created) = sort();
         let Opened::Running(exiting) = open_to_wait(child.id(), created) else {
             panic!("the child cannot be waited on");
         };
-        let wake = Wake::new().expect("a wake");
-        wake.set();
-        let processes = [exiting];
-        assert_eq!(wait_any(&wake, &processes).expect("waited"), Waited::Woken);
+        let (told, exits) = mpsc::channel();
+        let wait = ExitWait::start(exiting, move || told.send(()).expect("sent")).expect("a wait");
         drop(child.stdin.take());
-        assert_eq!(
-            wait_any(&wake, &processes).expect("waited"),
-            Waited::Exited(0)
-        );
+        assert_eq!(exits.recv_timeout(Duration::from_secs(30)), Ok(()));
+        drop(wait);
+        assert_eq!(exits.try_recv(), Err(TryRecvError::Disconnected));
+        child.wait().expect("the child ends");
+    }
+
+    /// A wait dropped before its process exits frees what its `told` holds
+    /// by the time its drop returns.
+    #[test]
+    fn a_dropped_wait_frees_what_it_tells() {
+        let (mut child, created) = sort();
+        let Opened::Running(exiting) = open_to_wait(child.id(), created) else {
+            panic!("the child cannot be waited on");
+        };
+        let (told, exits) = mpsc::channel();
+        let wait = ExitWait::start(exiting, move || told.send(()).expect("sent")).expect("a wait");
+        drop(wait);
+        assert_eq!(exits.try_recv(), Err(TryRecvError::Disconnected));
+        drop(child.stdin.take());
         child.wait().expect("the child ends");
     }
 

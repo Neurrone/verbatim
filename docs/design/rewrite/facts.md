@@ -92,7 +92,8 @@ Every decision is made on facts its decider sees, in order, except where its row
 | The filters | the listener's root | each `SetFilters`, applied in the step that answers it | the listener's root | the protocol's design, change 4 |
 | Event registrations | the registration thread; the root for which follows are registering | the root's effects; the thread's replies | the root | the protocol's design, change 10 |
 | The pending-foreground hold | `Pending` (`foreground.rs`) | the root, from what is in front as the callback or the hold's timer reads it | the root | "The listener" |
-| Per program: its key and name, worker slots, the probes begun in the last half second, its thread-pool wait on the process | `ListenedApp` | the root, made at its `Process`; the wait's completion ends it | the root | "The listener"; the protocol's design, change 4 |
+| Per program: its key and name, worker slots, the probes begun in the last half second | `ListenedApp` | the root, made at its `Process`; a watched run's exit ends it | the root | "The listener"; the protocol's design, change 4 |
+| Which runs the listener waits on, and the wait on each | the root's set of watched runs decides; the shell's table of waits, keyed by the run, holds each thread-pool wait | the root, at `Watch`; the shell, at the root's `Await`, removed when its exit is told | the root; the shell | the protocol's design, change 17 |
 | A program's start, exit and its windows' destruction | the listener | its thread-pool waits on the runs Core has it `Watch`, and its hooks | Core, in order on one pipe | the protocol's design, change 8 |
 | An event's hang state at arrival | the event's `Transit` | the callback | the root, for that event only | "The listener" |
 
