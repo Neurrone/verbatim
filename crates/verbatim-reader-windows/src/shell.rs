@@ -583,6 +583,9 @@ mod tests {
             .expect("framed");
             let mut core = BlockingWriter::new(core_writes).expect("a writer");
             core.write_all(&frame).expect("written");
+            // Core's end closes, so a shell that read past the frame would
+            // end at the pipe's end, with another ending, rather than wait.
+            drop(core);
             let mut root = Counting::default();
             let ending = loop {
                 if let Err(ending) = shell.turn(&mut root) {
