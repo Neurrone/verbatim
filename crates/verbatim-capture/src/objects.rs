@@ -197,6 +197,20 @@ mod tests {
         }
     }
 
+    /// Each line written, as the object it reads or the subject gone and
+    /// when.
+    fn named(lines: &[Line]) -> Vec<String> {
+        let name = |line: &Line| match line {
+            Line::Msaa(msaa) => {
+                let ObjectId { object, child, .. } = msaa.id;
+                format!("msaa {object} {child} at {}", msaa.t0.0)
+            }
+            Line::Gone(gone) => format!("gone {:?} at {}", gone.what, gone.t.0),
+            other => format!("{other:?}"),
+        };
+        lines.iter().map(name).collect()
+    }
+
     #[test]
     fn a_button_is_written_with_its_siblings_and_ancestors_once() {
         let mut dialog = Dialog {
@@ -207,10 +221,21 @@ mod tests {
         let first = [object(-4, 1), object(-4, 2)];
         let at = |t| BTreeMap::from(first.map(|id| (id, (WorldTime(t), Reach::Whole))));
         let mut lines = written.read(&mut dialog, at(50));
-        assert_eq!((lines.len(), dialog.reads), (4, 4));
+        let read = [
+            "msaa -4 1 at 50",
+            "msaa -4 0 at 50",
+            "msaa -4 2 at 50",
+            "msaa 0 0 at 50",
+        ];
+        assert_eq!(
+            (named(&lines), dialog.reads),
+            (read.map(String::from).to_vec(), 4)
+        );
         dialog.second = false;
         let more = written.read(&mut dialog, at(80));
-        assert_eq!(more.len(), 1, "{more:?}");
+        // Read again, only the second button is new: it has gone.
+        let gone = "gone Object(ObjectId { hwnd: Hwnd(32), object: -4, child: 2 }) at 80";
+        assert_eq!((named(&more), dialog.reads), (vec![gone.to_owned()], 8));
         lines.extend(more);
         let mut server = Server::new(world(&BTreeMap::new(), &lines));
         let now = SimTime(50);
@@ -232,29 +257,27 @@ mod tests {
         assert_eq!(gone, Err(Refusal::Gone));
     }
 
+    /// An object in a window with a provider is read alone; in one with
+    /// none it is read whole: the client, its two buttons, the focused one
+    /// among them, and the window above it, each once.
     #[test]
-    fn an_object_in_a_window_with_a_provider_is_read_alone() {
-        let mut dialog = Dialog {
-            second: true,
-            reads: 0,
-        };
-        let mut written = Written::default();
-        let asked = BTreeMap::from([(object(-4, 0), (WorldTime(50), Reach::Alone))]);
-        let lines = written.read(&mut dialog, asked);
-        assert_eq!((lines.len(), dialog.reads), (1, 1));
-    }
-
-    #[test]
-    fn an_object_in_a_window_with_no_provider_is_read_whole() {
-        let mut dialog = Dialog {
-            second: true,
-            reads: 0,
-        };
-        let mut written = Written::default();
-        let asked = BTreeMap::from([(object(-4, 0), (WorldTime(50), Reach::Whole))]);
-        let lines = written.read(&mut dialog, asked);
-        // The client, its two buttons, the focused one among them, and the
-        // window above it.
-        assert_eq!((lines.len(), dialog.reads), (4, 4));
+    fn an_object_is_read_alone_in_a_window_with_a_provider_and_whole_in_one_without() {
+        let whole = [
+            "msaa -4 0 at 50",
+            "msaa -4 1 at 50",
+            "msaa -4 2 at 50",
+            "msaa 0 0 at 50",
+        ];
+        for (reach, read) in [(Reach::Alone, &whole[..1]), (Reach::Whole, &whole[..])] {
+            let mut dialog = Dialog {
+                second: true,
+                reads: 0,
+            };
+            let mut written = Written::default();
+            let asked = BTreeMap::from([(object(-4, 0), (WorldTime(50), reach))]);
+            let lines = written.read(&mut dialog, asked);
+            assert_eq!(named(&lines), read, "{reach:?}");
+            assert_eq!(dialog.reads, read.len(), "{reach:?}");
+        }
     }
 }

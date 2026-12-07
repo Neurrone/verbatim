@@ -1066,16 +1066,17 @@ mod tests {
             let frame = self.request(Request::Hello {
                 protocol_version: AGENT_PROTOCOL_VERSION,
             });
-            assert!(
-                matches!(
-                    frame,
-                    Frame::Reply {
-                        payload: ReplyPayload::Hello { .. },
-                        ..
-                    }
-                ),
-                "expected a Hello reply, got {frame:?}"
-            );
+            assert_eq!(frame, hello_reply());
+        }
+    }
+
+    /// The agent's answer to a connection's first request, a Hello.
+    fn hello_reply() -> Frame {
+        Frame::Reply {
+            to: 1,
+            payload: ReplyPayload::Hello {
+                protocol_version: AGENT_PROTOCOL_VERSION,
+            },
         }
     }
 
@@ -1112,9 +1113,9 @@ mod tests {
         match frame {
             Frame::Error { to, message } => {
                 assert_eq!(to, 0, "an unparseable envelope has no id to correlate to");
-                assert!(
-                    message.contains("malformed request"),
-                    "error should name the parse failure, got: {message}"
+                assert_eq!(
+                    message,
+                    "malformed request: expected ident at line 1 column 2"
                 );
             }
             other @ Frame::Reply { .. } => panic!("expected an error frame, got {other:?}"),
@@ -1250,13 +1251,14 @@ mod tests {
         let frame = client.request(Request::TypeText {
             text: "echo\n".to_owned(),
         });
-        match frame {
-            Frame::Error { message, .. } => assert!(
-                message.contains("control character"),
-                "the error names the reason: {message}"
-            ),
-            other @ Frame::Reply { .. } => panic!("expected an error, got {other:?}"),
-        }
+        let message = "'\\n' is a control character; send named keys with SendKeys";
+        assert_eq!(
+            frame,
+            Frame::Error {
+                to: 2,
+                message: message.to_owned(),
+            }
+        );
     }
 
     #[test]
@@ -1331,14 +1333,8 @@ mod tests {
                 },
             )
             .expect("writes agent Hello");
-            let hello_reply: Frame = read_message(&mut reader).expect("reads").expect("not EOF");
-            assert!(matches!(
-                hello_reply,
-                Frame::Reply {
-                    payload: ReplyPayload::Hello { .. },
-                    ..
-                }
-            ));
+            let hello: Frame = read_message(&mut reader).expect("reads").expect("not EOF");
+            assert_eq!(hello, hello_reply());
 
             write_message(
                 &mut stream,
@@ -1349,15 +1345,12 @@ mod tests {
             )
             .expect("writes OpenControlTunnel");
             let tunnel_reply: Frame = read_message(&mut reader).expect("reads").expect("not EOF");
-            assert!(
-                matches!(
-                    tunnel_reply,
-                    Frame::Reply {
-                        payload: ReplyPayload::TunnelReady,
-                        ..
-                    }
-                ),
-                "expected TunnelReady, got {tunnel_reply:?}"
+            assert_eq!(
+                tunnel_reply,
+                Frame::Reply {
+                    to: 2,
+                    payload: ReplyPayload::TunnelReady,
+                }
             );
             // `reader`'s BufReader is dropped here having consumed exactly
             // the two reply lines; the underlying socket has no buffered

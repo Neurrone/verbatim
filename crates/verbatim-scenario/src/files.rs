@@ -397,15 +397,27 @@ press a
             ["keys: step 2: press a: it differs from NVDA's and cites no parity entry"]
         );
         let stale = folder("differs docs/parity/text.md#the-caret\nsay a", "say a");
-        assert!(findings("stale", &stale)[0].ends_with("explains nothing"));
+        assert_eq!(
+            findings("stale", &stale),
+            [
+                "keys: step 2: press a: it is NVDA's speech, so docs/parity/text.md#the-caret \
+                 explains nothing"
+            ]
+        );
         let unknown = folder("differs docs/parity/text.md#no\nsay b", "say a");
-        assert!(
-            findings("unknown", &unknown)[0]
-                .ends_with("no heading of docs/parity/text.md has that anchor")
+        assert_eq!(
+            findings("unknown", &unknown),
+            [
+                "keys: step 2: press a: docs/parity/text.md#no: no heading of \
+                 docs/parity/text.md has that anchor"
+            ]
         );
         // One run of NVDA's that differs needs its world's snapshot to.
         let runs = folder("say a", "run 1\nsay a\nrun 2\nsay b");
-        assert_eq!(findings("runs", &runs).len(), 1);
+        assert_eq!(
+            findings("runs", &runs),
+            ["keys: step 2: press a: it differs from NVDA's and cites no parity entry"]
+        );
     }
 
     /// Whether a snapshot that says `said` is right, without citing an entry,
@@ -440,7 +452,9 @@ press a
         let said = [Line::Say(text.to_owned())];
         for nvda in [&rest[..], &said] {
             let error = without_entry(nvda, nvda).expect_err("a stale entry");
-            assert!(error.starts_with("NVDA did not say"), "{error}");
+            let stale =
+                format!("NVDA did not say \"cut {text}\", which waits for edit control text");
+            assert_eq!(error, stale);
         }
     }
 
@@ -483,18 +497,16 @@ press a
             "crates/mockapp/tests/fixtures/fine.json",
             r#"{"name": "x", "states": ["focused"]}"#,
         );
-        let findings = repository.findings();
-        assert_eq!(findings.len(), 2, "{findings:?}");
+        // The rest of the second is the system's message, in its language:
+        // no file is there.
+        let missing = std::io::Error::from_raw_os_error(2);
         assert_eq!(
-            findings[0],
-            "blur: its mockapp fixture: crates/mockapp/tests/fixtures/blur.json: no element is focused"
-        );
-        // The rest is the system's message, in its language.
-        assert!(
-            findings[1].starts_with(
-                "gone: its mockapp fixture: crates/mockapp/tests/fixtures/gone.json: "
-            ),
-            "{findings:?}"
+            repository.findings(),
+            [
+                "blur: its mockapp fixture: crates/mockapp/tests/fixtures/blur.json: no element is focused"
+                    .to_owned(),
+                format!("gone: its mockapp fixture: crates/mockapp/tests/fixtures/gone.json: {missing}"),
+            ]
         );
     }
 
@@ -503,12 +515,30 @@ press a
         let repository = Repository::new("walk", &[]);
         let found = walk(&repository.0).expect("one scenario");
         assert_eq!(found.len(), 1);
-        assert!(found[0].folder().ends_with("caret/scenarios/keys"));
+        let features = repository.0.join(ROOTS[0]);
+        let keys = features.join("caret").join("scenarios").join("keys");
+        assert_eq!(found[0].folder(), keys);
         repository.write("extensions/builtin/b/scenarios/keys.scenario", SCENARIO);
         repository.write("extensions/builtin/b/scenarios/bad.scenario", "x");
         let problems = walk(&repository.0).expect_err("two problems");
         assert_eq!(problems.len(), 2);
-        assert!(problems[0].contains("bad.scenario: line 1"));
-        assert!(problems[1].ends_with("share a name"));
+        let builtin = repository
+            .0
+            .join("extensions/builtin")
+            .join("b")
+            .join("scenarios");
+        let bad = builtin.join("bad.scenario");
+        let ours = keys.with_extension("scenario");
+        let theirs = builtin.join("keys.scenario");
+        assert_eq!(
+            problems,
+            [
+                format!(
+                    "{}: line 1: \"x\" says nothing after its first word",
+                    bad.display()
+                ),
+                format!("{} and {} share a name", ours.display(), theirs.display()),
+            ]
+        );
     }
 }

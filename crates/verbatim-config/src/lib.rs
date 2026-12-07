@@ -437,10 +437,15 @@ mod tests {
     fn corrupt_config_is_an_error_not_a_default() {
         let root = temp_root("corrupt");
         fs::write(root.join(ConfigStore::SETTINGS_FILE), "not = [valid").expect("write");
-        assert!(matches!(
-            ConfigStore::load(&root),
-            Err(ConfigError::Parse(_, _))
-        ));
+        assert_eq!(
+            (ConfigStore::load(&root))
+                .err()
+                .map(|error| error.to_string()),
+            Some(format!(
+                "config parse error in {}: TOML parse error at line 1, column 13\n  |\n1 | not = [valid\n  |             ^\nunclosed array, expected `]`\n",
+                root.join(ConfigStore::SETTINGS_FILE).display()
+            ))
+        );
     }
 
     #[test]

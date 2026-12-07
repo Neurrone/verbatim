@@ -566,48 +566,26 @@ fn a_line_changed_other_than_by_the_typing_speaks_what_it_shows() {
     );
 }
 
+/// Where a key moves the caret says what it lands on: the word at a word
+/// start, the character after a one-character move or at the line start, and
+/// the unit of a caret key Verbatim knows.
 #[test]
-fn a_key_landing_at_a_word_start_says_the_word() {
-    let mut term = Term::new(20, 3, 10);
-    term.write("$ echo hello", 100);
-    term.key(KeyKind::Other, 200);
-    assert_eq!(
-        term.write("\x1b[8G", 250),
-        says(vec![caret(0, Unit::Word, "hello")])
-    );
-}
-
-#[test]
-fn a_key_moving_one_character_says_the_character() {
-    let mut term = Term::new(20, 3, 10);
-    term.write("$ echo hello", 100);
-    term.key(KeyKind::Other, 200);
-    assert_eq!(
-        term.write("\x1b[D", 250),
-        says(vec![caret(0, Unit::Character, "o")])
-    );
-}
-
-#[test]
-fn a_key_landing_at_the_line_start_says_the_character_there() {
-    let mut term = Term::new(20, 3, 10);
-    term.write("$ echo hello", 100);
-    term.key(KeyKind::Other, 200);
-    assert_eq!(
-        term.write("\r", 250),
-        says(vec![caret(0, Unit::Character, "$")])
-    );
-}
-
-#[test]
-fn a_caret_key_verbatim_knows_says_its_unit() {
-    let mut term = Term::new(20, 3, 10);
-    term.write("$ echo hello", 100);
-    term.key(KeyKind::Caret(Unit::Word), 200);
-    assert_eq!(
-        term.write("\x1b[5D", 250),
-        says(vec![caret(0, Unit::Word, "hello")])
-    );
+fn a_key_says_what_the_caret_lands_on() {
+    for (key, moved, unit, said) in [
+        (KeyKind::Other, "\x1b[8G", Unit::Word, "hello"),
+        (KeyKind::Other, "\x1b[D", Unit::Character, "o"),
+        (KeyKind::Other, "\r", Unit::Character, "$"),
+        (KeyKind::Caret(Unit::Word), "\x1b[5D", Unit::Word, "hello"),
+    ] {
+        let mut term = Term::new(20, 3, 10);
+        term.write("$ echo hello", 100);
+        term.key(key, 200);
+        assert_eq!(
+            term.write(moved, 250),
+            says(vec![caret(0, unit, said)]),
+            "{moved:?}"
+        );
+    }
 }
 
 #[test]

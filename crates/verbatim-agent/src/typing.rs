@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn text_with_one_untypable_character_types_nothing() {
         let error = strokes_for("ab#c", layout).expect_err("# has no key");
-        assert!(error.contains("'#'"), "names the character: {error}");
+        assert_eq!(error, "'#' has no key in the active keyboard layout");
     }
 
     #[test]

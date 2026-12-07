@@ -187,13 +187,21 @@ mod tests {
         assert_eq!((page.full_lines, page.last_lines), (50, 10));
         assert!(page.speak_passwords);
         assert_eq!((page.min_lines, page.max_lines), (1, 10_000));
-        for (label, name) in [
-            (&page.report_output_label, &page.report_output_name),
-            (&page.speak_passwords_label, &page.speak_passwords_name),
-        ] {
-            assert_eq!(*name, accessible_name(label));
-            assert!(!name.is_empty() && !name.contains('&'), "{name:?}");
-        }
+        let named = |label: &String, name: &String| (label.clone(), name.clone());
+        assert_eq!(
+            [
+                named(&page.report_output_label, &page.report_output_name),
+                named(&page.speak_passwords_label, &page.speak_passwords_name),
+            ],
+            [
+                ("Report &new output", "Report new output"),
+                (
+                    "Speak passwords typed in &terminals",
+                    "Speak passwords typed in terminals"
+                ),
+            ]
+            .map(|(label, name)| (label.to_owned(), name.to_owned()))
+        );
         assert!(
             host.changes().is_empty(),
             "opening the page changes nothing"

@@ -807,74 +807,61 @@ fn windows_terminals_clear_and_a_full_screen_program_are_each_a_new_screen() {
     assert_eq!(closed.rows, [NEW]);
 }
 
+/// Windows Terminal's `cls` homes the caret onto the first row, then erases
+/// and writes the prompt there. The caret's line is rewritten unless it only
+/// lost text while the caret moved forward over cells both reads show the
+/// same, compared along the whole line when it wraps; otherwise nothing is
+/// kept or paired, a new screen ("The alignment"; Dickson, 2026-10-25).
 #[test]
-fn a_caret_line_that_only_lost_text_while_the_caret_moved_forward_over_it_is_not_that_line() {
-    // Windows Terminal's `cls` homes the caret onto the first row, then
-    // erases and writes the prompt there: the row only lost text, and the
-    // caret moved forward over "ready> ", which both reads show in the same
-    // cells, so it is not the caret's line rewritten. Nothing is kept or
-    // paired: a new screen ("The alignment"; Dickson, 2026-10-25).
-    let mut watch = Watch::new(Flavor::WindowsTerminal, 30, 5, 20);
-    watch.write("ready> .\\secret.ps1\r\nsecret\r\nready> cls");
-    watch.write("\x1b[H");
-    let cleared = watch.write("\x1b[2J\x1b[3Jready> ");
-    assert_eq!(cleared.switch, Switch::New);
-    assert_eq!(cleared.rows, [NEW]);
-}
-
-#[test]
-fn a_caret_line_that_only_lost_text_while_the_caret_did_not_move_forward_is_that_line() {
-    // The prompt is written where the homed caret was, and the caret is
-    // homed again: the row only lost text, but the caret did not move
-    // forward over it, so it is the caret's line rewritten ("The
-    // alignment"; Dickson, 2026-10-25).
-    let mut watch = Watch::new(Flavor::WindowsTerminal, 30, 5, 20);
-    watch.write("ready> .\\secret.ps1\r\nsecret\r\nready> cls");
-    watch.write("\x1b[H");
-    let cleared = watch.write("\x1b[2J\x1b[3Jready> \x1b[H");
-    assert_eq!(
-        cleared.rows,
-        [NewRow::Rewritten {
-            from: 0,
-            moved: false,
-            alone: false
-        }]
-    );
-}
-
-#[test]
-fn a_caret_line_that_changed_text_while_the_caret_moved_forward_over_it_is_that_line() {
-    // The caret moves forward over "ready> ", unchanged, but the row's
-    // text after it changed rather than only being lost, so it is the
-    // caret's line rewritten ("The alignment"; Dickson, 2026-10-25).
-    let mut watch = Watch::new(Flavor::WindowsTerminal, 30, 5, 20);
-    watch.write("ready> .\\secret.ps1\r\nsecret\r\nready> cls");
-    watch.write("\x1b[H");
-    let cleared = watch.write("\x1b[2J\x1b[3Jready> zzz\x1b[1;8H");
-    assert_eq!(
-        cleared.rows,
-        [NewRow::Rewritten {
-            from: 0,
-            moved: false,
-            alone: false
-        }]
-    );
-}
-
-#[test]
-fn a_wrapped_caret_line_is_compared_whole_with_the_caret_counted_along_it() {
-    // The caret's line wraps onto a second row in both reads. Compared
-    // whole, the new line only lost text, though its first row alone
-    // gained some, and the caret, on its second row, moved forward along
-    // the line from the sixth cell over cells both show unchanged, though
-    // its column in its row is behind where it was, so it is not the
-    // caret's line: a new screen ("The alignment"; Dickson, 2026-10-25).
-    let mut watch = Watch::new(Flavor::WindowsTerminal, 10, 5, 20);
-    watch.write("ready> .\\secret.ps1\r\nsecret\r\nready> cls");
-    watch.write("\x1b[1;6H");
-    let cleared = watch.write("\x1b[2J\x1b[3J\x1b[H eady> .\\secr");
-    assert_eq!(cleared.switch, Switch::New);
-    assert_eq!(cleared.rows, [NEW, NEW]);
+fn a_caret_line_is_rewritten_unless_it_only_lost_text_the_caret_moved_forward_over() {
+    let rewritten = NewRow::Rewritten {
+        from: 0,
+        moved: false,
+        alone: false,
+    };
+    // A new screen is a switch to it; the caret's line rewritten is no switch.
+    let (new, none) = (Switch::New, Switch::None);
+    for (width, caret, cleared, switch, rows) in [
+        // The row only lost text, and the caret moved forward over
+        // "ready> ".
+        (30, "\x1b[H", "\x1b[2J\x1b[3Jready> ", new, vec![NEW]),
+        // The row only lost text, but the caret is homed again, so did not
+        // move forward over it.
+        (
+            30,
+            "\x1b[H",
+            "\x1b[2J\x1b[3Jready> \x1b[H",
+            none,
+            vec![rewritten],
+        ),
+        // The caret moves forward over "ready> ", unchanged, but the row's
+        // text after it changed rather than only being lost.
+        (
+            30,
+            "\x1b[H",
+            "\x1b[2J\x1b[3Jready> zzz\x1b[1;8H",
+            none,
+            vec![rewritten],
+        ),
+        // The line wraps onto a second row in both reads. Compared whole, it
+        // only lost text, though its first row alone gained some, and the
+        // caret, on its second row, moved forward along the line from the
+        // sixth cell, though its column in its row is behind where it was.
+        (
+            10,
+            "\x1b[1;6H",
+            "\x1b[2J\x1b[3J\x1b[H eady> .\\secr",
+            new,
+            vec![NEW, NEW],
+        ),
+    ] {
+        let mut watch = Watch::new(Flavor::WindowsTerminal, width, 5, 20);
+        watch.write("ready> .\\secret.ps1\r\nsecret\r\nready> cls");
+        watch.write(caret);
+        let cleared = watch.write(cleared);
+        assert_eq!(cleared.rows, rows, "{width} {caret:?}");
+        assert_eq!(cleared.switch, switch, "{width} {caret:?}");
+    }
 }
 
 #[test]

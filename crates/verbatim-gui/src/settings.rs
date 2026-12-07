@@ -497,10 +497,10 @@ mod tests {
         let boost = &page.controls[2];
         assert!(boost.checked);
         assert_eq!(boost.name, accessible_name(&boost.label));
-        assert!(
-            !boost.name.is_empty() && !boost.name.contains('&'),
-            "a check box gets a clean accessible name: {:?}",
-            boost.name
+        // A check box gets a clean accessible name.
+        assert_eq!(
+            (boost.label.as_str(), boost.name.as_str()),
+            ("Rate boos&t", "Rate boost")
         );
     }
 
@@ -576,10 +576,9 @@ mod tests {
         let new = controls.rebuild(&Host::new()).generation;
         assert_ne!(old, new);
         assert_eq!(controls.setting_for(old, 1, ControlChange::Number(7)), None);
-        assert!(
-            controls
-                .setting_for(new, 1, ControlChange::Number(7))
-                .is_some()
+        assert_eq!(
+            controls.setting_for(new, 1, ControlChange::Number(7)),
+            Some((SettingId::new("rate"), SettingValue::Number(7)))
         );
     }
 

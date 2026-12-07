@@ -330,7 +330,11 @@ mod tests {
 
     #[test]
     fn what_is_not_a_wav_is_refused() {
-        assert!(Sound::from_wav(&b"RIFF nonsense"[..]).is_err());
+        let error = Sound::from_wav(&b"RIFF nonsense"[..]).expect_err("not a WAV");
+        assert_eq!(
+            error.to_string(),
+            "audio stream error: not a usable WAV: Ill-formed WAVE file: no WAVE tag found"
+        );
     }
 
     #[test]

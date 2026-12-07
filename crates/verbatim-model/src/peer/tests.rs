@@ -104,16 +104,31 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     let known = || vec![batch::Known::Node(sent(8, 1))];
     let completion = plan::completion::<Named>(WindowHandle(5), known(), 6, verdicts());
     let object = plan::of_msaa_event::<Named>(msaa(0), known(), 6, verdicts());
+    // The set each reads, the node the walk ends at, and the walk's last
+    // part: its depth, whether it includes its subject, and the verdicts.
+    let set = r#""set":["Name","RuntimeId","MsaaAddress"]"#;
+    let until = r#""until":[{"Node":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":40,"program":{"Owner":40},"thread":1}}}]"#;
+    let walk = |include| {
+        format!(
+            r#""depth":6,"include_subject":{include},"verdicts":[{{"window":9,"backend":"Msaa"}}],{set}}}}},"when":null}}]}}"#
+        )
+    };
+    let completion_text = format!(
+        r#"{{"steps":[{{"op":{{"Read":{{"subject":"Focus",{set}}}}},"when":null}},{{"op":{{"Ancestors":{{"subject":{{"Window":{{"which":{{"Handle":5}},"backend":"Msaa","visible":false}}}},{until},{}"#,
+        walk(true)
+    );
+    let object_text = format!(
+        r#"{{"steps":[{{"op":{{"Read":{{"subject":{{"Msaa":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},{set}}}}},"when":null}},{{"op":{{"Ancestors":{{"subject":{{"Result":0}},{until},{}"#,
+        walk(false)
+    );
     let parts = [
-        (completion.steps, "\"include_subject\":true"),
-        (object.steps, "\"redirect\":\"ListChild\""),
+        (completion.steps, completion_text),
+        (object.steps, object_text),
     ];
-    for (steps, part) in parts {
+    for (steps, whole) in parts {
         let batch = batch::Batch::new(steps).unwrap();
         let text = encoded(&batch);
-        assert!(text.contains(part), "{text}");
-        let sent = "\"verdicts\":[{\"window\":9,\"backend\":\"Msaa\"}]";
-        assert!(text.contains(sent), "{text}");
+        assert_eq!(text, whole);
         let back: batch::Batch = serde_json::from_str(&text).unwrap();
         assert_eq!(encoded(&back), text);
     }
@@ -483,7 +498,9 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
 #[test]
 fn a_batch_that_breaks_a_rule_does_not_decode() {
     let text = r#"{"steps":[]}"#;
-    assert!(serde_json::from_str::<batch::Batch>(text).is_err());
+    let error = serde_json::from_str::<batch::Batch>(text).unwrap_err();
+    let why = "the number of steps is not one the request may have";
+    assert_eq!(error.to_string(), why);
 }
 
 #[test]
@@ -495,7 +512,9 @@ fn a_chunk_cut_inside_a_character_does_not_decode() {
         )
     };
     assert!(serde_json::from_str::<batch::Chunk>(&chunk(2)).is_ok());
-    assert!(serde_json::from_str::<batch::Chunk>(&chunk(1)).is_err());
+    let error = serde_json::from_str::<batch::Chunk>(&chunk(1)).unwrap_err();
+    let why = "a chunk's offset is not a character boundary of its text";
+    assert_eq!(error.to_string(), why);
 }
 
 #[test]
@@ -634,7 +653,10 @@ fn a_node_read_without_its_identity_is_malformed() {
 fn a_set_answered_twice_for_one_property_is_refused() {
     let mut values = name("Save");
     values.0.extend(name("Open").0);
-    assert!(Named::parse(values).is_err());
+    assert_eq!(
+        Named::parse(values).err(),
+        Some(crate::property::SetMismatch::Repeated(PropertyId::Name))
+    );
     let built = Named::new(NamedFields { name: None });
     assert_eq!(built.name(), None);
 }

@@ -569,35 +569,24 @@ mod tests {
         assert_eq!(split("a\u{1C}. b"), None);
     }
 
+    /// A user-perceived character is one cluster, however many code points
+    /// make it: an emoji sequence (a woman technologist with a skin tone,
+    /// four joined), a letter with a combining accent, a Hangul syllable of
+    /// jamo, and a Devanagari conjunct ("ksha": ka, virama, ssa).
     #[test]
-    fn an_emoji_sequence_is_one_character() {
-        // Woman technologist with a skin tone: four code points joined.
-        let text = "a\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}b";
-        let clusters = graphemes(text);
-        assert_eq!(texts(text, &clusters).len(), 3);
-        assert_eq!(
-            texts(text, &clusters)[1],
-            "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}"
-        );
-    }
-
-    #[test]
-    fn combining_accents_join_their_letter() {
-        let text = "e\u{301}x";
-        assert_eq!(texts(text, &graphemes(text)), ["e\u{301}", "x"]);
-    }
-
-    #[test]
-    fn a_hangul_syllable_of_jamo_is_one_character() {
-        let text = "\u{1100}\u{1161}\u{11A8}";
-        assert_eq!(graphemes(text).len(), 1);
-    }
-
-    #[test]
-    fn a_devanagari_conjunct_is_one_character() {
-        // "ksha": ka, virama, ssa.
-        let text = "\u{915}\u{94D}\u{937}";
-        assert_eq!(graphemes(text).len(), 1);
+    fn a_character_of_several_code_points_is_one_cluster() {
+        let emoji = "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}";
+        let hangul = "\u{1100}\u{1161}\u{11A8}";
+        let ksha = "\u{915}\u{94D}\u{937}";
+        let cases: [(String, Vec<&str>); 4] = [
+            (format!("a{emoji}b"), vec!["a", emoji, "b"]),
+            ("e\u{301}x".to_owned(), vec!["e\u{301}", "x"]),
+            (hangul.to_owned(), vec![hangul]),
+            (ksha.to_owned(), vec![ksha]),
+        ];
+        for (text, clusters) in cases {
+            assert_eq!(texts(&text, &graphemes(&text)), clusters, "{text:?}");
+        }
     }
 
     #[test]

@@ -756,8 +756,18 @@ mod tests {
     #[test]
     fn a_uia_focus_carries_what_the_overrides_read() {
         let cached = EventKind::UiaFocus.entry().cached;
-        assert!(cached.contains(&PropertyId::AutomationId));
-        assert!(cached.contains(&PropertyId::ClassName));
-        assert!(cached.contains(&PropertyId::Role));
+        assert_eq!(
+            cached,
+            [
+                PropertyId::Name,
+                PropertyId::Role,
+                PropertyId::ClassName,
+                PropertyId::AutomationId,
+                PropertyId::NativeWindow,
+                PropertyId::Process,
+                PropertyId::HasTextPattern,
+                PropertyId::ParentAutomationId,
+            ]
+        );
     }
 }

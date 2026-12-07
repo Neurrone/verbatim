@@ -234,9 +234,10 @@ mod tests {
         let oversized = vec![0u8; usize::try_from(MAX_READ_FILE_BYTES).unwrap() + 1];
         std::fs::write(&file.0, oversized).expect("writes an oversized file");
 
-        let error = read_base64(file.0.to_str().expect("utf8 path"))
-            .expect_err("refuses a file over the limit");
-        assert!(error.to_string().contains("ReadFile limit"));
+        let path = file.0.to_str().expect("utf8 path");
+        let error = read_base64(path).expect_err("refuses a file over the limit");
+        let expected = format!("{path} is 8388609 bytes, over the 8388608-byte ReadFile limit");
+        assert_eq!(error.to_string(), expected);
     }
 
     #[test]

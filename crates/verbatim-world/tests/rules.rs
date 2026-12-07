@@ -493,7 +493,10 @@ fn an_objects_own_event_makes_its_earlier_read_stale() {
         "thread": 1, "time": 0}}}});
     let world = format!("{notepad}{spanning}\n{event}\n");
     let mut server = Server::new(World::load(&world).expect("the world loads"));
-    assert!(server.object(SimTime(499), dialog).is_ok());
+    let read = json!({"Ok": {"default_action": "empty", "description": "empty", "help": "empty",
+        "location": {"i4s": [100, 100, 200, 100]}, "name": {"text": "Find"}, "role": {"i4": 9},
+        "shortcut": "empty", "states": {"i4": 1_048_576}, "value": "empty"}});
+    assert_eq!(json!(server.object(SimTime(499), dialog)), read);
     let object = json!(server.object(SimTime(500), dialog));
     assert_eq!(object, json!({"Err": {"miss": "stale"}}));
 }
@@ -661,5 +664,8 @@ fn a_held_step_with_no_read_at_its_end_holds_to_the_recordings_end() {
         world.push_str(&line.to_string());
     }
     let refused = World::load(&world).expect_err("a read at a pressed key's end");
-    assert!(refused.to_string().contains("step 1"), "{refused}");
+    assert_eq!(
+        refused.to_string(),
+        "steps: a read at the end of step 1, which held no key before it"
+    );
 }

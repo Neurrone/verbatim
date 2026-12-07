@@ -335,10 +335,10 @@ mod tests {
             failed(ERROR_INVALID_PARAMETER.to_hresult()),
             Open::NoProcess
         ));
-        assert!(matches!(
-            failed(ERROR_NOT_ENOUGH_MEMORY.to_hresult()),
-            Open::Failed(_)
-        ));
+        let Open::Failed(error) = failed(ERROR_NOT_ENOUGH_MEMORY.to_hresult()) else {
+            panic!("any other failure is a failure");
+        };
+        assert_eq!(error.code(), ERROR_NOT_ENOUGH_MEMORY.to_hresult());
     }
 
     /// A process is waited on until it exits, and the wake ends a wait

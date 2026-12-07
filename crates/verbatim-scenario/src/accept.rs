@@ -58,8 +58,10 @@ mod tests {
         let said =
             parse_snapshot("step 1: press a\nsay c\nstep 2: press c\nsay d").expect("parses");
         let new = write_snapshot("x", &accept(said, &old));
-        assert!(
-            new.ends_with("step 1: press a\ndiffers x.md#a\nsay c\n\nstep 2: press c\nsay d\n")
+        assert_eq!(
+            new,
+            "# Verbatim's expected speech for x.\n\n\
+             step 1: press a\ndiffers x.md#a\nsay c\n\nstep 2: press c\nsay d\n"
         );
     }
 

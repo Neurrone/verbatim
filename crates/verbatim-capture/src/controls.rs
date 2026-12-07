@@ -157,11 +157,23 @@ mod tests {
         assert!(controls.read(&mut machine, second, hwnd, "Edit").is_empty());
         select(8, 8);
         // A read that no event caused, then the event that arrived before it.
+        // Each is the selection alone, 8 to 8, dated by its read.
+        let selection_at = |t: WorldTime| {
+            let answer = (8 << 16) | 8;
+            (t, EM_GETSEL, answer, Some(vec![8, 0, 0, 0, 8, 0, 0, 0]))
+        };
+        let summary = |lines: &[Line]| -> Vec<_> {
+            let summary = |line: &Line| match line {
+                Line::Message(line) => (line.t, line.msg, line.answer, line.buffer.clone()),
+                other => panic!("{other:?} is not a message"),
+            };
+            lines.iter().map(summary).collect()
+        };
         let moved = controls.read(&mut machine, third, hwnd, "Edit");
-        assert_eq!(moved.len(), 1, "{moved:?}");
+        assert_eq!(summary(&moved), [selection_at(third)]);
         lines.extend(moved);
         let moved = controls.read(&mut machine, second, hwnd, "Edit");
-        assert_eq!(moved.len(), 1, "{moved:?}");
+        assert_eq!(summary(&moved), [selection_at(second)]);
         lines.extend(moved);
         // SAFETY: the window made above, on its own thread.
         unsafe { DestroyWindow(control) }.expect("it goes");

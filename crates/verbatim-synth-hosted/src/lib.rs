@@ -763,18 +763,20 @@ mod tests {
         )
     }
 
+    /// The request runs from the ask to the write beginning, the trip to
+    /// the host from the write beginning to the host's read, the first
+    /// chunk is the host's own figure, and the trip back runs from the
+    /// host's write to the synth thread's handling.
     #[test]
-    fn the_request_runs_from_the_ask_to_the_write_beginning() {
-        assert_eq!(split().request_us, 100);
-    }
-
-    #[test]
-    fn the_trip_to_the_host_runs_from_the_write_beginning_to_the_hosts_read() {
-        assert_eq!(split().to_host_us, 450);
-    }
-
-    #[test]
-    fn the_trip_back_runs_from_the_hosts_write_to_the_synth_threads_handling() {
-        assert_eq!(split().return_us, 550);
+    fn a_synthesis_is_split_at_each_hand_over() {
+        assert_eq!(
+            split(),
+            SynthTiming {
+                request_us: 100,
+                to_host_us: 450,
+                first_chunk_us: 4_000,
+                return_us: 550,
+            }
+        );
     }
 }

@@ -442,6 +442,38 @@ fn an_ancestor_chain_that_never_ends_is_left() {
     fake.tree[3].1 = "b";
     let mut elements = Elements::new(&fake.found("desktop", false));
     let lines = elements.read(&mut fake, &cause(50, &["b"])).lines;
+    // Each element of the loop is read once, the list again for its
+    // children, and the walk goes on from the list's siblings' parent to
+    // the desktop, whose parent is none; the focus line follows.
+    let read = |line: &Line| match line {
+        Line::Element(element) => {
+            let children = &element.raw_children;
+            let ids = children.items.iter().map(|id| id.0.as_str());
+            let ids = ids.collect::<Vec<_>>().join(" ");
+            let complete = if children.complete { "" } else { " incomplete" };
+            format!(
+                "{} of {:?}: [{ids}]{complete}",
+                element.id.0, element.raw_parent
+            )
+        }
+        other => format!("{other:?}"),
+    };
+    let read: Vec<String> = lines.iter().map(read).collect();
+    assert_eq!(
+        read,
+        [
+            "b of Is(ElementId(\"list\")): [list icon]",
+            "list of Is(ElementId(\"b\")): [] incomplete",
+            "icon of Is(ElementId(\"b\")): [] incomplete",
+            "list of Is(ElementId(\"b\")): [a b c]",
+            "a of Is(ElementId(\"list\")): [] incomplete",
+            "c of Is(ElementId(\"list\")): [] incomplete",
+            "status of Is(ElementId(\"folder\")): [] incomplete",
+            "folder of Is(ElementId(\"desktop\")): [status]",
+            "desktop of None: [] incomplete",
+            "Focus(Focus { t: WorldTime(50), ended: Some(WorldTime(102)), id: ElementId(\"b\") })",
+        ]
+    );
     let _: World = world(elements.defaults(), &lines);
 }
 

@@ -1078,6 +1078,9 @@ mod tests {
         );
     }
 
+    /// A process ended by the agent, which ends each with exit code 1.
+    const KILLED: ProcessState = ProcessState::Exited { exit_code: Some(1) };
+
     #[test]
     fn launch_status_kill_status_lifecycle() {
         let _launching = crate::process::LAUNCHING
@@ -1089,11 +1092,9 @@ mod tests {
             kill(pid).expect("kills the process"),
             KillOutcome::Terminated
         );
-        assert!(
-            matches!(
-                wait_for_exit(pid, WAIT).expect("waits"),
-                ProcessState::Exited { .. }
-            ),
+        assert_eq!(
+            wait_for_exit(pid, WAIT).expect("waits"),
+            KILLED,
             "the process exits once killed"
         );
         assert_eq!(kill(pid).expect("kills again"), KillOutcome::AlreadyExited);
@@ -1212,10 +1213,7 @@ mod tests {
             .expect("bounds the read");
         let read = client.read(&mut [0u8; 1]).map_err(|error| error.kind());
         assert_eq!(kill(pid).expect("kills the child"), KillOutcome::Terminated);
-        assert!(matches!(
-            wait_for_exit(pid, WAIT).expect("waits"),
-            ProcessState::Exited { .. }
-        ));
+        assert_eq!(wait_for_exit(pid, WAIT).expect("waits"), KILLED);
         drop(folder);
         assert_eq!(
             read,
@@ -1273,10 +1271,7 @@ mod tests {
             .map(|child| child.pid)
             .expect("cmd started powershell");
         assert_eq!(kill(pid).expect("kills"), KillOutcome::Terminated);
-        assert!(matches!(
-            wait_for_exit(grandchild, WAIT).expect("waits"),
-            ProcessState::Exited { .. }
-        ));
+        assert_eq!(wait_for_exit(grandchild, WAIT).expect("waits"), KILLED);
         wait_for_job(pid, |job| job.exits.len() == 3);
         let exits = crate::jobs::exits(pid).expect("the job is known");
         let mut images: Vec<&str> = exits.iter().map(|exit| exit.image.as_str()).collect();
@@ -1297,10 +1292,7 @@ mod tests {
         let pid = long_running();
         assert!(end_launched(WAIT).expect("ends") >= 1);
         // Read at once: the call returns only once the child has exited.
-        assert!(matches!(
-            status(pid).expect("reads"),
-            ProcessState::Exited { .. }
-        ));
+        assert_eq!(status(pid).expect("reads"), KILLED);
     }
 
     #[test]
@@ -1313,10 +1305,7 @@ mod tests {
             end_launch(pid, Duration::ZERO, WAIT).expect("ends"),
             LaunchEnd::Ended
         );
-        assert!(matches!(
-            status(pid).expect("reads"),
-            ProcessState::Exited { .. }
-        ));
+        assert_eq!(status(pid).expect("reads"), KILLED);
     }
 
     #[test]

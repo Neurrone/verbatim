@@ -301,42 +301,25 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     assert_eq!(fetched, unfetched);
 }
 
-/// A window whose handle Windows gave to another window is not the kept
-/// one, though the client object at its handle compares equal.
+/// A kept window is not the subject, and a walk up from it meets nothing
+/// to the top, when Windows gave its handle to another window, though the
+/// client object at its handle compares equal, or when its object has gone.
 #[test]
-fn a_kept_window_whose_handle_was_reused_is_not_the_subject() {
-    let mut reader = Reader::new();
-    let tree = reader.keep_tree();
-    reader.faults.reused.set(true);
-    let outcomes = reader.ask(vec![is_one_of(item(0), tree.clone())]);
-    assert!(
-        matches!(
-            outcomes.as_slice(),
-            [StepOutcome::Done(Done::IsOneOf(None))]
-        ),
-        "{outcomes:?}"
-    );
-    let outcomes = reader.ask(vec![up_to(tree)]);
-    assert_ne!(walk_end(&outcomes), &WalkEnd::Met(0));
-}
-
-/// A kept window's object that has gone is none the subject is, and meets
-/// no walk.
-#[test]
-fn a_kept_windows_object_gone_is_not_met() {
-    let mut reader = Reader::new();
-    let tree = reader.keep_tree();
-    reader.faults.fetch.set(Some(CallError::Gone));
-    let outcomes = reader.ask(vec![is_one_of(item(5), tree.clone())]);
-    assert!(
-        matches!(
-            outcomes.as_slice(),
-            [StepOutcome::Done(Done::IsOneOf(None))]
-        ),
-        "{outcomes:?}"
-    );
-    let outcomes = reader.ask(vec![up_to(tree)]);
-    assert_ne!(walk_end(&outcomes), &WalkEnd::Met(0));
+fn a_kept_window_reused_or_gone_is_not_the_subject_and_meets_no_walk() {
+    for (reused, fetch, of) in [(true, None, 0), (false, Some(CallError::Gone), 5)] {
+        let mut reader = Reader::new();
+        let tree = reader.keep_tree();
+        reader.faults.reused.set(reused);
+        reader.faults.fetch.set(fetch);
+        let outcomes = reader.ask(vec![is_one_of(item(of), tree.clone())]);
+        assert_eq!(
+            format!("{outcomes:?}"),
+            format!("{:?}", [StepOutcome::Done(Done::IsOneOf(None))]),
+            "{reused}"
+        );
+        let outcomes = reader.ask(vec![up_to(tree)]);
+        assert_eq!(walk_end(&outcomes), &WalkEnd::Top, "{reused}");
+    }
 }
 
 /// A fetch of a kept window's object that was refused or failed compared

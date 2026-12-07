@@ -717,8 +717,14 @@ mod tests {
     fn a_theme_round_trips_through_its_manifest() {
         let theme = proofreading();
         let text = theme_to_toml(&theme).expect("writes");
-        assert!(text.contains("[indications.spelling-error]"), "{text}");
-        assert!(text.contains("report = \"speech-and-sound\""), "{text}");
+        let written = "id = \"proofreading\"\nname = \"Proofreading\"\nauthor = \"A. Writer\"\n\
+                       description = \"\"\nversion = \"\"\ngain = 100\n\n\
+                       [voice_styles.emphasis]\npitch = 20\nrate = 0\nvolume = 0\n\n\
+                       [indications.role-link]\nreport = \"speech-and-sound\"\nwords = \"lnk\"\n\
+                       voice = \"emphasis\"\n\n[indications.role-link.sound]\nfrequency = 880\n\
+                       duration = 40\n\n[indications.spelling-error]\nreport = \"sound\"\n\
+                       sound = \"ding.wav\"\ngain = 80\n";
+        assert_eq!(text, written);
         let (back, problems) = parse_theme(&text).expect("parses");
         assert_eq!(back, theme);
         assert_eq!(problems, Vec::new());
@@ -812,32 +818,43 @@ mod tests {
                 .dir
                 .is_none()
         );
-        assert!(matches!(
-            find_theme(&themes, &sounds, "absent"),
-            Err(ThemeError::NotFound(_))
-        ));
-        assert!(matches!(
-            find_theme(&themes, &sounds, "../escape"),
-            Err(ThemeError::InvalidId(_))
-        ));
+        assert_eq!(
+            (find_theme(&themes, &sounds, "absent"))
+                .err()
+                .map(|error| error.to_string()),
+            Some("no theme with the id `absent` is installed".to_owned())
+        );
+        assert_eq!(
+            (find_theme(&themes, &sounds, "../escape"))
+                .err()
+                .map(|error| error.to_string()),
+            Some("`../escape` is not a valid theme id".to_owned())
+        );
     }
 
     #[test]
     fn the_default_theme_is_never_written() {
+        const BUILTIN: &str = "the built-in default theme cannot be changed";
         let root = temp_root("builtin");
         let themes = root.join("themes");
-        assert!(matches!(
-            save_theme(&themes, &Theme::builtin_default()),
-            Err(ThemeError::Builtin)
-        ));
-        assert!(matches!(
-            remove_theme(&themes, "default"),
-            Err(ThemeError::Builtin)
-        ));
-        assert!(matches!(
-            export_theme(&LoadedTheme::builtin(), &root.join("default.zip")),
-            Err(ThemeError::Builtin)
-        ));
+        assert_eq!(
+            (save_theme(&themes, &Theme::builtin_default()))
+                .err()
+                .map(|error| error.to_string()),
+            Some(BUILTIN.to_owned())
+        );
+        assert_eq!(
+            (remove_theme(&themes, "default"))
+                .err()
+                .map(|error| error.to_string()),
+            Some(BUILTIN.to_owned())
+        );
+        assert_eq!(
+            (export_theme(&LoadedTheme::builtin(), &root.join("default.zip")))
+                .err()
+                .map(|error| error.to_string()),
+            Some(BUILTIN.to_owned())
+        );
     }
 
     #[test]
@@ -905,10 +922,12 @@ mod tests {
         );
         let text = root.join("notes.txt");
         fs::write(&text, b"text").expect("write");
-        assert!(matches!(
-            add_sound(&themes, "proofreading", &text),
-            Err(ThemeError::NotAWav(_))
-        ));
+        assert_eq!(
+            (add_sound(&themes, "proofreading", &text))
+                .err()
+                .map(|error| error.to_string()),
+            Some(format!("{} is not a WAV file", text.display()))
+        );
     }
 
     #[test]
@@ -923,10 +942,12 @@ mod tests {
         let package = root.join("proofreading.zip");
         export_theme(&original, &package).expect("exports");
 
-        assert!(matches!(
-            import_theme(&package, &themes, &sounds),
-            Err(ThemeError::AlreadyExists(_))
-        ));
+        assert_eq!(
+            (import_theme(&package, &themes, &sounds))
+                .err()
+                .map(|error| error.to_string()),
+            Some("a theme with the id `proofreading` is installed".to_owned())
+        );
         let elsewhere = root.join("elsewhere");
         fs::create_dir_all(&elsewhere).expect("dir");
         let imported = import_theme(&package, &elsewhere, &sounds).expect("imports");
@@ -1037,9 +1058,11 @@ mod tests {
         zip::ZipWriter::new(fs::File::create(&empty).expect("create"))
             .finish()
             .expect("finish");
-        assert!(matches!(
-            import_theme(&empty, &themes, &sounds),
-            Err(ThemeError::Package(_, _))
-        ));
+        assert_eq!(
+            (import_theme(&empty, &themes, &sounds))
+                .err()
+                .map(|error| error.to_string()),
+            Some(format!("theme package {}: no theme.toml", empty.display()))
+        );
     }
 }

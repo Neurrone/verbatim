@@ -128,22 +128,20 @@ mod tests {
 
     #[test]
     fn missing_source_is_rejected() {
-        assert!(matches!(
-            GestureId::parse("verbatim+v"),
-            Err(GestureParseError::MissingSource(_))
-        ));
-        assert!(matches!(
-            GestureId::parse(":verbatim+v"),
-            Err(GestureParseError::MissingSource(_))
-        ));
+        for raw in ["verbatim+v", ":verbatim+v"] {
+            assert_eq!(
+                GestureId::parse(raw),
+                Err(GestureParseError::MissingSource(raw.to_owned()))
+            );
+        }
     }
 
     #[test]
     fn empty_part_is_rejected() {
-        assert!(matches!(
+        assert_eq!(
             GestureId::parse("kb:verbatim+"),
-            Err(GestureParseError::EmptyPart(_))
-        ));
+            Err(GestureParseError::EmptyPart("kb:verbatim+".to_owned()))
+        );
     }
 
     #[test]

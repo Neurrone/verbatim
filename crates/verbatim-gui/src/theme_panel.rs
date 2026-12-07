@@ -1633,21 +1633,66 @@ mod tests {
         assert_eq!(*host.events.lock().unwrap(), [Earcon::Exit]);
     }
 
+    /// What `indication` previews as: an event its own sound, and the rest
+    /// spoken, a role or state after a sample label, text formatting around
+    /// a sample text.
+    fn expected_preview(indication: Indication) -> String {
+        let segment =
+            |content: &str| format!("UtteranceSegment {{ content: {content}, language: None }}");
+        let speech = |contents: &[&str]| {
+            let segments: Vec<String> = contents.iter().map(|content| segment(content)).collect();
+            format!("Speech([{}])", segments.join(", "))
+        };
+        let label = "Label(\"Sample\")";
+        let text = "Text(\"Sample\")";
+        let around = |on: &str, off: &str| speech(&[on, text, off]);
+        let before = |on: &str| speech(&[on, text]);
+        if indication.category() == IndicationCategory::Events {
+            return match indication {
+                Indication::Progress => "Event(Progress(50))".to_owned(),
+                other => format!("Event({other:?})"),
+            };
+        }
+        match indication {
+            Indication::Role(_) | Indication::State(_) | Indication::NegatedState(_) => {
+                speech(&[label, &format!("{indication:?}")])
+            }
+            Indication::Description => speech(&[label, "Description(\"a sample description\")"]),
+            Indication::Shortcut => speech(&[label, "Shortcut(\"Alt+S\")"]),
+            Indication::Position => speech(&[label, "Position { position: 2, set_size: Some(5) }"]),
+            Indication::Level => speech(&[label, "Level(2)"]),
+            Indication::CellCoordinates => speech(&[label, "Row(3)", "Column(2)"]),
+            Indication::SpellingError => {
+                around("Format(SpellingError)", "Format(NotSpellingError)")
+            }
+            Indication::GrammarError => around("Format(GrammarError)", "Format(NotGrammarError)"),
+            Indication::FontName => before("Format(FontName(\"Arial\"))"),
+            Indication::FontSize => before("Format(FontSize(\"12 point\"))"),
+            Indication::Color => before("Format(Color(\"dark red\"))"),
+            Indication::BackgroundColor => before("Format(BackgroundColor(\"dark red\"))"),
+            Indication::FontAttributes => around("Format(Bold)", "Format(NotBold)"),
+            Indication::Strikethrough => around(
+                "Format(Strikethrough(Single))",
+                "Format(Strikethrough(None))",
+            ),
+            Indication::UnderlineStyle => around(
+                "Format(UnderlineStyle(Double))",
+                "Format(UnderlineStyle(None))",
+            ),
+            Indication::BulletStyle => before("Format(Bullet(FilledRound))"),
+            Indication::Link => around("Format(Link)", "Format(NotLink)"),
+            Indication::Capital => speech(&["SpelledCapital(\"A\")"]),
+            Indication::Blank => speech(&["Message(Blank)"]),
+            Indication::SkippedLines => speech(&["Phrase(SkippedLines(12))"]),
+            other => panic!("{other:?} has no preview written here"),
+        }
+    }
+
     #[test]
     fn every_event_previews_as_itself_and_everything_else_speaks() {
         for indication in Indication::catalogue() {
-            let preview = preview_of(indication);
-            if indication.category() == IndicationCategory::Events {
-                assert!(matches!(preview, Preview::Event(earcon)
-                    if Indication::of_earcon(earcon) == indication));
-            } else {
-                assert!(
-                    matches!(&preview, Preview::Speech(segments)
-                        if segments.iter().any(|segment|
-                            Indication::of_segment(&segment.content) == Some(indication))),
-                    "{indication:?} previews as {preview:?}"
-                );
-            }
+            let preview = format!("{:?}", preview_of(indication));
+            assert_eq!(preview, expected_preview(indication), "{indication:?}");
         }
     }
 }

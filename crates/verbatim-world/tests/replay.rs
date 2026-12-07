@@ -547,11 +547,17 @@ fn a_world_is_refused_rather_than_repaired() {
     };
     // A recorded "none" is written, never left out.
     let why = refused(r#"{"clipboard":{"t":0}}"#);
-    assert!(why.starts_with("missing field `text`"), "{why}");
+    assert_eq!(why, "missing field `text` at line 1 column 20");
     let why = refused(r#"{"clipboard":{"t":0,"text":"none","more":1}}"#);
-    assert!(why.starts_with("unknown field `more`"), "{why}");
+    assert_eq!(
+        why,
+        "unknown field `more`, expected `t` or `text` at line 1 column 40"
+    );
     let why = refused(r#"{"display":{"t":0}}"#);
-    assert!(why.starts_with("unknown variant `display`"), "{why}");
+    assert_eq!(
+        why,
+        "unknown variant `display`, expected one of `header`, `process`, `window`, `foreground`, `thread`, `desktop`, `element`, `focus`, `gone`, `msaa`, `text`, `message`, `event`, `key`, `act`, `step`, `end`, `resumed`, `reader`, `say`, `speech`, `clipboard` at line 1 column 10"
+    );
     assert_eq!(refused(header), "a second header");
     let console = CONSOLE.lines().nth(2).expect("a text");
     let caret = console.replace(r#""at":7"#, r#""at":10"#);
@@ -562,11 +568,11 @@ fn a_world_is_refused_rather_than_repaired() {
     let speech = r#"{"speech":{"t":20,"of":"no_say","text":"alpha","heard":10}}"#;
     assert_eq!(refused(speech), "it ends at 10 before it began, 20");
     let why = refused(r#"{"speech":{"t":20,"of":"no_say","text":"alpha"}}"#);
-    assert!(why.starts_with("missing field `heard`"), "{why}");
+    assert_eq!(why, "missing field `heard` at line 1 column 47");
     // It names the request it was made from, or none, never by a number
     // that stands for none.
     let why = refused(r#"{"speech":{"t":20,"text":"alpha","heard":null}}"#);
-    assert!(why.starts_with("missing field `of`"), "{why}");
+    assert_eq!(why, "missing field `of` at line 1 column 46");
     let say = r#"{"say":{"t":10,"n":1,"text":"alpha."}}"#;
     let cut = r#"{"speech":{"t":20,"of":{"ends":1},"text":"alpha dot","heard":null}}"#;
     let world = World::load(&format!("{header}\n{say}\n{cut}")).expect("it loads");

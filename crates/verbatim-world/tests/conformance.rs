@@ -242,5 +242,7 @@ fn a_bad_world_and_a_bad_call_say_why() {
 
     let reply = Both::new().call(r#"{"read":[0,{"colour":{}}]}"#);
     let why = reply["bad_call"].as_str().expect("a bad call");
-    assert!(why.starts_with("unknown variant `colour`"), "{why}");
+    // Every call the world answers is named.
+    let unknown = "unknown variant `colour`, expected one of `header`, `root`, `focused`, `element_from_window`, `element_read_ends`, `runtime_id`, `same_element`, `property`, `pattern`, `build_cache`, `event_sender`, `cached_property`, `cached_pattern`, `walk`, `document_range`, `selection`, `supported_text_selection`, `visible_ranges`, `caret`, `text`, `compare_endpoints`, `expand`, `move_range`, `move_endpoint`, `set_endpoint`, `attribute`, `enclosing_element`, `range_children`, `window`, `is_window`, `desktop_window`, `foreground_window`, `gui_thread`, `window_parent`, `window_ancestor`, `is_child`, `message`, `process`, `input_desktop`, `clipboard`, `object`, `object_read_ends`, `object_parent`, `object_children`, `object_focus` at line 1 column 20";
+    assert_eq!(why, unknown);
 }

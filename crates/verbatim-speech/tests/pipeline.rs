@@ -916,7 +916,8 @@ fn settings_host_get_set_commit_revert() {
     let err = host
         .set_setting(&rate, SettingValue::Number(500), 2)
         .unwrap_err();
-    assert!(matches!(err, SynthError::Setting(_)));
+    let rejected = "setting rate value 500 outside 0..=100".to_owned();
+    assert_eq!(err, SynthError::Setting(rejected));
     assert_eq!(host.setting(&rate), Some(SettingValue::Number(75)));
 
     // A choice change and a commit save the driver's values.
@@ -1413,10 +1414,13 @@ fn startup_falls_back_in_registration_order_when_the_configured_synth_cannot_sta
     // Only when nothing can start does startup fail.
     let mut registry = SynthRegistry::new();
     registry.register(SynthId::new("broken"), "Broken", broken_factory());
-    assert!(matches!(
-        settings_manager(registry, "missing", &store),
-        Err(SynthError::Unavailable(_))
-    ));
+    let started = settings_manager(registry, "missing", &store);
+    let none = "no synthesizer could start (missing: synthesizer unavailable: no synthesizer \
+                registered as missing; broken: synthesizer unavailable: the host would not start)";
+    assert_eq!(
+        started.err(),
+        Some(SynthError::Unavailable(none.to_owned()))
+    );
 }
 
 /// Switches `host` to synthesizer `id` and waits for the outcome, which the
@@ -1441,10 +1445,13 @@ fn a_synth_that_cannot_start_fails_the_switch_and_the_previous_one_stays() {
     let manager = settings_manager(registry, "one", &store).expect("pipeline starts");
     let host = manager.settings_host();
 
-    assert!(matches!(
-        switch(&host, "broken"),
-        Err(SynthError::Unavailable(_))
-    ));
+    let switched = switch(&host, "broken");
+    assert_eq!(
+        switched,
+        Err(SynthError::Unavailable(
+            "the host would not start".to_owned()
+        ))
+    );
     assert_eq!(host.active_synthesizer().id, SynthId::new("one"));
 }
 
@@ -1560,10 +1567,13 @@ fn a_revert_during_a_switch_that_fails_restores_the_committed_values() {
         "nothing is restored while the switch is under way"
     );
     open.send(()).expect("the switch waits at the gate");
-    assert!(matches!(
-        done.recv().expect("the switch reports its outcome"),
-        Err(SynthError::Unavailable(_))
-    ));
+    let switched = done.recv().expect("the switch reports its outcome");
+    assert_eq!(
+        switched,
+        Err(SynthError::Unavailable(
+            "the host would not start".to_owned()
+        ))
+    );
     assert_eq!(
         answer(&answers),
         SettingsAnswer {

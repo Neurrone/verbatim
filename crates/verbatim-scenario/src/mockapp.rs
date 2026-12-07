@@ -186,7 +186,10 @@ mod tests {
         .unwrap();
         let titled = tree.titled("Win").unwrap();
         assert_eq!(titled.focused, "Win b");
-        assert!(titled.json.contains("\"name\": \"Win\""), "{}", titled.json);
+        let json = "{\n  \"children\": [\n    {\n      \"name\": \"a\"\n    },\n    {\n      \
+                    \"name\": \"Win b\",\n      \"states\": [\n        \"focused\"\n      ]\n    }\n  \
+                    ],\n  \"name\": \"Win\"\n}";
+        assert_eq!(titled.json, json);
     }
 
     #[test]
@@ -217,9 +220,12 @@ mod tests {
     fn a_mode_with_no_fixture_file_is_refused() {
         let root = verbatim_test_temp::TempFolder::new("scenario-mockapp-missing");
         let error = Tree::load(&root, &Mode::parse("nothing_here").unwrap()).unwrap_err();
-        assert!(
-            error.starts_with("crates/mockapp/tests/fixtures/nothing_here.json: "),
-            "{error}"
+        // The rest is the system's message, in its language: no folder of
+        // fixtures is there.
+        let missing = std::io::Error::from_raw_os_error(3);
+        assert_eq!(
+            error,
+            format!("crates/mockapp/tests/fixtures/nothing_here.json: {missing}")
         );
     }
 }
