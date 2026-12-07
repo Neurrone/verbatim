@@ -338,11 +338,13 @@ mod tests {
     }
 
     /// A process is waited on until it exits, and the wake ends a wait
-    /// first; a process opened with another creation time has exited.
+    /// first; a process opened with another creation time has exited. The
+    /// child, Windows' `sort`, runs until the test closes its input.
     #[test]
     fn a_wait_ends_at_its_wake_or_a_process_exit() {
-        let mut child = std::process::Command::new("cmd.exe")
-            .args(["/c", "ping -n 2 127.0.0.1 >nul"])
+        let mut child = std::process::Command::new("sort.exe")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
             .spawn()
             .expect("a child");
         let ProcessRead::Running { created, .. } = read_process(child.id()) else {
@@ -359,6 +361,7 @@ mod tests {
         wake.set();
         let processes = [exiting];
         assert_eq!(wait_any(&wake, &processes).expect("waited"), Waited::Woken);
+        drop(child.stdin.take());
         assert_eq!(
             wait_any(&wake, &processes).expect("waited"),
             Waited::Exited(0)
