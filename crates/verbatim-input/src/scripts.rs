@@ -470,7 +470,7 @@ const NEW_LINES: &[(&str, CaretMotion)] = &[
 /// well-formed by this module's tests.
 #[expect(
     clippy::expect_used,
-    reason = "fixed literals; every entry is parsed by clearing_keys_are_never_bound_nor_caret_keys"
+    reason = "fixed literals; every entry is parsed by clearing_keys_and_editing_chords_are_never_bound_nor_caret_keys"
 )]
 #[must_use]
 pub fn clearing_keys() -> Vec<GestureId> {
@@ -500,7 +500,7 @@ pub fn clearing_keys() -> Vec<GestureId> {
 /// well-formed by this module's tests.
 #[expect(
     clippy::expect_used,
-    reason = "fixed literals; every entry is parsed by editing_chords_are_never_bound_nor_caret_keys"
+    reason = "fixed literals; every entry is parsed by clearing_keys_and_editing_chords_are_never_bound_nor_caret_keys"
 )]
 #[must_use]
 pub fn editing_chords() -> Vec<GestureId> {
@@ -522,36 +522,22 @@ mod tests {
 
     use super::*;
 
+    /// Neither the clearing keys nor the editing chords are bound to a
+    /// command in either layout, nor observed as a caret key.
     #[test]
-    fn clearing_keys_are_never_bound_nor_caret_keys() {
-        let clearing = clearing_keys();
-        assert_eq!(clearing.len(), 5);
+    fn clearing_keys_and_editing_chords_are_never_bound_nor_caret_keys() {
         let caret: Vec<(GestureId, CaretKey)> = caret_bindings()
             .into_iter()
             .chain(selection_bindings())
             .collect();
-        for layout in [KeyboardLayout::Desktop, KeyboardLayout::Laptop] {
-            let bindings = bindings_for(layout);
-            for gesture in &clearing {
-                assert!(bindings.iter().all(|(bound, _)| bound != gesture));
-                assert!(caret.iter().all(|(observed, _)| observed != gesture));
-            }
-        }
-    }
-
-    #[test]
-    fn editing_chords_are_never_bound_nor_caret_keys() {
-        let chords = editing_chords();
-        assert_eq!(chords.len(), 5);
-        let caret: Vec<(GestureId, CaretKey)> = caret_bindings()
-            .into_iter()
-            .chain(selection_bindings())
-            .collect();
-        for layout in [KeyboardLayout::Desktop, KeyboardLayout::Laptop] {
-            let bindings = bindings_for(layout);
-            for gesture in &chords {
-                assert!(bindings.iter().all(|(bound, _)| bound != gesture));
-                assert!(caret.iter().all(|(observed, _)| observed != gesture));
+        for keys in [clearing_keys(), editing_chords()] {
+            assert_eq!(keys.len(), 5);
+            for layout in [KeyboardLayout::Desktop, KeyboardLayout::Laptop] {
+                let bindings = bindings_for(layout);
+                for gesture in &keys {
+                    assert!(bindings.iter().all(|(bound, _)| bound != gesture));
+                    assert!(caret.iter().all(|(observed, _)| observed != gesture));
+                }
             }
         }
     }
@@ -590,17 +576,13 @@ mod tests {
     }
 
     #[test]
-    fn desktop_table_has_no_duplicate_gesture() {
-        let bindings = bindings_for(KeyboardLayout::Desktop);
-        let unique: BTreeSet<&GestureId> = bindings.iter().map(|(gesture, _)| gesture).collect();
-        assert_eq!(unique.len(), bindings.len());
-    }
-
-    #[test]
-    fn laptop_table_has_no_duplicate_gesture() {
-        let bindings = bindings_for(KeyboardLayout::Laptop);
-        let unique: BTreeSet<&GestureId> = bindings.iter().map(|(gesture, _)| gesture).collect();
-        assert_eq!(unique.len(), bindings.len());
+    fn neither_layouts_table_binds_a_gesture_twice() {
+        for layout in [KeyboardLayout::Desktop, KeyboardLayout::Laptop] {
+            let bindings = bindings_for(layout);
+            let unique: BTreeSet<&GestureId> =
+                bindings.iter().map(|(gesture, _)| gesture).collect();
+            assert_eq!(unique.len(), bindings.len(), "{layout:?}");
+        }
     }
 
     #[test]

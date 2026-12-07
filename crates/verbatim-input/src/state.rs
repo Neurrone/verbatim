@@ -1128,6 +1128,44 @@ mod tests {
         GestureMap::new(ids.iter().map(|id| GestureId::parse(id).expect("valid id")))
     }
 
+    /// A decision whole: what it does to speech, what the hook does, and
+    /// whether the key is a modifier.
+    fn decided(speech: Option<KeySpeechEffect>, act: Act, modifier: bool) -> Decision {
+        Decision {
+            speech,
+            act,
+            modifier,
+        }
+    }
+
+    /// A transition that reaches the application now, reporting `typing`.
+    const fn passes(typing: PressReport) -> Act {
+        Act::Reaches {
+            place: None,
+            observed: None,
+            typing,
+            toggle: None,
+        }
+    }
+
+    /// The same, deferred to `place` in line.
+    const fn deferred(place: u32, typing: PressReport) -> Act {
+        Act::Reaches {
+            place: Some(place),
+            observed: None,
+            typing,
+            toggle: None,
+        }
+    }
+
+    /// The gesture `id`, raised for the `repeat`th time in a row.
+    fn raised(id: &str, repeat: u8) -> RaisedGesture {
+        RaisedGesture {
+            gesture: GestureId::parse(id).expect("valid id"),
+            repeat,
+        }
+    }
+
     /// A time on the run's shared clock, in microseconds, for a test to
     /// start from.
     const START: u64 = 1_000_000_000;
@@ -1302,17 +1340,34 @@ mod tests {
         let t = START;
         let plus = 0x6B;
         assert_eq!(
-            m.on_key(key(down(plus, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(plus, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:numpadplus", 0),
+                    mask: None
+                },
+                false
+            )
         );
         m.on_key(key(up(plus, false), t));
         let decision = m.on_key(KeyInput {
             num_lock: true,
             ..key(down(plus, false), t)
         });
-        assert_eq!(decision.verdict(), Verdict::Pass);
+        assert_eq!(
+            decision,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         assert!(decision.emitted().is_none());
-        assert_eq!(m.on_key(key(up(plus, false), t)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(up(plus, false), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
     }
 
     #[test]
@@ -1323,12 +1378,27 @@ mod tests {
         let t = START;
         let left = 0x25;
         let decision = m.on_key(key(down(left, true), t));
-        assert_eq!(decision.verdict(), Verdict::Pass);
+        assert_eq!(
+            decision,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: Some(raised("kb:leftarrow", 0)),
+                    typing: PressReport::Translated,
+                    toggle: None
+                },
+                false
+            )
+        );
         assert!(decision.emitted().is_none());
         let observed = decision.observed().expect("observed");
         assert_eq!(observed.gesture.as_str(), "kb:leftarrow");
         assert_eq!(observed.repeat, 0);
-        assert_eq!(m.on_key(key(up(left, true), t)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(up(left, true), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
         // The numpad twin is a different key and is not observed.
         assert!(m.on_key(key(down(left, false), t)).observed().is_none());
     }
@@ -1359,12 +1429,19 @@ mod tests {
         let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
         let t = START;
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         m.desktop_switched(&[]);
         let v_down = m.on_key(key(down(V, false), t));
-        assert_eq!(v_down.verdict(), Verdict::Pass);
+        assert_eq!(
+            v_down,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         assert!(v_down.emitted().is_none());
     }
 
@@ -1378,7 +1455,10 @@ mod tests {
         m.on_key(key(down(ALT, false), t));
         m.desktop_switched(&[(ALT, false)]);
         assert!(m.alt_down());
-        assert_eq!(m.on_key(key(up(ALT, false), t)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(up(ALT, false), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
         assert!(!m.alt_down());
         m.desktop_switched(&[]);
         assert!(!m.alt_down());
@@ -1390,18 +1470,34 @@ mod tests {
         let t = START;
 
         let caps_down = m.on_key(key(down(CAPS, false), t));
-        assert_eq!(caps_down.verdict(), Verdict::Swallow);
+        assert_eq!(
+            caps_down,
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
+        );
         assert!(caps_down.emitted().is_none());
 
         let v_down = m.on_key(key(down(V, false), t));
-        assert_eq!(v_down.verdict(), Verdict::Swallow);
+        assert_eq!(
+            v_down,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         let emitted = v_down.emitted().expect("gesture emitted");
         assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
 
-        assert_eq!(m.on_key(key(up(V, false), t)).verdict(), Verdict::Swallow);
         assert_eq!(
-            m.on_key(key(up(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(up(V, false), t)),
+            decided(None, Act::Swallowed, false)
+        );
+        assert_eq!(
+            m.on_key(key(up(CAPS, false), t)),
+            decided(None, Act::Swallowed, false)
         );
     }
 
@@ -1412,24 +1508,39 @@ mod tests {
 
         // First tap acts as the modifier and is swallowed.
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         assert_eq!(
-            m.on_key(key(up(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(up(CAPS, false), t)),
+            decided(None, Act::Swallowed, false)
         );
 
         // Second tap, comfortably inside the window, passes through both
         // transitions so the OS toggles caps lock.
         let t2 = t + ms(100);
         let second = m.on_key(key(down(CAPS, false), t2));
-        assert_eq!(second.verdict(), Verdict::Pass);
+        assert_eq!(
+            second,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: None,
+                    typing: PressReport::Translated,
+                    toggle: Some(ToggleKey::CapsLock)
+                },
+                false
+            )
+        );
         assert!(
             !matches!(second.act, Act::Shared { .. }),
             "Verbatim alone decides its fate"
         );
-        assert_eq!(m.on_key(key(up(CAPS, false), t2)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(up(CAPS, false), t2)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
 
         // In share mode the double tap passes for the screen reader behind
         // Verbatim, which decides whether it reaches the operating system.
@@ -1446,7 +1557,14 @@ mod tests {
         m.on_key(key(down(CAPS, false), t));
         m.on_key(key(up(CAPS, false), t));
         let second = m.on_key(key(down(CAPS, false), t2));
-        assert_eq!(second.verdict(), Verdict::Pass);
+        assert_eq!(
+            second,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Shared { place: None },
+                false
+            )
+        );
         assert_eq!(second.act, Act::Shared { place: None });
     }
 
@@ -1456,22 +1574,32 @@ mod tests {
         let t = START;
 
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         assert_eq!(
-            m.on_key(key(up(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(up(CAPS, false), t)),
+            decided(None, Act::Swallowed, false)
         );
 
         // Beyond the timeout, caps acts as the modifier again.
         let t2 = t + ms(600);
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t2)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t2)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         let v = m.on_key(key(down(V, false), t2));
-        assert_eq!(v.verdict(), Verdict::Swallow);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         assert_eq!(
             v.emitted().expect("emitted").gesture.as_str(),
             "kb:v+verbatim"
@@ -1484,27 +1612,39 @@ mod tests {
         let t = START;
 
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         assert_eq!(
-            m.on_key(key(up(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(up(CAPS, false), t)),
+            decided(None, Act::Swallowed, false)
         );
 
         let t2 = t + ms(100);
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t2)).verdict(),
-            Verdict::Pass
+            m.on_key(key(down(CAPS, false), t2)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: None,
+                    typing: PressReport::Translated,
+                    toggle: Some(ToggleKey::CapsLock)
+                },
+                false
+            )
         );
-        assert_eq!(m.on_key(key(up(CAPS, false), t2)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(up(CAPS, false), t2)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
 
         // The passed-through tap does not arm another passthrough; the next
         // press is the modifier again.
         let t3 = t2 + ms(100);
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t3)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t3)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
     }
 
@@ -1515,11 +1655,21 @@ mod tests {
         let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
         let t = START;
         assert_eq!(
-            m.on_key(key(down(INSERT, true), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(INSERT, true), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         let v = m.on_key(key(down(V, false), t));
-        assert_eq!(v.verdict(), Verdict::Swallow);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         assert_eq!(
             v.emitted().expect("emitted").gesture.as_str(),
             "kb:v+verbatim"
@@ -1532,11 +1682,21 @@ mod tests {
         let t = START;
         // Non-extended insert is the numpad insert.
         assert_eq!(
-            m.on_key(key(down(INSERT, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(INSERT, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         let v = m.on_key(key(down(V, false), t));
-        assert_eq!(v.verdict(), Verdict::Swallow);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         let emitted = v.emitted().expect("emitted");
         assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
         assert_eq!(emitted.repeat, 0);
@@ -1552,11 +1712,22 @@ mod tests {
         };
         let mut m = machine(config, &["kb:v+verbatim"]);
         assert_eq!(
-            m.on_key(key(down(INSERT, false), t)).verdict(),
-            Verdict::Pass
+            m.on_key(key(down(INSERT, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
         );
         let v = m.on_key(key(down(V, false), t));
-        assert_eq!(v.verdict(), Verdict::Pass);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         assert!(v.emitted().is_none());
     }
 
@@ -1575,11 +1746,22 @@ mod tests {
         // Extended insert is not a modifier here, so it passes through and V
         // is an ordinary keystroke.
         assert_eq!(
-            m.on_key(key(down(INSERT, true), t)).verdict(),
-            Verdict::Pass
+            m.on_key(key(down(INSERT, true), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
         );
         let v = m.on_key(key(down(V, false), t));
-        assert_eq!(v.verdict(), Verdict::Pass);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         assert!(v.emitted().is_none());
     }
 
@@ -1591,25 +1773,48 @@ mod tests {
         let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
         let t = START;
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         let z = m.on_key(key(down(Z, false), t));
-        assert_eq!(z.verdict(), Verdict::Pass);
+        assert_eq!(
+            z,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         assert!(z.emitted().is_none());
-        assert_eq!(m.on_key(key(up(Z, false), t)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(up(Z, false), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
         // The bound chord still works after the passed-through key, and the
         // modifier's own transitions remain swallowed throughout.
         let v = m.on_key(key(down(V, false), t));
-        assert_eq!(v.verdict(), Verdict::Swallow);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         assert_eq!(
             v.emitted().expect("emitted").gesture.as_str(),
             "kb:v+verbatim"
         );
-        assert_eq!(m.on_key(key(up(V, false), t)).verdict(), Verdict::Swallow);
         assert_eq!(
-            m.on_key(key(up(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(up(V, false), t)),
+            decided(None, Act::Swallowed, false)
+        );
+        assert_eq!(
+            m.on_key(key(up(CAPS, false), t)),
+            decided(None, Act::Swallowed, false)
         );
     }
 
@@ -1619,15 +1824,29 @@ mod tests {
         let t = START;
         // Control alone passes through and is tracked as a held modifier.
         assert_eq!(
-            m.on_key(key(down(CONTROL, false), t)).verdict(),
-            Verdict::Pass
+            m.on_key(key(down(CONTROL, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::Translated),
+                true
+            )
         );
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         let v = m.on_key(key(down(V, false), t));
-        assert_eq!(v.verdict(), Verdict::Swallow);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:control+v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         assert_eq!(
             v.emitted().expect("emitted").gesture.as_str(),
             "kb:control+v+verbatim"
@@ -1639,10 +1858,17 @@ mod tests {
         // A right-control variant must generalize to `control`.
         let mut m = machine(DecisionConfig::default(), &["kb:control+v+verbatim"]);
         let t = START;
-        assert_eq!(m.on_key(key(down(0xA3, false), t)).verdict(), Verdict::Pass); // right control
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(0xA3, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::Translated),
+                true
+            )
+        ); // right control
+        assert_eq!(
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         let v = m.on_key(key(down(V, false), t));
         assert_eq!(
@@ -1663,9 +1889,22 @@ mod tests {
             injected: true,
             ..down(V, false)
         };
-        assert_eq!(m.on_key(key(caps, t)).verdict(), Verdict::Swallow);
+        assert_eq!(
+            m.on_key(key(caps, t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
+        );
         let decision = m.on_key(key(v, t));
-        assert_eq!(decision.verdict(), Verdict::Swallow);
+        assert_eq!(
+            decision,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         let emitted = decision.emitted().expect("emitted");
         assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
         assert_eq!(emitted.repeat, 0);
@@ -1677,17 +1916,27 @@ mod tests {
         let t = START;
 
         // An ordinary keystroke with no modifier passes on the way down and up.
-        assert_eq!(m.on_key(key(down(A, false), t)).verdict(), Verdict::Pass);
-        assert_eq!(m.on_key(key(up(A, false), t)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(down(A, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
+        assert_eq!(
+            m.on_key(key(up(A, false), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
 
         // The modifier is trapped on the way down and again on the way up.
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         assert_eq!(
-            m.on_key(key(up(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(up(CAPS, false), t)),
+            decided(None, Act::Swallowed, false)
         );
     }
 
@@ -1696,11 +1945,18 @@ mod tests {
         let mut m = machine(DecisionConfig::default(), &[]);
         let t = START;
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         // 0x07 is undefined and unnamed; it passes through.
-        assert_eq!(m.on_key(key(down(0x07, false), t)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(down(0x07, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
     }
 
     #[test]
@@ -1709,11 +1965,21 @@ mod tests {
         let mut m = machine(DecisionConfig::default(), &["kb:f6"]);
         let t = START;
         let f6 = m.on_key(key(down(0x75, false), t)); // VK_F6
-        assert_eq!(f6.verdict(), Verdict::Swallow);
+        assert_eq!(
+            f6,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:f6", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         assert_eq!(f6.emitted().expect("emitted").gesture.as_str(), "kb:f6");
         assert_eq!(
-            m.on_key(key(up(0x75, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(up(0x75, false), t)),
+            decided(None, Act::Swallowed, false)
         );
     }
 
@@ -1723,7 +1989,17 @@ mod tests {
         let mut m = machine(DecisionConfig::default(), &["kb:verbatim"]);
         let t = START;
         let caps = m.on_key(key(down(CAPS, false), t));
-        assert_eq!(caps.verdict(), Verdict::Swallow);
+        assert_eq!(
+            caps,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:verbatim", 0),
+                    mask: None
+                },
+                true
+            )
+        );
         assert_eq!(
             caps.emitted().expect("emitted").gesture.as_str(),
             "kb:verbatim"
@@ -1747,7 +2023,14 @@ mod tests {
         let t = START;
 
         let caps = m.on_key(key(down(CAPS, false), t));
-        assert_eq!(caps.verdict(), Verdict::Pass);
+        assert_eq!(
+            caps,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Shared { place: None },
+                true
+            )
+        );
         assert_eq!(
             caps.act,
             Act::Shared { place: None },
@@ -1755,19 +2038,45 @@ mod tests {
         );
         let z = m.on_key(key(down(Z, false), t));
         assert!(!matches!(z.act, Act::Shared { .. }));
-        assert_eq!(z.verdict(), Verdict::Pass);
+        assert_eq!(
+            z,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         assert!(z.emitted().is_none());
-        assert_eq!(m.on_key(key(up(Z, false), t)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(up(Z, false), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
 
         let v = m.on_key(key(down(V, false), t));
-        assert_eq!(v.verdict(), Verdict::Swallow);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         assert_eq!(
             v.emitted().expect("emitted").gesture.as_str(),
             "kb:v+verbatim"
         );
-        assert_eq!(m.on_key(key(up(V, false), t)).verdict(), Verdict::Swallow);
+        assert_eq!(
+            m.on_key(key(up(V, false), t)),
+            decided(None, Act::Swallowed, false)
+        );
 
-        assert_eq!(m.on_key(key(up(CAPS, false), t)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(up(CAPS, false), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
     }
 
     #[test]
@@ -1776,15 +2085,25 @@ mod tests {
         let t = START;
         // Caps auto-repeats (repeated down with no up).
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         assert_eq!(
-            m.on_key(key(down(CAPS, false), t)).verdict(),
-            Verdict::Swallow
+            m.on_key(key(down(CAPS, false), t)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         let v = m.on_key(key(down(V, false), t));
-        assert_eq!(v.verdict(), Verdict::Swallow);
+        assert_eq!(
+            v,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
+        );
         assert_eq!(
             v.emitted().expect("emitted").gesture.as_str(),
             "kb:v+verbatim"
@@ -1809,36 +2128,19 @@ mod tests {
         assert_eq!(press_v_verbatim(&mut m, t), 0);
     }
 
+    /// Each press within the multi-press timeout of the one before counts
+    /// one more; a press after it has elapsed starts again at 0.
     #[test]
-    fn second_press_within_window_increments_repeat() {
+    fn presses_within_the_window_count_up_and_one_after_it_starts_again() {
         let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
-        let t = START;
-        assert_eq!(press_v_verbatim(&mut m, t), 0);
-        let t2 = t + ms(100);
-        assert_eq!(press_v_verbatim(&mut m, t2), 1);
-    }
-
-    #[test]
-    fn third_press_within_window_increments_again() {
-        let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
-        let t = START;
-        assert_eq!(press_v_verbatim(&mut m, t), 0);
-        let t2 = t + ms(100);
-        assert_eq!(press_v_verbatim(&mut m, t2), 1);
-        let t3 = t2 + ms(100);
-        assert_eq!(press_v_verbatim(&mut m, t3), 2);
-    }
-
-    #[test]
-    fn press_after_window_elapses_resets_to_zero() {
-        let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
-        let t = START;
-        assert_eq!(press_v_verbatim(&mut m, t), 0);
-        let t2 = t + ms(100);
-        assert_eq!(press_v_verbatim(&mut m, t2), 1);
-        // Well past the 500 ms multi-press timeout since the second press.
-        let t3 = t2 + ms(600);
-        assert_eq!(press_v_verbatim(&mut m, t3), 0);
+        let mut t = START;
+        let mut repeats = vec![press_v_verbatim(&mut m, t)];
+        for gap in [100, 100, 600] {
+            t += ms(gap);
+            repeats.push(press_v_verbatim(&mut m, t));
+        }
+        // The last is well past the 500 ms timeout since the third press.
+        assert_eq!(repeats, [0, 1, 2, 0]);
     }
 
     #[test]
@@ -1871,8 +2173,12 @@ mod tests {
         assert_eq!(press_v_verbatim(&mut m, t), 0);
         let t2 = t + ms(50);
         assert_eq!(
-            m.on_key(key(down(CONTROL, false), t2)).verdict(),
-            Verdict::Pass
+            m.on_key(key(down(CONTROL, false), t2)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::Translated),
+                true
+            )
         );
         m.on_key(key(up(CONTROL, false), t2));
         assert_eq!(
@@ -1881,7 +2187,14 @@ mod tests {
             "a lone modifier does not end the streak"
         );
         let t3 = t2 + ms(100);
-        assert_eq!(m.on_key(key(down(A, false), t3)).verdict(), Verdict::Pass);
+        assert_eq!(
+            m.on_key(key(down(A, false), t3)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         m.on_key(key(up(A, false), t3));
         assert_eq!(
             press_v_verbatim(&mut m, t3 + ms(50)),
@@ -1961,11 +2274,6 @@ mod tests {
         }
     }
 
-    /// The verdict on the user's `event` at `now` with `permit`.
-    fn verdict(m: &mut DecisionMachine, permit: HoldPermit, event: KeyEvent, now: u64) -> Verdict {
-        m.on_key(with(permit, event, now)).verdict()
-    }
-
     const HOLD: HoldPermit = HoldPermit::HoldAndDefer;
 
     /// While a held key has not reached the application, every later key
@@ -1980,37 +2288,110 @@ mod tests {
         let mut m = holding_machine();
         let t = START;
         let held = m.on_key(with(HOLD, down(RIGHT, true), t));
-        assert_eq!(held.verdict(), Verdict::Hold(1));
+        assert_eq!(
+            held,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
+        );
         assert_eq!(held.typing(), PressReport::Nothing);
-        assert_eq!(verdict(&mut m, HOLD, up(RIGHT, true), t), Verdict::Swallow);
+        assert_eq!(
+            m.on_key(with(HOLD, up(RIGHT, true), t)),
+            decided(None, Act::Swallowed, false)
+        );
         let x = m.on_key(with(HOLD, down(X, false), t));
-        assert_eq!(x.verdict(), Verdict::Defer(2));
+        assert_eq!(
+            x,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                deferred(2, PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         assert_eq!(x.typing(), PressReport::TranslatedOrPassed);
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), t),
-            Verdict::Hold(3)
+            m.on_key(with(HOLD, down(RIGHT, true), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 3
+                },
+                false
+            )
         );
-        assert_eq!(verdict(&mut m, HOLD, up(X, false), t), Verdict::Defer(4));
+        assert_eq!(
+            m.on_key(with(HOLD, up(X, false), t)),
+            decided(None, deferred(4, PressReport::Nothing), false)
+        );
         // The first Right Arrow and the letter come back passed on: the
         // keys behind them still wait.
         m.passed_on(1);
         m.passed_on(2);
-        assert_eq!(verdict(&mut m, HOLD, down(X, false), t), Verdict::Defer(5));
+        assert_eq!(
+            m.on_key(with(HOLD, down(X, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                deferred(5, PressReport::TranslatedOrPassed),
+                false
+            )
+        );
         // The last key held back comes back, clearing the second Right
         // Arrow and the letter's release though they never came: a key
         // pressed now passes.
         m.passed_on(5);
         assert!(!m.has_outstanding());
-        assert_eq!(verdict(&mut m, HOLD, down(X, false), t), Verdict::Pass);
-        assert_eq!(verdict(&mut m, HOLD, up(X, false), t), Verdict::Pass);
+        assert_eq!(
+            m.on_key(with(HOLD, down(X, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                passes(PressReport::TranslatedOrPassed),
+                false
+            )
+        );
+        assert_eq!(
+            m.on_key(with(HOLD, up(X, false), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
         // The modifiers and releases sent around a held key carry no
         // place, and clear nothing.
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), t),
-            Verdict::Hold(6)
+            m.on_key(with(HOLD, down(RIGHT, true), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 6
+                },
+                false
+            )
         );
         m.passed_on(0);
-        assert_eq!(verdict(&mut m, HOLD, down(X, false), t), Verdict::Defer(7));
+        assert_eq!(
+            m.on_key(with(HOLD, down(X, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                deferred(7, PressReport::TranslatedOrPassed),
+                false
+            )
+        );
     }
 
     /// A lock key pressed while a held key has not reached the application
@@ -2025,33 +2406,57 @@ mod tests {
         let mut m = holding_machine();
         let t = START;
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), t),
-            Verdict::Hold(1)
+            m.on_key(with(HOLD, down(RIGHT, true), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
         );
-        let mut decided = Vec::new();
+        let mut decisions = Vec::new();
         for (vk, extended, presses) in [(CAPS, false, 2), (0x90, true, 1), (0x91, false, 1)] {
             for _ in 0..presses {
                 for event in [down(vk, extended), up(vk, extended)] {
-                    let decision = m.on_key(with(HOLD, event, t + ms(10)));
-                    decided.push((vk, event.pressed, decision.verdict(), decision.toggle()));
+                    decisions.push(m.on_key(with(HOLD, event, t + ms(10))));
                 }
             }
         }
-        let (swallow, pass) = (Verdict::Swallow, Verdict::Pass);
+        let cancel = Some(KeySpeechEffect::Cancel);
+        let toggles = |toggle| Act::Reaches {
+            place: None,
+            observed: None,
+            typing: PressReport::Translated,
+            toggle: Some(toggle),
+        };
+        let released = decided(None, passes(PressReport::Nothing), false);
         assert_eq!(
-            decided,
+            decisions,
             [
-                (CAPS, true, swallow, None),
-                (CAPS, false, swallow, None),
-                (CAPS, true, pass, Some(ToggleKey::CapsLock)),
-                (CAPS, false, pass, None),
-                (0x90, true, pass, Some(ToggleKey::NumLock)),
-                (0x90, false, pass, None),
-                (0x91, true, pass, Some(ToggleKey::ScrollLock)),
-                (0x91, false, pass, None),
+                decided(cancel, Act::Swallowed, true),
+                decided(None, Act::Swallowed, false),
+                decided(cancel, toggles(ToggleKey::CapsLock), false),
+                released.clone(),
+                decided(cancel, toggles(ToggleKey::NumLock), false),
+                released.clone(),
+                decided(cancel, toggles(ToggleKey::ScrollLock), false),
+                released,
             ]
         );
-        assert_eq!(verdict(&mut m, HOLD, down(X, false), t), Verdict::Defer(2));
+        assert_eq!(
+            m.on_key(with(HOLD, down(X, false), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                deferred(2, PressReport::TranslatedOrPassed),
+                false
+            )
+        );
     }
 
     /// While Core's view lets keys be held and the focus has text, a caret
@@ -2064,22 +2469,69 @@ mod tests {
         let mut m = holding_machine();
         let t = START;
         let held = m.on_key(with(HOLD, down(RIGHT, true), t));
-        assert_eq!(held.verdict(), Verdict::Hold(1));
+        assert_eq!(
+            held,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
+        );
         assert_eq!(
             held.observed().map(|observed| observed.gesture.clone()),
             Some(GestureId::parse("kb:rightarrow").expect("valid id"))
         );
-        assert_eq!(verdict(&mut m, HOLD, up(RIGHT, true), t), Verdict::Swallow);
+        assert_eq!(
+            m.on_key(with(HOLD, up(RIGHT, true), t)),
+            decided(None, Act::Swallowed, false)
+        );
         m.passed_on(1);
         let escape = m.on_key(with(HOLD, down(ESCAPE, false), t));
-        assert_eq!(escape.verdict(), Verdict::Pass);
+        assert_eq!(
+            escape,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: Some(raised("kb:escape", 0)),
+                    typing: PressReport::Translated,
+                    toggle: None
+                },
+                false
+            )
+        );
         assert!(escape.observed().is_some());
-        assert_eq!(verdict(&mut m, HOLD, up(ESCAPE, false), t), Verdict::Pass);
+        assert_eq!(
+            m.on_key(with(HOLD, up(ESCAPE, false), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
         let defer = HoldPermit::Defer;
         let passed = m.on_key(with(defer, down(RIGHT, true), t));
-        assert_eq!(passed.verdict(), Verdict::Pass);
+        assert_eq!(
+            passed,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: Some(raised("kb:rightarrow", 0)),
+                    typing: PressReport::Translated,
+                    toggle: None
+                },
+                false
+            )
+        );
         assert!(passed.observed().is_some());
-        assert_eq!(verdict(&mut m, defer, up(RIGHT, true), t), Verdict::Pass);
+        assert_eq!(
+            m.on_key(with(defer, up(RIGHT, true), t)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
     }
 
     /// Enter, held only: while Core's view lets keys be held and the focus
@@ -2104,17 +2556,42 @@ mod tests {
         );
         let t = START;
         let held = m.on_key(with(HOLD, down(ENTER, false), t));
-        assert_eq!(held.verdict(), Verdict::Hold(1));
+        assert_eq!(
+            held,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:enter", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NewLine,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
+        );
         assert_eq!(
             held.observed().map(|observed| observed.gesture.clone()),
             Some(id("kb:enter"))
         );
         assert_eq!(held.typing(), PressReport::Nothing);
-        assert_eq!(verdict(&mut m, HOLD, up(ENTER, false), t), Verdict::Swallow);
+        assert_eq!(
+            m.on_key(with(HOLD, up(ENTER, false), t)),
+            decided(None, Act::Swallowed, false)
+        );
         m.passed_on(1);
         for permit in [HoldPermit::Defer, HoldPermit::None] {
             let passed = m.on_key(with(permit, down(ENTER, false), t));
-            assert_eq!(passed.verdict(), Verdict::Pass, "{permit:?}");
+            assert_eq!(
+                passed,
+                decided(
+                    Some(KeySpeechEffect::Cancel),
+                    passes(PressReport::TranslatedOrPassed),
+                    false
+                ),
+                "{permit:?}"
+            );
             assert_eq!(passed.observed(), None, "{permit:?}");
             assert_eq!(
                 passed.typing(),
@@ -2122,17 +2599,42 @@ mod tests {
                 "{permit:?}"
             );
             assert_eq!(
-                verdict(&mut m, permit, up(ENTER, false), t),
-                Verdict::Pass,
+                m.on_key(with(permit, up(ENTER, false), t)),
+                decided(None, passes(PressReport::Nothing), false),
                 "{permit:?}"
             );
         }
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), t),
-            Verdict::Hold(2)
+            m.on_key(with(HOLD, down(RIGHT, true), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 2
+                },
+                false
+            )
         );
         let behind = m.on_key(with(HOLD, down(ENTER, false), t));
-        assert_eq!(behind.verdict(), Verdict::Hold(3));
+        assert_eq!(
+            behind,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:enter", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NewLine,
+                        select: false
+                    },
+                    place: 3
+                },
+                false
+            )
+        );
         assert!(behind.observed().is_some());
     }
 
@@ -2157,13 +2659,24 @@ mod tests {
     fn a_held_keys_release_is_swallowed_after_its_pass_on() {
         let mut m = holding_machine();
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), START),
-            Verdict::Hold(1)
+            m.on_key(with(HOLD, down(RIGHT, true), START)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
         );
         m.passed_on(1);
         assert_eq!(
-            verdict(&mut m, HOLD, up(RIGHT, true), START),
-            Verdict::Swallow
+            m.on_key(with(HOLD, up(RIGHT, true), START)),
+            decided(None, Act::Swallowed, false)
         );
     }
 
@@ -2191,8 +2704,19 @@ mod tests {
             t += ms(33);
         }
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), t),
-            Verdict::Hold(1)
+            m.on_key(with(HOLD, down(RIGHT, true), t)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
         );
         m.on_key(with(HOLD, down(INSERT, true), t + ms(33)));
         assert_eq!(repeat(&mut m, t + ms(66)), 0);
@@ -2206,16 +2730,39 @@ mod tests {
     fn a_held_keys_auto_repeat_passed_after_holding_switches_off_has_its_release_passed() {
         let mut m = holding_machine();
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), START),
-            Verdict::Hold(1)
+            m.on_key(with(HOLD, down(RIGHT, true), START)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
         );
         m.passed_on(1);
         let none = HoldPermit::None;
         assert_eq!(
-            verdict(&mut m, none, down(RIGHT, true), START),
-            Verdict::Pass
+            m.on_key(with(none, down(RIGHT, true), START)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: Some(raised("kb:rightarrow", 0)),
+                    typing: PressReport::Translated,
+                    toggle: None
+                },
+                false
+            )
         );
-        assert_eq!(verdict(&mut m, none, up(RIGHT, true), START), Verdict::Pass);
+        assert_eq!(
+            m.on_key(with(none, up(RIGHT, true), START)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
     }
 
     /// Verbatim+Right Arrow, the modifier let go before Right: Right's
@@ -2226,22 +2773,41 @@ mod tests {
         let mut m = holding_machine();
         let none = HoldPermit::None;
         assert_eq!(
-            verdict(&mut m, none, down(INSERT, true), START),
-            Verdict::Swallow
+            m.on_key(with(none, down(INSERT, true), START)),
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
         assert_eq!(
-            verdict(&mut m, none, down(RIGHT, true), START),
-            Verdict::Swallow
+            m.on_key(with(none, down(RIGHT, true), START)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:rightarrow+verbatim", 0),
+                    mask: None
+                },
+                false
+            )
         );
         assert_eq!(
-            verdict(&mut m, none, up(INSERT, true), START),
-            Verdict::Swallow
+            m.on_key(with(none, up(INSERT, true), START)),
+            decided(None, Act::Swallowed, false)
         );
         assert_eq!(
-            verdict(&mut m, none, down(RIGHT, true), START),
-            Verdict::Pass
+            m.on_key(with(none, down(RIGHT, true), START)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: Some(raised("kb:rightarrow", 0)),
+                    typing: PressReport::Translated,
+                    toggle: None
+                },
+                false
+            )
         );
-        assert_eq!(verdict(&mut m, none, up(RIGHT, true), START), Verdict::Pass);
+        assert_eq!(
+            m.on_key(with(none, up(RIGHT, true), START)),
+            decided(None, passes(PressReport::Nothing), false)
+        );
     }
 
     /// Right Arrow passed, then held once the focus has text: the held
@@ -2252,16 +2818,36 @@ mod tests {
         let mut m = holding_machine();
         let none = HoldPermit::None;
         assert_eq!(
-            verdict(&mut m, none, down(RIGHT, true), START),
-            Verdict::Pass
+            m.on_key(with(none, down(RIGHT, true), START)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: Some(raised("kb:rightarrow", 0)),
+                    typing: PressReport::Translated,
+                    toggle: None
+                },
+                false
+            )
         );
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), START),
-            Verdict::Hold(1)
+            m.on_key(with(HOLD, down(RIGHT, true), START)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
         );
         assert_eq!(
-            verdict(&mut m, HOLD, up(RIGHT, true), START),
-            Verdict::Swallow
+            m.on_key(with(HOLD, up(RIGHT, true), START)),
+            decided(None, Act::Swallowed, false)
         );
     }
 
@@ -2286,8 +2872,19 @@ mod tests {
     fn own_input_is_neither_held_nor_deferred_and_reports_nothing_passed() {
         let mut m = holding_machine();
         assert_eq!(
-            verdict(&mut m, HOLD, down(RIGHT, true), START),
-            Verdict::Hold(1)
+            m.on_key(with(HOLD, down(RIGHT, true), START)),
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Held {
+                    gesture: raised("kb:rightarrow", 0),
+                    key: CaretKey {
+                        motion: CaretMotion::NextCharacter,
+                        select: false
+                    },
+                    place: 1
+                },
+                false
+            )
         );
         for event in [
             down(CONTROL, false),
@@ -2298,14 +2895,11 @@ mod tests {
                 source: KeySource::Own,
                 ..with(HOLD, event, START)
             });
+            let modifier = event.pressed && event.vk == CONTROL;
             assert_eq!(
-                (
-                    decision.verdict(),
-                    decision.speech,
-                    decision.observed(),
-                    decision.typing()
-                ),
-                (Verdict::Pass, None, None, PressReport::Nothing)
+                decision,
+                decided(None, passes(PressReport::Nothing), modifier),
+                "{event:?}"
             );
         }
     }
@@ -2351,7 +2945,14 @@ mod tests {
         let mut t = START;
         for (repeat, first) in [(0, 1), (1, 4)] {
             assert_eq!(m.on_key(masking(none, down(INSERT, true), t)).mask(), None);
-            assert_eq!(verdict(&mut m, none, down(ALT, false), t), Verdict::Pass);
+            assert_eq!(
+                m.on_key(with(none, down(ALT, false), t)),
+                decided(
+                    Some(KeySpeechEffect::Cancel),
+                    passes(PressReport::Translated),
+                    true
+                )
+            );
             assert_eq!(
                 m.on_key(masking(none, down(HOME, true), t)),
                 Decision {
@@ -2367,16 +2968,16 @@ mod tests {
                 }
             );
             assert_eq!(
-                m.on_key(masking(defer, up(HOME, true), t)).verdict(),
-                Verdict::Swallow
+                m.on_key(masking(defer, up(HOME, true), t)),
+                decided(None, Act::Swallowed, false)
             );
             assert_eq!(
-                m.on_key(masking(defer, up(ALT, false), t)).verdict(),
-                Verdict::Defer(first + 2)
+                m.on_key(masking(defer, up(ALT, false), t)),
+                decided(None, deferred(first + 2, PressReport::Nothing), false)
             );
             assert_eq!(
-                m.on_key(masking(defer, up(INSERT, true), t)).verdict(),
-                Verdict::Swallow
+                m.on_key(masking(defer, up(INSERT, true), t)),
+                decided(None, Act::Swallowed, false)
             );
             assert_eq!(
                 m.deferred_transitions().collect::<Vec<_>>(),
@@ -2445,38 +3046,51 @@ mod tests {
             DecisionConfig::default(),
             &["kb:verbatim+leftalt", "kb:verbatim+alt+home"],
         );
-        let decided: Vec<(Verdict, Option<(u32, u32)>)> =
-            [(INSERT, true), (ALT, false), (HOME, true)]
-                .into_iter()
-                .map(|(vk, extended)| {
-                    let decision = m.on_key(masking(HoldPermit::None, down(vk, extended), START));
-                    (decision.verdict(), decision.mask())
-                })
-                .collect();
-        assert_eq!(decided, [(Verdict::Swallow, None); 3]);
+        let cancel = Some(KeySpeechEffect::Cancel);
+        let unmasked = |id| Act::Gesture {
+            gesture: raised(id, 0),
+            mask: None,
+        };
+        let decisions: Vec<Decision> = [(INSERT, true), (ALT, false), (HOME, true)]
+            .into_iter()
+            .map(|(vk, extended)| m.on_key(masking(HoldPermit::None, down(vk, extended), START)))
+            .collect();
+        assert_eq!(
+            decisions,
+            [
+                decided(cancel, Act::Swallowed, true),
+                decided(cancel, unmasked("kb:verbatim+leftalt"), true),
+                decided(cancel, unmasked("kb:verbatim+alt+home"), false),
+            ]
+        );
         let mut m = machine(
             DecisionConfig::default(),
             &["kb:verbatim+leftcontrol", "kb:verbatim+control+shift+x"],
         );
-        let decided: Vec<(Verdict, Option<(u32, u32)>)> = [
+        let decisions: Vec<Decision> = [
             (INSERT, true),
             (LEFT_CONTROL, false),
             (LEFT_SHIFT, false),
             (X, false),
         ]
         .into_iter()
-        .map(|(vk, extended)| {
-            let decision = m.on_key(masking(HoldPermit::None, down(vk, extended), START));
-            (decision.verdict(), decision.mask())
-        })
+        .map(|(vk, extended)| m.on_key(masking(HoldPermit::None, down(vk, extended), START)))
         .collect();
+        // Shift alone after a gesture still pauses speech, as it does
+        // everywhere.
+        let shift = Act::Reaches {
+            place: None,
+            observed: None,
+            typing: PressReport::Translated,
+            toggle: None,
+        };
         assert_eq!(
-            decided,
+            decisions,
             [
-                (Verdict::Swallow, None),
-                (Verdict::Swallow, None),
-                (Verdict::Pass, None),
-                (Verdict::Swallow, None),
+                decided(cancel, Act::Swallowed, true),
+                decided(cancel, unmasked("kb:verbatim+leftcontrol"), true),
+                decided(Some(KeySpeechEffect::TogglePause), shift, true),
+                decided(cancel, unmasked("kb:verbatim+control+shift+x"), false),
             ]
         );
     }
