@@ -13,8 +13,8 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, Results, StepOutcome};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Handled,
-    HeldView, IdRef, Item, Node, NonEmpty, Outcome, Part, PeerGeneration, ProcessKey, ProcessRun,
+    AbortedBy, Answer, Ask, Asked, Cancel, CancelReason, Counted, EndReason, Handled, HeldView,
+    IdRef, Item, Node, NonEmpty, Outcome, Part, PeerGeneration, ProcessKey, ProcessRun,
     RequestNumber, Role, Tell, Time, ToPeer, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
@@ -1051,7 +1051,7 @@ impl Shared {
                 out.due = due.map(timer);
                 let unsent = Unsent {
                     number: posed.number,
-                    bound: due.map_or(Bound::Open, Bound::At),
+                    deadline: due,
                     ask: Asked::Batch(batch),
                     out,
                 };
@@ -1082,7 +1082,7 @@ impl Shared {
         let due = at.map(|at| self.core.timers.at(at, Timed::Request(number)));
         let unsent = Unsent {
             number,
-            bound: at.map_or(Bound::Open, Bound::At),
+            deadline: at,
             ask,
             out: Out {
                 owner,
@@ -1109,7 +1109,7 @@ impl Shared {
         }
         let Unsent {
             number,
-            bound: due,
+            deadline,
             ask,
             mut out,
         } = unsent;
@@ -1129,7 +1129,7 @@ impl Shared {
         up.out.insert(number, out);
         let ask = Ask {
             number,
-            due,
+            deadline,
             held,
             ask,
         };
@@ -1427,7 +1427,7 @@ impl Shared {
         for generation in self.core.links.unacknowledged(WINDOW) {
             let held = self.tell_held(generation);
             self.effects
-                .push(Effect::Send(generation, ToPeer::Ack(held), None));
+                .push(Effect::Send(generation, ToPeer::HeldView(held), None));
         }
         self.plan_check();
         self.take_notices();

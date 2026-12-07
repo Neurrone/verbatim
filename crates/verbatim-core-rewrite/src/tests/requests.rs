@@ -959,7 +959,7 @@ fn a_full_window_is_acknowledged() {
     }
     assert_eq!(
         rig.tell(follow, EventKind::Selection, WINDOW),
-        ["ack Listener"]
+        ["held view Listener"]
     );
     let side = &rig.peers[&rig.generation(Peer::Listener)];
     let kept = format!("{:?}", side.kept);
@@ -993,7 +993,7 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
     rig.step(Input::RefusedHung(refused)).nothing();
     assert_eq!(
         rig.tell(follow, EventKind::Selection, WINDOW),
-        ["ack Listener"]
+        ["held view Listener"]
     );
 }
 

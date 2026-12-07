@@ -1,7 +1,6 @@
 use std::sync::mpsc;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::Bound;
 use verbatim_model::peer::batch::{Batch, Op, Read, Redirect, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::property::PropertyId;
@@ -40,7 +39,7 @@ fn reads() -> Job<crate::platform::Element> {
         })
     };
     let batch = Batch::new(vec![read(), read()]).expect("a batch");
-    Job::Steps(Run::new(request(1), Bound::Open, batch))
+    Job::Steps(Run::new(request(1), None, batch))
 }
 
 /// What worker 7 answers for the reads, with its lease held or let go

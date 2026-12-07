@@ -107,7 +107,7 @@ pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
     let stepped = step();
     // The count is modular by intent: only its change is read.
     let released = RELEASED.get().wrapping_sub(before);
-    assert_eq!(released, 0, "elements were released on their root's thread");
+    assert_eq!(released, 0, "elements were released on the main thread");
     stepped
 }
 

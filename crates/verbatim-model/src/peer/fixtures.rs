@@ -209,7 +209,7 @@ impl Side {
         let held = match &*message {
             ToPeer::Ask(ask) => &ask.held,
             ToPeer::Cancel(cancel) => &cancel.held,
-            ToPeer::Ack(held) => held,
+            ToPeer::HeldView(held) => held,
             // It names no object.
             ToPeer::Watch(_) => return Ok(()),
         };
@@ -246,7 +246,7 @@ impl Side {
                     self.open.remove(number);
                 }
             }
-            ToPeer::Ack(_) | ToPeer::Watch(_) => {}
+            ToPeer::HeldView(_) | ToPeer::Watch(_) => {}
         }
         Ok(())
     }

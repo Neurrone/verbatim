@@ -7,7 +7,7 @@ use verbatim_core_rewrite::probe::Woke;
 use verbatim_core_rewrite::{
     Decision, Defect, Dump, Effect, InUse, Input, KeyState, Peer, ShellWork, WorkDone,
 };
-use verbatim_model::peer::{Asked, Bound, PeerGeneration, RequestNumber, Time, ToPeer, fixtures};
+use verbatim_model::peer::{Asked, PeerGeneration, RequestNumber, Time, ToPeer, fixtures};
 use verbatim_model::{KeySeq, SegmentContent, WindowHandle};
 
 use crate::Process;
@@ -133,7 +133,7 @@ impl Sim {
                     self.reached.insert(Fault::Refused);
                     return Some(Input::RefusedHung(ask.number));
                 }
-                if let (Bound::At(due), Asked::Batch(_), Some(window)) = (ask.due, &ask.ask, window)
+                if let (Some(due), Asked::Batch(_), Some(window)) = (ask.deadline, &ask.ask, window)
                 {
                     self.dues.insert(ask.number, (due, window));
                     self.about.insert(ask.number, window.0);
@@ -148,7 +148,7 @@ impl Sim {
                     took.dropped |= named && took.from == to && !listens;
                 }
             }
-            ToPeer::Ack(_) | ToPeer::Watch(_) => {}
+            ToPeer::HeldView(_) | ToPeer::Watch(_) => {}
         }
         if let Some(peer) = self.peers.get_mut(&to)
             && let Err(how) = peer.side.read(&mut message)

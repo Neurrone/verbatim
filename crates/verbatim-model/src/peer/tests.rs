@@ -72,7 +72,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     let messages = [
         ToPeer::Ask(Ask {
             number,
-            due: Bound::At(Time(9)),
+            deadline: Some(Time(9)),
             held: held.clone(),
             ask: Asked::Batch(batch::Batch::new(steps).unwrap()),
         }),
@@ -80,7 +80,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
             cancelled: vec![(number, CancelReason::ForegroundStop)],
             held: held.clone(),
         }),
-        ToPeer::Ack(held),
+        ToPeer::HeldView(held),
     ];
     for message in messages {
         let text = encoded(&message);

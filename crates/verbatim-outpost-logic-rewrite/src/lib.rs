@@ -150,7 +150,7 @@ impl<E: Clone> Outpost<E> {
         match message {
             ToPeer::Ask(Ask {
                 number,
-                due,
+                deadline,
                 held,
                 ask,
             }) => {
@@ -171,7 +171,7 @@ impl<E: Clone> Outpost<E> {
                             }
                             None => {}
                         }
-                        self.advance(Run::new(number, due, batch), now);
+                        self.advance(Run::new(number, deadline, batch), now);
                     }
                     Asked::Serve(_) | Asked::Listen => {
                         self.reader
@@ -185,7 +185,7 @@ impl<E: Clone> Outpost<E> {
                 }
                 self.reader.held(&cancel.held);
             }
-            ToPeer::Ack(held) => self.reader.held(&held),
+            ToPeer::HeldView(held) => self.reader.held(&held),
             // The listener's alone.
             ToPeer::Watch(_) => self.reader.effect(Effect::Log("a watch of programs")),
         }

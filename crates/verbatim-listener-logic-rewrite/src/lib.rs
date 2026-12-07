@@ -241,7 +241,7 @@ impl<E: Clone> Listener<E> {
         match message {
             ToPeer::Ask(Ask {
                 number,
-                due,
+                deadline,
                 held,
                 ask,
             }) => {
@@ -257,7 +257,7 @@ impl<E: Clone> Listener<E> {
                         }
                         // Nothing is kept for a batch no worker has run.
                         None => {
-                            let run = Run::reading_owners(number, due, batch);
+                            let run = Run::reading_owners(number, deadline, batch);
                             self.advance(self.registering, run);
                         }
                     },
@@ -277,7 +277,7 @@ impl<E: Clone> Listener<E> {
                 }
                 self.reader.held(&cancel.held);
             }
-            ToPeer::Ack(held) => self.reader.held(&held),
+            ToPeer::HeldView(held) => self.reader.held(&held),
             ToPeer::Watch(runs) => {
                 for run in runs.iter() {
                     // A second watch of a run does nothing.

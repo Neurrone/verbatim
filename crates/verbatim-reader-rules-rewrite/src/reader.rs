@@ -153,9 +153,9 @@ impl<E: Clone> Reader<E> {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_model::peer::CancelReason;
     use verbatim_model::peer::batch::{Barrier, Batch};
     use verbatim_model::peer::fixtures::{request, text};
-    use verbatim_model::peer::{Bound, CancelReason};
 
     use super::{Effect, Reader};
     use crate::crew::WorkerId;
@@ -170,7 +170,7 @@ mod tests {
         for number in [1, 2] {
             let steps = vec![Barrier {}.into()];
             let batch = Batch::new(steps).expect("a batch");
-            let run = Run::new(request(number), Bound::Open, batch);
+            let run = Run::new(request(number), None, batch);
             reader.crew.give(slot, Job::Steps(run));
         }
         let effects = reader.finish();

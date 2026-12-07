@@ -15,7 +15,7 @@ use verbatim_model::peer::batch::{
     Related, Relation, Sealed, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{Bound, IdRef, Node as NodeKind, Program, Time};
+use verbatim_model::peer::{IdRef, Node as NodeKind, Program, Time};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
@@ -104,7 +104,7 @@ impl Reader {
     fn ask(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
         self.asked += 1;
         let batch = Batch::new(steps).expect("a well-formed batch");
-        let run = Run::new(request(self.asked), Bound::Open, batch);
+        let run = Run::new(request(self.asked), None, batch);
         let Outcome::Ran(run) = self.worker.run(Job::Steps(run), Names::new()) else {
             panic!("the steps ran");
         };

@@ -11,7 +11,7 @@ use std::time::Duration;
 use verbatim_model::peer::batch::{Batch, Filters, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, NodeWindow, Object,
+    AbortedBy, Asked, CancelReason, Counted, Handled, Id, NamesIds, NodeWindow, Object,
     PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Role, Tell, Time, Unanswered,
 };
 
@@ -281,7 +281,7 @@ pub(super) enum Life {
 #[derive(Debug)]
 pub(super) struct Unsent {
     pub(super) number: RequestNumber,
-    pub(super) bound: Bound,
+    pub(super) deadline: Option<Time>,
     pub(super) ask: Asked,
     pub(super) out: Out,
 }

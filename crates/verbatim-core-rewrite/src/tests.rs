@@ -42,9 +42,9 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, Node, NodeWindow, NonEmpty,
-    Outcome, PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy,
-    Time, ToPeer, fixtures, step,
+    Answer, Asked, Baseline, Id, IdRef, Item, NamesIds as _, Node, NodeWindow, NonEmpty, Outcome,
+    PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Time, ToPeer,
+    fixtures, step,
 };
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::FollowGroup;
@@ -98,7 +98,7 @@ struct Rig {
     named: Vec<Id>,
     judged: Option<WindowHandle>,
     /// How long Core awaits the last request sent.
-    bound: Option<Bound>,
+    bound: Option<Option<Time>>,
     /// Where the last walk up the tree asked for stops.
     until: Option<String>,
     /// The verdicts the last walk sent was given.
@@ -258,7 +258,7 @@ impl Rig {
                             batch.names_ids(&mut |named| self.named.push(named.id()));
                         }
                         self.judged = judged;
-                        self.bound = Some(ask.due);
+                        self.bound = Some(ask.deadline);
                         if what == "Ping" && !self.silent.contains(&to) {
                             let answer = fixtures::ended(ask.number, vitals(false, 0));
                             self.owed.push((to, answer));
@@ -268,7 +268,7 @@ impl Rig {
                         format!("ask {peer} {what}")
                     }
                     ToPeer::Cancel(cancel) => format!("cancel {peer} {}", reasons(&cancel)),
-                    ToPeer::Ack(_) => format!("ack {peer}"),
+                    ToPeer::HeldView(_) => format!("held view {peer}"),
                     ToPeer::Watch(runs) => format!("watch {peer} {}", watched(&runs)),
                 }
             }

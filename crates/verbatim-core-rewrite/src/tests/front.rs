@@ -8,8 +8,8 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    Bound, EndReason, Item, NotRead, Outcome, Plan, ProcessKey, ProcessRun, RequestNumber, Tell,
-    Told, Unanswered, fixtures, step,
+    EndReason, Item, NotRead, Outcome, Plan, ProcessKey, ProcessRun, RequestNumber, Tell, Told,
+    Unanswered, fixtures, step,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
@@ -810,7 +810,7 @@ fn a_watch_is_never_checked() {
 fn a_watch_has_no_due_time_and_no_window_to_refuse_it_for() {
     let mut rig = in_window(1);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    assert_eq!((rig.judged, rig.bound), (None, Some(Bound::Open)));
+    assert_eq!((rig.judged, rig.bound), (None, Some(None)));
 }
 
 #[test]

@@ -164,7 +164,7 @@ impl<E: Clone> Ids<E> {
 
     /// The elements among `ids` that the root lends, each copied once
     /// however often `ids` names it: a second copy would be let go here,
-    /// on the root's thread.
+    /// on the main thread.
     pub(crate) fn lent(&self, ids: &[Id]) -> Names<E> {
         let mut names = Names::new();
         for id in ids {

@@ -28,7 +28,7 @@ pub use ids::{
     SeenRef, Token,
 };
 pub use message::{
-    AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, EndReason, Handled, HeldView, Item,
+    AbortedBy, Answer, Ask, Asked, Cancel, CancelReason, EndReason, Handled, HeldView, Item,
     ItemSeq, Outcome, Part, Refusal, RequestNumber, Role, Time, ToPeer,
 };
 pub use plan::{AfterKey, Answers, Asks, Handle, Misread, Plan};

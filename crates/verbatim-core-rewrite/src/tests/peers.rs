@@ -9,7 +9,7 @@ use verbatim_model::peer::batch::{
     Filters, Followed, MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
-    Bound, EndReason, Id, Item, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, Refusal,
+    EndReason, Id, Item, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, Refusal,
     RequestNumber, Unanswered, fixtures,
 };
 use verbatim_model::{HANDLING_DEADLINE, Pid};
@@ -615,10 +615,7 @@ const RESTARTS: [&str; 3] = [
 fn each_listener_is_sent_the_desktops_watch_and_then_one_change() {
     let mut rig = Rig::new();
     assert_eq!(starts(&mut rig), opening(first(), &[]));
-    assert_eq!(
-        rig.bound,
-        Some(Bound::At(after(rig.now, HANDLING_DEADLINE)))
-    );
+    assert_eq!(rig.bound, Some(Some(after(rig.now, HANDLING_DEADLINE))));
     rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
         .nothing();
     assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);

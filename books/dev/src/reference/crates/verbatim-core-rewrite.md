@@ -24,7 +24,7 @@ in order. It does four things:
 3. It runs jobs until the front one waits for something outside Core, or none
    is left.
 4. It sends the listener its filters if they changed, each peer one `Cancel` for
-   the requests Core stopped awaiting, and an `Ack` where the peer's window is
+   the requests Core stopped awaiting, and a `HeldView` where the peer's window is
    full, and says when Core must be woken.
 
 A job is an async function that holds a `Cx`. Only `Cx::ask`, `Cx::ask_focus`,

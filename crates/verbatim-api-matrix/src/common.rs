@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::batch::{EffectTest, MAX_BOUND_US, MIN_POLL_US};
-use verbatim_model::peer::Bound;
 use verbatim_model::peer::batch::{
     Ancestors, Batch, Caret, CaretWait, Done as StepDone, Op, Point, Read, ReadText, Redirect,
     Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd, WindowOf,
@@ -237,7 +236,7 @@ impl Reader {
     /// Looks once for a caret key's effect, the wait that is `steps`'
     /// first, the look the last of its wait when `last`.
     pub fn look(&mut self, steps: Vec<Op>, last: bool) -> Vec<StepOutcome> {
-        let run = Run::new(request(1), Bound::Open, batch(steps));
+        let run = Run::new(request(1), None, batch(steps));
         let look = Look { word: false, last };
         match self.run(Job::Look(run, look)) {
             Outcome::Ran(run) => run.finish(),
@@ -252,7 +251,7 @@ impl Reader {
     /// Runs `steps` as one batch, keeping what their answers name until
     /// [`Self::release`].
     pub fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
-        let job = Job::Steps(Run::new(request(1), Bound::Open, batch(steps)));
+        let job = Job::Steps(Run::new(request(1), None, batch(steps)));
         match self.worker().run(job, Names::new()) {
             Outcome::Ran(run) => run.finish(),
             outcome => panic!("a batch's job gave {outcome:?}"),
@@ -498,7 +497,7 @@ pub fn hung(app: &mut MockApp, child: Child, op: impl Fn(Subject) -> Op) -> (Str
     let (held, outcome) = abandoned(app, child, |_, subject| {
         let mut steps = vec![read(desktop_client(), &[PropertyId::Name])];
         steps.extend((0..9).map(|_| op(again(&subject))));
-        Job::Steps(Run::new(request(2), Bound::Open, batch(steps)))
+        Job::Steps(Run::new(request(2), None, batch(steps)))
     });
     let Outcome::Ran(run) = outcome else {
         panic!("a batch's job gave {outcome:?}");
@@ -543,11 +542,10 @@ pub fn abandoned(
             .expect("the worker waits");
         answered.recv_timeout(WAIT).expect("the worker answers")
     };
-    let steps =
-        |steps: Vec<Op>| match run(Job::Steps(Run::new(request(1), Bound::Open, batch(steps)))) {
-            Outcome::Ran(run) => run.finish(),
-            other => panic!("a batch's job gave {other:?}"),
-        };
+    let steps = |steps: Vec<Op>| match run(Job::Steps(Run::new(request(1), None, batch(steps)))) {
+        Outcome::Ran(run) => run.finish(),
+        other => panic!("a batch's job gave {other:?}"),
+    };
     let (subject, _reached) = reached(app, child, steps);
     let job = job(&run, subject);
     app.hold();
@@ -781,7 +779,7 @@ pub fn node_of(
 /// The job that follows `node` for the base group's events.
 pub fn follow(node: &IdRef<Node>) -> Job<Element> {
     let batch = Batch::watching(node, FollowGroup::Base);
-    Job::Steps(Run::new(request(FOLLOW), Bound::Open, batch))
+    Job::Steps(Run::new(request(FOLLOW), None, batch))
 }
 
 /// The job that registers what a follow's job opened, and the follow's

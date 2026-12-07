@@ -3,7 +3,7 @@
 //! (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
 //! "Callbacks and hooks"). Which
 //! processes are known is the root's fact (the listener's `apps`); a
-//! waiter holds only the handles the root thread hands it, and the shell
+//! waiter holds only the handles the main thread hands it, and the shell
 //! counts how many each holds, to hand the next to one with room.
 
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use verbatim_win32::process::{Exiting, MOST_WAITED, Opened, Waited, Wake, open_t
 /// the waiters, or `None` for one that had exited when it was asked for.
 pub type Exited = Arc<dyn Fn(Option<usize>, ProcessRun) + Send + Sync>;
 
-/// One waiter thread, as the root thread reaches it.
+/// One waiter thread, as the main thread reaches it.
 struct Waiter {
     handed: Sender<(ProcessRun, Exiting)>,
     wake: Arc<Wake>,
@@ -27,7 +27,7 @@ struct Waiter {
     join: JoinHandle<()>,
 }
 
-/// The waiter threads of a reader, on its root thread.
+/// The waiter threads of a reader, on its main thread.
 pub struct Waiters {
     waiters: Vec<Waiter>,
     exited: Exited,

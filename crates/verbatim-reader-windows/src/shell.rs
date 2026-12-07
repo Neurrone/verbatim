@@ -1,4 +1,4 @@
-//! A reader's shell: the root thread that reads Core's command pipe, steps
+//! A reader's shell: the main thread that reads Core's command pipe, steps
 //! the root once per input in the order the inputs came, and makes its
 //! effects, in order: writing to Core, starting, feeding, abandoning and
 //! ending workers, and waiting for processes (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
@@ -8,7 +8,7 @@
 //! worker ended and waited for, abandoned ones included, and the process
 //! ended without running DLLs' detach code.
 //!
-//! The root thread holds no fact but the root: the worker table holds only
+//! The main thread holds no fact but the root: the worker table holds only
 //! each live worker's channel, lease and thread, and the waiters only the
 //! handles the root asked to wait on.
 
@@ -58,7 +58,7 @@ pub enum ShellInput {
 /// A reader's root, as its executable adapts it.
 pub trait Root {
     /// Takes an input at `now`, and says what to do; `platform` is the
-    /// root thread's, which makes window functions only, such as what is
+    /// main thread's, which makes window functions only, such as what is
     /// in front for the listener's due.
     fn step(
         &mut self,
@@ -71,7 +71,7 @@ pub trait Root {
     fn next_due(&self) -> Option<Time>;
 }
 
-/// What other threads send the root thread.
+/// What other threads send the main thread.
 #[derive(Debug)]
 enum Item {
     Completed(WorkerId, Outcome<Element>),
@@ -100,7 +100,7 @@ enum Ending {
     WorkerUnstarted(WorkerId, String),
 }
 
-/// A live worker, as the root thread reaches it.
+/// A live worker, as the main thread reaches it.
 struct Live {
     jobs: Sender<ToWorker>,
     lease: Leased,
@@ -118,10 +118,10 @@ enum Leased {
     Dropped,
 }
 
-/// Ends the process at a panic on one of the reader's own threads (its
-/// root, workers, hook thread and waiters, each named `verbatim-…`, and
-/// the main thread), logging it first, before any unwinding, so that no
-/// object the root holds is released on the root thread. A panic on one of
+/// Ends the process at a panic on one of the reader's own threads (its main
+/// thread, which runs the root, and its workers, hook thread and waiters,
+/// each named `verbatim-…`), logging it first, before any unwinding, so
+/// that no object the root holds is released on the main thread. A panic on one of
 /// UI Automation's threads goes on to the default hook and is caught by the
 /// handler's guard, which drops the event, as a callback's thread is UI
 /// Automation's to keep.
@@ -147,7 +147,7 @@ pub fn start_failed() -> ! {
 }
 
 /// Ends the process for a defect, logged first, rather than release what
-/// the root holds on the root thread.
+/// the root holds on the main thread.
 fn defect(what: &str) -> ! {
     tracing::error!(target: DEFECT_TARGET, what, "the reader ends at a defect");
     end_without_detach(ReaderEnd::Defect.code())
@@ -164,7 +164,7 @@ pub fn run<R: Root, M: Programs + Send + 'static>(
     hooked: Option<Hooked>,
     programs: impl Fn() -> M,
 ) -> ! {
-    prioritize_role("root", ThreadPriority::Highest);
+    prioritize_role("main", ThreadPriority::Highest);
     let shell = match Shell::new((commands, messages), programs) {
         Ok(shell) => shell,
         Err(error) => {
@@ -175,7 +175,7 @@ pub fn run<R: Root, M: Programs + Send + 'static>(
     shell.serve(root, hooked)
 }
 
-/// The root thread's resources.
+/// The main thread's resources.
 struct Shell<M, F> {
     port: RootPort<Item>,
     inbox: Inbox<Item>,

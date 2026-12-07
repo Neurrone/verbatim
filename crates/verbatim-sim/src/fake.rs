@@ -457,7 +457,7 @@ impl Fake {
                 }
             }
             // The simulated listener tells of no process, so Core has it watch none.
-            ToPeer::Ack(_) | ToPeer::Watch(_) => {}
+            ToPeer::HeldView(_) | ToPeer::Watch(_) => {}
         }
     }
 

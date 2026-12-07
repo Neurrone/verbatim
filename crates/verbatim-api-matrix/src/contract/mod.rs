@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use windows::Win32::UI::Accessibility::IUIAutomationTextRange;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::Bound;
 use verbatim_model::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::ids::NamesIds;
@@ -267,7 +266,7 @@ impl Reader {
     }
 
     fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
-        let job = Job::Steps(Run::new(request(1), Bound::Open, batch(steps)));
+        let job = Job::Steps(Run::new(request(1), None, batch(steps)));
         match self.worker().run(job, Names::new()) {
             Outcome::Ran(run) => run.finish(),
             outcome => panic!("a batch's job gave {outcome:?}"),

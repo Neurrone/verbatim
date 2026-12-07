@@ -18,8 +18,8 @@ use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{Batch, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
-    Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, Outcome as Ending,
-    Part, Position, ProcessRun, RequestNumber, ToPeer,
+    Answer, Ask, Asked, Cancel, CancelReason, Handled, HeldView, Id, Outcome as Ending, Part,
+    Position, ProcessRun, RequestNumber, ToPeer,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_world::format::ElementId;
@@ -231,7 +231,7 @@ impl Bench {
     pub fn batch(&self, number: u64, steps: Vec<Op>) -> ToPeer {
         ToPeer::Ask(Ask {
             number: request(number),
-            due: Bound::Open,
+            deadline: None,
             held: self.held.clone(),
             ask: Asked::Batch(Batch::new(steps).expect("a batch")),
         })
@@ -244,7 +244,7 @@ impl Bench {
             handled: stepped.map_or(Handled::NoneYet, Handled::Through),
             ids: ids.iter().copied().collect(),
         };
-        ToPeer::Ack(self.held.clone())
+        ToPeer::HeldView(self.held.clone())
     }
 
     /// A `Cancel` of one request.

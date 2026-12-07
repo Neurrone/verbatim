@@ -9,7 +9,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{
     Batch, Condition, Followed, Op, PointOf, StepOutcome, StepPlace,
 };
-use verbatim_model::peer::{Bound, Id, NamesIds, RequestNumber};
+use verbatim_model::peer::{Id, NamesIds, RequestNumber, Time};
 use verbatim_model::request::FollowGroup;
 
 use crate::event::Programs;
@@ -55,8 +55,8 @@ pub struct Run<E> {
     pub(crate) batch: Arc<Batch>,
     /// What its steps name.
     ids: Vec<Id>,
-    /// How long Core awaits it: a step that acts does not run later.
-    pub(crate) due: Bound,
+    /// When Core stops awaiting it: a step that acts does not run later.
+    pub(crate) deadline: Option<Time>,
     /// Each step answered so far, in order, with what it found.
     answered: Vec<(StepOutcome, Found)>,
     /// Every object kept for it. As it finishes, those its outcomes name are
@@ -84,14 +84,14 @@ pub(crate) enum Owners {
 impl<E> Run<E> {
     /// A batch with every step still to run.
     #[must_use]
-    pub fn new(number: RequestNumber, due: Bound, mut batch: Batch) -> Self {
+    pub fn new(number: RequestNumber, deadline: Option<Time>, mut batch: Batch) -> Self {
         let mut ids = Vec::new();
         batch.names_ids(&mut |named| ids.push(named.id()));
         Self {
             number,
             batch: Arc::new(batch),
             ids,
-            due,
+            deadline,
             answered: Vec::new(),
             kept: Vec::new(),
             opened: None,
@@ -103,10 +103,10 @@ impl<E> Run<E> {
     /// The same, reading the owners of the windows its outcomes name: the
     /// listener's, which tells Core of each before the answer that names it.
     #[must_use]
-    pub fn reading_owners(number: RequestNumber, due: Bound, batch: Batch) -> Self {
+    pub fn reading_owners(number: RequestNumber, deadline: Option<Time>, batch: Batch) -> Self {
         Self {
             owners: Owners::Read(Programs::new()),
-            ..Self::new(number, due, batch)
+            ..Self::new(number, deadline, batch)
         }
     }
 

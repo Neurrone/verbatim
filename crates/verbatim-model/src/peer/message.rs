@@ -37,7 +37,7 @@ pub enum ToPeer {
     /// Requests Core no longer awaits.
     Cancel(Cancel),
     /// The held view alone, once Core has stepped a reader's whole window.
-    Ack(HeldView),
+    HeldView(HeldView),
     /// Of the listener: watch each of these runs for its exit, which is told
     /// as `ProcessExited`, at once for one already gone
     /// (`docs/design/protocol.md`, change 4).
@@ -49,21 +49,13 @@ pub enum ToPeer {
 pub struct Ask {
     /// Its number.
     pub number: RequestNumber,
-    /// Core's own bound; a peer never times out a request.
-    pub due: Bound,
+    /// When Core stops awaiting it, `None` for no deadline: a step that acts
+    /// does not run after it. A peer never times out a request.
+    pub deadline: Option<Time>,
     /// What Core holds of this peer's as the request is sent.
     pub held: HeldView,
     /// What is asked.
     pub ask: Asked,
-}
-
-/// How long Core awaits a request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Bound {
-    /// Until this time.
-    At(Time),
-    /// Until its answer, Core's cancel or the peer's end.
-    Open,
 }
 
 /// What a request asks.

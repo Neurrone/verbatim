@@ -2,7 +2,6 @@
 //! effect on a node of mockapp's fixture, against the selection a caret
 //! step held.
 
-use verbatim_model::peer::Bound;
 use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
 use verbatim_model::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::run::Run;
@@ -66,7 +65,7 @@ fn hang() {
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, subject| {
         let job = Job::Steps(Run::new(
             request(1),
-            Bound::Open,
+            None,
             batch(vec![caret(again(&subject))]),
         ));
         let at = match run(job) {
@@ -78,7 +77,7 @@ fn hang() {
             word: false,
             last: true,
         };
-        Job::Look(Run::new(request(2), Bound::Open, wait), look)
+        Job::Look(Run::new(request(2), None, wait), look)
     });
     assert_eq!(held, "FragmentRoot");
     let Outcome::Ran(run) = outcome else {

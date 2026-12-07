@@ -20,7 +20,7 @@ use verbatim_model::peer::batch::{
     Ancestry, Batch, Descendant, Descended, Done, Followed, Holds, Missing, NodeRead, Op, Order,
     StepOutcome, StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When,
 };
-use verbatim_model::peer::{Bound, Id, IdRef, NamesIds};
+use verbatim_model::peer::{Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
 
 use crate::arena::{Arena, Held, Names, Node, WindowNode};
@@ -267,7 +267,7 @@ impl<P: Platform> Segment<'_, P> {
     /// Whether an act may still run: its request's due has not passed.
     /// The calls fail an act once it has, and every step after it.
     pub fn may_act(&self, platform: &mut P) -> bool {
-        !matches!(self.run.due, Bound::At(due) if platform.now() > due)
+        !matches!(self.run.deadline, Some(due) if platform.now() > due)
     }
 
     /// Answers them by ordinary calls.

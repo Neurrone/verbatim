@@ -32,9 +32,7 @@ use verbatim_model::peer::batch::{
     Verdict, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
-use verbatim_model::peer::{
-    Bound, CancelReason, Item, NonEmpty, Outcome, Part, Time, ToPeer, Told,
-};
+use verbatim_model::peer::{CancelReason, Item, NonEmpty, Outcome, Part, Time, ToPeer, Told};
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSummary};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
@@ -492,7 +490,7 @@ fn an_act_past_its_due_time_fails() {
         let steps = vec![select(), focus()];
         let mut batch = served.bench.batch(number, steps);
         if let ToPeer::Ask(ask) = &mut batch {
-            ask.due = Bound::At(Time(3_100_000 - u64::from(late)));
+            ask.deadline = Some(Time(3_100_000 - u64::from(late)));
         }
         served.input(Input::Core(batch));
         served.work();

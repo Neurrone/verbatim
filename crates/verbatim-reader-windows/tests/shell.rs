@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use verbatim_model::peer::batch::{Batch, Done, StepOutcome};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::message::{Answer, Ask, Asked, Bound, Handled, HeldView, Part, ToPeer};
+use verbatim_model::peer::message::{Answer, Ask, Asked, Handled, HeldView, Part, ToPeer};
 use verbatim_model::peer::{Outcome, RequestNumber};
 use verbatim_process::arguments::{ListenerArguments, Pipes};
 use verbatim_process::link::{decode, encode};
@@ -81,7 +81,7 @@ fn request(number: u64) -> RequestNumber {
 fn ask(number: u64, batch: Batch) -> ToPeer {
     ToPeer::Ask(Ask {
         number: request(number),
-        due: Bound::Open,
+        deadline: None,
         held: HeldView {
             handled: Handled::NoneYet,
             ids: BTreeSet::new(),
