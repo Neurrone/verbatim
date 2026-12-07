@@ -105,4 +105,27 @@ mod tests {
         );
         assert_eq!(target_dir(root, Some(OsStr::new("out"))), root.join("out"));
     }
+
+    /// Every path out of a command that started the agent, a failed run
+    /// and a panic included, drops it, and the drop ends that process.
+    #[test]
+    fn dropping_the_agent_ends_its_process() {
+        let child = Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("a process that waits");
+        let pid = child.id();
+        let alive = || {
+            let filter = format!("PID eq {pid}");
+            let listed = Command::new("tasklist")
+                .args(["/fi", &filter, "/fo", "csv", "/nh"])
+                .output()
+                .expect("tasklist runs");
+            String::from_utf8_lossy(&listed.stdout).contains(&format!("\"{pid}\""))
+        };
+        assert!(alive());
+        drop(Agent(child));
+        assert!(!alive());
+    }
 }
