@@ -100,11 +100,12 @@ impl Both {
             let both = parse_lines(lines)?;
             return Ok(Self([both.clone(), both]));
         };
-        let at = rest
-            .iter()
-            .position(|line| *line == second)
-            .ok_or_else(|| format!("{first:?} has no {second:?}"))?;
-        let [first, second] = [parse_lines(&rest[..at])?, parse_lines(&rest[at + 1..])?];
+        let split = (0..rest.len()).find_map(|at| match rest.split_at(at) {
+            (before, [line, after @ ..]) if *line == second => Some((before, after)),
+            _ => None,
+        });
+        let (before, after) = split.ok_or_else(|| format!("{first:?} has no {second:?}"))?;
+        let [first, second] = [parse_lines(before)?, parse_lines(after)?];
         if first == second {
             return Err(format!("the two {label}s agree, so they are written once"));
         }
@@ -183,9 +184,12 @@ pub fn write_snapshot(name: &str, steps: &Steps<Expected>) -> String {
 /// writes it.
 pub fn parse_snapshot(text: &str) -> Result<Steps<Expected>, String> {
     parse_steps(text, |mut lines| {
-        let differs = lines.first().and_then(|line| line.strip_prefix("differs "));
-        if differs.is_some() {
-            lines = &lines[1..];
+        let mut differs = None;
+        if let Some((line, rest)) = lines.split_first()
+            && let Some(name) = line.strip_prefix("differs ")
+        {
+            differs = Some(name);
+            lines = rest;
         }
         Ok(Expected {
             speech: Both::parse("world", lines)?,
@@ -234,26 +238,36 @@ fn parse_steps<T>(
 pub fn without_token(said: &str, token: &str) -> String {
     let said: Vec<char> = said.chars().collect();
     let mut out = String::new();
-    let mut at = 0;
-    while at < said.len() {
-        let mut end = at;
-        let found = token.chars().enumerate().all(|(index, wanted)| {
-            while index > 0 && said.get(end) == Some(&' ') {
-                end += 1;
-            }
-            let matched = said.get(end) == Some(&wanted);
-            end += 1;
-            matched
-        });
-        if found {
+    let mut rest = said.as_slice();
+    while let Some((first, tail)) = rest.split_first() {
+        if let Some(after) = after_token(rest, token) {
             out.push_str(crate::scenario::RUN);
-            at = end;
+            rest = after;
         } else {
-            out.push(said[at]);
-            at += 1;
+            out.push(*first);
+            rest = tail;
         }
     }
     out
+}
+
+/// What follows `token` at the start of `said`, with white space allowed
+/// between its characters, or `None` where it does not start there.
+fn after_token<'a>(said: &'a [char], token: &str) -> Option<&'a [char]> {
+    let mut rest = said;
+    for (index, wanted) in token.chars().enumerate() {
+        while index > 0
+            && let Some((' ', tail)) = rest.split_first()
+        {
+            rest = tail;
+        }
+        let (first, tail) = rest.split_first()?;
+        if *first != wanted {
+            return None;
+        }
+        rest = tail;
+    }
+    Some(rest)
 }
 
 #[cfg(test)]

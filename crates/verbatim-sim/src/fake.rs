@@ -299,7 +299,7 @@ impl Fake {
                 Job::Speak(..) => Takes::Voice,
                 _ => Takes::Windows,
             };
-            self.calls += 1;
+            self.calls = self.calls.saturating_add(1);
             worker.running = Some((self.calls, job));
             self.does.push(Does::Begin(self.calls, takes));
         }
@@ -475,7 +475,7 @@ impl Fake {
     }
 
     fn mint<K>(&mut self) -> IdRef<K> {
-        self.minted += 1;
+        self.minted = self.minted.saturating_add(1);
         fixtures::sent(self.minted, self.window)
     }
 
@@ -603,6 +603,11 @@ impl Fake {
         }
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "a run mints far fewer ids than a runtime id's part holds, and an id that \
+                  saturated or wrapped would stand for another element"
+    )]
     fn event(&mut self, process: Pid, tell: Tell, of: RequestNumber) {
         let token = self.mint();
         let parts = [self.run, self.minted];

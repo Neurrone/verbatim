@@ -314,7 +314,7 @@ impl Speaker {
         match (point, speaking.now.lasts) {
             (Point::Start, _) => Some(speaking.since),
             (Point::End, Lasts::Recorded(Length::Heard(length))) => {
-                Some(SimTime(speaking.since.0 + length))
+                Some(SimTime(speaking.since.0.saturating_add(length)))
             }
             (Point::End, Lasts::Recorded(Length::CutOff) | Lasts::Unrecorded) => None,
         }

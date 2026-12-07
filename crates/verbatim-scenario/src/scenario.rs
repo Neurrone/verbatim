@@ -345,7 +345,8 @@ impl Scenario {
                 }
             };
             scenario.steps.push(Step {
-                n: u32::try_from(scenario.steps.len() + 1).map_err(|error| error.to_string())?,
+                n: u32::try_from(scenario.steps.len().saturating_add(1))
+                    .map_err(|error| error.to_string())?,
                 action,
                 then,
                 until,

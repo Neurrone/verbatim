@@ -52,7 +52,9 @@ impl<T> Timeline<T> {
         if self.0.is_empty() {
             return Err(Why::NeverRecorded);
         }
-        let begun = &self.0[..self.0.partition_point(|entry| entry.0.0 <= when.at)];
+        let (begun, _) = self
+            .0
+            .split_at(self.0.partition_point(|entry| entry.0.0 <= when.at));
         let counts = |times: ReadTimes| when.untaken.is_none_or(|untaken| times.1 <= untaken);
         let counted = begun.iter().filter(|entry| counts(entry.0));
         let last = counted.max_by_key(|entry| entry.0.1);
@@ -284,7 +286,7 @@ impl World {
             says: Vec::new(),
             speech: Vec::new(),
         };
-        let lines = lines.map(|(i, line)| Ok((i + 1, parse(i, line)?)));
+        let lines = lines.map(|(i, line)| Ok((i.saturating_add(1), parse(i, line)?)));
         let mut lines = lines.collect::<Result<Vec<_>, _>>()?;
         // The events first, which say when what was read came to be, and the
         // texts last, whose elements say which window shows their caret.
@@ -484,7 +486,9 @@ impl World {
     /// answers from then on. A step with no such read held to the
     /// recording's end.
     pub(crate) fn held(&self, at: WorldTime) -> bool {
-        let begun = &self.script[..self.script.partition_point(|entry| entry.0 <= at)];
+        let (begun, _) = self
+            .script
+            .split_at(self.script.partition_point(|entry| entry.0 <= at));
         let mut held = begun.iter().filter_map(|(_, what)| match what {
             What::Step(step) if step.reads_nothing() => Some(self.resumed.get(&step.n)),
             _ => None,
@@ -515,7 +519,8 @@ impl World {
 }
 
 fn parse(index: usize, line: &str) -> Result<Line, LoadError> {
-    serde_json::from_str(line).map_err(|error| LoadError::Line(index + 1, error.to_string()))
+    serde_json::from_str(line)
+        .map_err(|error| LoadError::Line(index.saturating_add(1), error.to_string()))
 }
 
 /// Refuses a property an element's read is said not to have asked for that

@@ -84,10 +84,11 @@ impl Text {
                 return Err(format!("{span:?} is not in a text of length {length}"));
             }
         }
-        if line
-            .runs
-            .windows(2)
-            .any(|two| two[0].span.1 > two[1].span.0)
+        let runs = line.runs.iter();
+        if runs
+            .clone()
+            .zip(runs.skip(1))
+            .any(|(one, next)| one.span.1 > next.span.0)
         {
             return Err("its runs overlap".to_owned());
         }
@@ -98,7 +99,10 @@ impl Text {
                 Boundaries::Part { span, starts } => (*span, starts),
             };
             let first = (part.0 < part.1).then_some(&part.0);
-            let rising = starts.windows(2).all(|two| two[0] < two[1]);
+            let rising = starts
+                .iter()
+                .zip(starts.iter().skip(1))
+                .all(|(one, next)| one < next);
             let inside = starts.last().is_none_or(|last| *last < part.1);
             let in_text = part.0 <= part.1 && part.1 <= length;
             if starts.first() != first || !rising || !inside || !in_text {
@@ -119,21 +123,29 @@ impl Text {
         self.length
     }
 
-    fn slice(&self, span: Span) -> &[u16] {
-        &self.units[span.0 as usize..span.1 as usize]
+    /// The units in `span`, `None` where it is not inside the text.
+    fn slice(&self, span: Span) -> Option<&[u16]> {
+        let from = usize::try_from(span.0).ok()?;
+        let to = usize::try_from(span.1).ok()?;
+        self.units.get(from..to)
     }
 
-    /// The text in `span`, at most `most` UTF-16 units of it.
+    /// The text in `span`, at most `most` UTF-16 units of it. A span the
+    /// reader made that is not inside the text is one the text changed under.
     pub(crate) fn text(&self, span: Span, most: Option<u32>) -> Result<String, Why> {
         let end = most.map_or(span.1, |most| span.1.min(span.0.saturating_add(most)));
-        String::from_utf16(self.slice(Span(span.0, end))).map_err(|_| Why::SplitsCharacter)
+        let units = self.slice(Span(span.0, end)).ok_or(Why::TextChanged)?;
+        String::from_utf16(units).map_err(|_| Why::SplitsCharacter)
     }
 
     /// Whether `span`, made on `old`, holds the same place here: every
     /// provider agrees only where no text up to its end changed.
     pub(crate) fn keeps(&self, span: Span, old: &Self) -> bool {
         let before = Span(0, span.1);
-        span.1 <= self.length() && self.slice(before) == old.slice(before)
+        match (self.slice(before), old.slice(before)) {
+            (Some(here), Some(then)) => here == then,
+            _ => false,
+        }
     }
 
     /// Where `unit` begins and ends.
@@ -205,7 +217,7 @@ impl Text {
         let (mut from, mut to) = (span.0, span.1);
         if from == to {
             from = from.min(self.length().saturating_sub(1));
-            to = from + 1;
+            to = from.saturating_add(1);
         }
         let mut found: Option<&Value> = None;
         for run in &self.line.runs {
@@ -238,7 +250,7 @@ impl Text {
         Ok(all
             .filter(|one| {
                 // An insertion point touches what the character after it does.
-                one.span.0 < span.1.max(span.0 + 1) && span.0 < one.span.1
+                one.span.0 < span.1.max(span.0.saturating_add(1)) && span.0 < one.span.1
             })
             .map(|one| (&one.element, one.span))
             .collect())
@@ -260,12 +272,11 @@ impl Units {
         if at < self.part.0 || past {
             return Err(Why::UnitNotRecorded);
         }
-        let next = self.starts.partition_point(|start| *start <= at);
-        let end = self.starts.get(next).copied().unwrap_or(self.part.1);
-        Ok(Span(
-            next.checked_sub(1).map_or(0, |this| self.starts[this]),
-            end,
-        ))
+        let (started, later) = self
+            .starts
+            .split_at(self.starts.partition_point(|start| *start <= at));
+        let end = later.first().copied().unwrap_or(self.part.1);
+        Ok(Span(started.last().copied().unwrap_or(0), end))
     }
 
     /// Walks `count` starts from `at`, and the part's end for `end`, as far
@@ -287,7 +298,7 @@ impl Units {
             };
             let Some(next) = next else { break };
             at = *next;
-            moved += step;
+            moved = moved.saturating_add(step);
         }
         let further = if step > 0 {
             self.part.1 < self.length

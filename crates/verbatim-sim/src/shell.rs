@@ -94,7 +94,7 @@ impl Sim {
             Effect::WakeAt(at) => {
                 self.wake_at = match (self.profile.wrong, at) {
                     (Some(Wrong::NeverWakes), _) => None,
-                    (Some(Wrong::WakesEarly), Some(Time(at))) => Some(Time(at - 1)),
+                    (Some(Wrong::WakesEarly), Some(Time(at))) => Some(Time(at.saturating_sub(1))),
                     (Some(Wrong::WakesLate), Some(at)) => Some(after(at, 1_000)),
                     _ => at,
                 }
@@ -358,7 +358,7 @@ impl Sim {
             .chain([Peer::Listener])
             .filter_map(|peer| self.core.serving(peer))
             .collect();
-        let up = used.len() == self.apps.len() + 1
+        let up = used.len() == self.apps.len().saturating_add(1)
             && used.iter().all(|peer| self.peers.contains_key(peer));
         let thawed = self.peers.values().all(|peer| !peer.frozen);
         if !(idle && up && thawed) {

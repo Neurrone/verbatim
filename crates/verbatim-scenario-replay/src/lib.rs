@@ -2,6 +2,25 @@
 //! and outposts, on one thread and one clock, with no desktop. Its guide is
 //! `books/dev/src/reference/crates/verbatim-scenario-replay.md`.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+
 mod event;
 mod keys;
 mod reader;
@@ -22,7 +41,7 @@ use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, Vitals};
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{Answer, Asked, Item, PeerGeneration, Role, Time, ToPeer};
 use verbatim_model::request::FollowGroup;
-use verbatim_model::{KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
+use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::Did;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform};
@@ -79,6 +98,27 @@ enum Next {
     End,
 }
 
+/// Why a replay could not begin.
+#[derive(Debug)]
+pub enum Unstarted {
+    /// The recording does not load.
+    Load(LoadError),
+    /// The recording's reader was never ready.
+    NeverReady,
+    /// The hook's gesture table does not parse.
+    Gesture(GestureParseError),
+}
+
+impl Display for Unstarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Load(error) => write!(f, "{error}"),
+            Self::NeverReady => write!(f, "the recording's reader was never ready"),
+            Self::Gesture(error) => write!(f, "the hook's gestures: {error}"),
+        }
+    }
+}
+
 /// A replay of a recording.
 #[derive(Debug)]
 pub struct Replay {
@@ -129,20 +169,16 @@ impl Replay {
     ///
     /// When the recording does not load.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// When its reader was never ready.
-    pub fn new(world: &str) -> Result<Self, LoadError> {
-        let world = World::load(world)?;
+    /// When the recording does not load, or its reader was never ready.
+    pub fn new(world: &str) -> Result<Self, Unstarted> {
+        let world = World::load(world).map_err(Unstarted::Load)?;
         let speaker = Speaker::new(Recording::new(world.says(), world.speech()));
         let mut server = Server::new(world);
         let mut now = SimTime(0);
         loop {
-            now = now.max(
-                server
-                    .next_due(now)
-                    .expect("the recording's reader is ready"),
-            );
+            now = now.max(server.next_due(now).ok_or(Unstarted::NeverReady)?);
             if let Some(What::Reader(reader)) = server.next(now).map(|due| due.what)
                 && reader.event == ReaderEvent::Ready
             {
@@ -163,7 +199,7 @@ impl Replay {
             cuts: Vec::new(),
             ran: Vec::new(),
             keyboard: Keyboard::default(),
-            machine: keys::machine(),
+            machine: keys::machine().map_err(Unstarted::Gesture)?,
             last_key: KeySeq::NONE_YET,
             own: own.map(|peer| (peer, Side::default())).collect(),
             driver,
@@ -215,7 +251,9 @@ impl Replay {
             self.now = at;
             match next {
                 Next::Coming => {
-                    let (_, coming) = self.coming.pop_first().expect("it is on its way");
+                    let Some((_, coming)) = self.coming.pop_first() else {
+                        self.stop("nothing was on its way");
+                    };
                     match coming {
                         Coming::Core(input) => self.core(input),
                         Coming::Message(to, message) => self.reader(to, Given::Message(message)),
@@ -230,11 +268,16 @@ impl Replay {
                 }
                 Next::Reader(reader) => self.reader(reader, Given::Due),
                 Next::Speech => {
-                    let reached = self.speaker.reached(at).expect("it is due");
+                    let Some(reached) = self.speaker.reached(at) else {
+                        self.stop("no mark or end was due");
+                    };
                     self.hear(reached);
                 }
                 Next::Release => {
-                    let due = self.server.borrow_mut().next(at).expect("it is due");
+                    let due = self.server.borrow_mut().next(at);
+                    let Some(due) = due else {
+                        self.stop("nothing was due for release");
+                    };
                     self.released = at;
                     self.take(&due.what);
                     return Some(due);
@@ -243,8 +286,10 @@ impl Replay {
                     self.server.borrow_mut().finish(at);
                     if let Some((utterance, miss)) = self.speaker.past_cut_off() {
                         let said = self.said.iter().find(|said| said.utterance == utterance);
-                        let step = said.expect("it was said").step;
-                        self.speech_misses.push((step, miss));
+                        let Some(said) = said else {
+                            self.stop(format_args!("{utterance:?} was never said"));
+                        };
+                        self.speech_misses.push((said.step, miss));
                     }
                     // Every focus utterance ended, unless its speech is
                     // still held: its subject goes at its `Ended`.
@@ -266,9 +311,13 @@ impl Replay {
         let reader = readers.min();
         let release = self.server.borrow_mut().next_due(self.now);
         // While it has more to release, it goes on.
-        let end = release
-            .is_none()
-            .then_some(SimTime(self.released.0 + AFTER));
+        let last = match release {
+            Some(at) => (at.max(self.now), Next::Release),
+            None => (
+                SimTime(self.released.0.saturating_add(AFTER)).max(self.now),
+                Next::End,
+            ),
+        };
         let next = [
             (coming.map(|((at, _), _)| *at), Next::Coming),
             (self.wake_at.map(|Time(at)| SimTime(at)), Next::Wake),
@@ -277,18 +326,19 @@ impl Replay {
                 reader.map_or(Next::End, |(_, id)| Next::Reader(id)),
             ),
             (self.speaker.next_due(), Next::Speech),
-            (release, Next::Release),
-            (end, Next::End),
         ];
         let next = next.into_iter();
         let next = next.filter_map(|(at, next)| Some((at?.max(self.now), next)));
-        let next = next.min_by_key(|(at, _)| *at);
-        next.expect("the end is due once no release is")
+        // The first of those due together, the release or the end last.
+        match next.min_by_key(|(at, _)| *at) {
+            Some(next) if next.0 <= last.0 => next,
+            _ => last,
+        }
     }
 
     fn send(&mut self, at: SimTime, coming: Coming) {
         self.coming.insert((at, self.sent), coming);
-        self.sent += 1;
+        self.sent = self.sent.saturating_add(1);
     }
 
     fn note(&mut self, what: impl Display) {
@@ -296,6 +346,11 @@ impl Replay {
     }
 
     /// Stops the run, which cannot go on as it would live.
+    #[expect(
+        clippy::panic,
+        reason = "a stop unwinds to the report's catch, the one path that also takes a panic \
+                  of Core's, so that each run ends one way however it fails"
+    )]
     fn stop(&self, what: impl Debug) -> ! {
         let step = self
             .step
@@ -328,7 +383,9 @@ impl Replay {
             win @ Recorded::Win { .. } => self.note(format_args!("released {win:?}")),
         }
         for id in Vec::from_iter(self.readers.keys().copied()) {
-            let reader = self.readers.get_mut(&id).expect("no reader ends");
+            let Some(reader) = self.readers.get_mut(&id) else {
+                self.stop(format_args!("{id:?} ended"));
+            };
             reader.hear((*number, event), self.now);
             self.work(id);
         }
@@ -342,7 +399,9 @@ impl Replay {
         {
             self.watch(id, &step.of);
         }
-        let reader = self.readers.get_mut(&id).expect("no reader ends");
+        let Some(reader) = self.readers.get_mut(&id) else {
+            self.stop(format_args!("{id:?} ended"));
+        };
         reader.step(given, self.now);
         self.work(id);
     }
@@ -350,7 +409,9 @@ impl Replay {
     /// Makes the calls a reader asks for, and sends its messages.
     fn work(&mut self, id: PeerGeneration) {
         let now = self.now;
-        let reader = self.readers.get_mut(&id).expect("no reader ends");
+        let Some(reader) = self.readers.get_mut(&id) else {
+            self.stop(format_args!("{id:?} ended"));
+        };
         let completed: Vec<_> = std::iter::from_fn(|| reader.bench.run(now.0)).collect();
         for did in reader.bench.did() {
             match did {
@@ -365,7 +426,7 @@ impl Replay {
             } else {
                 CALLS
             };
-            let at = SimTime(now.0 + calls);
+            let at = SimTime(now.0.saturating_add(calls));
             self.send(at, Coming::Completed(id, worker, outcome));
         }
     }
@@ -515,19 +576,28 @@ impl Replay {
     fn ended(&mut self, ended: Vec<UtteranceId>) {
         for utterance in ended {
             let mut said = self.said.iter_mut();
-            let said = said.find(|said| said.utterance == utterance);
-            said.expect("it was said").cut = true;
+            let Some(said) = said.find(|said| said.utterance == utterance) else {
+                self.stop(format_args!("{utterance:?} was never said"));
+            };
+            said.cut = true;
             self.hear(Item::Ended { utterance });
         }
     }
 
     /// Tells Core of a mark or an end of an utterance.
     fn hear(&mut self, item: Item) {
-        let speech = self.driver.serving(Peer::Speech).expect("it never ends");
+        let Some(speech) = self.driver.serving(Peer::Speech) else {
+            self.stop("the speech process ended");
+        };
         // Core's `Listen` is all it has open.
-        let open = self.own[&speech].open.first().copied();
-        let listen = open.expect("Core listens before it speaks");
-        self.heard += 1;
+        let open = self
+            .own
+            .get(&speech)
+            .and_then(|side| side.open.first().copied());
+        let Some(listen) = open else {
+            self.stop("Core spoke before it listened");
+        };
+        self.heard = self.heard.saturating_add(1);
         self.answer(speech, fixtures::item(listen, self.heard, item));
     }
 
@@ -591,7 +661,9 @@ impl Replay {
 
     /// Has the supervisor or the speech process send Core a message.
     fn answer(&mut self, from: PeerGeneration, mut answer: Answer) {
-        let side = self.own.get_mut(&from).expect("it never ends");
+        let Some(side) = self.own.get_mut(&from) else {
+            self.stop(format_args!("{from:?} ended"));
+        };
         assert!(!side.full(), "Core has taken too few messages of {from:?}");
         side.send(&mut answer);
         self.send(self.now, Coming::Core(Input::Answer(from, answer)));

@@ -38,7 +38,7 @@ impl App {
     /// Since when Windows says at `now` that `window` is hung.
     pub(crate) fn hung_since(&self, window: u64, now: Time) -> Option<Time> {
         let (stalled, when) = &self.stalls;
-        let hung = when.start + HUNG_AFTER..when.end;
+        let hung = when.start.saturating_add(HUNG_AFTER)..when.end;
         (*stalled == window && hung.contains(&now.0)).then_some(Time(hung.start))
     }
 }
@@ -61,7 +61,7 @@ pub(crate) struct Keyboard {
 
 impl Keyboard {
     fn stroke(&mut self, vk: u16) -> Stroke {
-        self.strokes += 1;
+        self.strokes = self.strokes.saturating_add(1);
         Stroke {
             vk,
             scan_code: 0,
@@ -79,7 +79,7 @@ impl Keyboard {
         };
         self.kept.push_back(Kept {
             key: SentTransition::Held(stroke.clone()),
-            held: Some((self.last, Time(now.0 + HELD_FOR))),
+            held: Some((self.last, Time(now.0.saturating_add(HELD_FOR)))),
         });
         // The simulator gains no rule (Dickson, 2026-12-05): its presses
         // leave speech alone, so that no cut job joins its runs.

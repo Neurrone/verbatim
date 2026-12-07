@@ -517,8 +517,8 @@ impl<'a> View<'a> {
         mut source: impl FnMut(&EventKind) -> bool,
     ) -> bool {
         let events = &self.world.events;
-        let from = events.partition_point(|event| event.t <= t);
-        let mut since = events[from..].iter().take_while(|event| event.t <= to);
+        let (_, after) = events.split_at(events.partition_point(|event| event.t <= t));
+        let mut since = after.iter().take_while(|event| event.t <= to);
         since.any(|event| source(&event.kind))
     }
 
@@ -566,7 +566,7 @@ impl<'a> View<'a> {
     /// The recorder's own wait before a read is none of the reader's.
     fn read_ends(&self, began: Option<WorldTime>, t1: WorldTime) -> SimTime {
         let began = began.map_or(self.at, |began| began.max(self.at));
-        SimTime(self.now.0 + t1.0.saturating_sub(began.0))
+        SimTime(self.now.0.saturating_add(t1.0.saturating_sub(began.0)))
     }
 
     fn element_read_ends(&self, id: &ElementId) -> Answer<SimTime> {
@@ -750,8 +750,12 @@ impl<'a> View<'a> {
         view: &Condition,
         back: bool,
     ) -> Answer<Option<ElementId>> {
-        for i in 0..elements.len() {
-            let id = &elements[if back { elements.len() - 1 - i } else { i }];
+        let in_order: Box<dyn Iterator<Item = &ElementId>> = if back {
+            Box::new(elements.iter().rev())
+        } else {
+            Box::new(elements.iter())
+        };
+        for id in in_order {
             self.listed(id, parent)?;
             if self.matches(id, view)? {
                 return Ok(Some(id.clone()));
@@ -777,13 +781,12 @@ impl<'a> View<'a> {
         let mut from = id.clone();
         while let Some(parent) = self.parent(&from)? {
             let siblings = self.children(&parent)?;
-            let place = siblings.iter().position(|sibling| *sibling == from);
-            let place = place.ok_or(Why::NotInParent)?;
-            let rest = if back {
-                &siblings[..place]
-            } else {
-                &siblings[place + 1..]
-            };
+            let place = (0..siblings.len()).find_map(|at| match siblings.split_at(at) {
+                (before, [sibling, after @ ..]) if *sibling == from => Some((before, after)),
+                _ => None,
+            });
+            let (before, after) = place.ok_or(Why::NotInParent)?;
+            let rest = if back { before } else { after };
             let found = self.first_of(rest, &parent, view, back)?;
             if found.is_some() || self.matches(&parent, view)? {
                 return Ok(found);
@@ -890,7 +893,7 @@ impl<'a> View<'a> {
         other_end: &Endpoint,
     ) -> Answer<i64> {
         let (_, span, to) = self.both(range, other, *other_end)?;
-        Ok(i64::from(span.end_of(*end)) - i64::from(to))
+        Ok(i64::from(span.end_of(*end)).saturating_sub(i64::from(to)))
     }
 
     fn expand(&self, range: &Range, unit: &Unit) -> Answer<Range> {

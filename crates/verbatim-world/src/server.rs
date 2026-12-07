@@ -34,6 +34,14 @@ pub enum What {
     Reader(Reader),
 }
 
+/// The next thing to release, before it is taken.
+enum Release<'a> {
+    /// The event, with its number.
+    Event(usize, &'a Event),
+    /// The script's next entry.
+    Script(&'a What),
+}
+
 /// A read or a deed the recording does not answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -131,23 +139,29 @@ impl Server {
             }));
     }
 
-    /// Whether the next thing released is an event, and when it is due.
-    fn peek(&mut self, now: SimTime) -> Option<(SimTime, bool)> {
+    /// The next thing released, and when it is due.
+    fn peek(&mut self, now: SimTime) -> Option<(SimTime, Release<'_>)> {
         self.judge(now, Some(now));
         let script = self.world.script.get(self.next.1);
-        let script = script.map(|(t, _)| (SimTime(t.0), false));
+        let script = script.map(|(t, what)| (SimTime(t.0), Release::Script(what)));
         let event = loop {
             let Some(event) = self.world.events.get(self.next.0) else {
                 break None;
             };
             match self.clock.release(event.t) {
                 // Its reaction was never released, and its unit is over.
-                None if self.clock.over(event.t, now) => self.next.0 += 1,
-                due => break due.map(|due| (due, true)),
+                None if self.clock.over(event.t, now) => {
+                    self.next.0 = self.next.0.saturating_add(1);
+                }
+                due => break due.map(|due| (due, Release::Event(self.next.0, event))),
             }
         };
         // An input goes before an event due with it.
-        [script, event].into_iter().flatten().min()
+        match (script, event) {
+            (Some(script), Some(event)) if event.0 < script.0 => Some(event),
+            (Some(script), _) => Some(script),
+            (None, event) => event,
+        }
     }
 
     /// When the next release is due, `None` when nothing is left but what
@@ -158,15 +172,16 @@ impl Server {
 
     /// Releases the next thing due by `now`, in order.
     pub fn next(&mut self, now: SimTime) -> Option<Due> {
-        let (at, event) = self.peek(now).filter(|(at, _)| *at <= now)?;
-        let what = if event {
-            let number = self.next.0;
-            self.next.0 += 1;
-            What::Event(number, self.world.events[number].clone())
-        } else {
-            self.next.1 += 1;
-            self.world.script[self.next.1 - 1].1.clone()
+        let (at, release) = self.peek(now).filter(|(at, _)| *at <= now)?;
+        let (what, event) = match release {
+            Release::Event(number, event) => (What::Event(number, event.clone()), true),
+            Release::Script(what) => (what.clone(), false),
         };
+        if event {
+            self.next.0 = self.next.0.saturating_add(1);
+        } else {
+            self.next.1 = self.next.1.saturating_add(1);
+        }
         Some(Due { at, what })
     }
 

@@ -190,7 +190,7 @@ const MOST_AT_ONCE: u32 = 10_000;
 const SHRINKS_FOR: usize = 1_000_000;
 
 pub(crate) const fn after(now: Time, microseconds: u64) -> Time {
-    Time(now.0 + microseconds)
+    Time(now.0.saturating_add(microseconds))
 }
 
 pub(crate) struct Sim {
@@ -273,7 +273,7 @@ pub fn shrunk(ran: &Ran, profile: Profile) -> Choices {
             return None;
         }
         let again = replayed(choices, profile);
-        steps.set(steps.get() + again.log.len());
+        steps.set(steps.get().saturating_add(again.log.len()));
         Some(again.broken.map(|broken| broken.rule) == rule)
     })
 }
@@ -319,6 +319,11 @@ fn said(panic: &(dyn Any + Send)) -> &str {
 }
 
 impl Sim {
+    #[expect(
+        clippy::expect_used,
+        reason = "Core's driver serves the supervisor and speech from its start, so a miss \
+                  is the simulator set up wrongly, which no run can report"
+    )]
     pub(crate) fn new(profile: Profile, chooser: Chooser) -> Self {
         let core = Driver::new(Time(0), &ReaderSettings::default()).disturbing();
         let own = |peer| core.serving(peer).expect("it runs as long as Core");
@@ -444,7 +449,11 @@ impl Sim {
             self.broke(Rule::Wakes, "nothing will ever happen again");
             return;
         };
-        self.at_once = if at > self.now { 0 } else { self.at_once + 1 };
+        self.at_once = if at > self.now {
+            0
+        } else {
+            self.at_once.saturating_add(1)
+        };
         if self.at_once > MOST_AT_ONCE {
             self.broke(Rule::Panics, "messages go round for ever");
             return;
@@ -628,7 +637,10 @@ impl Sim {
             Part::Item {
                 item: Item::Ended { utterance },
                 ..
-            } => *self.spoken.entry(*utterance).or_default() += 1,
+            } => {
+                let spoken = self.spoken.entry(*utterance).or_default();
+                *spoken = spoken.saturating_add(1);
+            }
             _ => {}
         }
         let at = after(self.now, self.chooser.pick(stream, &PIPES));
@@ -693,16 +705,16 @@ impl Sim {
 
     /// Ends a process, freezes one, or has an application exit or stall.
     fn end_one(&mut self) {
-        let Some(app) = self.any_app(Stream::Ends) else {
+        let Some((app, pid, windows)) = self.any_app(Stream::Ends) else {
             return;
         };
-        let (pid, windows) = (self.apps[app].pid, self.apps[app].windows);
         let peer = match self.chooser.draw(Stream::Ends, 6) {
             0 => Peer::Outpost(pid),
             1 => Peer::Listener,
             2 => {
                 self.reached.insert(Fault::Exited);
-                self.happens(windows[0], Happened::Exited(pid));
+                let [first, _] = windows;
+                self.happens(first, Happened::Exited(pid));
                 self.apps.remove(app);
                 // The supervisor ends its reader.
                 if let Some(reader) = self.core.serving(Peer::Outpost(pid)) {
@@ -722,8 +734,11 @@ impl Sim {
             }
             _ => {
                 let lasts = self.chooser.pick(Stream::Ends, &STALLS);
-                let window = windows[self.chooser.draw(Stream::Ends, 2) as usize];
-                self.apps[app].stalls = (window, self.now.0..self.now.0 + lasts);
+                let window = self.chooser.pick(Stream::Ends, &windows);
+                let stalls = (window, self.now.0..self.now.0.saturating_add(lasts));
+                if let Some(app) = self.apps.get_mut(app) {
+                    app.stalls = stalls;
+                }
                 return;
             }
         };
@@ -770,15 +785,18 @@ impl Sim {
         self.apps.iter().any(|app| app.pid == pid)
     }
 
-    /// The place of one of those running.
-    fn any_app(&mut self, stream: Stream) -> Option<usize> {
+    /// One of those running, with its place, process and windows, `None`
+    /// when none runs. Drawing below no applications makes no choice.
+    fn any_app(&mut self, stream: Stream) -> Option<(usize, Pid, [u64; 2])> {
         let apps = u32::try_from(self.apps.len()).unwrap_or(u32::MAX);
-        (apps > 0).then(|| self.chooser.draw(stream, apps) as usize)
+        let place = usize::try_from(self.chooser.draw(stream, apps)).ok()?;
+        let app = self.apps.get(place)?;
+        Some((place, app.pid, app.windows))
     }
 
     /// Starts an application, which Windows may give an exited one's id.
     fn launch(&mut self) {
-        self.launched += 1;
+        self.launched = self.launched.saturating_add(1);
         let wants = |pid: &Pid| self.core.core().peers().wants(Peer::Outpost(*pid));
         let free = self.free.iter().position(|pid| !wants(pid));
         let free = free.filter(|_free| self.chooser.draw(Stream::Ends, 4) == 3);
@@ -786,12 +804,12 @@ impl Sim {
             self.reached.insert(Fault::Reused);
             self.free.remove(free)
         } else {
-            Pid(30 + 10 * self.launched)
+            Pid(self.launched.saturating_mul(10).saturating_add(30))
         };
-        let window = u64::from(self.launched) * 2;
+        let window = u64::from(self.launched).saturating_mul(2);
         self.apps.push(App {
             pid,
-            windows: [window - 1, window],
+            windows: [window.saturating_sub(1), window],
             stalls: (0, 0..0),
             uia: self.launched.is_multiple_of(2),
         });
@@ -840,21 +858,22 @@ impl Sim {
         if kind == 0 {
             return;
         }
-        let Some(app) = self.any_app(Stream::Script) else {
+        let Some((_, pid, windows)) = self.any_app(Stream::Script) else {
             return;
         };
-        let (pid, windows) = (self.apps[app].pid, self.apps[app].windows);
-        let mut draw = |below| self.chooser.draw(Stream::Script, below);
+        let chooser = &mut self.chooser;
         // The recorded choices of `fixed()` draw one here.
-        let _ = draw(2);
-        let window = windows[draw(2) as usize];
+        let _ = chooser.draw(Stream::Script, 2);
+        let window = chooser.pick(Stream::Script, &windows);
         let read = Read {
             peer: Peer::Outpost(pid),
             window,
-            then: [Then::Keep, Then::LetGo, Then::Activate][draw(3) as usize],
+            then: chooser.pick(Stream::Script, &[Then::Keep, Then::LetGo, Then::Activate]),
         };
-        let other = draw(2) == 1;
-        let awaits = [Awaits::Answer, Awaits::Node, Awaits::Nothing][draw(3) as usize];
+        let other = chooser.draw(Stream::Script, 2) == 1;
+        let awaits = [Awaits::Answer, Awaits::Node, Awaits::Nothing];
+        let awaits = chooser.pick(Stream::Script, &awaits);
+        let mut draw = |below| self.chooser.draw(Stream::Script, below);
         let found = self.found.0.clone();
         let job = match kind {
             1..=3 => jobs::reads(read, found),
@@ -864,8 +883,9 @@ impl Sim {
             8 => jobs::waits(Duration::from_millis(150)),
             9 => jobs::copies(found),
             10 => {
-                self.marks += 1;
-                jobs::says_for_record(self.marks - 1)
+                let mark = self.marks;
+                self.marks = mark.saturating_add(1);
+                jobs::says_for_record(mark)
             }
             11 if other => jobs::compares(found),
             11 => jobs::updates(),
@@ -882,8 +902,11 @@ impl Sim {
             _ => {
                 // Now and then an application floods.
                 let events = if draw(16) == 15 { 100 } else { 1 };
-                let happened = [Happened::Focus, Happened::Changed][draw(2) as usize];
-                let events = (0..events).map(|event| after(self.now, event * 100));
+                let happened = self
+                    .chooser
+                    .pick(Stream::Script, &[Happened::Focus, Happened::Changed]);
+                let events =
+                    (0..events).map(|event: u64| after(self.now, event.saturating_mul(100)));
                 let events = events.map(|at| (at, Later::Happens(window, happened)));
                 self.later.extend(events);
                 return;

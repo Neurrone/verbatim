@@ -92,7 +92,10 @@ impl Tree {
             return Err("the fixture is no JSON object".to_owned());
         }
         let focus = focus_of(&root).ok_or("no element is focused")?;
-        if element_at(&root, &focus)["name"].as_str().is_none() {
+        if element_at(&root, &focus)
+            .and_then(|element| element["name"].as_str())
+            .is_none()
+        {
             return Err("the focused element has no name".to_owned());
         }
         Ok(Self { text, focus })
@@ -108,8 +111,8 @@ impl Tree {
     /// takes the focused element's name.
     pub fn titled(&self, title: &str) -> Result<Titled, String> {
         let root = titled(&self.text, title)?;
-        let focused = element_at(&root, &self.focus)["name"]
-            .as_str()
+        let focused = element_at(&root, &self.focus)
+            .and_then(|element| element["name"].as_str())
             .ok_or_else(|| format!("titled {title:?}, the focused element has no name"))?
             .to_owned();
         let json = serde_json::to_string_pretty(&root).map_err(|error| error.to_string())?;
@@ -152,9 +155,10 @@ fn focus_of(element: &Value) -> Option<Vec<usize>> {
         })
 }
 
-fn element_at<'a>(root: &'a Value, path: &[usize]) -> &'a Value {
+/// The element at `path`, `None` where the fixture has none there.
+fn element_at<'a>(root: &'a Value, path: &[usize]) -> Option<&'a Value> {
     path.iter()
-        .fold(root, |element, index| &element["children"][index])
+        .try_fold(root, |element, index| element.get("children")?.get(*index))
 }
 
 #[cfg(test)]

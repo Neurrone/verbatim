@@ -75,12 +75,16 @@ impl Run {
     /// `token`.
     fn of(scenario: &str, number: usize, token: &str, nvda: &str) -> Result<Self, String> {
         let nvda = speech::parse_nvda(nvda)?.into_iter();
-        let nvda = nvda.map(|(heading, both)| (heading, both.0[number - 1].clone()));
+        let nvda = nvda.map(|(heading, both)| {
+            let run = number.checked_sub(1).and_then(|place| both.0.get(place));
+            let run = run.ok_or_else(|| format!("{heading}: no run {number}"))?;
+            Ok((heading, run.clone()))
+        });
         Ok(Self {
             scenario: scenario.to_owned(),
             number,
             token: token.to_owned(),
-            nvda: nvda.collect(),
+            nvda: nvda.collect::<Result<_, String>>()?,
         })
     }
 
@@ -97,7 +101,10 @@ impl Run {
             let text = fs::read_to_string(found.folder().join(name));
             text.map_err(|error| failed(format!("{name}: {error}")))
         };
-        let world = read(files::WORLDS[number - 1])?;
+        let name = number
+            .checked_sub(1)
+            .and_then(|place| files::WORLDS.get(place));
+        let world = read(name.ok_or_else(|| failed(format!("no world {number}")))?)?;
         let run = Self::new(scenario, number, &world, &read(files::NVDA)?).map_err(failed)?;
         let mut replay = Replay::new(&world).map_err(|error| failed(error.to_string()))?;
         let ran = catch_unwind(AssertUnwindSafe(|| while replay.release().is_some() {}));

@@ -9,7 +9,7 @@ use verbatim_input::{
 };
 use verbatim_model::peer::Time;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
-use verbatim_model::{FocusTextKind, GestureId, KeySeq};
+use verbatim_model::{FocusTextKind, GestureId, GestureParseError, KeySeq};
 use verbatim_world::Deed;
 use verbatim_world::format::Key;
 
@@ -61,10 +61,13 @@ fn resolve(
 }
 
 /// The hook's decisions, as the product makes them.
-pub(crate) fn machine() -> DecisionMachine {
-    let show_menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
+pub(crate) fn machine() -> Result<DecisionMachine, GestureParseError> {
+    let show_menu = GestureId::parse("kb:verbatim+v")?;
     let tables = Tables::for_layout(KeyboardLayout::Desktop, show_menu);
-    DecisionMachine::new(DecisionConfig::default(), tables.gesture_map())
+    Ok(DecisionMachine::new(
+        DecisionConfig::default(),
+        tables.gesture_map(),
+    ))
 }
 
 impl Replay {

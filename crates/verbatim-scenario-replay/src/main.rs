@@ -1,6 +1,25 @@
 //! `cargo xtask scenario replay [<name>...]`: replays scenarios' recordings,
 //! and fails where Verbatim does not say what NVDA said.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+
 use std::path::Path;
 use std::process::{self, ExitCode};
 use std::thread;
@@ -12,13 +31,25 @@ use verbatim_scenario_replay::report::Run;
 /// How long the replays may take, many times what they do.
 const LIMIT: Duration = Duration::from_secs(20);
 
+/// Ends the process once the replays have run for [`LIMIT`], since Core
+/// never returns from a job that goes on for ever without waiting.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "paces the watchdog, which waits out the replays' limit"
+)]
+#[expect(
+    clippy::exit,
+    reason = "the watchdog's exit ends a replay stuck in a job that never returns, which \
+              `main` cannot reach to return its failure"
+)]
+fn watchdog() {
+    thread::sleep(LIMIT);
+    println!("FAILED the next replay: a job goes on for ever without waiting");
+    process::exit(1);
+}
+
 fn main() -> ExitCode {
-    // Core never returns from a job that goes on for ever without waiting.
-    thread::spawn(|| {
-        thread::sleep(LIMIT);
-        println!("FAILED the next replay: a job goes on for ever without waiting");
-        process::exit(1);
-    });
+    thread::spawn(watchdog);
     let names: Vec<String> = std::env::args().skip(1).collect();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let found = files::walk(&root).map_err(|problems| problems.join("\n"));

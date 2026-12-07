@@ -1,6 +1,23 @@
 //! The same calls through Rust and through the C interface, over one fixed
 //! world, must answer alike.
 
+#![expect(unsafe_code, reason = "the test calls the C interface")]
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::collections::BTreeSet;
 
 use serde_json::{Value as Json, json};

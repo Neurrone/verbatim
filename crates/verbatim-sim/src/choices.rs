@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::str::FromStr;
 
 /// A component that chooses.
@@ -89,11 +90,9 @@ impl Choices {
 
     fn trimmed(mut self) -> Self {
         for list in self.0.values_mut() {
-            list.truncate(
-                list.iter()
-                    .rposition(|value| *value > 0)
-                    .map_or(0, |last| last + 1),
-            );
+            while list.last() == Some(&0) {
+                list.pop();
+            }
         }
         self.0.retain(|_, list| !list.is_empty());
         self
@@ -131,7 +130,11 @@ impl Choices {
                 let start = end.saturating_sub(size);
                 let less = self.with(stream, |list| drop(list.drain(start..end)));
                 // One act's choices are few, and start at any place.
-                let next = if size <= 16 { end - 1 } else { start };
+                let next = if size <= 16 {
+                    end.saturating_sub(1)
+                } else {
+                    start
+                };
                 if fails(&less)? {
                     *self = less;
                 }
@@ -148,7 +151,11 @@ impl Choices {
                 let lowered = [0, value / 2, value.saturating_sub(1)].into_iter();
                 let mut less = None;
                 for lower in lowered.filter(|lower| *lower < value) {
-                    let with = self.with(stream, |list| list[at] = lower);
+                    let with = self.with(stream, |list| {
+                        let lowered = list.iter().enumerate();
+                        let lowered = lowered.map(|(i, each)| if i == at { lower } else { *each });
+                        *list = lowered.collect();
+                    });
                     if fails(&with)? {
                         less = Some(with);
                         break;
@@ -207,33 +214,44 @@ impl Chooser {
 
     /// `stream`'s next choice, below `below`.
     pub(crate) fn draw(&mut self, stream: Stream, below: u32) -> u32 {
-        if self.plain || below < 2 {
-            return 0;
-        }
+        let below = match NonZeroU32::new(below) {
+            Some(below) if !self.plain && below.get() >= 2 => below,
+            _ => return 0,
+        };
         let made = self.made.0.entry(stream).or_default();
         let value = match &self.from {
             From::List(choices) => {
                 let listed = choices.0.get(&stream).and_then(|list| list.get(made.len()));
-                listed.copied().unwrap_or(0).min(below - 1)
+                listed
+                    .copied()
+                    .unwrap_or(0)
+                    .min(below.get().saturating_sub(1))
             }
             From::Seed(seed) => {
                 let state = self.states.entry(stream).or_insert_with(|| {
                     // Two streams of one seed start far apart.
-                    let place = STREAMS.iter().position(|(each, _)| *each == stream);
-                    mixed(seed ^ (place.map_or(0, |place| place as u64 + 1) << 56))
+                    let mut numbered = STREAMS.iter().zip(1_u64..);
+                    let place = numbered.find(|((each, _), _)| *each == stream);
+                    mixed(seed ^ (place.map_or(0, |(_, number)| number) << 56))
                 });
                 *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-                u32::try_from(mixed(*state) % u64::from(below)).unwrap_or(0)
+                u32::try_from(mixed(*state) % NonZeroU64::from(below)).unwrap_or(0)
             }
         };
         made.push(value);
         value
     }
 
-    /// One of `of`, the first the plainest.
+    /// One of `of`, which is not empty, the first the plainest.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`draw` answers below the length it is given, and every caller passes a \
+                  list of at least one, so the place is inside `of`"
+    )]
     pub(crate) fn pick<T: Copy>(&mut self, stream: Stream, of: &[T]) -> T {
         let below = u32::try_from(of.len()).unwrap_or(u32::MAX);
-        of[self.draw(stream, below) as usize]
+        let place = usize::try_from(self.draw(stream, below)).unwrap_or(usize::MAX);
+        of[place]
     }
 }
 

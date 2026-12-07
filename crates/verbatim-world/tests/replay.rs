@@ -1,6 +1,22 @@
 //! The server over small worlds written by hand: focus in File Explorer, a
 //! caret key, a review key and say-all in Notepad, and console output.
 
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::collections::BTreeSet;
 
 use verbatim_world::format::{Action, ElementId, Hwnd, Line, Span, Unit, Value, WorldTime};

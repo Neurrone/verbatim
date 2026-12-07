@@ -6,6 +6,11 @@
 //! `Result` being `{"Ok": ...}` or `{"Err": ...}`, or `{"bad_call": <why>}`
 //! for a call that is not one.
 
+#![expect(
+    unsafe_code,
+    reason = "the C interface takes raw pointers and lengths from its caller"
+)]
+
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
