@@ -52,6 +52,16 @@ What users hear: of two changes of one element raised close together, Verbatim s
 
 **Approved** (Dickson, 2026-11-28).
 
+### The window a followed element's events are judged by
+
+NVDA judges a UI Automation event by a window. For an event of its focus object, that is the window the object stored when it was made (`nvda/source/UIAHandler/__init__.py` 809 to 825 and 1011 to 1026). For any other sender, it finds the sender's nearest window afresh for each event (`getNearestWindowHandle`, 1383), on the callback's new wrapper of the element.
+
+Verbatim, in the rewrite's readers (`verbatim-reader-windows`): an event of a followed element is judged by the nearest window its reader found when the follow was opened, carried with the registration so that the callback makes no call into the application to find it. For the focus's events this is NVDA's rule. It differs once the followed element is no longer NVDA's focus object and has moved under another window, until Core follows it again.
+
+What users hear: in that case, an event NVDA accepts or drops by the new window's place against the foreground is judged by the old window's place instead. No application is known to move a UI Automation element between windows.
+
+**Pending** (Claude, 2026-12-07).
+
 ### What ends an MSAA event run
 
 NVDA's pump ends a run of focus and foreground events at any other event it receives, including a menu end and a switch end, and drops MSAA change events from a window read through UIA only after its acceptance test (`IAccessibleHandler/__init__.py` 577, after 1056). It hooks events the outposts never subscribe to (`internalWinEventHandler.py` 34 to 63).
