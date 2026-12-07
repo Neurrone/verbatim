@@ -560,8 +560,8 @@ mod tests {
         let mut caret = recorded(include_str!(
             "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/world-1.jsonl"
         ));
-        let title = "verbatim-e2e-notepad_caret-mxcd76uf.txt - Notepad";
-        let heard = Lasts::Recorded(Length::Heard(20_199_199 - 15_876_373));
+        let title = "verbatim-e2e-notepad_caret-mxdl8tvd.txt - Notepad";
+        let heard = Lasts::Recorded(Length::Heard(19_902_014 - 15_836_380));
         assert_eq!(caret.take(title), heard);
         let mut review = recorded(include_str!(
             "../../verbatim-core-rewrite/src/features/review/scenarios/review_word/world-1.jsonl"

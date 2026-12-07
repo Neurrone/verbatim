@@ -354,16 +354,16 @@ fn a_held_caret_key_moves_the_caret_once_it_is_sent() {
 #[test]
 fn a_key_behind_a_held_one_follows_it() {
     let mut replay = holding(CARET);
-    until(&mut replay, 42_728_133);
+    until(&mut replay, 42_461_825);
     let deferred = |line: &&String| line.contains("Core takes Deferred");
     assert_eq!(replay.trace.iter().filter(deferred).count(), 1);
     let mut passed = Vec::from_iter(replay.trace);
-    passed.retain(|line| line.contains(" passed ") && line.as_str() > "42659941");
+    passed.retain(|line| line.contains(" passed ") && line.as_str() > "42393633");
     let expected = [
-        "42661202 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
-        "42667040 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
-        "42667040 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
-        "42667040 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
+        "42394919 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
+        "42401507 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
+        "42401507 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
+        "42401507 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
     ];
     assert_eq!(passed, expected);
 }
@@ -394,7 +394,7 @@ fn a_release_that_is_never_passed_fails_its_step() {
 fn each_press_cancels_speech_as_it_comes() {
     let mut replay = replay(CARET);
     while replay.release().is_some() {}
-    let presses = [32_295_701, 42_661_202, 42_662_040, 53_095_924, 63_995_304];
+    let presses = [32_000_931, 42_394_919, 42_396_507, 52_815_870, 63_720_541];
     let cancels = presses.map(SimTime).into_iter().zip((1..).map(KeySeq::new));
     assert_eq!(replay.cancels, Vec::from_iter(cancels));
 }
@@ -405,7 +405,7 @@ fn each_press_cancels_speech_as_it_comes() {
 /// length.
 #[test]
 fn a_focus_announcement_ends_with_its_subject() {
-    const TITLE: &str = "verbatim-e2e-notepad_caret-mxcd76uf.txt - Notepad";
+    const TITLE: &str = "verbatim-e2e-notepad_caret-mxdl8tvd.txt - Notepad";
     let mut replay = replay(CARET);
     let job = probe::Job::new("announces", |mut cx: Cx| async move {
         let focus = cx.read(|core| core.focus().focus_handle());
@@ -455,13 +455,13 @@ fn a_recordings_token_is_found_if_it_has_one() {
     for (world, scenario, expected) in [
         (SWITCHING, "switching_windows", "mxc2qb8f"),
         (SWITCHING_AGAIN, "switching_windows", "mxc2w7g1"),
-        (CARET, "notepad_caret", "mxcd76uf"),
-        (CARET_AGAIN, "notepad_caret", "mxcdazbf"),
+        (CARET, "notepad_caret", "mxdl8tvd"),
+        (CARET_AGAIN, "notepad_caret", "mxdlcl57"),
     ] {
         assert_eq!(token(world, scenario), Ok(expected.to_owned()));
     }
     let both = format!("{CARET}{CARET_AGAIN}");
-    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mxcd76uf\", \"mxcdazbf\"]")] {
+    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mxdl8tvd\", \"mxdlcl57\"]")] {
         let error = token(world, "notepad_caret").expect_err("not one");
         let expected = format!("the recording has not one run's token, but {tokens}");
         assert_eq!(error, expected);
@@ -576,14 +576,14 @@ fn focus_watched(replay: &Replay, from: u64) -> Vec<Watched> {
 }
 
 /// Each caret's event comes through the watch of the focus Core committed,
-/// as long after its key as Notepad took: 5 to 13 ms, but 54 ms for the
-/// second run's first key. The clock's name changes meanwhile too, which is
-/// not the text's.
+/// as long after its key as Notepad took: 5 to 13 ms, but 27 ms for the
+/// second run's second key. The clock's name changes meanwhile too, which
+/// is not the text's.
 #[test]
 fn a_watched_text_tells_each_move_of_its_caret_and_nothing_else() {
     for (world, delays) in [
-        (CARET, [11_443, 10_384, 8_648, 5_446]),
-        (CARET_AGAIN, [54_310, 12_387, 7_538, 7_806]),
+        (CARET, [9_588, 12_556, 5_130, 4_754]),
+        (CARET_AGAIN, [9_689, 26_735, 9_448, 8_244]),
     ] {
         let mut replay = replay(world);
         every_step_replays(&mut replay, world, 4);

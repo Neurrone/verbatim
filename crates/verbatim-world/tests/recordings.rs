@@ -105,13 +105,13 @@ fn a_caret_that_moved_is_found_once_its_event_tells_it() {
         extended: true,
         released: false,
     };
-    assert_eq!(server.did(SimTime(32_299_907), right), Ok(()));
+    assert_eq!(server.did(SimTime(32_006_290), right), Ok(()));
     let mut caret = |now| {
-        let caret = server.caret(SimTime(now), ElementId("42.58851466".to_owned()));
+        let caret = server.caret(SimTime(now), ElementId("42.56951434".to_owned()));
         caret.map(|caret| caret.map(|caret| caret.at))
     };
-    assert_eq!(caret(32_302_953), Ok(Some(0)));
-    assert_eq!(caret(32_302_954), Ok(Some(1)));
+    assert_eq!(caret(32_008_020), Ok(Some(0)));
+    assert_eq!(caret(32_008_021), Ok(Some(1)));
 }
 
 /// A Down Arrow moves the caret of an edit control that then closes, so its
@@ -138,7 +138,7 @@ fn a_selection_that_changed_since_its_read_is_stale() {
 }
 
 /// Notepad's document gains the focus as the setup opens it, and the
-/// recorder reads it as focused 7 ms before UI Automation tells it the
+/// recorder reads it as focused 10 ms before UI Automation tells it the
 /// focus event; that event is no news of the read, which stays current.
 #[test]
 fn a_focus_event_after_a_read_that_found_the_focus_leaves_it_fresh() {
@@ -146,9 +146,9 @@ fn a_focus_event_after_a_read_that_found_the_focus_leaves_it_fresh() {
         "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/world-2.jsonl"
     );
     let mut server = Server::new(World::load(world).expect("the recording loads"));
-    let document = ElementId("42.41354984".to_owned());
+    let document = ElementId("42.17039512".to_owned());
     let name = "HasKeyboardFocus".to_owned();
-    let focused = server.property(SimTime(16_050_000), document, name, Access::Plain);
+    let focused = server.property(SimTime(20_510_000), document, name, Access::Plain);
     assert_eq!(focused, Ok(Value::Bool(true)));
     assert_eq!(server.misses(), []);
 }
