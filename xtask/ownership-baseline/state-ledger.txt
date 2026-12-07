@@ -248,7 +248,6 @@ NotKept::Late.0: FocusSlot -- owner the slot of the late result refused
 WatchEnd::Unanswered.0: Unanswered -- owner why a watch ended unanswered
 Defect::Plan.0: RequestNumber -- owner
 Defect::Misread.0: RequestNumber -- owner
-Defect::Fault.0: Fault -- owner
 Defect::Carried.0: &'static std::panic::Location<'static> -- owner
 Defect::Carried.1: Option<WaitPoint> -- owner
 Defect::DecidedLate.0: &'static std::panic::Location<'static> -- owner
@@ -298,7 +297,6 @@ Why::Unanswered.0: Unanswered -- owner the unanswered request a job gave up for
 Why::Step.0: StepFailed -- owner the failed step a job gave up for
 Why::Key.0: KeyEffect -- owner the key's effect a job gave up for
 Why::Work.0: WorkFailed -- owner the failed work a job gave up for
-Why::Fault.0: Fault -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/focus.rs
 Focus.now: Now -- owner the committed focus's lifecycle: none yet, committed, or its node's reader ended
@@ -376,7 +374,7 @@ About.window: NodeWindow -- request-table
 Life::Heard.0: Due -- handle
 Life::Probed.0: RequestNumber -- owner
 Unsent.number: RequestNumber -- request-table
-Unsent.bound: Bound -- request-table
+Unsent.deadline: Option<Time> -- request-table
 Unsent.ask: Asked -- request-table
 Unsent.out: Out -- request-table
 Generation.out: BTreeMap<RequestNumber, Out> -- request-table
@@ -1276,7 +1274,6 @@ Subject::Token.0: IdRef<Token> -- owner the event's element a step is about
 Subject::Token.1: Sealed -- handle
 Subject::Msaa.ids: MsaaIds -- owner the MSAA object a step is about
 Subject::Msaa.redirect: Redirect -- owner whether the focus redirect applies to a step's MSAA object
-Subject::Route.0: Box<Route> -- owner the route to the element a step is about
 Subject::Window.which: WindowOf -- owner the window a step is about
 Subject::Window.backend: Backend -- owner the backend a step's window is read through
 Subject::Window.visible: bool -- owner whether a hidden window is not there for a step
@@ -1284,30 +1281,12 @@ Subject::Focus.0: Sealed -- handle
 Subject::Result.0: StepPlace -- owner the earlier step whose result a step is about
 Subject::Item.of: StepPlace -- owner the earlier step whose items a step picks from
 Subject::Item.index: u32 -- owner which of those items a step is about
+WindowOf::Handle.0: WindowHandle -- owner
+WindowOf::TopLevelOf.0: WindowHandle -- owner
 Sealed.0: () -- handle
-Route.window: WindowHandle -- owner a route's element's nearest window
-Route.steps: Vec<RouteStep> -- owner a route's element, then its ancestors
-Route.read: Vec<PropertyValues> -- owner what the listener read of each step of a route
-Route.end: WalkEnd -- owner where a route's chain goes on above its steps
-WalkEnd::Met.0: u32 -- owner the place in the request's list of the known ancestor a walk met
-WalkEnd::ContinueFrom.0: WindowHandle -- owner the window whose object a chain goes on from after a failed step
-WalkEnd::PlainFrom.0: WindowHandle -- owner the window a chain goes on from by plain windows at its depth
-WalkEnd::Msaa.0: WindowHandle -- owner the MSAA window the listener's walk stopped at, which the program's outpost goes on from
-Point::Held.anchor: IdRef<Anchor> -- owner
-Point::Held.offset: u32 -- owner
-Point::Of.0: StepPlace -- owner
-Point::Of.1: PointOf -- owner
 Filters.kinds: BTreeSet<EventKind> -- owner
 Filters.ignored: BTreeSet<Pid> -- owner
-Holds::Step.on: StepPlace -- owner
-Holds::Step.check: Check -- owner
-Holds::NotAfter.point: Point -- owner
-Holds::NotAfter.than: Point -- owner
-Condition.test: Holds -- owner
-Condition.negated: bool -- owner
-BatchStep.op: Op -- owner
-BatchStep.when: Option<Condition> -- owner
-Batch.steps: Vec<BatchStep> -- owner
+Batch.steps: Vec<Op> -- owner
 
 ## crates/verbatim-model/src/peer/failure.rs
 StepFailed::Refused.0: StepRefusal -- owner why a reader refused a step
@@ -1342,13 +1321,12 @@ Time.0: u64 -- owner
 RequestNumber.0: NonZeroU64 -- owner
 ToPeer::Ask.0: Ask -- owner
 ToPeer::Cancel.0: Cancel -- owner
-ToPeer::Ack.0: HeldView -- owner
+ToPeer::HeldView.0: HeldView -- owner
 ToPeer::Watch.0: NonEmpty<ProcessRun> -- owner
 Ask.number: RequestNumber -- owner
-Ask.due: Bound -- owner
+Ask.deadline: Option<Time> -- owner
 Ask.held: HeldView -- owner
 Ask.ask: Asked -- owner
-Bound::At.0: Time -- owner
 Asked::Batch.0: Batch -- owner
 Asked::Serve.0: Role -- owner
 Role::Outpost.0: ProcessRun -- owner
@@ -1380,7 +1358,8 @@ NodeWindow.process: ServedBy -- cache-of-application-data
 NodeWindow.program: ProgramOf -- cache-of-application-data
 NodeWindow.thread: u32 -- cache-of-application-data
 NodeWindow.desktop: bool -- cache-of-application-data
-NonEmpty.0: Vec<T> -- owner
+NonEmpty.first: T -- owner
+NonEmpty.rest: Vec<T> -- owner
 
 ## crates/verbatim-model/src/peer/step.rs
 Read.subject: batch::Subject -- owner what a read is about
@@ -1710,7 +1689,7 @@ Opened.group: FollowGroup -- owner
 Run.number: RequestNumber -- owner
 Run.batch: Arc<Batch> -- handle
 Run.ids: Vec<Id> -- owner
-Run.due: Bound -- owner
+Run.deadline: Option<Time> -- owner
 Run.answered: Vec<(StepOutcome, Found)> -- owner
 Run.kept: Vec<Id> -- owner
 Run.opened: Option<Opened<E>> -- owner
