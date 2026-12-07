@@ -592,12 +592,9 @@ impl<P: Platform> Segment<'_, P> {
 
     /// What an earlier step found.
     fn earlier(&self, of: StepPlace) -> Answered<&Found> {
-        match self.run.outcome(of) {
-            Some(StepOutcome::Done(_)) => {}
-            _ => return Err(Unanswered::NotThere(Missing::Object)),
-        }
-        let found = self.run.found.get(usize::from(of.0));
-        found.ok_or(Unanswered::Failed)
+        self.run
+            .found(of)
+            .ok_or(Unanswered::NotThere(Missing::Object))
     }
 
     /// Reads an object for the answer, an element's properties together. A

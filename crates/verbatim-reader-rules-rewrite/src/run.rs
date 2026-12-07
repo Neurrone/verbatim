@@ -56,8 +56,8 @@ pub struct Run<E> {
     ids: Vec<Id>,
     /// How long Core awaits it: a step that acts does not run later.
     pub(crate) due: Bound,
-    outcomes: Vec<StepOutcome>,
-    pub(crate) found: Vec<Found>,
+    /// Each step answered so far, in order, with what it found.
+    answered: Vec<(StepOutcome, Found)>,
     /// Every object kept for it. As it finishes, those its outcomes name are
     /// Core's, and the others are released ([`Self::unnamed`]).
     pub(crate) kept: Vec<Id>,
@@ -88,8 +88,7 @@ impl<E> Run<E> {
             batch: Arc::new(batch),
             ids,
             due,
-            outcomes: Vec::new(),
-            found: Vec::new(),
+            answered: Vec::new(),
             kept: Vec::new(),
             opened: None,
             owners: Owners::Unread,
@@ -138,25 +137,23 @@ impl<E> Run<E> {
     /// Its next step, `None` once every one has an outcome.
     #[must_use]
     pub fn next(&self) -> Option<&Op> {
-        let step = self.batch.steps().get(self.outcomes.len())?;
+        let step = self.batch.steps().get(self.answered.len())?;
         Some(&step.op)
     }
 
     /// Whether a step has an outcome.
     #[must_use]
     pub const fn has_begun(&self) -> bool {
-        !self.outcomes.is_empty()
+        !self.answered.is_empty()
     }
 
     /// How an earlier step holds for a later one: what is not there does not,
     /// and `None` when nothing is known, since it was refused, failed or was
     /// skipped.
     pub(crate) fn holds(&self, on: StepPlace) -> Option<bool> {
-        match self.outcome(on)? {
-            StepOutcome::Done(_) => {
-                let found = self.found.get(usize::from(on.0));
-                Some(found.is_some_and(|found| found.holds))
-            }
+        let (outcome, found) = self.answered.get(usize::from(on.0))?;
+        match outcome {
+            StepOutcome::Done(_) => Some(found.holds),
             StepOutcome::NotThere(_) => Some(false),
             StepOutcome::Refused(_) | StepOutcome::Failed | StepOutcome::Skipped => None,
         }
@@ -180,7 +177,7 @@ impl<E> Run<E> {
     /// The place of its next step.
     #[must_use]
     pub const fn place(&self) -> usize {
-        self.outcomes.len()
+        self.answered.len()
     }
 
     /// Gives the next step its outcome.
@@ -189,8 +186,7 @@ impl<E> Run<E> {
     }
 
     pub(crate) fn answer_with(&mut self, outcome: StepOutcome, found: Found) {
-        self.outcomes.push(outcome);
-        self.found.push(found);
+        self.answered.push((outcome, found));
     }
 
     /// Fails every step still to run.
@@ -200,17 +196,23 @@ impl<E> Run<E> {
         }
     }
 
-    pub(crate) fn outcome(&self, of: StepPlace) -> Option<&StepOutcome> {
-        self.outcomes.get(usize::from(of.0))
+    /// What the step at `of` found, `None` unless it was done.
+    pub(crate) fn found(&self, of: StepPlace) -> Option<&Found> {
+        match self.answered.get(usize::from(of.0))? {
+            (StepOutcome::Done(_), found) => Some(found),
+            _ => None,
+        }
     }
 
     /// Takes the objects kept for it that no outcome names, for the worker
     /// that has them to release.
     pub(crate) fn unnamed(&mut self) -> Vec<Id> {
         let mut named = BTreeSet::new();
-        self.outcomes.names_ids(&mut |brought| {
-            named.insert(brought.id());
-        });
+        for (outcome, _) in &mut self.answered {
+            outcome.names_ids(&mut |brought| {
+                named.insert(brought.id());
+            });
+        }
         self.kept.extract_if(.., |id| !named.contains(id)).collect()
     }
 
@@ -227,6 +229,7 @@ impl<E> Run<E> {
     /// What it answers.
     #[must_use]
     pub fn finish(self) -> Vec<StepOutcome> {
-        self.outcomes
+        let answered = self.answered.into_iter();
+        answered.map(|(outcome, _)| outcome).collect()
     }
 }
