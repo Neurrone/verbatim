@@ -136,6 +136,7 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 - [x] Parity per phase as one number, computed from the phase files' checklists: `cargo xtask parity`, which writes each phase file's parity line, checked by `cargo xtask docs`.
 - [x] `TODO(port)` and `PERF(port)` markers counted in CI, per crate, a malformed one failing it.
 - [ ] The measure of a change: outside touches and spread against the files NVDA touches for the same behaviour.
+- [ ] The builder's self-check, `cargo xtask selfcheck`: the patterns the rules name that no Clippy lint catches (a default standing for a missing value from another process, a catch-all error arm, expected speech found in no NVDA capture, a backticked path or symbol in a changed comment or document that does not exist, a figure in no test or `experiments/` file, a citation of a crate to be deleted, dated amendment notes and arrow chains), run over a builder's diff before it hands back; each hit is fixed or answered in the report, and each pattern is shown failing on a case broken on purpose (Dickson, 2026-12-07).
 
 ### The prototype
 
