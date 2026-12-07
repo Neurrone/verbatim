@@ -594,6 +594,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] A held key's evidence has one clock, and a read withdrawn after it started never becomes the next key's baseline.
 - [ ] The watchdog: the keyboard hook lets keys through while Core is stalled past one second, since the 150 ms release runs on Core's thread.
 - [ ] A dead key typed behind a held key composes its character as it does with no screen reader running.
+- [ ] The supervisor reads the foreground window's process integrity level, which the guard on held keys judges (Dickson, 2026-12-07).
 - [ ] NVDA's Caps Lock lowercase beep (`keyboard.beepForLowercaseWithCapslock` above), not built today.
 - [ ] Typed characters echoed from the application's typed-character event, as NVDA does, rather than from the hook, so a letter typed within about 40 ms of Tab is echoed (Dickson, 2026-10-10).
 - [ ] Tab into a protected field followed at once by a character: NVDA captured first, then matched (Dickson, 2026-11-10).
@@ -650,6 +651,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 ### Small parity items
 
+- [ ] Switching virtual desktops speaks the new desktop's name, as NVDA does (Dickson, 2026-12-07).
 - [ ] The review cursor on objects that no longer exist: review commands read live from the application; a gone answer for the navigator's node re-seeds it from the focus, or says "No navigator object" when the dead node is the focus; held MSAA nodes are forgotten with their window; in both terminals a reviewed line stays on its text as new output is written below it (once the history is full, staying on the same row is acceptable); flat review's current-line command does not move the review position; object navigation from a node whose element is gone says what NVDA says ("No next", "No objects inside", or the window for a parent step, `nvda/source/NVDAObjects/UIA/__init__.py:2136`), settled against a capture.
 
 ### Security
