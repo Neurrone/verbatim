@@ -11,9 +11,15 @@ Denied in non-test code:
 - `exit` allows only `core_exit` and the guardian's own exits; the relay's `assert!`s in `crates/verbatim-process/src/overlapped.rs` become errors.
 - rustc's `unsafe_code` (section 5).
 
-Tests are exempt: `clippy.toml` sets `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests`, and `#[cfg(test)]` modules take `cfg_attr(test, allow(...))` for the rest. Test-only crates are exempt for now. Release builds keep wrapping arithmetic, since under the lint all arithmetic is explicit.
+The lints are denied in the root `Cargo.toml`'s `[workspace.lints.clippy]`, and `unsafe_code` in its `[workspace.lints.rust]`, so every crate that inherits the workspace's lints is held to them (Claude, 2026-12-07). Release builds keep wrapping arithmetic, since under the lint all arithmetic is explicit.
 
-**Status.** The twelve crates that build on Linux, the nine platform-neutral crates and the three logic crates, are done (commits bc35085 to ed6a539), each with the lints as crate-level attributes in its `lib.rs` so CI enforces them per crate. The skeleton phase does the Windows crates on a Windows machine, then moves the lints to `[workspace.lints.clippy]` and removes the attributes.
+What is exempt, each by one attribute with its reason:
+
+- Tests: the root `clippy.toml`, and the determinism copy every reducer crate keeps, set `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests`; each crate root takes `cfg_attr(test, allow(...))` for the rest, and each integration test, example and build script allows the set in its own root, since Clippy counts only `#[test]` functions and `#[cfg(test)]` modules as tests. Reason: a panic is how a test fails, and how a build script reports one.
+- Test-only crates and developer tools, never shipped: mockapp, `verbatim-e2e`, `verbatim-agent`, `verbatim-test-console`, `verbatim-test-temp`, `verbatim-trace-waits` and `xtask`, each with one crate-level allow.
+- Crates the rewrite deletes ([the skeleton](../roadmap/skeleton.md), "Replaced and removed"): today's `verbatim-core`, `verbatim-replay`, `verbatim-outpost`, `verbatim-outpost-logic`, `verbatim-listener`, `verbatim-listener-logic`, `verbatim-supervisor`, `verbatim-reader-rules`, `verbatim-event-record`, `verbatim-term-sim`, `verbatim-ext` and `verbatim-ext-api`, each with one crate-level allow, so their violations are not fixed; and inside kept crates, the modules deleted with them: `verbatim-uia-rops`'s `batch/` and `verbatim-ia2`'s `batch.rs` (the old step executors) and `verbatim-uia`'s `shape/` (the read shapes), each with one module-level `expect`.
+
+`clippy.toml` also bans `std::thread::sleep`: a fixed sleep guesses at time, so code that paces work on purpose says what it paces in an item-level `expect` (the capture tool's timed recording, the scenario replay's time limit, the crossing example's producer), and mockapp's scripted delays and `xtask`'s polls of other processes are allowed with their crates. `clippy::let_underscore_must_use` and `clippy::map_err_ignore` are not adopted: in the kept crates every `let _ =` (345 sites) is a deliberate discard (a handle closed in a `Drop`, a write to a `String`, a send to a receiver that may have ended) and every ignored error (44 sites) is one whose only content is its kind, so the lints' fix is another spelling that carries no more information (Claude, 2026-12-07).
 
 ## 2. How each lint is fixed
 
@@ -25,20 +31,15 @@ Behaviour must not change for inputs that don't overflow or miss.
 - **Casts**: `From` or `TryFrom`; float to integer through one named helper per crate stating its saturating behaviour.
 - **`unwrap` and `expect`**: an error path; a poisoned lock recovers with `unwrap_or_else(PoisonError::into_inner)`; a truly static table becomes a `const`, or a `OnceLock` built by a test-checked function.
 - **Silent paths never hang or spin**: a record the audio thread cannot admit is dropped, ending its utterance; a converter that makes no progress ends its loop.
-- **Exemptions are item-level only**, each with a reason: the binding and loader functions in `verbatim-input` and `verbatim-i18n` that parse fixed literals take `#[expect(clippy::expect_used, reason)]`, and the audio builder's `control`, `lane` and `speech_lane` take `#[expect(clippy::indexing_slicing, reason)]`.
+- **Exemptions are item-level only**, each with a reason: the binding and loader functions in `verbatim-input` and `verbatim-i18n` that parse fixed literals take `#[expect(clippy::expect_used, reason)]`, the audio builder's `control`, `lane` and `speech_lane` take `#[expect(clippy::indexing_slicing, reason)]`, a process's one exit takes `#[expect(clippy::exit, reason)]`, and an `unreachable!` its `#[expect(clippy::unreachable, reason)]`. The exceptions are the module-level exemptions above, and a test bench's module, whose failed expectations fail its test.
 
 ### Code a planned rework rewrites
 
-Code a planned rework rewrites wholesale is not fixed first. Each item takes an item-level `#[expect(..., reason = "rewritten by <rework>")]`, removed by that rework:
-
-- whole modules: `crates/verbatim-supervisor/src/owner.rs` and the speech manager's `QueueThread` in `crates/verbatim-speech/src/manager.rs` (the rewrite, which deletes the first with today's supervisor and replaces the second with the speech process's one root);
-- items: the `ReducerThread` decision functions in `crates/verbatim-app/src/main.rs` (the rewrite's shells); the `caret_history` family in `crates/verbatim-core/src/editing.rs` and the outpost's text caret items (deleted with today's Core and outpost in the rewrite's deletion order); the synthesizer host's `Host` and `Commands` and `verbatim-synth-hosted`'s `HostedSynth` state (the native synthesizer host).
-
-Everything else is fixed.
+Code a planned rework rewrites wholesale, in a crate that is kept, takes an item-level `#[expect(..., reason = "rewritten by <rework>")]`, removed by that rework: `verbatim-synth-hosted`'s `HostedSynth` state (the native synthesizer host). Code in a crate the rewrite deletes is exempt with its crate (section 1). Everything else is fixed.
 
 ## 3. No fallback for a logic bug: removal by construction
 
-Code reaches no fallback that could only be a logic bug: a miss is removed by construction, or passed up as an error, never defaulted silently. Reason: a silent default hides the bug in release and in tests alike, and a debug assertion beside a fallback still leaves two behaviours to reason about. The first lint pass kept 54 such fallbacks beside `debug_assert!(false, ...)`, read through the `proven` modules of `verbatim-core` and `verbatim-text`; the skeleton phase removes every one, and the `proven` modules with them.
+Code reaches no fallback that could only be a logic bug: a miss is removed by construction, or passed up as an error, never defaulted silently. Reason: a silent default hides the bug in release and in tests alike, and a debug assertion beside a fallback still leaves two behaviours to reason about. The first lint pass kept such fallbacks beside `debug_assert!(false, ...)`, read through the `proven` modules of `verbatim-core` and `verbatim-text`; the skeleton phase removes those in `verbatim-text` and the audio mixer, and the `proven` module with them, while today's `verbatim-core` is deleted with its own.
 
 The root pattern is producers that return offsets (`line_start`, `line_end`, `crlf_lines`, `boundary`, `floor_boundary`, `words`, `grapheme_at`, `word_start`, `Line.rows`) that callers apply again. The producers return `&str` or `&[T]` instead. By technique:
 
@@ -51,15 +52,13 @@ The root pattern is producers that return offsets (`line_start`, `line_end`, `cr
 
 A rewrite with `skip` or `take` counts as removal only where the index provably comes from the same data; where it comes from another function, the producer returns the slice. The largest changes: `Outcome` and `Line` owning their rows and `NewRows`; `words` and the grapheme API returning `&str`, a change to `verbatim-text`'s public API; `Screen` and `LineState`, which are serialized; the mixer's `SourceRun`. `BufferedPiece::text` stores its own copy of its text.
 
-Three sites cannot be removed in safe Rust, and each gets a mechanism instead:
+Two sites cannot be removed in safe Rust, and each gets a mechanism instead:
 
 - **`Text`** (`crates/verbatim-text/src/terminal_rows.rs`), an `Arc<str>` with a range into it, which is self-referential: it keeps one checked slice in `as_str`, and `prefix` enforces character boundaries, so `Text`'s invariant is enforced where it is made.
-- **`Intake::push`** (`crates/verbatim-outpost-logic/src/intake.rs`), whose stored index survives two moving mutations: it gets stable handles, a slot collection plus an order list, or is deleted with today's outpost in the rewrite's deletion order, whichever comes first. Re-finding by identity is not enough, since "not found" would fall silently into `push_back`.
 - **The alignment's `put`** (`crates/verbatim-text/src/terminal_rows.rs`), whose callers write indexes from `align::pair` into two tables: the alignment returns pair decisions that `put` walks, so no index crosses a function.
 
 ## 4. Latent bugs to fix
 
-- `remove_client_focus` in `crates/verbatim-outpost-logic/src/intake.rs` removes an entry without adjusting `Intake::push`'s stored `place`, so the index can point at the wrong slot; safe today only because a `Foreground` fact never resolves a marker.
 - The alignment's `Likeness` slot numbers saturate at `u16::MAX`, so characters beyond 65,535 distinct ones share a slot (`crates/verbatim-text/src/terminal_rows/align.rs`).
 - `Text::prefix` does not check character boundaries, so `Text`'s own invariant is not enforced.
 
@@ -67,9 +66,9 @@ Each is pinned by a failing test first.
 
 ## 5. Unsafe code
 
-- **`unsafe_code` is denied workspace-wide, with an allow only in the wrapper crates**, each of which wraps one Windows or C interface behind a safe API; every other crate forbids it. Reason: unsafe code reviewed in a few small places, behind types that make misuse unrepresentable, instead of spread through every Windows crate. Today `forbid` holds in `verbatim-uia-rops`, `verbatim-term-sim`, `verbatim-outpost-logic` and `verbatim-listener-logic`; after small moves, in the supervisor, the outpost (all but its `main.rs`), the OneCore driver and the synthesizer host's library.
+- **`unsafe_code` is denied workspace-wide, with an allow only in the wrapper crates**, each of which wraps one Windows or C interface behind a safe API; every other crate is held to the denial, and many forbid it. Reason: unsafe code reviewed in a few small places, behind types that make misuse unrepresentable, instead of spread through every Windows crate. The wrapper crates are `verbatim-win32`, `verbatim-uia`, `verbatim-ia2`, `verbatim-process`, `verbatim-control`, `verbatim-audio-wasapi`, `verbatim-input-windows`, `verbatim-synth-espeak` and `verbatim-synth-onecore`, and `verbatim-world`'s C interface module. `verbatim-app`, `verbatim-gui`, `verbatim-capture`, `verbatim-synth-host` and `verbatim-inspect` still make their own Windows calls under a crate-level allow, removed as the safe wrappers below take them. The rewrite's readers forbid it but for their programs' one taking of inherited pipe handles, an item-level `expect`, since an inherited handle's ownership cannot be checked.
 - **Safe wrappers**, shared where today each crate repeats the calls: an `OwnedHandle`, window enumeration, `SendMessageTimeout`, a COM apartment guard and a message-only window, which remove about 60 sites.
-- **Safety that today holds by convention becomes a type or an `unsafe fn`**: `RawPipe` in `verbatim-control` is `Sync` with `read(&self)`, so two readers could leave a stack `OVERLAPPED` pending; the listener's grace timer handle is `Send` and `Sync` on the promise that the grace state sets no timer after `Close`, which it breaks for `Ended`; `end_of` is a safe function that dereferences a raw pointer; `leave_mta` and `release_mta_usage` are safe functions; the WASAPI sink's `Send` is wrong on `RPC_E_CHANGED_MODE`; the OneCore driver blocks in a single-threaded apartment with no message pump; and `crates/verbatim-process/src/port_queue.rs` posts raw `Box` pointers through a completion port, which the design principles forbid.
+- **Safety that today holds by convention becomes a type or an `unsafe fn`**: `RawPipe` in `verbatim-control` is `Sync` with `read(&self)`, so two readers could leave a stack `OVERLAPPED` pending; `end_of` is a safe function that dereferences a raw pointer; `leave_mta` and `release_mta_usage` are safe functions; the WASAPI sink's `Send` is wrong on `RPC_E_CHANGED_MODE`; the OneCore driver blocks in a single-threaded apartment with no message pump; and `crates/verbatim-process/src/port_queue.rs` posts raw `Box` pointers through a completion port, which the design principles forbid.
 
 ## 6. Bounds on sizes applications control
 
