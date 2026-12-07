@@ -117,6 +117,17 @@ tabs closed, Notepad had not yet saved its session, and the next run
 restored the deleted harness document behind a "Cannot find the file"
 dialog. Its windows are not closed when a harness tab failed to close.
 
+**Notepad starts but opens no window, or opens one 5 s late.** Starting
+`notepad.exe` hands the new window to a Notepad process already running,
+windowless or not, which opens it on its own thread. While that process
+does not answer, as when it is hung or held in a debugger, no launch opens
+a window: the starting process waits on a named event and the window
+appears only once the old process answers. A process killed just after it
+opened its window can leave its hand-off behind, and the next launch then
+waits 5 s before opening a process of its own. So when a scenario fails
+with "no window titled verbatim-e2e-... opened", look for any
+`Notepad.exe` process, not for a Notepad window (2026-12-07).
+
 **Crash dumps.** Any of Verbatim's own processes that exits unexpectedly
 during a scenario fails it, read from the exits the agent records for
 Verbatim's job. To keep a dump too, run
