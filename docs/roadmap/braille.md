@@ -1,6 +1,6 @@
 # Braille
 
-Braille output and input: liblouis translation, display drivers as extensions in their own hosts, the braille viewer so development and end-to-end tests need no hardware, routing keys, tethering to focus or review, and speech and braille kept in step through index marks. It also completes Remote's braille forwarding. It depends on the extensions phase (driver hosts), on Core's focus, caret and review, and on the text interface.
+Braille output and input: Rust translation through louis-rs, display drivers as extensions in their own hosts, the braille viewer so development and end-to-end tests need no hardware, routing keys, tethering to focus or review, and speech and braille kept in step through index marks. It also completes Remote's braille forwarding. It depends on the extensions phase (driver hosts), on Core's focus, caret and review, and on the text interface.
 
 NVDA's behaviour is described in [Braille](../nvda/braille.md).
 
@@ -25,7 +25,7 @@ NVDA's behaviour is described in [Braille](../nvda/braille.md).
   - braille at a desktop switch: the display is given up only when registered with Ease of Access (`nvda/source/braille/brailleHandler.py:205`);
   - how a braille gesture is numbered against the keyboard's keys, since the keyboard hook's thread is the one minter and takes only keys ([ownership](../../books/dev/src/explanation/design/ownership.md)); NVDA queues its speech cancel behind what is already queued. Decided in this phase (Dickson, 2026-12-03).
 - Decided:
-  - liblouis is adopted for translation (Dickson, 2026-12-03).
+  - louis-rs is the translation engine, with compatibility for C liblouis tables.
 - Waiting for Dickson:
   - the driver channel in the extension API, an addition;
   - which process opens devices for the drivers.
