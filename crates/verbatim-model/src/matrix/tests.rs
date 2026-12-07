@@ -215,11 +215,14 @@ fn a_rows_live_lines_follow_its_cells() {
     );
 }
 
-/// A read of its window's facts from Windows, and MSAA's provider probe,
-/// cannot miss, so their cells need no `missing`; a read through a call
-/// does, and a step's outcomes are its kind's in every column.
+/// A read of its window's facts from Windows cannot miss, so its cells
+/// need no `missing`; a read through a call, and MSAA's provider probe, can.
+/// A read whose failure on a node gone is its column's `step Read`'s needs
+/// no `gone`: every read through UI Automation, and an MSAA call to the
+/// object, but not an MSAA read of the window. A step's outcomes are its
+/// kind's in every column.
 #[test]
-fn a_read_that_cannot_miss_needs_no_missing_outcome() {
+fn a_reads_outcomes_leave_out_what_cannot_miss_and_what_step_read_covers() {
     let (rows, problems) = parse(FILE);
     assert_eq!(problems, Vec::<String>::new());
     let row = |kind: RowKind, name: &str| {
@@ -230,10 +233,7 @@ fn a_read_that_cannot_miss_needs_no_missing_outcome() {
     };
     let (uia, msaa) = (0, 2);
     let outcomes = |kind, name, column| row(kind, name).outcomes(column).to_vec();
-    assert_eq!(
-        outcomes(RowKind::Read, "WindowClass", uia),
-        ["value", "gone"]
-    );
+    assert_eq!(outcomes(RowKind::Read, "WindowClass", uia), ["value"]);
     assert_eq!(
         outcomes(RowKind::Read, "WindowClass", msaa),
         ["value", "gone"]
@@ -242,10 +242,8 @@ fn a_read_that_cannot_miss_needs_no_missing_outcome() {
         outcomes(RowKind::Read, "UiaProvider", msaa),
         ["value", "missing", "gone"]
     );
-    assert_eq!(
-        outcomes(RowKind::Read, "Name", msaa),
-        ["value", "missing", "gone"]
-    );
+    assert_eq!(outcomes(RowKind::Read, "Name", msaa), ["value", "missing"]);
+    assert_eq!(outcomes(RowKind::Read, "Name", uia), ["value", "missing"]);
     assert_eq!(
         outcomes(RowKind::Step, "Read", msaa),
         ["value", "gone", "hang"]

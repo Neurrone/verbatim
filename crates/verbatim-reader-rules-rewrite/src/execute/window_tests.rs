@@ -1,8 +1,9 @@
 //! A window subject read through MSAA, whose client object is fetched only
-//! by a step that needs it, over the readers' recorded world
-//! (`tests/worlds/readers.jsonl`) with a platform that makes the faults no
-//! recording holds: the fetch refused or gone, and the window's handle given
-//! to another window.
+//! by a step that needs it, and a read of a node gone, over the readers'
+//! world (`tests/worlds/readers.jsonl`, written by hand) with a platform
+//! that makes the faults no recording holds: the fetch refused or gone, the
+//! window's handle given to another window, and a node's calls failing as
+//! a node gone fails them.
 #![cfg(feature = "world")]
 
 use std::cell::{Cell, RefCell};
@@ -10,11 +11,11 @@ use std::rc::Rc;
 
 use verbatim_model::peer::batch::{
     Ancestors, Batch, BatchStep, Done, IsOneOf, Known, Missing, Op, Read, Redirect, Related,
-    Relation, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
+    Relation, Sealed, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{Bound, IdRef, Node as NodeKind, Running, Time};
-use verbatim_model::property::{PropertyId, PropertyValue, RuntimeId};
+use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_world::{Range, Server, SimTime, World};
@@ -50,6 +51,9 @@ struct Faults {
     reused: Cell<bool>,
     /// The fetches of the tree's client object made.
     fetches: Cell<u32>,
+    /// Whether every node read is gone: an element's cache cannot be
+    /// filled, and an MSAA object's calls fail.
+    gone: Cell<bool>,
 }
 
 /// The world's platform with [`Faults`].
@@ -162,6 +166,50 @@ fn walk_end(outcomes: &[StepOutcome]) -> &WalkEnd {
         panic!("{outcomes:?}");
     };
     &above.end
+}
+
+/// A read of any one property of a node that has gone is not there:
+/// through UI Automation the read's one call, which fills the element's
+/// cache, fails whatever property it names, and through MSAA each read
+/// that calls the object fails (`MsaaRead::calls_the_object`). This is the
+/// mapping of a node gone to the step's outcome that each read cell of the
+/// real-API matrix would repeat, which the matrix leaves to `step_read`'s
+/// `gone` (`verbatim_model::matrix::Row::gone_is_step_reads`).
+#[test]
+fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
+    let mut reader = Reader::new();
+    let kept = reader.ask(vec![
+        read(Subject::Focus(Sealed::fixture()), Vec::new()),
+        read(item(5), Vec::new()),
+    ]);
+    let [
+        StepOutcome::Done(Done::Read(document)),
+        StepOutcome::Done(Done::Read(fruit)),
+    ] = kept.as_slice()
+    else {
+        panic!("{kept:?}");
+    };
+    let (document, fruit) = (document.node.clone(), fruit.node.clone());
+    reader.faults.gone.set(true);
+    let mut read_one = |node: &IdRef<NodeKind>, id| {
+        let outcomes = reader.ask(vec![read(Subject::from(node), vec![id])]);
+        matches!(
+            outcomes.as_slice(),
+            [StepOutcome::NotThere(Missing::Object)]
+        )
+    };
+    let mut asked = 0;
+    for entry in PROPERTIES {
+        if entry.uia.is_some() {
+            assert!(read_one(&document, entry.id), "{:?}", entry.id);
+            asked += 1;
+        }
+        if entry.msaa.is_some_and(MsaaRead::calls_the_object) {
+            assert!(read_one(&fruit, entry.id), "{:?}", entry.id);
+            asked += 1;
+        }
+    }
+    assert!(asked > 0);
 }
 
 /// An empty read keeps the window's object unfetched; a later step that
@@ -327,6 +375,9 @@ impl Platform for Faulty {
         self.world.window_element(window, cache)
     }
     fn refresh(&mut self, element: &Element, cache: &[i32]) -> Call<Element> {
+        if self.faults.gone.get() {
+            return Err(CallError::Gone);
+        }
         self.world.refresh(element, cache)
     }
     fn cached(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
@@ -463,6 +514,9 @@ impl Platform for Faulty {
         self.world.same_object(one, other)
     }
     fn field(&mut self, object: &Object, field: Field) -> Call<Value> {
+        if self.faults.gone.get() {
+            return Err(CallError::Gone);
+        }
         self.world.field(object, field)
     }
     fn object_parent(&mut self, object: &Object) -> Call<Option<Object>> {

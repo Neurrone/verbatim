@@ -378,6 +378,18 @@ impl MsaaRead {
                 | Self::Address
         )
     }
+
+    /// Whether the read is a call to the object itself, so that it fails as
+    /// every such call does once the object has gone: false for a read of
+    /// its window from Windows, of the ids it was reached at, or by its
+    /// window's messages.
+    #[must_use]
+    pub const fn calls_the_object(self) -> bool {
+        !matches!(
+            self,
+            Self::OfWindow(_) | Self::Address | Self::TextSummary | Self::TreeViewChildCount
+        )
+    }
 }
 
 /// How `IAccessible2` reads a property. Empty until `IAccessible2` is read

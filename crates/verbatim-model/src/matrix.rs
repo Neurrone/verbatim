@@ -70,7 +70,8 @@ impl RowKind {
 
     /// The outcomes a supported cell's test module holds one test of each
     /// (`docs/design/rewrite/scenarios.md`, "How each supported cell is
-    /// tested"), but for a read that cannot miss ([`Row::outcomes`]).
+    /// tested"), but for a read that cannot miss or whose `gone` is its
+    /// column's `step Read`'s ([`Row::outcomes`]).
     #[must_use]
     pub const fn outcomes(self) -> &'static [&'static str] {
         match self {
@@ -124,15 +125,49 @@ pub struct Row {
 impl Row {
     /// The outcomes the test module of its cell in column `column`, an
     /// index into [`COLUMNS`], holds one test of each: its kind's, but for
-    /// a read that cannot miss through that column's API, which has no
+    /// a read. A read that cannot miss through that column's API has no
     /// `missing` ([`crate::property::UiaConversion::can_miss`],
-    /// [`crate::property::MsaaRead::can_miss`]).
+    /// [`crate::property::MsaaRead::can_miss`]), and one whose `gone` is
+    /// its column's `step Read`'s has no `gone` ([`Row::gone_is_step_reads`]).
     #[must_use]
     pub fn outcomes(&self, column: usize) -> &'static [&'static str] {
-        if self.kind == RowKind::Read && !self.can_miss(column) {
-            return &["value", "gone"];
+        if self.kind != RowKind::Read {
+            return self.kind.outcomes();
         }
-        self.kind.outcomes()
+        match (self.can_miss(column), self.gone_is_step_reads(column)) {
+            (true, false) => &["value", "missing", "gone"],
+            (true, true) => &["value", "missing"],
+            (false, false) => &["value", "gone"],
+            (false, true) => &["value"],
+        }
+    }
+
+    /// Whether a read row's `gone` outcome is the same as its column's
+    /// `step Read`'s, whose `gone` test then covers it: through UI
+    /// Automation every read of an element first fills its cache in one
+    /// call, whatever property it names, and through MSAA a read that is a
+    /// call to the object fails as every such call does
+    /// ([`crate::property::MsaaRead::calls_the_object`]). How each failure
+    /// becomes the step's outcome is `verbatim-reader-rules-rewrite`'s unit
+    /// test `a_read_of_any_one_property_of_a_node_gone_is_not_there`.
+    #[must_use]
+    pub fn gone_is_step_reads(&self, column: usize) -> bool {
+        if self.kind != RowKind::Read {
+            return false;
+        }
+        let Some(entry) = PROPERTIES
+            .iter()
+            .find(|entry| format!("{:?}", entry.id) == self.name)
+        else {
+            return false;
+        };
+        match COLUMNS.get(column) {
+            Some(&"uia") => entry.uia.is_some(),
+            Some(&"msaa") => entry
+                .msaa
+                .is_some_and(crate::property::MsaaRead::calls_the_object),
+            _ => false,
+        }
     }
 
     /// Whether a read row's property can miss through column `column`'s

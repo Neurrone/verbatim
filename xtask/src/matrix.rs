@@ -2,9 +2,14 @@
 //! (`docs/design/rewrite/scenarios.md`, "Its build check"), on every host:
 //!
 //! - Each `supported <module>` cell names a module of the matrix crate
-//!   holding a test for each outcome its row's kind requires, which for
-//!   a read that cannot miss through the cell's API has no `missing`
-//!   (`verbatim_model::matrix::Row::outcomes`). The modules
+//!   holding a test for each outcome its row's kind requires
+//!   (`verbatim_model::matrix::Row::outcomes`). A read that cannot miss
+//!   through the cell's API has no `missing`. A read whose `gone` is its
+//!   column's `step Read`'s (`Row::gone_is_step_reads`) has no `gone`, and
+//!   that row's cell in its column must be supported, since its module's
+//!   `gone` test covers it. A read of a property the `step Read` module's
+//!   `SET` holds has no `value`, which that module's `value` test reads and
+//!   asserts. The modules
 //!   are those the crate compiles: each `mod <name>;` from `lib.rs` down,
 //!   in `<name>.rs` or `<name>/mod.rs` beside its parent's file, or in its
 //!   parent's folder for `lib.rs` and `mod.rs`. A module written inline,
@@ -250,15 +255,18 @@ fn scan(
                 ));
             }
             if let Status::Supported { module } = cell {
-                let outcomes = row.outcomes(column);
-                named.entry(module.clone()).or_default().extend(outcomes);
+                let outcomes = cell_outcomes((rows, modules), row, column, (&at, &mut problems));
+                named
+                    .entry(module.clone())
+                    .or_default()
+                    .extend(outcomes.iter().copied());
                 match modules.get(module) {
                     None => problems.push(format!(
                         "{at}: names module `{module}`, which is not in {CRATE}"
                     )),
                     Some(source) => {
                         let (held, _) = tests(source);
-                        for outcome in outcomes {
+                        for outcome in &outcomes {
                             if !held.iter().any(|test| test == outcome) {
                                 problems.push(format!(
                                     "{at}: module `{module}` has no test `{outcome}`, which a {} row needs",
@@ -302,6 +310,58 @@ fn scan(
     problems
 }
 
+/// The outcomes the module of `row`'s supported cell in `column` holds one
+/// test of each: its row's, but for a read of a property the column's
+/// `step Read` module's `SET` holds, whose `value` that module's test reads
+/// and asserts. A read whose `gone` is `step Read`'s has a problem when
+/// that row's cell in its column is not supported, as nothing tests it.
+fn cell_outcomes(
+    (rows, modules): (&[Row], &BTreeMap<String, String>),
+    row: &Row,
+    column: usize,
+    (at, problems): (&str, &mut Vec<String>),
+) -> Vec<&'static str> {
+    let mut outcomes = row.outcomes(column).to_vec();
+    if row.kind != RowKind::Read {
+        return outcomes;
+    }
+    let step_read = rows
+        .iter()
+        .find(|each| each.kind == RowKind::Step && each.name == "Read")
+        .and_then(|each| match each.cells.get(column) {
+            Some(Status::Supported { module }) => Some(module),
+            _ => None,
+        });
+    if row.gone_is_step_reads(column) && step_read.is_none() {
+        problems.push(format!(
+            "{at}: its `gone` is `step Read`'s, whose cell in its column is not supported"
+        ));
+    }
+    let read_by_step = step_read
+        .and_then(|module| modules.get(module))
+        .is_some_and(|source| read_set(source).contains(&row.name));
+    if read_by_step {
+        outcomes.retain(|outcome| *outcome != "value");
+    }
+    outcomes
+}
+
+/// The properties a `step Read` module's `value` test reads: those its
+/// `const SET` line names as `PropertyId::<Name>`.
+fn read_set(source: &str) -> Vec<String> {
+    let Some(line) = source.lines().find(|line| line.starts_with("const SET:")) else {
+        return Vec::new();
+    };
+    line.split("PropertyId::")
+        .skip(1)
+        .map(|rest| {
+            rest.chars()
+                .take_while(char::is_ascii_alphanumeric)
+                .collect()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,16 +392,36 @@ mod tests {
             .collect()
     }
 
-    const READ_TESTS: &str =
-        "#[test]\nfn value() {}\n\n#[test]\n#[ignore]\nfn missing() {}\n#[test]\nfn gone() {}\n";
+    /// A UI Automation read's tests: its `gone` is `step Read`'s.
+    const READ_TESTS: &str = "#[test]\nfn value() {}\n\n#[test]\n#[ignore]\nfn missing() {}\n";
+
+    /// A `step Read` module whose `value` test reads no property of a row.
+    const STEP_READ_TESTS: &str =
+        "#[test]\nfn value() {}\n#[test]\nfn gone() {}\n#[test]\nfn hang() {}\n";
+
+    /// A read row of `name` in the UI Automation column, with that column's
+    /// `step Read` row.
+    fn read_rows(name: &str, module: &str) -> [Row; 2] {
+        [
+            row(RowKind::Read, name, supported(module), &[]),
+            row(RowKind::Step, "Read", supported("uia::step_read"), &[]),
+        ]
+    }
+
+    /// `modules` with the `step Read` module of [`STEP_READ_TESTS`].
+    fn with_step_read(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
+        let mut held = modules(entries);
+        held.insert("uia::step_read".to_owned(), STEP_READ_TESTS.to_owned());
+        held
+    }
 
     #[test]
     fn a_supported_cell_whose_module_holds_its_outcomes_passes() {
-        let rows = [row(RowKind::Read, "Name", supported("uia::read_name"), &[])];
+        let rows = read_rows("Name", "uia::read_name");
         assert_eq!(
             scan(
                 &rows,
-                &modules(&[("", ""), ("uia::read_name", READ_TESTS)]),
+                &with_step_read(&[("", ""), ("uia::read_name", READ_TESTS)]),
                 &[],
                 &[]
             ),
@@ -349,18 +429,13 @@ mod tests {
         );
     }
 
-    /// A read that cannot miss through its cell's API holds `value` and
-    /// `gone` alone; a `missing` beside them is a test no cell names.
+    /// A read that cannot miss through its cell's API holds no `missing`: a
+    /// `missing` is a test no cell names.
     #[test]
     fn a_read_that_cannot_miss_holds_no_missing_test() {
-        let rows = [row(
-            RowKind::Read,
-            "WindowClass",
-            supported("uia::read_window_class"),
-            &[],
-        )];
-        let source = "#[test]\nfn value() {}\n#[test]\nfn gone() {}\n";
-        let module = |source| modules(&[("", ""), ("uia::read_window_class", source)]);
+        let rows = read_rows("WindowClass", "uia::read_window_class");
+        let source = "#[test]\nfn value() {}\n";
+        let module = |source| with_step_read(&[("", ""), ("uia::read_window_class", source)]);
         assert_eq!(scan(&rows, &module(source), &[], &[]), Vec::<String>::new());
         assert_eq!(
             scan(&rows, &module(READ_TESTS), &[], &[]),
@@ -370,11 +445,66 @@ mod tests {
         );
     }
 
+    /// A read whose `gone` is its column's `step Read`'s holds no `gone`,
+    /// and needs that row's cell in its column supported.
+    #[test]
+    fn a_reads_gone_is_step_reads_and_needs_its_cell() {
+        let rows = read_rows("Name", "uia::read_name");
+        let with_gone = format!("{READ_TESTS}#[test]\nfn gone() {{}}\n");
+        assert_eq!(
+            scan(
+                &rows,
+                &with_step_read(&[("uia::read_name", &with_gone)]),
+                &[],
+                &[]
+            ),
+            vec![format!(
+                "{CRATE}: test `gone` in `uia::read_name` is named by no cell of {FILE}"
+            )]
+        );
+        assert_eq!(
+            scan(
+                &rows[..1],
+                &modules(&[("uia::read_name", READ_TESTS)]),
+                &[],
+                &[]
+            ),
+            vec![format!(
+                "{FILE}:3: `read Name`: its `gone` is `step Read`'s, whose cell in its column is not supported"
+            )]
+        );
+    }
+
+    /// A read of a property the `step Read` module's `SET` holds has no
+    /// `value` test, which that module's `value` reads and asserts.
+    #[test]
+    fn a_read_that_step_read_reads_holds_no_value_test() {
+        let rows = read_rows("Name", "uia::read_name");
+        let step_read = format!(
+            "const SET: [PropertyId; 2] = [PropertyId::Name, PropertyId::Role];\n{STEP_READ_TESTS}"
+        );
+        let held = |read: &str| {
+            modules(&[
+                ("uia::read_name", read),
+                ("uia::step_read", step_read.as_str()),
+            ])
+        };
+        let missing = "#[test]\nfn missing() {}\n";
+        assert_eq!(scan(&rows, &held(missing), &[], &[]), Vec::<String>::new());
+        assert_eq!(
+            scan(&rows, &held(READ_TESTS), &[], &[]),
+            vec![format!(
+                "{CRATE}: test `value` in `uia::read_name` is named by no cell of {FILE}"
+            )]
+        );
+        assert_eq!(read_set(&step_read), ["Name", "Role"]);
+    }
+
     #[test]
     fn a_supported_cell_with_no_module_fails() {
-        let rows = [row(RowKind::Read, "Name", supported("uia::read_name"), &[])];
+        let rows = read_rows("Name", "uia::read_name");
         assert_eq!(
-            scan(&rows, &modules(&[("", "")]), &[], &[]),
+            scan(&rows, &with_step_read(&[("", "")]), &[], &[]),
             vec![format!(
                 "{FILE}:3: `read Name`: names module `uia::read_name`, which is not in {CRATE}"
             )]
@@ -395,12 +525,12 @@ mod tests {
 
     #[test]
     fn a_test_no_cell_names_fails() {
-        let rows = [row(RowKind::Read, "Name", supported("uia::read_name"), &[])];
+        let rows = read_rows("Name", "uia::read_name");
         let extra = format!("{READ_TESTS}#[test]\nfn order() {{}}\n");
         assert_eq!(
             scan(
                 &rows,
-                &modules(&[
+                &with_step_read(&[
                     ("uia::read_name", &extra),
                     ("msaa::stray", "#[test]\nfn value() {}\n")
                 ]),
@@ -478,8 +608,13 @@ mod tests {
     fn a_test_the_scan_cannot_read_is_refused() {
         let source = "#[test] fn value() {}\n#[test]\npub(crate) fn gone() {}\n#[test]\n#[ignore]\nfn missing() {}\n";
         assert_eq!(tests(source), (vec!["missing".to_owned()], vec![1, 2]));
-        let rows = [row(RowKind::Read, "Name", supported("uia::read_name"), &[])];
-        let problems = scan(&rows, &modules(&[("uia::read_name", source)]), &[], &[]);
+        let rows = read_rows("Name", "uia::read_name");
+        let problems = scan(
+            &rows,
+            &with_step_read(&[("uia::read_name", source)]),
+            &[],
+            &[],
+        );
         let unread = |line| {
             format!(
                 "{CRATE}: `uia::read_name` line {line}: a `#[test]` the scan cannot read; write it alone on its line, then `fn <name>(`"
@@ -490,9 +625,6 @@ mod tests {
             [
                 format!(
                     "{FILE}:3: `read Name`: module `uia::read_name` has no test `value`, which a read row needs"
-                ),
-                format!(
-                    "{FILE}:3: `read Name`: module `uia::read_name` has no test `gone`, which a read row needs"
                 ),
                 unread(1),
                 unread(2),
