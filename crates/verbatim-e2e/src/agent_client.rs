@@ -23,9 +23,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use verbatim_agent::protocol::{
     AGENT_PROTOCOL_VERSION, EventOutcome, FocusedElement, ForegroundInfo, ForegroundOutcome, Frame,
-    KillOutcome, LaunchEnd, MinimizeOutcome, ProcessDiagnostics, ProcessExit, ProcessInfo,
-    ProcessState, ReplyPayload, Request, RequestEnvelope, RunnerLoad, SessionInfo, SwitcherItem,
-    TaskbarCommand, UiaRootAnswer, WaitChain, WindowCondition, WindowInfo, minimize_all_limit,
+    KillOutcome, LaunchEnd, LaunchedProcessEnd, MinimizeOutcome, ProcessDiagnostics, ProcessExit,
+    ProcessInfo, ProcessState, ReplyPayload, Request, RequestEnvelope, RunnerLoad, SessionInfo,
+    SwitcherItem, TaskbarCommand, UiaRootAnswer, WaitChain, WindowCondition, WindowInfo,
+    minimize_all_limit,
 };
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{MessageReader, write_message};
@@ -491,6 +492,34 @@ impl AgentClient {
                 ..
             } => Ok(end),
             other => Err(unexpected("EndLaunch", &other)),
+        }
+    }
+
+    /// Ends process `pid` alone, and waits up to `timeout` for it to go,
+    /// only when it is in the job of a program the agent launched, so the
+    /// run started it; any other process is left running
+    /// ([`Request::EndLaunchedProcess`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn end_launched_process(
+        &mut self,
+        pid: u32,
+        timeout: Duration,
+    ) -> io::Result<LaunchedProcessEnd> {
+        match self.request_waiting(
+            Request::EndLaunchedProcess {
+                pid,
+                timeout_ms: millis(timeout),
+            },
+            timeout,
+        )? {
+            Frame::Reply {
+                payload: ReplyPayload::LaunchedProcessEnd(end),
+                ..
+            } => Ok(end),
+            other => Err(unexpected("EndLaunchedProcess", &other)),
         }
     }
 

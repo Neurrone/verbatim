@@ -50,10 +50,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use verbatim_agent::protocol::{
-    EventOutcome, ForegroundInfo, ForegroundOutcome, LaunchEnd, ListPosition, MinimizeOutcome,
-    ProcessDiagnostics, ProcessExit, ProcessInfo, ProcessLoad, ProcessState, RunnerLoad,
-    SwitcherItem, TaskbarCommand, UiaRootAnswer, WaitChain, WaitNode, WaitNodeKind, WaitNodeStatus,
-    WindowCondition, WindowInfo,
+    EventOutcome, ForegroundInfo, ForegroundOutcome, LaunchEnd, LaunchedProcessEnd, ListPosition,
+    MinimizeOutcome, ProcessDiagnostics, ProcessExit, ProcessInfo, ProcessLoad, ProcessState,
+    RunnerLoad, SwitcherItem, TaskbarCommand, UiaRootAnswer, WaitChain, WaitNode, WaitNodeKind,
+    WaitNodeStatus, WindowCondition, WindowInfo,
 };
 use verbatim_config::{ConfigStore, Settings};
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
@@ -250,7 +250,7 @@ pub const DEFAULT_RUST_LOG: &str = "info,verbatim_outpost=debug,verbatim_listene
 struct Launched {
     /// The process the agent launched, which must have exited once its
     /// windows have closed, and is ended through the agent's own handle
-    /// when it has not ([`Scenario::end_launch`]).
+    /// when it has not ([`end_launch`]).
     pid: u32,
     /// The title of its window, which names it in reports and for
     /// [`Scenario::expect_exit_at_cleanup`]. `None` for a program with no
@@ -295,7 +295,7 @@ enum Closing {
     ByTitle,
     /// Windows 11 Notepad's harness tabs, closed as tabs, which only their
     /// titles tell apart, so Notepad does not keep them for its next
-    /// session; its owners must exit ([`Scenario::end_notepad`]).
+    /// session; its owners must exit ([`end_notepad`]).
     NotepadTabs,
 }
 
@@ -497,6 +497,18 @@ pub enum Start<'a> {
 /// reader it is.
 type OtherReader = (SpeechCollector, Timeline, NvdaRun);
 
+/// What a start made once the windows it starts with were recorded, for
+/// [`Scenario::start`] to make the scenario of.
+struct Started {
+    reader: Reader,
+    ignored: Vec<u32>,
+    speech: SpeechCollector,
+    timeline: Timeline,
+    stderr_log_path: String,
+    recording: Option<Recording>,
+    dumps_before: Option<Vec<String>>,
+}
+
 /// The NVDA a compare-mode scenario runs against.
 struct NvdaRun {
     /// Its version, as the transcript add-on's `Hello` gives it.
@@ -657,172 +669,150 @@ impl Scenario {
         // window it opened has gone whatever the window's title has become.
         // Minimizing, which comes after, changes no window's identity.
         agent.record_windows()?;
+        // What the start opens, its document's Notepad first, is closed by
+        // one path when a later step fails ([`close_opened`]), so a failed
+        // start leaves nothing it launched running.
         let mut opened = Vec::new();
-        if let Some(document) = document {
-            opened.push(open_document(&mut agent, &run_dir, &document)?);
-        }
-        let nvda = if let Some(connect) = other {
-            match connect(&mut agent) {
-                Ok(connected) => Some(connected),
-                Err(error) => {
-                    let closed = close_documents(&mut agent, &opened);
-                    return Err(with_cleanup(error, "closing the harness documents", closed));
+        let started = (|| {
+            if let Some(document) = document {
+                open_document(&mut agent, &run_dir, &document, &mut opened)?;
+            }
+            let nvda = other.map(|connect| connect(&mut agent)).transpose()?;
+            let (taskbar, outcome, desktop) = agent.minimize_all(MINIMIZE_TIMEOUT)?;
+            if let Some(failure) = minimize_failure(&taskbar, outcome, &desktop) {
+                return Err(io::Error::other(failure));
+            }
+            if let Some((speech, timeline, nvda)) = nvda {
+                if crate::recording::enabled() {
+                    println!("compare mode records no video");
                 }
+                return Ok(Started {
+                    reader: Reader::Nvda(nvda),
+                    ignored: Vec::new(),
+                    speech,
+                    timeline,
+                    stderr_log_path: String::new(),
+                    recording: None,
+                    dumps_before: None,
+                });
             }
-        } else {
-            None
-        };
-        let (taskbar, outcome, desktop) = agent.minimize_all(MINIMIZE_TIMEOUT)?;
-        if let Some(failure) = minimize_failure(&taskbar, outcome, &desktop) {
-            let closed = close_documents(&mut agent, &opened);
-            return Err(with_cleanup(
-                io::Error::other(failure),
-                "closing the harness documents",
-                closed,
-            ));
-        }
-        if let Some((speech, timeline, nvda)) = nvda {
-            if crate::recording::enabled() {
-                println!("compare mode records no video");
+            let dumps_before = crash_dumps(&mut agent);
+
+            let ready_event = ready_event_name();
+            agent.create_event(&ready_event)?;
+            let mut recording = if crate::recording::enabled() {
+                Some(Recording::start(&mut agent, &run_dir).map_err(|error| {
+                    io::Error::other(format!("the recording could not start: {error}"))
+                })?)
+            } else {
+                None
+            };
+
+            let mut env: Vec<(String, String)> = vec![
+                (READY_EVENT_ENV.to_owned(), ready_event.clone()),
+                crate::recording::audio_env(&run_dir),
+            ];
+            if !is_audible() {
+                env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
             }
-            return Ok(Self {
-                agent,
-                reader: Reader::Nvda(nvda),
-                ignored: Vec::new(),
+            let filter =
+                std::env::var(RUST_LOG_ENV).unwrap_or_else(|_| DEFAULT_RUST_LOG.to_owned());
+            if !filter.is_empty() {
+                env.push(("RUST_LOG".to_owned(), filter));
+            }
+            let launch_env = env[1..].to_vec();
+            let launched = agent.launch_verbatim(&exe_str, &run_dir, &env, &stderr_path);
+            let (verbatim_pid, ignored) = match launched {
+                Ok((launched, ignored)) => (launched.pid, ignored),
+                Err(mut error) => {
+                    if let Some(recording) = &mut recording {
+                        let stopped = recording.stop(&mut agent);
+                        error = with_cleanup(error, "stopping the recording", stopped);
+                    }
+                    return Err(error);
+                }
+            };
+            let ready = agent.wait_for_event(&ready_event, verbatim_pid, READY_TIMEOUT);
+            let connected = match ready {
+                // The status check is part of connecting, so that its failure
+                // takes the cleanup below as every other start failure does.
+                Ok(EventOutcome::Signalled) => connect(&agent_addr).and_then(|mut connected| {
+                    require_ready(&mut connected.0)?;
+                    Ok(connected)
+                }),
+                Ok(EventOutcome::Exited { exit_code }) => Err(io::Error::other(format!(
+                    "Verbatim exited ({exit_code:?}) before it was ready; see {stderr_path}, \
+                     {STDERR_FILE_NAME} in the scenario's artifacts"
+                ))),
+                Ok(EventOutcome::TimedOut) => Err(io::Error::other(format!(
+                    "Verbatim did not say it was ready within {READY_TIMEOUT:?}, and was still \
+                     running when the wait ended; see {stderr_path}, {STDERR_FILE_NAME} in the \
+                     scenario's artifacts"
+                ))),
+                Err(error) => Err(error),
+            };
+            let (control, speech, timeline) = match connected {
+                Ok(connected) => connected,
+                Err(error) => {
+                    let killed = agent.kill_process(verbatim_pid).map(|_| ());
+                    let mut error = with_cleanup(error, "ending Verbatim", killed);
+                    // Read once Verbatim is ended, so it holds all it wrote; the
+                    // runner writes it to the scenario's artifacts
+                    // ([`write_start_failure`]), as no scenario is made to
+                    // collect it.
+                    let stderr_log = match agent.read_whole_file(&stderr_path) {
+                        Ok(bytes) => Some(bytes),
+                        Err(read) => {
+                            error =
+                                with_cleanup(error, &format!("reading {stderr_path}"), Err(read));
+                            None
+                        }
+                    };
+                    if let Some(recording) = &mut recording {
+                        let stopped = recording.stop(&mut agent);
+                        error = with_cleanup(error, "stopping the recording", stopped);
+                    }
+                    return Err(StartFailure::error(&error, stderr_log));
+                }
+            };
+            Ok(Started {
+                reader: Reader::Verbatim(VerbatimRun {
+                    pid: verbatim_pid,
+                    state: VerbatimState::Connected(control),
+                    exe: exe_str,
+                    env: launch_env,
+                }),
+                ignored,
                 speech,
                 timeline,
-                launched: opened,
-                started: Vec::new(),
-                folders: Vec::new(),
-                files: Vec::new(),
-                stderr_log_path: String::new(),
-                run_dir,
-                recording: None,
-                last_input: None,
-                expected_exits: Vec::new(),
-                dumps_before: None,
-                dumps_collected: Vec::new(),
-                cleaned_up: false,
-                held: Vec::new(),
-                launch_evidence: Vec::new(),
-                not_responding_chains: None,
-                verbatim_dump: None,
-                not_responding_dumps: Vec::new(),
-                to_dump: ToDump::default(),
-                runner_load: None,
-                replaced: Vec::new(),
-            });
-        }
-        let dumps_before = crash_dumps(&mut agent);
-
-        let mut recording = if crate::recording::enabled() {
-            match Recording::start(&mut agent, &run_dir) {
-                Ok(recording) => Some(recording),
-                Err(error) => {
-                    let closed = close_documents(&mut agent, &opened);
-                    return Err(with_cleanup(
-                        io::Error::other(format!("the recording could not start: {error}")),
-                        "closing the harness documents",
-                        closed,
-                    ));
-                }
-            }
-        } else {
-            None
-        };
-
-        let ready_event = ready_event_name();
-        agent.create_event(&ready_event)?;
-        let mut env: Vec<(String, String)> = vec![
-            (READY_EVENT_ENV.to_owned(), ready_event.clone()),
-            crate::recording::audio_env(&run_dir),
-        ];
-        if !is_audible() {
-            env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
-        }
-        let filter = std::env::var(RUST_LOG_ENV).unwrap_or_else(|_| DEFAULT_RUST_LOG.to_owned());
-        if !filter.is_empty() {
-            env.push(("RUST_LOG".to_owned(), filter));
-        }
-        let launch_env = env[1..].to_vec();
-        let launched = agent.launch_verbatim(&exe_str, &run_dir, &env, &stderr_path);
-        let (verbatim_pid, ignored) = match launched {
-            Ok((launched, ignored)) => (launched.pid, ignored),
-            Err(mut error) => {
-                if let Some(recording) = &mut recording {
-                    let stopped = recording.stop(&mut agent);
-                    error = with_cleanup(error, "stopping the recording", stopped);
-                }
-                let closed = close_documents(&mut agent, &opened);
-                return Err(with_cleanup(error, "closing the harness documents", closed));
-            }
-        };
-        let ready = agent.wait_for_event(&ready_event, verbatim_pid, READY_TIMEOUT);
-        let connected = match ready {
-            // The status check is part of connecting, so that its failure
-            // takes the cleanup below as every other start failure does.
-            Ok(EventOutcome::Signalled) => connect(&agent_addr).and_then(|mut connected| {
-                require_ready(&mut connected.0)?;
-                Ok(connected)
-            }),
-            Ok(EventOutcome::Exited { exit_code }) => Err(io::Error::other(format!(
-                "Verbatim exited ({exit_code:?}) before it was ready; see {stderr_path}, \
-                 {STDERR_FILE_NAME} in the scenario's artifacts"
-            ))),
-            Ok(EventOutcome::TimedOut) => Err(io::Error::other(format!(
-                "Verbatim did not say it was ready within {READY_TIMEOUT:?}, and was still \
-                 running when the wait ended; see {stderr_path}, {STDERR_FILE_NAME} in the \
-                 scenario's artifacts"
-            ))),
-            Err(error) => Err(error),
-        };
-        let (control, speech, timeline) = match connected {
-            Ok(connected) => connected,
+                stderr_log_path: stderr_path,
+                recording,
+                dumps_before,
+            })
+        })();
+        let started = match started {
+            Ok(started) => started,
             Err(error) => {
-                let killed = agent.kill_process(verbatim_pid).map(|_| ());
-                let mut error = with_cleanup(error, "ending Verbatim", killed);
-                // Read once Verbatim is ended, so it holds all it wrote; the
-                // runner writes it to the scenario's artifacts
-                // ([`write_start_failure`]), as no scenario is made to
-                // collect it.
-                let stderr_log = match agent.read_whole_file(&stderr_path) {
-                    Ok(bytes) => Some(bytes),
-                    Err(read) => {
-                        error = with_cleanup(error, &format!("reading {stderr_path}"), Err(read));
-                        None
-                    }
-                };
-                if let Some(recording) = &mut recording {
-                    let stopped = recording.stop(&mut agent);
-                    error = with_cleanup(error, "stopping the recording", stopped);
-                }
-                let closed = close_documents(&mut agent, &opened);
-                let error = with_cleanup(error, "closing the harness documents", closed);
-                return Err(StartFailure::error(&error, stderr_log));
+                let closed = close_opened(&mut agent, &opened);
+                return Err(with_cleanup(error, "closing what the start opened", closed));
             }
         };
-
         Ok(Self {
             agent,
-            reader: Reader::Verbatim(VerbatimRun {
-                pid: verbatim_pid,
-                state: VerbatimState::Connected(control),
-                exe: exe_str,
-                env: launch_env,
-            }),
-            ignored,
-            speech,
-            timeline,
+            reader: started.reader,
+            ignored: started.ignored,
+            speech: started.speech,
+            timeline: started.timeline,
             launched: opened,
             started: Vec::new(),
             folders: Vec::new(),
             files: Vec::new(),
-            stderr_log_path: stderr_path,
+            stderr_log_path: started.stderr_log_path,
             run_dir,
-            recording,
+            recording: started.recording,
             last_input: None,
             expected_exits: Vec::new(),
-            dumps_before,
+            dumps_before: started.dumps_before,
             dumps_collected: Vec::new(),
             cleaned_up: false,
             held: Vec::new(),
@@ -1370,7 +1360,7 @@ impl Scenario {
         let launched = self.launched.remove(index);
         self.started.push(launched.pid);
         self.started.extend(launched.owners.iter().copied());
-        let problems = self.close(&launched);
+        let problems = close_launch(&mut self.agent, &launched);
         if problems.is_empty() {
             Ok(())
         } else {
@@ -1539,6 +1529,30 @@ impl Scenario {
             &format!("{line:?} to process {pid}"),
         );
         self.agent.write_stdin(pid, &format!("{line}\n"))
+    }
+
+    /// Launches `command` with `args`, a program with no window of the
+    /// scenario's own, such as a launcher that starts the program the run
+    /// needs as its child and exits, and records it, so the run's cleanup
+    /// ends it with everything in its job, through the agent's handle,
+    /// whatever became of it ([`Scenario::clean_up`]). Returns its process
+    /// id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the agent cannot start `command`.
+    pub(crate) fn launch_unwindowed(&mut self, command: &str, args: &[String]) -> io::Result<u32> {
+        let launch = self.agent.launch_process(command, args, None, &[], None)?;
+        self.launched.push(Launched {
+            pid: launch.pid,
+            title: None,
+            window: None,
+            owners: Vec::new(),
+            closing: Closing::ByOwner,
+            document: None,
+            also_exit: Vec::new(),
+        });
+        Ok(launch.pid)
     }
 
     /// Creates the named event `name` on the agent's machine, not yet set,
@@ -2092,10 +2106,7 @@ impl Scenario {
     /// One line describing the foreground window and the visible windows,
     /// for failure messages and the run's artifacts.
     pub fn foreground_report(&mut self) -> String {
-        match self.agent.foreground_info() {
-            Ok(info) => describe_foreground(&info),
-            Err(error) => format!("the foreground could not be read: {error}"),
-        }
+        foreground_report(&mut self.agent)
     }
 
     /// [`Scenario::foreground_report`] for the record taken after cleanup,
@@ -3169,16 +3180,17 @@ impl Scenario {
     /// harness tab as a tab, and the Settings app's window by its title;
     /// waiting for them to go and, when the scenario started the program,
     /// for the processes that owned them to exit (a Notepad that holds
-    /// other tabs is ended as [`Scenario::end_notepad`] says); then for the
+    /// other tabs is ended as [`end_notepad`] says); then for the
     /// process it launched to exit, ending it through the agent's own
-    /// handle when it still runs ([`Scenario::end_launch`]); anything
-    /// launched without a window of its own by its process id; then the
-    /// harness documents, folders, and files. Last, it
-    /// checks that every window shown now that was not open when the
-    /// scenario started has gone, whatever its title has become, waiting
-    /// for them on window events up to the close timeout and closing none
-    /// itself. Returns everything that could not be closed or deleted, and
-    /// each window left open, each a failure.
+    /// handle when it still runs ([`end_launch`]); anything
+    /// launched without a window of its own with its job, through the
+    /// agent's handle; then the harness documents, folders, and files.
+    /// Last, it checks that every window shown now that was not open when
+    /// the scenario started has gone, whatever its title has become,
+    /// waiting for them on window events up to the close timeout, and
+    /// closes each still open ([`close_left_window`]). Returns everything
+    /// that could not be closed or deleted, and each window left open, each
+    /// a failure.
     pub fn clean_up(&mut self) -> Vec<String> {
         self.cleaned_up = true;
         let mut problems = self.release_held_keys();
@@ -3187,7 +3199,7 @@ impl Scenario {
                 std::iter::once(launched.pid).chain(launched.owners.iter().copied())
             }));
         for launched in std::mem::take(&mut self.launched).into_iter().rev() {
-            problems.extend(self.close(&launched));
+            problems.extend(close_launch(&mut self.agent, &launched));
         }
         for folder in std::mem::take(&mut self.folders) {
             if let Err(error) = self.agent.delete_folder(&folder) {
@@ -3202,239 +3214,296 @@ impl Scenario {
             }
         }
         // The closing steps close the scenario's own windows; this proves
-        // nothing was left. A window left open stays open, and the
-        // next scenario's start reports it again and closes it by handle.
+        // nothing was left. A window left open is reported, and closed.
         match self.agent.wait_for_new_windows_gone(CLOSE_TIMEOUT) {
-            Ok(remaining) => problems.extend(remaining.iter().map(|window| {
-                format!(
-                    "a window that was not open when the scenario started was still open \
-                     {CLOSE_TIMEOUT:?} after the scenario's closing steps: {}",
-                    describe_window(window)
-                )
-            })),
+            Ok(remaining) => {
+                for window in &remaining {
+                    let closed = close_left_window(&mut self.agent, window);
+                    problems.push(format!(
+                        "a window that was not open when the scenario started was still open \
+                         {CLOSE_TIMEOUT:?} after the scenario's closing steps: {}; {closed}",
+                        describe_window(window)
+                    ));
+                }
+                // Once more, so the agent ends its watch when none is left,
+                // and what still is is named.
+                if !remaining.is_empty() {
+                    match self.agent.wait_for_new_windows_gone(Duration::ZERO) {
+                        Ok(left) => problems.extend(left.iter().map(|window| {
+                            format!(
+                                "a window the scenario left was still open after it was closed: {}",
+                                describe_window(window)
+                            )
+                        })),
+                        Err(error) => problems.push(format!(
+                            "could not check that the windows the scenario left have closed: {error}"
+                        )),
+                    }
+                }
+            }
             Err(error) => problems.push(format!(
                 "could not check that the scenario left no window open: {error}"
             )),
         }
         problems
     }
+}
 
-    /// Closes one launched application, as [`Scenario::clean_up`] says.
-    fn close(&mut self, launched: &Launched) -> Vec<String> {
-        let mut problems = Vec::new();
-        if let Some(title) = &launched.title {
-            // Whether every harness tab closed, so that Notepad's remaining
-            // windows hold none and may be closed ([`Scenario::end_notepad`]).
-            let mut tabs_closed = false;
-            match launched.closing {
-                Closing::NotepadTabs => {
-                    // Every harness tab, the scenario's and any Notepad
-                    // restored from an earlier run's session, so Notepad can
-                    // exit. Never its window while a harness tab is open:
-                    // Notepad keeps the tabs of a window that closes for its
-                    // next session.
-                    match close_notepad_tabs(&mut self.agent, DOCUMENT_MARKER) {
-                        Ok(()) => tabs_closed = true,
-                        Err(error) => problems.push(error.to_string()),
-                    }
-                }
-                Closing::ByOwner => {
-                    // Each process that owned a window: the owners recorded
-                    // as the window took the foreground, and the window's
-                    // own when it opened but did not.
-                    let mut pids = launched.owners.clone();
-                    if let Some(window) = &launched.window
-                        && !pids.contains(&window.pid)
-                    {
-                        pids.push(window.pid);
-                    }
-                    for pid in pids {
-                        match self.agent.close_process_windows(pid, CLOSE_TIMEOUT) {
-                            Ok(remaining) => problems.extend(not_closed(
-                                &format!("the window(s) of process {pid}, which owned the window titled {title:?},"),
-                                &remaining,
-                            )),
-                            Err(error) => problems.push(format!(
-                                "could not close the windows of process {pid}, which owned the window titled {title:?}: {error}"
-                            )),
-                        }
-                    }
-                }
-                Closing::ByHandle => {
-                    // A window that never opened has nothing to close; its
-                    // launch is ended below if it still runs.
-                    if let Some(window) = &launched.window {
-                        match self.agent.close_window(window, CLOSE_TIMEOUT) {
-                            Ok(None) => {}
-                            Ok(Some(left)) => problems.push(format!(
-                                "the window {} did not close within {CLOSE_TIMEOUT:?}",
-                                describe_window(&left)
-                            )),
-                            Err(error) => problems.push(format!(
-                                "could not close {}: {error}",
-                                describe_window(window)
-                            )),
-                        }
-                    }
-                }
-                Closing::ByTitle => match self.agent.close_windows(title, CLOSE_TIMEOUT) {
-                    Ok(remaining) => problems.extend(not_closed(
-                        &format!("the window(s) titled {title:?}"),
-                        &remaining,
-                    )),
-                    Err(error) => problems.push(format!("could not close {title:?}: {error}")),
-                },
-            }
-            let owners: &[u32] = if launched.closing.owners_exit() {
-                &launched.owners
-            } else {
-                &[]
-            };
-            for &owner in owners.iter().chain(&launched.also_exit) {
-                if launched.closing == Closing::NotepadTabs && tabs_closed {
-                    problems.extend(self.end_notepad(owner, title));
-                    continue;
-                }
-                match self.agent.wait_for_exit(owner, CLOSE_TIMEOUT) {
-                    Ok(ProcessState::Exited { .. }) => {}
-                    Ok(ProcessState::Running) => problems.push(format!(
-                        "process {owner}, which owned or ran in the window titled {title:?}, did not exit within {CLOSE_TIMEOUT:?} of the window closing"
-                    )),
-                    Err(error) => problems.push(format!(
-                        "could not wait for process {owner} to exit: {error}"
-                    )),
+/// Closes `window`, which a scenario left open, by its handle, and when it
+/// does not close, ends its process when the run started it, which is in
+/// the job of a program the agent launched; a process the run did not
+/// start, such as the owner's own Notepad or the desktop's `explorer.exe`,
+/// is left running. Returns what became of it, for its report.
+fn close_left_window(agent: &mut AgentClient, window: &WindowInfo) -> String {
+    let pid = window.pid;
+    match agent.close_window(window, CLOSE_TIMEOUT) {
+        Ok(None) => "it was closed".to_owned(),
+        Ok(Some(_)) => match agent.end_launched_process(pid, CLOSE_TIMEOUT) {
+            Ok(LaunchedProcessEnd::Exited | LaunchedProcessEnd::Ended) => format!(
+                "it did not close within {CLOSE_TIMEOUT:?}, so its process {pid}, which the run started, was ended"
+            ),
+            Ok(LaunchedProcessEnd::StillRunning) => format!(
+                "it did not close within {CLOSE_TIMEOUT:?}, and its process {pid}, which the run started, did not exit within {CLOSE_TIMEOUT:?} of being ended"
+            ),
+            Ok(LaunchedProcessEnd::NotLaunched) => format!(
+                "it did not close within {CLOSE_TIMEOUT:?}, and its process {pid} was left running: the run did not start it"
+            ),
+            Err(error) => format!(
+                "it did not close within {CLOSE_TIMEOUT:?}, and its process {pid} could not be ended: {error}"
+            ),
+        },
+        Err(error) => format!("it could not be closed: {error}"),
+    }
+}
+
+/// Closes one launched application, as [`Scenario::clean_up`] says.
+fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<String> {
+    let mut problems = Vec::new();
+    if let Some(title) = &launched.title {
+        // Whether every harness tab closed, so that Notepad's remaining
+        // windows hold none and may be closed ([`end_notepad`]).
+        let mut tabs_closed = false;
+        match launched.closing {
+            Closing::NotepadTabs => {
+                // Every harness tab, the scenario's and any Notepad
+                // restored from an earlier run's session, so Notepad can
+                // exit. Never its window while a harness tab is open:
+                // Notepad keeps the tabs of a window that closes for its
+                // next session.
+                match close_notepad_tabs(agent, DOCUMENT_MARKER) {
+                    Ok(()) => tabs_closed = true,
+                    Err(error) => problems.push(error.to_string()),
                 }
             }
-            let waited =
-                owners.contains(&launched.pid) || launched.also_exit.contains(&launched.pid);
-            problems.extend(self.end_launch(launched.pid, title, waited));
+            Closing::ByOwner => {
+                // Each process that owned a window: the owners recorded
+                // as the window took the foreground, and the window's
+                // own when it opened but did not.
+                let mut pids = launched.owners.clone();
+                if let Some(window) = &launched.window
+                    && !pids.contains(&window.pid)
+                {
+                    pids.push(window.pid);
+                }
+                for pid in pids {
+                    match agent.close_process_windows(pid, CLOSE_TIMEOUT) {
+                        Ok(remaining) => problems.extend(not_closed(
+                            &format!("the window(s) of process {pid}, which owned the window titled {title:?},"),
+                            &remaining,
+                        )),
+                        Err(error) => problems.push(format!(
+                            "could not close the windows of process {pid}, which owned the window titled {title:?}: {error}"
+                        )),
+                    }
+                }
+            }
+            Closing::ByHandle => {
+                // A window that never opened has nothing to close; its
+                // launch is ended below if it still runs.
+                if let Some(window) = &launched.window {
+                    match agent.close_window(window, CLOSE_TIMEOUT) {
+                        Ok(None) => {}
+                        Ok(Some(left)) => problems.push(format!(
+                            "the window {} did not close within {CLOSE_TIMEOUT:?}",
+                            describe_window(&left)
+                        )),
+                        Err(error) => problems.push(format!(
+                            "could not close {}: {error}",
+                            describe_window(window)
+                        )),
+                    }
+                }
+            }
+            Closing::ByTitle => match agent.close_windows(title, CLOSE_TIMEOUT) {
+                Ok(remaining) => problems.extend(not_closed(
+                    &format!("the window(s) titled {title:?}"),
+                    &remaining,
+                )),
+                Err(error) => problems.push(format!("could not close {title:?}: {error}")),
+            },
+        }
+        let owners: &[u32] = if launched.closing.owners_exit() {
+            &launched.owners
         } else {
-            let ended = self
-                .agent
-                .kill_process(launched.pid)
-                .and_then(|_| self.agent.wait_for_exit(launched.pid, CLOSE_TIMEOUT));
-            match ended {
+            &[]
+        };
+        for &owner in owners.iter().chain(&launched.also_exit) {
+            if launched.closing == Closing::NotepadTabs && tabs_closed {
+                problems.extend(end_notepad(agent, owner, title));
+                continue;
+            }
+            match agent.wait_for_exit(owner, CLOSE_TIMEOUT) {
                 Ok(ProcessState::Exited { .. }) => {}
                 Ok(ProcessState::Running) => problems.push(format!(
-                    "process {} did not exit within {CLOSE_TIMEOUT:?} of being ended",
-                    launched.pid
-                )),
-                Err(error) => {
-                    problems.push(format!("could not end process {}: {error}", launched.pid));
-                }
-            }
-        }
-        if let Some(document) = &launched.document
-            && let Err(error) = self.agent.delete_file(document)
-        {
-            problems.push(format!(
-                "could not delete the harness document {document}: {error}"
-            ));
-        }
-        problems
-    }
-
-    /// Waits for process `pid`, which the agent launched to open the window
-    /// titled `title`, to exit once its windows have closed, for up to the
-    /// close timeout, or not at all when `waited`, since it owned the window
-    /// and was waited for already; and when it still runs, ends it, with
-    /// everything in its job, through the agent's own handles, as
-    /// [`AgentClient::end_launched`] ends a launch an earlier run left, and
-    /// reports that; a launch the agent no longer holds has exited, and its
-    /// pid, which may name another process by then, is never opened. A launch that handed its window to another process
-    /// and exited, as `explorer.exe` and a second `WindowsTerminal.exe` do,
-    /// has exited long before, so a clean run waits for nothing here. The
-    /// job holds only the launch and what it started, never a shared
-    /// process such as the desktop's `explorer.exe`, so nothing else is
-    /// ended. Returns each failure.
-    fn end_launch(&mut self, pid: u32, title: &str, waited: bool) -> Vec<String> {
-        let wait = if waited {
-            Duration::ZERO
-        } else {
-            CLOSE_TIMEOUT
-        };
-        match self.agent.end_launch(pid, wait, CLOSE_TIMEOUT) {
-            Ok(LaunchEnd::Exited) => Vec::new(),
-            Ok(LaunchEnd::Ended) => vec![format!(
-                "process {pid}, launched to open the window titled {title:?}, was still running after its windows closed, so it was ended with everything it started"
-            )],
-            Ok(LaunchEnd::StillRunning) => vec![format!(
-                "process {pid}, launched to open the window titled {title:?}, did not exit after being ended"
-            )],
-            Err(error) => vec![format!(
-                "could not end process {pid}, launched to open the window titled {title:?}: {error}"
-            )],
-        }
-    }
-
-    /// Ends Windows 11 Notepad process `owner` once the harness tabs of its
-    /// window titled `title` have closed (Dickson, 2026-11-03). Notepad
-    /// exits by itself when no tab is left; a tab that is not the
-    /// harness's, such as one it restored from its previous session, keeps
-    /// it running, which its remaining Notepad windows show. Those windows
-    /// are closed by handle, so Notepad saves its session with the harness
-    /// tabs already gone, and it is waited for. Only if it still runs is it
-    /// killed, which is reported: killed before saving its session, Notepad
-    /// restores the deleted harness document's tab in the next run behind a
-    /// "Cannot find the file" dialog. Unsaved text in a window it closes is
-    /// kept by Notepad's session; a kill loses it. The agent closes by
-    /// handle only windows that were not open when the scenario started.
-    /// Returns each step's failure.
-    fn end_notepad(&mut self, owner: u32, title: &str) -> Vec<String> {
-        let mut problems = Vec::new();
-        let windows: Vec<WindowInfo> = match self.agent.foreground_info() {
-            Ok(info) => info
-                .windows
-                .into_iter()
-                .filter(|window| window.pid == owner && window.class == NOTEPAD_CLASS)
-                .collect(),
-            Err(error) => {
-                problems.push(format!(
-                    "could not find the windows of Notepad process {owner}: {error}"
-                ));
-                return problems;
-            }
-        };
-        for window in &windows {
-            match self.agent.close_window(window, CLOSE_TIMEOUT) {
-                Ok(None) => {}
-                Ok(Some(left)) => problems.push(format!(
-                    "Notepad's window {} did not close within {CLOSE_TIMEOUT:?}",
-                    describe_window(&left)
+                    "process {owner}, which owned or ran in the window titled {title:?}, did not exit within {CLOSE_TIMEOUT:?} of the window closing"
                 )),
                 Err(error) => problems.push(format!(
-                    "could not close {}: {error}",
-                    describe_window(window)
+                    "could not wait for process {owner} to exit: {error}"
                 )),
             }
         }
-        match self.agent.wait_for_exit(owner, CLOSE_TIMEOUT) {
-            Ok(ProcessState::Exited { .. }) => return problems,
-            Ok(ProcessState::Running) => {}
-            Err(error) => {
-                problems.push(format!(
-                    "could not wait for process {owner} to exit: {error}"
-                ));
-                return problems;
-            }
+        let waited = owners.contains(&launched.pid) || launched.also_exit.contains(&launched.pid);
+        problems.extend(end_launch(agent, launched.pid, title, waited));
+    } else {
+        // Its job, with everything in it: a launcher that started the
+        // program as its child and exited, as NVDA's `nvda_slave.exe`
+        // does, has the program in its job, so the job is waited on, not
+        // the launcher alone.
+        let ended = agent
+            .kill_process(launched.pid)
+            .and_then(|_| agent.wait_for_job_empty(launched.pid, CLOSE_TIMEOUT));
+        if let Err(error) = ended {
+            problems.push(format!(
+                "could not end process {} with everything it started: {error}",
+                launched.pid
+            ));
         }
-        let ended = self
-            .agent
-            .kill_process(owner)
-            .and_then(|_| self.agent.wait_for_exit(owner, CLOSE_TIMEOUT));
-        problems.push(match ended {
-            Ok(ProcessState::Exited { .. }) => format!(
-                "Notepad, process {owner}, which owned the window titled {title:?}, was killed: it                  was still running {CLOSE_TIMEOUT:?} after its harness tabs and its {} remaining                  Notepad window(s) were closed, so its session may hold a harness tab: {}",
-                windows.len(),
-                self.foreground_report()
-            ),
-            Ok(ProcessState::Running) => format!(
-                "Notepad, process {owner}, which owned the window titled {title:?}, did not exit                  within {CLOSE_TIMEOUT:?} of being killed: {}",
-                self.foreground_report()
-            ),
-            Err(error) => format!("could not end Notepad, process {owner}: {error}"),
-        });
-        problems
+    }
+    if let Some(document) = &launched.document
+        && let Err(error) = agent.delete_file(document)
+    {
+        problems.push(format!(
+            "could not delete the harness document {document}: {error}"
+        ));
+    }
+    problems
+}
+
+/// Waits for process `pid`, which the agent launched to open the window
+/// titled `title`, to exit once its windows have closed, for up to the
+/// close timeout, or not at all when `waited`, since it owned the window
+/// and was waited for already; and when it still runs, ends it, with
+/// everything in its job, through the agent's own handles, as
+/// [`AgentClient::end_launched`] ends a launch an earlier run left, and
+/// reports that; a launch the agent no longer holds has exited, and its
+/// pid, which may name another process by then, is never opened. A launch that handed its window to another process
+/// and exited, as `explorer.exe` and a second `WindowsTerminal.exe` do,
+/// has exited long before, so a clean run waits for nothing here. The
+/// job holds only the launch and what it started, never a shared
+/// process such as the desktop's `explorer.exe`, so nothing else is
+/// ended. Returns each failure.
+fn end_launch(agent: &mut AgentClient, pid: u32, title: &str, waited: bool) -> Vec<String> {
+    let wait = if waited {
+        Duration::ZERO
+    } else {
+        CLOSE_TIMEOUT
+    };
+    match agent.end_launch(pid, wait, CLOSE_TIMEOUT) {
+        Ok(LaunchEnd::Exited) => Vec::new(),
+        Ok(LaunchEnd::Ended) => vec![format!(
+            "process {pid}, launched to open the window titled {title:?}, was still running after its windows closed, so it was ended with everything it started"
+        )],
+        Ok(LaunchEnd::StillRunning) => vec![format!(
+            "process {pid}, launched to open the window titled {title:?}, did not exit after being ended"
+        )],
+        Err(error) => vec![format!(
+            "could not end process {pid}, launched to open the window titled {title:?}: {error}"
+        )],
+    }
+}
+
+/// Ends Windows 11 Notepad process `owner` once the harness tabs of its
+/// window titled `title` have closed (Dickson, 2026-11-03). Notepad
+/// exits by itself when no tab is left; a tab that is not the
+/// harness's, such as one it restored from its previous session, keeps
+/// it running, which its remaining Notepad windows show. Those windows
+/// are closed by handle, so Notepad saves its session with the harness
+/// tabs already gone, and it is waited for. Only if it still runs is it
+/// ended, which is reported: ended before saving its session, Notepad
+/// restores the deleted harness document's tab in the next run behind a
+/// "Cannot find the file" dialog. Unsaved text in a window it closes is
+/// kept by Notepad's session; ending it loses it. The agent closes by
+/// handle only windows that were not open when the scenario started, and
+/// ends the process only when the run started it
+/// ([`AgentClient::end_launched_process`]): a launch can hand its window
+/// to the owner's own Notepad, which is left running. Returns each step's
+/// failure.
+fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let windows: Vec<WindowInfo> = match agent.foreground_info() {
+        Ok(info) => info
+            .windows
+            .into_iter()
+            .filter(|window| window.pid == owner && window.class == NOTEPAD_CLASS)
+            .collect(),
+        Err(error) => {
+            problems.push(format!(
+                "could not find the windows of Notepad process {owner}: {error}"
+            ));
+            return problems;
+        }
+    };
+    for window in &windows {
+        match agent.close_window(window, CLOSE_TIMEOUT) {
+            Ok(None) => {}
+            Ok(Some(left)) => problems.push(format!(
+                "Notepad's window {} did not close within {CLOSE_TIMEOUT:?}",
+                describe_window(&left)
+            )),
+            Err(error) => problems.push(format!(
+                "could not close {}: {error}",
+                describe_window(window)
+            )),
+        }
+    }
+    match agent.wait_for_exit(owner, CLOSE_TIMEOUT) {
+        Ok(ProcessState::Exited { .. }) => return problems,
+        Ok(ProcessState::Running) => {}
+        Err(error) => {
+            problems.push(format!(
+                "could not wait for process {owner} to exit: {error}"
+            ));
+            return problems;
+        }
+    }
+    let ending = match agent.end_launched_process(owner, CLOSE_TIMEOUT) {
+        Ok(LaunchedProcessEnd::Exited) => return problems,
+        Ok(LaunchedProcessEnd::Ended) => format!(
+            "Notepad, process {owner}, which owned the window titled {title:?}, was ended: it              was still running {CLOSE_TIMEOUT:?} after its harness tabs and its {} remaining              Notepad window(s) were closed, so its session may hold a harness tab: {}",
+            windows.len(),
+            foreground_report(agent)
+        ),
+        Ok(LaunchedProcessEnd::StillRunning) => format!(
+            "Notepad, process {owner}, which owned the window titled {title:?}, did not exit              within {CLOSE_TIMEOUT:?} of being ended: {}",
+            foreground_report(agent)
+        ),
+        Ok(LaunchedProcessEnd::NotLaunched) => format!(
+            "Notepad, process {owner}, which owned the window titled {title:?}, was still              running {CLOSE_TIMEOUT:?} after its harness tabs and its {} remaining Notepad              window(s) were closed, and was left running: the run did not start it: {}",
+            windows.len(),
+            foreground_report(agent)
+        ),
+        Err(error) => format!("could not end Notepad, process {owner}: {error}"),
+    };
+    problems.push(ending);
+    problems
+}
+
+/// The foreground window and the visible windows, as
+/// [`Scenario::foreground_report`] gives them.
+fn foreground_report(agent: &mut AgentClient) -> String {
+    match agent.foreground_info() {
+        Ok(info) => describe_foreground(&info),
+        Err(error) => format!("the foreground could not be read: {error}"),
     }
 }
 
@@ -3659,7 +3728,8 @@ fn open_document(
     agent: &mut AgentClient,
     run_dir: &str,
     document: &Document,
-) -> io::Result<Launched> {
+    opened: &mut Vec<Launched>,
+) -> io::Result<()> {
     let marker = harness_marker(document.name);
     let open: Vec<String> = agent
         .foreground_info()?
@@ -3675,8 +3745,20 @@ fn open_document(
     }
     let path = format!(r"{run_dir}\{marker}.txt");
     agent.write_file(&path, document.contents.as_bytes())?;
-    let launch = agent.launch_minimized("notepad.exe", std::slice::from_ref(&path))?;
-    let mut launched = Launched {
+    let launch = match agent.launch_minimized("notepad.exe", std::slice::from_ref(&path)) {
+        Ok(launch) => launch,
+        Err(error) => {
+            let deleted = agent.delete_file(&path);
+            return Err(with_cleanup(
+                error,
+                "deleting the harness document",
+                deleted,
+            ));
+        }
+    };
+    // Recorded at once, so a launch whose window never opens or never
+    // comes forward is ended with the rest of what the start opened.
+    opened.push(Launched {
         pid: launch.pid,
         title: Some(marker.clone()),
         window: None,
@@ -3684,7 +3766,7 @@ fn open_document(
         closing: Closing::NotepadTabs,
         document: Some(path),
         also_exit: Vec::new(),
-    };
+    });
     let (present, desktop) = agent.wait_for_window(
         WindowCondition::Present {
             title_contains: marker.clone(),
@@ -3713,7 +3795,7 @@ fn open_document(
             not_brought_forward(agent, outcome)
         )));
     }
-    let opened = window.window;
+    let shown = window.window;
     let (met, desktop) = agent.wait_for_window(
         WindowCondition::Foreground {
             title_contains: marker.clone(),
@@ -3722,7 +3804,7 @@ fn open_document(
         WINDOW_TIMEOUT,
     )?;
     let Some(window) = desktop.foreground.clone().filter(|_| met) else {
-        let evidence = LaunchEvidence::record(agent, run_dir, &desktop, Some(opened), launch.pid);
+        let evidence = LaunchEvidence::record(agent, run_dir, &desktop, Some(shown), launch.pid);
         return Err(WindowWaitFailure::error(
             format!(
                 "the window titled {marker:?} did not take the foreground within {WINDOW_TIMEOUT:?}: {}",
@@ -3731,8 +3813,10 @@ fn open_document(
             evidence,
         ));
     };
-    launched.owners.push(window.pid);
-    Ok(launched)
+    if let Some(launched) = opened.last_mut() {
+        launched.owners.push(window.pid);
+    }
+    Ok(())
 }
 
 /// The dialogs among `windows` that `window` has open, the innermost first,
@@ -3813,22 +3897,23 @@ fn close_notepad_tabs(agent: &mut AgentClient, marker: &str) -> io::Result<()> {
     }
 }
 
-/// Closes the harness documents a launch opened, as tabs, and deletes them,
-/// for a launch that fails after opening them: left open, Notepad would be
-/// ended by its handle at the next launch and keep them for its next
-/// session. Fails when a tab does not close.
-fn close_documents(agent: &mut AgentClient, opened: &[Launched]) -> io::Result<()> {
-    if opened.iter().all(|launched| launched.document.is_none()) {
-        return Ok(());
-    }
-    close_notepad_tabs(agent, DOCUMENT_MARKER)?;
-    for document in opened
+/// Closes what a start opened before it failed, last opened first, as
+/// [`Scenario::clean_up`] closes what a scenario opened
+/// ([`close_launch`]): a harness document's Notepad tab as a tab, so
+/// Notepad does not keep it for its next session, then its launch, ended
+/// with everything in its job when it does not exit, whether its window
+/// opened or not, and the document deleted. Fails naming each problem.
+fn close_opened(agent: &mut AgentClient, opened: &[Launched]) -> io::Result<()> {
+    let problems: Vec<String> = opened
         .iter()
-        .filter_map(|launched| launched.document.as_deref())
-    {
-        agent.delete_file(document)?;
+        .rev()
+        .flat_map(|launched| close_launch(agent, launched))
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(io::Error::other(problems.join("\n")))
     }
-    Ok(())
 }
 
 /// How compare mode's timeline names launching `command`, its window titled

@@ -31,7 +31,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, STILL_ACTIVE, SetHandleInformation,
+    CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, HANDLE_FLAG_INHERIT, STILL_ACTIVE,
+    SetHandleInformation,
 };
 use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -56,7 +57,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{PCWSTR, PWSTR};
 
-use crate::protocol::{KillOutcome, LaunchEnd, ProcessInfo, ProcessState};
+use crate::protocol::{KillOutcome, LaunchEnd, LaunchedProcessEnd, ProcessInfo, ProcessState};
 
 /// Spawns `command` with `args`, and environment (extended, not replaced,
 /// by `env`).
@@ -947,8 +948,16 @@ pub(crate) fn in_launched_job(pid: u32) -> bool {
     let Some(process) = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
         return false;
     };
+    let found = held_in_launched_job(process);
+    close(process);
+    found
+}
+
+/// Whether the process `process`, open with at least limited query access,
+/// is in the job of a child [`launch`] started.
+fn held_in_launched_job(process: HANDLE) -> bool {
     let launched = LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner);
-    let found = launched.values().any(|entry| {
+    launched.values().any(|entry| {
         let mut result = windows::core::BOOL(0);
         // SAFETY: both handles are open for the call; `result` is a local.
         unsafe {
@@ -959,10 +968,65 @@ pub(crate) fn in_launched_job(pid: u32) -> bool {
             )
         }
         .is_ok_and(|()| result.as_bool())
-    });
-    drop(launched);
-    close(process);
-    found
+    })
+}
+
+/// Ends process `pid` alone, and waits up to `timeout` for it to go, when
+/// it is in the job of a child [`launch`] started
+/// ([`crate::protocol::Request::EndLaunchedProcess`]): a process the run
+/// started, which a window left open at cleanup can name. One in no such
+/// job, such as the owner's own Notepad or the desktop's `explorer.exe`,
+/// is [`LaunchedProcessEnd::NotLaunched`] and left running. The process is
+/// opened once, and that handle is both checked against the jobs and
+/// ended, so a pid Windows has given another process since is judged as
+/// that process.
+///
+/// # Errors
+///
+/// Returns an error if the process exists but cannot be opened, or the
+/// termination or the wait fails.
+pub fn end_launched_process(pid: u32, timeout: Duration) -> io::Result<LaunchedProcessEnd> {
+    // SAFETY: OpenProcess fails safely on an invalid pid; a handle it
+    // returns is owned below.
+    let opened = unsafe {
+        OpenProcess(
+            PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
+    };
+    let process = match opened {
+        // SAFETY: the handle was just returned open, and nothing else owns
+        // it.
+        Ok(handle) => unsafe { OwnedHandle::from_raw_handle(handle.0) },
+        // A pid that names no process.
+        Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => {
+            return Ok(LaunchedProcessEnd::Exited);
+        }
+        Err(error) => {
+            return Err(io::Error::other(format!(
+                "process {pid} could not be opened to end it: {error}"
+            )));
+        }
+    };
+    let handle = HANDLE(process.as_raw_handle());
+    if !held_in_launched_job(handle) {
+        return Ok(LaunchedProcessEnd::NotLaunched);
+    }
+    if already_exited(handle) {
+        return Ok(LaunchedProcessEnd::Exited);
+    }
+    // SAFETY: `handle` is open with terminate access until `process` drops.
+    if let Err(error) = unsafe { TerminateProcess(handle, 1) }
+        && !already_exited(handle)
+    {
+        return Err(io::Error::other(error));
+    }
+    Ok(if wait_on(handle, timeout)? {
+        LaunchedProcessEnd::Ended
+    } else {
+        LaunchedProcessEnd::StillRunning
+    })
 }
 
 /// Ends every child the agent launched that is still running, with
@@ -1317,6 +1381,61 @@ mod tests {
             LaunchEnd::Exited
         );
         assert_eq!(status(pid).expect("reads"), ProcessState::Running);
+    }
+
+    #[test]
+    fn a_process_in_a_launched_job_is_ended_alone() {
+        let _launching = crate::process::LAUNCHING
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (pid, _) = launch(
+            "cmd",
+            &[
+                "/C".to_owned(),
+                "powershell -NoProfile -Command Wait-Event".to_owned(),
+            ],
+            None,
+            &[],
+            None,
+            None,
+            (false, false, false),
+        )
+        .expect("spawns cmd");
+        // cmd, its console host, and PowerShell.
+        wait_for_job(pid, |job| job.running.len() == 3);
+        let grandchild = child_processes(pid)
+            .expect("lists children")
+            .into_iter()
+            .find(|child| child.image.eq_ignore_ascii_case("powershell.exe"))
+            .map(|child| child.pid)
+            .expect("cmd started powershell");
+        assert_eq!(
+            end_launched_process(grandchild, WAIT).expect("ends"),
+            LaunchedProcessEnd::Ended
+        );
+        assert!(matches!(
+            status(grandchild).expect("reads"),
+            ProcessState::Exited { .. }
+        ));
+        // The launch itself is not ended with it.
+        assert_eq!(status(pid).expect("reads"), ProcessState::Running);
+        assert_eq!(kill(pid).expect("kills"), KillOutcome::Terminated);
+    }
+
+    #[test]
+    fn a_process_the_agent_did_not_launch_is_not_ended() {
+        // Started by the test, outside every job the agent made.
+        let mut own = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", "Wait-Event"])
+            .spawn()
+            .expect("spawns powershell");
+        assert_eq!(
+            end_launched_process(own.id(), WAIT).expect("answers"),
+            LaunchedProcessEnd::NotLaunched
+        );
+        assert_eq!(own.try_wait().expect("reads"), None);
+        own.kill().expect("the test ends its own process");
+        own.wait().expect("waits");
     }
 
     #[test]

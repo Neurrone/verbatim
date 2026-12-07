@@ -37,7 +37,12 @@ Public API:
     those still running when the wait runs out), `EndLaunch` (one launch at cleanup, waited for and if still running ended with
     its job, only through the handles kept from its launch; a pid the agent
     no longer holds a launch for is reported exited and never opened, since
-    it may name another process by then), `ChildProcesses` (the
+    it may name another process by then), `EndLaunchedProcess` (one
+    process alone, such as the owner of a window a scenario left open,
+    ended only when it is in the job of a program the agent launched,
+    the one handle opened to it both checked against the jobs and ended;
+    any other process, such as the owner's own Notepad, is answered
+    `NotLaunched` and left running), `ChildProcesses` (the
     processes whose parent is a given pid, such as Verbatim's synthesizer
     host), `JobExits` (the processes that exited in a launched child's job,
     in order, with exit codes and whether the exit was abnormal: how a test

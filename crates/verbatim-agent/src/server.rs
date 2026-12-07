@@ -287,6 +287,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Frame {
         },
         request @ (Request::EndLaunched { .. }
         | Request::EndLaunch { .. }
+        | Request::EndLaunchedProcess { .. }
         | Request::ChildProcesses { .. }
         | Request::JobExits { .. }
         | Request::WaitForJobEmpty { .. }
@@ -559,6 +560,15 @@ fn process_request(id: u64, request: Request) -> Frame {
             wait_ms,
             ended_wait_ms,
         } => end_launch(id, pid, wait_ms, ended_wait_ms),
+        Request::EndLaunchedProcess { pid, timeout_ms } => {
+            match process::end_launched_process(pid, Duration::from_millis(timeout_ms)) {
+                Ok(end) => Frame::Reply {
+                    to: id,
+                    payload: ReplyPayload::LaunchedProcessEnd(end),
+                },
+                Err(error) => error_frame(id, &error),
+            }
+        }
         Request::WaitForExit { pid, timeout_ms } => {
             match process::wait_for_exit(pid, Duration::from_millis(timeout_ms)) {
                 Ok(state) => Frame::Reply {

@@ -193,14 +193,15 @@ scenario opened that also holds your tabs, as above:
   document whose title holds `verbatim-e2e-`, so its window and process
   are the scenario's own; its tab is closed with Control+W, saved first
   when changed, then Notepad's exit is awaited, its remaining windows
-  closed first if it holds other tabs, and killed, failing the run, only
-  if it still runs; the document, and the
+  closed first if it holds other tabs, and ended, failing the run, only
+  if it still runs and the run started it; the document, and the
   folders made for Explorer and terminal windows, deleted.
 - The agent records every top-level window when a scenario starts, and
   cleanup's last step waits, on window events and up to the close
   timeout, for every shown window not among those to be gone; one still
   open fails the run with its title, class, process id and program, and
-  is left open to see. Titles alone are not enough because a window can
+  is closed by its handle, its process ended if it does not close and
+  the run started it. Titles alone are not enough because a window can
   lose its title, as File Explorer windows do once their folders are
   deleted.
 - When the test process is killed outright (Ctrl+C, a CI cancellation),
@@ -215,9 +216,11 @@ scenario opened that also holds your tabs, as above:
   handle is safe because only windows opened during the abandoned
   scenario are closed. Restarting the agent forgets the recorded
   windows, leaving only the title sweep.
-- A launch that fails after opening its Notepad document closes that tab
-  and deletes the document before reporting; when that cleanup fails too,
-  its failure is appended to the launch's own.
+- A launch that fails after opening its Notepad document, its window
+  not opening or not coming forward included, closes that tab, ends
+  that Notepad with its job when it does not exit, and deletes the
+  document before reporting; when that cleanup fails too, its failure is
+  appended to the launch's own.
 - Minimizing sends the taskbar's Minimize All, waits for the taskbar to
   handle it, then minimizes directly, without activating another window,
   each window still restored, because Minimize All has left a just-opened

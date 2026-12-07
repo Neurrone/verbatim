@@ -98,10 +98,12 @@ use serde::{Deserialize, Serialize};
 /// services it runs; version 38 added [`Request::CaretOffset`] and
 /// [`Request::FocusNamed`], on which a scenario file's steps end; version 39
 /// added [`WindowInfo::root_owner`], so a dialog a scenario opened is known
-/// as its application's. A test run
+/// as its application's; version 40 added [`Request::EndLaunchedProcess`],
+/// so a window left open at cleanup has its process ended only when the
+/// run started it. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 39;
+pub const AGENT_PROTOCOL_VERSION: u32 = 40;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`]), in milliseconds.
@@ -266,6 +268,17 @@ pub enum Request {
         wait_ms: u64,
         /// How long to wait for it to go once ended, in milliseconds.
         ended_wait_ms: u64,
+    },
+    /// Ends process `pid` alone, and waits up to `timeout_ms` for it to go,
+    /// only when it is in the job of a program the agent launched: a
+    /// process the run started, such as the owner of a window a scenario
+    /// left open. Any other process is left running. Answered by
+    /// [`ReplyPayload::LaunchedProcessEnd`].
+    EndLaunchedProcess {
+        /// The OS process id.
+        pid: u32,
+        /// How long to wait for it to go once ended, in milliseconds.
+        timeout_ms: u64,
     },
     /// Lists the processes whose parent is `pid`, such as the synthesizer
     /// host a Verbatim started, so a test can act on one process of its own
@@ -848,6 +861,8 @@ pub enum ReplyPayload {
     Killed(KillOutcome),
     /// Answer to [`Request::EndLaunch`].
     LaunchEnd(LaunchEnd),
+    /// Answer to [`Request::EndLaunchedProcess`].
+    LaunchedProcessEnd(LaunchedProcessEnd),
     /// Answer to [`Request::EndLaunched`]: how many launched processes were
     /// still running and were ended.
     EndedLaunched {
@@ -1083,6 +1098,20 @@ pub enum LaunchEnd {
     Ended,
     /// It still ran after its job was terminated and the second wait.
     StillRunning,
+}
+
+/// Answer to [`Request::EndLaunchedProcess`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LaunchedProcessEnd {
+    /// It had exited, or no process has the id.
+    Exited,
+    /// It was ended, and exited within the wait.
+    Ended,
+    /// It was ended, and still ran when the wait ran out.
+    StillRunning,
+    /// It is in no job of a program the agent launched, so the run did not
+    /// start it, and it was left running.
+    NotLaunched,
 }
 
 /// Answer to [`Request::WaitForExit`].

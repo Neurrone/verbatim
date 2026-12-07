@@ -31,7 +31,7 @@ const SETTINGS: &str = include_str!("../nvda/nvda.ini");
 /// How long NVDA may take to start, and to do what was queued.
 const LIMIT: Duration = Duration::from_secs(60);
 
-/// How long it may take to exit by itself, and then to be ended.
+/// How long it may take to exit by itself.
 const EXIT: Duration = Duration::from_secs(20);
 
 /// What NVDA did, as the capture tells it.
@@ -292,20 +292,13 @@ pub(crate) struct Nvda {
     stream: TcpStream,
     /// What it does, until its process has ended, which ends the connection.
     lines: mpsc::Receiver<io::Result<Entry>>,
-    ending: Ending,
+    /// How long it is given to exit once its capture is told no more.
+    exit_wait: Duration,
     asked: u64,
     /// What it has done.
     pub(crate) log: Log,
     /// Its version.
     pub(crate) version: String,
-}
-
-/// How an NVDA that does not exit by itself is ended.
-pub(crate) struct Ending {
-    /// How long it is given first.
-    pub(crate) after: Duration,
-    /// Ends it.
-    pub(crate) quit: Box<dyn Fn() -> io::Result<()>>,
 }
 
 /// When NVDA had handled a step.
@@ -330,31 +323,40 @@ pub(crate) fn is_running() -> io::Result<bool> {
     Ok(check.arg("--check-running").status()?.success())
 }
 
-/// Starts NVDA with `arguments`. It has UI access, so only the shell can
-/// start it, as its own slave asks it to (`nvda_slave.pyw`, `launchNVDA`).
-fn launch(arguments: &[&Path]) -> io::Result<()> {
-    program("nvda_slave.exe")
-        .arg("launchNVDA")
-        .args(arguments)
-        .status()
-        .map(|_| ())
+/// The installed NVDA's slave, which starts NVDA: it has UI access, so only
+/// the shell can start it, as its slave asks it to (`nvda_slave.pyw`,
+/// `launchNVDA`). The shell starts it as the slave's child, in the slave's
+/// job.
+fn slave() -> io::Result<String> {
+    let files = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
+    let path = PathBuf::from(files).join(r"NVDA\nvda_slave.exe");
+    path.into_os_string()
+        .into_string()
+        .map_err(|path| io::Error::other(format!("{}: not valid UTF-8", path.display())))
 }
 
-/// Has a second NVDA, with the same rights, ask the running one to quit, and
-/// end it after 4 s (`nvda.pyw`, `terminateRunningNVDA`).
-fn quit() -> io::Result<()> {
-    launch(&[Path::new("--quit")])
+/// The argument `path` is given to NVDA as.
+fn argument(path: &Path) -> io::Result<String> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::other(format!("{}: not valid UTF-8", path.display())))
 }
 
 impl Nvda {
-    /// Starts the installed NVDA on a new configuration in `folder`, and
-    /// waits until it has reported the focus.
+    /// Starts the installed NVDA on a new configuration in `folder`, its
+    /// slave started by `launch` with its arguments, and waits until it has
+    /// reported the focus. `launch` starts the slave in a job the run's
+    /// cleanup ends ([`crate::scenario::Scenario::launch_unwindowed`]),
+    /// which NVDA joins as the slave's child, so an NVDA that does not
+    /// start or does not exit is ended with that job, never found by its
+    /// window.
     ///
     /// # Errors
     ///
     /// Returns an error when it does not start.
     pub(crate) fn start(
         folder: &Path,
+        launch: impl FnOnce(&str, &[String]) -> io::Result<()>,
         recorder: Input,
         clock: Clock,
         timeline: Timeline,
@@ -366,35 +368,31 @@ impl Nvda {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
         fs::write(plugins.join("port"), port.to_string())?;
-        launch(&[
-            Path::new("--config-path"),
-            folder,
-            Path::new("--log-file"),
-            &folder.join("nvda.log"),
-        ])?;
+        launch(
+            &slave()?,
+            &[
+                "launchNVDA".to_owned(),
+                "--config-path".to_owned(),
+                argument(folder)?,
+                "--log-file".to_owned(),
+                argument(&folder.join("nvda.log"))?,
+            ],
+        )?;
         let (connected, connection) = mpsc::channel();
         thread::spawn(move || connected.send(listener.accept()));
         match connection.recv_timeout(LIMIT) {
-            Ok(Ok((stream, _))) => {
-                let ending = Ending {
-                    after: EXIT,
-                    quit: Box::new(quit),
-                };
-                Self::connected(stream, ending, recorder, clock, timeline)
-            }
-            failed => {
-                quit()?;
-                Err(io::Error::other(format!(
-                    "NVDA's capture did not connect within {LIMIT:?}, so NVDA was told to quit: {failed:?}"
-                )))
-            }
+            Ok(Ok((stream, _))) => Self::connected(stream, EXIT, recorder, clock, timeline),
+            failed => Err(io::Error::other(format!(
+                "NVDA's capture did not connect within {LIMIT:?}, so NVDA is ended with its \
+                 launch at the run's cleanup: {failed:?}"
+            ))),
         }
     }
 
     /// The NVDA whose capture has connected on `stream`, once it is ready.
     pub(crate) fn connected(
         stream: TcpStream,
-        ending: Ending,
+        exit_wait: Duration,
         recorder: Input,
         clock: Clock,
         timeline: Timeline,
@@ -404,7 +402,7 @@ impl Nvda {
         let mut nvda = Self {
             stream,
             lines,
-            ending,
+            exit_wait,
             asked: 0,
             log: Log::default(),
             version: String::new(),
@@ -570,18 +568,17 @@ impl Nvda {
 
     /// Exits NVDA, which exits when its capture is told no more, and takes
     /// what it did as it exited. One that does not, as with a message box
-    /// open (`core.triggerNVDAExit`), is ended, and is an error.
+    /// open (`core.triggerNVDAExit`), is an error, and is ended with its
+    /// launch's job at the run's cleanup.
     pub(crate) fn exit(&mut self) -> io::Result<()> {
         // It fails only when the connection has ended already.
         let _ = self.stream.shutdown(Shutdown::Write);
-        let after = self.ending.after;
+        let after = self.exit_wait;
         if self.has_ended(after) {
             return Ok(());
         }
-        (self.ending.quit)()?;
-        let ended = self.has_ended(EXIT);
         Err(io::Error::other(format!(
-            "NVDA did not exit in {after:?}, and was told to quit: ended {ended}"
+            "NVDA did not exit in {after:?}, so it is ended with its launch at the run's cleanup"
         )))
     }
 

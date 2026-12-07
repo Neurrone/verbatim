@@ -323,7 +323,13 @@ fn recorded(
     let (recorder, clock) = Recorder::start(&mut command)?;
     recorder.input.tell(&reader(clock, ReaderEvent::Started))?;
     let timeline = scenario.timeline().clone();
-    let nvda = Nvda::start(&dir.join("nvda"), recorder.input.clone(), clock, timeline)?;
+    let nvda = Nvda::start(
+        &dir.join("nvda"),
+        |command, args| scenario.launch_unwindowed(command, args).map(|_| ()),
+        recorder.input.clone(),
+        clock,
+        timeline,
+    )?;
     let run = Run {
         nvda,
         recorder,
@@ -476,11 +482,9 @@ impl RequestSink for AlwaysIdle {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
     use std::io::{BufRead, BufReader, Write as _};
     use std::net::{Shutdown, TcpListener, TcpStream};
     use std::os::windows::process::CommandExt as _;
-    use std::rc::Rc;
     use std::thread;
 
     use verbatim_capture::markers::{Markers, Told};
@@ -490,7 +494,6 @@ mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
-    use crate::nvda_capture::Ending;
 
     /// The capture's end of a connection, as NVDA's plugin has it.
     struct Plugin(TcpStream);
@@ -536,13 +539,9 @@ mod tests {
         });
         plugin.send(r#"[1,"helper",4242]"#);
         plugin.send(r#"[1,"ready","2026.1"]"#);
-        let ending = Ending {
-            after: Duration::from_secs(20),
-            quit: Box::new(|| panic!("it exits by itself")),
-        };
         let nvda = Nvda::connected(
             stream,
-            ending,
+            Duration::from_secs(20),
             recorder.input.clone(),
             clock,
             Timeline::new(),
@@ -757,33 +756,26 @@ mod tests {
     }
 
     #[test]
-    fn an_nvda_that_does_not_exit_is_told_to_quit() {
+    fn an_nvda_that_does_not_exit_is_an_error_left_to_the_cleanup() {
         let folder = TempFolder::new("e2e-nvda-run-quit");
-        // This one never hears that it is told no more.
-        let (mut run, plugin) = run(&folder, |_, number| quiet(number));
+        let (run, plugin) = run(&folder, |_, number| quiet(number));
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
         let address = listener.local_addr().expect("an address");
+        // This one never hears that it is told no more.
         let mut deaf = Plugin(TcpStream::connect(address).expect("connects"));
         deaf.send(r#"[1,"ready","2026.1"]"#);
         let (stream, _) = listener.accept().expect("accepts");
-        let told = Rc::new(Cell::new(0));
-        let quit = {
-            let told = told.clone();
-            move || {
-                told.set(told.get() + 1);
-                deaf.0.shutdown(Shutdown::Both)
-            }
-        };
-        let ending = Ending {
-            after: Duration::ZERO,
-            quit: Box::new(quit),
-        };
         let input = run.recorder.input.clone();
-        let deaf = Nvda::connected(stream, ending, input, run.clock, Timeline::new())
+        let mut nvda = Nvda::connected(stream, Duration::ZERO, input, run.clock, Timeline::new())
             .expect("it is ready");
-        run.nvda = deaf;
+        let error = nvda.exit().expect_err("it did not exit");
+        assert_eq!(
+            error.to_string(),
+            "NVDA did not exit in 0ns, so it is ended with its launch at the run's cleanup"
+        );
+        deaf.0.shutdown(Shutdown::Both).expect("ends");
+        drop(nvda);
         drop(run);
-        assert_eq!(told.get(), 1);
         drop(plugin);
     }
 }
