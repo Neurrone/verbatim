@@ -29,9 +29,15 @@ root crates/verbatim-speech/src/manager.rs SpeechManager
 root crates/verbatim-audio/src/notices.rs DeviceNotices
 root crates/verbatim-audio/src/silent.rs SilentDevice
 root crates/verbatim-synth-hosted/src/lib.rs HostedSynth
+root crates/verbatim-model/src/peer/batch.rs BatchStep
+root crates/verbatim-model/src/peer/batch.rs Condition
+root crates/verbatim-model/src/peer/batch.rs TextCondition
+root crates/verbatim-model/src/peer/batch.rs Candidates
 into verbatim-core-rewrite crates/verbatim-model/src/peer
 into verbatim-outpost-logic-rewrite crates/verbatim-reader-rules-rewrite/src
 into verbatim-listener-logic-rewrite crates/verbatim-reader-rules-rewrite/src
+macro crates/verbatim-model/src/peer/batch.rs Op
+macro crates/verbatim-core-rewrite/src/machinery/settings.rs Profile
 
 ## crates/verbatim-audio/src/notices.rs
 DeviceNotices.inner: Arc<Inner> -- owner
@@ -1284,8 +1290,26 @@ Subject::Item.index: u32 -- owner which of those items a step is about
 WindowOf::Handle.0: WindowHandle -- owner
 WindowOf::TopLevelOf.0: WindowHandle -- owner
 Sealed.0: () -- handle
+Point::Held.anchor: IdRef<Anchor> -- owner
+Point::Held.offset: u32 -- owner
+Point::Of.0: StepPlace -- owner
+Point::Of.1: PointOf -- owner
 Filters.kinds: BTreeSet<EventKind> -- owner
 Filters.ignored: BTreeSet<Pid> -- owner
+Candidates::Equal.0: IdRef<Node> -- owner
+Candidates::Equal.1: Vec<IdRef<Node>> -- owner
+Candidates::AtAddress.0: NonEmpty<IdRef<Node>> -- owner
+StepHolds.on: StepPlace -- owner
+StepHolds.check: Check -- owner
+Holds::Step.0: StepHolds -- owner
+Holds::NotAfter.point: Point -- owner
+Holds::NotAfter.than: Point -- owner
+Condition.test: StepHolds -- owner
+Condition.negated: bool -- owner
+TextCondition.test: Holds -- owner
+TextCondition.negated: bool -- owner
+BatchStep.step: S -- owner
+BatchStep.when: Option<S::Condition> -- owner
 Batch.steps: Vec<Op> -- owner
 
 ## crates/verbatim-model/src/peer/failure.rs

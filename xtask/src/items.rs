@@ -5,8 +5,9 @@
 //! It reads text, outside comments and string literals, with every item
 //! marked `#[cfg(test)]` blanked, and finds an item by a line that starts,
 //! after its visibility, with `struct`, `enum` or `union`. A field's type
-//! is its text with runs of white space made one space. Block comments and
-//! a type a macro writes are not read.
+//! is its text with runs of white space made one space. Block comments are
+//! not read, nor the fields of a type a macro writes: such an item is
+//! marked, by a `$` in its body, so that a walk that reaches it can say so.
 
 use std::collections::BTreeMap;
 
@@ -41,6 +42,9 @@ impl Declaration {
 pub(crate) struct Item {
     pub name: String,
     pub fields: Vec<Declaration>,
+    /// Whether a macro writes it: its body names a metavariable, so its
+    /// fields are not read.
+    pub macro_written: bool,
 }
 
 /// `source`'s lines without comments and string contents, each item marked
@@ -240,12 +244,14 @@ pub(crate) fn items(code: &[String]) -> Vec<Item> {
         let mut item = Item {
             name: name.clone(),
             fields: Vec::new(),
+            macro_written: false,
         };
         if let Some((open, bracket)) = open
             && let Some(close) = closing(&joined, open)
         {
             at = open + 1;
             let inner = &joined[at..close];
+            item.macro_written = inner.contains('$');
             if kind == "enum " {
                 item.fields = variants(&name, inner, at, &joined, start + 1);
             } else {
