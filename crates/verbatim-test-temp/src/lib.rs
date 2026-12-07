@@ -8,6 +8,22 @@
 //! there, so no two tests or runs ever share one, and a folder a failed run
 //! left is passed over and kept.
 
+// A test-only crate, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::fs;
 use std::io;
 use std::ops::Deref;

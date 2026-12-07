@@ -5,6 +5,27 @@
 //! each program run counted as the one call it is; a shape run again binds
 //! the program it built.
 
+// The scripted provider sleeps to stand in for a slow application.
+// These tests call Windows directly to drive and observe the program under
+// test.
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 #[path = "common/batch.rs"]
 mod batch;
 mod common;

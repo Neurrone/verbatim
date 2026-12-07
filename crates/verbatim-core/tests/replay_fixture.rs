@@ -7,6 +7,21 @@
 //! below is how it was produced and how a future intentional change to the
 //! scripted shapes regenerates it.
 
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
 #![expect(
     clippy::disallowed_types,
     clippy::disallowed_methods,

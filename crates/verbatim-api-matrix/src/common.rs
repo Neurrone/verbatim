@@ -634,6 +634,7 @@ impl Taskbar {
     /// # Panics
     ///
     /// When the desktop has none.
+    #[expect(unsafe_code, reason = "FindWindowW takes a raw class name")]
     pub fn find() -> Self {
         let turn = turn();
         let class: Vec<u16> = "Shell_TrayWnd".encode_utf16().chain([0]).collect();

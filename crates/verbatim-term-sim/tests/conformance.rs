@@ -4,6 +4,21 @@
 //! expectations `cargo xtask regenerate-terminal-conformance-expectations`
 //! recorded (`books/dev/src/explanation/design/terminal-model.md`, "Testing").
 
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
 #![expect(
     clippy::disallowed_methods,
     reason = "reads the conformance corpus: listed under the determinism rule's exceptions"

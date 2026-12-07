@@ -10,15 +10,11 @@
 //! D14, "Where the rules run"). Pure: no Windows dependency, no call and
 //! no clock.
 
+// This crate is deleted in the rewrite's deletion order
+// (`docs/roadmap/skeleton.md`, "Replaced and removed"), so its
+// violations of the panic-free lints are not fixed
+// (`docs/design/lints-and-unsafe.md`, section 1).
 #![allow(
-    clippy::map_unwrap_or,
-    reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
-)]
-#![forbid(unsafe_code)]
-// Non-test code never panics, overflows or truncates silently: arithmetic
-// is checked or saturating, indexing goes through `get`, and casts through
-// `From` or `TryFrom`. Tests are exempt, since a panic is how a test fails.
-#![deny(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
     clippy::exit,
@@ -27,30 +23,15 @@
     clippy::panic,
     clippy::panic_in_result_fn,
     clippy::string_slice,
-    clippy::todo,
-    clippy::unimplemented,
     clippy::unreachable,
     clippy::unwrap_in_result,
     clippy::unwrap_used
 )]
-#![cfg_attr(
-    test,
-    allow(
-        clippy::arithmetic_side_effects,
-        clippy::as_conversions,
-        clippy::exit,
-        clippy::expect_used,
-        clippy::indexing_slicing,
-        clippy::panic,
-        clippy::panic_in_result_fn,
-        clippy::string_slice,
-        clippy::todo,
-        clippy::unimplemented,
-        clippy::unreachable,
-        clippy::unwrap_in_result,
-        clippy::unwrap_used
-    )
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
 )]
+#![forbid(unsafe_code)]
 
 pub mod class;
 pub mod dialog;

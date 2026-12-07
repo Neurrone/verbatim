@@ -32,6 +32,21 @@
 //! outpost hears Notepad's events here, for the watch, and tells Core
 //! nothing of them).
 
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
 #![allow(
     clippy::map_unwrap_or,
     reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"

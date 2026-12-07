@@ -13,6 +13,26 @@
 //! same order, are the same; the one activation selects an item, which a
 //! second selection leaves as it is.
 
+// The scripted provider sleeps to stand in for a slow application.
+// These tests call Windows directly to drive and observe the program under
+// test.
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
 #![cfg_attr(
     feature = "faults",
     expect(dead_code, reason = "the fault build runs only the faulted cases")

@@ -11,6 +11,24 @@
 //! runs: the attach mode and mockapp's harness. The message layer every end shares is
 //! `verbatim_process::message`.
 
+// This crate is deleted in the rewrite's deletion order
+// (`docs/roadmap/skeleton.md`, "Replaced and removed"), so its
+// violations of the panic-free lints are not fixed
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used,
+    unsafe_code
+)]
 #![allow(
     clippy::map_unwrap_or,
     reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"

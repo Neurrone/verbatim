@@ -70,6 +70,23 @@
 //! which Rust's named threads set); a process is named by the `.exe` image
 //! the trace saw loaded in it.
 
+// A developer's tool, never shipped or run by Verbatim, held to the
+// test code's rules (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used,
+    unsafe_code
+)]
+
 mod server;
 mod symbols;
 

@@ -5,6 +5,13 @@
 # covered crate keeps an identical copy of this file, which `cargo xtask ci`
 # checks, since Clippy has no include.
 
+# Tests may panic, since a panic is how a test fails
+# (`docs/design/lints-and-unsafe.md`, section 1).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order depends on a random seed: use a BTreeMap" },
     { path = "std::collections::HashSet", reason = "iteration order depends on a random seed: use a BTreeSet" },

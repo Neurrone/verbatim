@@ -7,6 +7,27 @@
 //! Every test runs through the UIA test runner (`common/harness.rs`), each
 //! in a process of its own on a desktop of its own.
 
+// The scripted provider sleeps to stand in for a slow application.
+// These tests call Windows directly to drive and observe the program under
+// test.
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/harness.rs"]

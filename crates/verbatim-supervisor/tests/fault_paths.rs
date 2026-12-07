@@ -10,6 +10,25 @@
 //! `main` recognizes each command line. It arms fault points, so only
 //! `cargo xtask faults` builds it, and its tests run one after another.
 
+// These tests call Windows directly to drive and observe the program under
+// test.
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::io::BufReader;
 use std::time::Duration;
 

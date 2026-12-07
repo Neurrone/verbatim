@@ -1,0 +1,14 @@
+# Clippy's settings for every crate without a `clippy.toml` of its own; the
+# crates on a reducer's path keep the determinism copy, which repeats the
+# test exemptions below, since Clippy reads only the nearest file.
+
+# Tests may panic, since a panic is how a test fails
+# (`docs/design/lints-and-unsafe.md`, section 1).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "a fixed sleep guesses at time: wait for evidence, a due or a timer; code that paces work on purpose says why in an `#[expect]`" },
+]

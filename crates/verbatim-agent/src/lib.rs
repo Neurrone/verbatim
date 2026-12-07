@@ -29,6 +29,23 @@
 //! suite) can drive an agent in-process, plus a thin `verbatim-agent.exe`
 //! binary that the suite's runs start.
 
+// A test-only crate, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used,
+    unsafe_code
+)]
+
 pub mod capture;
 mod clock;
 pub mod desktop;

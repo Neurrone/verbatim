@@ -23,6 +23,29 @@
 //! is finished whole, and only then is a cancelled utterance stopped, so
 //! the pipe never holds part of a frame (section 4.3).
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+// Its Windows calls are made here until the shared safe wrappers take them
+// (`docs/design/lints-and-unsafe.md`, section 5, "Safe wrappers"), which is
+// open work in the skeleton phase.
+#![allow(unsafe_code)]
+
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;

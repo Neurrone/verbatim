@@ -10,6 +10,25 @@
 //! later utterance of the same host need not: `OneCore` carries state from
 //! one utterance to the next.)
 
+// These tests call Windows directly to drive and observe the program under
+// test.
+// Test code may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::cell::Cell;
 use std::ops::ControlFlow;
 use std::path::PathBuf;

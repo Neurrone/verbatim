@@ -8,6 +8,22 @@
 //! the executables, where the suite's staging copies them from as it copies
 //! `mockapp.exe`.
 
+// A build script reports a failure by panicking, which fails the build
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;

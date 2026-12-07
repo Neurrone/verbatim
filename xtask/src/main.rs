@@ -99,6 +99,25 @@
 //! `trace start` and `trace stop` record a WPR trace of the CPU's
 //! scheduling through two elevated tasks. See `xtask/src/trace.rs`.
 
+// Its commands poll external processes and pace measurements.
+// A developer's tool, never shipped or run by Verbatim, held to the
+// test code's rules (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::env;
 use std::process::{Command, ExitCode};
 use std::str;

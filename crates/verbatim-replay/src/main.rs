@@ -6,6 +6,24 @@
 //! It first prints the commit the dump's build and its own were made from,
 //! with a warning when they differ or either had uncommitted changes.
 
+// This crate is deleted in the rewrite's deletion order
+// (`docs/roadmap/skeleton.md`, "Replaced and removed"), so its
+// violations of the panic-free lints are not fixed
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
