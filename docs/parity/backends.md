@@ -18,9 +18,9 @@ NVDA judges whether a focus's window is UI Automation's once, as the event arriv
 
 Verbatim: the focus job judges it once, at its first turn in Core's queue, against the verdict standing then (`api_at_first_turn`, `machinery/focus.rs`), so a verdict that stood as the focus was told can end while the job waits behind earlier ones. The listener's probe stands for the same half second, so a UI Automation focus told inside it carries no probe, and with no verdict standing at the job's turn it is judged not native and dropped. An MSAA focus with none asks for a probe of its own.
 
-What users hear: moving quickly through a list in a UI Automation window, a focus told just before its window's verdict ends, whose job starts just after, is not announced. NVDA says it, as "beta 2 of 4"; Verbatim says nothing. The fix that matches NVDA judges the window as the tell arrives, as the queue judges its class (`dropped_on_arrival`), and waits for Dickson's ruling.
+What users hear: moving quickly through a list in a UI Automation window, a focus told just before its window's verdict ends, whose job starts just after, is not announced. NVDA says it, as "beta 2 of 4"; Verbatim says nothing. Verbatim is to match NVDA: the window is judged as the tell arrives, as the queue judges its class (`dropped_on_arrival`), against the verdict standing then (Dickson, 2026-12-08). Until that is built, Verbatim judges at the job's first turn, as above.
 
-**Pending**: built with no recorded decision.
+**Approved** to match NVDA (Dickson, 2026-12-08); not yet built.
 
 ### UIA timeouts
 
