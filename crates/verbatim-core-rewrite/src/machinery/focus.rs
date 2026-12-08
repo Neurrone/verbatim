@@ -150,6 +150,19 @@ enum Reach {
     Unfound,
 }
 
+/// What the program's focus read found of the focus a job commits.
+#[derive(Debug)]
+enum NodeFound {
+    /// Its node.
+    Node(IdRef<Node>),
+    /// No node: its program reports another element focused, or the read
+    /// failed.
+    Unfound,
+    /// No node, since the reader asked ended: the focus is committed
+    /// detached, so that the program's new outpost attaches it again.
+    ReaderEnded,
+}
+
 /// The review position in the committed focus, which is the navigator
 /// while the navigator follows the focus and no object navigation is built
 /// (`api.py` 189 to 190 and 235 to 291): it belongs to one commit, which
@@ -824,9 +837,14 @@ impl Focus {
     /// of one run of one outpost: a walk never crosses a process, and a
     /// run's end runs in turn before any later run is served.
     pub(in crate::machinery) fn ended(&mut self, ended: PeerGeneration) {
-        if !self.holds_of(ended) {
-            return;
+        if self.holds_of(ended) {
+            self.detach();
         }
+    }
+
+    /// The live focus keeps its line and drops every node, its watch and
+    /// its late results.
+    fn detach(&mut self) {
         let Now::Live(live) = std::mem::replace(&mut self.now, Now::Starting) else {
             return;
         };
@@ -1098,20 +1116,26 @@ struct Lent {
 }
 
 impl Shared {
-    /// Commits the focus, found as `node` or not, with its watch and no
-    /// review position, naming each entry's program as its answer read it.
+    /// Commits the focus, `found` as a node or not, with its watch and no
+    /// review position, naming each entry's program as its answer read it;
+    /// detached once committed when the reader asked for its node ended.
     fn commit_focus(
         &mut self,
-        node: Option<IdRef<Node>>,
+        found: NodeFound,
         commit: Commit<Unnamed>,
     ) -> (Lent, Vec<UtteranceId>) {
         let commit = commit.named();
         let generation = self.core.focus.next();
-        let reach = match node {
-            Some(node) => self.reach(generation, node),
-            None => Reach::Unfound,
+        let ended = matches!(found, NodeFound::ReaderEnded);
+        let reach = match found {
+            NodeFound::Node(node) => self.reach(generation, node),
+            NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
         };
-        self.core.commit(generation, commit, reach)
+        let committed = self.core.commit(generation, commit, reach);
+        if ended {
+            self.core.focus.detach();
+        }
+        committed
     }
 
     /// The focus of the commit `generation`, found as `node`, watched.
@@ -1645,13 +1669,14 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
         };
         let node = match found {
             Ok((identity, node)) => match (&identity, &heard.element.identity) {
-                (Some(focused), Some(read)) if focused.is(read) => Some(node),
-                _ => None,
+                (Some(focused), Some(read)) if focused.is(read) => NodeFound::Node(node),
+                _ => NodeFound::Unfound,
             },
             Err(NotRead::Unanswered(why @ (Unanswered::NotResponding | Unanswered::Left))) => {
                 return Err(why.into());
             }
-            Err(NotRead::Unanswered(_) | NotRead::Step(_)) => None,
+            Err(NotRead::Unanswered(Unanswered::ReaderEnded)) => NodeFound::ReaderEnded,
+            Err(NotRead::Unanswered(_) | NotRead::Step(_)) => NodeFound::Unfound,
         };
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions"), and the foreground entry that empties the last focus
@@ -1758,7 +1783,7 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
             met,
             accepted: Some(Accepted::Object(identity)),
         };
-        commit_and_run(&mut cx, Some(node), commit).await;
+        commit_and_run(&mut cx, NodeFound::Node(node), commit).await;
         return Ok(());
     }
 }
@@ -1833,10 +1858,10 @@ fn met(end: WalkEnd, places: &[usize]) -> Result<Option<usize>, Unanswered> {
 /// the `FocusEntered` list for each ancestor entered, outermost first, and
 /// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
-async fn commit_and_run(cx: &mut Cx, node: Option<IdRef<Node>>, commit: Commit<Unnamed>) {
+async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) {
     let cuts = commit.met.is_none();
     let (Lent { gained, entered }, expired) =
-        cx.with(true, |shared| shared.commit_focus(node, commit));
+        cx.with(true, |shared| shared.commit_focus(found, commit));
     // A cut has already ended every utterance a cull would name.
     if cuts {
         cx.with(true, Shared::cut);
@@ -1925,7 +1950,7 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
         met,
         accepted: None,
     };
-    commit_and_run(cx, Some(node), commit).await;
+    commit_and_run(cx, NodeFound::Node(node), commit).await;
     Ok(())
 }
 

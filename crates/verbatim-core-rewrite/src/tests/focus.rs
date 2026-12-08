@@ -565,6 +565,35 @@ fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     assert_eq!(rig.read(|core| core.focus().kept_ids()), [None, None]);
 }
 
+/// The focus's outpost ends while the focus job asks it for its focus: the
+/// focus is committed with no node, as its reader ended, and its program's
+/// new outpost attaches it again silently, as it does a focus detached
+/// after its commit.
+#[test]
+fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
+    let mut rig = rig();
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let walked = hears(&mut rig, 1, 1, &[2, 3], WalkEnd::Top);
+    assert_eq!(walked, ["ask 40 Read"]);
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone", "cut"]
+    );
+    assert_eq!(
+        rig.pass(std::time::Duration::ZERO),
+        ["open 40", "launch Outpost"]
+    );
+    let detached = Held {
+        detached: true,
+        node: None,
+        ..live(1, None, &[1, 2, 3])
+    };
+    assert_eq!(held(&mut rig), detached);
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
+}
+
 /// Another element focused, or a read that fails, leaves the focus detached.
 #[test]
 fn a_detached_focus_another_element_replaced_stays_detached() {

@@ -205,7 +205,9 @@ it, the job first pumps the committed focus's watch's waiting items, once; if
 a pumped item moved the focus, it starts again from the acceptance. Each item
 of the committed focus's watch becomes an event about `On::Focus`, the
 commit's `FocusHandle`. The `PeerEnded` entry detaches the focus when its
-node's reader ends. When an outpost comes up, the driver queues the reattach
+node's reader ends, and a focus whose program's focus was answered
+`ReaderEnded` is committed detached, so that its program's next outpost
+finds it. When an outpost comes up, the driver queues the reattach
 job, `focus::Job::reattach(run)`: if the focus is detached in a window `run`
 serves, it asks the new outpost for its focus (`plan::focus_of`), and if the
 focus is still detached under the same commit and the element read is the
