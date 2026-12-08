@@ -147,6 +147,9 @@ captures and troubleshooting.
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
     alignment and fuzzing.
+  - [speech-root.md](design/speech-root.md) — the product phase: the speech
+    root's one current utterance, its cuts, resumption and endings, feeding
+    the audio thread without waiting, synthesizer hosts and speech settings.
   - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for the
     product phase's terminal reader rebuilt on NVDA's loop, with Dickson's
     rulings on which terminal features it keeps.
