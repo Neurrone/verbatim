@@ -29,18 +29,17 @@ use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
     Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Tell, Time, ToListener, Told,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
-use verbatim_model::tell::TellWindow;
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
-    About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
+    About, CheckedElement, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
 };
 use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
@@ -170,8 +169,9 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
     };
     let taken = match kind {
         EventKind::NameChange => ids.object != CURSOR,
-        // A window's is taken of the one in front alone (ADR 0003).
-        EventKind::Show if of_window => msaa.front.window == ids.window,
+        // A window's is taken of the one in front alone (ADR 0003), so of
+        // none with nothing in front.
+        EventKind::Show if of_window => msaa.front.window == Some(ids.window),
         EventKind::Show => ids.object == CLIENT || ids.object > 0,
         EventKind::MsaaFocus
         | EventKind::Foreground
@@ -585,7 +585,6 @@ impl<E: Clone + Debug> Listener<E> {
             about,
             runtime_id,
             element,
-            place: of,
             programs,
             window,
             probe,
@@ -601,7 +600,7 @@ impl<E: Clone + Debug> Listener<E> {
         // whose record changed to a later run.
         let app = app.filter(|(_, workers)| passes && workers.check == slot);
         let Some((key, workers)) = app else {
-            return self.reader.crew.release(slot, vec![element]);
+            return self.reader.crew.release(slot, vec![element.into_element()]);
         };
         workers
             .probes
@@ -609,7 +608,12 @@ impl<E: Clone + Debug> Listener<E> {
         let probed = probe.map(|probe| (probe.window, probe));
         workers.probes.extend(probed);
         // A progress bar's change is spoken from what came with it.
-        let of = of.filter(|_| about.kind != EventKind::UiaProgress);
+        let element = match element {
+            CheckedElement::Placed(lent) if about.kind != EventKind::UiaProgress => Ok(lent),
+            element @ (CheckedElement::Placed(_) | CheckedElement::Unplaced(_)) => {
+                Err(element.into_element())
+            }
+        };
         let reading = workers.reading;
         // One released since is no one's last focus.
         let kept = kept.into_iter();
@@ -629,14 +633,16 @@ impl<E: Clone + Debug> Listener<E> {
         };
         // Told whenever it is checked: `passes` judged it as `tell` would,
         // and its process's record is the run it names.
-        if let Some(window) = of {
-            let lent = Lent { element, window };
-            let kept = self.reader.ids.keep(reading, lent, runtime_id.clone());
-            self.reader
-                .send_kept(kept, |token| tell(Told::Element { token, runtime_id }));
-        } else {
-            self.reader.crew.release(slot, vec![element]);
-            self.reader.send(tell(Told::Followed { runtime_id }));
+        match element {
+            Ok(lent) => {
+                let kept = self.reader.ids.keep(reading, lent, runtime_id.clone());
+                self.reader
+                    .send_kept(kept, |token| tell(Told::Element { token, runtime_id }));
+            }
+            Err(element) => {
+                self.reader.crew.release(slot, vec![element]);
+                self.reader.send(tell(Told::Followed { runtime_id }));
+            }
         }
     }
 

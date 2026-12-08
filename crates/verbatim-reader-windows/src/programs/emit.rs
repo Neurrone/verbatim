@@ -15,7 +15,7 @@ use verbatim_reader_rules_rewrite::platform::{End, RangeUnit};
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
 
-use super::shape::{Ends, Movement, Of, Reading, Shape, Spot};
+use super::shape::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 
 type Range = Reg<kind::TextRange>;
 type Flag = Reg<kind::Bool>;
@@ -194,7 +194,7 @@ pub fn program(
     b: &mut Builder,
     element: Reg<kind::Element>,
     ranges: &[Range],
-    shapes: &[Shape],
+    shapes: &Shapes,
 ) -> Registers {
     let pattern = b.get_text_pattern(element, false);
     let none = b.is_null(pattern);
@@ -211,7 +211,7 @@ pub fn program(
     // a text with none.
     let steps = b.if_(text, |b| {
         let mut done: Vec<Step> = Vec::new();
-        for shape in shapes {
+        for shape in shapes.iter() {
             let step = emit_step(b, cx, ranges, &done, shape);
             done.push(step);
         }
@@ -324,26 +324,50 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
 /// The range a spot names.
 #[expect(
     clippy::unreachable,
-    reason = "a plan names only a range it imported, and only a point an earlier step of the program reads (`Plan::spot`)"
+    reason = "a program imports every range it names, and `Shapes::push` takes a point of an earlier step only from one that reads it"
 )]
 fn at_spot(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], spot: Spot) -> Range {
-    match spot {
-        Spot::Start => edge(b, cx, End::Start),
-        Spot::End => edge(b, cx, End::Finish),
-        Spot::Imported(index) => match ranges.get(index) {
-            Some(range) => *range,
-            None => unreachable!("a plan names imported range {index}, which it did not import"),
-        },
-        Spot::Step(step, of) => match (done.get(step).map(|done| &done.read), of) {
-            (Some(Gathered::Caret(caret)), Of::Caret | Of::SelectionStart) => caret.caret,
-            (Some(Gathered::Caret(caret)), Of::SelectionEnd) => caret.selection_end,
-            (Some(Gathered::ReadText(text)), Of::ChunkStart) => text.first.start,
-            (Some(Gathered::ReadText(text)), Of::ChunkEnd) => text.end,
-            (Some(Gathered::Visible(visible)), Of::VisibleStart) => visible.start,
-            (Some(Gathered::Visible(visible)), Of::VisibleEnd) => visible.end,
-            (Some(Gathered::Move(moved)), Of::Moved) => moved.to,
-            (read, of) => unreachable!("a plan names {of:?} of step {step}, which reads {read:?}"),
-        },
+    let range = match spot {
+        Spot::Start => return edge(b, cx, End::Start),
+        Spot::End => return edge(b, cx, End::Finish),
+        Spot::Imported(index) => ranges.get(index).copied(),
+        Spot::Step(step, of) => done.get(step).and_then(|done| done.read.point(of)),
+    };
+    // The limit of `Shapes`: `done` and `ranges` are built in the order of
+    // its steps and imports, but outside it.
+    range.unwrap_or_else(|| unreachable!("a program names {spot:?}, which it holds no range for"))
+}
+
+impl Gathered {
+    /// The point `of` its read, `None` for one it does not read.
+    const fn point(&self, of: Of) -> Option<Range> {
+        use Of::{
+            Caret, ChunkEnd, ChunkStart, Moved, SelectionEnd, SelectionStart, VisibleEnd,
+            VisibleStart,
+        };
+        match self {
+            Self::Caret(caret) => match of {
+                Caret | SelectionStart => Some(caret.caret),
+                SelectionEnd => Some(caret.selection_end),
+                ChunkStart | ChunkEnd | VisibleStart | VisibleEnd | Moved => None,
+            },
+            Self::ReadText(text) => match of {
+                ChunkStart => Some(text.first.start),
+                ChunkEnd => Some(text.end),
+                Caret | SelectionStart | SelectionEnd | VisibleStart | VisibleEnd | Moved => None,
+            },
+            Self::Visible(visible) => match of {
+                VisibleStart => Some(visible.start),
+                VisibleEnd => Some(visible.end),
+                Caret | SelectionStart | SelectionEnd | ChunkStart | ChunkEnd | Moved => None,
+            },
+            Self::Move(moved) => match of {
+                Moved => Some(moved.to),
+                Caret | SelectionStart | SelectionEnd | ChunkStart | ChunkEnd | VisibleStart
+                | VisibleEnd => None,
+            },
+            Self::ReadRange(_) | Self::Select | Self::ComparePoints(_) => None,
+        }
     }
 }
 

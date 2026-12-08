@@ -6,13 +6,14 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{BatchStep, Done, Op, Point, Read, ReadText, Subject};
 use verbatim_model::peer::fixtures::{request, text};
+use verbatim_model::peer::window::{TellWindow, WindowFacts};
 use verbatim_model::peer::{
     Ask, Assignment, Follow, FromOutpost, IdRef, OutpostAsk, ProcessRun, Time, ToAssignedOutpost,
     ToUnassignedOutpost,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
-use verbatim_model::tell::{AcceptanceFacts, Payload, TellWindow};
+use verbatim_model::tell::Payload;
 use verbatim_model::{Pid, TextDetails, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
@@ -286,7 +287,7 @@ impl Served {
         follow: u64,
         kind: EventKind,
         element: Element,
-        hung: Option<Box<AcceptanceFacts>>,
+        hung: Option<Box<WindowFacts>>,
     ) {
         let mut platform = self.bench.platform(self.now);
         let runtime_id = platform.runtime_id(&element).expect("an id");

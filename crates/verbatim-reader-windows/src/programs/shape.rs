@@ -157,6 +157,49 @@ pub enum Shape {
     },
 }
 
+/// A program's steps, each by its shape, in order: the program cache's key.
+/// Every point a step takes of an earlier step's read names a step before
+/// it that reads that point, as [`Shapes::push`] checks; the ranges it
+/// imports are numbered outside it, as they are found.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Shapes(Vec<Shape>);
+
+impl Shapes {
+    /// None yet.
+    pub const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Takes `shape` as the next step, or gives it back when one of its
+    /// points names no step before it, or a point that step does not read.
+    ///
+    /// # Errors
+    ///
+    /// `shape`, not taken.
+    pub fn push(&mut self, shape: Shape) -> Result<(), Shape> {
+        let read = |spot| match spot {
+            Spot::Step(step, of) => self.0.get(step).is_some_and(|before| of.read_by(before)),
+            Spot::Start | Spot::End | Spot::Imported(_) => true,
+        };
+        if shape.spots().into_iter().all(read) {
+            self.0.push(shape);
+            Ok(())
+        } else {
+            Err(shape)
+        }
+    }
+
+    /// Its steps' shapes, in order.
+    pub fn iter(&self) -> std::slice::Iter<'_, Shape> {
+        self.0.iter()
+    }
+
+    /// Whether it has no step.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 impl Shape {
     /// Its points.
     pub fn spots(&self) -> Vec<Spot> {

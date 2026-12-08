@@ -63,7 +63,12 @@ the next step by calls (`Next::Calls`), or take what a program read
   is not the text's start or end or an earlier step's of the same program by
   calls (`Segment::import_point`). The shapes of the steps, everything but
   the imports, are the key of the worker's `ProgramCache`, so a run of the
-  same shape runs the built program with its own imports.
+  same shape runs the built program with its own imports. They are held as
+  `Shapes`, whose one way in, `Shapes::push`, refuses a step taking a point
+  of a step not before it, or one that step does not read. The emitter's
+  `at_spot` still looks the point up in the steps it emitted and the ranges
+  imported, which are built in the same order outside `Shapes`, so it keeps
+  one `unreachable!` for a miss (Claude, 2026-12-08).
 - Each step's emitter (`programs/emit.rs`) is the program's form of the text
   adapter's methods, call for call, and its answer is read into the same
   `Raw` the call gatherer fills (`programs/read.rs`), which one assembly

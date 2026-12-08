@@ -380,5 +380,5 @@ names_no_ids!(
     crate::request::MsaaIds,
     crate::request::Probe,
     crate::tell::Payload,
-    crate::tell::TellWindow,
+    super::window::TellWindow,
 );

@@ -1551,6 +1551,25 @@ Checked.keyboard_focus: Option<Read<bool>> -- owner whether a told element had t
 Checked.kept: Kept -- owner the elements the listener keeps with a told element's runtime id
 Kept.0: Vec<(IdRef<Token>, Read<bool>)> -- owner each kept element with whether it still had the keyboard focus
 
+## crates/verbatim-model/src/peer/window.rs
+WindowFacts.window: WindowFacet -- cache-of-application-data
+WindowFacts.parent_class: Option<String> -- cache-of-application-data
+WindowFacts.root: WindowFacet -- cache-of-application-data
+WindowFacts.root_owner: WindowFacet -- cache-of-application-data
+WindowFacts.window_topmost: bool -- cache-of-application-data
+WindowFacts.root_topmost: bool -- cache-of-application-data
+WindowFacts.foreground: Option<WindowHandle> -- cache-of-application-data
+WindowFacts.foreground_root_owner: Option<WindowHandle> -- cache-of-application-data
+WindowFacts.window_to_foreground: Relation -- cache-of-application-data
+WindowFacts.root_owner_to_foreground: Relation -- cache-of-application-data
+WindowFacts.root_owner_is_foregrounds: bool -- cache-of-application-data
+WindowFacts.active_window: Option<WindowHandle> -- cache-of-application-data
+WindowFacts.window_to_active: Relation -- cache-of-application-data
+WindowFacts.desktop: bool -- cache-of-application-data
+WindowFacts.hidden_frame: bool -- cache-of-application-data
+WindowFacts.hidden_frame_owned: bool -- cache-of-application-data
+TellWindow::Found.0: Box<WindowFacts> -- cache-of-application-data
+
 ## crates/verbatim-outpost-logic-rewrite/src/lib.rs
 Request::Waiting.0: Watch -- owner
 Request::Waiting.1: Box<Run> -- request-table
@@ -1786,7 +1805,7 @@ About.kind: EventKind -- owner
 About.process: Pid -- owner
 About.program: Option<Program> -- cache-of-application-data
 About.at: Time -- owner
-About.hung: Option<Box<AcceptanceFacts>> -- cache-of-application-data
+About.hung: Option<Box<WindowFacts>> -- cache-of-application-data
 About.cached: PropertyValues -- cache-of-application-data
 About.payload: Payload -- owner
 EventCheck.about: About -- owner
@@ -1795,13 +1814,14 @@ EventCheck.runtime_id: RuntimeId -- owner
 EventCheck.probes: BTreeMap<WindowHandle, Probe> -- ordered-snapshot ListenedApp.probes, as the check was given
 CheckedEvent.about: About -- owner
 CheckedEvent.runtime_id: RuntimeId -- owner
-CheckedEvent.element: UnopenedElement<E> -- handle
-CheckedEvent.place: Option<NodeWindow> -- cache-of-application-data
+CheckedEvent.element: CheckedElement<E> -- handle
 CheckedEvent.programs: Programs -- cache-of-application-data
 CheckedEvent.window: TellWindow -- cache-of-application-data
 CheckedEvent.probe: Option<Probe> -- cache-of-application-data
 CheckedEvent.keyboard_focus: Option<Read<bool>> -- cache-of-application-data
 CheckedEvent.kept: Vec<(Id, Read<bool>)> -- cache-of-application-data
+CheckedElement::Placed.0: Lent<E> -- handle
+CheckedElement::Unplaced.0: UnopenedElement<E> -- handle
 
 ## crates/verbatim-reader-rules-rewrite/src/execute.rs
 Unanswered::Refused.0: StepRefusal -- owner
@@ -1832,6 +1852,13 @@ Outbox.handled: Handled -- owner
 Outbox.waiting: VecDeque<M> -- own-outbound-record
 
 ## crates/verbatim-reader-rules-rewrite/src/platform.rs
+WindowFacts.class: String -- cache-of-application-data
+WindowFacts.process: Option<Pid> -- cache-of-application-data
+WindowFacts.program: Option<Pid> -- cache-of-application-data
+WindowFacts.thread: ThreadId -- cache-of-application-data
+WindowFacts.visible: bool -- cache-of-application-data
+WindowFacts.topmost: bool -- cache-of-application-data
+WindowFacts.hidden_frame: bool -- cache-of-application-data
 UnopenedElement.element: Option<E> -- handle
 UnopenedElement.stray: fn(E) -- handle
 

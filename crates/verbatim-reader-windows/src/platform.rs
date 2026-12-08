@@ -531,9 +531,9 @@ impl<M: Programs> Platform for WinPlatform<M> {
             return None;
         }
         let reads = ReadOnce::new(&SystemReads);
-        // The class first, then the owner: a window destroyed after its
-        // class was read has no owner thread, and is none.
-        let class = reads.class(handle);
+        // A window whose class Windows does not give is none, as is one
+        // with no owner thread.
+        let class = verbatim_win32::window::class_name(handle)?;
         let node = node_window(&reads, handle);
         let thread = ThreadId::new(node.thread)?;
         let program = match node.program {

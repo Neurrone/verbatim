@@ -7,8 +7,9 @@ use std::sync::{Arc, mpsc};
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::fixtures::request;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::property::PropertyId;
-use verbatim_model::tell::{Payload, TellWindow};
+use verbatim_model::tell::Payload;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_windows::events::{self, FollowHeard};
 

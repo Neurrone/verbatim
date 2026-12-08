@@ -30,7 +30,12 @@ each idle worker its next job.
 - `Ids` is the objects Core has references to. A worker keeps the objects its
   steps read, each by an id of its own; abandoning it loses them. An
   event's element is kept by the reducer and lent to whichever worker reads it,
-  so no worker's end loses it (Claude, 2026-12-04). Keeping it gives a
+  so no worker's end loses it (Claude, 2026-12-04). It is kept as a `Lent`,
+  its element with one of two windows: a checked event's
+  `CheckedElement::Placed`, with the window the check that found the
+  element found it in, or `Lent::of_kept`, with the window of a `KeptNode`,
+  the node whose follow heard the event as `Ids::kept_node` gives it. No
+  other window can be given a `Lent`. Keeping it gives a
   `Kept<E>`, which holds the element and its minted id; only sending the
   message that tells it (`Reader::send_kept`) records it among the ids, so
   no element is kept for a message not sent. A `Kept` dropped untold
@@ -143,8 +148,9 @@ its order. `Crew::check` replaces a waiting check that the new event merges
 with, so a flood costs no calls. The elements of earlier events it compares with
 are looked up as a worker takes it (`Crew::dispatch`).
 
-`Front` is what is in front as a callback reads it. `Front::judge` says by it
-whether a window is in front or under the window that is, with no call.
+`Front` is what is in front as a callback reads it, each window `None` where
+Windows names none. `Front::judge` says by it whether a window is in front or
+under the window that is, with no call; no window stands to a missing one.
 
 `Heard` is what a callback posts, built by one builder for the product's
 callbacks and the replay alike: `uia_heard` from a UI Automation event's sender,

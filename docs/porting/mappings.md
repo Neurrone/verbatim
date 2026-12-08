@@ -151,7 +151,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `api.getFocusObject()` | the committed focus, `core.focus()`, read through `cx.read`; its node only as a `FocusNode` |
 | `eventHandler.lastQueuedFocusObject` | the last queued focus or the last focus accepted, as the rule needs ([idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed)) |
 | `api.getForegroundObject()` | `Foreground`, read through `cx.read` |
-| `winUser.getForegroundWindow()` | the event's `AcceptanceFacts.foreground` ([idioms](idioms-focus.md#live-system-read-at-judgement-time)) |
+| `winUser.getForegroundWindow()` | the event's `WindowFacts.foreground`, `None` for 0 ([idioms](idioms-focus.md#live-system-read-at-judgement-time)) |
 | `api.getNavigatorObject()`, `api.setNavigatorObject()` | the navigator record, read through `cx.read`, changed through its transition in `cx.change` |
 | `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or nothing inside a caret watch, which a waiting focus ends by itself ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | `scriptHandler.isScriptWaiting()` | a predicate over `Queue` read through `cx.read`, or nothing inside a caret watch, which a waiting command ends by itself ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |

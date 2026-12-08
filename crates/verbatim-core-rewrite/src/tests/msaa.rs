@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{Checked, FromListener, Outcome, ProcessKey, Tell, Told, fixtures};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds, Probe};
-use verbatim_model::tell::TellWindow;
 use verbatim_model::{State, StateSet, WindowHandle};
 
 use super::Did;

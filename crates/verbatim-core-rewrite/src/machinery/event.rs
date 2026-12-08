@@ -6,12 +6,13 @@
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Malformed;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Checked, IdRef, Identity, ProcessKey, Tell, ThreadId, Time, Token, Told,
 };
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::MsaaIds;
-use verbatim_model::tell::{Payload, TellWindow};
+use verbatim_model::tell::Payload;
 
 /// An event as told, about its object `O`.
 #[derive(Debug)]

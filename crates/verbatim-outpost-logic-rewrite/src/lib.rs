@@ -29,11 +29,11 @@ use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Op;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Answer, Ask, Assignment, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending,
     OutpostAsk, OutpostResult, RequestNumber, Time, ToAssignedOutpost, ToUnassignedOutpost, Told,
 };
-use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{Heard, Object};
@@ -515,13 +515,13 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 element,
                 runtime_id,
             } => {
-                let held = self.reader.ids.window(node.id());
-                if let Some(window) = held.filter(|_| caret && !terminal) {
+                let kept = self.reader.ids.kept_node(node.id());
+                if let Some(kept) = kept.filter(|_| caret && !terminal) {
                     // Core may read the caret in the element that told it,
                     // which the reading worker releases.
-                    let element = Lent { element, window };
+                    let lent = Lent::of_kept(element, &kept);
                     let slot = self.reading;
-                    let kept = self.reader.ids.keep(slot, element, runtime_id.clone());
+                    let kept = self.reader.ids.keep(slot, lent, runtime_id.clone());
                     let told = |token| tell(Told::Element { token, runtime_id });
                     return self.reader.send_kept(kept, told);
                 }

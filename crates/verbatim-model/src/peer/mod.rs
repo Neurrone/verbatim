@@ -17,6 +17,7 @@ mod program;
 pub mod set;
 pub mod step;
 pub mod tell;
+pub mod window;
 
 #[cfg(test)]
 mod tests;

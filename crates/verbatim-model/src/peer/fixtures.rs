@@ -16,9 +16,10 @@ use super::program::{
     AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, ThreadId,
 };
 use super::tell::{Tell, Told};
+use super::window::{TellWindow, WindowFacts};
 use crate::event_kind::EventKind;
 use crate::property::{PropertyAnswer, PropertyValues};
-use crate::tell::{AcceptanceFacts, Payload, Relation, TellWindow, WindowFacet};
+use crate::tell::{Payload, Relation, WindowFacet};
 use crate::{Pid, WindowHandle};
 
 /// A message as text, which tests compare: references cannot be compared.
@@ -198,19 +199,19 @@ pub fn window_of_class(handle: u64, class: &str) -> TellWindow {
         thread: 41,
     };
     let handle = WindowHandle(handle);
-    let facts = AcceptanceFacts {
+    let facts = WindowFacts {
         window: facet(),
-        parent_class: String::new(),
+        parent_class: None,
         root: facet(),
         root_owner: facet(),
         window_topmost: false,
         root_topmost: false,
-        foreground: handle,
-        foreground_root_owner: handle,
+        foreground: Some(handle),
+        foreground_root_owner: Some(handle),
         window_to_foreground: Relation::Equal,
         root_owner_to_foreground: Relation::Equal,
         root_owner_is_foregrounds: true,
-        active_window: handle,
+        active_window: Some(handle),
         window_to_active: Relation::Equal,
         desktop: false,
         hidden_frame: false,

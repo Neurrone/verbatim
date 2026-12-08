@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::window::{TellWindow, WindowFacts};
 use verbatim_model::peer::{
     Id, MergeKey, Merged, NodeWindow, ProcessKey, Program, ProgramOf, ServedBy, Tell, Time, Told,
 };
@@ -13,10 +14,10 @@ use verbatim_model::property::{
     Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
-use verbatim_model::tell::{AcceptanceFacts, Payload, Read, Relation, TellWindow, WindowFacet};
+use verbatim_model::tell::{Payload, Read, Relation, WindowFacet};
 use verbatim_model::{Pid, Role, WindowHandle};
 
-use crate::arena::Names;
+use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
 use crate::platform::{
     Access, Ancestor, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
@@ -48,7 +49,7 @@ pub struct About {
     /// When it arrived.
     pub at: Time,
     /// Its window, if that was hung then.
-    pub hung: Option<Box<AcceptanceFacts>>,
+    pub hung: Option<Box<WindowFacts>>,
     /// The properties its kind caches.
     pub cached: PropertyValues,
     /// What its kind brings beyond them.
@@ -133,38 +134,39 @@ pub struct Msaa {
     pub front: Front,
 }
 
-/// What Windows says is in front, each Windows' own null handle for none.
+/// What Windows says is in front, each `None` where Windows names none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Front {
     /// The foreground window.
-    pub window: WindowHandle,
+    pub window: Option<WindowHandle>,
     /// Its root owner.
-    pub root_owner: WindowHandle,
+    pub root_owner: Option<WindowHandle>,
     /// The active window of the foreground thread.
-    pub active: WindowHandle,
+    pub active: Option<WindowHandle>,
 }
 
 impl Front {
     /// What is in front now.
     pub fn read<P: Platform>(platform: &mut P) -> Self {
-        const NONE: WindowHandle = WindowHandle(0);
         let window = platform.foreground();
         let root_owner = window.and_then(|window| platform.ancestor(window, Ancestor::RootOwner));
         let thread = platform.foreground_thread();
         Self {
-            window: window.unwrap_or(NONE),
-            root_owner: root_owner.unwrap_or(NONE),
-            active: thread.and_then(|thread| thread.active).unwrap_or(NONE),
+            window,
+            root_owner,
+            active: thread.and_then(|thread| thread.active),
         }
     }
 
-    /// Has a window's facts say how it stands to what is in front.
-    pub fn judge(self, facts: &mut AcceptanceFacts) {
+    /// Has a window's facts say how it stands to what is in front. No window
+    /// stands to a missing one, as none does to NVDA's 0 for it
+    /// (`eventHandler.py` 537 and 544 to 553).
+    pub fn judge(self, facts: &mut WindowFacts) {
         // What is in front is top-level, so it is over what has it as root.
-        let relation = |window, root, to| match to {
-            to if to == window => Relation::Equal,
-            to if to == root => Relation::Under,
-            _ => Relation::Outside,
+        let relation = |window, root, to: Option<WindowHandle>| match to {
+            Some(to) if to == window => Relation::Equal,
+            Some(to) if to == root => Relation::Under,
+            Some(_) | None => Relation::Outside,
         };
         let (window, root) = (facts.window.handle, facts.root.handle);
         let root_owner = facts.root_owner.handle;
@@ -172,7 +174,7 @@ impl Front {
         facts.foreground_root_owner = self.root_owner;
         facts.window_to_foreground = relation(window, root, self.window);
         facts.root_owner_to_foreground = relation(root_owner, root_owner, self.window);
-        facts.root_owner_is_foregrounds = root_owner == self.root_owner;
+        facts.root_owner_is_foregrounds = self.root_owner == Some(root_owner);
         facts.active_window = self.active;
         facts.window_to_active = relation(window, root, self.active);
     }
@@ -368,10 +370,8 @@ pub struct CheckedEvent<E> {
     pub about: About,
     /// The runtime id of the element it names.
     pub runtime_id: RuntimeId,
-    /// The element.
-    pub element: UnopenedElement<E>,
-    /// Its nearest window, in which its root can keep it.
-    pub place: Option<NodeWindow>,
+    /// The element, in its nearest window when the check placed it there.
+    pub element: CheckedElement<E>,
     /// That window's owner ([`Programs`]).
     pub programs: Programs,
     /// That window's facts.
@@ -382,6 +382,27 @@ pub struct CheckedEvent<E> {
     pub keyboard_focus: Option<Read<bool>>,
     /// Whether each kept element still has it.
     pub kept: Vec<(Id, Read<bool>)>,
+}
+
+/// A checked event's element, with the nearest window the same check found
+/// it in, in which its root can keep it.
+#[derive(Debug)]
+pub enum CheckedElement<E> {
+    /// Found in its nearest window.
+    Placed(Lent<E>),
+    /// In no window the check found.
+    Unplaced(UnopenedElement<E>),
+}
+
+impl<E> CheckedElement<E> {
+    /// The element, let go of its window.
+    #[must_use]
+    pub fn into_element(self) -> UnopenedElement<E> {
+        match self {
+            Self::Placed(lent) => lent.into_element(),
+            Self::Unplaced(element) => element,
+        }
+    }
 }
 
 impl<E> EventCheck<E> {
@@ -414,8 +435,7 @@ impl<E: Clone> EventCheck<E> {
         let notification = about.kind == EventKind::UiaNotification;
         let focus = matches!(about.kind, EventKind::UiaFocus | EventKind::UiaMenuOpened);
         let mut found = CheckedEvent {
-            element: UnopenedElement::of::<P>(element.clone()),
-            place: None,
+            element: CheckedElement::Unplaced(UnopenedElement::of::<P>(element.clone())),
             programs: Programs::new(),
             window: TellWindow::NoWindow,
             about: about.clone(),
@@ -450,11 +470,11 @@ impl<E: Clone> EventCheck<E> {
         found.window = acceptance(platform, window);
         // The event's process was read as it was stamped.
         let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
-        found.place = place(platform, &mut reads, window)
-            .ok()
-            .map(|(window, _)| window);
-        if let Some(place) = &found.place {
-            named_programs(&mut found.programs, place);
+        let placed = place(platform, &mut reads, window).ok();
+        if let Some((place, _)) = placed {
+            named_programs(&mut found.programs, &place);
+            let element = found.element.into_element();
+            found.element = CheckedElement::Placed(Lent::new(element, place));
         }
         if focus {
             focus_reads(&about, platform, &element, &mut found);
@@ -571,17 +591,17 @@ pub fn acceptance<P: Platform>(platform: &mut P, window: WindowHandle) -> TellWi
     })
 }
 
-fn facts<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<AcceptanceFacts> {
+fn facts<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<WindowFacts> {
     let own = platform.window(window)?;
     let root = top(platform, window, Ancestor::Root)?;
     let root_owner = top(platform, window, Ancestor::RootOwner)?;
     let parent = platform.ancestor(window, Ancestor::Parent);
     let owner_hidden = platform.window(root_owner)?.hidden_frame;
     let front = Front::read(platform);
-    let mut facts = AcceptanceFacts {
+    let mut facts = WindowFacts {
         parent_class: parent
             .and_then(|parent| platform.window(parent))
-            .map_or_else(String::new, |parent| parent.class),
+            .map(|parent| parent.class),
         window_topmost: own.topmost,
         root_topmost: platform.window(root)?.topmost,
         foreground: front.window,
