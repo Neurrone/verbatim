@@ -34,10 +34,10 @@ use super::focus::{self, FocusHandle};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::{Kind, Teller};
 use super::links::{
-    self, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing, Deadline,
-    Delivered, Each, Ending, Generation, Halt, Integrity, Launch, LaunchTicket, Launched, Life,
-    ListenerTold, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed, Replied, ToChild,
-    UnassignedOutpost, Unsent,
+    self, Asking, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
+    Deadline, Delivered, Each, Ending, Generation, Halt, Integrity, Launch, LaunchTicket, Launched,
+    Life, ListenerTold, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed, Replied,
+    ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, WaitPoint, Waits};
@@ -1271,7 +1271,7 @@ impl Shared {
             }
             // As the reader would refuse it (`docs/design/protocol.md`,
             // change 3).
-            Ok((_, Err(_refused))) => {
+            Ok((_, Err(Asking::Steps(_) | Asking::Follow(_)))) => {
                 let unsent = PlanFault::unsent(posed.number);
                 self.log(Decision::Defect(Defect::Plan(unsent)));
                 self.deliver(out, posed.number, None, Err(Halt::Refused));
