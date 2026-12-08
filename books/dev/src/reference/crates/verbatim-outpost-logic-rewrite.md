@@ -22,7 +22,12 @@ state, `Request`:
   `Ping`, `Handled` and `Assign`, once (`Outpost::unassigned`); after it only
   requests, cancels and held views (`Outpost::assigned`). Either refuses a
   message of the other state (`Untaken`), and its executable decodes each
-  frame by the state, so such a frame ends it `Malformed`.
+  frame by the state, so such a frame ends it `Malformed`. `Outpost<E, R>`
+  holds its program's run as `R` inside its assigned state, from its
+  `Assign`: `unassigned` takes a `hold` that holds the run an `Assign`
+  names, and refuses the `Assign` with `Refused::Unheld` when it cannot. The
+  executable holds a `RunHeld` there, so the run's id names no other
+  process; a replay holds nothing (`hold_nothing`).
 - A `Barrier` is held until no watch waits and no worker has anything left to
   do but release, and is answered `Idle`. A `Ping` is answered `Pong` at once.
 - A follow has its record from when it arrives, before the reading worker looks

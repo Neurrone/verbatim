@@ -189,7 +189,13 @@ impl Outposting {
         let at = Time(now.0);
         let root = &mut self.root;
         let effects = match given {
-            OutpostGiven::Unassigned(message) => stepping(|| root.unassigned(&message, at)),
+            OutpostGiven::Unassigned(message) => {
+                let taken = stepping(|| root.unassigned(&message, at, outpost::hold_nothing));
+                taken.map_err(|refused| match refused {
+                    outpost::Refused::Untaken(untaken) => untaken,
+                    outpost::Refused::Unheld(never) => match never {},
+                })
+            }
             OutpostGiven::Assigned(message) => stepping(|| root.assigned(message, at)),
             OutpostGiven::Back(Back::Completed(worker, outcome)) => {
                 let input = outpost::Input::Completed(worker, outcome);

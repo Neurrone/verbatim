@@ -30,8 +30,8 @@ use std::fmt::Debug;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Op;
 use verbatim_model::peer::{
-    Answer, Ask, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending, OutpostAsk,
-    OutpostResult, RequestNumber, Time, ToAssignedOutpost, ToUnassignedOutpost, Told,
+    Answer, Ask, Assignment, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending,
+    OutpostAsk, OutpostResult, RequestNumber, Time, ToAssignedOutpost, ToUnassignedOutpost, Told,
 };
 use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
@@ -109,30 +109,63 @@ pub enum Stage {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Untaken(pub Stage);
 
-/// An outpost's root.
+/// Why an outpost with no program did not take a message of Core's.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused<X> {
+    /// Its state cannot take it.
+    Untaken(Untaken),
+    /// It is an `Assign` whose program could not be held, for this reason.
+    Unheld(X),
+}
+
+/// Its program, held as `R`, from its `Assign`: what its process holds of
+/// the program's run, so that the run's id names no other process.
 #[derive(Debug)]
-pub struct Outpost<E: Debug> {
+enum Program<R> {
+    /// It has none.
+    Unassigned,
+    /// It has its program.
+    Assigned {
+        #[expect(dead_code, reason = "held for the outpost's life, for its drop")]
+        run: R,
+    },
+}
+
+/// Holds nothing of an assigned program's run: for a root with no process
+/// of its own, such as a replay's.
+///
+/// # Errors
+///
+/// Never.
+#[must_use = "it is a hold"]
+pub const fn hold_nothing(_: &Assignment) -> Result<(), std::convert::Infallible> {
+    Ok(())
+}
+
+/// An outpost's root, which holds its program's run as `R`.
+#[derive(Debug)]
+pub struct Outpost<E: Debug, R = ()> {
     reader: Reader<E, FromOutpost>,
     reading: Slot,
-    stage: Stage,
+    program: Program<R>,
     /// The requests Core awaits that are more than a job, none while it is
     /// unassigned, which is asked none.
     requests: BTreeMap<RequestNumber, Request>,
 }
 
-impl<E: Clone + Debug> Default for Outpost<E> {
+impl<E: Clone + Debug, R> Default for Outpost<E, R> {
     fn default() -> Self {
         let mut reader = Reader::default();
         Self {
             reading: reader.crew.open(),
             reader,
-            stage: Stage::Unassigned,
+            program: Program::Unassigned,
             requests: BTreeMap::new(),
         }
     }
 }
 
-impl<E: Clone + Debug> Outpost<E> {
+impl<E: Clone + Debug, R> Outpost<E, R> {
     /// Takes an input, and says what to do.
     pub fn step(&mut self, input: Input<E>, now: Time) -> Vec<Effect<E, FromOutpost>> {
         match input {
@@ -152,28 +185,37 @@ impl<E: Clone + Debug> Outpost<E> {
     /// Which messages it takes now.
     #[must_use]
     pub const fn stage(&self) -> Stage {
-        self.stage
+        match self.program {
+            Program::Unassigned => Stage::Unassigned,
+            Program::Assigned { .. } => Stage::Assigned,
+        }
     }
 
-    /// Takes a message of Core's to an outpost with no program.
+    /// Takes a message of Core's to an outpost with no program; an
+    /// `Assign` holds its program's run by `hold` first.
     ///
     /// # Errors
     ///
-    /// It has its program, so it takes none.
-    pub fn unassigned(
+    /// It has its program, so it takes none; or `hold` could not hold the
+    /// run an `Assign` names.
+    pub fn unassigned<X>(
         &mut self,
         message: &ToUnassignedOutpost,
         now: Time,
-    ) -> Result<Vec<Effect<E, FromOutpost>>, Untaken> {
-        if self.stage != Stage::Unassigned {
-            return Err(Untaken(self.stage));
+        hold: impl FnOnce(&Assignment) -> Result<R, X>,
+    ) -> Result<Vec<Effect<E, FromOutpost>>, Refused<X>> {
+        if let Program::Assigned { .. } = self.program {
+            return Err(Refused::Untaken(Untaken(Stage::Assigned)));
         }
         let unheld = |handled| HeldView {
             handled,
             ids: std::collections::BTreeSet::new(),
         };
         match message {
-            ToUnassignedOutpost::Assign(_) => self.stage = Stage::Assigned,
+            ToUnassignedOutpost::Assign(assignment) => {
+                let run = hold(assignment).map_err(Refused::Unheld)?;
+                self.program = Program::Assigned { run };
+            }
             &ToUnassignedOutpost::Ping {
                 number, handled, ..
             } => {
@@ -195,8 +237,8 @@ impl<E: Clone + Debug> Outpost<E> {
         message: ToAssignedOutpost,
         now: Time,
     ) -> Result<Vec<Effect<E, FromOutpost>>, Untaken> {
-        if self.stage != Stage::Assigned {
-            return Err(Untaken(self.stage));
+        if let Program::Unassigned = self.program {
+            return Err(Untaken(Stage::Unassigned));
         }
         self.message(message, now);
         Ok(self.finish(now))
