@@ -626,7 +626,7 @@ pub(crate) async fn run_list<E: Carried>(
                 Ok(verdict) => Outcome::Verdict(verdict.clone()),
                 Err(Ended::GaveUp(why)) => {
                     if let Some(no_place) = why.no_place() {
-                        let fault = PlanFault::NoPlace(no_place);
+                        let fault = PlanFault::no_place(no_place);
                         cx.log(Decision::Defect(Defect::Plan(fault)));
                     }
                     Outcome::GaveUp(*why)

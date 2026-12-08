@@ -909,7 +909,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
 fn a_step_naming_another_plans_is_never_sent() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.defects = vec![Defect::Plan(PlanFault::NoPlace(NoPlace::OtherPlan))];
+    rig.defects = vec![Defect::Plan(PlanFault::no_place(NoPlace::OtherPlan))];
     rig.probe(|mut cx: Cx| async move {
         let (_, other) = plan();
         let (mut plan, _) = plan();

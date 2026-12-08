@@ -265,7 +265,10 @@ Decision::Unusable.0: PropertyId -- owner the property whose told value Core cou
 Decision::Defect.0: Defect -- owner
 NotKept::Late.0: FocusSlot -- owner the slot of the late result refused
 WatchEnd::Unanswered.0: Unanswered -- owner why a watch ended unanswered
-Defect::Plan.0: RequestNumber -- owner
+PlanFault.0: Fault -- owner
+Fault::Unsent.0: RequestNumber -- owner the request a refused batch never sent
+Fault::NoPlace.0: NoPlace -- owner how a step named a handle of no step of its plan
+Defect::Plan.0: PlanFault -- owner
 Defect::Misread.0: RequestNumber -- owner
 Defect::WroteMalformed.0: PeerGeneration -- owner
 Defect::NeverExited.0: PeerGeneration -- owner
@@ -323,6 +326,7 @@ Why::Unanswered.0: Unanswered -- owner the unanswered request a job gave up for
 Why::Step.0: StepFailed -- owner the failed step a job gave up for
 Why::Key.0: KeyEffect -- owner the key's effect a job gave up for
 Why::Work.0: WorkFailed -- owner the failed work a job gave up for
+Why::NoPlace.0: NoPlace -- owner the handle of no step a job gave up for
 
 ## crates/verbatim-core-rewrite/src/machinery/focus.rs
 Focus.now: Now -- owner the committed focus's lifecycle: none yet, committed, or its node's reader ended
@@ -1210,7 +1214,6 @@ Workers.probes: BTreeMap<WindowHandle, Probe> -- cache-of-application-data
 ListenedApp.key: ProcessKey -- cache-of-application-data the run of the process the record is of, read once as it is made
 ListenedApp.workers: Option<Workers> -- owner
 Listener.reader: Reader<E, FromListener> -- owner
-Listener.registering: Slot -- handle
 Listener.ignored: BTreeSet<Pid> -- configuration
 Listener.desktop: Desktop -- owner
 Listener.filters: Filters -- configuration
@@ -1505,7 +1508,6 @@ Request::Following.0: Id -- request-table
 Request::Following.1: Follow -- owner
 Outpost.reader: Reader<E, FromOutpost> -- owner
 Outpost.reading: Slot -- handle
-Outpost.registering: Slot -- handle
 Outpost.stage: Stage -- owner
 Outpost.requests: BTreeMap<RequestNumber, Request> -- request-table
 
@@ -1787,12 +1789,20 @@ Effect::End.0: WorkerId -- handle
 Effect::End.1: Outcome<E> -- owner
 Effect::Abandon.0: WorkerId -- handle
 Effect::Await.0: ProcessRun -- owner
+Effect::Register.0: Registering<E> -- owner
+Effect::Unregister.0: RequestNumber -- owner
+Effect::ReleaseOnRegistration.0: Vec<Transit<E>> -- handle
 Effect::Log.0: &'static str -- owner
 Effect::Defect.0: &'static str -- owner
 Reader.ids: Ids<E> -- owner
 Reader.stalled: bool -- owner
 Reader.crew: Crew<E, M> -- owner
 Reader.outbox: Outbox<M> -- owner
+
+## crates/verbatim-reader-rules-rewrite/src/registration.rs
+Registering::Follow.number: RequestNumber -- owner
+Registering::Follow.elements: Vec<FollowedElement<E>> -- owner
+Registering::Follow.group: FollowGroup -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/run.rs
 Found.nodes: Vec<Id> -- handle
@@ -1818,10 +1828,6 @@ Job::Look.0: Run -- owner
 Job::Look.1: Look -- owner
 Job::Check.0: Box<EventCheck<E>> -- owner
 Job::Open.0: Opening -- owner
-Job::Register.0: RequestNumber -- owner
-Job::Register.1: Vec<FollowedElement<E>> -- owner
-Job::Register.2: FollowGroup -- owner
-Job::Unregister.0: RequestNumber -- owner
 Job::Release.0: Vec<Id> -- handle
 Job::Release.1: Vec<Transit<E>> -- handle
 Opening.number: RequestNumber -- owner
@@ -1833,9 +1839,6 @@ Outcome::Ran.0: Run -- owner
 Outcome::Checked.0: Box<CheckedEvent<E>> -- owner
 Outcome::Opened.0: RequestNumber -- owner
 Outcome::Opened.1: Result<Opened<E>, Unanswered> -- owner
-Outcome::DesktopRegistered.0: Call<()> -- owner
-Outcome::Registered.0: RequestNumber -- owner
-Outcome::Registered.1: Call<()> -- owner
 
 ## crates/verbatim-speech/src/host.rs
 Mirror.state: Mutex<Description> -- owner

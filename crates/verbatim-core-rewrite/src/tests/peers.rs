@@ -1047,7 +1047,7 @@ fn a_follow_asked_of_the_listener_is_refused_unsent() {
     let last = rig.read(crate::Core::mint);
     // The read is the next request, its follow the one after.
     let follow = after_requests(last, 2);
-    rig.defects = vec![Defect::Plan(PlanFault::Unsent(follow))];
+    rig.defects = vec![Defect::Plan(PlanFault::unsent(follow))];
     let asked = rig.probe(|mut cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
         let found = cx.ask(Desktop, read.with_node()).await?;

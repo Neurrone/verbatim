@@ -164,7 +164,7 @@ impl Shared {
     /// The front job gave up, for this reason.
     pub(in crate::machinery) fn gave_up(&mut self, why: GaveUp) {
         if let Some(no_place) = why.no_place() {
-            self.log(Decision::Defect(Defect::Plan(PlanFault::NoPlace(no_place))));
+            self.log(Decision::Defect(Defect::Plan(PlanFault::no_place(no_place))));
         }
         if let Some(front) = self.core.queue.front() {
             self.log(Decision::GaveUp(front.job, front.point(), why));

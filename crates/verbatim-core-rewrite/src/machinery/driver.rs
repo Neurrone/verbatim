@@ -293,12 +293,28 @@ pub enum WatchEnd {
 
 /// How a plan broke a rule of the protocol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanFault {
+pub struct PlanFault(Fault);
+
+/// The rule a plan broke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fault {
     /// Its batch was refused, so this request was never sent.
     Unsent(RequestNumber),
     /// A step named a handle that names none of its steps, so its job gave
     /// up before it asked (`docs/design/protocol.md`, change 16).
     NoPlace(NoPlace),
+}
+
+impl PlanFault {
+    /// Its batch was refused, so the request `number` was never sent.
+    pub(crate) fn unsent(number: RequestNumber) -> Self {
+        Self(Fault::Unsent(number))
+    }
+
+    /// A step named a handle that names none of its steps, for this reason.
+    pub(crate) fn no_place(no_place: NoPlace) -> Self {
+        Self(Fault::NoPlace(no_place))
+    }
 }
 
 /// A defect of Core's own, on which the simulator fails a run.
@@ -1239,7 +1255,7 @@ impl Shared {
             }
             Err(why) => {
                 if why == Unanswered::Malformed {
-                    let unsent = PlanFault::Unsent(posed.number);
+                    let unsent = PlanFault::unsent(posed.number);
                     self.log(Decision::Defect(Defect::Plan(unsent)));
                 }
                 self.deliver(out, posed.number, None, Err(why.into()));
@@ -1309,7 +1325,7 @@ impl Shared {
             return;
         };
         let Ok(paired) = pair.ask(ask) else {
-            self.log(Decision::Defect(Defect::Plan(PlanFault::Unsent(number))));
+            self.log(Decision::Defect(Defect::Plan(PlanFault::unsent(number))));
             self.deliver(out, number, None, Err(Halt::Refused));
             return;
         };
