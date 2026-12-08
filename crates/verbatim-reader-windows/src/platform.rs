@@ -288,7 +288,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
     fn stray(element: Element) {
         tracing::error!(target: DEFECT_TARGET,
             thread = ?std::thread::current().name(),
-            "an element in transit was dropped on its way; the registration thread releases it");
+            "an unopened element was dropped on its way; the registration thread releases it");
         verbatim_uia::Registration::release_queued(Box::new(element));
     }
 

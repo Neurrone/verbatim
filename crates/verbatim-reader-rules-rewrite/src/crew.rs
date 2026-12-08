@@ -9,7 +9,7 @@ use verbatim_model::peer::{CancelReason, FromListener, RequestNumber};
 
 use crate::arena::Names;
 use crate::event::EventCheck;
-use crate::platform::Transit;
+use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::Role;
 use crate::run::Run;
@@ -155,7 +155,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     }
 
     /// Releases elements no one keeps.
-    pub fn release(&mut self, slot: Slot, elements: Vec<Transit<E>>) {
+    pub fn release(&mut self, slot: Slot, elements: Vec<UnopenedElement<E>>) {
         self.give(slot, Job::Release(Vec::new(), elements));
     }
 

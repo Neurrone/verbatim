@@ -93,13 +93,13 @@ fn property(id: i32) -> String {
 thread_local! {
     /// How many element references have been released on this thread.
     static RELEASED: Cell<u64> = const { Cell::new(0) };
-    /// How many elements in transit were dropped on their way on this
+    /// How many unopened elements were dropped on their way on this
     /// thread ([`WorldPlatform::stray`]).
     static STRAYED: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Runs `run`, checking that it drops no element in transit on its way: the
-/// test hook of [`crate::platform::Transit`]'s drop, which a root's step
+/// Runs `run`, checking that it drops no unopened element on its way: the
+/// test hook of [`crate::platform::UnopenedElement`]'s drop, which a root's step
 /// ([`stepping`]) and the bench's workers and registration thread are run
 /// under. A test's end drops what its reader holds, as a reader's process
 /// ends without releasing anything, and is not checked.
@@ -113,17 +113,17 @@ pub fn unstrayed<T>(run: impl FnOnce() -> T) -> T {
     let ran = run();
     // The count is modular by intent: only its change is read.
     let strayed = STRAYED.get().wrapping_sub(before);
-    assert_eq!(strayed, 0, "elements in transit were dropped on their way");
+    assert_eq!(strayed, 0, "unopened elements were dropped on their way");
     ran
 }
 
 /// Steps a root, on whose thread no element reference may be let go: a
 /// release can wait for its application. So every element a root takes, in
-/// a `Transit` or a copy it lends, ends in a worker's job.
+/// an `UnopenedElement` or a copy it lends, ends in a worker's job.
 ///
 /// # Panics
 ///
-/// When the step released one, or dropped one in transit.
+/// When the step released one, or dropped one unopened.
 #[track_caller]
 pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
     let before = RELEASED.get();

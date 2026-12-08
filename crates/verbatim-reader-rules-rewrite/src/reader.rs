@@ -12,7 +12,7 @@ use crate::arena::Names;
 use crate::crew::{Crew, Posted, Slot, WorkerId};
 use crate::ids::{Ids, Kept, Released};
 use crate::outbox::Outbox;
-use crate::platform::Transit;
+use crate::platform::UnopenedElement;
 use crate::role::Role;
 use crate::run::Run;
 use crate::worker::{Job, Outcome};
@@ -38,7 +38,7 @@ pub enum Effect<E: Debug, M: Role<E>> {
     /// Have the registration thread release elements that no worker keeps
     /// and no worker of their application can take: it may block, and is
     /// never abandoned.
-    ReleaseOnRegistration(Vec<Transit<E>>),
+    ReleaseOnRegistration(Vec<UnopenedElement<E>>),
     /// Log something that was dropped.
     Log(&'static str),
     /// Log a defect: something only a bug in the reader brings about, which

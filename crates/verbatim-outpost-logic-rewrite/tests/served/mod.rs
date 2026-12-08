@@ -17,7 +17,7 @@ use verbatim_model::{Pid, TextDetails, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
 use verbatim_reader_rules_rewrite::event::{About, Heard, Object};
-use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
+use verbatim_reader_rules_rewrite::platform::{Platform, UnopenedElement};
 use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform, stepping};
 use verbatim_world::{Deed, SimTime};
 
@@ -295,7 +295,7 @@ impl Served {
                     payload: Payload::None,
                 },
                 object: Object::Uia {
-                    element: Transit::of::<WorldPlatform>(element),
+                    element: UnopenedElement::of::<WorldPlatform>(element),
                     runtime_id: RuntimeId(runtime_id.0),
                 },
             },

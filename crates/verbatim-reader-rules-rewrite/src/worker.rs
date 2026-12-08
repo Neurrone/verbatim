@@ -10,7 +10,7 @@ use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::execute::{self, Segment, Unanswered, of_worker};
-use crate::platform::{Platform, Transit};
+use crate::platform::{Platform, UnopenedElement};
 use crate::role::Role;
 use crate::run::{Found, Opened, Run};
 
@@ -22,7 +22,7 @@ pub enum Job<E: Debug, M: Role<E>> {
     /// A job only this reader gives.
     Own(M::Job),
     /// Release the worker's objects, and elements no worker keeps.
-    Release(Vec<Id>, Vec<Transit<E>>),
+    Release(Vec<Id>, Vec<UnopenedElement<E>>),
 }
 
 /// The jobs only an outpost gives.
@@ -143,7 +143,7 @@ impl<P: Platform> Worker<P> {
 
     /// Runs a job, which is lent `names`. A hung call never returns from
     /// it. Every element lent for it, and every element it releases,
-    /// arrives here and is let go here, as the last reference to one may
+    /// is opened here and is let go here, as the last reference to one may
     /// be, and that calls its application.
     pub fn run<M: Role<P::Element>>(
         &mut self,
@@ -156,13 +156,13 @@ impl<P: Platform> Worker<P> {
             Job::Release(ids, elements) => {
                 self.arena.release(&ids);
                 for element in elements {
-                    drop(element.arrive());
+                    drop(element.open());
                 }
                 Outcome::Done
             }
         };
         for lent in names.into_values() {
-            drop(lent.element.arrive());
+            drop(lent.element.open());
         }
         outcome
     }

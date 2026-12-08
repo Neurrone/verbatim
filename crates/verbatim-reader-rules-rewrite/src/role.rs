@@ -132,7 +132,7 @@ impl<E: Debug> Role<E> for FromListener {
     }
 
     fn let_go(checked: Self::Done) {
-        drop(checked.element.arrive());
+        drop(checked.element.open());
     }
 }
 
@@ -184,7 +184,7 @@ impl<E: Debug> Role<E> for FromOutpost {
     fn let_go(opened: Self::Done) {
         if let Ok(opened) = opened.opened {
             for followed in opened.elements {
-                drop(followed.element.arrive());
+                drop(followed.element.open());
             }
         }
     }

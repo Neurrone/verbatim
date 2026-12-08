@@ -26,7 +26,7 @@ use verbatim_model::property::{PropertyId, PropertyValues};
 use crate::arena::{Arena, Held, Names, Node, WindowNode};
 use crate::event::named_programs;
 use crate::node::{AnswerPrograms, Crossing, Finder, Reached};
-use crate::platform::{self, CallError, Platform, Transit};
+use crate::platform::{self, CallError, Platform, UnopenedElement};
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 
 use crate::text::Miss;
@@ -73,11 +73,11 @@ pub fn open<P: Platform>(
         }
     }
     // Put on their way only once all are found, so that a failure drops
-    // none in transit.
+    // none unopened.
     let elements = elements
         .into_iter()
         .map(|(element, window)| FollowedElement {
-            element: Transit::of::<P>(element),
+            element: UnopenedElement::of::<P>(element),
             window,
         });
     Ok(Opened {

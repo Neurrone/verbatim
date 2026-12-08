@@ -33,7 +33,7 @@ use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
     Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
 };
-use verbatim_reader_rules_rewrite::platform::{Call, Transit, Value};
+use verbatim_reader_rules_rewrite::platform::{Call, UnopenedElement, Value};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_uia::{
@@ -415,7 +415,7 @@ pub fn register_desktop(
 /// of it before, without waiting, and gives its one answer to `answer`
 /// (`docs/design/protocol.md`, change 10). The registration thread takes
 /// every followed element before it makes any agile reference, so that
-/// one that fails leaves none in transit, and releases them, so the
+/// one that fails leaves none unopened, and releases them, so the
 /// calling thread makes no UI Automation call and releases no object.
 pub fn register_follow(
     hearing: &Hearing<FollowHeard>,
@@ -437,7 +437,7 @@ pub fn register_follow(
     let prepare = move |mta: &Mta| {
         let arrived: Vec<_> = elements
             .into_iter()
-            .map(|followed| (followed.window, followed.element.arrive()))
+            .map(|followed| (followed.window, followed.element.open()))
             .collect();
         let each = arrived.into_iter().map(|(window, element)| {
             let agile = AgileReference::new(element.of(mta).element())?;
@@ -460,8 +460,8 @@ pub fn unregister(number: RequestNumber) {
 
 /// Has the registration thread release `elements`, which no worker keeps,
 /// after everything asked of it before, without waiting.
-pub fn release(elements: Vec<Transit<Element>>) {
-    let elements: Vec<Element> = elements.into_iter().map(Transit::arrive).collect();
+pub fn release(elements: Vec<UnopenedElement<Element>>) {
+    let elements: Vec<Element> = elements.into_iter().map(UnopenedElement::open).collect();
     Registration::release_queued(Box::new(elements));
 }
 

@@ -216,7 +216,7 @@ enum DesktopName { Idle, Pending { name: String, due: Ticket } }
 ### Foreign-thread callback calling straight into an object
 
 - NVDA: a hook or RPC callback calls an object's event method on its own thread. `winConsoleHandler.py:173`; `displayModel.py:319`; `NVDAHelper/__init__.py:442`.
-- Verbatim: the callback records a fact and posts a tell in a `Transit`; the reader's root orders it and Core judges it in order. A callback makes no decision and keeps no record.
+- Verbatim: the callback records a fact and posts a tell in an `UnopenedElement`; the reader's root orders it and Core judges it in order. A callback makes no decision and keeps no record.
 - Trap: a callback that judges or speaks on its own thread is a second writer.
 
 ```rust

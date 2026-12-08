@@ -8,7 +8,7 @@ use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{Id, Keeper};
 
 use crate::crew::WorkerId;
-use crate::platform::{Platform, Transit};
+use crate::platform::{Platform, UnopenedElement};
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
@@ -16,7 +16,7 @@ use crate::values::Object;
 #[derive(Clone, Debug)]
 pub struct Lent<E> {
     /// The element.
-    pub element: Transit<E>,
+    pub element: UnopenedElement<E>,
     /// Its nearest window.
     pub window: NodeWindow,
 }
@@ -186,7 +186,7 @@ impl<P: Platform> Arena<P> {
             return Some(held.clone());
         }
         let lent = names.get(&id)?;
-        let element = lent.element.clone().arrive();
+        let element = lent.element.clone().open();
         Some(Held::Node(Node::lent(element, lent.window.clone())))
     }
 

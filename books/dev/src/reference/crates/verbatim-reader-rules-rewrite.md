@@ -160,9 +160,9 @@ it finds the kind and the sender.
 ## The platform
 
 `Platform` is the calls themselves, as UI Automation, MSAA and the window
-functions make them. Workers hold elements; a root holds a `Transit`, which
-only a worker can open, so a root can make no call. A `Transit` leaves only
-by `arrive`, on the thread that makes its calls, a worker's or the
+functions make them. Workers hold elements; a root holds an `UnopenedElement`, which
+only a worker can open, so a root can make no call. An `UnopenedElement` leaves only
+by `open`, on the thread that makes its calls, a worker's or the
 registration thread's. One dropped on its way strays (`Platform::stray`):
 the Windows platform logs a defect and has the registration thread release
 the element, never the dropping thread; the world's counts it, and a root's

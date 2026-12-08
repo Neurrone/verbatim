@@ -9,12 +9,12 @@ use verbatim_model::property::RuntimeId;
 
 use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};
-use crate::platform::Transit;
+use crate::platform::UnopenedElement;
 
 /// An element to keep with the root, not yet told: its id is minted, and
 /// it is recorded among the ids Core may hold only as the message that
 /// tells it is sent ([`crate::reader::Reader::send_kept`]). Dropped
-/// untold, its element is a [`Transit`] dropped on its way, which strays
+/// untold, its element is an [`UnopenedElement`] dropped on its way, which strays
 /// to its platform: a defect, reported there, with the element released on
 /// a thread that may block and its id never held.
 #[derive(Debug)]
@@ -32,7 +32,7 @@ pub(crate) enum Released<E> {
     /// One the worker keeps, by its id.
     Kept(Id),
     /// An element the root lent.
-    Lent(Transit<E>),
+    Lent(UnopenedElement<E>),
 }
 
 /// Where an id's object is, with its nearest window: one that a root lends

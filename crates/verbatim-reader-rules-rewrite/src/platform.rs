@@ -235,8 +235,8 @@ pub trait Platform: Sized {
     /// An MSAA object.
     type Object: Clone + Debug;
 
-    /// Takes an element dropped in transit rather than arrived
-    /// ([`Transit`]): a defect, which it reports, and it releases the
+    /// Takes an element dropped unopened rather than opened
+    /// ([`UnopenedElement`]): a defect, which it reports, and it releases the
     /// element on a thread that may block, never the dropping one.
     fn stray(element: Self::Element);
 
@@ -376,21 +376,21 @@ pub trait Platform: Sized {
 /// registration thread that registers on it or releases it. A root is
 /// generic over its elements, so it passes one on and makes no call on it.
 ///
-/// Its ways out are [`Transit::arrive`], on the thread that makes its calls,
-/// and the registration thread's release, which arrives it there. A drop
+/// Its ways out are [`UnopenedElement::open`], on the thread that makes its calls,
+/// and the registration thread's release, which opens it there. A drop
 /// anywhere else would release the element on the dropping thread, which
 /// may be one that must not block: it is a defect, which the drop hands to
 /// its platform's [`Platform::stray`], which reports it and releases the
 /// element on a thread that may block.
-pub struct Transit<E> {
-    /// The element, until it arrives or strays: only [`Transit::arrive`]
-    /// and the drop take it, and each ends the transit.
+pub struct UnopenedElement<E> {
+    /// The element, until it is opened or strays: only [`UnopenedElement::open`]
+    /// and the drop take it, and each ends the wrapper.
     element: Option<E>,
     /// Where it goes when dropped on its way: its platform's.
     stray: fn(E),
 }
 
-impl<E> Transit<E> {
+impl<E> UnopenedElement<E> {
     /// Puts an element of platform `P` on its way.
     pub const fn of<P: Platform<Element = E>>(element: E) -> Self {
         Self {
@@ -414,17 +414,17 @@ impl<E> Transit<E> {
     /// # Panics
     ///
     /// Never: the element is taken only here and at the drop, each of which
-    /// ends the transit.
+    /// ends the wrapper.
     #[expect(
         clippy::expect_used,
-        reason = "only this and the drop take the element, and each ends the transit"
+        reason = "only this and the drop take the element, and each ends the wrapper"
     )]
-    pub fn arrive(mut self) -> E {
-        self.element.take().expect("an element in transit")
+    pub fn open(mut self) -> E {
+        self.element.take().expect("an unopened element")
     }
 }
 
-impl<E> Drop for Transit<E> {
+impl<E> Drop for UnopenedElement<E> {
     fn drop(&mut self) {
         if let Some(element) = self.element.take() {
             (self.stray)(element);
@@ -432,7 +432,7 @@ impl<E> Drop for Transit<E> {
     }
 }
 
-impl<E: Clone> Clone for Transit<E> {
+impl<E: Clone> Clone for UnopenedElement<E> {
     fn clone(&self) -> Self {
         Self {
             element: self.element.clone(),
@@ -441,9 +441,9 @@ impl<E: Clone> Clone for Transit<E> {
     }
 }
 
-impl<E: Debug> Debug for Transit<E> {
+impl<E: Debug> Debug for UnopenedElement<E> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut tuple = formatter.debug_tuple("Transit");
+        let mut tuple = formatter.debug_tuple("UnopenedElement");
         if let Some(element) = &self.element {
             tuple.field(element);
         }
@@ -452,10 +452,10 @@ impl<E: Debug> Debug for Transit<E> {
 }
 
 #[cfg(test)]
-mod transit_tests {
+mod unopened_tests {
     use std::cell::RefCell;
 
-    use super::Transit;
+    use super::UnopenedElement;
 
     thread_local! {
         static STRAYED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -465,16 +465,16 @@ mod transit_tests {
         STRAYED.with_borrow_mut(|strayed| strayed.push(element));
     }
 
-    /// An element arrived does not stray; one dropped on its way, or a copy
-    /// dropped beside the one arrived, strays to its platform's way.
+    /// An element opened does not stray; one dropped on its way, or a copy
+    /// dropped beside the one opened, strays to its platform's way.
     #[test]
-    fn only_a_transit_dropped_on_its_way_strays() {
-        let arrived = Transit::straying("arrived".to_owned(), stray).arrive();
-        assert_eq!(arrived, "arrived");
-        let copied = Transit::straying("copied".to_owned(), stray);
-        assert_eq!(copied.clone().arrive(), "copied");
+    fn only_an_unopened_element_dropped_on_its_way_strays() {
+        let opened = UnopenedElement::straying("opened".to_owned(), stray).open();
+        assert_eq!(opened, "opened");
+        let copied = UnopenedElement::straying("copied".to_owned(), stray);
+        assert_eq!(copied.clone().open(), "copied");
         drop(copied);
-        drop(Transit::straying("dropped".to_owned(), stray));
+        drop(UnopenedElement::straying("dropped".to_owned(), stray));
         let strayed = STRAYED.with_borrow_mut(std::mem::take);
         assert_eq!(strayed, ["copied", "dropped"]);
     }

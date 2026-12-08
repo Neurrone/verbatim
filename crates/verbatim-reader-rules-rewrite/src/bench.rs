@@ -30,7 +30,7 @@ use verbatim_world::{LoadError, Server, SimTime, World};
 use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::outbox::Outgoing;
-use crate::platform::Transit;
+use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::registration::Following;
 use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
@@ -109,10 +109,10 @@ impl Pair for FromOutpost {
             elements,
             group,
         } = following;
-        // Each arrives here, the registration thread, before any call.
+        // Each is opened here, the registration thread, before any call.
         let elements: Vec<_> = elements
             .into_iter()
-            .map(|followed| (followed.element.arrive(), followed.window))
+            .map(|followed| (followed.element.open(), followed.window))
             .collect();
         let platform = bench.platform(now);
         let mut made = Ok(());
@@ -300,7 +300,7 @@ impl Given {
 enum Registry<R> {
     Register(R),
     Unregister(RequestNumber),
-    Release(Vec<Transit<Element>>),
+    Release(Vec<UnopenedElement<Element>>),
 }
 
 /// An element's registration: the element, its nearest window and its
@@ -453,7 +453,7 @@ impl<M: Pair> Bench<M> {
     /// once it was asked nothing more. A registration on an element is a
     /// call to it, and one that fails stops the registration there, as the
     /// registration thread stops at an element's failure. Every element it
-    /// takes arrives on it.
+    /// takes is opened on it.
     #[track_caller]
     pub fn register(&mut self, now: u64) -> Option<M::Answer> {
         unstrayed(|| {
@@ -467,7 +467,7 @@ impl<M: Pair> Bench<M> {
                     }
                     Registry::Release(elements) => {
                         for element in elements {
-                            drop(element.arrive());
+                            drop(element.open());
                         }
                     }
                 }
