@@ -29,13 +29,22 @@ const MEMORY_CAP: usize = 200 * 1024 * 1024;
 #[derive(Debug)]
 pub struct Resources {
     /// Core's end of the pipe the child reads commands from.
-    pub commands: OwnedHandle,
+    commands: OwnedHandle,
     /// Core's end of the pipe the child writes messages to.
-    pub messages: OwnedHandle,
+    messages: OwnedHandle,
     /// The child, its job and its process.
-    pub child: Kept,
+    child: Kept,
     /// Which pair its messages are of.
-    pub kind: ChildKind,
+    kind: ChildKind,
+}
+
+impl Resources {
+    /// Its parts, taken by Core's thread: the commands' end, the messages'
+    /// end, the child and its kind.
+    #[must_use]
+    pub fn into_parts(self) -> (OwnedHandle, OwnedHandle, Kept, ChildKind) {
+        (self.commands, self.messages, self.child, self.kind)
+    }
 }
 
 /// What every launch is given: the readers' executables and their lines'
@@ -43,13 +52,13 @@ pub struct Resources {
 #[derive(Clone, Debug)]
 pub struct Launcher {
     /// The listener's executable.
-    pub listener: PathBuf,
+    listener: PathBuf,
     /// The outposts' executable.
-    pub outpost: PathBuf,
+    outpost: PathBuf,
     /// How every outpost reads, from `uia.remote_operations`.
-    pub options: OutpostOptions,
+    options: OutpostOptions,
     /// The processes Verbatim ignores, given to every listener.
-    pub ignored: Vec<Pid>,
+    ignored: Vec<Pid>,
 }
 
 impl Launcher {

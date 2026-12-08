@@ -37,7 +37,7 @@ use std::path::Path;
 use crate::items::{crate_sources, items, product_code, words};
 
 /// The crates checked.
-const SEALED: &[&str] = &["verbatim-core-rewrite"];
+const SEALED: &[&str] = &["verbatim-core-rewrite", "verbatim-core-shell"];
 
 /// The folder of the driver's own files.
 const MACHINERY: &str = "/src/machinery/";
@@ -74,6 +74,10 @@ const OPEN: &[(&str, &[&str])] = &[
     ("what.rs", &["On", "What"]),
     ("announcement.rs", &["Change"]),
     ("failure.rs", &["KeyEffect"]),
+    // The messages Core's shell's threads, the launch threads, the I/O
+    // thread and the exit waits' callbacks, post to Core's thread
+    // (Claude, 2026-12-08).
+    ("shell.rs", &["FromChild", "Item", "ToCore"]),
     // A program's integrity level is an input the shell steps as it opens
     // the program (Claude, 2026-12-08).
     // What Core sends a child passes to the shell in `Effect::Send`

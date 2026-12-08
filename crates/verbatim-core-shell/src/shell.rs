@@ -104,7 +104,11 @@ impl From<Arrived<FromChild>> for ToCore {
 
 /// What a wait of Core's thread brought, taken in turn.
 #[derive(Debug)]
-pub enum Woken {
+pub struct Woken(Waking);
+
+/// What a wait brought.
+#[derive(Debug)]
+enum Waking {
     /// An item of the inbox.
     Item(Item),
     /// A write's completion.
@@ -115,7 +119,7 @@ pub enum Woken {
 
 /// A child's writer, as its entry holds it.
 #[derive(Debug)]
-pub enum Writer {
+enum Writer {
     /// Its pipe, on Core's port.
     Pipe(PipeWriter),
     /// No pipe to write: its end could not join Core's port, and the
@@ -167,13 +171,32 @@ fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
 #[derive(Debug)]
 pub struct Start {
     /// The `[reader]` settings, given to the driver.
-    pub settings: ReaderSettings,
+    settings: ReaderSettings,
     /// What each launch is given.
-    pub launcher: Launcher,
+    launcher: Launcher,
     /// The processes Verbatim ignores, held open.
-    pub ignored: IgnoredProcesses,
+    ignored: IgnoredProcesses,
     /// Core's own process, whose outpost the driver opens.
-    pub own: ProcessRun,
+    own: ProcessRun,
+}
+
+impl Start {
+    /// What Core's run takes: the `[reader]` settings, what each launch is
+    /// given, the processes Verbatim ignores and Core's own process.
+    #[must_use]
+    pub const fn new(
+        settings: ReaderSettings,
+        launcher: Launcher,
+        ignored: IgnoredProcesses,
+        own: ProcessRun,
+    ) -> Self {
+        Self {
+            settings,
+            launcher,
+            ignored,
+            own,
+        }
+    }
 }
 
 /// Core's shell, on Core's thread.
@@ -349,12 +372,7 @@ impl<W: Windows> CoreShell<W> {
     /// pipe, and says it launched: then, if its writing end could not join
     /// Core's port, that its pipe ended.
     fn launched(&mut self, generation: PeerGeneration, resources: Resources) -> Vec<Input> {
-        let Resources {
-            commands,
-            messages,
-            child,
-            kind,
-        } = resources;
+        let (commands, messages, child, kind) = resources.into_parts();
         let pid = Pid(child.pid);
         let writer = match self.port.associate(commands) {
             Ok(file) => Writer::Pipe(PipeWriter::new(file)),
@@ -508,37 +526,37 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             Woke::Inbox(items) => items
                 .into_iter()
                 .map(|item| match item {
-                    ToCore::Item(item) => Ok(Woken::Item(item)),
+                    ToCore::Item(item) => Ok(Woken(Waking::Item(item))),
                     ToCore::IoFailed(error) => Err(error),
                 })
                 .collect::<std::io::Result<_>>()?,
-            Woke::Io(completion) => vec![Woken::Io(completion)],
-            Woke::Due => vec![Woken::Due],
+            Woke::Io(completion) => vec![Woken(Waking::Io(completion))],
+            Woke::Due => vec![Woken(Waking::Due)],
         })
     }
 
     fn take(&mut self, woken: Woken) -> Vec<Input> {
-        match woken {
-            Woken::Item(Item::Arrived(Arrived::Message(generation, message))) => {
+        match woken.0 {
+            Waking::Item(Item::Arrived(Arrived::Message(generation, message))) => {
                 vec![message.input(generation)]
             }
-            Woken::Item(Item::Arrived(Arrived::Undecoded(generation))) => {
+            Waking::Item(Item::Arrived(Arrived::Undecoded(generation))) => {
                 vec![Input::Undecoded(generation)]
             }
-            Woken::Item(Item::Arrived(Arrived::Ended(generation))) => {
+            Waking::Item(Item::Arrived(Arrived::Ended(generation))) => {
                 vec![Input::PipeEnded(generation)]
             }
-            Woken::Item(Item::Launched(generation, resources)) => {
+            Waking::Item(Item::Launched(generation, resources)) => {
                 self.launched(generation, resources)
             }
-            Woken::Item(Item::LaunchFailed(generation)) => vec![Input::LaunchFailed(generation)],
-            Woken::Item(Item::Exited(generation)) => self.exited(generation),
-            Woken::Io(completion) => {
+            Waking::Item(Item::LaunchFailed(generation)) => vec![Input::LaunchFailed(generation)],
+            Waking::Item(Item::Exited(generation)) => self.exited(generation),
+            Waking::Io(completion) => {
                 self.complete(&completion);
                 Vec::new()
             }
             // Stepped as `Time`, before it is taken.
-            Woken::Due => Vec::new(),
+            Waking::Due => Vec::new(),
         }
     }
 }

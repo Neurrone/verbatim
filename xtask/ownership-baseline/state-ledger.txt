@@ -11,6 +11,7 @@
 
 root crates/verbatim-core/src/state.rs SrState
 root crates/verbatim-core-rewrite/src/machinery/driver.rs Driver
+root crates/verbatim-core-shell/src/shell.rs CoreShell
 root crates/verbatim-core/src/terminal_model.rs TerminalModel
 root crates/verbatim-text/src/terminal_reading.rs TerminalReader
 root crates/verbatim-text/src/terminal_reading.rs Screen
@@ -228,7 +229,6 @@ Effect::Work.0: RequestNumber -- owner
 Effect::Work.1: ShellWork -- owner
 Effect::Work.2: Time -- owner
 Effect::AbandonWork.0: RequestNumber -- owner
-Effect::WakeAt.0: Option<Time> -- owner
 Effect::Log.0: Decision -- owner
 Decision::Late.0: RequestNumber -- owner
 Decision::Malformed.0: PeerGeneration -- owner
@@ -281,7 +281,6 @@ Driver.jobs: Vec<Running> -- owner
 Shared.core: Core -- owner
 Shared.notices: Receiver<Notice> -- handle
 Shared.check: check::Next -- owner
-Shared.wake_at: Option<Time> -- own-outbound-record
 Shared.effects: Vec<Effect> -- owner
 Shared.told_stack: Stack -- own-outbound-record the profile stack the speech root was last told
 Shared.own: ProcessRun -- configuration Core's own process, given at its start
@@ -521,12 +520,13 @@ Stack.0: Vec<ProfileName> -- owner the value of the profile stack as derived at 
 Hold::Held.names: Vec<AppName> -- owner the program names of the last focus line outside Verbatim's own program, in force while the focus is in it
 Hold::Held.say_all: bool -- owner whether say-all read as the focus entered Verbatim's own program
 Settings.base: Profile -- owner the base layer's values, from the settings file and written when no profile is in force
-Settings.profiles: BTreeMap<ProfileName, Profile> -- owner each profile's values
-Settings.apps: BTreeMap<Executable, ProfileName> -- configuration
-Settings.say_all: Option<ProfileName> -- configuration
-Settings.chosen: Option<ProfileName> -- owner the profile the user chose
+Settings.profiles: BTreeMap<ProfileName, Entered> -- owner each profile's values
 Settings.hold: Hold -- owner whether the application names are held, and which
 Settings._not_send: NotSend -- handle
+Entered.values: Profile -- owner
+Entered.apps: Vec<Executable> -- configuration
+Entered.say_all: bool -- configuration
+Entered.chosen: bool -- owner whether the user chose this profile
 
 ## crates/verbatim-core-rewrite/src/machinery/speech.rs
 Speech.0: Vec<UtteranceSegment> -- owner
@@ -587,6 +587,44 @@ ScreenRect.left: i32 -- owner
 ScreenRect.top: i32 -- owner
 ScreenRect.right: i32 -- owner
 ScreenRect.bottom: i32 -- owner
+
+## crates/verbatim-core-shell/src/launch.rs
+Resources.commands: OwnedHandle -- handle
+Resources.messages: OwnedHandle -- handle
+Resources.child: Kept -- handle
+Resources.kind: ChildKind -- owner
+Launcher.listener: PathBuf -- configuration
+Launcher.outpost: PathBuf -- configuration
+Launcher.options: OutpostOptions -- configuration
+Launcher.ignored: Vec<Pid> -- configuration
+
+## crates/verbatim-core-shell/src/shell.rs
+FromChild::Listener.0: FromListener -- owner
+FromChild::Outpost.0: FromOutpost -- owner
+Item::Arrived.0: Arrived<FromChild> -- owner
+Item::Launched.0: PeerGeneration -- owner
+Item::Launched.1: Resources -- owner
+Item::LaunchFailed.0: PeerGeneration -- owner
+Item::Exited.0: PeerGeneration -- owner
+ToCore::Item.0: Item -- owner
+ToCore::IoFailed.0: std::io::Error -- owner
+Writer::Pipe.0: PipeWriter -- handle
+CoreShell.port: RootPort<ToCore> -- handle
+CoreShell.inbox: Inbox<ToCore> -- handle
+CoreShell.io: Inbox<ReadControl<FromChild>> -- handle
+CoreShell.table: Table<Writer, Kept, ExitWait> -- owner
+CoreShell.launcher: Launcher -- configuration
+CoreShell.ignored: IgnoredProcesses -- configuration
+CoreShell.windows: W -- handle
+
+## crates/verbatim-core-shell/src/table.rs
+Table.entries: BTreeMap<PeerGeneration, Entry<W, C, X>> -- owner
+Entry::Launched.child: C -- handle
+Entry::Launched.writer: W -- handle
+Entry::Closing.writer: W -- handle
+Entry::Closing.child: C -- handle
+Entry::Closing.ending: Ending<X> -- owner
+Ending::Waiting.0: X -- handle
 
 ## crates/verbatim-core/src/announcements/mod.rs
 Announcement.tell: Event -- owner

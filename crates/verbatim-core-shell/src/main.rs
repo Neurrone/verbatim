@@ -91,12 +91,8 @@ fn main() -> ExitCode {
     let options = OutpostOptions {
         remote_operations: settings.uia.remote_operations,
     };
-    let start = Start {
-        settings: settings.reader,
-        launcher: Launcher::beside(&folder, options, ignored.pids()),
-        ignored,
-        own,
-    };
+    let launcher = Launcher::beside(&folder, options, ignored.pids());
+    let start = Start::new(settings.reader, launcher, ignored, own);
     let core = std::thread::Builder::new()
         .name("verbatim-core".to_owned())
         .spawn(move || run_core(start, System));
