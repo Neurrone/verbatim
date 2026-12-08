@@ -167,3 +167,69 @@ pub fn abort_if_lock_check(payload: &(dyn Any + Send)) {
     #[cfg(not(debug_assertions))]
     let _ = payload;
 }
+
+/// A lock whose holding is recorded ([`hold`]), so that a call into an
+/// application made while it is held fails the check in debug builds. A
+/// poisoned lock is taken as it is: every value one guards stays valid
+/// whatever panicked while holding it.
+#[derive(Debug, Default)]
+pub struct Checked<T>(std::sync::Mutex<T>);
+
+/// A [`Checked`] lock, held until dropped.
+pub struct CheckedGuard<'a, T> {
+    guard: std::sync::MutexGuard<'a, T>,
+    _held: Held,
+}
+
+impl<T> Checked<T> {
+    /// `value`, behind the lock.
+    pub const fn new(value: T) -> Self {
+        Self(std::sync::Mutex::new(value))
+    }
+
+    /// Takes the lock, recording in debug builds that the thread holds it,
+    /// taken where this was called.
+    #[track_caller]
+    pub fn lock(&self) -> CheckedGuard<'_, T> {
+        let guard = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        CheckedGuard {
+            guard,
+            _held: hold(Location::caller()),
+        }
+    }
+}
+
+impl<T> std::ops::Deref for CheckedGuard<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.guard
+    }
+}
+
+impl<T> std::ops::DerefMut for CheckedGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.guard
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::{Checked, LockHeldAcrossCall, check};
+
+    /// A call into an application made while a `Checked` lock is held fails
+    /// the check, and one made after it is released passes.
+    #[test]
+    fn a_call_under_a_checked_lock_fails_the_check() {
+        let lock = Checked::new(0);
+        let held = lock.lock();
+        let failed = std::panic::catch_unwind(|| check("a test call"));
+        let payload = failed.expect_err("the check fails");
+        assert!(payload.is::<LockHeldAcrossCall>());
+        drop(held);
+        check("a test call");
+    }
+}

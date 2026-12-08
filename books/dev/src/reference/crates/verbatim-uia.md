@@ -528,7 +528,12 @@ subscriptions".
   not answer at the connection timeout, and what is asked after it waits
   for it. `release_mta_usage` ends the thread, calling
   `RemoveAllEventHandlers`, and every registration still open then hears
-  nothing more; a later registration starts the thread again. A
+  nothing more; a later registration starts the thread again, once the
+  old one has ended. While it ends, which waits for any callback in
+  progress, the thread's slot says so without being locked, and a
+  registration or release asked for then is not sent, as to an ended
+  thread, so no caller waits on an application under the slot's lock and
+  two threads never add and remove handlers at once. A
   registration's first command is sent while the thread's slot is locked,
   so an end never falls between the thread's start and that command.
   `registering_thread_runs()` answers whether the thread runs.

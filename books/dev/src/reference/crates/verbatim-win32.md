@@ -56,7 +56,10 @@ Public API:
 - `held_locks` — the debug-build lock check: `hold(location)` records in
   the calling thread's eight slots that it holds a lock taken there,
   returning a `Held` whose drop empties that slot, so the record is right
-  whatever order guards drop in; `check(what)` fails when any slot is
+  whatever order guards drop in; `Checked<T>` is a lock that records
+  itself so as it is taken, the one the rewrite's locks use (UI
+  Automation's setup and registering thread, a registration's commands,
+  and a reader's shared client); `check(what)` fails when any slot is
   filled, writing a message naming `what`, its place and every lock's
   place to standard error and the log, then panicking with a
   `LockHeldAcrossCall` payload; a ninth lock held at once fails the same

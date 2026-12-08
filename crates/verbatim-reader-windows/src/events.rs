@@ -12,7 +12,7 @@
 //! by the registration's handler (`verbatim_uia`'s `com::guarded`), which
 //! logs it and drops the event.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -40,6 +40,7 @@ use verbatim_uia::{
     ById, Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia,
 };
 use verbatim_win32::calls::{self, Charge};
+use verbatim_win32::held_locks::Checked;
 use verbatim_win32::threads::{MayBlock, Mta};
 
 use crate::platform::{CallsOnly, Element, WinPlatform, uia};
@@ -65,7 +66,7 @@ pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
 /// where it hands what it heard, the reader's own kind of delivery.
 pub struct Hearing<D> {
     /// The shared client, locked only to take another hold on it.
-    shared: Arc<Mutex<InMta<Uia>>>,
+    shared: Arc<Checked<InMta<Uia>>>,
     deliver: Deliver<D>,
 }
 
@@ -94,14 +95,14 @@ impl<D> Hearing<D> {
     pub fn new(mta: &Mta, deliver: Deliver<D>) -> windows::core::Result<Self> {
         let shared = InMta::new(mta, Uia::new()?);
         Ok(Self {
-            shared: Arc::new(Mutex::new(shared)),
+            shared: Arc::new(Checked::new(shared)),
             deliver,
         })
     }
 
     /// Another hold on the shared client, for this thread of the apartment.
     pub(crate) fn client(&self, mta: &Mta) -> Uia {
-        let shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let shared = self.shared.lock();
         shared.get(mta).share()
     }
 
