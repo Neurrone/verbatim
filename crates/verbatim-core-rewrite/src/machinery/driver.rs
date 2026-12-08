@@ -1823,8 +1823,9 @@ impl Shared {
         if end == ChildEnd::Deliberate(ReaderEnd::Malformed) {
             self.log(Decision::Defect(Defect::WroteMalformed(generation)));
         }
-        // Its pipe's end comes before its exit, which the shell waits for
-        // only once it has closed the pipe.
+        // The shell waits for an exit only once Core has closed the pipe,
+        // but the exit alone ends the record: a child still up is closed
+        // here, and one already ending is left as it is.
         self.close(generation, Unanswered::ReaderEnded);
         self.drop_exited(generation, Some(end));
     }

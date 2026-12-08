@@ -1037,6 +1037,26 @@ fn each_childs_end_is_logged_and_a_gone_program_is_forgotten() {
     }
 }
 
+/// An exit stepped while the child is up, with no pipe's end before it,
+/// ends its record alone: its pipe is closed for the shell, and it is run
+/// again, as after a pipe's end.
+#[test]
+fn an_exit_with_no_pipes_end_before_it_ends_the_child() {
+    let mut rig = Rig::new();
+    rig.listening();
+    rig.up(APP);
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(outpost);
+    let end = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    assert_eq!(rig.step(Input::Exited(outpost, end)), ["close gone"]);
+    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
+    let logged = [
+        Decision::Exited(outpost, end),
+        Decision::Ended(APP, outpost),
+    ];
+    assert_eq!(rig.decisions, logged);
+}
+
 /// The listener takes no follow, which is the outposts'
 /// alone (`docs/design/protocol.md`, change 3): one asked of it is a defect
 /// of Core's plan, answered as refused and never sent.
