@@ -380,7 +380,7 @@ impl SpeechManager {
                 let _ = synth_handle.join();
                 return Err(error);
             }
-            Err(_) => {
+            Err(crossbeam_channel::RecvError) => {
                 let _ = synth_handle.join();
                 return Err(SynthError::Unavailable(
                     "synth thread exited during startup".to_owned(),
