@@ -99,8 +99,10 @@ fn main() -> ExitCode {
     match ended {
         Ok(Err(error)) => tracing::error!(%error, "Core's thread ended"),
         Ok(Ok(never)) => match never {},
-        // The panic hook ends the process before a panic unwinds.
-        Err(_) => {}
+        // The panic hook ends the process before a panic unwinds, so a
+        // panic's payload never reaches here but from a thread the hook
+        // passes over.
+        Err(panic) => tracing::error!(target: DEFECT_TARGET, ?panic, "Core's thread panicked"),
     }
     ExitCode::FAILURE
 }

@@ -60,15 +60,16 @@ impl Windows for Hung {
 /// The folder above this test that holds the readers' executables.
 fn readers() -> PathBuf {
     let test = std::env::current_exe().expect("the test's own path");
-    test.ancestors()
+    let Some(folder) = test
+        .ancestors()
         .find(|folder| folder.join("verbatim-listener-rewrite.exe").is_file())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| {
-            panic!(
-                "no verbatim-listener-rewrite.exe above {}: run `cargo build -p verbatim-reader-windows --bins` first",
-                test.display()
-            )
-        })
+    else {
+        panic!(
+            "no verbatim-listener-rewrite.exe above {}: run `cargo build -p verbatim-reader-windows --bins` first",
+            test.display()
+        )
+    };
+    folder.to_path_buf()
 }
 
 fn generation(number: u64) -> PeerGeneration {

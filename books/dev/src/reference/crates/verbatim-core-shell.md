@@ -24,7 +24,7 @@ any thread runs.
   cannot be read giving the defaults with a warning; holds the processes
   `VERBATIM_IGNORE_PIDS` names (`IgnoredProcesses`); prepares
   `logs\<Core's pid>\`; then spawns Core's thread and waits for it.
-- Core's thread, `verbatim-core`, at `Highest`, runs `shell::run_core`,
+- Core's thread, named verbatim-core, at `Highest`, runs `shell::run_core`,
   which takes everything it owns by value in a `Start`, so the main thread
   may call it or spawn a thread that does. It starts the shell, then the
   driver, and serves them (`serve`).
