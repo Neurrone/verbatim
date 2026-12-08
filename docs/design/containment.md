@@ -35,16 +35,17 @@ Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, w
 
 - **One catch, one hook.** `verbatim_process::panics::catching(edge, body)` runs `body` under `catch_unwind` and returns `Result<T, Panicked>`, where `Panicked` carries the payload and the edge's name. While `body` runs, a thread-local mark says the thread is catching; `catching` sets it and restores its previous value when `catch_unwind` returns, on both paths. `panics::install(policy)`, the first call of each `main`, sets the one panic hook, which captures its process's `Policy` and on a panic:
   - logs the payload, the location and the thread's name on the defect target, taking no lock but the log's;
-  - on a catching thread, returns, so the panic unwinds to its `catching`; in Core it first runs the guardian's crash handshake, on every thread but the keyboard hook's ([the guardian](guardian.md), section 9);
-  - on any other thread, carries out its process's policy at once, never returning, so nothing unwinds: `Policy::Core` runs the guardian's `core_exit::restart` (the crash handshake, `ReleaseHeldKeys` posted, the thread parked; [the guardian](guardian.md), section 2.2), and `Policy::Ends` ends the process with `end_without_detach(ReaderEnd::Panicked.code())`.
+  - in a debug build, aborts the process at once when the payload is a failed lock check, `LockHeldAcrossCall`, on every thread, catching or not, as `verbatim_uia::com::guarded` does today through `abort_if_lock_check`, since "a program answered as panicked could still pass a scenario" (`crates/verbatim-win32/src/held_locks.rs`);
+  - on a catching thread, returns, so the panic unwinds to its `catching`; in Core it first runs the guardian's crash handshake, on every thread but the keyboard hook thread ([the guardian](guardian.md), section 9). After that catch, a Core thread other than Core's own calls `core_exit::release`, which posts `ReleaseHeldKeys` and parks with no second handshake, so the crash record is claimed once;
+  - on any other thread, carries out its process's policy at once, never returning, so nothing unwinds: `Policy::Core` runs the guardian's `core_exit::restart` (the crash handshake, then `core_exit::release`; [the guardian](guardian.md), section 2.2), and `Policy::Ends` ends the process with `end_without_detach(ReaderEnd::Panicked.code())`.
 
   Reason: the hook is the one place every panic passes through before it unwinds, so a thread that does not catch is ended before any of its values is dropped on a thread whose rule forbids it, and no edge unwinds into a caller that is not Rust's, which aborts. It replaces the two hooks keyed on thread names, `verbatim-…` and `main`, in `crates/verbatim-core-shell/src/main.rs` and `crates/verbatim-reader-windows/src/shell.rs` (Claude, 2026-12-08).
 - **What catches**, and nothing else:
-  - in Core: `serve_to_end` around `serve` ([the guardian](guardian.md), section 2.2), and the keyboard hook's procedure and its message loop (section 3.3);
+  - in Core: `serve_to_end` around `serve` ([the guardian](guardian.md), section 2.2), the keyboard hook's procedure and its message loop (section 3.3), and the GUI's edges (section 2);
   - in a reader: the main thread around each turn (section 1.3), each worker around each job, UI Automation's handlers per event (`verbatim_uia::com::guarded` becomes a call to `catching`), and the WinEvent procedure per event;
   - in a host: each worker around each job;
   - in the guardian: each pass of its loop.
-- **The panic hook captures no backtrace on the keyboard hook thread**, since resolving symbols there would hold every key system-wide; the thread is known by the hook procedure's own `catching`, whose edge name the hook reads.
+- **On the keyboard hook thread the panic hook captures no backtrace and runs no handshake**, on any of its edges, the procedure's and the loop's, since either would hold every key system-wide while the hook is installed. The thread is known by a thread-local mark set once at the thread's start by the `KeyHookThread` token, which only `hook_thread` makes and which is not `Send`; a run-time read, since the panic hook is one process-wide function. The thread's handshake runs later, from `core_exit::restart` once it has unhooked (section 3.3).
 - **Locks** are `CheckedLock` (`crates/verbatim-win32/src/held_locks.rs`), which takes a poisoned lock as it is, so a caught panic poisons nothing for the next taker. A root holds no lock: the shared-state ratchet keeps the logic crates and Core at zero.
 - **Arithmetic that could panic** is refused by Clippy's `arithmetic_side_effects`, denied in every shipped crate (`Cargo.toml`, `[workspace.lints.clippy]`; [lints and unsafe](lints-and-unsafe.md), section 2).
 - **A native exception** in a child is handled by an unhandled-exception filter, which "supersede[s] the top-level exception handler of each thread of a process" and "is executed in the context of the thread that caused the fault" ([`SetUnhandledExceptionFilter`](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-setunhandledexceptionfilter)). It ends the process with `TerminateProcess` and the exception's own code, so Core's shell parses the exit as `ChildEnd::Crashed` (section 1.6). Whether a dump is written first, and by which process, is open (section "Open"). Windows Error Reporting never runs for any child, since each inherits the guardian's `SEM_NOGPFAULTERRORBOX` ([the guardian](guardian.md), section 1): "The default behavior is for the new process to inherit the error mode of the caller" unless `CREATE_DEFAULT_ERROR_MODE` is given ([Process Creation Flags](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags)), which no launch in `crates/verbatim-process` gives. A child's trace ring is in a section its parent created ([the rewrite's design](rewrite/design.md), "The trace"), so its trace outlives it with no hand-off.
@@ -52,7 +53,7 @@ Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, w
 ### 1.3 What each thread of a reader does on a panic
 
 - **The main thread**: `Shell::serve` runs each turn under `catching`; a panic becomes `Ending::Panicked`, and the same thread runs the clean shutdown (section 5) with `ReaderEnd::Panicked`. The root is not stepped again, since its records are the process's state and none can be trusted after an unwind. What the unwind drops holds an element only as an `UnopenedElement`, whose drop hands it to the registration thread's release (`Platform::stray`, `crates/verbatim-reader-windows/src/platform.rs`), so nothing is released on the main thread; an element held any other way would be released there, which a debug build ends at once (`verbatim_win32::calls::forbid_com`), a defect.
-- **Workers**: the worker's loop runs each job under `catching`. A panic in a job makes the worker answer `Done::Panicked`, its one word for that job, and then take nothing but its end: a job sent after it is let go on the worker, a defect. The root's crew answers the job's request `Outcome::Ended`, or nothing for a job no request awaits, and replaces the panicked worker at its slot as an abandonment does, but uncounted, ending it with `Effect::End` (Claude, 2026-12-08). The worker then lets go of what it was lent and its arena on its own thread, which `MayBlock::spawn` started, leaves the apartment and ends. Reason: unwinding a job may leave the arena's ids half-made, and a new worker at the slot starts with none, as after an abandonment; and a worker that ended by itself would leave the root's `Effect::End` with no channel, which the shell takes for a defect. A Rust panic is raised between calls, never inside a COM call, so the UI Automation client holds no state for one call. A panicked worker is never counted as abandoned, so a panic cannot bring a reader to the abandonment limit. A worker that cannot join UI Automation says so as its first word, and the shell ends the reader with `StartFailed` ([the protocol's design](protocol.md), change 6), as built.
+- **Workers**: the worker's loop runs each job under `catching`. A panic in a job makes the worker answer `Done::Panicked`, its one word for that job, and then take nothing but its end: a job sent after it is let go on the worker, a defect. The root's crew answers the job's request `Outcome::Ended`, or nothing for a job no request awaits, and replaces the panicked worker at its slot as an abandonment does, but uncounted, ending it with `Effect::End`; and the root marks every id the worker kept lost, `Ids::lose_worker`, as `Reader::cancel` does at an abandonment, so a later batch naming one is answered unreachable rather than sent to the new worker, whose arena has none of them (Claude, 2026-12-08). The worker then drops its arena on its own thread, which `MayBlock::spawn` started, leaves the apartment and ends. The lent `UnopenedElement`s the unwind dropped have already strayed to the registration thread, each logged as a defect (`Platform::stray`). Reason: unwinding a job may leave the arena's ids half-made, and a new worker at the slot starts with none, as after an abandonment; and a worker that ended by itself would leave the root's `Effect::End` with no channel, which the shell takes for a defect. A Rust panic is raised between calls, never inside a COM call, so the UI Automation client holds no state for one call. A panicked worker is never counted as abandoned, so a panic cannot bring a reader to the abandonment limit. A worker that cannot join UI Automation says so as its first word, and the shell ends the reader with `StartFailed` ([the protocol's design](protocol.md), change 6), as built.
 - **Callbacks**: UI Automation's handlers and the listener's WinEvent procedure, each per event under `catching`; the event is dropped. A callback keeps no record and makes no call into an application (`crates/verbatim-reader-windows/src/events.rs`, `heard_uia`), so nothing is left half-changed.
 - **The registration thread** (`verbatim-uia-registrations`), **the WinEvent thread's loop outside its procedure** (`verbatim-event`), and **thread-pool exit-wait callbacks**, which only post an exit to the main thread ([the protocol's design](protocol.md), change 17): not catching, so a panic ends the process at once with `Panicked` in the hook ([the protocol's design](protocol.md), change 10). Reason: the registrations, the event source and an exit's one report cannot be trusted after an unwind, and the process's end tells Core.
 
@@ -87,7 +88,7 @@ The GUI stays a thread in Core (Dickson). These rules hold for it when it joins 
 - **A modal returns its result, and its action runs afterwards**, never from inside the modal, as NVDA's dialogs now return a callback run on their result (NVDA's `changes.md`, #17582).
 - **No new modal once shutdown starts; Core's shutdown ends open dialogs, then waits for the GUI thread only within a bound**, so an open dialog cannot hold Verbatim's exit.
 - **Panel rebuilds are debounced**, because a rebuild's own value-change events flood the outpost reading Verbatim's GUI.
-- **The GUI's edges catch**: each method Rust exposes to C++ runs under `catching`, whose catch calls `core_exit::restart`; `wxApp::OnExceptionInMainLoop` logs and calls it too; and every function C++ exports to Rust returns `Result`, so a C++ exception, including one in a modal dialog's or a popup menu's nested loop, reaches the restart path instead of `std::terminate`, which would skip the key line. A unit test throws in each of those places.
+- **The GUI's edges catch**: each method Rust exposes to C++ runs under `catching`, after whose catch the hook has run the handshake, so the GUI thread calls `core_exit::release`; `wxApp::OnExceptionInMainLoop`, which no Rust panic reaches, logs and calls `core_exit::restart`; and every function C++ exports to Rust returns `Result`, so a C++ exception, including one in a modal dialog's or a popup menu's nested loop, reaches the restart path instead of `std::terminate`, which would skip the key line. A unit test throws in each of those places.
 
 Out of scope for now: the GUI stays in Core rather than a process of its own, and file pickers stay the standard dialog in Core. So Core loads the shell extensions a file dialog brings, the input methods of its text fields and other programs' global hook DLLs, as the architecture's section 12 records.
 
@@ -104,7 +105,7 @@ The hook thread reads `reducer_busy` through a `StampReader` given to `InputHook
 
 Bypass ends on the first key after the stamp is fresh. After a sleep the age is huge for one key at most, since a turn's end sets the stamp to 0. Bypass adds no stored state.
 
-One limit judges Core's thread, the step limit written once in [the guardian](guardian.md), section 6, and read by the hook and the guardian from the one stamp (Claude, 2026-12-04): a turn longer than it is a defect, so the bypass starts only where the guardian has begun judging a hang, and the guardian alone decides a restart. A legitimate turn, a terminal flood's diff among them, is held under the limit; one measured over it is reported as a budget overrun rather than given a longer limit (Dickson, 2026-12-04). Reason: two limits on one stamp let a legitimate 1.5-second turn pass keys ahead of a held key while the guardian judged Core alive.
+One limit value judges Core's thread, the step limit written once in [the guardian](guardian.md), section 6, and read by the hook and the guardian from the one stamp (Claude, 2026-12-04); the guardian alone decides a restart. The bypass is on whether or not the guardian's step-limit judgement is, which stays off in normal use until the longest legitimate turns are measured under the limit ([the guardian](guardian.md), section 6). Reason: with no bypass, a stuck Core's thread leaves every key behind a held one, and every bound gesture, waiting for good. The two read the stamp on two clocks: the hook compares the stamp, a `QueryPerformanceCounter` value, with the counter now, so it judges from the turn's start; the guardian times a stamp from when it first reads it on `QueryUnbiasedInterruptTime`, which leaves out sleep, so it judges up to one step limit later and never across a sleep. A legitimate turn, a terminal flood's diff among them, is held under the limit; one measured over it is reported as a budget overrun rather than given a longer limit (Dickson, 2026-12-04). Whether the bypass should follow the judgement's switch is open (section "Open").
 
 ### 3.2 Why the hook must never wait
 
@@ -112,7 +113,7 @@ The hook procedure "is called in the context of the thread that installed it", b
 
 ### 3.3 A panic on the hook thread
 
-The procedure catches as [the guardian](guardian.md), section 2.2, describes: it returns at once, swallowing the key if this transition already posted a `Held` or `Deferred` report, since Core would send that key again from its line, and otherwise passing it. Which it did is one value of the call, `Posted`, `Nothing` or `Line`, a local the procedure passes by `&mut` to the code that posts and reads after `catching` returns (Claude, 2026-12-08). Reason: a field of `HookState` would outlive the call and need resetting at each one; a local cannot be read stale. It then posts `WM_CORE_RESTART` to its own thread, whose loop, itself under `catching`, unhooks and only then calls `core_exit::restart`; a panic in the loop takes the same path. Reason: a thread parked with its hook installed would hold every key until Windows removed the hook.
+The procedure catches as [the guardian](guardian.md), section 2.2, describes: it returns at once, swallowing the key if this transition already posted a `Held` or `Deferred` report, since Core would send that key again from its line, and otherwise passing it. Which it did is one value of the call, `Posted`, `Nothing` or `Line`, a local the procedure passes by `&mut` to the code that posts and reads after `catching` returns (Claude, 2026-12-08). Reason: a field of `HookState` would outlive the call and need resetting at each one; a local cannot be read stale. On the catch it takes `HookState` out of `HOOK_STATE` and forgets it (`std::mem::forget`), since its machine unwound part-way and a drop could run code the unwind left half-done; the process ends with the restart. Keys that Windows sends the procedure before the loop takes the next posted message then pass through the procedure's existing arm for a thread with no state (`crates/verbatim-input-windows/src/hook.rs`, `keyboard_hook`), deciding nothing. Reports `KeyPorts` kept after a refused post are lost with it, as is Core's line at a restart. It then posts `WM_CORE_RESTART` to its own thread, whose loop, itself under `catching`, unhooks and only then calls `core_exit::restart`; a panic in the loop takes the same path. Reason: a thread parked with its hook installed would hold every key until Windows removed the hook.
 
 ## 4. The hook watcher
 
@@ -127,7 +128,7 @@ The witness is a Core thread, `verbatim-hook-witness` (Dickson), not catching. I
 - `RegisterSuspendResumeNotification` with `DEVICE_NOTIFY_WINDOW_HANDLE` ([`RegisterSuspendResumeNotification`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registersuspendresumenotification));
 - an out-of-context `EVENT_SYSTEM_DESKTOPSWITCH` hook, "The active desktop has been switched" ([Event Constants](https://learn.microsoft.com/en-us/windows/win32/winauto/event-constants)).
 
-The hook thread takes one more posted message besides `WM_QUIT`, `WM_REINSTALL { raw_key }`, and answers it with one `WM_HOOK_DONE(Reinstalled)` posted to the witness, because the hook procedure runs on the thread that installed it, where its machine lives. The witness posts a reinstall's count to Core's inbox as a shell item, never an input of the reducer, so Core's shell holds the count `hook_reinstalls` that the developer endpoint's status reads.
+The hook thread takes two posted messages besides `WM_QUIT`: `WM_CORE_RESTART`, its own (section 3.3), and the witness's `WM_REINSTALL`, carrying the raw key's counter value in `LPARAM`. It answers each `WM_REINSTALL` with one `WM_HOOK_DONE` posted to the witness, carrying the answer's kind in `WPARAM` and, for a failure, the Win32 error code, a `u32`, in `LPARAM`, which the witness parses into `Reinstalled`; no pointer travels in a message, because the hook procedure runs on the thread that installed it, where its machine lives. The witness posts a reinstall's count to Core's inbox as a shell item, never an input of the reducer, so Core's shell holds the count `hook_reinstalls` that the developer endpoint's status reads.
 
 ### 4.2 The evidence
 
@@ -141,10 +142,10 @@ Keys Verbatim injects reach the hook, as "input ... injected" ([`LowLevelKeyboar
 
 ### 4.3 Reinstalling
 
-On evidence, outside the cooldown, the witness posts `WM_REINSTALL` if none is pending, or queues one behind the pending one. The hook thread decides, since it alone writes `hook_called` and so reads it in order: if `hook_called` is newer than 500 ms before the raw key, it answers `Alive`. Otherwise it unhooks the old handle, then installs anew, so two hooks are never in the chain at once and no key is seen twice, resynchronizes (section 4.5) and answers.
+On evidence, outside the cooldown, the witness posts `WM_REINSTALL` if none is pending; evidence while one is pending is dropped, since the hook thread checks `hook_called` itself and a removal that outlasts the reinstall is found again at the next key (Claude, 2026-12-08). The hook thread decides, since it alone writes `hook_called` and so reads it in order: if `hook_called` is newer than 500 ms before the raw key, it answers `Alive`. Otherwise it unhooks the old handle, then installs anew, so two hooks are never in the chain at once and no key is seen twice, resynchronizes (section 4.5) and answers.
 
 - **Success** is logged at warning level, with no sound, and counted.
-- **A failed `SetWindowsHookExW`** leaves no hook, so the witness calls `core_exit::restart`; the restart breaker bounds a loop ([the guardian](guardian.md), section 8).
+- **A failed `SetWindowsHookExW`** leaves no hook, so the witness calls `core_exit::restart` with `CoreEnd::Defect`, the handshake's snapshot taken as for any end of Core; the restart breaker bounds a loop ([the guardian](guardian.md), section 8).
 - **The cooldown**, 30 seconds, bounds a loop with another program's hook that swallows keys raw input still sees.
 
 ### 4.4 Session, power and desktop events
@@ -155,7 +156,7 @@ Suspend, lock, and a switch to another desktop drop an armed check and start a q
 
 `DecisionMachine::resync(down_now)` is pure: a key with an entry in the line is kept as it is, since Core still holds its transition and will send it; for each such key whose press waits and that the keyboard reports up, a release is deferred behind it, so Core sends press and release in order; every other key not down now leaves `keys_down` and `held_modifiers`; modifiers down now are added as having reached the application; the lone-modifier tap goes idle. Reason: a modifier wrongly left down makes every later key a chord; and the line is Core's, so a reinstall, unlike a desktop switch, at which Core drops its line, clears no entry of it (Claude, 2026-12-08). It differs from `desktop_switched` by that one fact, who still holds the line.
 
-`down_now` is read with `GetAsyncKeyState` after the reinstall, outside the hook procedure, since inside it "the asynchronous state of the key cannot be determined" ([`LowLevelKeyboardProc`](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc)). Its "return value is zero if the call fails", when "The current desktop is not the active desktop" or "UIPI prevents the calling thread from accessing the foreground thread" ([`GetAsyncKeyState`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getasynckeystate)), so zero cannot tell up from a failure. It is parsed into `KeysNow::Read(down)` only while the witness is `Listening` and the window in front is not of higher integrity, both read by the witness and carried in `WM_REINSTALL`; otherwise `KeysNow::Unreadable`, and only the line's keys are kept and the rest left as they are, logged at warning level.
+`down_now` is read with `GetAsyncKeyState` after the reinstall, outside the hook procedure, since inside it "the asynchronous state of the key cannot be determined" ([`LowLevelKeyboardProc`](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc)). Its "return value is zero if the call fails", when "The current desktop is not the active desktop" or "UIPI prevents the calling thread from accessing the foreground thread" ([`GetAsyncKeyState`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getasynckeystate)), so zero cannot tell up from a failure. It is parsed into `KeysNow::Read(down)` only while the window in front is not of higher integrity nor unreadable, which the hook thread reads itself just before it reads the keys, outside the procedure; otherwise `KeysNow::Unreadable`, and only the line's keys are kept and the rest left as they are, logged at warning level.
 
 ### 4.6 Tests
 
@@ -170,13 +171,15 @@ Suspend, lock, and a switch to another desktop drop an armed check and start a q
 
 The main thread runs the root and all I/O with Core, so a stalled main thread sends nothing, and Core's liveness rule ends it ([the rewrite's design](rewrite/design.md), "Liveness"). The threads that do a reader's other work and must not stall carry busy stamps in the shell's `Vitals`, each with exactly one writer:
 
-- **Listener**: the WinEvent thread, per event; and each UI Automation callback thread, per callback, which claims one of 32 slots on its first callback through a `CheckedLock`, keeping its `StampWriter` in a thread-local `Claim`; a thread past the limit is `Unwatched`, and the log says so once.
+- **Listener**: the WinEvent thread, per event; and each UI Automation callback thread, per callback, which claims one of 32 slots on its first callback through a `CheckedLock`, keeping its `StampWriter` in a thread-local `Claim`; a thread past the limit is `Unwatched`, and the log says so once. The `Claim`'s drop, run by Rust's thread-local destructors when UI Automation ends the thread, frees its slot, so the slots count the callback threads alive, not those ever seen.
+
+Each event or callback stamps through a `Busy` guard, made by `StampWriter::busy` outside `catching` and whose drop stores 0, so the stamp clears on return and on a caught panic alike.
 - **Outpost**: none until a console host's outpost gains its WinEvent thread in the terminal phase.
 - **Not watched**: the workers, whose hung calls Core's dues and abandonment already judge, and the registration thread, which absorbs an application's slow registration by design ([the protocol's design](protocol.md), change 10).
 
-When Core's `Ping` reaches a reader, its shell reads the stamps as it hands the ping to the root, and the answer's `Vitals { stalled, abandoned }` (`crates/verbatim-model/src/peer/batch.rs`) says whether any stamp is nonzero and older than one probe interval, 3 seconds. The judge that ends a generation for too many abandoned workers ends it for a stall too (Claude, 2026-12-04). The shell logs once per stall which thread is stuck and for how long. Reason: liveness is judged by any message from the peer, so a withheld answer would not end a reader whose other messages still flow; the stall is a fact the reader reports and Core judges; and the root reads no stamp itself, since the logic crates hold no atomics.
+The stall reading has one owner and one path, the main thread's shell: before each frame of Core's it hands the root, it reads the stamps into a `Stalled` value, `Clear` or `Stalled`, any stamp nonzero and older than one probe interval, 3 seconds, and passes it to `Root::message` with the frame. The root uses it only in that step, as `Vitals { stalled, abandoned }` (`crates/verbatim-model/src/peer/batch.rs`) when the frame is a `Ping`, and stores it nowhere: `Reader::stalled` and `Input::Stalled` (`crates/verbatim-reader-rules-rewrite/src/reader.rs`, the two logic crates' `Input`) are removed, so no copy outlives the reading (Claude, 2026-12-08). Reason: the shell cannot tell a `Ping` from another frame, since the root decodes each by its state, and a stored reading would answer later `Ping`s with a stall that has ended. The judge that ends a generation for too many abandoned workers ends it for a stall too (Claude, 2026-12-04). The shell logs once per stall which thread is stuck and for how long. Reason: liveness is judged by any message from the peer, so a withheld answer would not end a reader whose other messages still flow; the stall is a fact the reader reports and Core judges; and the root reads no stamp itself, since the logic crates hold no atomics.
 
-Cost: two relaxed stores per event on each watched thread, and a few dozen loads per probe; no wake-up.
+Cost: two relaxed stores per event on each watched thread, and up to 33 loads per frame of Core's; no wake-up.
 
 ### 5.2 The clean shutdown
 
@@ -201,15 +204,19 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 
 - **`panics::Policy`**: `Core`, `Ends`, captured once by the hook `install` sets.
 - **The catching mark**: `Catching`, `Outside` and `Inside { edge }`, one thread-local value written only by `catching`.
-- **A worker's loop**: two functions in turn, `serve(worker, jobs)`, which returns `Served::Ended(outcome)` at its end or `Served::Panicked(Panicked)`, and `await_end(jobs)` after a panic, which takes only `ToWorker::End`; neither stores the other's state.
+- **A worker's loop**: two functions in turn, `serve(worker, jobs)`, which returns `JobsEnded::Ended(outcome)` at its end or `JobsEnded::Panicked(Panicked)`, and `await_end(jobs)` after a panic, which takes only `ToWorker::End`; neither stores the other's state.
 - **`Done`**, what a worker tells the root: `Ran(outcome)`, `Unstarted(why)`, `Panicked`. **`ShellInput`** gains `Panicked(WorkerId)`; the crew's `panicked(worker)` gives the request to answer `Ended`, if any.
 - **`Ending`**, why a reader ends, gains `Panicked`.
 - **`CoreTurn`**: `Fresh`, `Stale`, an input field of each key, never stored.
 - **`Posted`**: `Nothing`, `Line`, one hook procedure call's local.
-- **The witness**: `Watch`: `Listening { check: Check }`, `Quiet { end: QuietEnd }`, with `Check`: `Idle`, `Armed { raw_key, front: Front }`, and `QuietEnd`: `AtReturn`, `At(deadline)`; `Reinstall`: `None`, `Pending`, `PendingAndQueued`; `Cooldown`: `Clear`, `Until(deadline)`; `SessionWatch`: `Registered`, `AwaitingTermSrv(OwnedHandle)`. A check cannot be armed while quiet, since `Check` lives only in `Listening`.
+- **The witness**: `Watch`: `Listening { check: Check }`, `Quiet { end: QuietEnd }`, with `Check`: `Idle`, `Armed { raw_key, front: Front }`, and `QuietEnd`: `AtReturn`, `At(deadline)`; `Cooldown`: `Clear`, `Until(deadline)`; `SessionWatch`: `Registered`, `AwaitingTermSrv(OwnedHandle)`. A check cannot be armed while quiet, since `Check` lives only in `Listening`.
 - **`Front`**: `Window { integrity: Integrity }`, `None`, with `Integrity`: `NotHigher`, `Higher`, `Unreadable`.
 - **`KeysNow`**: `Read(down)`, `Unreadable`.
-- **`Reinstalled`**, the hook thread's answer: `Alive`, `Done`, `Failed(io::Error)`.
+- **`Reinstall`**, the witness's: `Idle`, `Pending`.
+- **`Reinstalled`**, the hook thread's answer as the witness parses it: `Alive`, `Done`, `Failed(WinError)`, where `WinError` is the `Copy` Win32 code.
+- **`Unhooked`**: `Done`, `AlreadyGone` (`ERROR_INVALID_HOOK_HANDLE`), `Failed(WinError)`.
+- **`Stalled`**: `Clear`, `Stalled`, a value of one step.
+- **The hook thread's mark**: `KeyHookThread`, set once at its start.
 - **A stall slot**: `Claim`: `Unclaimed`, `Watched(StampWriter)`, `Unwatched`, thread-local per callback thread; and per watched stamp in the shell, `Stall`: `Clear`, `Logged`, so a stall is logged once.
 
 ### 8.2 Order
@@ -224,8 +231,12 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | Nothing is released on a reader's main thread during an unwind | elements cross it only as `UnopenedElement`, whose drop strays to the registration thread; a raw element is caught by the debug-build abort, run-time, since a drop's thread is not in its type |
 | The hook procedure's fallback reads what this call posted | `Posted` is a local of the call (scope) |
 | The hook is unhooked before it is installed again, and never twice in the chain | `Installed::reinstall(self) -> Result<Installed, Failed>` consumes the old hook (a token consumed by use) |
+| A watched stamp is 0 once its event or callback returns, by panic or not | the `Busy` guard's drop (scope) |
+| The stall reading is used only in the step it was read for | `Stalled` is an argument of `Root::message`, never a field (scope) |
+| A panicked worker's ids are lost before any later batch is routed | the root's one arm for `ShellInput::Panicked` calls `lose_worker` and the crew's `panicked`; run-time, inside one function |
+| The crash record is claimed once per thread in Core | the hook runs the handshake; after a catch only `core_exit::release` is called, which has none |
 | A reinstall resynchronizes before it answers | one function on the hook thread does both, in order; run-time, inside one function |
-| `GetAsyncKeyState` is read only outside the hook procedure | one function reads it, called only from the loop's `WM_REINSTALL` arm; run-time, since the procedure and the loop share the hook's modules |
+| The reinstall's keys are read outside the hook procedure | the reinstall's one function reads them, called only from the loop's `WM_REINSTALL` arm; run-time, since the procedure and the loop share the hook's modules. The procedure's own read of the Alt keys at a desktop switch (`alts_down`, `crates/verbatim-input-windows/src/hook.rs`) reads keys other than the one being processed |
 | A check is armed only while listening | `Check` is a field of `Watch::Listening` (variant) |
 
 ### 8.3 Threads
@@ -240,7 +251,8 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | A worker's arena and lent elements | the worker, a `MayBlock` thread | its calls | the worker, after a panic as at its end |
 | An `UnopenedElement` unwound on a main thread | none | none | the registration thread, a `MayBlock` thread, through `Platform::stray` |
 | A callback's `StampWriter` | its callback thread | never | with the process |
-| The stall slots' `CheckedLock` | callback threads, once each | briefly, at a first callback | with the process |
+| The stall slots' `CheckedLock` | callback threads, at a first callback and at the thread's end | briefly | with the process |
+| A callback thread's `Claim` | its thread | never | its thread, at its end, freeing the slot |
 
 ### 8.4 Failures from Windows
 
@@ -248,8 +260,8 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 |---|---|---|
 | A panic's payload | `Panicked { edge, payload }` | logged on the defect target; then section 1's rule |
 | A native exception in a child | its exception code as the exit code | `ChildEnd::Crashed(code)` in Core |
-| `SetWindowsHookExW` at a reinstall | `Reinstalled::Failed(io::Error)` | `core_exit::restart` |
-| `UnhookWindowsHookEx` at a reinstall | `Unhooked`: `Done`, `AlreadyGone(io::Error)` | `AlreadyGone`, which a hook Windows removed may give: logged at warning, and the new hook installed |
+| `SetWindowsHookExW` at a reinstall | `Reinstalled::Failed(WinError)`, posted as a code | `core_exit::restart` |
+| `UnhookWindowsHookEx` at a reinstall | `Unhooked` | `AlreadyGone`, which a hook Windows removed may give: logged at warning, and the new hook installed; `Failed`: the old hook may still be in the chain, so none is installed and `core_exit::restart` follows |
 | `RegisterRawInputDevices` at the witness's start | `Result` | logged on the defect target; Core runs with the hook unwatched |
 | `WTSRegisterSessionNotification` | `Registered`, `NotReady` (`RPC_S_INVALID_BINDING`), `Failed(io::Error)` | `NotReady`: `AwaitingTermSrv`; `Failed`: logged on the defect target, the witness runs without session events |
 | `RegisterSuspendResumeNotification`, the desktop-switch hook, `SetTimer` | `Result` | logged on the defect target; the witness runs without that source, or drops that check |
@@ -264,8 +276,8 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 
 - **A job's request**: answered once, by its outcome, by `Outcome::Ended` at `Done::Panicked`, by its withdrawal, or by the reader's end (`ReaderEnded`, Core's), never two of them, since the crew takes the job from its post at the first.
 - **A worker's end**: the root's one `Effect::End`, which a panicked worker waits for.
-- **`WM_REINSTALL`**: one `WM_HOOK_DONE` per message, posted by the hook thread's one arm; the witness's `Reinstall` value counts at most two.
-- **A `Ping`**: answered by the root in the step that reads it, as built; the stall report is a value of that answer.
+- **`WM_REINSTALL`**: one `WM_HOOK_DONE` per message, posted by the hook thread's one arm; the witness's `Reinstall` holds at most one.
+- **A `Ping`**: answered by the root in the step that reads it, as built; the stall report is the `Stalled` handed with that frame.
 
 ## Tables
 
@@ -283,7 +295,10 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | `hook_reinstalls` | Core's shell, from the witness's posted items | the developer endpoint's status |
 | The machine's line, `keys_down` and modifiers | the hook thread's machine, as built; `resync` keeps the line's keys, which Core's `Line` also holds as transitions to send | the hook thread |
 | A reader's watched stamps | one writer each: the WinEvent thread, each claimed callback thread | the main thread, at a `Ping` |
+| The stall reading, `Stalled` | the reader's main thread, read from the stamps before each frame of Core's and passed with it; never stored | the root, in that step only |
 | `Vitals { stalled, abandoned }` | the reader's root, in the `Ping`'s answer | Core's reducer |
+| Whether each of Core's ids is backed by a worker, `Ids`' `Backing` | the reader's root; `lose_worker` at an abandonment and at a worker's panic | the root, routing each batch |
+| Whether the thread is the keyboard hook's | the hook thread, once, by `KeyHookThread` | the panic hook on that thread |
 | A panicked worker | the worker's `Done::Panicked`, then the crew | the root |
 
 ### Decisions made outside Core's running job
@@ -294,7 +309,7 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | A check is evidence | the witness | the raw key's time, `hook_called`, `Front`, its own session, power and desktop events | no for `hook_called`, written on another thread: a guess that can only cost a reinstall, made safe by the hook thread's recheck below |
 | Reinstall or answer `Alive` | the hook thread | `hook_called`, its own | yes |
 | Resynchronize | the hook thread | `KeysNow`, its line | yes: read after the reinstall, the line its own |
-| Whether a reader thread has stalled | the reader's shell, reported in `Vitals` | its stamps at the `Ping` | yes: each stamp has one writer, read at the probe; Core judges the report |
+| Whether a reader thread has stalled | the reader's main thread, reported in `Vitals` | its stamps, read before the frame that carries the `Ping` | yes: each stamp has one writer, read just before the step, and passed into it; Core judges the report |
 | A job panicked, answered `Ended` | the reader's root | the worker's `Done::Panicked` and the crew's post | yes |
 | End the reader at a panic | the panic hook or the main thread's catch | the thread's catching mark, the process's policy | yes: both the thread's own |
 
@@ -315,7 +330,7 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | The witness's window and registrations | the witness thread | at Core's end, with the process |
 | A panicked worker's thread | the reader's shell table | at the root's `Effect::End`, then joined |
 | A replacement worker | its slot in the crew | as any worker |
-| A callback thread's stall slot | the shell's `Vitals` | with the process |
+| A callback thread's stall slot | its thread's `Claim` | at the thread's end |
 | A reader after a main-thread panic | Core's job | at its clean end, or at the shutdown limit |
 
 ### Test tools
@@ -336,6 +351,7 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 ## Limitations
 
 - Keys passed under bypass reach the application ahead of a held key still waiting, with no echo or caret speech, which can change the text typed: Shift deferred behind a held key, then `x` typed while Core's thread is stale, gives `x` where the user typed `X`.
+- While the guardian's step-limit judgement is off, a legitimate turn over 1 second, such as a terminal flood's diff not yet measured, passes keys ahead of a held key while nothing judges Core.
 - The witness needs a key typed after the removal, and after the quiet period following a resume or unlock; the keys in its 1-second check are unseen. Keys typed while the hook was gone reach applications ahead of transitions still in Core's line.
 - A failed reinstall asks a restart that Core's thread takes between turns; if that thread is stuck while the guardian's step-limit judgement is off, Verbatim stays mute with no hook until it is restarted ([the guardian](guardian.md), "Limitations").
 - A panic a reader's worker or callback absorbs drops the request or event it was handling and whatever it would have spoken; a dropped focus event leaves the old focus until the next one. A panic that recurs on every job of an application starts a new worker for each.
@@ -349,8 +365,10 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 
 For Dickson's ruling, each with Claude's recommendation; the rest of this design is decided.
 
-- **Who dumps a crashed reader or host** (which process runs which work). Options: the child dumps itself from its exception filter, which Microsoft advises against, since "`MiniDumpWriteDump` should be called from a separate process if at all possible" and a loader deadlock is "one of many potential side effects" ([`MiniDumpWriteDump`](https://learn.microsoft.com/en-us/windows/win32/api/minidumpapiset/nf-minidumpapiset-minidumpwritedump)); Core's shell dumps it from outside through a crash handshake, as the guardian dumps Core, at the cost of two events per child and a dump thread in Core; or no dump, the exit code and the trace window that Core's shell reads from the ring's section it created. Recommended: no dump in the skeleton, with the trace window written beside the exit; the outside handshake when a crash cannot be read from its trace. Either changes the security model's L5.
-- **A panic on a reader's registration thread ends the reader at once** (which thread runs which work), rather than moving the registrations to a new thread. Recommended: as written, since a new registration thread would need every registration made again, which Core's records do at the reader's replacement anyway.
+- **Who dumps a crashed reader or host** (which process runs which work). Options: the child dumps itself from its exception filter, which Microsoft advises against, since "`MiniDumpWriteDump` should be called from a separate process if at all possible" and a loader deadlock is "one of many potential side effects" ([`MiniDumpWriteDump`](https://learn.microsoft.com/en-us/windows/win32/api/minidumpapiset/nf-minidumpapiset-minidumpwritedump)); Core's shell dumps it from outside through a crash handshake, at the cost of two events per child and a dump thread in Core; the guardian dumps it, since it already has `PssCaptureSnapshot` and dump threads ([the guardian](guardian.md), section 9), at the cost of a handshake from each child to the guardian, which launches none of them; or no dump, only the exit code and the trace window. Recommended: no dump in the skeleton; the outside handshake when a crash cannot be read from its trace. Any choice changes the security model's L5.
+- **Which thread writes a crashed child's trace window** (which thread runs which work), if no dump is chosen. Core's thread and its shell I/O thread are each judged at the 1-second step limit ([the guardian](guardian.md), sections 4 and 6), so neither may write up to a ring's window to a file. Options: a short-lived `MayBlock` thread that Core's shell starts at an exit parsed `ChildEnd::Crashed`, holding a view of the ring's section until it has written; or the guardian, which would need each child's section too. Recommended: the short-lived `MayBlock` thread in Core's shell, which already holds the section.
+- **A panic on a reader's registration thread** (which thread runs which work). Options: end the reader at once, as written; catch per item on that thread and run the clean shutdown on the main thread without closing the registrations, which needs that thread, so that workers still finish their calls; or move the registrations to a new thread, which would need every registration made again. Recommended: catch per item and shut down cleanly, since it keeps workers from being killed mid-call, which the clean shutdown exists to avoid, at the cost of one more caught edge.
+- **Whether the hook's bypass follows the guardian's step-limit switch** (which thread decides). Options: the bypass always on, as written, so a stuck Core's thread never holds keys for good, at the cost of keys passing ahead of a held key during a legitimate turn over 1 second until turns are measured; or off while the judgement is off, so no legitimate turn reorders keys, at the cost of keys held for good while Core's thread is stuck and nothing restarts it. Recommended: always on, since a held key with no end is worse than a reordered one.
 
 ## Decided
 
