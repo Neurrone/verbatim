@@ -212,8 +212,8 @@ pub(crate) enum Hold {
 pub struct Settings {
     /// The settings file's values, under every profile.
     base: Profile,
-    /// Every profile, with its name, at the place its [`Key`] names.
-    profiles: Vec<(ProfileName, Profile)>,
+    /// Every profile, with its name.
+    profiles: Profiles,
     /// Each program name's profile, one per name, as NVDA's one profile
     /// per trigger.
     apps: BTreeMap<Executable, Key>,
@@ -226,11 +226,71 @@ pub struct Settings {
     _not_send: NotSend,
 }
 
-/// A profile's place in [`Settings::profiles`]. One is made only from a
-/// place a profile was pushed at or found at, and none is removed, so a
-/// key always indexes its profile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Key(usize);
+use profiles::{Key, Profiles};
+
+/// The profiles, each at a place its [`Key`] names.
+mod profiles {
+    use super::{Profile, ProfileName};
+
+    /// A profile's place. Only [`Profiles::add`] makes one, and
+    /// [`Profiles`] has no way to remove or move a profile, so a key always
+    /// names its profile.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) struct Key(usize);
+
+    /// Every profile, in the order added, with its key.
+    #[derive(Debug, Default)]
+    pub(super) struct Profiles {
+        held: Vec<(ProfileName, Profile, Key)>,
+    }
+
+    impl Profiles {
+        /// Adds `name` with `values`, or gives a profile of that name
+        /// `values` in its place, and its key.
+        #[cfg(test)]
+        pub(super) fn add(&mut self, name: ProfileName, values: Profile) -> Key {
+            if let Some((_, held, key)) = self.held.iter_mut().find(|(held, ..)| *held == name) {
+                *held = values;
+                return *key;
+            }
+            let key = Key(self.held.len());
+            self.held.push((name, values, key));
+            key
+        }
+
+        /// The key of the profile `name`, if one has it.
+        #[cfg(test)]
+        pub(super) fn find(&self, name: &ProfileName) -> Option<Key> {
+            let held = self.held.iter().find(|(held, ..)| held == name);
+            held.map(|(.., key)| *key)
+        }
+
+        /// The profile `key` names, with its name.
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "only `add` makes a key, as it pushes, and nothing else can make one or shrink the list"
+        )]
+        pub(super) fn get(&self, Key(at): Key) -> (&ProfileName, &Profile) {
+            let (name, values, _) = &self.held[at];
+            (name, values)
+        }
+
+        /// The profile `key` names, to write.
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "only `add` makes a key, as it pushes, and nothing else can make one or shrink the list"
+        )]
+        pub(super) fn get_mut(&mut self, Key(at): Key) -> &mut Profile {
+            &mut self.held[at].1
+        }
+
+        /// Every profile, with its name, for a test.
+        #[cfg(test)]
+        pub(super) fn iter(&self) -> impl Iterator<Item = (&ProfileName, &Profile)> {
+            self.held.iter().map(|(name, values, _)| (name, values))
+        }
+    }
+}
 
 /// What enters a layer of the stack.
 #[derive(Clone, Copy, Debug)]
@@ -264,7 +324,7 @@ impl Settings {
     pub(crate) fn new(file: &ReaderSettings) -> Self {
         Self {
             base: Profile::base(file),
-            profiles: Vec::new(),
+            profiles: Profiles::default(),
             apps: BTreeMap::new(),
             say_all: None,
             chosen: None,
@@ -278,16 +338,9 @@ impl Settings {
     /// NVDA's one profile per trigger.
     #[cfg(test)]
     pub(crate) fn add(&mut self, name: ProfileName, values: Profile, triggers: Vec<Trigger>) {
-        // A profile added again keeps its place, so its triggers and the
+        // A profile added again keeps its key, so its triggers and the
         // choice.
-        let held = self.profiles.iter().position(|(held, _)| *held == name);
-        let key = if let Some(at) = held {
-            *self.profile_mut(Key(at)) = values;
-            Key(at)
-        } else {
-            self.profiles.push((name, values));
-            Key(self.profiles.len() - 1)
-        };
+        let key = self.profiles.add(name, values);
         for trigger in triggers {
             match trigger {
                 Trigger::App(app) => {
@@ -308,8 +361,8 @@ impl Settings {
         self.chosen = match name {
             None => None,
             Some(name) => {
-                let at = self.profiles.iter().position(|(held, _)| held == name);
-                Some(Key(at.ok_or_else(|| NoProfile(name.clone()))?))
+                let key = self.profiles.find(name);
+                Some(key.ok_or_else(|| NoProfile(name.clone()))?)
             }
         };
         Ok(())
@@ -361,28 +414,7 @@ impl Settings {
         line: impl Iterator<Item = &'a AppName> + 'a,
     ) -> impl Iterator<Item = (&'a ProfileName, &'a Profile)> + 'a {
         let keys = self.keys(say_all, line);
-        keys.map(|key| {
-            let (name, values) = self.profile(key);
-            (name, values)
-        })
-    }
-
-    /// The profile `key` names, which it always does (see [`Key`]).
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "a key is made only from a profile's place, and none is removed"
-    )]
-    fn profile(&self, Key(at): Key) -> &(ProfileName, Profile) {
-        &self.profiles[at]
-    }
-
-    /// [`profile`](Self::profile), to write.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "a key is made only from a profile's place, and none is removed"
-    )]
-    fn profile_mut(&mut self, Key(at): Key) -> &mut Profile {
-        &mut self.profiles[at].1
+        keys.map(|key| self.profiles.get(key))
     }
 
     /// The stack's names, newest first, each once.
@@ -425,7 +457,7 @@ impl Settings {
         #[expect(clippy::map_identity, reason = "the map shortens the borrow")]
         let top = self.keys(say_all, line.map(|name| name)).next();
         let profile = match top {
-            Some(key) => self.profile_mut(key),
+            Some(key) => self.profiles.get_mut(key),
             None => &mut self.base,
         };
         *S::slot(profile) = Some(value);
@@ -462,7 +494,8 @@ impl Settings {
     /// The base and every profile, for a test.
     #[cfg(test)]
     pub(crate) fn values(&self) -> (&Profile, BTreeMap<ProfileName, Profile>) {
-        let profiles = self.profiles.iter().cloned();
+        let profiles = self.profiles.iter();
+        let profiles = profiles.map(|(name, values)| (name.clone(), values.clone()));
         (&self.base, profiles.collect())
     }
 }
