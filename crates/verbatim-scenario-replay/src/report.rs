@@ -8,7 +8,7 @@ use std::path::Path;
 
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::speech::{self, Line};
-use verbatim_world::{Deed, Miss, Missed, Read, World};
+use verbatim_world::{Deed, Miss, Missed, Read, Why, World};
 
 use crate::{Replay, Said, SpeechMiss};
 
@@ -239,8 +239,30 @@ fn missing(miss: &Miss) -> String {
         what @ (Missed::Read(_) | Missed::Deed(_)) => format!("{what:?}"),
     };
     let (seconds, ms) = (miss.now.0 / 1_000_000, miss.now.0 / 1_000 % 1_000);
-    let why = &miss.why;
-    format!("missing from the recording: at {seconds}.{ms:03} s, {what}: {why:?}")
+    match &miss.why {
+        // The recording holds the deed; the reader never did it.
+        Why::NotDone => format!("recorded but not done: at {seconds}.{ms:03} s, {what}"),
+        why @ (Why::NeverRecorded
+        | Why::NotYetRecorded
+        | Why::PropertyNotRecorded
+        | Why::PatternNotRecorded
+        | Why::AttributeNotRecorded
+        | Why::UnitNotRecorded
+        | Why::LinkNotRecorded
+        | Why::ListIncomplete
+        | Why::NotCached
+        | Why::Ambiguous
+        | Why::Stale
+        | Why::NotInParent
+        | Why::TextChanged
+        | Why::OtherText
+        | Why::ProviderDecides
+        | Why::SplitsCharacter
+        | Why::NotExpected(_)
+        | Why::TooLate) => {
+            format!("missing from the recording: at {seconds}.{ms:03} s, {what}: {why:?}")
+        }
+    }
 }
 
 /// The token of the run that made a recording, which its windows' titles end
@@ -504,6 +526,13 @@ speech: the recording has no request \"unheard\" left
             what: Missed::Deed(release),
             why: Why::NotDone,
         };
+        // A recorded deed the reader never did is not missing from the
+        // recording.
+        assert_eq!(
+            super::missing(&key),
+            "recorded but not done: at 53.097 s, \
+             Deed(Pass { vk: 40, extended: true, released: true })"
+        );
         let replay = Replayed {
             misses: vec![key],
             ..replayed(&[])

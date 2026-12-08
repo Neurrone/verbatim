@@ -1071,11 +1071,24 @@ fn gave(world: &str) -> Gave {
 /// failure of `cargo xtask scenario replay` (`docs/flaky-tests.md`,
 /// "Replays that do not yet say NVDA's speech"), replay every step with no
 /// miss, but for the dialog's, which stops in its second step, Shift+Tab, at
-/// the speech pause that its Shift asks for, which a replay cannot give.
+/// the speech pause that its Shift asks for, which a replay cannot give, and
+/// say-all's, whose recorded moves of the caret Verbatim never makes.
 #[test]
-fn the_recordings_verbatim_does_not_yet_speak_replay_with_no_miss() {
+fn the_recordings_verbatim_does_not_yet_speak_replay_as_pinned() {
     let every = |steps: u32| (Vec::from_iter(1..=steps), vec![], None);
     let stops = |text: &str| (vec![1], vec![], Some(text.to_owned()));
+    // NVDA's two moves of the caret as it reads, at the line's start and
+    // end, which the recording holds and a reader with no say-all never does.
+    let not_done = |at: u64, element: &str, end: u32| {
+        let select = |offset: u32| {
+            let deed = format!(
+                "Deed(Act(SelectText {{ element: ElementId(\"{element}\"), \
+                 span: Span({offset}, {offset}) }})) NotDone"
+            );
+            (at, deed)
+        };
+        (vec![1], vec![select(0), select(end)], None)
+    };
     for (world, expected) in [
         (
             recording!("focus/scenarios/explorer_focus/world-1"),
@@ -1100,6 +1113,16 @@ fn the_recordings_verbatim_does_not_yet_speak_replay_with_no_miss() {
         (
             recording!("focus/scenarios/mockapp_dialog/world-2"),
             stops("stopped at 41145678 in step 2: TogglePause"),
+        ),
+        (recording!("review/scenarios/review_word/world-1"), every(3)),
+        (recording!("review/scenarios/review_word/world-2"), every(3)),
+        (
+            recording!("say_all/scenarios/say_all_in_notepad/world-1"),
+            not_done(59_024_824, "42.49677814", 29),
+        ),
+        (
+            recording!("say_all/scenarios/say_all_in_notepad/world-2"),
+            not_done(59_168_253, "42.30148264", 29),
         ),
     ] {
         assert_eq!(gave(world), expected);
