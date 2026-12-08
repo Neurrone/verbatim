@@ -57,7 +57,9 @@ pub(crate) enum Record {
 }
 
 /// Samples a block holds: 10 ms of a 48 kHz mono voice. A device format
-/// whose one frame is larger is played as silence (`recover::fits`).
+/// whose one frame is larger fails the utterance written for it
+/// ([`Framing::of`]); every format the reserve accepts at a real rate
+/// fits.
 pub(crate) const BLOCK: usize = 480;
 
 /// Frames carried inside their record, so a record cannot name samples

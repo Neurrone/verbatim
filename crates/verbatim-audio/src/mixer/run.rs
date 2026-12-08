@@ -89,6 +89,14 @@ impl Device {
         }
     }
 
+    /// The same state, its gap judged.
+    fn judged(self) -> Self {
+        match self {
+            Self::Stopped { .. } => Self::Stopped { ran_dry: false },
+            Self::Running { .. } => Self::Running { ran_dry: false },
+        }
+    }
+
     fn ran_dry(self) -> bool {
         match self {
             Self::Stopped { ran_dry } | Self::Running { ran_dry } => ran_dry,
@@ -463,6 +471,9 @@ impl AudioLoop {
         if self.queue.device.ran_dry() && self.sources.iter().any(|run| run.store.mid_utterance()) {
             self.shared.underruns.fetch_add(1, Ordering::AcqRel);
         }
+        // Judged once, whether or not the write that follows succeeds: a
+        // device that fails it and is reopened counts no second gap.
+        self.queue.device = self.queue.device.judged();
         let underruns = self.shared.underruns.load(Ordering::Acquire);
         if underruns > self.underruns_sent && !self.out.is_full() {
             let _ = self.out.push(Outbound::Underrun(underruns));

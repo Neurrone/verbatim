@@ -190,7 +190,9 @@ a finish and a failure). A block carries its samples inside the record,
 up to 480 of them in whole frames, so no record can name samples that are
 not there; the synth thread cuts a write into blocks, and the speech
 lane's 1,024 records hold more than a source's capacity at every format
-the mixer accepts. Each source is held with its store, its atomics and
+the mixer accepts. Every record takes a block's room, about 2 KB, so the
+speech lane reserves about 2 MB and each sound lane about 500 KB. Each
+source is held with its store, its atomics and
 its lanes in one record, so nothing pairs them by number. A
 cancel and a pause are not records: the speech queue thread raises the
 source's cancel generation and sets its pause, and the audio thread reads
@@ -258,9 +260,10 @@ per-pass buffer is allocated before the audio thread starts, or when the
 device opens: the stores at build, the mix and the tap's pending frames
 on the recovery path. The reserve also holds a 10 ms device period's
 margin beyond a source's capacity. A device that opens in a format
-larger than the reserve, or whose one frame is larger than a block, is
-refused, and speech is muted, played as silence, until the device
-reopens.
+larger than the reserve is refused, and speech is muted, played as
+silence, until the device reopens. A lane fails an utterance written for
+a format whose one frame is larger than a block, which only a format the
+reserve refuses can have, short of a rate below 6 kHz.
 
 The pass's cost at its worst, the largest format with the speech source
 full, is measured against the 10 ms device period by

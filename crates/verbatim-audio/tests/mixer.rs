@@ -144,6 +144,8 @@ struct ManualDevice {
     reopen: Arc<AtomicBool>,
     /// The next poll fails, as a device that was unplugged does.
     fail: Arc<AtomicBool>,
+    /// The next write fails, as a device invalidated under it does.
+    fail_write: Arc<AtomicBool>,
     /// The format the device comes back in when reopened, if not [`FORMAT`].
     reopened_format: Arc<Mutex<Option<DeviceFormat>>>,
     /// What the device's clock reads, if it has one.
@@ -167,6 +169,7 @@ impl Default for ManualDevice {
             state,
             reopen: Arc::default(),
             fail: Arc::default(),
+            fail_write: Arc::default(),
             reopened_format: Arc::default(),
             clock: Arc::default(),
             clockless: false,
@@ -343,6 +346,9 @@ impl AudioDevice for ManualDevice {
 
     fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
         self.count_allocations();
+        if self.fail_write.swap(false, Ordering::SeqCst) {
+            return Err(AudioError::Device("the device was invalidated".to_owned()));
+        }
         let (state, condvar) = &*self.state;
         let mut state = state.lock().unwrap();
         state.queued += u32::try_from(samples.len()).unwrap();
@@ -976,6 +982,32 @@ fn a_device_stopped_dry_mid_utterance_counts_an_underrun_when_more_plays() {
     harness
         .device
         .wait_written(20, "the rest of the utterance is written");
+    harness.device.settle();
+    assert_eq!(harness.mixer.underruns(), 1);
+}
+
+/// A gap is counted once, when more of the utterance is about to play,
+/// even when that write fails and the device is reopened to write it again.
+#[test]
+fn a_write_that_fails_after_a_dry_stop_counts_the_underrun_once() {
+    let mut harness = harness();
+    harness.register(1);
+    assert!(harness.write(1, 10).is_continue());
+    harness
+        .device
+        .wait_written(10, "the mixer fills the device's queue");
+    harness.play(10);
+    harness.device.settle();
+    assert_eq!(harness.mixer.underruns(), 0);
+
+    harness.device.fail_write.store(true, Ordering::SeqCst);
+    assert!(harness.write(1, 20).is_continue());
+    harness
+        .device
+        .wait_opened(2, "the device is reopened after its write failed");
+    harness
+        .device
+        .wait_written(20, "the rest of the utterance is written after the reopen");
     harness.device.settle();
     assert_eq!(harness.mixer.underruns(), 1);
 }

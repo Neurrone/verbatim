@@ -10,21 +10,16 @@ use std::time::{Duration, Instant};
 use tracing::warn;
 use verbatim_model::UtteranceEnding;
 
-use super::records::Framing;
 use super::run::AudioLoop;
 use super::store::{MARGIN_MS, SAMPLES};
 use super::{FORMAT_CHANGED, pack_format, record_generation, source_capacity};
 use crate::fallback::Fallback;
 use crate::{AudioDevice, AudioError, DeviceFormat, Signal};
 
-/// Whether the mixer can play `format`: one frame of it fits a lane's
-/// block, and a source's capacity of it, with a device period's margin,
-/// fits the samples each source reserves. A format that does not is played
-/// as silence until the device reopens.
+/// Whether the mixer can play `format`: a source's capacity of it, with a
+/// device period's margin, fits the samples each source reserves. A
+/// format that does not is played as silence until the device reopens.
 fn fits(format: DeviceFormat) -> bool {
-    if Framing::of(format.channels).is_none() {
-        return false;
-    }
     let margin = u64::from(format.sample_rate)
         .saturating_mul(u64::try_from(MARGIN_MS).unwrap_or(u64::MAX))
         / 1_000;
