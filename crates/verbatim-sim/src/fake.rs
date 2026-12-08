@@ -227,6 +227,11 @@ impl Process for Fake {
 }
 
 impl Fake {
+    /// Whether it follows the desktop, and so tells Core of an exit.
+    pub(crate) const fn listens(&self) -> bool {
+        self.desktop.is_some()
+    }
+
     /// The process of `generation`, which reads `window`'s application.
     pub(crate) fn new(generation: PeerGeneration, window: u64, wrong: Option<Wrong>) -> Self {
         Self {

@@ -37,10 +37,13 @@ const APPS: [Pid; 2] = [Pid(40), Pid(50)];
 
 /// The choices that once broke a rule, each with its profile.
 const fn fixed() -> &'static [(Profile, &'static str)] {
-    &[(
-        FAULTS,
-        "order 0 1, script 0 0 2 12 1, shell 0 7, starts 4 5 3 6 0 0 0 0 0 0 0 6",
-    )]
+    &[
+        (
+            FAULTS,
+            "order 0 1, script 0 0 2 12 1, shell 0 7, starts 4 5 3 6 0 0 0 0 0 0 0 6",
+        ),
+        (FAULTS, "ends 2 0 2, starts 1"),
+    ]
 }
 
 /// Runs each seed, and fails with the shrunk choices of the first that

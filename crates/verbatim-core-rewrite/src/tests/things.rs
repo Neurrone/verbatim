@@ -197,12 +197,17 @@ fn a_question_about_a_window_that_hangs_ends() {
     assert_eq!(rig.pass(CHECK), did);
 }
 
-/// The application's outpost's pipe ends, its child exits, and the shell
-/// finds its program gone as it opens it to run it again. The listener
-/// tells of the exit before the step `told`.
+/// The application exits: its outpost's pipe ends, its child exits, and
+/// the listener tells of the exit before the step `told`. An exit told
+/// first closes the pipe itself; an exit told before the child's exits
+/// runs it no more; one told after finds it run again, its program gone as
+/// the shell opens it (`docs/design/protocol.md`, change 1, sequence 8).
 fn closes(told: usize) -> Rig {
     let steps: [fn(&mut Rig) -> Did; 3] = [
-        |rig| rig.step(Input::PipeEnded(rig.generation(APP))),
+        |rig| {
+            let outpost = *rig.lingering.first().expect("its child lingers");
+            rig.step(Input::PipeEnded(outpost))
+        },
         |rig| {
             let outpost = *rig.lingering.first().expect("its child lingers");
             let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
@@ -211,7 +216,12 @@ fn closes(told: usize) -> Rig {
         },
         Rig::done,
     ];
-    let runs: [&[&str]; 3] = [&["close gone"], &["open 40"], &[]];
+    let closed: &[&str] = &["close gone"];
+    let (runs, tells): ([&[&str]; 3], &[&str]) = match told {
+        0 => ([&[], &[], &[]], closed),
+        1 => ([closed, &[], &[]], &[]),
+        _ => ([closed, &["open 40"], &[]], &[]),
+    };
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
@@ -219,18 +229,60 @@ fn closes(told: usize) -> Rig {
     rig.lingering.insert(rig.generation(APP));
     for (place, step) in steps.into_iter().enumerate() {
         if place == told {
-            let before = (rig.driver.dump(), rig.decisions.len());
             let exited = Item::ProcessExited(fixtures::RUN);
-            let told = rig.item(Peer::Listener, follow, exited);
-            let after = (rig.driver.dump(), rig.decisions.len());
-            assert_eq!(after, before, "Core ends and logs nothing");
-            told.nothing();
+            assert_eq!(rig.item(Peer::Listener, follow, exited), tells, "{told}");
         }
-        assert_eq!(step(&mut rig), runs[place]);
+        assert_eq!(step(&mut rig), runs[place], "{told} {place}");
     }
     rig.unopenable.clear();
     rig.lingering.clear();
     rig
+}
+
+/// A program's exit told while its outpost is up ends the outpost, and
+/// answers what was asked of it as of a program not there; its child's
+/// exit counts no failure and runs no outpost again.
+#[test]
+fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.up(APP);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(outpost);
+    let exited = Item::ProcessExited(fixtures::RUN);
+    assert_eq!(
+        rig.item(Peer::Listener, follow, exited),
+        ["close gone", "say NotThere"]
+    );
+    assert_eq!(rig.decisions, [Decision::Ended(APP, outpost)]);
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    rig.step(Input::Exited(outpost, closed)).nothing();
+    rig.pass(HANDLING_DEADLINE).nothing();
+    assert!(!rig.driver.core().peers().wants(APP));
+}
+
+/// The other order: the outpost's pipe ends first, which answers its
+/// request as of a reader that ended and counts a failure at its exit; the
+/// program's exit told before the outpost is run again runs none.
+#[test]
+fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.up(APP);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(outpost);
+    assert_eq!(
+        rig.step(Input::PipeEnded(outpost)),
+        ["close gone", "say ReaderEnded"]
+    );
+    let exited = Item::ProcessExited(fixtures::RUN);
+    rig.item(Peer::Listener, follow, exited).nothing();
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    rig.step(Input::Exited(outpost, closed)).nothing();
+    rig.pass(HANDLING_DEADLINE).nothing();
+    assert!(!rig.driver.core().peers().wants(APP));
 }
 
 #[test]

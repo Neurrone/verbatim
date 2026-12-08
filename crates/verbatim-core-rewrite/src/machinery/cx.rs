@@ -348,7 +348,7 @@ impl Cx {
         })
     }
 
-    /// Has the supervisor run `peer`, unless Core wants it run already. Only a
+    /// Has Core's shell run `peer`, unless Core wants it run already. Only a
     /// test or the simulator does: a question runs the reader it goes to.
     #[cfg(any(test, feature = "sim"))]
     pub fn serve(&mut self, peer: Peer) {

@@ -681,8 +681,8 @@ fn an_applications_exit_drops_its_verdicts() {
         })
     };
     assert_eq!(standing(&mut rig), Some(verbatim_model::Backend::Msaa));
-    rig.item(Peer::Listener, follow, Item::ProcessExited(fixtures::RUN))
-        .nothing();
+    let exited = Item::ProcessExited(fixtures::RUN);
+    assert_eq!(rig.item(Peer::Listener, follow, exited), ["close gone"]);
     assert_eq!(standing(&mut rig), None);
 }
 

@@ -660,27 +660,18 @@ fn a_withdrawn_request_in_the_way_is_stopped_whatever_withdrew_it() {
     }
 }
 
-/// What may show that a withdrawn call has returned.
+/// What may show that a withdrawn call has returned. The program's exit
+/// ends its outpost, with every request withdrawn from it.
 #[test]
 fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
     type Shows = fn(&mut Rig) -> Did;
-    let shown: [(&str, Shows, bool); 3] = [
+    let shown: [(&str, Shows, bool); 2] = [
         (
             "a bare not there",
             |rig| rig.answer(APP, Outcome::NotThere),
             false,
         ),
         ("a result", |rig| rig.answer(APP, activated()), true),
-        (
-            "the program's exit",
-            |rig| {
-                let ended = rig.answer(APP, Outcome::NotThere);
-                let follow = rig.listening();
-                let gone = Item::ProcessExited(fixtures::RUN);
-                ended.and(rig.item(Peer::Listener, follow, gone))
-            },
-            true,
-        ),
     ];
     for (name, shows, forgotten) in shown {
         let mut rig = in_window(3);

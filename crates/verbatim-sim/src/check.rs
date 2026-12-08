@@ -86,6 +86,9 @@ pub enum Report {
     Silent(u64),
     /// Its blocking work answered this.
     Worked(Option<String>),
+    /// A node of this window, just read, was not there: right only once
+    /// its application has exited.
+    Unknown(u64),
 }
 
 /// Where a job tells the simulator.

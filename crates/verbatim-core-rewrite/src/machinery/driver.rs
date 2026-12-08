@@ -608,10 +608,18 @@ impl Shared {
         }
         match input {
             Input::Answer(from, answer) => self.answered(from, answer),
-            Input::Undecoded(from) => self.log(Decision::Malformed(from, None)),
-            Input::PipeEnded(from) => self.close(from),
+            // An ending child's frames are dropped unparsed.
+            Input::Undecoded(from) => {
+                let child = self.core.links.child(from);
+                if child.is_some_and(|(_, child)| !child.ending()) {
+                    self.log(Decision::Malformed(from, None));
+                }
+            }
+            Input::PipeEnded(from) => self.close(from, Unanswered::ReaderEnded),
             Input::Launched(generation, pid) => self.launched(generation, pid),
-            Input::LaunchFailed(generation) => self.give_up_start(generation),
+            Input::LaunchFailed(generation) => {
+                self.give_up_start(generation, Unanswered::ReaderEnded);
+            }
             Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
             Input::Unopened(generation) => self.unopened(generation),
             Input::Exited(generation, end) => self.exited(generation, end),
@@ -819,6 +827,7 @@ impl Shared {
                 for (_, up) in self.core.links.all_up() {
                     up.withdrawn.retain(|(_, about)| about.program != key);
                 }
+                self.program_exited(run);
             }
             (Some(carrier @ (Carrier::Desktop | Carrier::Watch)), Item::Event(tell)) => {
                 self.event(from, number, carrier, tell);
@@ -928,7 +937,7 @@ impl Shared {
                 }
             }
             Timed::Key(key) => self.let_go(key),
-            Timed::Start(generation) => self.give_up_start(generation),
+            Timed::Start(generation) => self.give_up_start(generation, Unanswered::ReaderEnded),
             Timed::Ending(generation) => self.ending_due(generation),
             Timed::Check => self.ask_check(),
         }
@@ -1069,9 +1078,12 @@ impl Shared {
     fn run_of(&mut self, reader: Reader) -> Result<PeerGeneration, Unanswered> {
         let peer = match reader {
             Reader::None => return Err(Unanswered::NotThere),
+            // A generation whose pipe is closed keeps nothing, whether or
+            // not its child has exited yet.
             Reader::Run(run) => {
                 let child = self.core.links.child(run);
-                return child.map(|_child| run).ok_or(Unanswered::NotThere);
+                let open = child.is_some_and(|(_, child)| !child.ending());
+                return open.then_some(run).ok_or(Unanswered::NotThere);
             }
             Reader::Program(ProcessKey::Run(run)) => Peer::Outpost(run),
             // No outpost can be opened in a process no one can open.
@@ -1465,14 +1477,27 @@ impl Shared {
 
     /// Ends a peer judged dead.
     fn kill(&mut self, generation: PeerGeneration) {
-        self.close(generation);
+        self.close(generation, Unanswered::ReaderEnded);
     }
 
-    /// Closes the child `generation`'s pipe, for its pipe's end or Core's
-    /// judgement: the generation's half of its end, its requests answered
-    /// and the focus detached. The address's half waits for its exit. One
+    /// The listener told that `run` exited: its outpost is forgotten, so
+    /// that its exit counts no failure and runs none again, and its child,
+    /// in any state but ending, is ended with its requests answered as
+    /// asking of a program that is not there (`docs/design/protocol.md`,
+    /// change 1, sequence 8).
+    fn program_exited(&mut self, run: ProcessRun) {
+        let peer = Peer::Outpost(run);
+        self.queue(peers::Job(Became::Gone(run)).into());
+        if let Some(generation) = self.core.links.serving(peer) {
+            self.close(generation, Unanswered::NotThere);
+        }
+    }
+
+    /// Closes the child `generation`'s pipe, for its pipe's end, Core's
+    /// judgement or its program's exit, its requests answered `why`: the
+    /// generation's half of its end, and the focus detached. The address's half waits for its exit. One
     /// with no process yet is given up at once.
-    fn close(&mut self, generation: PeerGeneration) {
+    fn close(&mut self, generation: PeerGeneration, why: Unanswered) {
         let ended = self.core.now;
         let at = after(ended, SHUTDOWN_LIMIT);
         let Some((peer, child)) = self.core.links.child(generation) else {
@@ -1483,7 +1508,7 @@ impl Shared {
             ChildState::Starting {
                 launch: Launch::Opening | Launch::Pending(_),
                 ..
-            } => return self.give_up_start(generation),
+            } => return self.give_up_start(generation, why),
             ChildState::Starting {
                 launch: Launch::Launched(_),
                 ..
@@ -1499,14 +1524,14 @@ impl Shared {
         );
         self.effects.push(Effect::ClosePipe(generation));
         self.log(Decision::Ended(peer, generation));
-        self.answer_all(state, Unanswered::ReaderEnded);
+        self.answer_all(state, why);
         self.queue(peers::Job(Became::Closed(generation)).into());
     }
 
     /// The child `generation` failed to start, or its start deadline came:
     /// one launched is closed, and one with no process is dropped with both
     /// halves of its end.
-    fn give_up_start(&mut self, generation: PeerGeneration) {
+    fn give_up_start(&mut self, generation: PeerGeneration, why: Unanswered) {
         let launched = match self.core.links.child(generation) {
             Some((
                 _,
@@ -1518,13 +1543,13 @@ impl Shared {
             _ => return,
         };
         if launched {
-            return self.close(generation);
+            return self.close(generation, why);
         }
         let Some((peer, child)) = self.core.links.remove(generation) else {
             return;
         };
         self.log(Decision::Ended(peer, generation));
-        self.answer_all(child.state, Unanswered::ReaderEnded);
+        self.answer_all(child.state, why);
         let ended = self.core.now;
         self.queue(peers::Job(Became::Exited(peer, ended)).into());
     }
@@ -1558,7 +1583,7 @@ impl Shared {
         }
         // Its pipe's end comes before its exit, which the shell waits for
         // only once it has closed the pipe.
-        self.close(generation);
+        self.close(generation, Unanswered::ReaderEnded);
         self.drop_exited(generation, Some(end));
     }
 

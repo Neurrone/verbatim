@@ -481,7 +481,7 @@ impl Child {
         }
     }
 
-    const fn ending(&self) -> bool {
+    pub(super) const fn ending(&self) -> bool {
         matches!(self.state, ChildState::Ending(_))
     }
 }

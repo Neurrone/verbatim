@@ -125,7 +125,7 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
         rig.step(Input::PipeEnded(rig.generation(APP))),
         ["close gone"]
     );
-    // The supervisor is asked to run the reader again, as after any end.
+    // Core's shell runs the reader again, as after any end.
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {

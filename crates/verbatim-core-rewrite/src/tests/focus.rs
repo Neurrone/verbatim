@@ -5,18 +5,24 @@
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Checked;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
-use verbatim_model::peer::{Id, Item, Outcome, RequestNumber, Tell, Told, fixtures, step};
+use verbatim_model::peer::{
+    Id, IdRef, Item, Keeper, NodeWindow, Outcome, ProcessKey, ProcessRun, ProgramOf, RequestNumber,
+    ServedBy, Tell, Told, fixtures, step,
+};
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
 use verbatim_model::tell::Read;
+use verbatim_model::tell::TellWindow;
 
 use super::Did;
+use super::things::asks;
 use super::{APP, OTHER, Rig, ids};
 use crate::features::FocusSlot;
 use crate::machinery::focus::EntryFields;
 use crate::probe::{self, Focused};
-use crate::{Decision, Input, NotKept, Peer};
+use crate::{Decision, Input, NotKept, Peer, Thing};
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 
 /// The application's control `number`, named after it, in window `window`,
 /// with the runtime id `[42, number]`, as a reader sends its read of
@@ -471,6 +477,31 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     assert_eq!(reacted(&mut rig), [gained(4, true), gained(1, true)]);
 }
 
+/// A question about a node of a reader whose pipe is closed is answered
+/// as about a node not there, the same while its child has not exited and
+/// once it has; a question about its program waits for the next run.
+#[test]
+fn a_question_about_a_node_of_a_closed_reader_is_not_there_before_and_after_its_exit() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    let node = rig
+        .read(|core| core.focus().node())
+        .expect("the focus was found");
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(outpost);
+    assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
+    let about = Thing::from(node.test_node());
+    assert_eq!(asks(&mut rig, about.clone()), ["say Err(NotThere)"]);
+    let program = super::at(APP, 1);
+    let waits = asks(&mut rig, Thing::from(&program));
+    assert_eq!(waits, ["say Err(ReaderEnded)"]);
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    rig.step(Input::Exited(outpost, closed)).nothing();
+    let runs = ["open 40", "launch Outpost"];
+    assert_eq!(rig.pass(std::time::Duration::ZERO), runs);
+    assert_eq!(asks(&mut rig, about), ["say Err(NotThere)"]);
+}
+
 #[test]
 fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
     let (mut rig, follow) = rig();
@@ -572,6 +603,105 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
         assert_eq!(held(&mut rig), detached, "{answered:?}");
         assert_eq!(reacted(&mut rig), [], "{answered:?}");
     }
+}
+
+/// The other application's run.
+fn other_run() -> ProcessRun {
+    match OTHER {
+        Peer::Outpost(run) => run,
+        Peer::Listener => panic!("the other application has an outpost"),
+    }
+}
+
+/// `window`, as a window of the other application.
+fn of_other(mut window: NodeWindow) -> NodeWindow {
+    window.process = ServedBy::Process(ProcessKey::Run(other_run()));
+    window.program = ProgramOf::Owner(fixtures::program(other_run()));
+    window
+}
+
+/// The same control as control 1, with its runtime id, in the other
+/// application's window 5, read with the node `number`: as the listener
+/// reads it, or, with no other property, as its program finds it focused.
+fn other_control(number: u64, found: bool) -> NodeRead {
+    let mut read = if found {
+        identified(1, 5, PropertyValues::default())
+    } else {
+        control(1, 5)
+    };
+    read.window = of_other(read.window);
+    read.node = IdRef::sent(Id::mint(Keeper::Root, number), Some(read.window.clone()));
+    read
+}
+
+/// The listener tells of a UI Automation focus on [`other_control`], by
+/// the token 7, while the reattach job waits at the front: the focus job
+/// runs once the reattach job's question is withdrawn at the handling
+/// deadline, and the listener and the other application answer its reads,
+/// with no ancestors.
+fn focuses_the_other(rig: &mut Rig, follow: RequestNumber) -> Did {
+    let mut tell = fixtures::tell(EventKind::UiaFocus, 7);
+    let window = of_other(fixtures::window(5));
+    tell.object = Told::Element {
+        token: IdRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
+        runtime_id: RuntimeId(vec![42, 1]),
+    };
+    tell.process = ProcessKey::Run(other_run());
+    tell.window = fixtures::window_of_class(5, "RAIL_WINDOW");
+    if let TellWindow::Found(facts) = &mut tell.window {
+        for facet in [&mut facts.window, &mut facts.root, &mut facts.root_owner] {
+            facet.process = Some(other_run().pid);
+        }
+    }
+    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
+        .nothing();
+    let mut did = rig.pass(verbatim_model::HANDLING_DEADLINE);
+    let ancestry = Ancestry {
+        ancestors: Vec::new(),
+        end: WalkEnd::Top,
+        probes: Vec::new(),
+    };
+    let steps = vec![
+        StepOutcome::Done(Done::Read(other_control(7, false))),
+        StepOutcome::Done(Done::Ancestors(ancestry)),
+    ];
+    let read = Outcome::Result(Results { steps });
+    did.push(rig.answer(Peer::Listener, read));
+    let steps = vec![StepOutcome::Done(Done::Read(other_control(101, true)))];
+    did.push(rig.answer(OTHER, Outcome::Result(Results { steps })));
+    did
+}
+
+/// A focus told while the reattach job waits commits only once the job's
+/// question is withdrawn, which ends the job: the outpost's late answer,
+/// though it reads the element the focus holds once it is detached again,
+/// changes nothing. The job holds the front from its read of the focus to
+/// its answer, so no commit comes between them.
+#[test]
+fn a_reattach_answered_after_another_commit_changes_nothing() {
+    let (mut rig, follow) = rig();
+    rig.up(OTHER);
+    first(&mut rig, follow);
+    rerun(&mut rig);
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    let committed = [
+        "ask Listener Read Ancestors",
+        "cancel 40 Withdrawn",
+        "ask 50 Read",
+        "ask 50 Follow",
+        "cut",
+    ];
+    assert_eq!(focuses_the_other(&mut rig, follow), committed);
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(OTHER))),
+        ["close gone"]
+    );
+    let reruns = ["open 50", "launch Outpost"];
+    assert_eq!(rig.pass(std::time::Duration::ZERO), reruns);
+    let detached = held(&mut rig);
+    assert!(detached.detached);
+    finds(&mut rig, 1, 1).nothing();
+    assert_eq!(held(&mut rig), detached);
 }
 
 #[test]

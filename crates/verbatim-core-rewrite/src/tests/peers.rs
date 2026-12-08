@@ -70,10 +70,10 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
-/// Its reader, not up by the same time, is given up first, which answers
-/// the request.
+/// A request waits for its reader to start; at the start deadline the reader
+/// is given up, which answers it, and the request is never sent.
 #[test]
-fn a_request_unsent_at_its_due_time_is_never_sent() {
+fn a_request_waiting_for_its_reader_is_answered_at_the_readers_start_deadline() {
     let mut rig = Rig::new();
     assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
     rig.probe(|cx| ask(cx, APP, 1)).nothing();

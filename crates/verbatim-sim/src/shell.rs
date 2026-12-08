@@ -261,6 +261,11 @@ impl Sim {
                     }
                 }
                 Report::Left(window) => self.gave_up(window),
+                Report::Unknown(window) => {
+                    if self.app(window).is_some() {
+                        self.broke(Rule::Named, "a node just read is not there");
+                    }
+                }
                 Report::Silent(window) => {
                     if !self.profile.faults {
                         self.broke(Rule::Sent, format!("a read about {window} had no answer"));

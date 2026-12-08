@@ -158,7 +158,7 @@ pub(crate) fn reads(read: Read, found: Reports) -> Job {
             }
             (Some(Found { node, .. }), Then::Activate) => {
                 if !activate(&mut cx, read, node, &found).await {
-                    found.broke(Rule::Named, "a node just read is not there");
+                    found.tell(Report::Unknown(read.window));
                 }
             }
             (Some(_), Then::LetGo) | (None, _) => {}

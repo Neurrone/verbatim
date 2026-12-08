@@ -738,14 +738,18 @@ impl Sim {
             0 => Peer::Outpost(jobs::run(pid)),
             1 => Peer::Listener,
             2 => {
+                // Core learns of an exit from the listener alone, which
+                // watches the desktop from before any outpost runs once it
+                // is always listening (`docs/design/protocol.md`, change
+                // 4); until then an exit no listener hears is not made.
+                let listens = |peer: &Running| peer.fake.as_ref().is_some_and(Fake::listens);
+                if !self.peers.values().any(listens) {
+                    return;
+                }
                 self.reached.insert(Fault::Exited);
                 let [first, _] = windows;
                 self.happens(first, Happened::Exited(pid));
                 self.apps.remove(place);
-                // Its reader finds its program gone, and exits.
-                if let Some(reader) = self.core.serving(Peer::Outpost(jobs::run(pid))) {
-                    self.end(reader, ChildEnd::Deliberate(ReaderEnd::ProgramGone));
-                }
                 let at = after(self.now, self.chooser.pick(Stream::Ends, &LAUNCHES));
                 self.later.push((at, Later::Launch));
                 return;

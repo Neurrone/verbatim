@@ -430,7 +430,10 @@ address empty. One that has not exited 21 seconds after its pipe closed is
 ended (`EndChild`), and dropped 2 seconds later with a defect logged; its late
 `Exited` changes nothing. An outpost that exits `ProgramGone`, or whose
 program cannot be opened, is forgotten with no failure counted
-(`peers::Became::Gone`). A `Launched` for a generation Core no longer holds is
+(`peers::Became::Gone`); so is one whose program the listener tells has
+exited, and its child, if not already ending, is closed with its requests
+answered `NotThere`. A question naming an object of a closed generation is
+answered `NotThere` whether or not its child has exited yet. A `Launched` for a generation Core no longer holds is
 answered `ClosePipe` and `EndChild`.
 
 ## The half-second check
