@@ -511,7 +511,7 @@ No fact is held twice, checked by grep: `Filters.ignored` (`peer/batch.rs` 310) 
 | Decode by state | the outpost | its own state | yes |
 | Why it ended | each child | its own end | yes |
 | A synthesizer host's start, end and fallback | the speech root | `Launched`, `Exited`, the host's frames, posted to its inbox | yes, in the order the shell posts them |
-| Core's thread, the shell I/O thread or the speech root is hung | the guardian | the three busy stamps | yes |
+| Core's thread is hung | the guardian | Core's busy stamp, read only under `Judging::On` | yes |
 
 ### Mechanisms added for speed
 
