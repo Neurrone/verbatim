@@ -103,10 +103,7 @@ fn tells(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
 #[track_caller]
 fn comes(rig: &mut Rig, of: Of, asked: RequestNumber, utterance: u64) -> Did {
     match of {
-        Of::Call => {
-            let answer = fixtures::outpost(fixtures::ended(asked, activated()));
-            rig.send(rig.generation(APP), answer)
-        }
+        Of::Call => rig.answers(APP, asked, activated()),
         Of::Watch => tells(rig, asked, EventKind::NameChange),
         Of::Time => rig.pass(DELAY),
         Of::Speech => marks(rig, utterance, 0),

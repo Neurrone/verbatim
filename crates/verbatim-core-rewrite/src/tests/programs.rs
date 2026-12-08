@@ -12,7 +12,7 @@ use verbatim_model::{Pid, TypingEcho, WindowHandle};
 use super::peers::{first, opening, starts};
 use super::settings::{NOTEPAD, commit, committed, with_programs, words};
 use super::{APP, Rig, ask};
-use crate::{Input, Peer};
+use crate::{AppOutpost, Input, Peer};
 
 /// Process 40's run created at `created`.
 fn run(created: u64) -> ProcessRun {
@@ -45,7 +45,7 @@ fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
     let mut rig = Rig::new();
     rig.listening();
     told_run(&mut rig, 2);
-    rig.up(Peer::Outpost(run(2)));
+    rig.up(AppOutpost::of(run(2)));
     // The job names run 1, by the key its input carried.
     assert_eq!(
         rig.probe(|cx| ask(cx, APP, 1)),

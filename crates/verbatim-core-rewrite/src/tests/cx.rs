@@ -140,7 +140,7 @@ mod sim {
             2 => drop(cx.say_marked(Speech::at_mark(says("it")))),
             3 => cx.queue(says("it")),
             4 => drop(cx.send_key()),
-            5 => cx.serve(APP),
+            5 => cx.serve(APP.peer()),
             6 => drop(cx.call(&at(APP, 1), plan().0, probe::answered)),
             7 => drop(cx.due_in(Duration::ZERO, || says("it"))),
             8 => drop(cx.ask(&at(APP, 1), plan().0).await),

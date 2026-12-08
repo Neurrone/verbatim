@@ -53,6 +53,60 @@ impl Peer {
     }
 }
 
+/// An outpost with a program, by its program's run: the one address of
+/// [`Peer`] that follows, steps about an application's objects and events of
+/// a follow go to and come from. Core's rig in `src/tests.rs` addresses an
+/// application's outpost by it, so that a test's follow sent by the listener
+/// or by an outpost with no program does not compile.
+#[cfg(any(test, feature = "sim"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AppOutpost(ProcessRun);
+
+#[cfg(any(test, feature = "sim"))]
+impl AppOutpost {
+    /// The outpost of `run`'s program.
+    #[must_use]
+    pub const fn of(run: ProcessRun) -> Self {
+        Self(run)
+    }
+
+    /// Its program's run.
+    #[must_use]
+    pub const fn run(self) -> ProcessRun {
+        self.0
+    }
+
+    /// It, as one of the peers Core asks.
+    #[must_use]
+    pub const fn peer(self) -> Peer {
+        Peer::Outpost(self.0)
+    }
+
+    /// The message its outpost writes to tell `tell`, an event of its
+    /// follow `follow`, with the generation that writes it, the one
+    /// `reducer` has serving it now; `None` while none does.
+    #[must_use]
+    pub fn follow_event(
+        self,
+        reducer: &super::reducer::Reducer,
+        follow: RequestNumber,
+        tell: Tell,
+    ) -> Option<(PeerGeneration, verbatim_model::peer::FromOutpost)> {
+        let event = verbatim_model::peer::FromOutpost::Event {
+            follow,
+            tell: Box::new(tell),
+        };
+        Some((reducer.serving(self.peer())?, event))
+    }
+}
+
+#[cfg(any(test, feature = "sim"))]
+impl From<AppOutpost> for Peer {
+    fn from(outpost: AppOutpost) -> Self {
+        outpost.peer()
+    }
+}
+
 /// What kind of process a launch starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChildKind {

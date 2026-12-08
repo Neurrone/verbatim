@@ -69,8 +69,7 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
     rig.up(OTHER);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let number = rig.last(APP);
-    let answer = fixtures::outpost(fixtures::ended(number, activated()));
-    rig.send(rig.generation(OTHER), answer).nothing();
+    rig.answers(OTHER, number, activated()).nothing();
     assert_eq!(rig.decisions.last(), Some(&Decision::Late(number)));
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
@@ -80,7 +79,7 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
 #[test]
 fn a_request_waiting_for_its_reader_is_answered_at_the_readers_start_deadline() {
     let mut rig = Rig::new();
-    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     rig.probe(|cx| ask(cx, APP, 1)).nothing();
     let given_up = [
         "say ReaderEnded",
@@ -96,7 +95,7 @@ fn a_request_waiting_for_its_reader_is_answered_at_the_readers_start_deadline() 
 #[test]
 fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
     let mut rig = Rig::new();
-    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     rig.probe(|cx| ask(cx, APP, 1)).nothing();
     let fail = |rig: &mut Rig| rig.launch_failed(rig.generation(APP));
     assert_eq!(fail(&mut rig), ["say ReaderEnded"]);
@@ -156,7 +155,11 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
         let outpost = rig.generation(APP);
         assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
         rig.pass(just_under(Duration::from_secs(wait))).nothing();
-        assert_eq!(rig.reducer.serving(APP), None, "waiting {wait} seconds");
+        assert_eq!(
+            rig.reducer.serving(APP.peer()),
+            None,
+            "waiting {wait} seconds"
+        );
         assert_eq!(
             rig.pass(Duration::from_micros(1)),
             ["open 40", "launch Outpost"]
@@ -175,7 +178,7 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     // The new generation is the one just run, which is opening its program.
-    assert_eq!(rig.reducer.child_pid(APP), None);
+    assert_eq!(rig.reducer.child_pid(APP.peer()), None);
 }
 
 /// A new generation's messages are counted from its first, and the old
@@ -430,8 +433,8 @@ fn an_applications_exit_lets_go_of_its_outpost() {
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40"]);
     rig.pass(Duration::from_mins(1)).nothing();
-    assert!(rig.reducer.core().peers().wants(OTHER));
-    assert!(!rig.reducer.core().peers().wants(APP));
+    assert!(rig.reducer.core().peers().wants(OTHER.peer()));
+    assert!(!rig.reducer.core().peers().wants(APP.peer()));
 }
 
 /// A peer's message after its end was judged counts for nothing, and the
@@ -459,7 +462,7 @@ fn a_message_of_an_ended_generation_is_dropped() {
 #[test]
 fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     let mut rig = Rig::new();
-    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     let outpost = rig.generation(APP);
     rig.silent.insert(outpost);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Ping"]);
@@ -469,7 +472,7 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
         rig.decisions,
         [
             Decision::Malformed(outpost, Some(Malformed::Kind)),
-            Decision::Ended(APP, outpost),
+            Decision::Ended(APP.peer(), outpost),
             Decision::Exited(outpost, closed),
         ]
     );
@@ -509,7 +512,7 @@ fn a_time_that_has_come_is_asked_for_again() {
     assert_eq!(
         rig.decisions,
         [
-            Decision::Ended(APP, outpost),
+            Decision::Ended(APP.peer(), outpost),
             Decision::Exited(outpost, closed)
         ]
     );
@@ -925,7 +928,7 @@ fn a_peers_run_again_waits_for_its_childs_exit() {
     assert_eq!(
         rig.decisions,
         [
-            Decision::Ended(APP, outpost),
+            Decision::Ended(APP.peer(), outpost),
             Decision::Exited(outpost, closed)
         ]
     );
@@ -953,7 +956,7 @@ fn a_child_that_never_exits_is_ended_then_dropped_and_its_late_exit_changes_noth
         .nothing();
     assert_eq!(rig.generation(APP), next);
     let late = Decision::Exited(outpost, ChildEnd::EndedByCore);
-    assert_eq!(rig.decisions, [Decision::Ended(APP, outpost), late]);
+    assert_eq!(rig.decisions, [Decision::Ended(APP.peer(), outpost), late]);
     assert_eq!(rig.defects, []);
 }
 
@@ -962,7 +965,7 @@ fn a_child_that_never_exits_is_ended_then_dropped_and_its_late_exit_changes_noth
 #[test]
 fn a_starting_childs_answer_to_another_request_is_malformed() {
     let mut rig = Rig::new();
-    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     let outpost = rig.generation(APP);
     rig.silent.insert(outpost);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Ping"]);
@@ -995,7 +998,7 @@ fn a_frame_of_an_ending_child_is_dropped() {
 #[test]
 fn a_late_launch_is_ended() {
     let mut rig = Rig::new();
-    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     let late = rig.generation(APP);
     let given_up = ["launch Listener", "open 40", "launch Outpost"];
     assert_eq!(rig.pass(HANDLING_DEADLINE), given_up);
@@ -1031,9 +1034,13 @@ fn each_childs_end_is_logged_and_a_gone_program_is_forgotten() {
             &[]
         };
         assert_eq!(rig.pass(Duration::ZERO), runs, "{end:?}");
-        assert_eq!(rig.reducer.core().peers().wants(APP), again, "{end:?}");
+        assert_eq!(
+            rig.reducer.core().peers().wants(APP.peer()),
+            again,
+            "{end:?}"
+        );
         let logged = [
-            Decision::Ended(APP, outpost),
+            Decision::Ended(APP.peer(), outpost),
             Decision::Exited(outpost, end),
         ];
         assert_eq!(rig.decisions, logged, "{end:?}");
@@ -1056,7 +1063,7 @@ fn an_exit_with_no_pipes_end_before_it_ends_the_child() {
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     let logged = [
         Decision::Exited(outpost, end),
-        Decision::Ended(APP, outpost),
+        Decision::Ended(APP.peer(), outpost),
     ];
     assert_eq!(rig.decisions, logged);
 }

@@ -26,8 +26,8 @@ use super::{
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{
-    Clipboard, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, PlanFault, Speech,
-    SpeechProgress, ToChild, WatchEnd, WorkDone,
+    AppOutpost, Clipboard, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, PlanFault,
+    Speech, SpeechProgress, ToChild, WatchEnd, WorkDone,
 };
 use verbatim_model::peer::fixtures::Of;
 
@@ -48,10 +48,10 @@ async fn node(cx: &mut Cx) -> IdRef {
     node_of(cx, APP).await
 }
 
-/// Has `peer` read a node.
-async fn node_of(cx: &mut Cx, peer: Peer) -> IdRef {
+/// Has `app` read a node.
+async fn node_of(cx: &mut Cx, app: AppOutpost) -> IdRef {
     let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
-    let found = cx.ask(&at(peer, 1), read).await;
+    let found = cx.ask(&at(app, 1), read).await;
     found.expect("read").node
 }
 
@@ -384,7 +384,7 @@ fn a_records_request_wakes_it_with_each_ending() {
 #[test]
 fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
     let mut rig = Rig::new();
-    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     call(&mut rig).nothing();
     rig.goes_to(&[2]);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
@@ -396,7 +396,7 @@ fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
 fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_sent() {
     for dropped in [true, false] {
         let mut rig = Rig::new();
-        assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+        assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
         call(&mut rig).nothing();
         if dropped {
             rig.change(|core| core.features.probe.keep_call(None))

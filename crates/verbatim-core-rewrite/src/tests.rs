@@ -59,8 +59,8 @@ use crate::machinery::settings::{ProfileName, Stack};
 use crate::machinery::tickets::after;
 use crate::probe::{Job, Nothing};
 use crate::{
-    Core, Cx, Decision, Defect, Effect, GaveUp, InUse, Input, Integrity, KeySpeech, LaunchTicket,
-    Peer, Press, Reducer, Speech, ToChild, probe,
+    AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, InUse, Input, Integrity, KeySpeech,
+    LaunchTicket, Peer, Press, Reducer, Speech, ToChild, probe,
 };
 
 /// The process of every child Core's shell launches.
@@ -79,9 +79,9 @@ const OWN: ProcessRun = ProcessRun {
 /// knows from its start (`docs/design/protocol.md`, change 4).
 const WATCHES_OWN: &str = "watch Listener 7 created 1";
 
-/// The application the tests read, and another.
-const APP: Peer = Peer::Outpost(fixtures::RUN);
-const OTHER: Peer = Peer::Outpost(ProcessRun {
+/// The application the tests read, and another, each by its outpost.
+const APP: AppOutpost = AppOutpost::of(fixtures::RUN);
+const OTHER: AppOutpost = AppOutpost::of(ProcessRun {
     pid: Pid(50),
     created: 1,
 });
@@ -500,7 +500,7 @@ impl Rig {
     }
 
     fn name(&self, generation: PeerGeneration) -> String {
-        let peers = [Peer::Listener, APP, OTHER, Peer::Outpost(OWN)];
+        let peers = [Peer::Listener, APP.peer(), OTHER.peer(), Peer::Outpost(OWN)];
         let peer = peers
             .into_iter()
             .find(|peer| self.reducer.serving(*peer) == Some(generation));
@@ -632,14 +632,12 @@ impl Rig {
         self.send(self.generation(Peer::Listener), message)
     }
 
-    /// `peer`'s outpost tells `tell`, an event of its follow `follow`.
+    /// `app`'s outpost tells `tell`, an event of its follow `follow`.
     #[track_caller]
-    fn followed(&mut self, peer: Peer, follow: RequestNumber, tell: Tell) -> Did {
-        let event = FromOutpost::Event {
-            follow,
-            tell: Box::new(tell),
-        };
-        self.send(self.generation(peer), event)
+    fn followed(&mut self, app: AppOutpost, follow: RequestNumber, tell: Tell) -> Did {
+        let followed = app.follow_event(&self.reducer, follow, tell);
+        let (from, event) = followed.expect("it is served");
+        self.send(from, event)
     }
 
     /// The user goes to the first of `windows`, which the others own, nearest
@@ -651,8 +649,8 @@ impl Rig {
     }
 
     /// The last request sent to `peer`.
-    fn last(&self, peer: Peer) -> RequestNumber {
-        let generation = self.reducer.serving(peer);
+    fn last(&self, peer: impl Into<Peer>) -> RequestNumber {
+        let generation = self.reducer.serving(peer.into());
         let mut asked = self.asked.iter().rev();
         let last = asked.find(|(to, _)| Some(*to) == generation);
         last.expect("a request was sent").1
@@ -684,15 +682,29 @@ impl Rig {
     }
 
     /// The generation that serves `peer`.
-    fn generation(&self, peer: Peer) -> PeerGeneration {
-        self.reducer.serving(peer).expect("it is served")
+    fn generation(&self, peer: impl Into<Peer>) -> PeerGeneration {
+        self.reducer.serving(peer.into()).expect("it is served")
     }
 
     /// `peer` answers the request last sent to it.
     #[track_caller]
-    fn answer(&mut self, peer: Peer, reply: impl Into<Reply>) -> Did {
-        self.answering(peer, reply.into());
+    fn answer(&mut self, peer: impl Into<Peer>, reply: impl Into<Reply>) -> Did {
+        self.answering(peer.into(), reply.into());
         self.done()
+    }
+
+    /// `peer` answers the request `number`, whichever peer it was sent to
+    /// and whether or not it has ended.
+    #[track_caller]
+    fn answers(
+        &mut self,
+        peer: impl Into<Peer>,
+        number: RequestNumber,
+        reply: impl Into<Reply>,
+    ) -> Did {
+        let from = self.generation(peer);
+        let said = self::reply(from, self, number, reply.into());
+        self.send(from, said)
     }
 
     /// `peer` answers the request last sent to it, as part of the step
@@ -704,20 +716,15 @@ impl Rig {
         self.sending(from, said);
     }
 
-    /// Has Core's shell run `peer`, ready at once: an application's outpost
-    /// is opened, launched and assigned its program, or given an outpost of
-    /// the pool, which is replaced; and the listener, launched at the start,
-    /// is told to watch Core's own process and then its filters, which only
-    /// a listener that answers no filters by itself shows.
+    /// Has Core's shell run `app`'s outpost, ready at once: opened, launched
+    /// and assigned its program, or given an outpost of the pool, which is
+    /// replaced.
     #[track_caller]
-    fn up(&mut self, peer: Peer) {
-        self.doing(move |cx| cx.serve(peer));
-        let generation = self.generation(peer);
+    fn up(&mut self, app: AppOutpost) {
+        self.doing(move |cx| cx.serve(app.peer()));
+        let generation = self.generation(app);
+        let pid = app.run().pid.0;
         if self.pooled.contains(&generation) {
-            let Peer::Outpost(run) = peer else {
-                panic!("only a program is given an outpost of the pool");
-            };
-            let pid = run.pid.0;
             let taken = [
                 format!("open {pid}"),
                 format!("assign {pid}"),
@@ -728,34 +735,25 @@ impl Rig {
         }
         let launched = self.launched(generation);
         self.run(launched);
-        let did = self.done();
-        match peer {
-            Peer::UnassignedOutpost => panic!("the pool's rule runs the pool"),
-            Peer::Outpost(run) => {
-                let pid = run.pid.0;
-                let did_start = [
-                    format!("open {pid}"),
-                    "launch Outpost".to_owned(),
-                    format!("assign {pid}"),
-                ];
-                assert_eq!(did, did_start);
-            }
-            Peer::Listener if self.deaf.contains(&self.generation(peer)) => {
-                let filters = "Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus} }";
-                let watch = [
-                    WATCHES_OWN.to_owned(),
-                    format!("ask Listener SetFilters({filters})"),
-                ];
-                assert_eq!(did, watch);
-            }
-            Peer::Listener => assert_eq!(did, [WATCHES_OWN]),
-        }
+        let did_start = [
+            format!("open {pid}"),
+            "launch Outpost".to_owned(),
+            format!("assign {pid}"),
+        ];
+        assert_eq!(self.done(), did_start);
+    }
+
+    /// Has a job ask for `app`'s outpost, as a request about its program
+    /// would.
+    #[track_caller]
+    fn serve(&mut self, app: AppOutpost) -> Did {
+        self.does(move |cx| cx.serve(app.peer()))
     }
 
     /// Core's shell says `peer`'s process runs, and it answers its first
     /// `Ping` at once.
     #[track_caller]
-    fn ready(&mut self, peer: Peer) -> Did {
+    fn ready(&mut self, peer: impl Into<Peer>) -> Did {
         let launched = self.launched(self.generation(peer));
         self.step(launched)
     }
@@ -776,15 +774,32 @@ impl Rig {
         self.step(Input::LaunchFailed(ticket.expect("its launch is held")))
     }
 
-    /// Brings the listener up, with its filters set.
+    /// Brings the listener, launched at the start, up and ready at once: it
+    /// is told to watch Core's own process and then its filters, which only
+    /// a listener that answers no filters by itself shows.
     #[track_caller]
     fn listening(&mut self) {
-        self.up(Peer::Listener);
+        self.doing(|cx| cx.serve(Peer::Listener));
+        let generation = self.generation(Peer::Listener);
+        let launched = self.launched(generation);
+        self.run(launched);
+        let did = self.done();
+        if self.deaf.contains(&generation) {
+            let filters = "Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus} }";
+            let watch = [
+                WATCHES_OWN.to_owned(),
+                format!("ask Listener SetFilters({filters})"),
+            ];
+            assert_eq!(did, watch);
+        } else {
+            assert_eq!(did, [WATCHES_OWN]);
+        }
     }
 
     /// The ids `peer` keeps, as of a message sent to it now.
     #[track_caller]
-    fn kept(&mut self, peer: Peer) -> Vec<Id> {
+    fn kept(&mut self, peer: impl Into<Peer>) -> Vec<Id> {
+        let peer = peer.into();
         let to = self.generation(peer);
         self.silent.insert(to);
         self.passing(SILENT_FOR);
@@ -797,7 +812,7 @@ impl Rig {
     }
 
     /// The ids `peer` keeps, as of the last message sent to it.
-    fn keeps(&self, peer: Peer) -> Vec<Id> {
+    fn keeps(&self, peer: impl Into<Peer>) -> Vec<Id> {
         let kept = &self.peers[&self.generation(peer)].kept;
         kept.keys().copied().collect()
     }
@@ -1019,11 +1034,9 @@ fn text(speech: &Speech) -> String {
     texts.collect()
 }
 
-/// Window `handle` of `peer`'s application.
-fn at(peer: Peer, handle: u64) -> NodeWindow {
-    let Peer::Outpost(run) = peer else {
-        panic!("{peer:?} reads no one application");
-    };
+/// Window `handle` of `app`'s application.
+fn at(app: AppOutpost, handle: u64) -> NodeWindow {
+    let run = app.run();
     NodeWindow {
         process: ServedBy::Process(ProcessKey::Run(run)),
         program: ProgramOf::Owner(fixtures::program(run)),
@@ -1187,10 +1200,10 @@ fn vitals(stalled: bool, abandoned: u32) -> Reply {
     Reply::Pong(Vitals { stalled, abandoned })
 }
 
-/// Asks `peer` about window `handle`, and says how that ended.
-async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Result<(), GaveUp> {
+/// Asks `app` about window `handle`, and says how that ended.
+async fn ask(mut cx: Cx, app: AppOutpost, handle: u64) -> Result<(), GaveUp> {
     let (plan, activate) = plan();
-    let said = match cx.ask(&at(peer, handle), plan).await {
+    let said = match cx.ask(&at(app, handle), plan).await {
         Ok(mut got) => format!("{:?}", got.get(activate)),
         Err(why) => format!("{why:?}"),
     };

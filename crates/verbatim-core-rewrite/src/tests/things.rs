@@ -96,13 +96,17 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
     nowhere.window = TellWindow::NoWindow;
     let nowhere = Event::parse(nowhere).expect("an event of the desktop's follow");
     for (about, peer, window) in [
-        (Thing::from(&node), APP, Some(2)),
-        (element(Some(3)), APP, Some(3)),
-        (element(None), OTHER, Some(7)),
-        (Thing::from(&event(listener, msaa)), OTHER, Some(7)),
-        (Thing::from(&event(listener, followed)), OTHER, Some(7)),
-        (Thing::from(&nowhere), OTHER, None),
-        (Thing::from(&at(OTHER, 5)), OTHER, Some(5)),
+        (Thing::from(&node), APP.peer(), Some(2)),
+        (element(Some(3)), APP.peer(), Some(3)),
+        (element(None), OTHER.peer(), Some(7)),
+        (Thing::from(&event(listener, msaa)), OTHER.peer(), Some(7)),
+        (
+            Thing::from(&event(listener, followed)),
+            OTHER.peer(),
+            Some(7),
+        ),
+        (Thing::from(&nowhere), OTHER.peer(), None),
+        (Thing::from(&at(OTHER, 5)), OTHER.peer(), Some(5)),
         (Desktop.into(), Peer::Listener, None),
     ] {
         let case = format!("{about:?}");
@@ -171,7 +175,7 @@ fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
     for _ in 0..2 {
         let did = rig.probe(|cx| ask(cx, APP, 1));
         assert_eq!(did, ["open 40", "say NotThere"]);
-        assert!(!rig.reducer.core().peers().wants(APP));
+        assert!(!rig.reducer.core().peers().wants(APP.peer()));
     }
 }
 
@@ -250,11 +254,11 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     rig.lingering.insert(outpost);
     let exited = FromListener::ProcessExited(fixtures::RUN);
     assert_eq!(rig.tells(exited), ["close gone", "say NotThere"]);
-    assert_eq!(rig.decisions, [Decision::Ended(APP, outpost)]);
+    assert_eq!(rig.decisions, [Decision::Ended(APP.peer(), outpost)]);
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
-    assert!(!rig.reducer.core().peers().wants(APP));
+    assert!(!rig.reducer.core().peers().wants(APP.peer()));
 }
 
 /// The other order: the outpost's pipe ends first, which answers its
@@ -277,7 +281,7 @@ fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
-    assert!(!rig.reducer.core().peers().wants(APP));
+    assert!(!rig.reducer.core().peers().wants(APP.peer()));
 }
 
 #[test]
@@ -305,18 +309,18 @@ fn a_program_with_a_closed_ones_number_gets_its_own_reader() {
 fn a_reader_that_hangs_as_it_starts_is_ended_and_run_again() {
     let mut rig = Rig::new();
     // The listener is launched as Core starts.
-    assert_eq!(rig.does(move |cx| cx.serve(APP)), RUNS_APP);
-    let started = [Peer::Listener, APP].map(|peer| rig.generation(peer));
+    assert_eq!(rig.serve(APP), RUNS_APP);
+    let started = [Peer::Listener, APP.peer()].map(|peer| rig.generation(peer));
     rig.pass(just_under(HANDLING_DEADLINE)).nothing();
     let runs = ["launch Listener", "open 40", "launch Outpost"];
     assert_eq!(rig.pass(Duration::from_micros(1)), runs);
-    for (peer, started) in [Peer::Listener, APP].into_iter().zip(started) {
+    for (peer, started) in [Peer::Listener, APP.peer()].into_iter().zip(started) {
         assert_ne!(rig.generation(peer), started);
     }
     // Each is dropped with no pipe to close.
     let ended = [
         Decision::Ended(Peer::Listener, started[0]),
-        Decision::Ended(APP, started[1]),
+        Decision::Ended(APP.peer(), started[1]),
     ];
     assert_eq!(rig.decisions, ended);
 }
@@ -327,7 +331,7 @@ fn a_reader_that_hangs_as_it_starts_is_ended_and_run_again() {
 fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
     let mut rig = Rig::new();
     rig.listening();
-    assert_eq!(rig.does(|cx| cx.serve(APP)), RUNS_APP);
+    assert_eq!(rig.serve(APP), RUNS_APP);
     let started = rig.generation(APP);
     rig.silent.insert(started);
     rig.pass(Duration::from_secs(1)).nothing();

@@ -7,7 +7,7 @@ use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::{PeerGeneration, fixtures};
 
 use super::{APP, Rig, ask};
-use crate::{Input, Peer};
+use crate::{AppOutpost, Input, Peer};
 
 /// The pool's outposts that are up, oldest first.
 fn pooled(rig: &Rig) -> Vec<PeerGeneration> {
@@ -37,7 +37,7 @@ fn a_program_opened_while_the_pool_starts_is_launched_its_own() {
     let mut rig = Rig::pooled();
     rig.hold_pool = true;
     for pid in [50, 60] {
-        let run = Peer::Outpost(super::peers::program(pid));
+        let run = AppOutpost::of(super::peers::program(pid));
         rig.up(run);
     }
     assert_eq!(rig.reducer.pool(), (2, 0));

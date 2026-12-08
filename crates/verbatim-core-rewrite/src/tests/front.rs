@@ -21,7 +21,9 @@ use super::{
 };
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{Clipboard, Cx, Decision, Desktop, GaveUp, Input, Peer, WatchEnd, WorkDone};
+use crate::{
+    AppOutpost, Clipboard, Cx, Decision, Desktop, GaveUp, Input, Peer, WatchEnd, WorkDone,
+};
 
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
@@ -43,16 +45,14 @@ async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
-/// Has Core commit a focus in window `window`, read by `peer` and watched,
+/// Has Core commit a focus in window `window`, read by `app` and watched,
 /// through the fixture writer; gives what was asked once it was read.
 #[track_caller]
-fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Did {
-    let Peer::Outpost(run) = peer else {
-        panic!("{peer:?} reads no one application");
-    };
+fn focus_of(rig: &mut Rig, app: AppOutpost, window: u64) -> Did {
+    let run = app.run();
     let asked = rig.probe(move |mut cx: Cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
-        let found = cx.ask(&at(peer, window), read).await;
+        let found = cx.ask(&at(app, window), read).await;
         let Found { node, window, .. } = found.expect("read");
         cx.watch(&node, FollowGroup::Base, probe::watched)
             .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
@@ -63,7 +63,7 @@ fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Did {
     let done = verbatim_model::peer::batch::Done::Read(read);
     let step = verbatim_model::peer::batch::StepOutcome::Done(done);
     let steps = verbatim_model::peer::batch::Results { steps: vec![step] };
-    rig.answer(peer, Outcome::Result(steps))
+    rig.answer(app, Outcome::Result(steps))
 }
 
 /// The same, read by the application's outpost.
@@ -123,7 +123,7 @@ fn a_stuck_caret_watch_ends_after_the_user_leaves() {
 fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front() {
     let mut rig = Rig::new();
     rig.goes_to(&[1]);
-    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     rig.step(Input::Probe(reads(1))).nothing();
     rig.step(Input::Probe(says("next"))).nothing();
     rig.goes_to(&[3]);
@@ -568,12 +568,10 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
         (1, 3, None, None, false),
     ] {
         let mut rig = in_window(3);
-        if let Some((peer, window)) = focused {
-            let Peer::Outpost(run) = peer else {
-                unreachable!("an outpost reads it")
-            };
+        if let Some((app, window)) = focused {
+            let run = app.run();
             let watched = [format!("ask {} Follow", run.pid.0)];
-            assert_eq!(focus_of(&mut rig, peer, window), watched);
+            assert_eq!(focus_of(&mut rig, app, window), watched);
         }
         if front.is_none() {
             rig.front = None;
@@ -605,7 +603,7 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
 fn a_request_frees_its_reader_half_a_second_after_it_was_sent() {
     let mut rig = Rig::new();
     rig.goes_to(&[3]);
-    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
     call(&mut rig, 1).nothing();
     rig.step(Input::Probe(reads(3))).nothing();
     rig.pass(CHECK + CHECK / 2).nothing();
@@ -796,8 +794,7 @@ fn an_older_result_forgets_no_newer_withdrawn_request() {
     let older = rig.last(APP);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
-    let answer = fixtures::outpost(fixtures::ended(older, activated()));
-    rig.send(rig.generation(APP), answer).nothing();
+    rig.answers(APP, older, activated()).nothing();
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 ForegroundStop"]);
 }

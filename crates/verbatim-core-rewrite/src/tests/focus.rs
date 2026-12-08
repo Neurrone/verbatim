@@ -7,8 +7,8 @@ use verbatim_model::peer::Checked;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProcessRun, ProgramOf, ServedBy, Tell,
-    Told, fixtures, step,
+    Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, Tell, Told, fixtures,
+    step,
 };
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
@@ -627,20 +627,10 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
     }
 }
 
-/// The other application's run.
-fn other_run() -> ProcessRun {
-    match OTHER {
-        Peer::Outpost(run) => run,
-        Peer::Listener | Peer::UnassignedOutpost => {
-            panic!("the other application has an outpost")
-        }
-    }
-}
-
 /// `window`, as a window of the other application.
 fn of_other(mut window: NodeWindow) -> NodeWindow {
-    window.process = ServedBy::Process(ProcessKey::Run(other_run()));
-    window.program = ProgramOf::Owner(fixtures::program(other_run()));
+    window.process = ServedBy::Process(ProcessKey::Run(OTHER.run()));
+    window.program = ProgramOf::Owner(fixtures::program(OTHER.run()));
     window
 }
 
@@ -670,11 +660,11 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
         token: IdRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
         runtime_id: RuntimeId(vec![42, 1]),
     };
-    tell.process = ProcessKey::Run(other_run());
+    tell.process = ProcessKey::Run(OTHER.run());
     tell.window = fixtures::window_of_class(5, "RAIL_WINDOW");
     if let TellWindow::Found(facts) = &mut tell.window {
         for facet in [&mut facts.window, &mut facts.root, &mut facts.root_owner] {
-            facet.process = Some(other_run().pid);
+            facet.process = Some(OTHER.run().pid);
         }
     }
     rig.heard(tell).nothing();
@@ -729,7 +719,12 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
 
 #[test]
 fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
-    for ends in [Peer::Listener, OTHER] {
+    // The reader that ends, and how it is run again.
+    let readers: [(Peer, &[&str]); 2] = [
+        (Peer::Listener, &["launch Listener"]),
+        (OTHER.peer(), &["open 50", "launch Outpost"]),
+    ];
+    for (ends, serves) in readers {
         let mut rig = rig();
         rig.up(OTHER);
         first(&mut rig);
@@ -739,11 +734,6 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
             ["close gone"],
             "{ends:?}"
         );
-        let serves: &[&str] = match ends {
-            Peer::Listener => &["launch Listener"],
-            Peer::Outpost(_) => &["open 50", "launch Outpost"],
-            Peer::UnassignedOutpost => panic!("no outpost of the pool runs"),
-        };
         let passed = rig.pass(std::time::Duration::ZERO);
         assert_eq!(passed, serves, "{ends:?}");
         assert_eq!(held(&mut rig), before, "{ends:?}");

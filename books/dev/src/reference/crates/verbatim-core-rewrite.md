@@ -695,6 +695,18 @@ The rig keeps each peer's side of the protocol in `verbatim-model`'s
 `fixtures::Side`, so a batch naming an id the peer has released fails
 whichever test sent it.
 
+The rig addresses an application's outpost by `AppOutpost`, an outpost with
+a program by its program's run, public under the `sim` feature so that a
+doctest shows its misuse does not compile. What only such an outpost takes or
+writes is addressed by it alone: bringing it up (`Rig::up`), a window of its
+application to ask about (`at`), and an event of a follow
+(`Rig::followed`, through `AppOutpost::follow_event`, which names the
+generation serving it now). A test's follow sent by the listener or by an
+outpost with no program therefore does not compile. What the listener takes
+too, such as an answer, takes any `Peer`. A message from an ended generation
+or of the wrong pair is stepped as a raw `Input` by the tests of Core's
+refusal of it.
+
 The doctests in `lib.rs` keep their tickets in the probe's record, so the
 crate is its own dev-dependency with the `sim` feature, and
 `cargo test -p verbatim-core-rewrite --doc` builds the probe on its own.

@@ -722,6 +722,28 @@
 //!     plan.add(step);
 //! }
 //! ```
+//!
+//! Core's rig has an event of a follow written only by an outpost with a
+//! program, its `AppOutpost` (under the `sim` feature), so a test's
+//! follow sent by the listener does not compile:
+//!
+//! ```compile_fail,E0308
+//! use verbatim_core_rewrite::{AppOutpost, Peer, Reducer};
+//! use verbatim_model::peer::{RequestNumber, Tell};
+//!
+//! fn followed(reducer: &Reducer, follow: RequestNumber, tell: Tell) {
+//!     let _ = AppOutpost::follow_event(Peer::Listener, reducer, follow, tell);
+//! }
+//! ```
+//!
+//! ```
+//! use verbatim_core_rewrite::{AppOutpost, Reducer};
+//! use verbatim_model::peer::{ProcessRun, RequestNumber, Tell};
+//!
+//! fn followed(reducer: &Reducer, run: ProcessRun, follow: RequestNumber, tell: Tell) {
+//!     let _ = AppOutpost::follow_event(AppOutpost::of(run), reducer, follow, tell);
+//! }
+//! ```
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -767,6 +789,8 @@ pub use machinery::focus::{
 };
 pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press};
 pub use machinery::kinds::Teller;
+#[cfg(any(test, feature = "sim"))]
+pub use machinery::links::AppOutpost;
 pub use machinery::links::{
     ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
