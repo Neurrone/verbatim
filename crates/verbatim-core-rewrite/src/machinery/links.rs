@@ -886,6 +886,29 @@ impl Links {
         Some((peer, child))
     }
 
+    /// Takes the child of `generation` out if it is ending, with its peer
+    /// and the time its pipe ended; `None` when no ending child is of that
+    /// generation. The child is found and taken in one, so nothing between
+    /// the two can find it otherwise.
+    pub(super) fn remove_ending(&mut self, generation: PeerGeneration) -> Option<(Peer, Time)> {
+        let ended = |child: &Child| {
+            if let ChildState::Ending(Closing { ended, .. }) = &child.state {
+                (child.generation == generation).then_some(*ended)
+            } else {
+                None
+            }
+        };
+        if let Some(at) = self.pool.get(&generation).and_then(ended) {
+            self.pool.remove(&generation);
+            return Some((Peer::UnassignedOutpost, at));
+        }
+        let mut children = self.children.iter();
+        let (address, at) =
+            children.find_map(|(address, child)| Some((*address, ended(child)?)))?;
+        self.children.remove(&address);
+        Some((address.peer(), at))
+    }
+
     /// Takes the oldest outpost of the pool that is up out of it, to be
     /// given a program.
     pub(super) fn take_unassigned(&mut self) -> Option<Child> {

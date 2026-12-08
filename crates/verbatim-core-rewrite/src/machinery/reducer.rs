@@ -1831,16 +1831,9 @@ impl Shared {
     /// of its end: a program gone takes its `Gone` path, and any other end
     /// counts a failure at its pipe's end's time.
     fn drop_exited(&mut self, generation: PeerGeneration, end: Option<ChildEnd>) {
-        let ending = |child: &Child| matches!(child.state, ChildState::Ending(_));
-        let held = self.core.links.child(generation);
-        if !held.is_some_and(|(_, child)| ending(child)) {
-            // A generation no child holds: the shell releases its resources.
-            return;
-        }
-        let Some((peer, child)) = self.core.links.remove(generation) else {
-            return;
-        };
-        let ChildState::Ending(Closing { ended, .. }) = child.state else {
+        let Some((peer, ended)) = self.core.links.remove_ending(generation) else {
+            // A generation no ending child holds: the shell releases its
+            // resources.
             return;
         };
         match (peer, end) {

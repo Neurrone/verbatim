@@ -1701,7 +1701,8 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
                 Err(why @ (Unanswered::NotResponding | Unanswered::Left)) => {
                     return Err(why.into());
                 }
-                Err(_) => {}
+                // The walk's part is kept, which meets nothing past the window.
+                Err(Unanswered::NotThere | Unanswered::ReaderEnded | Unanswered::Malformed) => {}
             }
         }
         let met = met(end, &held.places)?;
