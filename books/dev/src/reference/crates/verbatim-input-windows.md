@@ -285,8 +285,10 @@ does):
   text-service keyboards (Vietnamese Telex and VNI, the Indic Phonetic
   keyboards) also compose characters from several keys, but under the
   language's ordinary layout, so the layout handle cannot tell them
-  apart. The hook thread enters a COM apartment and asks the text
-  services' profile manager (`ITfInputProcessorProfileMgr`) for the active
+  apart. The hook thread enters a single-threaded COM apartment and asks
+  the text services' profile manager (`ITfInputProcessorProfileMgr`), an
+  apartment-model object that is therefore made on the hook thread and
+  called directly, never through another thread, for the active
   keyboard profile; when it is a text service
   (`TF_PROFILETYPE_INPUTPROCESSOR`) for the foreground layout's language,
   nothing is translated, so Verbatim stays silent rather than echoing the
