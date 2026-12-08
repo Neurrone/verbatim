@@ -29,6 +29,12 @@
 //! Across the rewrite's crates ([`MINTING`]), only the reader's crew
 //! ([`CREW`]) mints a worker's id, so that no worker is numbered twice in a
 //! reader's life (`docs/design/protocol.md`, change 16).
+//!
+//! In Core's product code ([`JOBS`]), only a job's context ([`CONTEXT`])
+//! makes a future: no other file implements `Future` or `IntoFuture` or
+//! names `std::future`'s or `core::future`'s `pending` or `poll_fn`, so a
+//! job awaits only the waits Core sees. Another crate's future stays
+//! possible, which the runner's `StrayWait` log catches as the job stops.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -119,6 +125,12 @@ const MINTING: &[&str] = &[
 /// The one file that mints a worker's id.
 const CREW: &str = "crates/verbatim-reader-rules-rewrite/src/crew.rs";
 
+/// The crate whose jobs await only their context's waits.
+const JOBS: &str = "verbatim-core-rewrite";
+
+/// The one file of [`JOBS`] that makes the futures a job awaits.
+const CONTEXT: &str = "crates/verbatim-core-rewrite/src/machinery/cx.rs";
+
 /// Runs the check from the workspace root `root`, returning its findings as
 /// the error.
 pub fn check(root: &Path) -> Result<(), String> {
@@ -132,6 +144,9 @@ pub fn check(root: &Path) -> Result<(), String> {
         for finding in worker_mints(&crate_sources(root, krate)?) {
             let _ = writeln!(report, "sealing: {finding}");
         }
+    }
+    for finding in own_futures(&crate_sources(root, JOBS)?) {
+        let _ = writeln!(report, "sealing: {finding}");
     }
     if report.is_empty() {
         Ok(())
@@ -152,6 +167,68 @@ fn worker_mints(sources: &BTreeMap<String, String>) -> Vec<String> {
             if text.contains("WorkerId::mint(") {
                 found.push(format!(
                     "{path}:{}: only the reader's crew mints a worker's id, in {CREW}",
+                    index + 1
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// Whether `text` implements `Future` or `IntoFuture`, in any of its paths.
+fn implements_a_future(text: &str) -> bool {
+    text.match_indices("impl").any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let rest = &text[at + "impl".len()..];
+        if before.is_some_and(|character| character.is_alphanumeric() || character == '_')
+            || rest.starts_with(|character: char| character.is_alphanumeric() || character == '_')
+        {
+            return false;
+        }
+        let mut rest = rest.trim_start();
+        // Its generic parameters.
+        if rest.starts_with('<') {
+            let mut depth = 0_usize;
+            let close = rest.char_indices().find(|(_, character)| {
+                match character {
+                    '<' => depth += 1,
+                    '>' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                depth == 0
+            });
+            let Some((close, _)) = close else {
+                return false;
+            };
+            rest = rest[close + 1..].trim_start();
+        }
+        let rest = rest.trim_start_matches("::");
+        let rest = ["std::future::", "core::future::", "future::"]
+            .iter()
+            .find_map(|path| rest.strip_prefix(path))
+            .unwrap_or(rest);
+        ["Future", "IntoFuture"].iter().any(|name| {
+            rest.strip_prefix(name)
+                .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+        })
+    })
+}
+
+/// The lines of Core's product code in `sources`, outside a job's context,
+/// that make a future a job could await: a job awaits only its context's
+/// waits, so that none is pending on what Core cannot see.
+fn own_futures(sources: &BTreeMap<String, String>) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, source) in sources {
+        if path == CONTEXT {
+            continue;
+        }
+        for (index, text) in product_code(source).iter().enumerate() {
+            let from_std = text.contains("future::")
+                && words(text).any(|word| ["pending", "poll_fn"].contains(&word));
+            if from_std || implements_a_future(text) {
+                found.push(format!(
+                    "{path}:{}: a job awaits only its context's waits: make no future outside {CONTEXT}",
                     index + 1
                 ));
             }
@@ -596,6 +673,47 @@ enum Stage",
         let found = found(&FOCUS.replace("    not_send: NotSend,\n", ""));
         assert_eq!(found.len(), 1, "{found:#?}");
         assert!(found[0].starts_with("crates/core/src/core.rs:2: the record `Focus` has no"));
+    }
+
+    /// Each way of making a future a job could await is refused outside a
+    /// job's context, and a job's own `async` code passes.
+    #[test]
+    fn only_a_jobs_context_makes_a_future() {
+        let feature = "crates/verbatim-core-rewrite/src/features/probe.rs";
+        let found = |text: &str| {
+            let sources = BTreeMap::from([
+                (feature.to_owned(), text.to_owned()),
+                (super::CONTEXT.to_owned(), text.to_owned()),
+            ]);
+            super::own_futures(&sources)
+        };
+        for made in [
+            "    std::future::pending::<()>().await;",
+            "    core::future::pending::<()>().await;",
+            "use std::future::pending;",
+            "use core::future::{self, poll_fn};",
+            "    std::future::poll_fn(|_| Poll::Pending).await;",
+            "impl Future for Stuck {",
+            "impl std::future::Future for Stuck {",
+            "impl<T: Send> core::future::Future for Stuck<T> {",
+            "impl IntoFuture for Stuck {",
+            "fn stuck() -> impl Future<Output = ()> {",
+        ] {
+            let source = format!("fn job() {{\n{made}\n}}\n");
+            let expected = format!(
+                "{feature}:2: a job awaits only its context's waits: make no future outside {}",
+                super::CONTEXT
+            );
+            assert_eq!(found(&source), [expected], "{made}");
+        }
+        for passes in [
+            "async fn job(mut cx: Cx) {\n    cx.ask(about, plan).await;\n}\n",
+            "pub type Running = Pin<Box<dyn Future<Output = ()>>>;\n",
+            "fn implement() {}\nfn pending() {}\nfn simple() -> Impl {}\n",
+            "#[cfg(test)]\nmod tests {\n    fn stuck() {\n        std::future::pending::<()>();\n    }\n}\n",
+        ] {
+            assert_eq!(found(passes), Vec::<String>::new(), "{passes}");
+        }
     }
 
     #[test]
