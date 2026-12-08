@@ -160,7 +160,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Decode by state; end with `ProgramGone` when its run is gone at `Assign` | outpost | its own state; its program's process now | yes |
 | Why a child ended | each child, as its exit code | its own end | yes |
 | Readiness | Core, at the end of every step | its keyboard hook installed; the listener's first `SetFilters` answered; its first focus committed; Verbatim's own outpost `Up`; two unassigned outposts `Up` | yes: each is a record of Core's |
-| Restart or stop Core; a hang; the clean wait over, and the 2-second bound | guardian | exit codes; the busy stamp; the `woke` event, whose first set is Core's start; the breaker's history; the generation job's processes, waited on by handle | yes |
+| Restart or stop Core; a hang; the clean wait over, and the 2-second bound | guardian | exit codes; the busy stamp, read once a second while the judgement is on; the `started` event; the breaker's history; the generation job's processes, waited on by handle | yes |
 | Abandon a lane past the grace | extension host | its lane's call state and clock | yes |
 
 ## 3. Mechanisms added to save calls, round trips, wake-ups or time
