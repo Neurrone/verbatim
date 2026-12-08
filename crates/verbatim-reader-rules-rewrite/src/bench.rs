@@ -160,6 +160,8 @@ pub enum Did<M> {
     Awaits(ProcessRun),
     /// This was logged.
     Logged(&'static str),
+    /// This defect was logged.
+    Defect(&'static str),
 }
 
 /// A job, as a test compares it.
@@ -292,6 +294,7 @@ impl<M: Pair> Bench<M> {
                 Effect::Abandon(id) => Did::Abandoned(id.get()),
                 Effect::Await(process) => Did::Awaits(process),
                 Effect::Log(what) => Did::Logged(what),
+                Effect::Defect(what) => Did::Defect(what),
             });
         }
     }

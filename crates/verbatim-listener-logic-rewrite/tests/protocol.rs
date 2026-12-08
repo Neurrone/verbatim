@@ -460,6 +460,19 @@ fn a_failed_desktop_registration_fails_the_start() {
     assert_eq!(step.err(), Some(StartFailed));
 }
 
+/// An outpost's outcome, which no job of the listener's answers, is a
+/// defect, logged and dropped.
+#[test]
+fn an_outposts_outcome_is_a_defect() {
+    let mut served = Served::new(&[]);
+    let (worker, _) = served.bench.run(0).expect("the registration");
+    served.input(Input::Completed(
+        worker,
+        Worked::Registered(request(9), Ok(())),
+    ));
+    assert_eq!(served.bench.did(), [Did::Defect("an outpost's outcome")]);
+}
+
 /// Before the first `SetFilters` no event is told but a window's
 /// destruction, with the process it names; a watched run's exit is told too
 /// (`docs/design/protocol.md`, change 4).

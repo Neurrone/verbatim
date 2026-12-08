@@ -374,7 +374,7 @@ impl<E: Clone> Listener<E> {
             }
             Desktop::Registered => {
                 let twice = "a second desktop registration";
-                self.reader.effect(Effect::Log(twice));
+                self.reader.effect(Effect::Defect(twice));
             }
         }
     }
@@ -390,7 +390,7 @@ impl<E: Clone> Listener<E> {
             // An outpost's: the listener gives no job that answers them.
             Outcome::Registered(..) | Outcome::Opened(..) => {
                 let outposts = "an outpost's outcome";
-                self.reader.effect(Effect::Log(outposts));
+                self.reader.effect(Effect::Defect(outposts));
             }
             Outcome::Done => {}
         }

@@ -172,6 +172,10 @@ Public API:
   is held) and its token's integrity level, as a `RunRead`: `Running`
   with the level, `None` when the token cannot be read, `Gone`, `Refused`
   or `Failed`, by which Core's shell opens a program for its outpost;
+  `hold_run(pid, created)`, the same check without the level, which keeps
+  the handle open as a `RunHeld` when the run runs, or says `Gone`,
+  `Refused` or `Failed`, by which an outpost holds its program from its
+  `Assign`;
   `Exiting::new(process)`, a handle the caller holds already, such as a
   child's from its launch, to wait on; and
   `ExitWait::start(process, told)`, a wait on

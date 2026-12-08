@@ -140,3 +140,30 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
     let exited = Input::Exited(ends, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
     assert_eq!(rig.step(exited), ["launch Outpost", "ready"]);
 }
+
+/// A `Ping` asked of an outpost of the pool and still unanswered when the
+/// outpost is given its program is answered after its `Assign`, and Core
+/// takes the answer as the assigned outpost's: the outpost is heard, and
+/// what waited is asked of it (`docs/design/protocol.md`, change 3).
+#[test]
+fn a_ping_unanswered_at_assign_is_taken_after_it() {
+    let mut rig = Rig::pooled();
+    let oldest = pooled(&rig)[0];
+    rig.silent.insert(oldest);
+    let pinged = rig.pass(crate::machinery::driver::SILENT_FOR);
+    assert_eq!(pinged, ["ask unassigned Ping"]);
+    let ping = rig.asked.last().copied().expect("a ping");
+    assert_eq!(ping.0, oldest);
+    let taken = ["open 40", "assign 40", "ask 40 Activate", "launch Outpost"];
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), taken);
+    assert_eq!(rig.generation(APP), oldest);
+    // Written before its `Assign`, read after it: neither malformed nor
+    // late.
+    let before = std::mem::take(&mut rig.decisions);
+    let answer = super::reply(oldest, &rig, ping.1, super::vitals(false, 0));
+    rig.sending(oldest, answer);
+    rig.done().nothing();
+    assert_eq!(rig.decisions, [], "after {before:?}");
+    assert!(rig.defects.is_empty(), "{:?}", rig.defects);
+    assert_eq!(rig.answer(APP, super::activated()), ["say Ok(None)"]);
+}

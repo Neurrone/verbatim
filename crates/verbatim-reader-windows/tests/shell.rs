@@ -129,6 +129,22 @@ impl Started {
         );
         ChildEnd::parse(self.reader.exit_code().expect("an exit code"))
     }
+
+    /// How the outpost ended, once Core's pipe is closed, with every
+    /// message it wrote first.
+    fn outpost_ended(mut self) -> (Vec<FromOutpost>, ChildEnd) {
+        drop(self.commands);
+        assert!(
+            self.reader.wait_for_exit(BOUND),
+            "the reader ends within {BOUND:?}"
+        );
+        let mut written = Vec::new();
+        while let Some(frame) = read_frame(&mut self.messages).expect("read") {
+            written.push(decode::<FromOutpost>(frame.parts()).expect("a message"));
+        }
+        let end = ChildEnd::parse(self.reader.exit_code().expect("an exit code"));
+        (written, end)
+    }
 }
 
 /// The listener starts, answers a ping from its root, and ends cleanly at
@@ -168,15 +184,73 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
         );
     };
     answered(&mut started, 1);
-    let program = ProcessRun {
-        pid: Pid(std::process::id()),
-        created: 1,
-    };
-    let assignment = verbatim_model::peer::Assignment { program };
-    started.send(&ToUnassignedOutpost::Assign(assignment));
+    started.send(&assign(own_run()));
     started.send(&ToAssignedOutpost::Ask(ask(2, OutpostAsk::Ping)));
     answered(&mut started, 2);
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
+}
+
+/// An outpost assigned a run whose id now names a process created at
+/// another time, as when its program exits and the id is given to another
+/// process while the outpost starts, ends `ProgramGone` before it answers
+/// anything (`docs/design/protocol.md`, change 6, sequence 22).
+#[test]
+fn an_outpost_whose_programs_id_names_another_run_ends_program_gone() {
+    let mut started = start(Reader::Outpost, "shell-test-outpost-reused");
+    let another = ProcessRun {
+        created: own_run().created.wrapping_sub(1),
+        ..own_run()
+    };
+    started.send(&assign(another));
+    started.send(&ToAssignedOutpost::Ask(ask(1, OutpostAsk::Ping)));
+    let (written, end) = started.outpost_ended();
+    assert_eq!(end, ChildEnd::Deliberate(ReaderEnd::ProgramGone));
+    assert!(written.is_empty(), "{written:?}");
+}
+
+/// An outpost assigned a run that has exited ends `ProgramGone`
+/// (`docs/design/protocol.md`, change 6): the child, Windows' `sort`, ends
+/// as the test closes its input, and the test holds no handle to it.
+#[test]
+fn an_outpost_whose_program_has_exited_ends_program_gone() {
+    let mut sort = std::process::Command::new("sort.exe")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("a child");
+    let ProcessRead::Running { created, .. } = read_process(sort.id()) else {
+        panic!("the child does not run");
+    };
+    let run = ProcessRun {
+        pid: Pid(sort.id()),
+        created,
+    };
+    drop(sort.stdin.take());
+    sort.wait().expect("the child ends");
+    drop(sort);
+    let mut started = start(Reader::Outpost, "shell-test-outpost-exited");
+    started.send(&assign(run));
+    started.send(&ToAssignedOutpost::Ask(ask(1, OutpostAsk::Ping)));
+    let (written, end) = started.outpost_ended();
+    assert_eq!(end, ChildEnd::Deliberate(ReaderEnd::ProgramGone));
+    assert!(written.is_empty(), "{written:?}");
+}
+
+/// The test's own run, which an outpost can be assigned since it runs.
+fn own_run() -> ProcessRun {
+    let pid = std::process::id();
+    let ProcessRead::Running { created, .. } = read_process(pid) else {
+        panic!("the test's own process cannot be read");
+    };
+    ProcessRun {
+        pid: Pid(pid),
+        created,
+    }
+}
+
+/// The assignment of `program` to an outpost.
+fn assign(program: ProcessRun) -> ToUnassignedOutpost {
+    ToUnassignedOutpost::Assign(verbatim_model::peer::Assignment { program })
 }
 
 /// A request written to an outpost before its program, which its state

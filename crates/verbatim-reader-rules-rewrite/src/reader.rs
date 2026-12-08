@@ -33,6 +33,9 @@ pub enum Effect<E, M> {
     Await(ProcessRun),
     /// Log something that was dropped.
     Log(&'static str),
+    /// Log a defect: something only a bug in the reader brings about, which
+    /// is dropped.
+    Defect(&'static str),
 }
 
 /// A root's state, as a simulation checks it.

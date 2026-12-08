@@ -37,16 +37,6 @@ use crate::windows::Windows;
 /// and 2026-11-14).
 pub const PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
-/// A launched child: its process and job, and which pair its messages are
-/// of, fixed at its launch.
-#[derive(Debug)]
-pub struct Child {
-    /// Its process and job.
-    pub kept: Kept,
-    /// Which pair its messages are of.
-    pub kind: ChildKind,
-}
-
 /// A child's message, of its pair's.
 #[derive(Debug)]
 pub enum FromChild {
@@ -169,7 +159,7 @@ pub struct CoreShell<W> {
     inbox: Inbox<ToCore>,
     /// The I/O thread's inbox.
     io: Inbox<ReadControl<FromChild>>,
-    table: Table<Writer, Child, ExitWait>,
+    table: Table<Writer, Kept, ExitWait>,
     launcher: Launcher,
     ignored: IgnoredProcesses,
     windows: W,
@@ -289,7 +279,7 @@ impl<W: Windows> CoreShell<W> {
     fn close_pipe(&mut self, generation: PeerGeneration, inline: &mut Vec<Input>) {
         let inbox = self.inbox.clone();
         let closed = self.table.close(generation, |child| {
-            let waited = child.kept.process.try_clone().and_then(|process| {
+            let waited = child.process.try_clone().and_then(|process| {
                 ExitWait::start(Exiting::new(process), move || {
                     let _ = inbox.send(Item::Exited(generation).into());
                 })
@@ -299,7 +289,7 @@ impl<W: Windows> CoreShell<W> {
                 Err(error) => {
                     tracing::warn!(?generation, %error,
                         "a child's exit cannot be awaited; it is ended");
-                    if let Err(error) = child.kept.terminate(ENDED_BY_CORE) {
+                    if let Err(error) = child.terminate(ENDED_BY_CORE) {
                         tracing::warn!(?generation, %error, "a child could not be ended");
                     }
                     None
@@ -356,7 +346,6 @@ impl<W: Windows> CoreShell<W> {
             kind,
         } = resources;
         let pid = Pid(child.pid);
-        let child = Child { kept: child, kind };
         let writer = match self.port.associate(commands) {
             Ok(file) => Writer::Pipe(PipeWriter::new(file)),
             Err(error) => {
@@ -395,7 +384,7 @@ impl<W: Windows> CoreShell<W> {
     fn exited(&mut self, generation: PeerGeneration) -> Vec<Input> {
         match self
             .table
-            .exited(generation, |child| child.kept.exit_code())
+            .exited(generation, verbatim_process::Kept::exit_code)
         {
             Some(Ok(code)) => {
                 let end = ChildEnd::parse(code);
@@ -455,7 +444,7 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
                 let ended = self
                     .table
                     .child(generation)
-                    .map(|child| child.kept.terminate(ENDED_BY_CORE));
+                    .map(|child| child.terminate(ENDED_BY_CORE));
                 match ended {
                     Some(Ok(())) => {}
                     Some(Err(error)) => {

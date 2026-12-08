@@ -1263,3 +1263,69 @@ fn a_window_that_is_not_there_is_no_object() {
         panic!("{results:?}");
     };
 }
+
+/// A batch whose last step is a caret wait its condition skips is answered
+/// at the root, which gives the worker that read it the release of what
+/// the batch read and its answer does not name: here, the ends of the
+/// line's text (`docs/design/rewrite/design.md`, "References and held
+/// views").
+#[test]
+fn a_batch_the_root_answers_releases_what_its_answer_does_not_name() {
+    let mut served = Served::new(0);
+    let first = || Subject::Result(StepPlace(0));
+    let done = served.ask(1, vec![focus(), caret(first())]);
+    let [Done::Read(_), Done::Caret(start)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    let wait = CaretWait {
+        from: start.held.clone(),
+        line: "one two\r".to_owned(),
+        offset: 0,
+        word: None,
+        effect: EffectTest {
+            unit: true,
+            line: false,
+        },
+        poll_us: 10_000,
+        bound_us: 100_000,
+        events: true,
+    };
+    let mut wait = BatchStep::boxed(WaitForCaret {
+        subject: first(),
+        wait,
+    });
+    // It waits only when no focus was found, and one is.
+    let found = StepHolds {
+        on: StepPlace(0),
+        check: Check::Found,
+    };
+    wait.when = Some(When {
+        test: found,
+        negated: true,
+    });
+    let line = read_text(first(), Point::Start);
+    served.send(2, vec![focus(), line, Op::WaitForCaret(wait)]);
+    served.work();
+    let (sent, rest) = served.bench.sent_and();
+    assert_eq!(
+        shape(&rest),
+        ["Gave(0, Steps(2))", "Gave(0, Release(2, 0))"]
+    );
+    let [
+        FromOutpost::Answer(Answer {
+            outcome: Outcome::Result(OutpostResult::Steps(answered)),
+            ..
+        }),
+    ] = sent.as_slice()
+    else {
+        panic!("{sent:?}");
+    };
+    let [
+        StepOutcome::Done(Done::Read(_)),
+        StepOutcome::Done(Done::ReadText(_)),
+        StepOutcome::Skipped,
+    ] = answered.steps.as_slice()
+    else {
+        panic!("{answered:?}");
+    };
+}

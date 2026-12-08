@@ -29,7 +29,9 @@
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost};
+use verbatim_model::peer::{
+    Assignment, FromOutpost, ProcessRun, Time, ToAssignedOutpost, ToUnassignedOutpost,
+};
 use verbatim_outpost_logic_rewrite::{Input, Outpost, Stage, Untaken};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
@@ -42,9 +44,43 @@ use verbatim_reader_windows::events::Delivered;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::programs::Remote;
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
+use verbatim_win32::process::{Hold, RunHeld, hold_run};
 
-/// The outpost's root, as the shell steps it.
-struct OutpostRoot(Outpost<Element>);
+/// The outpost's root, as the shell steps it, with its program's run once
+/// it is assigned one.
+struct OutpostRoot {
+    outpost: Outpost<Element>,
+    /// Held for the outpost's life from its `Assign`, so that its id names
+    /// no other process.
+    program: Option<RunHeld>,
+}
+
+impl OutpostRoot {
+    /// Holds the run `assignment` names, or ends the outpost before it
+    /// answers anything: `ProgramGone` when the id names another run or the
+    /// run has exited, as when the program exits and its id is given to
+    /// another process while the outpost starts; `StartFailed` when it
+    /// cannot be opened, since Core opened the same run just before and it
+    /// may still run (`docs/design/protocol.md`, change 6).
+    fn hold(&mut self, assignment: &Assignment) -> Result<(), Stop> {
+        let ProcessRun { pid, created } = assignment.program;
+        match hold_run(pid.0, created) {
+            Hold::Held(held) => {
+                self.program = Some(held);
+                Ok(())
+            }
+            Hold::Gone => Err(Stop::Ends(ReaderEnd::ProgramGone)),
+            Hold::Refused => {
+                tracing::warn!(?assignment, "the program refused its opening");
+                Err(Stop::Ends(ReaderEnd::StartFailed))
+            }
+            Hold::Failed(error) => {
+                tracing::warn!(?assignment, %error, "the program could not be opened");
+                Err(Stop::Ends(ReaderEnd::StartFailed))
+            }
+        }
+    }
+}
 
 impl Root for OutpostRoot {
     type Sent = FromOutpost;
@@ -58,14 +94,17 @@ impl Root for OutpostRoot {
         now: Time,
         _: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromOutpost>>, Stop> {
-        let taken = match self.0.stage() {
+        let taken = match self.outpost.stage() {
             Stage::Unassigned => {
                 let message = decode::<ToUnassignedOutpost>(parts)?;
-                self.0.unassigned(&message, now)
+                if let ToUnassignedOutpost::Assign(assignment) = &message {
+                    self.hold(assignment)?;
+                }
+                self.outpost.unassigned(&message, now)
             }
             Stage::Assigned => {
                 let message = decode::<ToAssignedOutpost>(parts)?;
-                self.0.assigned(message, now)
+                self.outpost.assigned(message, now)
             }
         };
         taken.map_err(|Untaken(stage)| {
@@ -102,11 +141,11 @@ impl Root for OutpostRoot {
             }
             ShellInput::Due => Input::Due,
         };
-        Ok(self.0.step(input, now))
+        Ok(self.outpost.step(input, now))
     }
 
     fn next_due(&self) -> Option<Time> {
-        self.0.next_due()
+        self.outpost.next_due()
     }
 }
 
@@ -141,7 +180,10 @@ fn main() {
         }
     };
     // The root and the callbacks make plain calls whatever the mode.
-    let root = OutpostRoot(Outpost::default());
+    let root = OutpostRoot {
+        outpost: Outpost::default(),
+        program: None,
+    };
     match Mode::of(line.options) {
         Mode::Remote => shell::run(root, pipes, None, || Remote),
         Mode::CallsOnly => shell::run(root, pipes, None, || CallsOnly),

@@ -456,6 +456,9 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             },
             Effect::Await(run) => self.await_exit(run),
             Effect::Log(what) => tracing::debug!(what, "the root dropped something"),
+            Effect::Defect(what) => {
+                tracing::error!(target: DEFECT_TARGET, what, "the root dropped a defect");
+            }
         }
         Ok(())
     }

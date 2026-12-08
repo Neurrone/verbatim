@@ -365,10 +365,12 @@ impl<E: Clone> Outpost<E> {
                     self.end_follow(number);
                 }
             }
-            Outcome::Registered(_, Ok(()))
-            | Outcome::DesktopRegistered(_)
-            | Outcome::Checked(_)
-            | Outcome::Done => {}
+            Outcome::Registered(_, Ok(())) | Outcome::Done => {}
+            // The listener's: the outpost gives no job that answers them.
+            Outcome::DesktopRegistered(_) | Outcome::Checked(_) => {
+                let listeners = "the listener's outcome";
+                self.reader.effect(Effect::Defect(listeners));
+            }
         }
     }
 

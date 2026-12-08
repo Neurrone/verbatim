@@ -203,22 +203,86 @@ pub fn open_run(pid: u32, created: u64) -> RunRead {
 
 /// [`open_run`] of a process just opened.
 fn read_run(handle: HANDLE, created: u64) -> RunRead {
+    match check_run(handle, created) {
+        Checked::Runs => RunRead::Running {
+            integrity: crate::integrity::process_level(handle),
+        },
+        Checked::Gone => RunRead::Gone,
+        Checked::Failed(error) => RunRead::Failed(error),
+    }
+}
+
+/// Whether the process of `handle` is the run created at `created`.
+enum Checked {
+    /// It is, and has not exited.
+    Runs,
+    /// It is another run, or it has exited.
+    Gone,
+    /// A call failed that says nothing of whether it runs.
+    Failed(windows::core::Error),
+}
+
+/// Checks the process of `handle`, opened with `SYNCHRONIZE` and
+/// `PROCESS_QUERY_LIMITED_INFORMATION`: its creation time, then a wait of
+/// zero, since a process that has exited keeps its creation time while any
+/// handle to it is open.
+fn check_run(handle: HANDLE, created: u64) -> Checked {
     match self::created(handle) {
         Ok(now) if now == created => {}
-        Ok(_) => return RunRead::Gone,
-        Err(error) => return RunRead::Failed(error),
+        Ok(_) => return Checked::Gone,
+        Err(error) => return Checked::Failed(error),
     }
     // SAFETY: an open handle with `SYNCHRONIZE` access; a wait of zero only
     // reads whether it is signalled.
     let waited = unsafe { WaitForSingleObject(handle, 0) };
     if waited == WAIT_OBJECT_0 {
-        return RunRead::Gone;
+        return Checked::Gone;
     }
     if waited != WAIT_TIMEOUT {
-        return RunRead::Failed(windows::core::Error::from_thread());
+        return Checked::Failed(windows::core::Error::from_thread());
     }
-    RunRead::Running {
-        integrity: crate::integrity::process_level(handle),
+    Checked::Runs
+}
+
+/// A run of a program held open: while its handle is open, Windows gives
+/// its id to no other process, so every window whose owner is that id is
+/// the run's ([`hold_run`]).
+#[derive(Debug)]
+pub struct RunHeld(#[expect(dead_code, reason = "held for its drop, which closes it")] OwnedHandle);
+
+/// What became of holding a run of a program open.
+#[derive(Debug)]
+pub enum Hold {
+    /// It is the run asked for and has not exited, and is held.
+    Held(RunHeld),
+    /// No process has the id, the id names a process created since, or the
+    /// run has exited.
+    Gone,
+    /// Windows lets this process not open it.
+    Refused,
+    /// A call failed that says nothing of whether it runs.
+    Failed(windows::core::Error),
+}
+
+/// Opens the run of process `pid` created at `created`, in Windows' count
+/// of 100 nanoseconds, checks it is that run and has not exited, and holds
+/// it, as an outpost does at its program's assignment
+/// (`docs/design/protocol.md`, change 6, `ProgramGone`). Local calls.
+#[must_use]
+pub fn hold_run(pid: u32, created: u64) -> Hold {
+    let handle = match open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+        Open::Opened(handle) => handle,
+        Open::Refused => return Hold::Refused,
+        Open::NoProcess => return Hold::Gone,
+        Open::Failed(error) => return Hold::Failed(error),
+    };
+    // SAFETY: a handle just opened, owned by nothing else; its drop closes
+    // it.
+    let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
+    match check_run(handle, created) {
+        Checked::Runs => Hold::Held(RunHeld(owned)),
+        Checked::Gone => Hold::Gone,
+        Checked::Failed(error) => Hold::Failed(error),
     }
 }
 

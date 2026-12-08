@@ -578,6 +578,17 @@ fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
     assert_eq!(served.bench.did(), []);
 }
 
+/// The listener's outcome, which no job of the outpost's answers, is a
+/// defect, logged and dropped, and the registration it stood in for stays
+/// owed.
+#[test]
+fn the_listeners_outcome_is_a_defect() {
+    let mut served = come_to(Stage::Registers);
+    let (worker, _) = served.bench.run(0).expect("a registration");
+    served.input(Input::Completed(worker, Worked::DesktopRegistered(Ok(()))));
+    assert_eq!(served.bench.did(), [Did::Defect("the listener's outcome")]);
+}
+
 #[test]
 fn a_follow_that_cannot_be_registered_ends() {
     let mut served = come_to(Stage::Registers);
@@ -748,6 +759,40 @@ fn a_batch_answers_once_its_steps_are_done() {
 fn an_effect_never_taken_fails_the_test() {
     let mut served = Served::new(0);
     served.send(1, vec![focus()]);
+}
+
+/// An unassigned outpost answers more `Ping`s than its outbox's window of
+/// 64 holds, as Core tells it how far it has handled its answers, since a
+/// pool outpost waits for its program the whole run
+/// (`docs/design/protocol.md`, change 3).
+#[test]
+fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
+    use std::num::NonZeroU64;
+    use verbatim_model::peer::{Handled, Position, Time, ToUnassignedOutpost};
+    use verbatim_outpost_logic_rewrite::Outpost;
+    use verbatim_reader_rules_rewrite::reader::Effect;
+    use verbatim_reader_rules_rewrite::world::Element;
+
+    let mut outpost = Outpost::<Element>::default();
+    drop(outpost.step(Input::Due, Time(0)));
+    let mut handled = Handled::NoneYet;
+    for number in 1..=200 {
+        let ping = ToUnassignedOutpost::Ping {
+            number: request(number),
+            deadline: None,
+            handled,
+        };
+        let effects = outpost.unassigned(&ping, Time(0));
+        let answer = FromOutpost::Answer(Answer {
+            number: request(number),
+            outcome: Outcome::Result(OutpostResult::Pong(vitals(0))),
+        });
+        let sent = [Effect::<Element, FromOutpost>::Send(answer)];
+        let effects = effects.expect("it takes a ping");
+        assert_eq!(text(&effects), text(&sent), "ping {number}");
+        // Core handled each answer as it came.
+        handled = Handled::Through(Position(NonZeroU64::new(number).expect("not 0")));
+    }
 }
 
 /// An outpost takes each message by its state, and none its state cannot

@@ -104,7 +104,8 @@ pub(crate) struct ListenerTold {
 
 /// What Core asks a child: one plan for every pair, turned into the pair's
 /// message as it is sent, by the child's typestate
-/// (`docs/design/protocol.md`, change 3). Core asks no `Barrier`.
+/// (`docs/design/protocol.md`, change 3). It gains `Barrier` with the harness's idle
+/// report (`docs/design/rewrite/design.md`), the one asker of it.
 #[derive(Debug)]
 pub(crate) enum Asking {
     /// Steps from the shared list.
