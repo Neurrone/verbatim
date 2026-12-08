@@ -109,7 +109,11 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
         if !exited_first {
             exits(&mut rig);
         }
-        assert_eq!(records(&mut rig), ["40 created 2"], "{exited_first}");
+        assert_eq!(
+            records(&mut rig),
+            ["7 created 1", "40 created 2"],
+            "{exited_first}"
+        );
     }
 }
 
@@ -135,9 +139,9 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
     let unopenable = Item::Process(ProcessKey::Unopenable(Pid(40)));
     // It is never watched.
     rig.item(Peer::Listener, watch, unopenable).nothing();
-    assert_eq!(records(&mut rig), ["40 unopenable"]);
+    assert_eq!(records(&mut rig), ["7 created 1", "40 unopenable"]);
     told_run(&mut rig, watch, 2);
-    assert_eq!(records(&mut rig), ["40 created 2"]);
+    assert_eq!(records(&mut rig), ["7 created 1", "40 created 2"]);
 }
 
 /// A request whose reader is an unopenable program is answered not there,

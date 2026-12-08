@@ -348,9 +348,17 @@ fn said(panic: &(dyn Any + Send)) -> &str {
         .unwrap_or("a panic that says nothing")
 }
 
+/// Core's own process, which runs no application of the world's: its
+/// shell finds it gone as it opens it, so no outpost of Core's own runs and
+/// no outpost is kept with no program.
+const OWN: ProcessRun = ProcessRun {
+    pid: Pid(u32::MAX),
+    created: 1,
+};
+
 impl Sim {
     pub(crate) fn new(profile: Profile, chooser: Chooser) -> Self {
-        let core = Driver::new(Time(0), &ReaderSettings::default()).disturbing();
+        let core = Driver::new(Time(0), &ReaderSettings::default(), OWN).disturbing();
         let speech = PeerGeneration(RequestNumber(NonZeroU64::MAX));
         let (found, reports) = channel();
         let mut sim = Self {

@@ -425,8 +425,11 @@ sent `Assign` and every child its first `Ping`, whose healthy answer brings it
 started is given up. `Up`: liveness as above. `Ending`: its pipe's end, or
 Core's judgement, emits `ClosePipe`, answers its requests `ReaderEnded`,
 detaches the focus and drops its frames unread; at `Exited` it is dropped and
-its failure counted at the pipe's end's time, so its run again finds the
-address empty. One that has not exited 21 seconds after its pipe closed is
+its failure counted at the pipe's end's time, in a queued job, so its run
+again finds the address empty. An outpost of the pool counts its failure at
+its `Exited` in the step instead, since only the driver's pool rule reads the
+pool's `Serving`, and it would otherwise relaunch before the job ran (Claude,
+2026-12-08). One that has not exited 21 seconds after its pipe closed is
 ended (`EndChild`), and dropped 2 seconds later with a defect logged; its late
 `Exited` changes nothing. An outpost that exits `ProgramGone`, or whose
 program cannot be opened, is forgotten with no failure counted
@@ -435,6 +438,25 @@ exited, and its child, if not already ending, is closed with its requests
 answered `NotThere`. A question naming an object of a closed generation is
 answered `NotThere` whether or not its child has exited yet. A `Launched` for a generation Core no longer holds is
 answered `ClosePipe` and `EndChild`.
+
+`Driver::new` takes Core's own process: it records it as a program, as the
+listener's `Process` records any other, and opens its outpost beside the
+listener (`docs/design/protocol.md`, change 2). The outposts with no program,
+the pool, are children of their own map, by generation, whose facts are
+`ChildFacts::Unassigned`. One rule, run at the end of every step
+(`Shared::fill_pool`), launches one while the pool holds fewer than two,
+`Starting`, `Up` or `Ending`, Core's own outpost is up and `Peers` waits out
+no failure of the pool. A program opened (`Opened`) takes the oldest of the
+pool that is up in one transition: it moves to the program's address, is
+written `Assign` and then what waited for the program's opening child, which
+is dropped unlaunched, and the rule replaces it in the same step; with none
+up, the program's own outpost is launched. A pool outpost that ends counts a
+failure at its exit, as above. Core
+says `Effect::Ready` once (the effect and `Input::Hooked` are Claude's names
+for the design's readiness and hook fact, 2026-12-08), checked at the end of every step, when its
+keyboard hook is installed (`Input::Hooked`), a listener has set its first
+filters, a focus has been committed, and its own outpost and two of the pool
+are up.
 
 ## The half-second check
 

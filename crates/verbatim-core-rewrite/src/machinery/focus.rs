@@ -515,6 +515,13 @@ impl Focus {
         self.handle()
     }
 
+    /// Whether a focus has been committed since Core started, a fact of
+    /// its readiness (`docs/design/protocol.md`, change 2).
+    #[must_use]
+    pub(in crate::machinery) const fn committed(&self) -> bool {
+        !matches!(self.now, Now::Starting)
+    }
+
     /// Whether the committed focus's reader ended.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]

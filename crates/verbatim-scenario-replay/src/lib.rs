@@ -38,7 +38,7 @@ use verbatim_core_rewrite::{
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Followed, Op};
-use verbatim_model::peer::{Asked, PeerGeneration, Time, ToPeer};
+use verbatim_model::peer::{Asked, PeerGeneration, ProcessRun, Time, ToPeer};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::Did;
@@ -156,6 +156,13 @@ pub struct Replay {
     released: SimTime,
 }
 
+/// Core's own process, which the recording does not hold: its outpost runs
+/// beside the pool's, and is asked nothing of the recording's programs.
+const OWN: ProcessRun = ProcessRun {
+    pid: Pid(u32::MAX),
+    created: 1,
+};
+
 impl Replay {
     /// A replay that has reached the time the recording's own reader was
     /// ready, when Verbatim starts.
@@ -180,7 +187,7 @@ impl Replay {
                 break;
             }
         }
-        let driver = Driver::new(Time(now.0), &ReaderSettings::default());
+        let driver = Driver::new(Time(now.0), &ReaderSettings::default(), OWN);
 
         let mut replay = Self {
             server: Rc::new(RefCell::new(server)),
@@ -511,8 +518,8 @@ impl Replay {
                 return;
             }
             // The replay's speaker reads no profiles; the trace notes the
-            // stack told.
-            Effect::AbandonWork(_) | Effect::Profiles(_) => return,
+            // stack told. The recording's start is its own readiness.
+            Effect::AbandonWork(_) | Effect::Profiles(_) | Effect::Ready => return,
             Effect::Cut => return self.cut(),
             Effect::Cull(utterances) => return self.cull(&utterances),
             Effect::SendKeys(keys) => return self.send_keys(keys),

@@ -45,6 +45,10 @@ impl Entry for Job {
                 Became::Closed(run) => shared.core.focus.ended(run),
                 Became::Exited(peer, ended) => shared.peer_ended(peer, ended),
                 Became::Gone(program) => shared.core.peers.gone(program),
+                // The pool is filled by its rule, at the end of the step.
+                Became::WaitedOut(Peer::UnassignedOutpost) => {
+                    shared.core.peers.waited_out(Peer::UnassignedOutpost);
+                }
                 Became::WaitedOut(peer) => shared.run_anew(peer),
             });
             Ok(())
@@ -55,7 +59,7 @@ impl Entry for Job {
 impl Shared {
     /// `peer`'s child, whose pipe ended at `ended`, exited: it is run again
     /// after a wait from now, if Core wants it.
-    fn peer_ended(&mut self, peer: Peer, ended: Time) {
+    pub(super) fn peer_ended(&mut self, peer: Peer, ended: Time) {
         if let Some(wait) = self.core.peers.failed(peer, ended) {
             let until = self.due_in(wait, Job(Became::WaitedOut(peer)).into());
             self.core.peers.wait_out(peer, until);

@@ -282,6 +282,10 @@ Shared.check: check::Next -- owner
 Shared.wake_at: Option<Time> -- own-outbound-record
 Shared.effects: Vec<Effect> -- owner
 Shared.told_stack: Stack -- own-outbound-record the profile stack the speech root was last told
+Shared.own: ProcessRun -- configuration Core's own process, given at its start
+Shared.readiness: Readiness -- owner
+Readiness::Waiting.hooked: bool -- owner
+Readiness::Waiting.filtered: bool -- owner
 Shared.disturbs: bool -- configuration
 Shared.calls: u32 -- owner
 
@@ -382,6 +386,7 @@ Kind::Event.1: Option<MergeKey> -- owner
 Peer::Outpost.0: ProcessRun -- owner
 Integrity::Level.0: u32 -- owner
 ChildFacts::Listener.0: ListenerTold -- owner
+ChildFacts::Unassigned.0: UnassignedOutpost -- owner
 ChildFacts::Assigned.0: AssignedOutpost -- owner
 ListenerTold.filters: Option<Filters> -- own-outbound-record
 AssignedOutpost.integrity: Integrity -- owner
@@ -435,6 +440,7 @@ Closing.bound: Bound -- owner
 Bound::Closed._until: Due -- handle
 Bound::Terminated._until: Due -- handle
 Links.children: BTreeMap<Address, Child> -- owner
+Links.pool: BTreeMap<PeerGeneration, Child> -- owner
 Links._not_send: NotSend -- handle
 Serving.state: ServingState -- owner
 Serving.since: Time -- owner
