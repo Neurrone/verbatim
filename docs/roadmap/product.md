@@ -603,7 +603,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 ### Speech and audio
 
-- [ ] The speech reducer, on its own thread in Core's process with its own audio thread and no shared locks, holding the speech settings ring and the per-profile speech values; its output one value naming the current utterance; one record per utterance from waiting to handed on to stopping, and one form of cancel.
+- [ ] The speech reducer ([design](../design/speech-reducer.md)), on its own thread in Core's process with its own audio thread and no shared locks, holding the speech settings ring and the per-profile speech values; its output one value naming the current utterance; one record per utterance from waiting to handed on to stopping, and one form of cancel.
 - [ ] Its first build, the audio device's containment: every error contained at the device edge, no busy loop reopening the device after a write fails, and a liveness check noticing speech requested with no frames reaching the device, never falling back to silence.
 - [ ] An audit of the speech and audio pipeline against NVDA: for each step the rule, the order, what happens on a slow or failed engine and what is heard, across priorities and cancellation, dropping stale focus speech, index marks and say-all's continuation, the synthesizer host and the mixer.
 - [ ] When anything handed on has expired, everything handed on stops and the still-valid utterances are handed on again, as NVDA's speech manager does, so a valid say-all chunk never ends cancelled or twice (Dickson, 2026-10-29).
