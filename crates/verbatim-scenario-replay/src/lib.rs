@@ -31,16 +31,14 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
-
 use verbatim_core_rewrite::{
-    Decision, Driver, Effect, InUse, Input, Peer, ShellWork, Speech, SpeechProgress, WorkDone,
-    probe,
+    ChildKind, Decision, Driver, Effect, InUse, Input, Integrity, ShellWork, Speech,
+    SpeechProgress, WorkDone, probe,
 };
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, Vitals};
-use verbatim_model::peer::fixtures::{self, Side};
-use verbatim_model::peer::{Answer, Asked, Item, PeerGeneration, Role, Time, ToPeer};
+use verbatim_model::peer::batch::{Followed, Op};
+use verbatim_model::peer::{Asked, PeerGeneration, Time, ToPeer};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::Did;
@@ -153,8 +151,6 @@ pub struct Replay {
     /// How many were sent.
     sent: usize,
     wake_at: Option<Time>,
-    /// The supervisor.
-    own: BTreeMap<PeerGeneration, Side>,
     readers: BTreeMap<PeerGeneration, Reader>,
     /// When the recording's last release was.
     released: SimTime,
@@ -185,7 +181,7 @@ impl Replay {
             }
         }
         let driver = Driver::new(Time(now.0), &ReaderSettings::default());
-        let own = driver.serving(Peer::Supervisor).into_iter();
+
         let mut replay = Self {
             server: Rc::new(RefCell::new(server)),
             trace: Vec::new(),
@@ -198,7 +194,7 @@ impl Replay {
             keyboard: Keyboard::default(),
             machine: keys::machine().map_err(Unstarted::Gesture)?,
             last_key: KeySeq::NONE_YET,
-            own: own.map(|peer| (peer, Side::default())).collect(),
+
             driver,
             now,
             step: None,
@@ -521,7 +517,13 @@ impl Replay {
             Effect::Cull(utterances) => return self.cull(&utterances),
             Effect::SendKeys(keys) => return self.send_keys(keys),
             // No recording holds a chord a command pressed.
-            Effect::ClosePipe(_) | Effect::Press(_) => self.stop(effect),
+            Effect::Launch(generation, kind) => return self.launch(generation, kind),
+            Effect::Open(generation, run) => {
+                // The recording holds no integrity level.
+                let opened = Input::Opened(generation, run, Integrity::Unreadable);
+                return self.send(self.now, Coming::Core(opened));
+            }
+            Effect::ClosePipe(_) | Effect::EndChild(_) | Effect::Press(_) => self.stop(effect),
             Effect::Log(decision) => match decision {
                 Decision::Defect(_)
                 | Decision::Malformed(..)
@@ -540,7 +542,7 @@ impl Replay {
                 | Decision::Left(_)
                 | Decision::GaveUp(..)
                 | Decision::Ended(..)
-                | Decision::ServeEnded(_)
+                | Decision::Exited(..)
                 | Decision::WatchEnded(..)
                 | Decision::NotFocused(_)
                 | Decision::ManyHeld(..) => return,
@@ -587,67 +589,32 @@ impl Replay {
     }
 
     /// Delivers a message of Core's, unless its window is hung.
-    fn message(&mut self, to: PeerGeneration, mut message: ToPeer, window: Option<WindowHandle>) {
+    fn message(&mut self, to: PeerGeneration, message: ToPeer, window: Option<WindowHandle>) {
         if let ToPeer::Ask(ask) = &message
             && window.is_some_and(|window| self.is_hung(window))
         {
             let refused = Input::RefusedHung(ask.number);
             return self.send(self.now, Coming::Core(refused));
         }
-        let Some(side) = self.own.get_mut(&to) else {
-            return self.send(self.now, Coming::Message(to, message));
-        };
-        // Each request it has open lasts as long as Core does.
-        if let ToPeer::Cancel(cancel) = &message
-            && let mut cancelled = cancel.cancelled.iter()
-            && cancelled.any(|(number, _)| side.open.contains(number))
-        {
-            self.stop(message);
-        }
-        if let Err(how) = side.read(&mut message) {
-            self.stop(how);
-        }
-        let ToPeer::Ask(ask) = message else {
-            return;
-        };
-        let number = ask.number;
-        match ask.ask {
-            Asked::Serve(role) => {
-                let reader = match role {
-                    Role::Listener => Reader::listener(&self.server),
-                    Role::Outpost(_) => Reader::outpost(&self.server),
-                };
-                let id = PeerGeneration(number);
-                self.readers.insert(id, reader);
-                self.reader(id, Given::Due);
-                // Core reads no process id of it.
-                let started = Item::Started { pid: Pid(0) };
-                self.answer(to, fixtures::item(number, 1, started));
-                self.answer(to, fixtures::item(number, 2, Item::Ready));
-            }
-            Asked::Batch(batch) => {
-                let [Op::Ping(_)] = batch.steps() else {
-                    self.stop(batch);
-                };
-                let well = Done::Ping(Vitals {
-                    stalled: false,
-                    abandoned: 0,
-                });
-                self.answer(to, fixtures::result(number, StepOutcome::Done(well)));
-            }
-        }
+        self.send(self.now, Coming::Message(to, message));
     }
 
-    /// Has the supervisor send Core a message.
-    fn answer(&mut self, from: PeerGeneration, mut answer: Answer) {
-        let Some(side) = self.own.get_mut(&from) else {
-            self.stop(format_args!("{from:?} ended"));
+    /// Core's shell launches a child: its reader runs the recording's, and
+    /// its process id is its generation's number, since the replay runs no
+    /// process.
+    fn launch(&mut self, generation: PeerGeneration, kind: ChildKind) {
+        let reader = match kind {
+            ChildKind::Listener => Reader::listener(&self.server),
+            ChildKind::Outpost => Reader::outpost(&self.server),
         };
-        assert!(!side.full(), "Core has taken too few messages of {from:?}");
-        side.send(&mut answer);
-        self.send(self.now, Coming::Core(Input::Answer(from, answer)));
+        let Ok(pid) = u32::try_from(generation.0.0.get()) else {
+            self.stop(format_args!("{generation:?} has no process id"));
+        };
+        self.readers.insert(generation, reader);
+        self.reader(generation, Given::Due);
+        let launched = Input::Launched(generation, Pid(pid));
+        self.send(self.now, Coming::Core(launched));
     }
-
     fn is_hung(&self, window: WindowHandle) -> bool {
         event::is_hung(&self.server, self.now, window)
     }

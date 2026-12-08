@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::{
-    Id, IdRef, Item, Keeper, Node, NodeWindow, Outcome, Part, PeerGeneration, ProcessKey,
-    ProcessRun, ProgramOf, ServedBy, Tell, Told, fixtures, step,
+    Id, IdRef, Item, Keeper, Node, NodeWindow, Part, PeerGeneration, ProcessKey, ProcessRun,
+    ProgramOf, ServedBy, Tell, Told, fixtures, step,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::MsaaIds;
@@ -17,9 +17,10 @@ use super::{APP, OTHER, Rig, activated, ask, at, just_under, plan};
 use crate::machinery::driver::CHECK;
 use crate::machinery::event::Event;
 use crate::probe::Nothing;
-use crate::{Cx, Desktop, Input, Peer, Thing};
+use crate::{Cx, Decision, Desktop, Input, Peer, Thing};
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 
-const RUNS_APP: &str = "ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })";
+const RUNS_APP: [&str; 2] = ["open 40", "launch Outpost"];
 
 /// Asks about `about`, and says how that ended.
 #[track_caller]
@@ -150,12 +151,9 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
     let mut rig = Rig::new();
     rig.up(APP);
     let app = rig.generation(APP);
-    rig.step(Input::PipeEnded(app)).nothing();
-    assert_eq!(
-        rig.pass(Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
-    );
-    rig.ready(APP).nothing();
+    assert_eq!(rig.step(Input::PipeEnded(app)), ["close gone"]);
+    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.ready(APP), ["assign 40"]);
     let unserved = NodeWindow {
         process: ServedBy::Unreadable,
         ..fixtures::window(1)
@@ -169,14 +167,12 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
 }
 
 #[test]
-fn a_question_about_a_program_that_is_gone_asks_the_supervisor_each_time() {
+fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
     let mut rig = Rig::new();
+    rig.unopenable.insert(40);
     for _ in 0..2 {
-        assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), [RUNS_APP]);
-        assert_eq!(
-            rig.answer(Peer::Supervisor, Outcome::NotThere),
-            ["say NotThere"]
-        );
+        let did = rig.probe(|cx| ask(cx, APP, 1));
+        assert_eq!(did, ["open 40", "say NotThere"]);
         assert!(!rig.driver.core().peers().wants(APP));
     }
 }
@@ -201,20 +197,26 @@ fn a_question_about_a_window_that_hangs_ends() {
     assert_eq!(rig.pass(CHECK), did);
 }
 
-/// The application's outpost ends, is run again, and is answered that its
-/// program is gone. The listener tells of the exit before the step `told`.
+/// The application's outpost's pipe ends, its child exits, and the shell
+/// finds its program gone as it opens it to run it again. The listener
+/// tells of the exit before the step `told`.
 fn closes(told: usize) -> Rig {
     let steps: [fn(&mut Rig) -> Did; 3] = [
+        |rig| rig.step(Input::PipeEnded(rig.generation(APP))),
         |rig| {
-            let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
-            ended.and(rig.pass(Duration::ZERO))
+            let outpost = *rig.lingering.first().expect("its child lingers");
+            let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+            let exited = rig.step(Input::Exited(outpost, closed));
+            exited.and(rig.pass(Duration::ZERO))
         },
-        |rig| rig.answer(Peer::Supervisor, Outcome::NotThere),
         Rig::done,
     ];
+    let runs: [&[&str]; 3] = [&["close gone"], &["open 40"], &[]];
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
+    rig.unopenable.insert(40);
+    rig.lingering.insert(rig.generation(APP));
     for (place, step) in steps.into_iter().enumerate() {
         if place == told {
             let before = (rig.driver.dump(), rig.decisions.len());
@@ -224,9 +226,10 @@ fn closes(told: usize) -> Rig {
             assert_eq!(after, before, "Core ends and logs nothing");
             told.nothing();
         }
-        let runs: &[&str] = if place == 0 { &[RUNS_APP] } else { &[] };
-        assert_eq!(step(&mut rig), runs);
+        assert_eq!(step(&mut rig), runs[place]);
     }
+    rig.unopenable.clear();
+    rig.lingering.clear();
     rig
 }
 
@@ -244,50 +247,60 @@ fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
 #[test]
 fn a_program_with_a_closed_ones_number_gets_its_own_reader() {
     let mut rig = closes(0);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), [RUNS_APP]);
-    assert_eq!(rig.ready(APP), ["ask 40 Activate"]);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), RUNS_APP);
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
-/// The supervisor may first wait for an old one to exit.
+/// A reader whose process is not launched by its deadline is given up at
+/// once, and run again.
 #[test]
 fn a_reader_that_hangs_as_it_starts_is_ended_and_run_again() {
-    for (peer, runs) in [
-        (APP, RUNS_APP),
-        (Peer::Listener, "ask Supervisor Serve Listener"),
-    ] {
-        for ready in [false, true] {
-            let mut rig = Rig::new();
-            // The listener is served as Core starts.
-            let served: &[&str] = if peer == APP { &[RUNS_APP] } else { &[] };
-            assert_eq!(rig.does(move |cx| cx.serve(peer)), served);
-            rig.pass(Duration::from_secs(21)).nothing();
-            let started = rig.generation(peer);
-            let pid = Pid(1);
-            rig.item(Peer::Supervisor, started.0, Item::Started { pid })
-                .nothing();
-            rig.pass(just_under(HANDLING_DEADLINE)).nothing();
-            if ready {
-                rig.ready(peer).nothing();
-            }
-            let passed = rig.pass(HANDLING_DEADLINE);
-            if ready {
-                passed.nothing();
-                assert_eq!(rig.generation(peer), started);
-            } else {
-                assert_eq!(passed, ["cancel Supervisor Withdrawn", runs]);
-            }
-        }
+    let mut rig = Rig::new();
+    // The listener is launched as Core starts.
+    assert_eq!(rig.does(move |cx| cx.serve(APP)), RUNS_APP);
+    let started = [Peer::Listener, APP].map(|peer| rig.generation(peer));
+    rig.pass(just_under(HANDLING_DEADLINE)).nothing();
+    let runs = ["launch Listener", "open 40", "launch Outpost"];
+    assert_eq!(rig.pass(Duration::from_micros(1)), runs);
+    for (peer, started) in [Peer::Listener, APP].into_iter().zip(started) {
+        assert_ne!(rig.generation(peer), started);
     }
+    // Each is dropped with no pipe to close.
+    let ended = [
+        Decision::Ended(Peer::Listener, started[0]),
+        Decision::Ended(APP, started[1]),
+    ];
+    assert_eq!(rig.decisions, ended);
 }
 
+/// A reader launched that does not answer its first `Ping` by its deadline
+/// is closed, and run again at its exit.
 #[test]
-fn a_ready_reader_told_of_as_started_is_not_ended() {
+fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
     let mut rig = Rig::new();
+    let _follow = rig.listening();
+    assert_eq!(rig.does(|cx| cx.serve(APP)), RUNS_APP);
+    let started = rig.generation(APP);
+    rig.silent.insert(started);
+    rig.pass(Duration::from_secs(1)).nothing();
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Ping"]);
+    let left = HANDLING_DEADLINE.saturating_sub(Duration::from_secs(1));
+    rig.pass(just_under(left)).nothing();
+    let passed = rig.pass(Duration::from_micros(1));
+    assert_eq!(passed, ["close gone", "open 40", "launch Outpost"]);
+    assert_ne!(rig.generation(APP), started);
+}
+
+/// A reader up is not ended at its start's deadline, and a second launch of
+/// it changes nothing.
+#[test]
+fn a_ready_reader_told_of_as_launched_is_not_ended() {
+    let mut rig = Rig::new();
+    let _follow = rig.listening();
     rig.up(APP);
     let app = rig.generation(APP);
-    rig.item(Peer::Supervisor, app.0, Item::Started { pid: Pid(1) })
-        .nothing();
+    rig.step(Input::Launched(app, Pid(1))).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
     assert_eq!(rig.generation(APP), app);
 }

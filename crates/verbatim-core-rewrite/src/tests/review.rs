@@ -127,8 +127,11 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
     let focus = focus_node(&mut rig);
     stores_a_range(&mut rig, focus).nothing();
     assert!(holds_anchor(&mut rig));
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
-    let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"];
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
+    let serves = ["open 40", "launch Outpost"];
     assert_eq!(rig.pass(std::time::Duration::ZERO), serves);
     assert_eq!(review(&mut rig), "none");
     assert!(rig.read(|core| core.focus().detached()));

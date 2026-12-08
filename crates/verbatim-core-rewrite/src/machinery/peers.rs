@@ -1,7 +1,8 @@
 //! What becomes of a peer that ended, in turn: it is run again, or forgotten
-//! with its program.
+//! with its program. A peer's end has two halves, each queued at its own
+//! time (`docs/design/protocol.md`, change 1).
 
-use verbatim_model::peer::{PeerGeneration, ProcessRun};
+use verbatim_model::peer::{PeerGeneration, ProcessRun, Time};
 
 use super::cx::Cx;
 use super::driver::Shared;
@@ -15,16 +16,18 @@ pub struct Job(pub(super) Became);
 /// The same, as the driver writes it.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Became {
-    /// This run of it ended.
-    Ended(Peer, PeerGeneration),
-    /// The outpost of this run of a program was not run, since the run is
-    /// gone.
+    /// The generation's half, at its pipe's end: what it kept is gone.
+    Closed(PeerGeneration),
+    /// The address's half, at its child's exit: the peer's failure is
+    /// counted, at the time its pipe ended, and its run again waits.
+    Exited(Peer, Time),
+    /// The outpost of this run of a program ended or was not run, since
+    /// the run is gone: no failure is counted.
     Gone(ProcessRun),
     /// Its wait to be run again is over. Its ticket is in the waiting state, so
     /// this runs only if the peer still waits.
     WaitedOut(Peer),
 }
-
 impl From<Job> for crate::features::Job {
     fn from(job: Job) -> Self {
         Self::Peers(job)
@@ -39,10 +42,8 @@ impl Entry for Job {
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
             cx.with(true, |shared| match self.0 {
-                Became::Ended(peer, run) => {
-                    shared.core.focus.ended(run);
-                    shared.peer_ended(peer);
-                }
+                Became::Closed(run) => shared.core.focus.ended(run),
+                Became::Exited(peer, ended) => shared.peer_ended(peer, ended),
                 Became::Gone(program) => shared.core.peers.gone(program),
                 Became::WaitedOut(peer) => shared.run_anew(peer),
             });
@@ -52,9 +53,10 @@ impl Entry for Job {
 }
 
 impl Shared {
-    /// `peer` ended: it is run again after a wait, if Core wants it.
-    fn peer_ended(&mut self, peer: Peer) {
-        if let Some(wait) = self.core.peers.failed(peer, self.core.now) {
+    /// `peer`'s child, whose pipe ended at `ended`, exited: it is run again
+    /// after a wait from now, if Core wants it.
+    fn peer_ended(&mut self, peer: Peer, ended: Time) {
+        if let Some(wait) = self.core.peers.failed(peer, ended) {
             let until = self.due_in(wait, Job(Became::WaitedOut(peer)).into());
             self.core.peers.wait_out(peer, until);
         }

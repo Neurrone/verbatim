@@ -111,6 +111,10 @@ pub(crate) enum Timed {
     Request(RequestNumber),
     /// Probes a silent peer.
     Silent(PeerGeneration),
+    /// Gives up a child not up by its deadline.
+    Start(PeerGeneration),
+    /// Ends an ending child that has not exited, or drops one ended.
+    Ending(PeerGeneration),
     /// Sends this held key.
     Key(KeySeq),
     /// Has the next check made.

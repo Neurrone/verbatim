@@ -476,10 +476,13 @@ fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
     let (mut rig, follow) = rig();
     first(&mut rig, follow);
     keeps_a_call(&mut rig);
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        ["open 40", "launch Outpost"]
     );
     let detached = Held {
         detached: true,
@@ -495,12 +498,15 @@ fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
 fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
     let (mut rig, follow) = rig();
     first(&mut rig, follow);
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        ["open 40", "launch Outpost"]
     );
-    rig.ready(APP).nothing();
+    assert_eq!(rig.ready(APP), ["assign 40"]);
     let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
     assert_eq!(
@@ -524,10 +530,13 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
         let before = held(&mut rig);
         assert_eq!(
             rig.step(Input::PipeEnded(rig.generation(ends))),
-            [""; 0],
+            ["close gone"],
             "{ends:?}"
         );
-        let serves = [format!("ask Supervisor Serve {ends:?}")];
+        let serves: &[&str] = match ends {
+            Peer::Listener => &["launch Listener"],
+            Peer::Outpost(_) => &["open 50", "launch Outpost"],
+        };
         let passed = rig.pass(std::time::Duration::ZERO);
         assert_eq!(passed, serves, "{ends:?}");
         assert_eq!(held(&mut rig), before, "{ends:?}");
@@ -540,10 +549,13 @@ fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
     let did = gains(&mut rig, follow, 1, (&[2], WalkEnd::Top), 9);
     assert_eq!(did, ["ask Listener Read Ancestors", "ask 40 Read", "cut"]);
     let before = held(&mut rig);
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        ["open 40", "launch Outpost"]
     );
     assert_eq!(held(&mut rig), before);
 }
@@ -641,9 +653,12 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     first(&mut rig, follow);
     let focus = rig.read(|core| core.focus().node());
     let focus = focus.expect("a focus");
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
     // The application's reader is run again at once.
-    let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"];
+    let serves = ["open 40", "launch Outpost"];
     assert_eq!(rig.pass(std::time::Duration::ZERO), serves);
     let detached = Held {
         detached: true,
@@ -714,10 +729,13 @@ fn each_commit_is_numbered_one_more_than_the_last() {
         .nothing();
     first(&mut rig, follow);
     assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        ["open 40", "launch Outpost"]
     );
     let detached = Held {
         detached: true,

@@ -39,7 +39,7 @@ const APPS: [Pid; 2] = [Pid(40), Pid(50)];
 const fn fixed() -> &'static [(Profile, &'static str)] {
     &[(
         FAULTS,
-        "order 0 1, script 0 0 2 12 1, shell 0 7, supervisor 4 5 3 6 0 0 0 0 0 0 0 6",
+        "order 0 1, script 0 0 2 12 1, shell 0 7, starts 4 5 3 6 0 0 0 0 0 0 0 6",
     )]
 }
 
@@ -241,8 +241,9 @@ fn a_failing_run_shrinks_to_choices_that_replay_it() {
     let profile = Profile { press, ..PLAIN };
     let ran = seeded(5, profile);
     let least = shrunk(&ran, profile).to_string();
-    // A key press, and a read that takes as long as a key is held.
-    assert_eq!(least, "script 0 12, outposts 6");
+    // A key press, and a read that takes as long as a key is held, after the
+    // outpost's assignment and first `Ping` cross its pipe at once.
+    assert_eq!(least, "script 0 12, outposts 0 0 6");
     let again: Choices = least.parse().expect("its own notation");
     let rule = replayed(&again, profile).broken.map(|broken| broken.rule);
     assert_eq!(rule, Some(Rule::Carried));

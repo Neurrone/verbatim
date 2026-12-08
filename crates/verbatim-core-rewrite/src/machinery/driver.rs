@@ -11,17 +11,19 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, Results, StepOutcome};
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_model::peer::message::Assignment;
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Cancel, CancelReason, Counted, EndReason, Handled, HeldView,
     IdRef, Item, Node, NonEmpty, Outcome, Part, PeerGeneration, ProcessKey, ProcessRun,
-    RequestNumber, Role, Tell, Time, ToPeer, Unanswered, WINDOW,
+    RequestNumber, Tell, Time, ToPeer, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::FollowGroup;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
-use verbatim_model::{HANDLING_DEADLINE, KeySeq, ReaderSettings, UtteranceId, WindowHandle};
+use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 
 use super::applications;
 use super::commands::{self, Chord, Emulated, Refused, Resolved};
@@ -33,8 +35,9 @@ use super::focus::{self, FocusHandle};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::Kind;
 use super::links::{
-    self, Delivered, Each, Ending, Generation, Halt, Life, Link, MOST_HELD, Names, Out, Owner,
-    Peer, Posed, State, Unsent,
+    self, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing, Deadline,
+    Delivered, Each, Ending, Generation, Halt, Integrity, Launch, Launched, Life, ListenerTold,
+    MOST_HELD, Names, Out, Owner, Peer, Posed, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, Running, WaitPoint, Waits};
@@ -60,6 +63,16 @@ pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
 /// How long a probed peer may stay silent before it is judged dead.
 pub(crate) const PROBED_FOR: Duration = Duration::from_secs(6);
 
+/// How long an ending child has to exit after its pipe is closed, before
+/// Core's shell ends it: the readers' shutdown limit in the skeleton
+/// (`docs/design/protocol.md`, change 18).
+pub(crate) const SHUTDOWN_LIMIT: Duration = Duration::from_secs(21);
+
+/// How long a child Core's shell ended has to exit before it is dropped:
+/// no thread of it runs by then, only its kernel I/O holds it
+/// (`docs/design/protocol.md`, change 18).
+pub(crate) const TERMINATED_BOUND: Duration = Duration::from_secs(2);
+
 /// How often the check is made, and how long a wait lasts before it is ended
 /// or frees its reader.
 pub(crate) const CHECK: Duration = Duration::from_millis(500);
@@ -73,6 +86,18 @@ pub enum Input {
     Undecoded(PeerGeneration),
     /// A peer's pipe ended, after every message it wrote.
     PipeEnded(PeerGeneration),
+    /// A child's process started, with this id.
+    Launched(PeerGeneration, Pid),
+    /// A child's process could not be started.
+    LaunchFailed(PeerGeneration),
+    /// A program was opened for its outpost: its run, as read, and its
+    /// integrity level.
+    Opened(PeerGeneration, ProcessRun, Integrity),
+    /// A program could not be opened for its outpost: it is gone, cannot be
+    /// opened, is another run, or is ignored.
+    Unopened(PeerGeneration),
+    /// A child's process exited, for this reason.
+    Exited(PeerGeneration, ChildEnd),
     /// A key was pressed, and this is what it comes to, found as it arrived
     /// ([`commands::resolve`](crate::commands::resolve)). A command's job
     /// owns the key if the hook held it.
@@ -127,8 +152,14 @@ pub enum SpeechProgress {
 pub enum Effect {
     /// Send a peer a message, unless this window of the request is hung.
     Send(PeerGeneration, ToPeer, Option<WindowHandle>),
-    /// Close a peer's pipe.
+    /// Close a child's pipe, and wait for its exit.
     ClosePipe(PeerGeneration),
+    /// Start a child of this kind.
+    Launch(PeerGeneration, ChildKind),
+    /// Open a program for its outpost, as the next input says.
+    Open(PeerGeneration, ProcessRun),
+    /// End a child that did not exit in time.
+    EndChild(PeerGeneration),
     /// Speak.
     Say(UtteranceId, KeySeq, Speech),
     /// Tell the speech root the profile stack, which changed here, in order
@@ -180,10 +211,10 @@ pub enum Decision {
     /// What was to be kept for a focus was dropped, since its focus is not
     /// the one committed.
     NotFocused(NotKept),
-    /// A peer's generation ended.
+    /// A peer's generation ended: its pipe ended, or it never started.
     Ended(Peer, PeerGeneration),
-    /// A served process ended, for this reason.
-    ServeEnded(PeerGeneration),
+    /// A child's process exited, for this reason.
+    Exited(PeerGeneration, ChildEnd),
     /// Core holds this many of a reader's objects, more than it should ever
     /// need: references to them may be forgotten. Logged once for each run of
     /// the reader.
@@ -260,6 +291,10 @@ pub enum Defect {
     Plan(RequestNumber),
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
+    /// This child found a message of Core's malformed.
+    WroteMalformed(PeerGeneration),
+    /// This child did not exit within the bound after it was ended.
+    NeverExited(PeerGeneration),
     /// A handler ran an event nested deeper than any but a loop could.
     TooDeep,
     /// A job acted on what it had read here, which changed across its wait
@@ -305,8 +340,6 @@ enum Carrier {
     Watch,
     /// The listener's watch on the desktop.
     Desktop,
-    /// A `Serve` of a process.
-    Serve,
     /// Any other, which carries no item.
     Other,
 }
@@ -316,7 +349,6 @@ impl Carrier {
         match owner {
             Owner::Watch(_) => Self::Watch,
             Owner::Desktop(_) => Self::Desktop,
-            Owner::Serve(_) => Self::Serve,
             Owner::Front(_) | Owner::Call(_) | Owner::Ping(_) | Owner::Filters(_) => Self::Other,
         }
     }
@@ -431,7 +463,7 @@ impl std::fmt::Debug for Driver {
 }
 
 impl Driver {
-    /// Core as it starts, with the supervisor up.
+    /// Core as it starts, launching the listener.
     #[must_use]
     pub fn new(now: Time, settings: &ReaderSettings) -> Self {
         let (notice, notices) = channel();
@@ -450,10 +482,6 @@ impl Driver {
             #[cfg(feature = "sim")]
             calls: 0,
         };
-        let generation = PeerGeneration(shared.core.mint());
-        let kind = links::Kind::of(Peer::Supervisor);
-        let state = State::Up(shared.generation(generation));
-        shared.core.links.open(generation, Link { kind, state });
         shared.run_peer(Peer::Listener);
         Self {
             cx: Cx::new(Rc::new(RefCell::new(shared))),
@@ -465,6 +493,29 @@ impl Driver {
     #[must_use]
     pub fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
         self.core().links.serving(peer)
+    }
+
+    /// The process of `peer`'s child, from its launch until it ends.
+    #[must_use]
+    pub fn child_pid(&self, peer: Peer) -> Option<Pid> {
+        self.core().links.pid(peer)
+    }
+
+    /// The integrity level of the program `run`, as Core's shell read it for
+    /// its outpost; `None` until its outpost is opened.
+    #[must_use]
+    pub fn integrity(&self, run: ProcessRun) -> Option<Integrity> {
+        match self.core().links.facts(Peer::Outpost(run))? {
+            ChildFacts::Assigned(outpost) => Some(outpost.integrity()),
+            ChildFacts::Listener(_) => None,
+        }
+    }
+
+    /// How many of Core's children are starting or ending, which the
+    /// harness's idle report counts.
+    #[must_use]
+    pub fn unsettled(&self) -> usize {
+        self.core().links.unsettled()
     }
 
     /// Core's records, let go of before the next step.
@@ -558,7 +609,12 @@ impl Shared {
         match input {
             Input::Answer(from, answer) => self.answered(from, answer),
             Input::Undecoded(from) => self.log(Decision::Malformed(from, None)),
-            Input::PipeEnded(from) => self.end_generation(from, Unanswered::ReaderEnded),
+            Input::PipeEnded(from) => self.close(from),
+            Input::Launched(generation, pid) => self.launched(generation, pid),
+            Input::LaunchFailed(generation) => self.give_up_start(generation),
+            Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
+            Input::Unopened(generation) => self.unopened(generation),
+            Input::Exited(generation, end) => self.exited(generation, end),
             Input::Pressed(press, job) => self.pressed(press, job),
             Input::Deferred { stroke, pressed } => {
                 let sent = self.core.keys.defer(stroke, pressed);
@@ -657,10 +713,12 @@ impl Shared {
     fn count(&mut self, from: PeerGeneration) {
         let silent = after(self.core.now, SILENT_FOR);
         let probed = after(self.core.now, PROBED_FOR);
+        if let Some(linked) = self.core.links.linked(from) {
+            linked.counted.count();
+        }
         let Some(up) = self.core.links.up(from) else {
             return;
         };
-        up.counted.count();
         match &mut up.life {
             Life::Heard(due) => *due = self.core.timers.at(silent, Timed::Silent(from)),
             Life::Probed(ping) => {
@@ -674,12 +732,23 @@ impl Shared {
 
     fn answered(&mut self, from: PeerGeneration, answer: Answer) {
         let number = answer.number;
-        let Some(up) = self.core.links.up(from) else {
+        if let Some((_, child)) = self.core.links.child(from) {
+            // Its frames are dropped unparsed: its requests are answered.
+            if let ChildState::Ending(_) = &child.state {
+                return;
+            }
+        }
+        let Some(up) = self.core.links.linked(from) else {
             // Its generation was judged dead, and its pipe closed.
             self.log(Decision::Late(number));
             return;
         };
         let Some(out) = up.out.get(&number) else {
+            // A starting child is asked only its first `Ping`, so any other
+            // answer of its is malformed.
+            if self.core.links.up(from).is_none() {
+                return self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+            }
             self.log(Decision::Late(number));
             return;
         };
@@ -692,19 +761,24 @@ impl Shared {
         }
     }
 
-    /// Judges a probed peer by how its probe ended.
+    /// Judges a probed peer by how its `Ping` ended: a healthy answer keeps
+    /// it, and brings a starting one up.
     fn judge(&mut self, probed: PeerGeneration, ending: Ending) {
         let at = after(self.core.now, SILENT_FOR);
-        let Some(up) = self.core.links.up(probed) else {
+        if self.core.links.linked(probed).is_none() {
             // Its end is what ended the probe.
             return;
-        };
+        }
         let step = ending.map(|results| results.steps.into_iter().next());
         match step {
             Ok(Some(StepOutcome::Done(Done::Ping(vitals))))
                 if !vitals.stalled && vitals.abandoned < MOST_ABANDONED =>
             {
-                up.life = Life::Heard(self.core.timers.at(at, Timed::Silent(probed)));
+                let heard = self.core.timers.at(at, Timed::Silent(probed));
+                match self.core.links.up(probed) {
+                    Some(up) => up.life = Life::Heard(heard),
+                    None => self.ready(probed),
+                }
             }
             Ok(Some(StepOutcome::Done(Done::Ping(_)))) | Err(_) => self.kill(probed),
             Ok(_) => {
@@ -734,18 +808,6 @@ impl Shared {
         let up = self.core.links.up(from);
         let carrier = up.and_then(|up| Some(Carrier::of(&up.out.get(&number)?.owner)));
         match (carrier, item) {
-            // What it is asked waits for its `Ready`.
-            (Some(Carrier::Serve), Item::Started { .. }) => {
-                let at = after(self.core.now, HANDLING_DEADLINE);
-                if let Some(Link {
-                    state: State::Starting { due, .. },
-                    ..
-                }) = self.core.links.get(PeerGeneration(number))
-                {
-                    *due = Some(self.core.timers.at(at, Timed::Request(number)));
-                }
-            }
-            (Some(Carrier::Serve), Item::Ready) => self.ready(PeerGeneration(number)),
             (Some(Carrier::Desktop), Item::Process(key)) => {
                 let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
@@ -808,7 +870,7 @@ impl Shared {
                 };
                 (each(*tell), Some(Awaited::Request(number)))
             }
-            Carrier::Desktop | Carrier::Serve | Carrier::Other => {
+            Carrier::Desktop | Carrier::Other => {
                 let Some(event) = Event::parse(*tell) else {
                     // The desktop's follow names no node.
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
@@ -866,6 +928,8 @@ impl Shared {
                 }
             }
             Timed::Key(key) => self.let_go(key),
+            Timed::Start(generation) => self.give_up_start(generation),
+            Timed::Ending(generation) => self.ending_due(generation),
             Timed::Check => self.ask_check(),
         }
     }
@@ -986,17 +1050,6 @@ impl Shared {
                 };
                 self.log(Decision::WatchEnded(number, how));
             }
-            Owner::Serve(generation) => {
-                self.log(Decision::ServeEnded(generation));
-                // Once it is up, its pipe's end is what ends it.
-                if self.core.links.up(generation).is_none() {
-                    let why = match ending {
-                        Err(Halt::Unanswered(Unanswered::NotThere)) => Unanswered::NotThere,
-                        _ => Unanswered::ReaderEnded,
-                    };
-                    self.end_generation(generation, why);
-                }
-            }
             Owner::Ping(probed) => self.judge(probed, ending),
             Owner::Filters(_) if changed(&ending) => {}
             Owner::Desktop(listener) | Owner::Filters(listener) => {
@@ -1017,8 +1070,8 @@ impl Shared {
         let peer = match reader {
             Reader::None => return Err(Unanswered::NotThere),
             Reader::Run(run) => {
-                let link = self.core.links.get(run);
-                return link.map(|_link| run).ok_or(Unanswered::NotThere);
+                let child = self.core.links.child(run);
+                return child.map(|_child| run).ok_or(Unanswered::NotThere);
             }
             Reader::Program(ProcessKey::Run(run)) => Peer::Outpost(run),
             // No outpost can be opened in a process no one can open.
@@ -1026,6 +1079,11 @@ impl Shared {
             #[cfg(test)]
             Reader::Listener => Peer::Listener,
         };
+        // Its ending child is no one's to wait for: the address's next run
+        // starts at its exit, and serves the next request.
+        if self.core.links.ends(peer) {
+            return Err(Unanswered::ReaderEnded);
+        }
         self.run_peer(peer);
         self.core.links.serving(peer).ok_or(Unanswered::ReaderEnded)
     }
@@ -1045,9 +1103,8 @@ impl Shared {
         let named = posed.names.iter().flatten();
         let mut own = named.filter(|object| Some(object.of()) == run);
         let window = own.clone().find_map(|object| object.window().cloned());
-        let link = run.and_then(|run| self.core.links.get(run));
-        let role = link.and_then(|link| link.kind.peer().role());
-        let program = role.and_then(Role::program);
+        let peer = run.and_then(|run| Some(self.core.links.child(run)?.0));
+        let program = peer.and_then(Peer::program);
         let program = program.or_else(|| own.next()?.program());
         let mut out = Out {
             owner: owner(posed.deliver),
@@ -1086,11 +1143,7 @@ impl Shared {
         owner: Owner,
         at: Option<Time>,
     ) -> RequestNumber {
-        let number = match owner {
-            // A served process's generation is its request's number.
-            Owner::Serve(served) => served.0,
-            _ => self.core.mint(),
-        };
+        let number = self.core.mint();
         let due = at.map(|at| self.core.timers.at(at, Timed::Request(number)));
         let unsent = Unsent {
             number,
@@ -1111,14 +1164,23 @@ impl Shared {
 
     /// Sends a request, or keeps it until its peer is ready.
     fn post(&mut self, generation: PeerGeneration, unsent: Unsent) {
-        if let Some(Link {
-            state: State::Starting { waiting, .. },
-            ..
-        }) = self.core.links.get(generation)
+        if let Some((
+            _,
+            Child {
+                state: ChildState::Starting { requests, .. },
+                ..
+            },
+        )) = self.core.links.child(generation)
         {
-            waiting.push(unsent);
+            requests.push(unsent);
             return;
         }
+        self.send(generation, unsent);
+    }
+
+    /// Sends a request to the linked child `generation`, or ends it as one
+    /// whose reader ended.
+    fn send(&mut self, generation: PeerGeneration, unsent: Unsent) {
         let Unsent {
             number,
             deadline,
@@ -1133,12 +1195,12 @@ impl Shared {
             Some(_) => self.held(generation),
             None => self.tell_held(generation),
         };
-        let Some(up) = self.core.links.up(generation) else {
+        let Some(linked) = self.core.links.linked(generation) else {
             let ended = Unanswered::ReaderEnded.into();
             self.deliver(out, number, None, Err(ended));
             return;
         };
-        up.out.insert(number, out);
+        linked.out.insert(number, out);
         let ask = Ask {
             number,
             deadline,
@@ -1152,7 +1214,7 @@ impl Shared {
 
     /// What Core holds of `generation`'s as a message is sent it.
     fn held(&mut self, generation: PeerGeneration) -> HeldView {
-        let Some(up) = self.core.links.up(generation) else {
+        let Some(up) = self.core.links.linked(generation) else {
             return HeldView {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
@@ -1171,27 +1233,13 @@ impl Shared {
     /// The same, in a message sure to be sent.
     fn tell_held(&mut self, generation: PeerGeneration) -> HeldView {
         let held = self.held(generation);
-        if let Some(up) = self.core.links.up(generation) {
-            up.told = held.handled;
+        if let Some(linked) = self.core.links.linked(generation) {
+            linked.told = held.handled;
         }
         held
     }
 
     // Peers.
-
-    fn generation(&mut self, generation: PeerGeneration) -> Generation {
-        let at = after(self.core.now, SILENT_FOR);
-        Generation {
-            out: BTreeMap::new(),
-            counted: Counted::default(),
-            told: Handled::NoneYet,
-            withdrawn: Vec::new(),
-            cancels: Vec::new(),
-            brought: Vec::new(),
-            crowded: false,
-            life: Life::Heard(self.core.timers.at(at, Timed::Silent(generation))),
-        }
-    }
 
     /// Runs `peer`, unless Core wants it run already.
     pub(super) fn run_peer(&mut self, peer: Peer) {
@@ -1200,62 +1248,212 @@ impl Shared {
         }
     }
 
-    /// Runs `peer` anew.
+    /// Runs `peer` anew, at its empty address: the listener is launched,
+    /// and a program's outpost opens its program first.
     pub(super) fn run_anew(&mut self, peer: Peer) {
+        if self.core.links.holds(peer) {
+            return;
+        }
         let generation = PeerGeneration(self.core.mint());
         self.core.peers.served(peer, self.core.now);
-        self.serve(peer, generation);
+        let launch = match peer {
+            Peer::Listener => {
+                let facts = ChildFacts::Listener(ListenerTold::default());
+                self.effects
+                    .push(Effect::Launch(generation, ChildKind::Listener));
+                Launch::Pending(facts)
+            }
+            Peer::Outpost(run) => {
+                self.effects.push(Effect::Open(generation, run));
+                Launch::Opening
+            }
+        };
+        let state = ChildState::Starting {
+            requests: Vec::new(),
+            deadline: self.start_deadline(generation),
+            launch,
+        };
+        self.core.links.start(peer, Child { generation, state });
     }
 
-    fn serve(&mut self, peer: Peer, generation: PeerGeneration) {
-        let (Some(role), Some(supervisor)) =
-            (peer.role(), self.core.links.serving(Peer::Supervisor))
-        else {
-            return;
-        };
-        let state = State::Starting {
-            waiting: Vec::new(),
-            due: None,
-        };
-        let kind = links::Kind::of(peer);
-        self.core.links.open(generation, Link { kind, state });
-        self.post_own(
-            supervisor,
-            Asked::Serve(role),
-            Owner::Serve(generation),
-            None,
-        );
-    }
-
-    /// Ends what a `Serve` runs: its pipe's end then ends its generation,
-    /// unless it was never up.
-    pub(super) fn unserve(&mut self, generation: PeerGeneration) {
-        let why = Unanswered::ReaderEnded.into();
-        self.withdraw(generation.0, CancelReason::Withdrawn, why);
-    }
-
-    /// The served process takes requests: it is sent what waited for it.
-    fn ready(&mut self, generation: PeerGeneration) {
-        let Some(Link {
-            state: State::Starting { waiting, .. },
-            ..
-        }) = self.core.links.get(generation)
-        else {
-            return;
-        };
-        let waiting = std::mem::take(waiting);
-        let up = State::Up(self.generation(generation));
-        if let Some(link) = self.core.links.get(generation) {
-            link.state = up;
+    /// The deadline of a child started now: a process not ready a due
+    /// time after its launch is ended (Dickson, 2026-12-05).
+    fn start_deadline(&mut self, generation: PeerGeneration) -> Deadline {
+        let at = after(self.core.now, HANDLING_DEADLINE);
+        Deadline {
+            at,
+            _timer: self.core.timers.at(at, Timed::Start(generation)),
         }
-        for unsent in waiting {
+    }
+
+    /// The program of the outpost `generation` was opened: it is launched,
+    /// its assignment owed.
+    fn opened(&mut self, generation: PeerGeneration, run: ProcessRun, integrity: Integrity) {
+        let deadline = self.start_deadline(generation);
+        let Some((
+            Peer::Outpost(of),
+            Child {
+                state:
+                    ChildState::Starting {
+                        launch: launch @ Launch::Opening,
+                        deadline: due,
+                        ..
+                    },
+                ..
+            },
+        )) = self.core.links.child(generation)
+        else {
+            return;
+        };
+        if of != run {
+            return;
+        }
+        *launch = Launch::Pending(ChildFacts::Assigned(AssignedOutpost::owed(integrity)));
+        *due = deadline;
+        self.effects
+            .push(Effect::Launch(generation, ChildKind::Outpost));
+    }
+
+    /// The program of the outpost `generation` could not be opened: it is
+    /// gone, and so is what Core wants of it.
+    fn unopened(&mut self, generation: PeerGeneration) {
+        let opening = |child: &Child| {
+            matches!(
+                child.state,
+                ChildState::Starting {
+                    launch: Launch::Opening,
+                    ..
+                }
+            )
+        };
+        if !self
+            .core
+            .links
+            .child(generation)
+            .is_some_and(|(_, child)| opening(child))
+        {
+            return;
+        }
+        if let Some((peer, child)) = self.core.links.remove(generation) {
+            self.log(Decision::Ended(peer, generation));
+            self.answer_all(child.state, Unanswered::NotThere);
+            if let Peer::Outpost(run) = peer {
+                self.queue(peers::Job(Became::Gone(run)).into());
+            }
+        }
+    }
+
+    /// The child `generation`'s process runs: it is told its program, if it
+    /// is an outpost's, and then asked whether it is up. One Core no longer
+    /// holds is ended unwritten.
+    fn launched(&mut self, generation: PeerGeneration, pid: Pid) {
+        let pending = |child: &Child| {
+            matches!(
+                child.state,
+                ChildState::Starting {
+                    launch: Launch::Pending(_),
+                    ..
+                }
+            )
+        };
+        let held = self.core.links.child(generation);
+        let probe = match held.map(|(_, child)| pending(child)) {
+            Some(true) => self.core.mint(),
+            Some(false) => return,
+            None => {
+                self.effects.push(Effect::ClosePipe(generation));
+                self.effects.push(Effect::EndChild(generation));
+                return;
+            }
+        };
+        let Some((peer, child)) = self.core.links.child(generation) else {
+            return;
+        };
+        let ChildState::Starting {
+            launch: launch @ Launch::Pending(_),
+            deadline,
+            ..
+        } = &mut child.state
+        else {
+            return;
+        };
+        let deadline = deadline.at;
+        let Launch::Pending(facts) = std::mem::replace(launch, Launch::Opening) else {
+            return;
+        };
+        let link = Generation {
+            out: BTreeMap::new(),
+            counted: Counted::default(),
+            told: Handled::NoneYet,
+            withdrawn: Vec::new(),
+            cancels: Vec::new(),
+            brought: Vec::new(),
+            crowded: false,
+            life: Life::Probed(probe),
+        };
+        let assigned = matches!(facts, ChildFacts::Assigned(_));
+        *launch = Launch::Launched(Box::new(Launched {
+            child: pid,
+            facts,
+            link,
+        }));
+        if let (true, Peer::Outpost(program)) = (assigned, peer) {
+            let assign = ToPeer::Assign(Assignment { program });
+            self.effects.push(Effect::Send(generation, assign, None));
+        }
+        // Its deadline is the start's, whose own timer ends it.
+        let ping = Unsent {
+            number: probe,
+            deadline: Some(deadline),
+            ask: Asked::Batch(Batch::ping()),
+            out: Out {
+                owner: Owner::Ping(generation),
+                _names: Names::new(),
+                program: None,
+                window: None,
+                sent: self.core.now,
+                due: None,
+            },
+        };
+        self.send(generation, ping);
+    }
+
+    /// The child `generation` answered its first `Ping`: it is up, and sent
+    /// what waited for it.
+    fn ready(&mut self, generation: PeerGeneration) {
+        let at = after(self.core.now, SILENT_FOR);
+        let Some((peer, child)) = self.core.links.remove(generation) else {
+            return;
+        };
+        let ChildState::Starting {
+            requests,
+            launch: Launch::Launched(launched),
+            ..
+        } = child.state
+        else {
+            return self.core.links.start(peer, child);
+        };
+        let Launched {
+            child: pid,
+            facts,
+            mut link,
+            ..
+        } = *launched;
+        link.life = Life::Heard(self.core.timers.at(at, Timed::Silent(generation)));
+        let state = ChildState::Up {
+            link,
+            child: pid,
+            facts,
+        };
+        self.core.links.start(peer, Child { generation, state });
+        for unsent in requests {
             self.post(generation, unsent);
         }
-        if self.core.links.serving(Peer::Listener) == Some(generation) {
+        if peer == Peer::Listener {
             // Its watch on the desktop opens before the runs it is to watch,
             // so that each exit it tells is carried. Change 4 queues the
-            // watch at the listener's `Launched`, which change 1 builds;
-            // until then it is queued here, at its readiness.
+            // watch at the listener's `Launched`; until then it is queued
+            // here, at its readiness.
             self.tell_filters();
             let watch = applications::Job(applications::Told::Listening);
             self.queue(watch.into());
@@ -1264,36 +1462,150 @@ impl Shared {
 
     /// Ends a peer judged dead.
     fn kill(&mut self, generation: PeerGeneration) {
-        self.effects.push(Effect::ClosePipe(generation));
-        self.end_generation(generation, Unanswered::ReaderEnded);
-        self.unserve(generation);
+        self.close(generation);
     }
 
-    /// A peer's generation ended: each request out to it is answered `why`. A
-    /// job that names one of its objects runs, and what it asks is not sent.
-    fn end_generation(&mut self, generation: PeerGeneration, why: Unanswered) {
-        let Some(Link { kind, state }) = self.core.links.close(generation) else {
+    /// Closes the child `generation`'s pipe, for its pipe's end or Core's
+    /// judgement: the generation's half of its end, its requests answered
+    /// and the focus detached. The address's half waits for its exit. One
+    /// with no process yet is given up at once.
+    fn close(&mut self, generation: PeerGeneration) {
+        let ended = self.core.now;
+        let at = after(ended, SHUTDOWN_LIMIT);
+        let Some((peer, child)) = self.core.links.child(generation) else {
             return;
         };
-        let peer = kind.peer();
-        self.log(Decision::Ended(peer, generation));
-        let out: Vec<(RequestNumber, Out)> = match state {
-            State::Up(up) => up.out.into_iter().collect(),
-            State::Starting { waiting, .. } => {
-                let unsent = waiting.into_iter();
-                unsent.map(|unsent| (unsent.number, unsent.out)).collect()
+        match &child.state {
+            ChildState::Ending(_) => return,
+            ChildState::Starting {
+                launch: Launch::Opening | Launch::Pending(_),
+                ..
+            } => return self.give_up_start(generation),
+            ChildState::Starting {
+                launch: Launch::Launched(_),
+                ..
             }
-        };
-        for (number, out) in out {
-            self.deliver(out, number, None, Err(why.into()));
+            | ChildState::Up { .. } => {}
         }
-        let became = match (peer, why) {
-            (Peer::Outpost(program), Unanswered::NotThere) => Became::Gone(program),
-            _ => Became::Ended(peer, generation),
+        let bound = Bound::Closed {
+            _until: self.core.timers.at(at, Timed::Ending(generation)),
+        };
+        let state = std::mem::replace(
+            &mut child.state,
+            ChildState::Ending(Closing { ended, bound }),
+        );
+        self.effects.push(Effect::ClosePipe(generation));
+        self.log(Decision::Ended(peer, generation));
+        self.answer_all(state, Unanswered::ReaderEnded);
+        self.queue(peers::Job(Became::Closed(generation)).into());
+    }
+
+    /// The child `generation` failed to start, or its start deadline came:
+    /// one launched is closed, and one with no process is dropped with both
+    /// halves of its end.
+    fn give_up_start(&mut self, generation: PeerGeneration) {
+        let launched = match self.core.links.child(generation) {
+            Some((
+                _,
+                Child {
+                    state: ChildState::Starting { launch, .. },
+                    ..
+                },
+            )) => matches!(launch, Launch::Launched(_)),
+            _ => return,
+        };
+        if launched {
+            return self.close(generation);
+        }
+        let Some((peer, child)) = self.core.links.remove(generation) else {
+            return;
+        };
+        self.log(Decision::Ended(peer, generation));
+        self.answer_all(child.state, Unanswered::ReaderEnded);
+        let ended = self.core.now;
+        self.queue(peers::Job(Became::Exited(peer, ended)).into());
+    }
+
+    /// An ending child's time is up: it is ended, and then dropped as if it
+    /// had exited, since no thread of it runs.
+    fn ending_due(&mut self, generation: PeerGeneration) {
+        let at = after(self.core.now, TERMINATED_BOUND);
+        let Some((_, child)) = self.core.links.child(generation) else {
+            return;
+        };
+        let ChildState::Ending(Closing { bound, .. }) = &mut child.state else {
+            return;
+        };
+        if matches!(bound, Bound::Closed { .. }) {
+            *bound = Bound::Terminated {
+                _until: self.core.timers.at(at, Timed::Ending(generation)),
+            };
+            self.effects.push(Effect::EndChild(generation));
+            return;
+        }
+        self.log(Decision::Defect(Defect::NeverExited(generation)));
+        self.drop_exited(generation, None);
+    }
+
+    /// The child `generation` exited: the address's half of its end.
+    fn exited(&mut self, generation: PeerGeneration, end: ChildEnd) {
+        self.log(Decision::Exited(generation, end));
+        if end == ChildEnd::Deliberate(ReaderEnd::Malformed) {
+            self.log(Decision::Defect(Defect::WroteMalformed(generation)));
+        }
+        // Its pipe's end comes before its exit, which the shell waits for
+        // only once it has closed the pipe.
+        self.close(generation);
+        self.drop_exited(generation, Some(end));
+    }
+
+    /// Drops the ending child `generation`, and queues the address's half
+    /// of its end: a program gone takes its `Gone` path, and any other end
+    /// counts a failure at its pipe's end's time.
+    fn drop_exited(&mut self, generation: PeerGeneration, end: Option<ChildEnd>) {
+        let ending = |child: &Child| matches!(child.state, ChildState::Ending(_));
+        let held = self.core.links.child(generation);
+        if !held.is_some_and(|(_, child)| ending(child)) {
+            // A generation no child holds: the shell releases its resources.
+            return;
+        }
+        let Some((peer, child)) = self.core.links.remove(generation) else {
+            return;
+        };
+        let ChildState::Ending(Closing { ended, .. }) = child.state else {
+            return;
+        };
+        let became = match (peer, end) {
+            (Peer::Outpost(run), Some(ChildEnd::Deliberate(ReaderEnd::ProgramGone))) => {
+                Became::Gone(run)
+            }
+            _ => Became::Exited(peer, ended),
         };
         self.queue(peers::Job(became).into());
     }
 
+    /// Answers every request of a child left in `state` with `why`. A job
+    /// that names one of its objects runs, and what it asks is not sent.
+    fn answer_all(&mut self, state: ChildState, why: Unanswered) {
+        let out: Vec<(RequestNumber, Out)> = match state {
+            ChildState::Up { link, .. } => link.out.into_iter().collect(),
+            ChildState::Starting {
+                requests, launch, ..
+            } => {
+                let sent = match launch {
+                    Launch::Launched(launched) => launched.link.out,
+                    Launch::Opening | Launch::Pending(_) => BTreeMap::new(),
+                };
+                let unsent = requests.into_iter();
+                let unsent = unsent.map(|unsent| (unsent.number, unsent.out));
+                sent.into_iter().chain(unsent).collect()
+            }
+            ChildState::Ending(_) => Vec::new(),
+        };
+        for (number, out) in out {
+            self.deliver(out, number, None, Err(why.into()));
+        }
+    }
     // What jobs do at once.
 
     /// Speaks for the running job, after telling the speech root the stack
@@ -1413,7 +1725,9 @@ impl Shared {
         let Some(listener) = self.core.links.serving(Peer::Listener) else {
             return;
         };
-        let Some(links::Kind::Listener { filters: told }) = self.core.links.told(listener) else {
+        let Some(ChildFacts::Listener(ListenerTold { filters: told })) =
+            self.core.links.told(listener)
+        else {
             return;
         };
         if told.as_ref() == Some(&filters) {

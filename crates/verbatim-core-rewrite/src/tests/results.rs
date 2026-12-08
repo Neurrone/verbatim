@@ -77,7 +77,10 @@ fn awaits(rig: &mut Rig, of: Of, place: usize, then: fn() -> Job) -> RequestNumb
 #[track_caller]
 fn marks(rig: &mut Rig, utterance: u64, mark: u32) -> Did {
     let utterance = UtteranceId(utterance);
-    rig.step(Input::SpeechProgress(SpeechProgress::Mark { utterance, mark }))
+    rig.step(Input::SpeechProgress(SpeechProgress::Mark {
+        utterance,
+        mark,
+    }))
 }
 
 /// The utterance `utterance` ends.

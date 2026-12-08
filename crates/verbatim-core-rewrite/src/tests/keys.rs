@@ -273,7 +273,7 @@ fn a_key_goes_once_however_its_job_ends() {
             "say Sent",
             next,
         ],
-        &[ok, held, "ask 50 Activate", "say Held", next],
+        &["close gone", ok, held, "ask 50 Activate", "say Held", next],
     ];
     let endings: [(&str, End); 6] = [
         ("ends", |rig| press(rig, 1, says("ends"))),
@@ -316,7 +316,7 @@ fn a_key_goes_once_however_its_job_ends() {
         // Nor does its time running out send it again; a reader that ended
         // is run again.
         let again: &[&str] = if name == "loses its reader" {
-            &["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+            &["open 40", "launch Outpost"]
         } else {
             &[]
         };
@@ -347,16 +347,15 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
         Ok(())
     });
     press(&mut rig, 1, named).nothing();
-    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
-        .nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
+        ["close gone"]
+    );
     assert_eq!(
         rig.answer(OTHER, activated()),
         ["say Ok(None)", "keys held 1"]
     );
-    assert_eq!(
-        rig.pass(Duration::from_secs(1)),
-        ["ask Supervisor Serve Listener"]
-    );
+    assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
 }
 
 #[test]

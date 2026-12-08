@@ -155,29 +155,21 @@ impl<E: Clone> Outpost<E> {
                 ask,
             }) => {
                 self.reader.held(&held);
-                match ask {
-                    Asked::Batch(batch) => {
-                        match batch.watch() {
-                            Some(Followed::Object { node, .. }) => {
-                                // Core holds the node as long as the follow
-                                // lasts.
-                                let following = Request::Following(node.id(), Follow::Opening);
-                                self.requests.insert(number, following);
-                            }
-                            // The desktop's, which is the listener's.
-                            Some(_) => {
-                                let refused = Ending::Refused(Refusal::Unsupported);
-                                return self.reader.end(number, refused);
-                            }
-                            None => {}
-                        }
-                        self.advance(Run::new(number, deadline, batch), now);
+                let Asked::Batch(batch) = ask;
+                match batch.watch() {
+                    Some(Followed::Object { node, .. }) => {
+                        // Core holds the node as long as the follow lasts.
+                        let following = Request::Following(node.id(), Follow::Opening);
+                        self.requests.insert(number, following);
                     }
-                    Asked::Serve(_) => {
-                        self.reader
-                            .end(number, Ending::Refused(Refusal::Unsupported));
+                    // The desktop's, which is the listener's.
+                    Some(_) => {
+                        let refused = Ending::Refused(Refusal::Unsupported);
+                        return self.reader.end(number, refused);
                     }
+                    None => {}
                 }
+                self.advance(Run::new(number, deadline, batch), now);
             }
             ToPeer::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
@@ -188,6 +180,9 @@ impl<E: Clone> Outpost<E> {
             ToPeer::HeldView(held) => self.reader.held(&held),
             // The listener's alone.
             ToPeer::Watch(_) => self.reader.effect(Effect::Log("a watch of programs")),
+            // Its program is given as it is launched until it decodes by its
+            // own state (`docs/design/protocol.md`, change 3).
+            ToPeer::Assign(_) => {}
         }
     }
 

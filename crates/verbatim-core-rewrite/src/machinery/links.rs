@@ -12,18 +12,19 @@ use verbatim_model::peer::batch::{Batch, Filters, MAX_NODES, Malformed, Results}
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Asked, CancelReason, Counted, Handled, Id, NamesIds, NodeWindow, Object,
-    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Role, Tell, Time, Unanswered,
+    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Tell, Time, Unanswered,
 };
 
 use super::tickets::{Due, Notice, Ticket, after};
 use crate::core::NotSend;
+use verbatim_model::Pid;
+
 use crate::features::Job;
 
-/// A process Core asks.
+/// A process Core asks, one of the children its shell launches
+/// (`docs/design/protocol.md`, change 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Peer {
-    /// The supervisor.
-    Supervisor,
     /// The focus listener.
     Listener,
     /// The outpost of one run of an application.
@@ -31,17 +32,73 @@ pub enum Peer {
 }
 
 impl Peer {
-    /// The role the supervisor runs it in; `None` for a process that runs
-    /// for as long as Core does.
-    pub(super) const fn role(self) -> Option<Role> {
+    /// The program whose objects it reads, each in its turn; `None` for the
+    /// listener, which reads them all. It is not its window's process, which
+    /// differs for a console, so only a reader's peer and an event give one.
+    pub(super) const fn program(self) -> Option<ProcessKey> {
         match self {
-            Self::Supervisor => None,
-            Self::Listener => Some(Role::Listener),
-            Self::Outpost(run) => Some(Role::Outpost(run)),
+            Self::Listener => None,
+            Self::Outpost(run) => Some(ProcessKey::Run(run)),
         }
     }
 }
 
+/// What kind of process a launch starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildKind {
+    /// The focus listener.
+    Listener,
+    /// An outpost, which is told its program once it runs.
+    Outpost,
+}
+
+/// A program's integrity level, as Core's shell read it from its token as
+/// it opened the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Integrity {
+    /// The level, a mandatory label's relative identifier.
+    Level(u32),
+    /// Its token could not be read.
+    Unreadable,
+}
+
+/// A child's facts, its typestate: what Core may write to it, and what it
+/// has written (`docs/design/protocol.md`, change 2).
+#[derive(Debug)]
+pub(crate) enum ChildFacts {
+    /// The listener, with what it was last told.
+    Listener(ListenerTold),
+    /// An outpost Core writes its program to at its launch, or has written
+    /// it to: the assignment is owed while it starts, and written as it runs.
+    Assigned(AssignedOutpost),
+}
+
+/// What a listener was last told of what to tell Core.
+#[derive(Debug, Default)]
+pub(crate) struct ListenerTold {
+    /// Its filters, `None` until its watch on the desktop is opened.
+    pub(super) filters: Option<Filters>,
+}
+
+/// An outpost with its program, whose run is its address.
+#[derive(Debug)]
+pub(crate) struct AssignedOutpost {
+    /// Its program's integrity level, read as the program was opened.
+    integrity: Integrity,
+}
+
+impl AssignedOutpost {
+    /// The outpost of a program opened with `integrity`, its assignment
+    /// owed until it runs.
+    pub(super) const fn owed(integrity: Integrity) -> Self {
+        Self { integrity }
+    }
+
+    /// Its program's integrity level.
+    pub(super) const fn integrity(&self) -> Integrity {
+        self.integrity
+    }
+}
 /// How a request ended without a result, as the driver alone knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Halt {
@@ -201,8 +258,6 @@ pub(crate) enum Owner {
     Call(Deliver<Job>),
     /// The same, of a watch.
     Watch(Each),
-    /// The driver, of a process it has the supervisor run.
-    Serve(PeerGeneration),
     /// The driver, of a peer it probes.
     Ping(PeerGeneration),
     /// The driver, of the listener's watch on the desktop.
@@ -254,7 +309,6 @@ impl fmt::Debug for Out {
             Owner::Front(_) => "Out(front)",
             Owner::Call(_) => "Out(call)",
             Owner::Watch(_) => "Out(watch)",
-            Owner::Serve(_) => "Out(serve)",
             Owner::Ping(_) => "Out(ping)",
             Owner::Desktop(_) => "Out(desktop)",
             Owner::Filters(_) => "Out(filters)",
@@ -299,39 +353,6 @@ pub(crate) struct Generation {
     pub(super) crowded: bool,
 }
 
-/// Which peer a link is to, with what that kind of peer alone is told, as
-/// it was last told it.
-#[derive(Debug)]
-pub(super) enum Kind {
-    /// The supervisor.
-    Supervisor,
-    /// The listener, with what it is to tell Core of, `None` until its watch
-    /// on the desktop is opened.
-    Listener { filters: Option<Filters> },
-    /// The outpost of one run of an application.
-    Outpost(ProcessRun),
-}
-
-impl Kind {
-    /// A new generation of `peer`, told nothing yet.
-    pub(super) const fn of(peer: Peer) -> Self {
-        match peer {
-            Peer::Supervisor => Self::Supervisor,
-            Peer::Listener => Self::Listener { filters: None },
-            Peer::Outpost(run) => Self::Outpost(run),
-        }
-    }
-
-    /// The peer.
-    pub(super) const fn peer(&self) -> Peer {
-        match self {
-            Self::Supervisor => Peer::Supervisor,
-            Self::Listener { .. } => Peer::Listener,
-            Self::Outpost(run) => Peer::Outpost(*run),
-        }
-    }
-}
-
 impl Generation {
     /// The ids of its objects that Core holds a reference to. One that
     /// arrived twice is held while either of its records lives.
@@ -348,77 +369,230 @@ impl Generation {
     }
 }
 
-/// Where a link's process stands.
+/// Where a child lives: one address has at most one child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Address {
+    /// The listener's.
+    Listener,
+    /// The outpost's of one run of a program.
+    Outpost(ProcessRun),
+}
+
+impl Address {
+    const fn of(peer: Peer) -> Self {
+        match peer {
+            Peer::Listener => Self::Listener,
+            Peer::Outpost(run) => Self::Outpost(run),
+        }
+    }
+
+    const fn peer(self) -> Peer {
+        match self {
+            Self::Listener => Peer::Listener,
+            Self::Outpost(run) => Peer::Outpost(run),
+        }
+    }
+}
+
+/// A child of Core's, of one generation in every state.
 #[derive(Debug)]
-pub(super) enum State {
-    /// It is being started.
+pub(super) struct Child {
+    pub(super) generation: PeerGeneration,
+    pub(super) state: ChildState,
+}
+
+/// Where a child stands.
+#[derive(Debug)]
+pub(super) enum ChildState {
+    /// It is being started: what it is asked waits for it to be up.
     Starting {
-        /// What it is asked once ready.
-        waiting: Vec<Unsent>,
-        /// When it is given up, once its process has started.
-        due: Option<Due>,
+        requests: Vec<Unsent>,
+        /// When it is given up if it is not up.
+        deadline: Deadline,
+        launch: Launch,
     },
     /// It takes requests.
-    Up(Generation),
+    Up {
+        link: Generation,
+        /// Its own process.
+        child: Pid,
+        facts: ChildFacts,
+    },
+    /// Its pipe is closed, and its exit awaited.
+    Ending(Closing),
 }
 
-/// The driver's link to one generation of a peer.
+/// A time Core gives something up at, with the timer that fires then.
 #[derive(Debug)]
-pub(crate) struct Link {
-    pub(super) kind: Kind,
-    pub(super) state: State,
+pub(super) struct Deadline {
+    pub(super) at: Time,
+    pub(super) _timer: Due,
 }
 
-/// The driver's links, by generation.
+/// How far a starting child's launch has come.
+#[derive(Debug)]
+pub(super) enum Launch {
+    /// Its program is being opened, the shell's next input.
+    Opening,
+    /// Its process is being started.
+    Pending(ChildFacts),
+    /// Its process runs, and is asked whether it is up.
+    Launched(Box<Launched>),
+}
+
+/// A child whose process runs, before its first `Ping` is answered: its
+/// link holds that `Ping`, the request its life is probed by.
+#[derive(Debug)]
+pub(super) struct Launched {
+    pub(super) child: Pid,
+    pub(super) facts: ChildFacts,
+    /// Its messages, counted from its first.
+    pub(super) link: Generation,
+}
+
+/// An ending child.
+#[derive(Debug)]
+pub(super) struct Closing {
+    /// When its pipe ended, the time its failure is counted at.
+    pub(super) ended: Time,
+    pub(super) bound: Bound,
+}
+
+/// What an ending child waits for.
+#[derive(Debug)]
+pub(super) enum Bound {
+    /// Its exit, until the shutdown limit, when it is ended.
+    Closed { _until: Due },
+    /// Its exit after Core's shell ended it, until a bound past which no
+    /// thread of it runs.
+    Terminated { _until: Due },
+}
+
+impl Child {
+    /// Its link, from its launch until its pipe's end.
+    pub(super) fn linked(&mut self) -> Option<&mut Generation> {
+        match &mut self.state {
+            ChildState::Up { link, .. } => Some(link),
+            ChildState::Starting {
+                launch: Launch::Launched(launched),
+                ..
+            } => Some(&mut launched.link),
+            ChildState::Starting { .. } | ChildState::Ending(_) => None,
+        }
+    }
+
+    const fn ending(&self) -> bool {
+        matches!(self.state, ChildState::Ending(_))
+    }
+}
+
+/// The driver's children: the listener and each program's outpost, by
+/// address, so that an address has at most one child by construction.
 #[derive(Debug, Default)]
 pub(crate) struct Links {
-    links: BTreeMap<PeerGeneration, Link>,
+    children: BTreeMap<Address, Child>,
     _not_send: NotSend,
 }
 
 impl Links {
-    pub(super) fn open(&mut self, generation: PeerGeneration, link: Link) {
-        self.links.insert(generation, link);
+    /// Starts `child` at `peer`'s address, which the caller has found empty.
+    pub(super) fn start(&mut self, peer: Peer, child: Child) {
+        self.children.insert(Address::of(peer), child);
     }
 
-    pub(super) fn close(&mut self, generation: PeerGeneration) -> Option<Link> {
-        self.links.remove(&generation)
+    /// Whether `peer`'s address holds a child, in any state.
+    pub(super) fn holds(&self, peer: Peer) -> bool {
+        self.children.contains_key(&Address::of(peer))
     }
 
-    pub(super) fn get(&mut self, generation: PeerGeneration) -> Option<&mut Link> {
-        self.links.get_mut(&generation)
+    /// The child of `generation`, with its peer.
+    pub(super) fn child(&mut self, generation: PeerGeneration) -> Option<(Peer, &mut Child)> {
+        let children = self.children.iter_mut();
+        let mut found = children.filter(|(_, child)| child.generation == generation);
+        found.next().map(|(address, child)| (address.peer(), child))
     }
 
-    /// The generation of `peer` that is starting or up.
+    /// Takes the child of `generation` out, with its peer.
+    pub(super) fn remove(&mut self, generation: PeerGeneration) -> Option<(Peer, Child)> {
+        let (peer, _) = self.child(generation)?;
+        let child = self.children.remove(&Address::of(peer))?;
+        Some((peer, child))
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Child> {
+        self.children.values()
+    }
+
+    fn all_mut(&mut self) -> impl Iterator<Item = &mut Child> {
+        self.children.values_mut()
+    }
+
+    /// The generation of `peer` that is starting or up, not one ending.
     pub(super) fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
-        self.links
-            .iter()
-            .find_map(|(generation, link)| (link.kind.peer() == peer).then_some(*generation))
+        let child = self.children.get(&Address::of(peer))?;
+        (!child.ending()).then_some(child.generation)
+    }
+
+    /// Whether `peer`'s child is ending.
+    pub(super) fn ends(&self, peer: Peer) -> bool {
+        let child = self.children.get(&Address::of(peer));
+        child.is_some_and(Child::ending)
+    }
+
+    /// The process of `peer`'s child, once launched and until it ends.
+    pub(super) fn pid(&self, peer: Peer) -> Option<Pid> {
+        match &self.children.get(&Address::of(peer))?.state {
+            ChildState::Up { child, .. } => Some(*child),
+            ChildState::Starting {
+                launch: Launch::Launched(launched),
+                ..
+            } => Some(launched.child),
+            ChildState::Starting { .. } | ChildState::Ending(_) => None,
+        }
+    }
+
+    /// The facts of `peer`'s child, once it has them and until it ends.
+    pub(super) fn facts(&self, peer: Peer) -> Option<&ChildFacts> {
+        match &self.children.get(&Address::of(peer))?.state {
+            ChildState::Up { facts, .. }
+            | ChildState::Starting {
+                launch: Launch::Pending(facts),
+                ..
+            } => Some(facts),
+            ChildState::Starting {
+                launch: Launch::Launched(launched),
+                ..
+            } => Some(&launched.facts),
+            ChildState::Starting { .. } | ChildState::Ending(_) => None,
+        }
     }
 
     /// What the generation `generation`, once up, was last told.
-    pub(super) fn told(&mut self, generation: PeerGeneration) -> Option<&mut Kind> {
-        let link = self.links.get_mut(&generation)?;
-        match link.state {
-            State::Up(_) => Some(&mut link.kind),
-            State::Starting { .. } => None,
+    pub(super) fn told(&mut self, generation: PeerGeneration) -> Option<&mut ChildFacts> {
+        match &mut self.child(generation)?.1.state {
+            ChildState::Up { facts, .. } => Some(facts),
+            ChildState::Starting { .. } | ChildState::Ending(_) => None,
         }
     }
 
     /// The generation `generation`, once up.
     pub(super) fn up(&mut self, generation: PeerGeneration) -> Option<&mut Generation> {
-        match &mut self.links.get_mut(&generation)?.state {
-            State::Up(up) => Some(up),
-            State::Starting { .. } => None,
+        match &mut self.child(generation)?.1.state {
+            ChildState::Up { link, .. } => Some(link),
+            ChildState::Starting { .. } | ChildState::Ending(_) => None,
         }
+    }
+
+    /// The link of `generation`, from its launch until its pipe's end.
+    pub(super) fn linked(&mut self, generation: PeerGeneration) -> Option<&mut Generation> {
+        self.child(generation)?.1.linked()
     }
 
     /// Every generation that is up.
     pub(super) fn all_up(&mut self) -> impl Iterator<Item = (PeerGeneration, &mut Generation)> {
-        let links = self.links.iter_mut();
-        links.filter_map(|(generation, link)| match &mut link.state {
-            State::Up(up) => Some((*generation, up)),
-            State::Starting { .. } => None,
+        self.all_mut().filter_map(|child| match &mut child.state {
+            ChildState::Up { link, .. } => Some((child.generation, link)),
+            ChildState::Starting { .. } | ChildState::Ending(_) => None,
         })
     }
 
@@ -432,11 +606,11 @@ impl Links {
 
     /// How many of each generation's objects Core holds.
     pub(super) fn held(&self) -> Vec<(PeerGeneration, usize)> {
-        let links = self.links.iter();
-        links
-            .filter_map(|(generation, link)| match &link.state {
-                State::Up(up) => Some((*generation, up.held().len())),
-                State::Starting { .. } => None,
+        let children = self.all();
+        children
+            .filter_map(|child| match &child.state {
+                ChildState::Up { link, .. } => Some((child.generation, link.held().len())),
+                ChildState::Starting { .. } | ChildState::Ending(_) => None,
             })
             .collect()
     }
@@ -445,46 +619,53 @@ impl Links {
     pub(super) fn take_cancels(
         &mut self,
     ) -> Vec<(PeerGeneration, Vec<(RequestNumber, CancelReason)>)> {
-        let links = self.links.iter_mut();
-        links
-            .filter_map(|(generation, link)| match &mut link.state {
-                State::Up(up) if !up.cancels.is_empty() => {
-                    Some((*generation, std::mem::take(&mut up.cancels)))
+        let children = self.all_mut();
+        children
+            .filter_map(|child| match &mut child.state {
+                ChildState::Up { link, .. } if !link.cancels.is_empty() => {
+                    Some((child.generation, std::mem::take(&mut link.cancels)))
                 }
-                State::Up(_) | State::Starting { .. } => None,
+                ChildState::Up { .. } | ChildState::Starting { .. } | ChildState::Ending(_) => None,
             })
             .collect()
     }
 
     /// The generations whose whole window Core has stepped since it last
     /// wrote to them.
-    pub(super) fn unacknowledged(&self, window: u64) -> Vec<PeerGeneration> {
-        let full = |link: &Link| match &link.state {
-            State::Up(up) => up.counted.beyond(up.told) >= window,
-            State::Starting { .. } => false,
-        };
-        self.links
-            .iter()
-            .filter_map(|(generation, link)| full(link).then_some(*generation))
-            .collect()
+    pub(super) fn unacknowledged(&mut self, window: u64) -> Vec<PeerGeneration> {
+        let children = self.all_mut();
+        let full = children.filter_map(|child| {
+            let generation = child.generation;
+            let link = child.linked()?;
+            (link.counted.beyond(link.told) >= window).then_some(generation)
+        });
+        full.collect()
     }
 
     /// Takes the request `number` out of its table, with the generation it
     /// was sent to, `None` for one never sent.
     pub(super) fn take(&mut self, number: RequestNumber) -> Option<(Out, Option<PeerGeneration>)> {
-        for (generation, link) in &mut self.links {
-            match &mut link.state {
-                State::Up(up) => {
-                    if let Some(out) = up.out.remove(&number) {
-                        return Some((out, Some(*generation)));
+        for child in self.all_mut() {
+            match &mut child.state {
+                ChildState::Up { link, .. } => {
+                    if let Some(out) = link.out.remove(&number) {
+                        return Some((out, Some(child.generation)));
                     }
                 }
-                State::Starting { waiting, .. } => {
-                    let at = waiting.iter().position(|unsent| unsent.number == number);
+                ChildState::Starting {
+                    requests, launch, ..
+                } => {
+                    if let Launch::Launched(launched) = launch
+                        && let Some(out) = launched.link.out.remove(&number)
+                    {
+                        return Some((out, Some(child.generation)));
+                    }
+                    let at = requests.iter().position(|unsent| unsent.number == number);
                     if let Some(at) = at {
-                        return Some((waiting.remove(at).out, None));
+                        return Some((requests.remove(at).out, None));
                     }
                 }
+                ChildState::Ending(_) => {}
             }
         }
         None
@@ -493,23 +674,42 @@ impl Links {
     /// Every request out or waiting to be sent.
     pub(super) fn requests(&self) -> Vec<(RequestNumber, &Out)> {
         let mut requests = Vec::new();
-        for link in self.links.values() {
-            match &link.state {
-                State::Up(up) => requests.extend(up.out.iter().map(|(number, out)| (*number, out))),
-                State::Starting { waiting, .. } => {
+        for child in self.all() {
+            match &child.state {
+                ChildState::Up { link, .. } => {
+                    requests.extend(link.out.iter().map(|(number, out)| (*number, out)));
+                }
+                ChildState::Starting {
+                    requests: waiting,
+                    launch,
+                    ..
+                } => {
+                    if let Launch::Launched(launched) = launch {
+                        let out = launched.link.out.iter();
+                        requests.extend(out.map(|(number, out)| (*number, out)));
+                    }
                     requests.extend(waiting.iter().map(|unsent| (unsent.number, &unsent.out)));
                 }
+                ChildState::Ending(_) => {}
             }
         }
         requests
     }
-}
 
+    /// How many children are starting or ending, which the harness's idle
+    /// report counts.
+    pub(super) fn unsettled(&self) -> usize {
+        let children = self.all();
+        children
+            .filter(|child| !matches!(child.state, ChildState::Up { .. }))
+            .count()
+    }
+}
 /// Core's view of whether a peer is served, changed only in turn.
 #[derive(Debug)]
 pub struct Serving {
     state: ServingState,
-    /// When the supervisor was last asked to run it.
+    /// When it was last run.
     since: Time,
     /// Its failures since the count last started again.
     failures: u32,
@@ -518,7 +718,7 @@ pub struct Serving {
 
 #[derive(Debug)]
 enum ServingState {
-    /// The supervisor was asked to run it.
+    /// It is run.
     Served,
     /// It ended; it is run again once this comes.
     WaitingOut { _until: Ticket },
@@ -566,7 +766,7 @@ impl Peers {
         self.serving.contains_key(&peer)
     }
 
-    /// The supervisor is asked to run the peer.
+    /// The peer is run.
     pub(super) fn served(&mut self, peer: Peer, now: Time) {
         let failures = self.serving.get(&peer).map_or(0, |before| before.failures);
         let serving = Serving {

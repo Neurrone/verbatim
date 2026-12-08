@@ -26,8 +26,8 @@ use super::{
 use crate::machinery::driver::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{
-    Clipboard, Core, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, Speech, SpeechProgress, WatchEnd,
-    WorkDone,
+    Clipboard, Core, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, Speech,
+    SpeechProgress, WatchEnd, WorkDone,
 };
 
 /// The read of `node`.
@@ -118,7 +118,11 @@ fn a_message_that_is_late_or_does_not_decode_is_counted() {
         if late {
             assert_eq!(
                 rig.pass(HANDLING_DEADLINE),
-                ["say NotResponding", "cancel 40 Withdrawn"]
+                [
+                    "say NotResponding",
+                    "cancel 40 Withdrawn",
+                    "launch Listener"
+                ]
             );
             rig.answer(APP, found(1)).nothing();
         } else {
@@ -142,7 +146,11 @@ fn a_request_past_its_due_time_is_cancelled_and_its_late_answer_dropped() {
     assert!(!rig.idle());
     assert_eq!(
         rig.pass(Duration::from_micros(1)),
-        ["say NotResponding", "cancel 40 Withdrawn"]
+        [
+            "say NotResponding",
+            "cancel 40 Withdrawn",
+            "launch Listener"
+        ]
     );
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.decisions.last(), Some(&Decision::Late(number)));
@@ -168,7 +176,11 @@ fn a_chain_of_requests_shares_one_due_time_from_the_first() {
     assert_eq!(rig.answer(APP, activated()), ["ask 40 Activate"]);
     assert_eq!(
         rig.pass(Duration::from_micros(1)),
-        ["say Err(NotResponding)", "cancel 40 Withdrawn"]
+        [
+            "say Err(NotResponding)",
+            "cancel 40 Withdrawn",
+            "launch Listener"
+        ]
     );
 }
 
@@ -204,13 +216,13 @@ fn a_request_refused_as_hung_was_never_sent() {
 fn a_question_to_a_reader_that_waits_to_be_run_again_ends_at_once() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     assert_eq!(
-        rig.pass(Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
     );
+    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     // The second failure's replacement waits a second.
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    rig.step(Input::LaunchFailed(rig.generation(APP))).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["say ReaderEnded"]);
 }
 
@@ -286,7 +298,7 @@ fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     unheld(&mut rig, says("later")).nothing();
     let did = ["keys held 1", "say Ended(Command)", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    let aborted = Decision::Aborted(fixtures::request(10), AbortedBy::Command);
+    let aborted = Decision::Aborted(fixtures::request(11), AbortedBy::Command);
     assert_eq!(rig.decisions, [aborted]);
 }
 
@@ -335,7 +347,11 @@ fn a_job_that_asks_on_after_its_due_time_finishes() {
     rig.pass(just_under(HANDLING_DEADLINE)).nothing();
     assert_eq!(
         rig.pass(Duration::from_micros(1)),
-        ["say NotResponding", "cancel 40 Withdrawn"]
+        [
+            "say NotResponding",
+            "cancel 40 Withdrawn",
+            "launch Listener"
+        ]
     );
 }
 
@@ -350,12 +366,15 @@ fn a_records_request_wakes_it_with_each_ending() {
     rig.answer(APP, Outcome::NotThere).nothing();
     assert_eq!(rig.woke(), [unanswered(Unanswered::NotThere)]);
     assert_eq!(call(&mut rig), ["ask 40 Activate"]);
-    assert_eq!(rig.pass(HANDLING_DEADLINE), ["cancel 40 Withdrawn"]);
+    assert_eq!(
+        rig.pass(HANDLING_DEADLINE),
+        ["cancel 40 Withdrawn", "launch Listener"]
+    );
     assert_eq!(rig.woke(), [unanswered(Unanswered::NotResponding)]);
     assert_eq!(call(&mut rig), ["ask 40 Activate"]);
     let outpost = rig.generation(APP);
-    rig.step(Input::PipeEnded(outpost)).nothing();
-    let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"];
+    assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
+    let serves = ["open 40", "launch Outpost"];
     assert_eq!(rig.pass(Duration::ZERO), serves);
     assert_eq!(rig.woke(), [unanswered(Unanswered::ReaderEnded)]);
 }
@@ -365,13 +384,10 @@ fn a_records_request_wakes_it_with_each_ending() {
 #[test]
 fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
     let mut rig = Rig::new();
-    assert_eq!(
-        rig.does(|cx| cx.serve(APP)),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
-    );
+    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
     call(&mut rig).nothing();
     rig.goes_to(&[2]);
-    assert_eq!(rig.ready(APP), ["ask 40 Activate"]);
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.woke(), [Woke::Answered]);
 }
@@ -380,20 +396,19 @@ fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
 fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_sent() {
     for dropped in [true, false] {
         let mut rig = Rig::new();
-        assert_eq!(
-            rig.does(|cx| cx.serve(APP)),
-            ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
-        );
+        assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
         call(&mut rig).nothing();
         if dropped {
             rig.change(|core| core.features.probe.keep_call(None))
                 .nothing();
             assert_eq!(rig.woke(), []);
         } else {
-            rig.pass(HANDLING_DEADLINE).nothing();
-            assert_eq!(rig.woke(), [unanswered(Unanswered::NotResponding)]);
+            // The outpost, not launched by then, is given up and run again.
+            let again = ["launch Listener", "open 40", "launch Outpost"];
+            assert_eq!(rig.pass(HANDLING_DEADLINE), again);
+            assert_eq!(rig.woke(), [unanswered(Unanswered::ReaderEnded)]);
         }
-        rig.ready(APP).nothing();
+        assert_eq!(rig.ready(APP), ["assign 40"]);
     }
 }
 
@@ -450,7 +465,7 @@ fn an_event_under_the_desktops_watch_reaches_its_job() {
     let told = rig.read(|core| core.features.probe.told().to_vec());
     assert_eq!(
         format!("{told:?}"),
-        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(3))") }]"#
+        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(2))") }]"#
     );
 }
 
@@ -464,7 +479,7 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     let told = format!("{:?}", rig.driver.core().features.probe.told());
     assert_eq!(
         told,
-        r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
+        r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(3))") }]"#
     );
     assert_eq!(rig.decisions, []);
     rig.answer(APP, Outcome::Ended(EndReason::FollowEnded))
@@ -523,14 +538,18 @@ fn dropping_a_follow_cancels_it() {
 fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
     for dropped in [false, true] {
         let mut rig = Rig::new();
-        let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"];
+        let serves = ["open 40", "launch Outpost"];
         assert_eq!(call(&mut rig), serves, "{dropped}");
         assert_eq!(rig.woke(), []);
         if dropped {
             rig.change(|core| core.features.probe.keep_call(None))
                 .nothing();
         }
-        let sent: &[&str] = if dropped { &[] } else { &["ask 40 Activate"] };
+        let sent: &[&str] = if dropped {
+            &["assign 40"]
+        } else {
+            &["assign 40", "ask 40 Activate"]
+        };
         assert_eq!(rig.ready(APP), sent, "{dropped}");
     }
 }
@@ -964,7 +983,7 @@ fn a_full_window_is_acknowledged() {
     let kept = format!("{:?}", side.kept);
     assert_eq!(
         kept,
-        "{Id { keeper: Root, number: 63 }: Position(63), Id { keeper: Root, number: 64 }: Position(64)}",
+        "{Id { keeper: Root, number: 63 }: Position(64), Id { keeper: Root, number: 64 }: Position(65)}",
         "the record names the last two alone"
     );
 }
@@ -1029,8 +1048,11 @@ fn an_utterance_queues_the_jobs_of_its_own_marks() {
     );
     assert_eq!(rig.driver.dump().utterances(), 1);
     for utterance in [UtteranceId(1), UtteranceId(2)] {
-        rig.step(Input::SpeechProgress(SpeechProgress::Mark { utterance, mark: 0 }))
-            .nothing();
+        rig.step(Input::SpeechProgress(SpeechProgress::Mark {
+            utterance,
+            mark: 0,
+        }))
+        .nothing();
         rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
             .nothing();
     }
@@ -1049,8 +1071,11 @@ fn a_dropped_marks_ticket_removes_its_record() {
     );
     assert_eq!(rig.driver.dump().utterances(), 0);
     let utterance = UtteranceId(1);
-    rig.step(Input::SpeechProgress(SpeechProgress::Mark { utterance, mark: 0 }))
-        .nothing();
+    rig.step(Input::SpeechProgress(SpeechProgress::Mark {
+        utterance,
+        mark: 0,
+    }))
+    .nothing();
     rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
         .nothing();
     assert_eq!(rig.woke(), []);
@@ -1186,7 +1211,10 @@ fn a_queued_job_keeps_the_ids_it_names_until_it_ends() {
 fn a_queued_jobs_question_is_not_sent_when_the_reader_it_names_ends() {
     let mut rig = Rig::new();
     queues_a_job_about_a_node(&mut rig);
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
     assert_eq!(
         rig.answer(OTHER, activated()),
         ["say Ok(None)", "say Err(Unanswered(NotThere))"]

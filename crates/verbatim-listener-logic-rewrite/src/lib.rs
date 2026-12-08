@@ -245,27 +245,24 @@ impl<E: Clone> Listener<E> {
                 ask,
             }) => {
                 self.reader.held(&held);
-                match ask {
-                    Asked::Batch(batch) => match batch.watch() {
-                        Some(Followed::Desktop { filters }) if self.desktop.is_none() => {
-                            self.follow(number, filters.clone());
-                        }
-                        Some(_) => {
-                            self.reader
-                                .end(number, Ending::Refused(Refusal::Unsupported));
-                        }
-                        // Nothing is kept for a batch no worker has run.
-                        None => {
-                            let run = Run::reading_owners(number, deadline, batch);
-                            self.advance(self.registering, run);
-                        }
-                    },
-                    Asked::Serve(_) => {
+                let Asked::Batch(batch) = ask;
+                match batch.watch() {
+                    Some(Followed::Desktop { filters }) if self.desktop.is_none() => {
+                        self.follow(number, filters.clone());
+                    }
+                    Some(_) => {
                         self.reader
                             .end(number, Ending::Refused(Refusal::Unsupported));
                     }
+                    // Nothing is kept for a batch no worker has run.
+                    None => {
+                        let run = Run::reading_owners(number, deadline, batch);
+                        self.advance(self.registering, run);
+                    }
                 }
             }
+            // An outpost's alone.
+            ToPeer::Assign(_) => self.reader.effect(Effect::Log("an assignment")),
             ToPeer::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
                     self.unfollow(number);

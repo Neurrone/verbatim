@@ -13,7 +13,7 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
     AbortedBy, Answer, Asked, CancelReason, EndReason, Id, IdRef, Item, Keeper, Node, Outcome,
-    Part, PeerGeneration, Position, ProcessKey, RequestNumber, Role, Tell, Time, ToPeer, Told,
+    Part, PeerGeneration, Position, ProcessKey, RequestNumber, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
@@ -30,10 +30,6 @@ use crate::check::{Broken, Rule, Wrong};
 enum Job {
     /// Run a batch.
     Batch(RequestNumber, Batch),
-    /// Start a process.
-    Start(RequestNumber, Role),
-    /// Make it ready.
-    Ready(RequestNumber, Role),
     /// Speak an utterance of this fence.
     Speak(UtteranceId, KeySeq),
 }
@@ -43,8 +39,6 @@ enum Job {
 pub(crate) enum Takes {
     /// The application's answer.
     Application(RequestNumber),
-    /// This program, while it starts its reader.
-    Program(Pid),
     /// Windows.
     Windows,
     /// The voice.
@@ -61,8 +55,6 @@ enum Place {
     Registering,
     /// The speech process's voice.
     Speaking,
-    /// The start of this process.
-    Starting(RequestNumber),
 }
 
 /// A worker: the job it runs, by the number of its call, and those behind.
@@ -99,8 +91,6 @@ pub(crate) enum Heard {
     Did(u64, u64, bool),
     /// This application did something in this window.
     Happened(Pid, u64, Happened),
-    /// A process it runs ended.
-    Ended(RequestNumber),
 }
 
 /// What a fake peer does.
@@ -110,10 +100,6 @@ pub(crate) enum Does {
     Send(Answer),
     /// Begins the job of this call.
     Begin(u64, Takes),
-    /// A process it runs takes messages.
-    Ready(RequestNumber, Role),
-    /// Ends a process.
-    End(RequestNumber),
     /// Abandons the worker of a batch, which Core had withdrawn before or not.
     Stopped(bool),
     /// Finds a rule broken.
@@ -162,8 +148,6 @@ pub(crate) struct Fake {
     desktop: Option<RequestNumber>,
     /// Its follows of nodes.
     nodes: BTreeSet<RequestNumber>,
-    /// The processes it runs.
-    runs: BTreeSet<RequestNumber>,
     /// The newest key pressed.
     newest: KeySeq,
     /// Its run, by which its elements' runtime ids differ from any other's.
@@ -189,8 +173,6 @@ pub(crate) struct Shown {
     pub(crate) open: BTreeSet<RequestNumber>,
     /// How many objects it keeps, and how many of them Core last named.
     pub(crate) kept: (usize, usize),
-    /// The processes it runs.
-    pub(crate) runs: BTreeSet<RequestNumber>,
     /// Whether it has abandoned workers.
     pub(crate) abandoned: bool,
 }
@@ -219,12 +201,6 @@ impl Process for Fake {
                 self.window = window;
                 self.tell(pid, happened);
             }
-            Heard::Ended(served) => {
-                if self.runs.remove(&served) {
-                    let exited = Outcome::Ended(EndReason::ProcessExited);
-                    self.send(fixtures::ended(served, exited));
-                }
-            }
         }
         while !self.side.full() {
             let Some(answer) = self.waiting.pop_front() else {
@@ -244,7 +220,7 @@ impl Process for Fake {
         Shown {
             open: self.side.open.clone(),
             kept: (self.side.kept.len(), self.side.held.ids.len()),
-            runs: self.runs.clone(),
+
             abandoned: !self.abandoned.is_empty(),
         }
     }
@@ -297,9 +273,9 @@ impl Fake {
                 Job::Batch(number, _) if matches!(place, Place::Reading(_)) => {
                     Takes::Application(*number)
                 }
-                Job::Start(_, Role::Outpost(run)) => Takes::Program(run.pid),
+
                 Job::Speak(..) => Takes::Voice,
-                _ => Takes::Windows,
+                Job::Batch(..) => Takes::Windows,
             };
             self.calls = self.calls.saturating_add(1);
             worker.running = Some((self.calls, job));
@@ -317,20 +293,7 @@ impl Fake {
         let Some((place, job)) = done else { return };
         match job {
             Job::Batch(number, batch) => self.ran(number, &batch, gone),
-            Job::Start(number, _) if gone => {
-                if self.runs.remove(&number) {
-                    self.send(fixtures::ended(number, Outcome::NotThere));
-                }
-            }
-            Job::Start(number, role) if self.runs.contains(&number) => {
-                self.item(number, Item::Started { pid: Pid(1) });
-                self.begin(place, Job::Ready(number, role));
-            }
-            Job::Ready(number, role) if self.runs.contains(&number) => {
-                self.item(number, Item::Ready);
-                self.does.push(Does::Ready(number, role));
-            }
-            Job::Start(..) | Job::Ready(..) => {}
+
             Job::Speak(utterance, _) => {
                 let mark = SpeechProgress::Mark { utterance, mark: 0 };
                 self.does.push(Does::Progress(mark));
@@ -438,26 +401,20 @@ impl Fake {
             _ => {}
         }
         match message {
-            ToPeer::Ask(ask) => match ask.ask {
-                Asked::Batch(batch) => self.ask(ask.number, batch),
-                Asked::Serve(role) => {
-                    self.runs.insert(ask.number);
-                    let start = Job::Start(ask.number, role);
-                    self.begin(Place::Starting(ask.number), start);
-                }
-            },
+            ToPeer::Ask(ask) => {
+                let Asked::Batch(batch) = ask.ask;
+                self.ask(ask.number, batch);
+            }
             ToPeer::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
                     if reason == CancelReason::ForegroundStop && self.stop(number) {
                         self.does.push(Does::Stopped(!open.contains(&number)));
                     }
-                    if self.runs.remove(&number) {
-                        self.does.push(Does::End(number));
-                    }
                 }
             }
-            // The simulated listener tells of no process, so Core has it watch none.
-            ToPeer::HeldView(_) | ToPeer::Watch(_) => {}
+            // The simulated listener tells of no process, so Core has it watch
+            // none; a simulated outpost reads the application of its window.
+            ToPeer::HeldView(_) | ToPeer::Watch(_) | ToPeer::Assign(_) => {}
         }
     }
 
@@ -495,7 +452,8 @@ impl Fake {
             self.watch(number, of, gone);
             return;
         }
-        if self.is(Wrong::SaysAborted) {
+        let pings = matches!(batch.steps(), [Op::Ping(_)]);
+        if self.is(Wrong::SaysAborted) && !pings {
             let aborted = Outcome::Ended(EndReason::Aborted(AbortedBy::Command));
             self.send(fixtures::ended(number, aborted));
             return;

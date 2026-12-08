@@ -51,7 +51,7 @@ fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
     // The job names run 1, by the key its input carried.
     assert_eq!(
         rig.probe(|cx| ask(cx, APP, 1)),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        ["open 40", "launch Outpost"]
     );
 }
 
@@ -91,9 +91,11 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
         let mut rig = Rig::new();
         let watch = rig.listening();
         told_run(&mut rig, watch, 1);
-        rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
-            .nothing();
-        assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
+        assert_eq!(
+            rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
+            ["close gone"]
+        );
+        assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
         assert_eq!(starts(&mut rig), opening(first(), &[run(1)]));
         let watch = rig.asked[rig.asked.len() - 2].1;
         let exits = |rig: &mut Rig| {

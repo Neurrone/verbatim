@@ -13,7 +13,6 @@ use super::ids::{Id, NamesIds, Object, PeerGeneration, names_no_ids};
 use super::position::Position;
 use super::program::{NonEmpty, ProcessKey, ProcessRun};
 use super::tell::Tell;
-use crate::Pid;
 
 /// A time on the run's shared clock, in microseconds.
 #[derive(
@@ -38,6 +37,9 @@ pub enum ToPeer {
     Cancel(Cancel),
     /// The held view alone, once Core has stepped a reader's whole window.
     HeldView(HeldView),
+    /// Of an outpost Core has given no program: its program, which it takes
+    /// before any request (`docs/design/protocol.md`, change 2).
+    Assign(Assignment),
     /// Of the listener: watch each of these runs for its exit, which is told
     /// as `ProcessExited`, at once for one already gone
     /// (`docs/design/protocol.md`, change 4).
@@ -58,37 +60,19 @@ pub struct Ask {
     pub ask: Asked,
 }
 
+/// An outpost's program, the run it reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Assignment {
+    /// The run, which the outpost opens and checks.
+    pub program: ProcessRun,
+}
+
 /// What a request asks.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Asked {
     /// Steps from the shared list, of any reader.
     Batch(Batch),
-    /// Run a process in this role, of the supervisor.
-    Serve(Role),
 }
-
-/// The role of a process the supervisor runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Role {
-    /// The focus listener.
-    Listener,
-    /// The outpost of one run of an application.
-    Outpost(ProcessRun),
-}
-
-impl Role {
-    /// The program whose objects it reads, each in its turn; `None` for the
-    /// listener, which reads them all. It is not its window's process, which
-    /// differs for a console, so only a reader's role and an event give one.
-    #[must_use]
-    pub const fn program(self) -> Option<ProcessKey> {
-        match self {
-            Self::Listener => None,
-            Self::Outpost(run) => Some(ProcessKey::Run(run)),
-        }
-    }
-}
-
 /// Requests Core no longer awaits, a batch's naming every standing request
 /// opened inside it.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -222,13 +206,6 @@ pub enum Item {
     /// Of the desktop's follow: a watched run exited, told only from its
     /// wait or its watch's open.
     ProcessExited(ProcessRun),
-    /// Of a `Serve`: the process started.
-    Started {
-        /// The process.
-        pid: Pid,
-    },
-    /// Of a `Serve`: the process takes requests.
-    Ready,
 }
 
 impl Answer {
@@ -255,10 +232,4 @@ impl Answer {
     }
 }
 
-names_no_ids!(
-    EndReason,
-    ItemSeq,
-    ProcessKey,
-    ProcessRun,
-    Refusal
-);
+names_no_ids!(EndReason, ItemSeq, ProcessKey, ProcessRun, Refusal);

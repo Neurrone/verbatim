@@ -121,12 +121,12 @@ fn a_commit_leaves_say_all_reading_its_kept_node() {
 #[test]
 fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent() {
     let (mut rig, _follow) = read_in_focus();
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
-    // The supervisor is asked to run the reader again, as after any end.
     assert_eq!(
-        rig.pass(Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
     );
+    // The supervisor is asked to run the reader again, as after any end.
+    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let node = cx.read(|core| core.features.say_all.node().map(KeptNode::plan));

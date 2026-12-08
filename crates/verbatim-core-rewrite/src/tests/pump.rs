@@ -176,10 +176,13 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     // line, since the old focus, now an ancestor, keeps the ended reader's
     // node.
     rig.ran.clear();
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        ["open 40", "launch Outpost"]
     );
     // Then the focus's gain list, which has no `rules` entry.
     let ended = verbatim_model::peer::Unanswered::ReaderEnded;

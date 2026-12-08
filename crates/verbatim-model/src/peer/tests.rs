@@ -226,10 +226,10 @@ fn an_object_is_of_the_program_it_was_read_from() {
         pid: Pid(pid),
         created: 1,
     };
-    let outpost = Role::Outpost(run(50)).program();
+    let outpost = Some(ProcessKey::Run(run(50)));
     for (about, process, program) in [
-        (None, 40, Role::Outpost(run(40)).program()),
-        (None, 60, Role::Outpost(run(60)).program()),
+        (None, 40, Some(ProcessKey::Run(run(40)))),
+        (None, 60, Some(ProcessKey::Run(run(60)))),
         (outpost, 60, outpost),
     ] {
         let told = Tell {
@@ -248,7 +248,6 @@ fn an_object_is_of_the_program_it_was_read_from() {
         let of: Vec<_> = of.iter().map(|object| object.program()).collect();
         assert_eq!(of, [program, about], "{kept:?}");
     }
-    assert_eq!(Role::Listener.program(), None);
 }
 
 /// An old focus has gone, and a selected item now has its runtime id.

@@ -27,7 +27,7 @@ mod things;
 
 use crate::commands::Resolved;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::panic::Location;
 use std::rc::Rc;
@@ -39,6 +39,7 @@ use verbatim_model::peer::batch::{
     Activate, CaretAt, CaretWait, Done, EffectTest, Followed, MIN_POLL_US, Op, Results, Sealed,
     StepOutcome, Subject, Vitals,
 };
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
@@ -56,9 +57,15 @@ use crate::machinery::settings::{ProfileName, Stack};
 use crate::machinery::tickets::after;
 use crate::probe::{Job, Nothing};
 use crate::{
-    Core, Cx, Decision, Defect, Driver, Effect, GaveUp, InUse, Input, KeySpeech, Peer, Press,
-    Speech, probe,
+    Core, Cx, Decision, Defect, Driver, Effect, GaveUp, InUse, Input, Integrity, KeySpeech, Peer,
+    Press, Speech, probe,
 };
+
+/// The process of every child Core's shell launches.
+const CHILD: Pid = Pid(1000);
+
+/// The integrity level Core's shell reads of every program.
+const INTEGRITY: u32 = 0x2000;
 
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(fixtures::RUN);
@@ -94,6 +101,13 @@ struct Rig {
     watch: Option<RequestNumber>,
     /// What the others have yet to answer.
     owed: Vec<(PeerGeneration, Answer)>,
+    /// What Core's shell has yet to step, the first first.
+    shell: VecDeque<Input>,
+    /// The programs whose opening the shell finds gone.
+    unopenable: BTreeSet<u32>,
+    /// The children whose exit the shell does not step by itself once their
+    /// pipe is closed.
+    lingering: BTreeSet<PeerGeneration>,
     /// What the last batch sent names, and the window it is judged by.
     named: Vec<Id>,
     judged: Option<WindowHandle>,
@@ -136,6 +150,9 @@ impl Rig {
             deaf: BTreeSet::new(),
             watch: None,
             owed: Vec::new(),
+            shell: VecDeque::new(),
+            unopenable: BTreeSet::new(),
+            lingering: BTreeSet::new(),
             named: Vec::new(),
             judged: None,
             deadlines: Vec::new(),
@@ -149,7 +166,7 @@ impl Rig {
             fence: KeySeq::NONE_YET,
             front: None,
         };
-        let did = ["ask Supervisor Serve Listener"];
+        let did = ["launch Listener"];
         assert_eq!(rig.step(Input::Time), did);
         rig
     }
@@ -181,6 +198,9 @@ impl Rig {
         }
         while let Some((peer, answer)) = self.owed.pop() {
             self.sending(peer, answer);
+        }
+        while let Some(input) = self.shell.pop_front() {
+            self.run(input);
         }
         if !self.stalled {
             self.answer_check();
@@ -218,7 +238,7 @@ impl Rig {
             self.run(Input::Time);
             if woken.replace(at) == Some(at) {
                 let mut did = self.did[did..].iter();
-                let served = did.any(|it| it.starts_with("ask Supervisor Serve"));
+                let served = did.any(|it| it.starts_with("open ") || it.starts_with("launch "));
                 assert!(served, "a needless wake");
             }
         }
@@ -247,16 +267,15 @@ impl Rig {
                             return None;
                         }
                         let what = of.map_or_else(|| kind(&ask.ask), |of| format!("{of:?}"));
-                        if let Asked::Batch(batch) = &mut ask.ask {
-                            for step in batch.steps() {
-                                if let Op::Ancestors(walk) = step {
-                                    self.until = Some(format!("{:?}", walk.until));
-                                    self.verdicts = Some(format!("{:?}", walk.verdicts));
-                                }
+                        let Asked::Batch(batch) = &mut ask.ask;
+                        for step in batch.steps() {
+                            if let Op::Ancestors(walk) = step {
+                                self.until = Some(format!("{:?}", walk.until));
+                                self.verdicts = Some(format!("{:?}", walk.verdicts));
                             }
-                            self.named.clear();
-                            batch.names_ids(&mut |named| self.named.push(named.id()));
                         }
+                        self.named.clear();
+                        batch.names_ids(&mut |named| self.named.push(named.id()));
                         self.judged = judged;
                         self.deadlines.push(ask.deadline);
                         if what == "Ping" && !self.silent.contains(&to) {
@@ -270,9 +289,13 @@ impl Rig {
                     ToPeer::Cancel(cancel) => format!("cancel {peer} {}", reasons(&cancel)),
                     ToPeer::HeldView(_) => format!("held view {peer}"),
                     ToPeer::Watch(runs) => format!("watch {peer} {}", watched(&runs)),
+                    ToPeer::Assign(assigned) => format!("assign {}", assigned.program.pid.0),
                 }
             }
-            Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
+            effect @ (Effect::ClosePipe(_)
+            | Effect::Launch(..)
+            | Effect::Open(..)
+            | Effect::EndChild(_)) => self.child(effect),
             Effect::Cut => "cut".to_owned(),
             Effect::Cull(utterances) => culled(&utterances),
             Effect::Profiles(stack) => profiles(&stack),
@@ -326,7 +349,7 @@ impl Rig {
     }
 
     fn name(&self, generation: PeerGeneration) -> String {
-        let peers = [Peer::Supervisor, Peer::Listener, APP, OTHER];
+        let peers = [Peer::Listener, APP, OTHER];
         let peer = peers
             .into_iter()
             .find(|peer| self.driver.serving(*peer) == Some(generation));
@@ -334,6 +357,33 @@ impl Rig {
             Some(Peer::Outpost(run)) => run.pid.0.to_string(),
             Some(peer) => format!("{peer:?}"),
             None => "gone".to_owned(),
+        }
+    }
+
+    /// What Core's shell does of an effect on a child: its pipe closed, the
+    /// child exits, unless it lingers; a program opened is opened, unless it
+    /// is to be found gone.
+    fn child(&mut self, effect: Effect) -> String {
+        match effect {
+            Effect::ClosePipe(peer) => {
+                if !self.lingering.contains(&peer) {
+                    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+                    self.shell.push_back(Input::Exited(peer, closed));
+                }
+                format!("close {}", self.name(peer))
+            }
+            Effect::Launch(_, kind) => format!("launch {kind:?}"),
+            Effect::Open(generation, run) => {
+                let opened = if self.unopenable.contains(&run.pid.0) {
+                    Input::Unopened(generation)
+                } else {
+                    Input::Opened(generation, run, Integrity::Level(INTEGRITY))
+                };
+                self.shell.push_back(opened);
+                format!("open {}", run.pid.0)
+            }
+            Effect::EndChild(peer) => format!("end {}", self.name(peer)),
+            effect => panic!("{effect:?} is no effect on a child"),
         }
     }
 
@@ -448,19 +498,26 @@ impl Rig {
         self.send(self.generation(peer), fixtures::item(number, 1, item))
     }
 
-    /// Has the supervisor run `peer`, ready at once: it asks for an
-    /// application's outpost, and the listener, asked for at the start, opens
-    /// its watch on the desktop, which only a listener that answers no change
-    /// of filters by itself shows.
+    /// Has Core's shell run `peer`, ready at once: an application's outpost
+    /// is opened, launched and assigned its program, and the listener,
+    /// launched at the start, opens its watch on the desktop, which only a
+    /// listener that answers no change of filters by itself shows.
     #[track_caller]
     fn up(&mut self, peer: Peer) {
         self.doing(move |cx| cx.serve(peer));
-        let serve = self.generation(peer).0;
-        let supervisor = self.generation(Peer::Supervisor);
-        self.sending(supervisor, fixtures::item(serve, 1, Item::Ready));
+        let launched = Input::Launched(self.generation(peer), CHILD);
+        self.run(launched);
         let did = self.done();
         match peer {
-            Peer::Outpost(_) => assert_eq!(did, [format!("ask Supervisor Serve {peer:?}")]),
+            Peer::Outpost(run) => {
+                let pid = run.pid.0;
+                let did_start = [
+                    format!("open {pid}"),
+                    "launch Outpost".to_owned(),
+                    format!("assign {pid}"),
+                ];
+                assert_eq!(did, did_start);
+            }
             Peer::Listener if self.deaf.contains(&self.generation(peer)) => {
                 let filters =
                     "Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus}, ignored: {} }";
@@ -470,15 +527,16 @@ impl Rig {
                 ];
                 assert_eq!(did, watch);
             }
-            _ => did.nothing(),
+            Peer::Listener => did.nothing(),
         }
     }
 
-    /// The supervisor says `peer` is ready.
+    /// Core's shell says `peer`'s process runs, and it answers its first
+    /// `Ping` at once.
     #[track_caller]
     fn ready(&mut self, peer: Peer) -> Did {
-        let serve = self.generation(peer).0;
-        self.item(Peer::Supervisor, serve, Item::Ready)
+        let launched = Input::Launched(self.generation(peer), CHILD);
+        self.step(launched)
     }
 
     /// Brings the listener up. The number of its watch on the desktop.
@@ -881,9 +939,7 @@ fn watched(runs: &NonEmpty<ProcessRun>) -> String {
 
 /// What `asked` opens or changes of the watch on the desktop.
 fn of_desktop(asked: &Asked) -> Option<&Followed> {
-    let Asked::Batch(batch) = asked else {
-        return None;
-    };
+    let Asked::Batch(batch) = asked;
     match &batch.steps()[0] {
         Op::Follow(step) if !matches!(step.of, Followed::Object { .. }) => Some(&step.of),
         _ => None,
@@ -897,7 +953,6 @@ fn kind(asked: &Asked) -> String {
             let kinds: Vec<_> = kinds.map(|kind| format!("{kind:?}")).collect();
             kinds.join(" ")
         }
-        Asked::Serve(role) => format!("Serve {role:?}"),
     }
 }
 

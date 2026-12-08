@@ -177,12 +177,13 @@ const UNANSWERED: [(Fails, End, Said); 15] = [
     ),
     (
         Fails::Request(Unanswered::ReaderEnded),
-        |rig, _| rig.step(Input::PipeEnded(rig.generation(APP))),
+        |rig, _| {
+            let mut ended = rig.step(Input::PipeEnded(rig.generation(APP)));
+            assert_eq!(ended.lines.remove(0), "close gone");
+            ended
+        },
         // The ended outpost's replacement is asked for at the next wake.
-        &[
-            "say next",
-            "ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })",
-        ],
+        &["say next", "open 40", "launch Outpost"],
     ),
     (
         Fails::Request(Unanswered::Malformed),

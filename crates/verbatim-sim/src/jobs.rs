@@ -94,7 +94,7 @@ pub(crate) fn at(peer: Peer, window: u64) -> NodeWindow {
             ServedBy::Process(ProcessKey::Run(run)),
             ProgramOf::Owner(fixtures::program(run)),
         ),
-        _ => (ServedBy::Unreadable, ProgramOf::NotRead),
+        Peer::Listener => (ServedBy::Unreadable, ProgramOf::NotRead),
     };
     NodeWindow {
         process,

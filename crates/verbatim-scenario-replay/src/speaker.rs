@@ -213,7 +213,9 @@ impl Speaker {
                         if let Some(mark) = after.first().filter(|_| said) {
                             return Err(format!("the mark {mark} between words"));
                         }
-                        let marks = after.drain(..).map(|mark| SpeechProgress::Mark { utterance, mark });
+                        let marks = after
+                            .drain(..)
+                            .map(|mark| SpeechProgress::Mark { utterance, mark });
                         items.extend(marks.map(|mark| (Point::Start, mark)));
                         said = true;
                     }
@@ -233,7 +235,9 @@ impl Speaker {
             let miss = None;
             return Ok(Spoken { words, cut, miss });
         }
-        let marks = after.into_iter().map(|mark| SpeechProgress::Mark { utterance, mark });
+        let marks = after
+            .into_iter()
+            .map(|mark| SpeechProgress::Mark { utterance, mark });
         items.extend(marks.map(|mark| (Point::End, mark)));
         items.push_back((Point::End, SpeechProgress::Ended { utterance }));
         let matched = self::words(&words);

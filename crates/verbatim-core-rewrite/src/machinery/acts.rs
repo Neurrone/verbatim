@@ -17,9 +17,13 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         Effect::Press(_) => Some(Act::PressChord),
         Effect::Work(_, work, _) => of_work(work),
         // A message to a reader runs in the batch; whether a window is hung
-        // is read, which changes nothing.
+        // is read, which changes nothing; a child Core starts and ends is one
+        // of Verbatim's own processes.
         Effect::Send(..)
         | Effect::ClosePipe(_)
+        | Effect::Launch(..)
+        | Effect::Open(..)
+        | Effect::EndChild(_)
         | Effect::Say(..)
         | Effect::Profiles(_)
         | Effect::Cut

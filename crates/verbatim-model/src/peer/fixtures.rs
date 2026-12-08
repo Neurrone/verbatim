@@ -219,7 +219,7 @@ impl Side {
             ToPeer::Cancel(cancel) => &cancel.held,
             ToPeer::HeldView(held) => held,
             // It names no object.
-            ToPeer::Watch(_) => return Ok(()),
+            ToPeer::Watch(_) | ToPeer::Assign(_) => return Ok(()),
         };
         self.held = held.clone();
         let held = &self.held;
@@ -232,7 +232,8 @@ impl Side {
                 if !self.open.insert(ask.number) {
                     return Err(format!("{:?} was asked twice", ask.number));
                 }
-                if let Asked::Batch(batch) = &mut ask.ask {
+                let Asked::Batch(batch) = &mut ask.ask;
+                {
                     let mut wrong = None;
                     batch.names_ids(&mut |named| {
                         let id = named.id();
@@ -254,7 +255,7 @@ impl Side {
                     self.open.remove(number);
                 }
             }
-            ToPeer::HeldView(_) | ToPeer::Watch(_) => {}
+            ToPeer::HeldView(_) | ToPeer::Watch(_) | ToPeer::Assign(_) => {}
         }
         Ok(())
     }

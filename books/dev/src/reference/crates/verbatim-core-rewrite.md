@@ -408,9 +408,24 @@ program whose reader is
 already wanted neither starts a second process nor cuts the wait short. The
 listener is run as Core starts.
 
-The supervisor ends a program's reader as the program exits. Core asks for it
-again, is told "not there", and forgets it (`peers::Became::Gone`). One that is not
-ready `HANDLING_DEADLINE` after it started is ended and run again.
+Core's driver starts and ends its children through its shell's effects
+(`machinery/links.rs`, `docs/design/protocol.md` change 1). A child is held by
+its address, the listener or a program's run, so an address has at most one
+child, in one of three states. `Starting`: a program's outpost emits `Open` and
+waits for `Opened`, which carries the program's integrity level, or
+`Unopened`, the `Gone` path; then `Launch`, and at `Launched` an outpost is
+sent `Assign` and every child its first `Ping`, whose healthy answer brings it
+`Up` and sends what waited. A child not up `HANDLING_DEADLINE` after it was
+started is given up. `Up`: liveness as above. `Ending`: its pipe's end, or
+Core's judgement, emits `ClosePipe`, answers its requests `ReaderEnded`,
+detaches the focus and drops its frames unread; at `Exited` it is dropped and
+its failure counted at the pipe's end's time, so its run again finds the
+address empty. One that has not exited 21 seconds after its pipe closed is
+ended (`EndChild`), and dropped 2 seconds later with a defect logged; its late
+`Exited` changes nothing. An outpost that exits `ProgramGone`, or whose
+program cannot be opened, is forgotten with no failure counted
+(`peers::Became::Gone`). A `Launched` for a generation Core no longer holds is
+answered `ClosePipe` and `EndChild`.
 
 ## The half-second check
 

@@ -70,10 +70,10 @@ impl Sim {
     fn effect(&mut self, effect: Effect) -> Option<Input> {
         match effect {
             Effect::Send(to, message, window) => return self.sends(to, message, window),
-            Effect::ClosePipe(peer) => {
-                self.judge_end(peer);
-                self.peers.remove(&peer);
-            }
+            Effect::ClosePipe(peer) => self.closes(peer),
+            Effect::Open(generation, run) => self.opens(generation, run),
+            Effect::Launch(generation, kind) => self.launches(generation, kind),
+            Effect::EndChild(generation) => self.ends(generation),
             Effect::Say(utterance, fence, speech) => {
                 self.spoken.insert(utterance, 0);
                 let mut segments = speech.segments().iter();
@@ -146,7 +146,7 @@ impl Sim {
                     took.dropped |= named && took.from == to && !listens;
                 }
             }
-            ToPeer::HeldView(_) | ToPeer::Watch(_) => {}
+            ToPeer::HeldView(_) | ToPeer::Watch(_) | ToPeer::Assign(_) => {}
         }
         if let Some(peer) = self.peers.get_mut(&to)
             && let Err(how) = peer.side.read(&mut message)

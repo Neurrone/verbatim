@@ -11,11 +11,12 @@ use std::time::Duration;
 use verbatim_core_rewrite::commands::Resolved;
 
 use verbatim_core_rewrite::probe::{self, Happened as Told};
-use verbatim_core_rewrite::{Driver, Input, Peer, SpeechProgress};
+use verbatim_core_rewrite::{ChildKind, Driver, Input, Integrity, Peer, SpeechProgress};
 use verbatim_model::peer::batch::{Missing, Results, StepOutcome};
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
-    Answer, Item, Outcome, Part, PeerGeneration, RequestNumber, Role, Time,
+    Answer, Item, Outcome, Part, PeerGeneration, ProcessRun, RequestNumber, Time,
 };
 use verbatim_model::{KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 
@@ -144,6 +145,11 @@ pub(crate) enum Later {
     ResetKeys,
     /// An application starts.
     Launch,
+    /// Core's shell has opened this program for this outpost, or found it
+    /// gone.
+    Opens(PeerGeneration, ProcessRun),
+    /// Core's shell has launched this child.
+    Launches(PeerGeneration, ChildKind),
 }
 
 /// What can happen next.
@@ -180,6 +186,9 @@ const SLOW: u64 = 12_000_000;
 /// How long until the next application starts, after one exits.
 const LAUNCHES: [u64; 3] = [1_000_000, 3_000_000, 10_000_000];
 
+/// How a reader the simulator ends exits: an access violation's code.
+const CRASHED: u32 = 0xC000_0005;
+
 /// How long Core and its peers have to settle once nothing more happens,
 /// longer than a peer waits to be run again and a request is awaited.
 const SETTLES: u64 = 90_000_000;
@@ -214,7 +223,12 @@ pub(crate) struct Sim {
     pub(crate) profile: Profile,
     pub(crate) chooser: Chooser,
     pub(crate) peers: BTreeMap<PeerGeneration, Running>,
-    supervisor: PeerGeneration,
+    /// The children Core's shell is launching, which run no fake yet.
+    starting: BTreeSet<PeerGeneration>,
+    /// The children launched that have yet to send their first answer.
+    unready: BTreeSet<PeerGeneration>,
+    /// How each child the simulator ended exits once its pipe is closed.
+    exits: BTreeMap<PeerGeneration, ChildEnd>,
     /// The speech root, which Core knows by no generation: a key of the
     /// simulator's own.
     pub(crate) speech: PeerGeneration,
@@ -335,15 +349,8 @@ fn said(panic: &(dyn Any + Send)) -> &str {
 }
 
 impl Sim {
-    #[expect(
-        clippy::expect_used,
-        reason = "Core's driver serves the supervisor from its start, so a miss \
-                  is the simulator set up wrongly, which no run can report"
-    )]
     pub(crate) fn new(profile: Profile, chooser: Chooser) -> Self {
         let core = Driver::new(Time(0), &ReaderSettings::default()).disturbing();
-        let own = |peer| core.serving(peer).expect("it runs as long as Core");
-        let supervisor = own(Peer::Supervisor);
         let speech = PeerGeneration(RequestNumber(NonZeroU64::MAX));
         let (found, reports) = channel();
         let mut sim = Self {
@@ -353,7 +360,9 @@ impl Sim {
             profile,
             chooser,
             peers: BTreeMap::new(),
-            supervisor,
+            starting: BTreeSet::new(),
+            unready: BTreeSet::new(),
+            exits: BTreeMap::new(),
             speech,
             later: Vec::new(),
             wake_at: None,
@@ -383,7 +392,6 @@ impl Sim {
             reached: BTreeSet::new(),
             log: Vec::new(),
         };
-        sim.start(supervisor, Stream::Supervisor, 0);
         sim.start(speech, Stream::Speech, 0);
         sim.next_end();
         sim
@@ -505,6 +513,15 @@ impl Sim {
                     self.feed(Input::KeysReset);
                 }
                 Later::Launch => self.launch(),
+                Later::Opens(generation, run) => {
+                    let opened = if self.runs_app(run.pid) {
+                        Input::Opened(generation, run, Integrity::Unreadable)
+                    } else {
+                        Input::Unopened(generation)
+                    };
+                    self.feed(opened);
+                }
+                Later::Launches(generation, kind) => self.launched(generation, kind),
             },
             Next::To(generation) => {
                 let peer = self.peers.get_mut(&generation);
@@ -582,7 +599,7 @@ impl Sim {
                     self.reached.insert(Fault::Between);
                 }
             }
-            _ => {}
+            Item::Process(_) => {}
         }
     }
 
@@ -622,20 +639,7 @@ impl Sim {
                     let at = self.returns_at(stream, takes);
                     self.later.push((at, Later::Call(generation, call, takes)));
                 }
-                Does::Ready(served, role) => {
-                    let (stream, window) = match role {
-                        Role::Listener => (Stream::Listener, 0),
-                        Role::Outpost(run) => {
-                            let app = self.apps.iter().find(|app| app.pid == run.pid);
-                            (Stream::Outposts, app.map_or(0, |app| app.windows[0]))
-                        }
-                    };
-                    self.start(PeerGeneration(served), stream, window);
-                }
-                Does::End(served) => {
-                    self.judge_end(PeerGeneration(served));
-                    self.end(PeerGeneration(served));
-                }
+
                 Does::Stopped(withdrawn) => {
                     if withdrawn {
                         self.reached.insert(Fault::Stopped);
@@ -657,6 +661,7 @@ impl Sim {
     }
 
     fn send(&mut self, generation: PeerGeneration, stream: Stream, answer: Answer) {
+        self.unready.remove(&generation);
         match &answer.part {
             Part::Final(_) if !self.ended.insert((generation, answer.number)) => {
                 let how = format!("{:?} was answered twice", answer.number);
@@ -686,8 +691,7 @@ impl Sim {
     /// A peer's call returns.
     fn returned(&mut self, of: PeerGeneration, call: u64, takes: Takes) {
         let Takes::Application(number) = takes else {
-            let gone = matches!(takes, Takes::Program(pid) if !self.runs_app(pid));
-            self.hear(of, Heard::Did(call, 0, gone));
+            self.hear(of, Heard::Did(call, 0, false));
             return;
         };
         let reads = self.peers.get(&of).map_or(0, |peer| peer.window);
@@ -738,9 +742,9 @@ impl Sim {
                 let [first, _] = windows;
                 self.happens(first, Happened::Exited(pid));
                 self.apps.remove(place);
-                // The supervisor ends its reader.
+                // Its reader finds its program gone, and exits.
                 if let Some(reader) = self.core.serving(Peer::Outpost(jobs::run(pid))) {
-                    self.end(reader);
+                    self.end(reader, ChildEnd::Deliberate(ReaderEnd::ProgramGone));
                 }
                 let at = after(self.now, self.chooser.pick(Stream::Ends, &LAUNCHES));
                 self.later.push((at, Later::Launch));
@@ -762,8 +766,9 @@ impl Sim {
             }
         };
         if let Some(generation) = self.core.serving(peer) {
+            let unready = self.starting.contains(&generation) || self.unready.contains(&generation);
             match self.peers.get(&generation).map(|peer| peer.fake.as_ref()) {
-                None if self.runs().contains(&generation) => {
+                _ if unready => {
                     self.reached.insert(Fault::EndedUnready);
                 }
                 Some(Some(fake)) if !fake.dump().open.is_empty() => {
@@ -771,27 +776,87 @@ impl Sim {
                 }
                 _ => {}
             }
-            self.end(generation);
+            self.end(generation, ChildEnd::Crashed(CRASHED));
         }
     }
 
-    /// The processes the supervisor runs.
+    /// The children Core's shell runs: those it is launching, and those
+    /// whose pipe it has not closed.
     pub(crate) fn runs(&self) -> BTreeSet<PeerGeneration> {
-        let supervisor = self.peers.get(&self.supervisor);
-        let fake = supervisor.and_then(|peer| peer.fake.as_ref());
-        let runs = fake.map_or_default(|fake| fake.dump().runs);
-        runs.into_iter().map(PeerGeneration).collect()
+        let live = self.peers.keys().filter(|peer| **peer != self.speech);
+        live.chain(&self.starting).copied().collect()
     }
 
-    /// Ends a process the supervisor runs.
-    fn end(&mut self, generation: PeerGeneration) {
-        self.hear(self.supervisor, Heard::Ended(generation.0));
+    /// Ends a child, which exits for `end`: its pipe ends after what it
+    /// wrote, and one still launching fails to start.
+    fn end(&mut self, generation: PeerGeneration, end: ChildEnd) {
         let at = after(self.now, self.chooser.pick(Stream::Ends, &PIPES));
+        if self.starting.remove(&generation) {
+            self.later
+                .push((at, Later::Core(Input::LaunchFailed(generation))));
+            return;
+        }
         if let Some(peer) = self.peers.get_mut(&generation)
             && peer.fake.take().is_some()
         {
+            self.exits.insert(generation, end);
             put(&mut peer.from, at, Input::PipeEnded(generation));
         }
+    }
+
+    /// Core's shell opens `run`'s program for the outpost `generation`,
+    /// which takes as long as a call.
+    pub(crate) fn opens(&mut self, generation: PeerGeneration, run: ProcessRun) {
+        let at = after(self.now, self.chooser.pick(Stream::Starts, &CALLS));
+        self.later.push((at, Later::Opens(generation, run)));
+    }
+
+    /// Core's shell launches the child `generation`, which takes as long as
+    /// a call.
+    pub(crate) fn launches(&mut self, generation: PeerGeneration, kind: ChildKind) {
+        self.starting.insert(generation);
+        let at = after(self.now, self.chooser.pick(Stream::Starts, &CALLS));
+        self.later.push((at, Later::Launches(generation, kind)));
+    }
+
+    /// The child `generation` runs, and its pipe opens.
+    fn launched(&mut self, generation: PeerGeneration, kind: ChildKind) {
+        if !self.starting.remove(&generation) {
+            return;
+        }
+        let (stream, window) = match kind {
+            ChildKind::Listener => (Stream::Listener, 0),
+            ChildKind::Outpost => {
+                let reads = self.apps.iter().find(|app| {
+                    self.core.serving(Peer::Outpost(jobs::run(app.pid))) == Some(generation)
+                });
+                (Stream::Outposts, reads.map_or(0, |app| app.windows[0]))
+            }
+        };
+        self.start(generation, stream, window);
+        self.unready.insert(generation);
+        self.feed(Input::Launched(generation, Pid(1)));
+    }
+
+    /// Core's shell closes the child `generation`'s pipe, and the child
+    /// exits after it, for the reason it ended or because its pipe closed.
+    pub(crate) fn closes(&mut self, generation: PeerGeneration) {
+        self.judge_end(generation);
+        self.peers.remove(&generation);
+        self.starting.remove(&generation);
+        self.unready.remove(&generation);
+        let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+        let end = self.exits.remove(&generation).unwrap_or(closed);
+        let at = after(self.now, self.chooser.pick(Stream::Ends, &PIPES));
+        self.later
+            .push((at, Later::Core(Input::Exited(generation, end))));
+    }
+
+    /// Core's shell ends the child `generation`, which exits.
+    pub(crate) fn ends(&mut self, generation: PeerGeneration) {
+        let at = after(self.now, self.chooser.pick(Stream::Ends, &PIPES));
+        let ended = Input::Exited(generation, ChildEnd::EndedByCore);
+        self.later.push((at, Later::Core(ended)));
     }
 
     // The applications.

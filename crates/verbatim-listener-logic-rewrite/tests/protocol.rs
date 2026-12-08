@@ -310,7 +310,6 @@ fn shape(did: &[Did]) -> Vec<String> {
                     item: Item::ProcessExited(run),
                     ..
                 } => format!("exited {}", run.pid.0),
-                Part::Item { .. } => "item".to_owned(),
                 Part::Final(_) => "final".to_owned(),
             };
             format!("sent {} {part}", answer.number.0)
@@ -539,7 +538,6 @@ fn summary(did: Vec<Did>) -> Vec<String> {
                 ..
             } => format!("exited {}", run.pid.0),
             Part::Final(_) => format!("answered {}", answer.number.0),
-            part @ Part::Item { .. } => format!("{part:?}"),
         },
         did => format!("{did:?}"),
     });

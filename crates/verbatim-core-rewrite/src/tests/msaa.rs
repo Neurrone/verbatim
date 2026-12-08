@@ -294,10 +294,13 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
     let (mut rig, follow) = rig();
     completed(&mut rig, follow);
     assert!(!held(&mut rig).detached);
-    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
+        ["open 40", "launch Outpost"]
     );
     let held = held(&mut rig);
     assert!(held.detached);

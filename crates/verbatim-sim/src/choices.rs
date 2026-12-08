@@ -22,8 +22,8 @@ pub(crate) enum Stream {
     Listener,
     /// The outposts.
     Outposts,
-    /// The supervisor.
-    Supervisor,
+    /// Core's shell, as it opens programs and launches children.
+    Starts,
     /// The speech process.
     Speech,
 }
@@ -35,7 +35,7 @@ const STREAMS: [(Stream, &str); 8] = [
     (Stream::Shell, "shell"),
     (Stream::Listener, "listener"),
     (Stream::Outposts, "outposts"),
-    (Stream::Supervisor, "supervisor"),
+    (Stream::Starts, "starts"),
     (Stream::Speech, "speech"),
 ];
 

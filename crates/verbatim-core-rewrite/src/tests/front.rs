@@ -123,15 +123,12 @@ fn a_stuck_caret_watch_ends_after_the_user_leaves() {
 fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front() {
     let mut rig = Rig::new();
     rig.goes_to(&[1]);
-    assert_eq!(
-        rig.does(|cx| cx.serve(APP)),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
-    );
+    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
     rig.step(Input::Probe(reads(1))).nothing();
     rig.step(Input::Probe(says("next"))).nothing();
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(SWITCHED), ["say next"]);
-    rig.ready(APP).nothing();
+    assert_eq!(rig.ready(APP), ["assign 40"]);
 }
 
 /// The user was in its window, and goes to another, whose read waits.
@@ -141,7 +138,10 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
     rig.up(APP);
     rig.goes_to(&[1]);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
-    assert_eq!(rig.pass(HANDLING_DEADLINE), ["cancel 40 Withdrawn"]);
+    assert_eq!(
+        rig.pass(HANDLING_DEADLINE),
+        ["cancel 40 Withdrawn", "launch Listener"]
+    );
     rig.goes_to(&[3]);
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     assert_eq!(rig.pass(SWITCHED), ["cancel 40 ForegroundStop"]);
@@ -156,7 +156,10 @@ fn a_withdrawn_call_that_has_returned_is_not_stopped() {
     rig.up(APP);
     rig.goes_to(&[1]);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
-    assert_eq!(rig.pass(HANDLING_DEADLINE), ["cancel 40 Withdrawn"]);
+    assert_eq!(
+        rig.pass(HANDLING_DEADLINE),
+        ["cancel 40 Withdrawn", "launch Listener"]
+    );
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     rig.answer(APP, activated()).nothing();
     rig.goes_to(&[3]);
@@ -291,7 +294,7 @@ fn another_kind_of_wait_starts_the_time_again() {
         rig.pass(just_under(HANDLING_DEADLINE)).nothing();
         assert_eq!(
             rig.pass(Duration::from_micros(1)),
-            ["say over", "cancel 40 Withdrawn"]
+            ["say over", "cancel 40 Withdrawn", "launch Listener"]
         );
     }
 }
@@ -359,7 +362,11 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
         let checked = rig.pass(Duration::from_micros(1));
         assert_eq!(checked, ended, "{read} {focused:?} {front:?}");
         if !ends {
-            let late = ["say NotResponding", "cancel 40 Withdrawn"];
+            let late = [
+                "say NotResponding",
+                "cancel 40 Withdrawn",
+                "launch Listener",
+            ];
             assert_eq!(
                 rig.pass(HANDLING_DEADLINE),
                 late,
@@ -381,8 +388,11 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
     };
     let detached: fn(&mut Rig) = |rig| {
         assert_eq!(focus_of(rig, OTHER, 3), ["ask 50 Follow"]);
-        rig.step(Input::PipeEnded(rig.generation(OTHER))).nothing();
-        let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(50), created: 1 })"];
+        assert_eq!(
+            rig.step(Input::PipeEnded(rig.generation(OTHER))),
+            ["close gone"]
+        );
+        let serves = ["open 50", "launch Outpost"];
         assert_eq!(rig.pass(Duration::ZERO), serves);
         assert!(rig.read(|core| core.focus().detached()));
     };
@@ -499,7 +509,11 @@ fn work_with_no_focus_ends_at_the_deadline() {
         rig.front = None;
         assert_eq!(rig.probe(copy), [r#"work WriteClipboard("text")"#]);
         rig.pass(just_under(HANDLING_DEADLINE)).nothing();
-        let ended: &[&str] = if focused { &[] } else { &["abandon work"] };
+        let ended: &[&str] = if focused {
+            &[]
+        } else {
+            &["abandon work", "launch Listener"]
+        };
         assert_eq!(rig.pass(Duration::from_micros(1)), ended, "{focused}");
     }
 }
@@ -592,14 +606,14 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
 fn a_request_frees_its_reader_half_a_second_after_it_was_sent() {
     let mut rig = Rig::new();
     rig.goes_to(&[3]);
-    assert_eq!(
-        rig.does(|cx| cx.serve(APP)),
-        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
-    );
+    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
     call(&mut rig, 1).nothing();
     rig.step(Input::Probe(reads(3))).nothing();
     rig.pass(CHECK + CHECK / 2).nothing();
-    assert_eq!(rig.ready(APP), ["ask 40 Activate", "ask 40 Activate"]);
+    assert_eq!(
+        rig.ready(APP),
+        ["assign 40", "ask 40 Activate", "ask 40 Activate"]
+    );
     rig.pass(CHECK / 2).nothing();
     let (called, read) = (rig.asked[rig.asked.len() - 2].1, rig.last(APP));
     assert_eq!(rig.checked, [[called, read]; 2]);
@@ -625,7 +639,10 @@ fn a_withdrawn_request_in_the_way_is_stopped_whatever_withdrew_it() {
         }),
         ("out of time", |rig| {
             assert_eq!(call(rig, 1), ["ask 40 Activate"]);
-            assert_eq!(rig.pass(HANDLING_DEADLINE), ["cancel 40 Withdrawn"]);
+            assert_eq!(
+                rig.pass(HANDLING_DEADLINE),
+                ["cancel 40 Withdrawn", "launch Listener"]
+            );
         }),
         ("its window hung", |rig| {
             assert_eq!(call(rig, 1), ["ask 40 Activate"]);

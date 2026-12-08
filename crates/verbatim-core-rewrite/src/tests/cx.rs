@@ -97,7 +97,10 @@ fn a_ticket_dropped_in_a_change_ends_its_request_once() {
         did
     );
     rig.answer(APP, activated()).nothing();
-    rig.pass(verbatim_model::HANDLING_DEADLINE).nothing();
+    assert_eq!(
+        rig.pass(verbatim_model::HANDLING_DEADLINE),
+        ["launch Listener"]
+    );
     assert_eq!(rig.woke(), []);
 }
 
