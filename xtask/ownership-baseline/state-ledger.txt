@@ -394,7 +394,8 @@ Kind::Event.1: Option<MergeKey> -- owner
 ## crates/verbatim-core-rewrite/src/machinery/links.rs
 Peer::Outpost.0: ProcessRun -- owner
 LaunchTicket.0: PeerGeneration -- owner
-Open.0: PeerGeneration -- owner
+Open.generation: PeerGeneration -- owner
+Open.stray: Option<Stray> -- handle
 Integrity::Level.0: u32 -- owner
 ChildFacts::Listener.0: ListenerTold -- owner
 ChildFacts::Unassigned.0: UnassignedOutpost -- owner
@@ -617,6 +618,7 @@ Item::Launched.0: LaunchTicket -- owner
 Item::Launched.1: Resources -- owner
 Item::LaunchFailed.0: LaunchTicket -- owner
 Item::Exited.0: Exit -- owner
+Item::Strayed.0: PeerGeneration -- owner
 Exit.0: PeerGeneration -- owner
 ToCore::Item.0: Item -- owner
 ToCore::IoFailed.0: std::io::Error -- owner

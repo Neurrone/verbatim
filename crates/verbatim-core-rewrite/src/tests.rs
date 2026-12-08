@@ -234,12 +234,24 @@ impl Rig {
     }
 
     /// Hands Core `input`, as part of the step under way.
+    ///
+    /// # Panics
+    ///
+    /// When the step dropped a launched child's open pipe undischarged
+    /// ([`stray`]).
     fn run(&mut self, input: Input) {
+        let strayed = STRAYED.get();
         for effect in self.driver.step(input, self.now) {
             if let Some(line) = self.effect(effect) {
                 self.did.push(line);
             }
         }
+        // The count is modular by intent: only its change is read.
+        let dropped = STRAYED.get().wrapping_sub(strayed);
+        assert_eq!(
+            dropped, 0,
+            "Core dropped a launched child's open pipe undischarged"
+        );
         while let Some((peer, said)) = self.owed.pop() {
             self.sending(peer, said);
         }
@@ -490,7 +502,7 @@ impl Rig {
     fn child(&mut self, effect: Effect) -> String {
         match effect {
             Effect::ClosePipe(open) => {
-                let peer = open.generation();
+                let peer = open.close();
                 if !self.lingering.contains(&peer) {
                     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
                     self.shell.push_back(Input::Exited(peer, closed));
@@ -506,7 +518,7 @@ impl Rig {
                 }
                 if own || (pooled && !self.hold_pool) {
                     self.shell
-                        .push_back(Input::Launched(ticket.launched(), CHILD));
+                        .push_back(Input::Launched(ticket.launched(stray), CHILD));
                 } else {
                     self.launches.insert(generation, ticket);
                 }
@@ -726,7 +738,7 @@ impl Rig {
     #[track_caller]
     fn launched(&mut self, generation: PeerGeneration) -> Input {
         let ticket = self.launches.remove(&generation);
-        Input::Launched(ticket.expect("its launch is held").launched(), CHILD)
+        Input::Launched(ticket.expect("its launch is held").launched(stray), CHILD)
     }
 
     /// Core's shell says the launch of `generation`, which it holds,
@@ -842,6 +854,20 @@ impl Did {
             .map(String::as_str)
             .eq(expected.iter().copied())
     }
+}
+
+thread_local! {
+    /// How many launched children's open pipes were dropped undischarged on
+    /// this thread ([`stray`]).
+    static STRAYED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The rig's [`crate::Open`] drop hook: counts the drop, which the step
+/// under way fails on ([`Rig::run`]). A test's end drops what Core holds, as
+/// Core's process ends without closing its pipes, and is not checked.
+fn stray(_: PeerGeneration) {
+    // The count is modular by intent: only whether it moved is read.
+    STRAYED.set(STRAYED.get().wrapping_add(1));
 }
 
 impl Drop for Did {

@@ -462,7 +462,12 @@ answered `NotThere` whether or not its child has exited yet.
 generation it has just minted; the shell hands it back once, in
 `Input::LaunchFailed` or as the `Open` of `Input::Launched`. The child holds
 its `Open` while it is launched or up, and `Effect::ClosePipe` takes it, so
-no pipe is closed twice or before its child runs. `Shared::close` takes the
+no pipe is closed twice or before its child runs. The shell discharges it
+with `Open::close` as it closes the pipe; one dropped anywhere else is a
+defect, handed to the drop hook its maker gave `LaunchTicket::launched`:
+Core's shell logs it and ends the child, and the test rig and the scenario
+replay count it and fail the step that dropped it (a test's end, which
+drops what Core holds, is not checked). `Shared::close` takes the
 child out and matches its state once: an ending one is left as it is, one
 with no process yet is dropped with both halves of its end, and one launched
 or up is closed; a launch's failure and a start's deadline go through it too.

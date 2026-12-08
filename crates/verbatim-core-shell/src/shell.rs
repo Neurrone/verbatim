@@ -15,7 +15,7 @@ use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 
 use verbatim_core_rewrite::{
-    ChildKind, Driver, Effect, Input, Integrity, LaunchTicket, Open, ToChild, WorkDone,
+    ChildKind, Driver, Effect, Input, Integrity, LaunchTicket, ToChild, WorkDone,
 };
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
@@ -78,6 +78,9 @@ pub enum Item {
     LaunchFailed(LaunchTicket),
     /// A closing child's process exited, told by its wait.
     Exited(Exit),
+    /// A launched child's open pipe was dropped undischarged, a defect: the
+    /// child is ended ([`verbatim_core_rewrite::Open`]).
+    Strayed(PeerGeneration),
 }
 
 /// A closing child's exit, as its exit wait posts it: only the close that
@@ -317,8 +320,7 @@ impl<W: Windows> CoreShell<W> {
 
     /// Closes a child's pipe, which its launch opened, stops reading it,
     /// and waits for its exit.
-    fn close_pipe(&mut self, open: &Open, inline: &mut Vec<Input>) {
-        let generation = open.generation();
+    fn close_pipe(&mut self, generation: PeerGeneration, inline: &mut Vec<Input>) {
         let inbox = self.inbox.clone();
         let closed = self.table.close(generation, |child| {
             let exit = Exit(generation);
@@ -355,6 +357,32 @@ impl<W: Windows> CoreShell<W> {
         }
     }
 
+    /// Ends a child's process with Core's code.
+    fn end_child(&self, generation: PeerGeneration) {
+        let ended = self
+            .table
+            .child(generation)
+            .map(|child| child.terminate(ENDED_BY_CORE));
+        match ended {
+            Some(Ok(())) => {}
+            Some(Err(error)) => {
+                tracing::error!(target: DEFECT_TARGET, ?generation, %error, "a child could not be ended");
+            }
+            None => tracing::warn!(?generation, "an end of a child no longer held"),
+        }
+    }
+
+    /// Ends a child whose open pipe Core dropped undischarged, as Core ends
+    /// one: its pipe closed, its exit awaited, and its process ended. Core,
+    /// which holds the child no more, takes its exit as one of a
+    /// generation it does not hold.
+    fn strayed(&mut self, generation: PeerGeneration) -> Vec<Input> {
+        let mut inline = Vec::new();
+        self.close_pipe(generation, &mut inline);
+        self.end_child(generation);
+        inline
+    }
+
     /// Opens a program for its outpost, inline: one open by id, on which its
     /// creation time, a wait of zero and its integrity level are read.
     fn open(&self, generation: PeerGeneration, run: ProcessRun) -> Input {
@@ -383,7 +411,13 @@ impl<W: Windows> CoreShell<W> {
     /// pipe, and says it launched: then, if its writing end could not join
     /// Core's port, that its pipe ended.
     fn launched(&mut self, ticket: LaunchTicket, resources: Resources) -> Vec<Input> {
-        let open = ticket.launched();
+        let inbox = self.inbox.clone();
+        let open = ticket.launched(move |generation| {
+            tracing::error!(target: DEFECT_TARGET, ?generation,
+                "a launched child's open pipe was dropped undischarged; the child is ended");
+            // Core's thread has gone only as the process ends.
+            let _ = inbox.send(Item::Strayed(generation).into());
+        });
         let generation = open.generation();
         let (commands, messages, child, kind) = resources.into_parts();
         let pid = Pid(child.pid);
@@ -479,24 +513,12 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             Effect::Send(generation, message, window) => {
                 self.send(generation, &message, window, inline);
             }
-            Effect::ClosePipe(open) => self.close_pipe(&open, inline),
+            Effect::ClosePipe(open) => self.close_pipe(open.close(), inline),
             Effect::Launch(ticket, kind) => {
                 self.launcher.launch(ticket, kind, self.inbox.clone());
             }
             Effect::Open(generation, run) => inline.push(self.open(generation, run)),
-            Effect::EndChild(generation) => {
-                let ended = self
-                    .table
-                    .child(generation)
-                    .map(|child| child.terminate(ENDED_BY_CORE));
-                match ended {
-                    Some(Ok(())) => {}
-                    Some(Err(error)) => {
-                        tracing::error!(target: DEFECT_TARGET, ?generation, %error, "a child could not be ended");
-                    }
-                    None => tracing::warn!(?generation, "an end of a child no longer held"),
-                }
-            }
+            Effect::EndChild(generation) => self.end_child(generation),
             Effect::Check(windows) => {
                 let hung = windows.into_iter();
                 let hung = hung.filter(|(_, window)| self.windows.hung(*window));
@@ -557,6 +579,7 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
+            Waking::Item(Item::Strayed(generation)) => self.strayed(generation),
             Waking::Io(completion) => {
                 self.complete(&completion);
                 Vec::new()

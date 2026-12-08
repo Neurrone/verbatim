@@ -27,7 +27,7 @@ mod reader;
 pub mod report;
 mod speaker;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
@@ -588,12 +588,18 @@ impl Replay {
         }
     }
 
-    /// Steps Core, and does what it asks.
+    /// Steps Core, and does what it asks; stops when the step dropped a
+    /// launched child's open pipe undischarged ([`stray`]).
     fn core(&mut self, input: Input) {
         self.note(format_args!("Core takes {input:?}"));
+        let strayed = STRAYED.get();
         for effect in self.driver.step(input, Time(self.now.0)) {
             self.note(format_args!("Core does {effect:?}"));
             self.effect(effect);
+        }
+        // The count is modular by intent: only its change is read.
+        if STRAYED.get() != strayed {
+            self.stop("Core dropped a launched child's open pipe undischarged");
         }
         // The shell's wait reads Core's next wake after each step.
         self.wake_at = self.driver.next_due();
@@ -753,7 +759,7 @@ impl Replay {
                 self.outpost(generation, OutpostGiven::Due);
             }
         }
-        let launched = Input::Launched(ticket.launched(), Pid(pid));
+        let launched = Input::Launched(ticket.launched(stray), Pid(pid));
         self.send(self.now, Coming::Core(launched));
     }
     fn is_hung(&self, window: WindowHandle) -> bool {
@@ -773,4 +779,19 @@ impl Replay {
         let root_owner = platform.ancestor(front, Ancestor::RootOwner)?;
         Some(InUse::new(root_owner, focus.unwrap_or(facts).thread))
     }
+}
+
+thread_local! {
+    /// How many launched children's open pipes were dropped undischarged on
+    /// this thread ([`stray`]).
+    static STRAYED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The replay's [`verbatim_core_rewrite::Open`] drop hook: counts the drop,
+/// which the step under way stops at ([`Replay::core`]). The replay's end
+/// drops what Core holds, as Core's process ends without closing its pipes,
+/// and is not checked.
+fn stray(_: PeerGeneration) {
+    // The count is modular by intent: only whether it moved is read.
+    STRAYED.set(STRAYED.get().wrapping_add(1));
 }

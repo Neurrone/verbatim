@@ -84,7 +84,10 @@ crates/verbatim-reader-rules/src/text/mod.rs 3
 # client to UI Automation's callback threads and copies no fact (shells
 # design 3.4).
 crates/verbatim-reader-windows/src/events.rs 1
-crates/verbatim-scenario-replay/src/lib.rs 1
+# reason: an Open dropped inside Core's step calls its drop hook, a plain
+# function with no reference to the replay, as the world's unopened
+# elements do; the thread's count is the hand-off the step reads.
+crates/verbatim-scenario-replay/src/lib.rs 2
 crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2
 crates/verbatim-speech/src/manager.rs 4

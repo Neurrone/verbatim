@@ -105,6 +105,10 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
   `ENDED_BY_CORE` and is answered `Exited(EndedByCore)`.
 - `EndChild(generation)`: `TerminateJobObject` with `ENDED_BY_CORE`. Its
   `Exited` is the `ClosePipe` before it's.
+- An `Open` Core drops undischarged, a defect, logs it on the defect
+  target and posts `Item::Strayed` to Core's thread, which ends the child
+  as `ClosePipe` and `EndChild` would; Core takes its exit as one of a
+  generation it no longer holds.
 - `Check(windows)`: inline: the hung ones, and what is in use (the root
   owner of the window in front, a ghost taken as its hung window, and the
   thread with the keyboard focus), `None` with no window in front.
