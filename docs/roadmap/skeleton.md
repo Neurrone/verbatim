@@ -120,7 +120,7 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 - [ ] Logging and latency, designed before the protocol build so its messages carry what they need (Dickson, 2026-12-07): one logging setup for every process, with its files, levels and the defect channel that fails an end-to-end run, and Core's shell writing the reducer's decisions; each announcement carrying its cause's time and one trace id from the key's hook or the event's report through Core and the outpost's reads (with their calls and time) to speech queued and the first audio frame, as the old app's latency ledger does, so that `cargo xtask measure` and `verbatim-inspect latency` run against the rewrite and compare builds stage by stage; each fact recorded once between the logs, the latency record and the trace.
 - [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's root, world capture when wanted (design.md, "World capture", "The trace").
 - [ ] The trace's ring bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19); a dump never blocks a root.
-- [ ] A dump replays across all processes in the simulator, and becomes a permanent replay test at once.
+- [ ] A dump replays across all processes in scenario replay, and becomes a permanent replay test at once.
 - [ ] World capture: the snapshot policy, JSON Lines with a versioned header, raw calls and raw variants written with the parse applied only at replay.
 - [x] The test corpus kept current by a one-way converter per format change and a CI load check; ad-hoc dumps carry no compatibility.
 - [ ] The cost of world capture per event at the worst case (a terminal flood, a busy web page), measured before it stays on in live runs.
@@ -168,7 +168,7 @@ The prototype is the model's real test. A third change to the design of the queu
 - [x] The model's messages and their parse, with fixtures.
 - [x] Core's driver, queue, `Out` records and held views against scripted fake peers.
 - [x] The simulator over Core with fake peers.
-- [ ] The world server and `Platform`, the listener's and outpost's roots and executors under the simulator, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
+- [ ] The world server and `Platform`, the listener's and outpost's roots and executors under scenario replay, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
 - [ ] Headless NVDA on the same world, compared step by step.
 - [ ] World capture of mockapp's UI Automation dialog and the Explorer steps, checked against live NVDA captures.
 - [ ] The two worked examples built and their lines and outside touches measured against the 2-times target.
@@ -178,7 +178,7 @@ The prototype is the model's real test. A third change to the design of the queu
 Each tool, crate, command or harness the rewrite replaces, with its replacement and when it goes (Claude, 2026-12-03, from design.md).
 
 - [ ] `crates/verbatim-core` (today's Core, its event queue and its flight recorder): replaced by Core's `machinery/` and `features/<area>/`, the flight recorder by the trace; deleted in the deletion's order, after its tests' regression cases are carried.
-- [ ] `crates/verbatim-replay` and `cargo xtask replay` (a Core-only flight dump through the reducer): replaced by a trace dump replayed across every process in the simulator; deleted with Core.
+- [ ] `crates/verbatim-replay` and `cargo xtask replay` (a Core-only flight dump through the reducer): replaced by a trace dump replayed across every process in scenario replay; deleted with Core.
 - [ ] `crates/verbatim-outpost` and `crates/verbatim-outpost-logic`: replaced by the outpost's root, workers and executor generic over `Platform`; deleted in the deletion's order.
 - [ ] `crates/verbatim-listener` and `crates/verbatim-listener-logic`: replaced by the listener's root and executor; deleted in the deletion's order.
 - [ ] `crates/verbatim-supervisor`: replaced by Core's shell launching, holding and ending its children; deleted in the deletion's order.

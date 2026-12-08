@@ -4,7 +4,7 @@ The rewrite's Core, built beside [verbatim-core](verbatim-core.md), whose
 name it takes when that one is deleted (Claude, 2026-12-04). It holds the
 machinery every feature stands on, the committed focus included, and the
 features built so far: the announcement, behaviours, the default event
-handlers, edit fields and tree views. `features/probe.rs`, compiled only for the tests and the simulator
+handlers, edit fields and tree views. `features/probe.rs`, compiled only for the tests and the replay
 (the `sim` feature), holds the job and the record that stand in for a
 feature there.
 The rules and their reasons are in
@@ -97,7 +97,7 @@ A late result is asked for with `Cx::call`, `Cx::due_in` or
 `keep` puts the `Ticket` in a record, as the examples in the crate's own
 documentation show. A late result about the focus is asked with
 `Cx::call_focus`, whose `UnkeptFocus` only `keep_for` keeps ("The focus").
-`Cx::watch` exists only for the crate's tests and the simulator: the
+`Cx::watch` exists only for the crate's tests and the replay: the
 machinery's focus job opens the one watch a feature has.
 
 An `Unkept` borrows the job's `Cx` until it is dropped, so the job can't wait
@@ -286,10 +286,8 @@ which say-all holds as NVDA's reader object while the focus moves on; only
 `KeptPlan`, whose `asked()` gives its subject and plan for `Cx::ask`. Once
 its reader has ended, the ask is answered `NotThere` unsent.
 
-Tests and the simulator commit a focus with `Core::commit_focus_fixture`,
-which runs the commit's own transition. The simulator's disturbance commits
-one, not found, in the committed focus's window, so a `FocusNode` carried
-across a pump names an older commit.
+Tests and the replay commit a focus with `Core::commit_focus_fixture`,
+which runs the commit's own transition.
 
 ## Handling an event
 
@@ -669,8 +667,7 @@ a list of its own. A built feature's job is driven whole, as `tests/caret.rs`
 drives the caret job through each way it ends. The focus record is compared
 whole: `Focus::line_fields` gives every field of each line entry, and the
 tests compare those with the last focus accepted.
-[verbatim-sim](verbatim-sim.md) runs the same driver from a seed.
-Both keep each peer's side of the protocol in `verbatim-model`'s
+The rig keeps each peer's side of the protocol in `verbatim-model`'s
 `fixtures::Side`, so a batch naming an id the peer has released fails
 whichever test sent it.
 

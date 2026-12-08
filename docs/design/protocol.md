@@ -272,7 +272,7 @@ Already unwritable, kept as they are: `Batch::new` and decoding refuse a batch w
 
 Left as run-time refusals, each depending on the live object or on the port's progress, never on the request:
 
-- `Unsupported`, for the six steps whose executors are planned (Dickson, 2026-12-07) (`Activate` in the commands phase; `CompareSelection`, `Locate`, `MoveBySentence`, `FindText`, `ReadColours` in the product phase; `execute/text.rs` 217 to 220): a gap of the port, not of the request, and Core's tests and the simulator build `Activate` today (`verbatim-sim/src/jobs.rs`; `verbatim-core-rewrite/src/tests/front.rs`, `keys.rs`, `requests.rs`). Each refusal goes as its executor is built.
+- `Unsupported`, for the six steps whose executors are planned (Dickson, 2026-12-07) (`Activate` in the commands phase; `CompareSelection`, `Locate`, `MoveBySentence`, `FindText`, `ReadColours` in the product phase; `execute/text.rs` 217 to 220): a gap of the port, not of the request, and Core's tests build `Activate` today (`verbatim-core-rewrite/src/tests/front.rs`, `keys.rs`, `requests.rs`). Each refusal goes as its executor is built.
 - `NoText`: a text step on an object with no text interface. Not from the request: a `Subject::Msaa` or `Subject::Window` object may have IAccessible2 text or be an edit control read by window messages (the matrix's `ia2` and `messages` columns), and a UI Automation element may or may not have the text pattern.
 - `NoSuchUnit`: a unit the object's text API lacks (UI Automation has no sentence; IAccessible2 has).
 - `OutsideText`: a held point past the text's end now.
@@ -642,7 +642,7 @@ Tests it replaces, each run on the old code first where it pins behaviour kept:
 | `tests/requests.rs` 929 to 955, `tests/results.rs` 77 to 85, `tests/cull.rs` 61 to 63 | `Listen` items | `SpeechProgress` inputs |
 | `tests.rs` 301, 400, 668, 669 | the supervisor and speech children | the rig without them |
 | `verbatim-model/src/peer/tests.rs` and the serde round trips | `ToPeer`, `Item`, `EndReason` | the pair types |
-| `verbatim-sim` and `verbatim-scenario-replay` (`fake.rs`, `run.rs`, `shell.rs`; `lib.rs` 153, 526, 560 to 573; `speaker.rs`) | answering `Serve`, `Listen` and the desktop follow | the pair types; kept compiling and passing only |
+| `verbatim-scenario-replay` (`lib.rs` 153, 526, 560 to 573; `speaker.rs`) | answering `Serve`, `Listen` and the desktop follow | the pair types; kept compiling and passing only |
 | `verbatim-outpost-logic-rewrite/tests/protocol.rs`, `verbatim-listener-logic-rewrite/tests/protocol.rs` | refusals of `Serve`, `Listen`, root steps in batches; the desktop follow; registrations through the registering worker | decoding by state; `SetFilters`, `Watch`; `Register` and `Registered` |
 | `verbatim-reader-windows` worker start | the start panic | `StartFailed` |
 | `verbatim-win32` `a_wait_ends_at_its_wake_or_a_process_exit` | a waiter's wake and exit | the thread-pool wait's test; `open_to_wait`'s half kept |

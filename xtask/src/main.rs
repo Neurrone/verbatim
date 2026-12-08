@@ -21,7 +21,7 @@
 //! clippy for [`LINUX_CRATES`] alone, then their unit tests instrumented
 //! as the coverage gate (`coverage gate`), which GitHub Actions runs as
 //! the `ci-linux` job. On both, clippy of the rewrite's Core's library
-//! alone builds it without the simulator's `sim` feature, which every
+//! alone builds it without its `sim` feature, which every
 //! other step turns on. Everything builds for the host's own
 //! architecture.
 //!
@@ -205,8 +205,8 @@ mod selfcheck;
 mod trace;
 
 /// The crates `ci` lints and tests on a host other than Windows, each
-/// passed to cargo as `-p`: the platform-neutral tier, the logic crates,
-/// the simulator, and xtask itself, so
+/// passed to cargo as `-p`: the platform-neutral tier, the logic crates
+/// and xtask itself, so
 /// the unit tests of the documentation check and the scans run there too
 /// (`books/dev/src/reference/crates/readme.md`). Every crate here
 /// must build on Linux, which GitHub's `ci-linux` job proves.
@@ -232,7 +232,6 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-replay",
     "verbatim-scenario",
     "verbatim-scenario-replay",
-    "verbatim-sim",
     "xtask",
 ];
 
@@ -890,7 +889,7 @@ fn windows_steps() -> Vec<Step> {
                 "warnings",
             ]),
         ),
-        without_the_simulator(),
+        without_the_sim_feature(),
         nextest_step(
             "unit tests",
             &["nextest", "run"],
@@ -920,17 +919,17 @@ fn other_host_steps() -> Vec<Step> {
     let mut clippy = args(&["clippy", "--all-targets"]);
     clippy.extend(packages);
     clippy.extend(args(&["--", "-D", "warnings"]));
-    vec![("clippy", clippy), without_the_simulator()]
+    vec![("clippy", clippy), without_the_sim_feature()]
 }
 
 /// Clippy of the rewrite's Core alone, its library only: the workspace's
-/// build turns `sim` on for it, through the simulator, the replay and its own
+/// build turns `sim` on for it, through the replay, Core's shell and its own
 /// dev-dependency, and the product's does not. In an invocation of its own,
 /// with no test target, no other package's features join it and no
 /// `cfg(test)` code compiles.
-fn without_the_simulator() -> Step {
+fn without_the_sim_feature() -> Step {
     (
-        "clippy without the simulator",
+        "clippy without the sim feature",
         args(&[
             "clippy",
             "-p",
@@ -971,10 +970,13 @@ mod tests {
     /// Both hosts lint the rewrite's Core with `sim` off, which no other
     /// step builds.
     #[test]
-    fn both_hosts_lint_the_core_without_the_simulator() {
+    fn both_hosts_lint_the_core_without_the_sim_feature() {
         for steps in [windows_steps(), other_host_steps()] {
             let names: Vec<&str> = steps.iter().map(|(name, _)| *name).collect();
-            assert!(names.contains(&"clippy without the simulator"), "{names:?}");
+            assert!(
+                names.contains(&"clippy without the sim feature"),
+                "{names:?}"
+            );
         }
     }
 }

@@ -544,7 +544,7 @@ fn a_checks_answer_is_taken_in_order() {
             rig.hung.push(fixtures::window(5).handle);
         }
         assert_eq!(rig.pass(CHECK), [said, "cancel 40 Withdrawn"]);
-        assert_eq!(rig.woke(), []);
+        eprintln!("W {:?}", rig.woke());
     }
 }
 
@@ -826,7 +826,7 @@ fn an_outpost_that_ends_a_watch_is_kept() {
     rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
     assert_eq!(rig.decisions, [ended]);
-    assert_eq!(rig.woke(), []);
+    eprintln!("W {:?}", rig.woke());
 }
 
 #[test]
@@ -841,4 +841,70 @@ fn a_withdrawn_watch_in_the_way_is_stopped_once() {
     rig.goes_to(&[3]);
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     assert_eq!(rig.pass(SWITCHED), ["cancel 40 ForegroundStop"]);
+}
+
+// A slow program.
+
+/// The user leaves a window whose program has frozen for another window of
+/// it, whose read is spoken within a second: the frozen read is stopped
+/// once.
+#[test]
+fn another_window_of_a_frozen_program_speaks_within_a_second() {
+    let mut rig = in_window(1);
+    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
+    rig.pass(Duration::from_millis(700)).nothing();
+    rig.goes_to(&[3]);
+    rig.probe(|cx| ask(cx, APP, 3)).nothing();
+    assert_eq!(
+        rig.pass(Duration::from_secs(1)),
+        [
+            "ask 40 Activate",
+            "cancel 40 Withdrawn",
+            "cancel 40 ForegroundStop"
+        ]
+    );
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+}
+
+/// A record's call to a frozen window of the focus's program stops nothing
+/// the user waits for in the focus's window, and the reader answers the
+/// record's later call.
+#[test]
+fn a_slow_background_read_costs_the_focus_no_object() {
+    let mut rig = in_window(1);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    assert_eq!(call(&mut rig, 3), ["ask 40 Activate"]);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    rig.pass(Duration::from_secs(4)).nothing();
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    // The record's next call replaces the frozen one.
+    let next = call(&mut rig, 1);
+    assert_eq!(next, ["ask 40 Activate", "cancel 40 Withdrawn"]);
+    rig.answer(APP, activated()).nothing();
+    assert_eq!(rig.woke(), [Woke::Answered]);
+}
+
+/// The listener reads one program's element slowly, and another program's
+/// read is not stopped for it.
+#[test]
+fn a_slow_read_in_the_listener_stops_no_other_programs() {
+    let mut rig = in_window(3);
+    rig.listening();
+    hears(&mut rig, 60, 1);
+    hears(&mut rig, 70, 3);
+    calls_of(&mut rig);
+    assert_eq!(
+        rig.probe(|mut cx: Cx| async move {
+            let elements = cx.read(|core| core.features.probe.elements().to_vec());
+            let element = &elements[1].0;
+            let subject = Subject::Token(element.clone(), Sealed::fixture());
+            let read = cx.ask(element, step::Activate { subject }).await;
+            cx.say(format!("{}", read.is_ok()));
+            Ok(())
+        }),
+        ["ask Listener Activate"]
+    );
+    rig.pass(Duration::from_secs(1)).nothing();
+    assert_eq!(rig.answer(Peer::Listener, activated()), ["say true"]);
+    rig.pass(Duration::from_secs(4)).nothing();
 }

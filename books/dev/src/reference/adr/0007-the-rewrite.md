@@ -306,7 +306,7 @@ Goals served: correctness against NVDA, least verification, real API calls teste
 
 The goals pull against each other in three places:
 
-- Readable feature code against compiler guarantees. Async functions read like NVDA, but a paused job is not data. A dump is therefore an input log and a replay, not a saved state. Queue first keeps every record but a monitor still across a wait on a reader, but a value read from a monitor, or before "run what's pending", and carried across the wait is caught only by the simulator's world-change check. Explicit state machines would close both gaps, at the readability cost recorded above.
+- Readable feature code against compiler guarantees. Async functions read like NVDA, but a paused job is not data. A dump is therefore an input log and a replay, not a saved state. Queue first keeps every record but a monitor still across a wait on a reader, but a value read from a monitor, or before "run what's pending", and carried across the wait is caught only by the world-change check that Core's rig and scenario replay run, where a test or a recording changes the value across the wait. Explicit state machines would close both gaps, at the readability cost recorded above.
 - Full world capture against speed. Capturing everything NVDA needs, in every live run, costs time on the event path that has not been measured.
 - A small Core against crossings on the hot path. Every built-in extension's hook is a crossing to a host and back, and each read it makes is two more. The hot-path ruling keeps such crossings off the hot path. No Wasm call has been measured yet, so how much of NVDA can move to extensions within the budget is still an estimate.
 

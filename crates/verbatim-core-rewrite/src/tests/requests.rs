@@ -1222,3 +1222,38 @@ fn a_queued_jobs_question_is_not_sent_when_the_reader_it_names_ends() {
 fn unanswered(why: Unanswered) -> Woke {
     Woke::Unanswered(NotRead::Unanswered(why))
 }
+
+/// Core awaits each request its peers hold open, and no other.
+fn requests_agree(rig: &Rig, case: &str) {
+    let core: std::collections::BTreeSet<RequestNumber> =
+        rig.driver.dump().requests().iter().copied().collect();
+    let peers = rig
+        .peers
+        .values()
+        .flat_map(|side| side.open.iter().copied());
+    assert_eq!(core, peers.collect(), "{case}");
+}
+
+/// Through a watch opened, an answer, a cancel and a reader's end.
+#[test]
+fn core_and_its_peers_agree_on_the_requests_out() {
+    let mut rig = Rig::new();
+    watch_node(&mut rig);
+    requests_agree(&rig, "a follow open");
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    requests_agree(&rig, "an ask out");
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    requests_agree(&rig, "answered");
+    assert_eq!(
+        rig.change(|core| core.features.probe.keep_follow(None)),
+        ["cancel 40 Withdrawn"]
+    );
+    requests_agree(&rig, "the follow cancelled");
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    let generation = rig.generation(APP);
+    let ended = rig.step(Input::PipeEnded(generation));
+    assert_eq!(ended, ["close gone", "say ReaderEnded"]);
+    // Its process, and what it held open, are gone.
+    rig.peers.remove(&generation);
+    requests_agree(&rig, "its reader ended");
+}

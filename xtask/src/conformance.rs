@@ -563,7 +563,7 @@ fn read_stream(
             .window(&ask)
             .map_err(|error| format!("after chunk {index}, {error}"))?;
         let snapshot = reply.snapshot;
-        // As the simulator's replay reads: from the start alone. A window
+        // As a replay reads: from the start alone. A window
         // read that names a start and a height begins a screen above the
         // start, so the text from the start is read by itself, and the
         // start is the text's start when no row lies above it.

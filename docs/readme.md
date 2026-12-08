@@ -106,7 +106,7 @@ captures and troubleshooting.
   - [rewrite/design.md](design/rewrite/design.md) — the rewrite's design,
     holding every decision made for it: its goals and measures of success,
     its scope, the protocol, the records in each process, Core's queue, the
-    readers as reducers, held views, the simulator, the verification
+    readers as reducers, held views, the whole-run checks, the verification
     against NVDA, and the questions still open; with
     [rewrite/extensions-design.md](design/rewrite/extensions-design.md),
     the extensions design rewritten for it,

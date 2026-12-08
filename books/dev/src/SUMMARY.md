@@ -59,7 +59,6 @@
   - [verbatim-core](reference/crates/verbatim-core.md)
   - [verbatim-core-rewrite](reference/crates/verbatim-core-rewrite.md)
   - [verbatim-core-shell](reference/crates/verbatim-core-shell.md)
-  - [verbatim-sim](reference/crates/verbatim-sim.md)
   - [verbatim-replay](reference/crates/verbatim-replay.md)
   - [verbatim-world](reference/crates/verbatim-world.md)
   - [verbatim-reader-rules-rewrite](reference/crates/verbatim-reader-rules-rewrite.md)

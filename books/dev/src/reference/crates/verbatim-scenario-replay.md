@@ -14,7 +14,14 @@ at the end. `misses()` lists every read and deed that the recording does not
 answer, `speech_misses` what Verbatim said that the recording cannot time, `trace` every event, input and effect with its time, `said` what Verbatim
 said in each step, and `cancels` the keys that cancelled speech.
 
-Nothing is random, so a replay always goes the same way. Of the things due
+At the end, each reader is told what Core holds of its objects, as Core's
+next message would tell it (`Driver::held_view`), and the replay stops if the
+reader then keeps any other id, so a reader that keeps what Core let go of, or
+lets go of what Core holds, fails the replay.
+
+Nothing is random, so a replay always goes the same way:
+`each_recording_replays_the_same_twice` replays every recording twice and
+compares the traces line by line and the speech. Of the things due
 together, what is on its way to a process comes first, then Core's wake, then a
 reader's, then the marks and ends of speech, then what the world releases. A message takes no time.
 

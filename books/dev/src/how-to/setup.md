@@ -116,7 +116,7 @@ program.
 `check` prints the reached packages first, then runs the repository
 checks below and these steps, printing each one's time:
 
-- rustfmt, Clippy and Clippy of the rewrite's Core without the simulator
+- rustfmt, Clippy and Clippy of the rewrite's Core without its `sim` feature
   (when Core is reached) as `ci` runs them, which check only what changed,
   since cargo keeps the rest;
 - the unit tests of the reached packages, as nextest's `package()` filter

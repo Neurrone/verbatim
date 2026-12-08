@@ -302,8 +302,28 @@ impl Replay {
                     if !self.speaker.is_speaking() && subjects > 0 {
                         self.stop(format_args!("{subjects} subjects outlived their speech"));
                     }
+                    self.leaks();
                     return None;
                 }
+            }
+        }
+    }
+
+    /// At the end, tells each reader what Core holds of its objects, as
+    /// Core's next message to it would, and stops if the reader then keeps
+    /// any other id: a reader keeps only what Core's records name.
+    fn leaks(&mut self) {
+        let generations: Vec<PeerGeneration> = self.readers.keys().copied().collect();
+        for generation in generations {
+            let Some((view, held)) = self.driver.held_view(generation) else {
+                continue;
+            };
+            self.reader(generation, Given::Message(view));
+            let kept = self.readers.get(&generation).map(Reader::kept);
+            if kept.as_ref() != Some(&held) {
+                self.stop(format_args!(
+                    "{generation:?} keeps {kept:?}, where Core holds {held:?}"
+                ));
             }
         }
     }

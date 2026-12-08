@@ -24,7 +24,7 @@ use std::time::Instant;
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
 use crate::{
     SERIAL_TESTS, Step, args, cargo, ci_after_metadata, nextest_step, repository_checks, run_steps,
-    tiers, without_the_simulator,
+    tiers, without_the_sim_feature,
 };
 
 /// The commit a change is measured from, unless `--base` names another.
@@ -205,7 +205,7 @@ fn steps(reach: &Reach) -> Vec<Step> {
         ]),
     ));
     if reached.contains("verbatim-core-rewrite") {
-        steps.push(without_the_simulator());
+        steps.push(without_the_sim_feature());
     }
     let packages = reached
         .iter()
@@ -277,7 +277,7 @@ mod tests {
                 "verbatim-core-rewrite",
                 "crates/verbatim-core-rewrite/src/lib.rs",
             )],
-            &["verbatim-core-rewrite", "verbatim-sim"],
+            &["verbatim-core-rewrite", "verbatim-scenario-replay"],
         ));
         for same in ["rustfmt", "clippy", "doctests"] {
             assert_eq!(named(&leaf, same), named(&ci, same), "{same}");
@@ -291,7 +291,7 @@ mod tests {
                 "--workspace",
                 "-E",
                 &format!(
-                    "(package(=verbatim-core-rewrite) | package(=verbatim-sim)) & not ({SERIAL_TESTS})"
+                    "(package(=verbatim-core-rewrite) | package(=verbatim-scenario-replay)) & not ({SERIAL_TESTS})"
                 ),
             ])
             .as_slice()]
@@ -307,12 +307,12 @@ mod tests {
                 "1",
                 "-E",
                 &format!(
-                    "(package(=verbatim-core-rewrite) | package(=verbatim-sim)) & ({SERIAL_TESTS})"
+                    "(package(=verbatim-core-rewrite) | package(=verbatim-scenario-replay)) & ({SERIAL_TESTS})"
                 ),
             ])
             .as_slice()]
         );
-        assert_eq!(named(&leaf, "clippy without the simulator").len(), 1);
+        assert_eq!(named(&leaf, "clippy without the sim feature").len(), 1);
         assert_eq!(named(&leaf, "workspace-hack").len(), 0);
         assert_eq!(named(&leaf, "fault clippy").len(), 0);
         assert_eq!(named(&leaf, "fault tests").len(), 0);
@@ -322,7 +322,7 @@ mod tests {
             &["verbatim-audio", "mockapp"],
         ));
         assert_eq!(named(&manifest, "workspace-hack").len(), 0);
-        assert_eq!(named(&manifest, "clippy without the simulator").len(), 0);
+        assert_eq!(named(&manifest, "clippy without the sim feature").len(), 0);
         let fault_packages: BTreeSet<&str> = named(&manifest, "fault clippy")
             .into_iter()
             .chain(named(&manifest, "fault tests"))

@@ -1,6 +1,6 @@
 # The rewrite's design
 
-The design of Verbatim's rewrite: its goals and measures, its scope, the skeleton (the protocol, the records in each process, Core's queue, the readers as reducers, held views), the simulator, and the verification against NVDA. Every decision Dickson has made for the rewrite is here, in the section where its mechanism is described, marked "(Dickson, date)"; a section that opens with such a mark holds only his decisions of that date, unless a line is marked otherwise. Choices of Claude's are marked "(Claude, date)", and what still waits for anyone is under "Open".
+The design of Verbatim's rewrite: its goals and measures, its scope, the skeleton (the protocol, the records in each process, Core's queue, the readers as reducers, held views), the whole-run checks, and the verification against NVDA. Every decision Dickson has made for the rewrite is here, in the section where its mechanism is described, marked "(Dickson, date)"; a section that opens with such a mark holds only his decisions of that date, unless a line is marked otherwise. Choices of Claude's are marked "(Claude, date)", and what still waits for anyone is under "Open".
 
 Elsewhere, and not repeated here:
 
@@ -233,7 +233,7 @@ pub enum Outcome<R> { Result(R), Refused, NotThere, NotResponding, Ended }
   - When an utterance is spoken to its end, the speech root sends its last mark before `Ended`, even if the voice skipped it. Reason: speech that was cut off ends with `Ended` too, so `Ended` cannot run the skipped jobs. NVDA makes sure that each utterance ends with an index (`_ensureEndUtterance`). A job for the end of speech is a mark at its end.
   - Whatever cuts speech, a key's queued cut included, also drops the tickets of its marks. Reason: a mark reached just before the cut has its job in the line, which would read the next line after it.
   - Limit: speech that fails tells no job why it ended, so reading aloud would stop there. Say-all's design must cover it.
-  - Every utterance Core sent ends with exactly one `Ended { utterance }`, whether it was spoken to its end or dropped before or while speaking, by a cut, a `Cull` or a fence older than the newest key (Claude, 2026-12-04). So the driver's jobs for it always end, and the simulator checks it ("Invariants, checked every run").
+  - Every utterance Core sent ends with exactly one `Ended { utterance }`, whether it was spoken to its end or dropped before or while speaking, by a cut, a `Cull` or a fence older than the newest key (Claude, 2026-12-04). So the driver's jobs for it always end ("Whole-run checks").
 
 ### Parsing at the boundary
 
@@ -607,56 +607,30 @@ The same shape in the listener, each outpost and the hosts:
 - Remote operations: `verbatim-uia-rops` is Windows-specific, so `Platform` is cut above the programs, at the batch segment: the executor hands each run of fusable steps to `Platform::run_segment` (Claude, 2026-11-28). The Windows `Platform` runs it through `verbatim-uia-rops`' generator as programs, wherever a program can do the read; the simulator's `Platform` runs the same segment by ordinary calls, all served at one simulated instant, as one program would read ("Remote operations in the replay"). There is no interpreter of the instructions in the world server (Dickson, 2026-11-28).
 - Callbacks: a UI Automation or WinEvent callback is an I/O source. It makes no decision and keeps no record. It posts the event with the element in a `Transit` box to the root, which forwards the box to the application's check worker, which takes it into its arena; a `Transit` cannot be released except by a worker. The cost is one more thread hop per event, about two more wakes (estimate). The listener's background-event backlog measurement (ADR 0003) is repeated first, and the callback posts straight to the check worker only if that measurement misses its budget (Dickson, 2026-11-28).
 
-## The simulator
+## Whole-run checks
 
-### Its interface to each process's logic
+Core's own rules are checked in three places, none of which plays a peer from a seed (Dickson, 2026-12-08):
 
-- Each process's logic is a value implementing `Process`. Core's driver implements it around its async entries.
+- Core's rig (`crates/verbatim-core-rewrite/src/tests.rs`) runs the real driver against scripted peers and a scripted shell, one fixed sequence per test, each fault (a peer's end, a hang, a late answer, a reused process) stepped where the test puts it. It fails a test on any defect the test did not expect, on a wake that nothing acts on or that lies in the past, and on any step whose effects went unasserted.
+- Core's `sim` feature compiles two checks into the driver, which the rig and the replay both turn on: the world-change check of Core's async rule 4 logs `Defect::Carried`, and the decide check logs `Defect::DecidedLate`.
+- Scenario replay (`crates/verbatim-scenario-replay`) runs Core and the real readers' roots over a recording of a real application. It stops at any defect, malformed message or unusable input; at its end it tells each reader what Core holds of its objects and stops if the reader keeps any other id; and each recording is replayed twice, with the same trace and speech both times.
 
-  ```rust
-  trait Process {
-      type Input; type Effect; type Dump;
-      fn step(&mut self, input: Self::Input, now: Time) -> Vec<Self::Effect>;
-      fn next_due(&self) -> Option<Time>;
-      fn dump(&self) -> Self::Dump;          // records, stages, open requests, the last held view per reader
-  }
-  ```
+Crashes, hangs and floods in real applications are steps of end-to-end scenarios and of their recordings. Wasmtime's NaN canonicalisation is on in every build, so an extension's guest replays the same on another architecture.
 
-- The simulator owns everything else: the clock; one first-in, first-out queue per pipe, and the order across pipes; each worker slot's pending job and when it completes; process starts and ends; the world server; and a speech sink.
-- The shell-step function's `Io` trait has one production implementation and one simulator implementation, so the shells run unchanged. The code outside every simulation is the calls themselves: COM, UI Automation, hooks, pipe I/O, audio and engines.
-- Extension hosts are peers in it like any other, their guests run for real in Wasmtime with time and randomness served by the simulator, and Wasmtime's NaN canonicalisation is on in every build, so a trace replays on another architecture.
-
-### Seeds
-
-- A run is named by the world (a recorded file, or a generator and its seed), the schedule seed, the fault profile and the commit.
-- Each component draws from its own random stream, so a change in one stream does not reshuffle the others.
-- Every choice is recorded in a choice list. A failing run is shrunk by deleting and lowering choices, and the shrunk list is saved with the commit as a regression case.
-
-### Fault kinds
-
-- Message timing: delivery delay, and the order between pipes, each pipe kept in order.
-- Job timing: fast, slow past the request's due time, never (a hung call), and late after abandonment.
-- Process ends at any step: an outpost, an unassigned outpost, the listener or a host, including before its first `Ping` answer and during a batch.
-- An application exits at any step. A process id is reused by a new application after an exit.
-- World events, from the application model: an element gone between two calls; a focus event late, repeated, or from a second runtime identity; a reused runtime id; a window that hangs; floods at measured rates.
-- Timers falling due together.
-- The world-change check of Core's async rule 4.
-- Interleaving: an application's events arrive on both sides of the answers Core awaits, such as terminal output during a review press, because a call may itself raise one (Claude, 2026-12-04).
-
-### Invariants, checked every run
+### Invariants
 
 - A batch cancelled while it runs, or answered after Core let go of it, leaves no standing request, registration or unsent id at its reader once the world is quiet.
-- Every request has exactly one ending, whether an entry or a record owns it. At the end of a run, no `Out` record outlives its peer or its owner, and no request ended twice.
-- Every utterance Core sent has exactly one `Ended` from the speech root, spoken or dropped, so at the end of a run Core awaits no utterance (Claude, 2026-12-04).
+- Every request has exactly one ending, whether an entry or a record owns it. No `Out` record outlives its peer or its owner, and no request ends twice.
+- Every utterance Core sent has exactly one `Ended` from the speech root, spoken or dropped, so once speech is quiet Core awaits no utterance (Claude, 2026-12-04).
 - A waiting command or focus ends only a caret watch, and never a record's request.
-- A wait is given up only as "The front window" says. With no faults, a read for a live window is sent and answered, unless a check ends it.
+- A wait is given up only as "The front window" says. A read for a live window is sent and answered, unless a check ends it.
 - An id named in an `Ask` is one in its held view. No `NotThere` answers an id Core has a reference to, unless the world removed the element or the id was lost with an abandoned worker.
-- With the world quiet and a message sent, every reader's element count equals the ids in the last held view plus those sent after its `handled` position, less the elements marked `Lost`, so nothing leaks. A long generated world also asserts that every reader's element count stays under a fixed figure.
-- COM releases happen only in `Release` jobs. Structurally there is no other path, and the simulator counts them.
+- Told what Core holds, a reader keeps those ids and no others, so nothing leaks.
+- COM releases happen only in `Release` jobs; structurally there is no other path.
 - No completion from an old worker generation is applied.
 - Core's shell wakes for time only at the driver's next due, read after each step, so no wake-up is timed that nothing acts on.
 - With a bare `HeldView` sent once Core has stepped a reader's whole window beyond the `handled` it last sent, no reader waits on its window forever.
-- Determinism: the same seed gives the same choice list and the same decision log.
+- Determinism: the same recording gives the same trace and the same speech.
 - Liveness: with no hung call the queue drains, and with one the front entry ends at its due time. The one exception is blocking work on Core's side that has started, which ends only at its completion, once the user leaves the focus's window, or at a due time (`HANDLING_DEADLINE`) with no focus, so a hung clipboard owner holds the queue until then, as NVDA's synchronous copy freezes it (Claude, 2026-12-04).
 - The world-change check's rule about reads made before a wait.
 - Speech and decisions match the recording's snapshot.
@@ -1022,11 +996,11 @@ A pre-mortem of this design ranked the bug classes its own mechanisms invite. A 
 - the cited recording for every generated-world rule ("Line coverage and generated inputs");
 - the position accounting table ("Parsing at the boundary");
 - the ticket's drop answering its request and a reference's drop ("Who owns a request", "References and held views");
-- interleaving and the window's liveness invariant ("The simulator");
+- interleaving and the window's liveness invariant ("Whole-run checks");
 - the `Cancel` before an act and `not_after` ("An outpost");
 - the common dump window and the mid-run dump's replay ("The trace");
-- the long world's element-count assertion ("Invariants, checked every run");
-- Wasmtime's NaN canonicalisation ("The simulator");
+- the leak check at a replay's end ("Whole-run checks");
+- Wasmtime's NaN canonicalisation ("Whole-run checks");
 - one filter function, generated from the extension interface's types, for scope and the lock screen, and a bound on in-flight network imports per extension instance ([extensions-design.md](extensions-design.md));
 - reports and ratchets: held-view size and time per message at the worst case, cache-request property counts, overtaken utterances, and worlds a change invalidated, re-recorded only with a reason.
 

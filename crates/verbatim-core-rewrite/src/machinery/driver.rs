@@ -535,6 +535,26 @@ impl Driver {
         self.core().links.serving(peer)
     }
 
+    /// Tells the reader `generation` what Core holds of its objects, as the
+    /// held view of its next message would: the message, and the ids it
+    /// names. `None` once the reader is not up. A replay's end gives it the
+    /// reader, which then keeps those ids and no others.
+    #[cfg(feature = "sim")]
+    #[must_use]
+    pub fn held_view(
+        &mut self,
+        generation: PeerGeneration,
+    ) -> Option<(
+        crate::ToChild,
+        std::collections::BTreeSet<verbatim_model::peer::Id>,
+    )> {
+        let mut shared = self.cx.shared.borrow_mut();
+        let pair = shared.core.links.pair(generation)?;
+        let held = shared.tell_held(generation);
+        let ids = held.ids.clone();
+        Some((pair.held_view(held), ids))
+    }
+
     /// The process of `peer`'s child, from its launch until it ends.
     #[must_use]
     pub fn child_pid(&self, peer: Peer) -> Option<Pid> {

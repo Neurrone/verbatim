@@ -303,6 +303,34 @@ fn every_step_replays(replay: &mut Replay, world: &str, steps: u32) {
     assert_eq!(missed(replay, world), []);
 }
 
+/// A recording replayed twice does the same: the same trace, line for line,
+/// and the same speech.
+#[test]
+fn each_recording_replays_the_same_twice() {
+    let worlds = [
+        SWITCHING,
+        SWITCHING_AGAIN,
+        CARET,
+        CARET_AGAIN,
+        EXPLORER,
+        EXPLORER_AGAIN,
+    ];
+    for world in worlds {
+        let [first, second] = [(); 2].map(|()| {
+            let mut replay = replay(world);
+            while replay.release().is_some() {}
+            (
+                std::mem::take(&mut replay.trace),
+                format!("{:?}", replay.said),
+            )
+        });
+        let differs = first.0.iter().zip(&second.0).position(|(a, b)| a != b);
+        assert_eq!(first.0.len(), second.0.len(), "the trace's length");
+        assert_eq!(differs, None, "the first line that differs");
+        assert_eq!(first.1, second.1, "the speech");
+    }
+}
+
 #[test]
 fn every_step_of_switching_windows_replays() {
     every_step_replays(&mut replay(SWITCHING), SWITCHING, 3);

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_listener_logic_rewrite::{self as listener, Listener};
 use verbatim_model::event_kind::EventKind as Kind;
-use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, Time};
+use verbatim_model::peer::{FromListener, FromOutpost, Id, PeerGeneration, Time};
 use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -94,6 +94,15 @@ pub(crate) struct Done {
 pub(crate) type Stopped = String;
 
 impl Reader {
+    /// The ids Core may hold of its objects, lost or not.
+    pub(crate) fn kept(&self) -> BTreeSet<Id> {
+        let dump = match &self.root {
+            Root::Listener { root, .. } => root.dump(),
+            Root::Outpost { root, .. } => root.dump(),
+        };
+        dump.ids.into_iter().map(|(id, _)| id).collect()
+    }
+
     /// The listener, which registers at its start
     /// (`docs/design/protocol.md`, change 4). The replay's runs ignore no
     /// process: the recording holds none of Verbatim's own.
