@@ -9,14 +9,14 @@ The reviewer gets the diff and the item it implements, not the author's reasonin
 - Work outside the item's scope: a change the item does not call for.
 - A claim about NVDA that its pinned source or a capture contradicts.
 - A spoken expectation with no capture or cited source line behind it.
-- A test that accepts two outcomes, waits on time rather than evidence, runs a copy of Verbatim's own code, or passes when the behaviour it names is removed (`books/dev/src/reference/testing.md`). A check, simulator rule or tool is held to the same: it has been seen failing on the fault it is for, because 24 of the rewrite's first 189 bugs were checks that missed their fault or failed good work (Dickson, 2026-12-04).
+- A test that accepts two outcomes, waits on time rather than evidence, runs a copy of Verbatim's own code, or passes when the behaviour it names is removed (`books/dev/src/reference/testing.md`). A check, simulator rule or tool is held to the same: it has been seen failing on the fault it is for (Dickson, 2026-12-04).
 - A race hidden by a retry, a sleep or a bound added for one failure.
 - A wake-up, call into another process, lock or timer added on the event or speech path that the change does not account for.
 - State in the code that its design's state table does not list, or a flag or optional field that stands in for a state.
 - An addition to shared machinery (a kind of request or reply, a queue hook, a copied fact) that the change does not need.
 - A document that describes removed code, or a decision attributed to Dickson that he did not take.
 - A removal that something still depends on.
-- An ending nobody planned for. For each process, wait, watch, held key or file the change starts, the reviewer names what ends it on success, on failure, at its time limit, when its owner exits and when the user leaves; a missing one is a must-fix, because missed endings were the largest group of the rewrite's first 189 bugs, at 37 (Dickson, 2026-12-04).
+- An ending nobody planned for. For each process, wait, watch, held key or file the change starts, the reviewer names what ends it on success, on failure, at its time limit, when its owner exits and when the user leaves; a missing one is a must-fix (Dickson, 2026-12-04).
 - A fact the change writes, copies or judges whose other writers and readers are not accounted for. The reviewer lists them with a grep, inside the diff and outside it, and gives one sequence through each. A holder of the same fact that the change does not update is a must-fix, because 15 of 18 recent defects in the 2026-11-27 audit came from a reader or writer outside the diff.
 - A default (`unwrap_or`, `unwrap_or_default`, 0, the first index, an empty string) on a value that can be missing for a reason outside Verbatim's code: another process, the system, a file or the user.
 - A rule that decides a fact another function already decides. The change calls that function or replaces both.
