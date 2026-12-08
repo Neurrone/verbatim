@@ -10,16 +10,21 @@ use std::time::{Duration, Instant};
 use tracing::warn;
 use verbatim_model::UtteranceEnding;
 
+use super::records::Framing;
 use super::run::AudioLoop;
 use super::store::{MARGIN_MS, SAMPLES};
 use super::{FORMAT_CHANGED, pack_format, record_generation, source_capacity};
 use crate::fallback::Fallback;
 use crate::{AudioDevice, AudioError, DeviceFormat, Signal};
 
-/// Whether the mixer can play `format`: a source's capacity of it, with a
-/// device period's margin, fits the samples each source reserves. A
-/// format that does not is played as silence until the device reopens.
+/// Whether the mixer can play `format`: one frame of it fits a lane's
+/// block, and a source's capacity of it, with a device period's margin,
+/// fits the samples each source reserves. A format that does not is played
+/// as silence until the device reopens.
 fn fits(format: DeviceFormat) -> bool {
+    if Framing::of(format.channels).is_none() {
+        return false;
+    }
     let margin = u64::from(format.sample_rate)
         .saturating_mul(u64::try_from(MARGIN_MS).unwrap_or(u64::MAX))
         / 1_000;
@@ -39,8 +44,8 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
         .saturating_mul(usize::from(format.channels));
     audio.mix.clear();
     audio.mix.reserve(samples);
-    audio.tap_pending.clear();
-    audio.tap_pending.reserve(samples);
+    audio.queue.tap_pending.clear();
+    audio.queue.tap_pending.reserve(samples);
     if let Some(tap) = audio.tap.as_mut() {
         tap.opened(format, tap_signal);
     }
@@ -50,14 +55,14 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
             // the frames already converted for the old one, so every
             // utterance not yet ended fails.
             let ending = UtteranceEnding::Failed(FORMAT_CHANGED.to_owned());
-            for store in &mut audio.sources {
-                store.end_all(&ending);
+            for run in &mut audio.sources {
+                run.store.end_all(&ending);
             }
         }
         // Modular: records name only the generation's low bits.
         audio.generation = record_generation(audio.generation.wrapping_add(1));
-        for store in &mut audio.sources {
-            store.set_channels(usize::from(format.channels));
+        for run in &mut audio.sources {
+            run.store.set_channels(usize::from(format.channels));
         }
     }
     audio.format = format;
@@ -85,21 +90,21 @@ pub(crate) fn recover(
         error.unwrap_or_else(|| AudioError::Device("the device asked to be reopened".to_owned()));
     warn!(target: "verbatim::audio", %error, "reopening the audio device");
     device.stop();
-    audio.running = false;
-    audio.forget_clock();
-    audio.written = audio.played;
-    audio.tap_pending.clear();
-    let played = audio.played;
-    for store in &mut audio.sources {
-        store.rewind(played);
+    let queue = &mut audio.queue;
+    queue.device = queue.device.stopped();
+    queue.written = queue.played;
+    queue.tap_pending.clear();
+    let played = queue.played;
+    for run in &mut audio.sources {
+        run.store.discarded(played, true);
     }
     audio.fire(device.has_clock(), Instant::now());
     open(audio, device, tap_signal);
     audio.fire(device.has_clock(), Instant::now());
-    for (store, control) in audio.sources.iter_mut().zip(&audio.controls) {
-        store.released_now = false;
-        control.released.store(store.released, Ordering::Release);
-        control.room.set();
+    for run in &mut audio.sources {
+        let released = run.store.take_release_count();
+        run.control.released.store(released, Ordering::Release);
+        run.control.room.set();
     }
     audio.end_pass();
 }
@@ -111,9 +116,9 @@ pub(crate) fn recover(
 /// mixer stopped.
 pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Fallback) {
     device.stop();
-    audio.running = false;
-    for store in &mut audio.sources {
-        store.end_all(&UtteranceEnding::Cancelled);
+    audio.queue.device = audio.queue.device.stopped();
+    for run in &mut audio.sources {
+        run.store.end_all(&UtteranceEnding::Cancelled);
     }
     loop {
         audio.fire(device.has_clock(), Instant::now());
@@ -121,15 +126,15 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Fallback) {
         let done = audio
             .sources
             .iter()
-            .all(|store| store.nothing_retired() && !store.events_pending());
+            .all(|run| run.store.nothing_retired() && !run.store.events_pending());
         if done {
             break;
         }
         // The delivery thread wakes it once it has taken half the ring.
         device.wait(Duration::MAX);
     }
-    for control in &audio.controls {
-        control.room.set();
+    for run in &audio.sources {
+        run.control.room.set();
     }
     audio.delivery.set();
 }

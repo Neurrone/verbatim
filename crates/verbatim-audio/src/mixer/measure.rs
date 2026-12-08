@@ -74,8 +74,8 @@ fn the_audio_pass_fits_a_device_period_at_its_worst() {
     let (out, mut ring) = RingBuffer::new(OUTBOUND);
     let delivery = events.signal();
     let tap_signal = events.signal();
-    let MixerBuilder { sources, lanes, .. } = builder;
-    let mut audio = audio_loop(&builder.shared, &sources, lanes, out, &delivery, None);
+    let MixerBuilder { shared, sources, .. } = builder;
+    let mut audio = audio_loop(&shared, sources, out, &delivery, None);
     let mut device = Fallback::new(Box::new(Drained));
     recover::open(&mut audio, &mut device, &tap_signal);
 
@@ -110,7 +110,7 @@ fn the_audio_pass_fits_a_device_period_at_its_worst() {
         while ring.pop().is_ok() {}
     }
     // Every pass mixed and wrote a whole device queue.
-    assert_eq!(audio.written, (PASSES + 1) * u64::from(WORST.buffer_frames));
+    assert_eq!(audio.queue.written, (PASSES + 1) * u64::from(WORST.buffer_frames));
 
     times.sort_unstable();
     let median = times[times.len() / 2];

@@ -185,8 +185,13 @@ writes that state. It takes in records through lanes, single-producer,
 single-consumer rings of the `rtrb` crate whose push and pop are a
 bounds check, one slot read or write and one store of an index, with no
 lock, loop or wait (`mixer/records.rs` lists the records: a registration,
-frames whose samples follow in the speech lane's sample ring, a mark, a
-sound, a sound played at once or to its end, a finish and a failure). A
+a block of frames, a mark, a sound, a sound played at once or to its end,
+a finish and a failure). A block carries its samples inside the record,
+up to 480 of them in whole frames, so no record can name samples that are
+not there; the synth thread cuts a write into blocks, and the speech
+lane's 1,024 records hold more than a source's capacity at every format
+the mixer accepts. Each source is held with its store, its atomics and
+its lanes in one record, so nothing pairs them by number. A
 cancel and a pause are not records: the speech queue thread raises the
 source's cancel generation and sets its pause, and the audio thread reads
 both each pass, so the queue thread never waits and a cancel is never
@@ -253,8 +258,14 @@ per-pass buffer is allocated before the audio thread starts, or when the
 device opens: the stores at build, the mix and the tap's pending frames
 on the recovery path. The reserve also holds a 10 ms device period's
 margin beyond a source's capacity. A device that opens in a format
-larger than the reserve is refused, and speech is muted, played as
-silence, until the device reopens.
+larger than the reserve, or whose one frame is larger than a block, is
+refused, and speech is muted, played as silence, until the device
+reopens.
+
+The pass's cost at its worst, the largest format with the speech source
+full, is measured against the 10 ms device period by
+`the_audio_pass_fits_a_device_period_at_its_worst` (`mixer/measure.rs`),
+run in release as the module says.
 
 Positions. Each source numbers its frames from zero as they are written
 (source positions), and the mixer numbers the frames it writes to the

@@ -2,14 +2,20 @@
 //! carries in, and the records the outbound ring carries out to the
 //! delivery thread (`books/dev/src/explanation/design/ownership.md`).
 
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Instant;
 
 use verbatim_model::{TraceId, UtteranceId};
 
 use crate::PlaybackEvent;
+use crate::numbers::count_u64;
 
 /// One request from a producing thread, in its lane, in the order made.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a block of frames travels by value, so the audio thread has nothing to free; the lane's ring is allocated once"
+)]
 pub(crate) enum Record {
     /// An utterance that will be written next, registered under the
     /// source's cancel generation the queue thread gave it.
@@ -18,14 +24,12 @@ pub(crate) enum Record {
         trace_id: TraceId,
         generation: u64,
     },
-    /// `frames` frames of `utterance`, `samples` samples in the device
-    /// format of format generation `format`, which follow in the lane's
-    /// sample ring.
+    /// A block of `utterance`'s frames in the device format of format
+    /// generation `format`.
     Frames {
         utterance: UtteranceId,
         format: u64,
-        frames: u64,
-        samples: usize,
+        block: Block,
     },
     /// An index mark at the current end of `utterance`'s audio.
     Mark { utterance: UtteranceId, mark: u64 },
@@ -50,6 +54,90 @@ pub(crate) enum Record {
         utterance: UtteranceId,
         reason: String,
     },
+}
+
+/// Samples a block holds: 10 ms of a 48 kHz mono voice. A device format
+/// whose one frame is larger is played as silence (`recover::fits`).
+pub(crate) const BLOCK: usize = 480;
+
+/// Frames carried inside their record, so a record cannot name samples
+/// that are not there: whole frames, at most [`BLOCK`] samples of them.
+pub(crate) struct Block {
+    samples: [f32; BLOCK],
+    len: BlockLen,
+}
+
+/// How much of a block is filled, as [`Block::fill`] counted it.
+#[derive(Clone, Copy)]
+pub(crate) struct BlockLen {
+    samples: usize,
+    frames: u64,
+}
+
+/// How a lane cuts frames into blocks: frames of `channels` samples,
+/// `frames` of them to a block. Made only by [`Framing::of`], so a block
+/// always holds at least one frame.
+#[derive(Clone, Copy)]
+pub(crate) struct Framing {
+    channels: NonZeroUsize,
+    frames: NonZeroUsize,
+}
+
+impl Framing {
+    /// The framing of `channels` channels, or `None` when there are none or
+    /// one frame is larger than a block.
+    pub(crate) fn of(channels: u16) -> Option<Self> {
+        let channels = NonZeroUsize::new(usize::from(channels))?;
+        let frames = NonZeroUsize::new(BLOCK / channels)?;
+        Some(Self { channels, frames })
+    }
+
+    pub(crate) fn channels(self) -> NonZeroUsize {
+        self.channels
+    }
+
+    /// Frames a block holds.
+    pub(crate) fn block_frames(self) -> NonZeroUsize {
+        self.frames
+    }
+}
+
+impl Block {
+    /// A block of as many whole frames from the front of `from` as it
+    /// holds, with what is left of `from`. A partial frame at the end of
+    /// `from` is never taken.
+    pub(crate) fn fill(from: &[f32], framing: Framing) -> (Self, &[f32]) {
+        let frames = (from.len() / framing.channels).min(framing.frames.get());
+        let count = frames.saturating_mul(framing.channels.get());
+        // `frames` whole frames are within `from`.
+        let (taken, rest) = from.split_at(count);
+        let mut samples = [0.0; BLOCK];
+        for (sample, taken) in samples.iter_mut().zip(taken) {
+            *sample = *taken;
+        }
+        let block = Self {
+            samples,
+            len: BlockLen {
+                samples: taken.len(),
+                frames: count_u64(frames),
+            },
+        };
+        (block, rest)
+    }
+
+    /// The block's frames, interleaved.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`len.samples` is at most `BLOCK`: `fill` takes no more than a block holds"
+    )]
+    pub(crate) fn samples(&self) -> &[f32] {
+        &self.samples[..self.len.samples]
+    }
+
+    /// How many frames the block holds.
+    pub(crate) fn frames(&self) -> u64 {
+        self.len.frames
+    }
 }
 
 /// A sound's frames, converted on the producer's thread for the device
@@ -86,4 +174,41 @@ pub(crate) enum Outbound {
     Frames(Arc<[f32]>),
     /// A failure's reason, for an utterance already ended.
     Reason(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Frames are cut into blocks of whole frames, as many as a block
+    /// holds, and the rest is given back to cut next.
+    #[test]
+    fn a_block_takes_whole_frames_up_to_its_size_and_gives_back_the_rest() {
+        let framing = Framing::of(3).unwrap();
+        assert_eq!(framing.block_frames().get(), 160);
+        let frames: Vec<f32> = (0..1_000_u16).map(f32::from).collect();
+
+        let (block, rest) = Block::fill(&frames, framing);
+        assert_eq!(block.frames(), 160);
+        assert_eq!(block.samples(), &frames[..480]);
+        assert_eq!(rest, &frames[480..]);
+
+        let (block, rest) = Block::fill(rest, framing);
+        assert_eq!(block.samples(), &frames[480..960]);
+        // Forty samples are thirteen whole frames and one sample over,
+        // which stays behind.
+        let (block, rest) = Block::fill(rest, framing);
+        assert_eq!(block.frames(), 13);
+        assert_eq!(block.samples(), &frames[960..999]);
+        assert_eq!(rest, &frames[999..]);
+    }
+
+    /// A format with no channels, or whose one frame is larger than a
+    /// block, has no framing, so a block always has room for a frame.
+    #[test]
+    fn a_frame_larger_than_a_block_has_no_framing() {
+        assert!(Framing::of(0).is_none());
+        assert_eq!(Framing::of(480).unwrap().block_frames().get(), 1);
+        assert!(Framing::of(481).is_none());
+    }
 }

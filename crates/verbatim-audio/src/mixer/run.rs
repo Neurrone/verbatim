@@ -51,45 +51,98 @@ pub(crate) enum Pass {
     Shutdown,
 }
 
-/// One producer's lane, as the audio thread takes from it.
-pub(crate) struct LaneEnd {
-    /// The source it plays on.
-    pub(crate) source: usize,
+/// One producer's lane, as the audio thread takes from it: a ring of
+/// records, each carrying what it adds, frames included.
+pub(crate) struct LaneIn {
     pub(crate) records: Consumer<Record>,
-    /// The samples its frames records name, for the synth thread's lane.
-    pub(crate) samples: Option<Consumer<f32>>,
+}
+
+/// One source, as the audio thread runs it: its store, its atomics and the
+/// lanes that play on it, together, so nothing pairs them by number.
+pub(crate) struct SourceRun {
+    pub(crate) store: SourceState,
+    pub(crate) control: Arc<SourceShared>,
+    pub(crate) lanes: Vec<LaneIn>,
+}
+
+/// Whether the device runs, and whether it ran dry while an utterance was
+/// part-way through, with nothing written to it since. Running dry is an
+/// audible gap if more of that utterance then plays; an utterance whose
+/// trailing silence was trimmed also runs the device dry, harmlessly. The
+/// mark outlives the device stopping, since a device that ran dry is then
+/// stopped, and the gap is judged when more is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Device {
+    Stopped { ran_dry: bool },
+    Running { ran_dry: bool },
+}
+
+impl Device {
+    pub(crate) fn running(self) -> bool {
+        matches!(self, Self::Running { .. })
+    }
+
+    /// The device stopped, keeping whether it had run dry.
+    pub(crate) fn stopped(self) -> Self {
+        match self {
+            Self::Stopped { ran_dry } | Self::Running { ran_dry } => Self::Stopped { ran_dry },
+        }
+    }
+
+    fn ran_dry(self) -> bool {
+        match self {
+            Self::Stopped { ran_dry } | Self::Running { ran_dry } => ran_dry,
+        }
+    }
+}
+
+/// The device's queue as the audio thread keeps it: whether the device
+/// runs, the mix positions written and played, and, for the tap, the
+/// mixed frames written and not yet played.
+pub(crate) struct Queue {
+    pub(crate) device: Device,
+    /// Mix positions: frames written to the device, and played.
+    pub(crate) written: u64,
+    pub(crate) played: u64,
+    /// For the tap: mixed frames written to the device and not yet played,
+    /// from mix position `tapped` on.
+    pub(crate) tap_pending: VecDeque<f32>,
+}
+
+impl Queue {
+    /// Stops the device if it runs and takes back what it had queued.
+    /// Returns whether it ran, in which case the sources forget its clock.
+    fn discard(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) -> bool {
+        let ran = self.device.running();
+        if ran {
+            device.stop();
+            self.device = self.device.stopped();
+        }
+        self.written = self.played;
+        self.tap_pending.clear();
+        *queued = 0;
+        ran
+    }
 }
 
 /// The audio thread's state, which nothing else reads or writes.
 pub(crate) struct AudioLoop {
     pub(crate) shared: Arc<Shared>,
-    pub(crate) sources: Vec<SourceState>,
-    /// Each source's atomics, by the same index.
-    pub(crate) controls: Vec<Arc<SourceShared>>,
-    pub(crate) lanes: Vec<LaneEnd>,
+    pub(crate) sources: Vec<SourceRun>,
     pub(crate) out: Producer<Outbound>,
     /// The delivery thread's event.
     pub(crate) delivery: Arc<dyn Signal>,
     pub(crate) format: DeviceFormat,
     /// The format generation, as records name it.
     pub(crate) generation: u64,
-    /// Mix positions: frames written to the device, and played.
-    pub(crate) written: u64,
-    pub(crate) played: u64,
-    pub(crate) running: bool,
+    pub(crate) queue: Queue,
     /// The mix position at which the device's clock last started from zero.
     pub(crate) clock_base: u64,
-    /// The device ran dry while an utterance was part-way through. It is an
-    /// audible gap if more of that utterance then plays; an utterance whose
-    /// trailing silence was trimmed also runs the device dry, harmlessly.
-    pub(crate) ran_dry: bool,
     pub(crate) mix: Vec<f32>,
     pub(crate) tap: Option<Box<dyn AudioTap>>,
-    /// For the tap: mixed frames written to the device and not yet played,
-    /// from mix position `tapped` on.
-    pub(crate) tap_pending: VecDeque<f32>,
     pub(crate) tapped: u64,
-    pub(crate) underruns: u64,
+    /// The underruns sent to the delivery thread; the count itself is the
+    /// shared one, which only this thread writes.
     pub(crate) underruns_sent: u64,
     /// Something went into the outbound ring this pass.
     pub(crate) sent: bool,
@@ -111,14 +164,18 @@ impl AudioLoop {
             Ok(queued) => queued,
             Err(error) => return Pass::Recover(Some(error)),
         };
-        let mut queued = u64::from(queued).min(self.written.saturating_sub(self.played));
-        self.played = self.written.saturating_sub(queued);
+        let queue = &mut self.queue;
+        let mut queued = u64::from(queued).min(queue.written.saturating_sub(queue.played));
+        queue.played = queue.written.saturating_sub(queued);
         if reopen {
             return Pass::Recover(None);
         }
         self.feed_tap();
-        if self.running && queued == 0 && self.sources.iter().any(SourceState::mid_utterance) {
-            self.ran_dry = true;
+        if self.queue.device.running()
+            && queued == 0
+            && self.sources.iter().any(|run| run.store.mid_utterance())
+        {
+            self.queue.device = Device::Running { ran_dry: true };
         }
 
         self.drain(device, &mut queued);
@@ -131,11 +188,11 @@ impl AudioLoop {
         if frames > 0 {
             self.note_underrun();
             self.mix_sources(frames);
-            if !self.running {
+            let running = self.queue.device.running();
+            if !running {
                 // The device's clock starts again from zero at this frame.
-                self.clock_base = self.written;
+                self.clock_base = self.queue.written;
             }
-            let running = self.running;
             let result = device
                 .write(&self.mix)
                 .and_then(|()| if running { Ok(()) } else { device.start() });
@@ -144,17 +201,17 @@ impl AudioLoop {
                 return Pass::Recover(Some(error));
             }
             if self.tap.is_some() {
-                self.tap_pending.extend(self.mix.iter().copied());
+                self.queue.tap_pending.extend(self.mix.iter().copied());
             }
-            self.written = self.written.saturating_add(frames);
-            self.running = true;
-        } else if self.running && queued == 0 {
+            self.queue.written = self.queue.written.saturating_add(frames);
+            self.queue.device = Device::Running { ran_dry: false };
+        } else if self.queue.device.running() && queued == 0 {
             device.stop();
-            self.running = false;
+            self.queue.device = self.queue.device.stopped();
             self.forget_clock();
         }
         self.end_pass();
-        Pass::Wait(if self.running {
+        Pass::Wait(if self.queue.device.running() {
             PLAYING_WAIT
         } else {
             IDLE_WAIT
@@ -174,16 +231,17 @@ impl AudioLoop {
         let Some(tap) = self.tap.as_mut() else {
             return;
         };
-        if self.played > self.tapped {
-            let count = usize::try_from(self.played.saturating_sub(self.tapped))
+        let queue = &mut self.queue;
+        if queue.played > self.tapped {
+            let count = usize::try_from(queue.played.saturating_sub(self.tapped))
                 .unwrap_or(usize::MAX)
                 .saturating_mul(usize::from(self.format.channels));
-            let count = count.min(self.tap_pending.len());
-            if let Some(played) = self.tap_pending.make_contiguous().get(..count) {
+            let count = count.min(queue.tap_pending.len());
+            if let Some(played) = queue.tap_pending.make_contiguous().get(..count) {
                 tap.played(played, self.format);
             }
-            self.tap_pending.drain(..count);
-            self.tapped = self.played;
+            queue.tap_pending.drain(..count);
+            self.tapped = queue.played;
         }
     }
 
@@ -192,148 +250,89 @@ impl AudioLoop {
     /// any record and left the lane at most half full: a level, read after
     /// the drain, so a producer that found the lane full is woken by the
     /// first pass that leaves it half free, whenever it filled it.
+    ///
+    /// A failure discards the device's queue, which rewinds every source,
+    /// those before and after the failing one as well as itself, before the
+    /// next record is taken.
     fn drain(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
-        for index in 0..self.lanes.len() {
-            let Some(lane) = self.lanes.get(index) else {
-                continue;
-            };
-            let source = lane.source;
-            let capacity = lane.records.buffer().capacity();
-            let mut took: usize = 0;
-            while let Some(Ok(record)) = self.lanes.get(index).map(|lane| lane.records.peek()) {
-                if !self.admits(source, record) {
-                    break;
-                }
-                let Some(Ok(record)) = self.lanes.get_mut(index).map(|lane| lane.records.pop())
-                else {
-                    break;
-                };
-                took = took.saturating_add(1);
-                self.apply(index, source, record, device, queued);
-            }
-            let half_free = self
-                .lanes
-                .get(index)
-                .is_some_and(|lane| lane.records.slots() <= capacity / 2);
-            if took > 0
-                && half_free
-                && let Some(control) = self.controls.get(source)
-            {
-                control.room.set();
-            }
-        }
-    }
-
-    /// Whether source `source`'s store, and the outbound ring, have room
-    /// for what `record` adds.
-    fn admits(&self, source: usize, record: &Record) -> bool {
-        // Every lane's source is one of the sources the mixer was built
-        // with. A record for none is admitted, so `apply` drops it and the
-        // lane drains instead of stalling its producer.
-        let Some(store) = self.sources.get(source) else {
-            return true;
-        };
-        let ring = !self.out.is_full();
-        match record {
-            Record::Register { .. } => store.admits_register(),
-            Record::Frames { samples, .. } => store.admits_frames(*samples),
-            Record::Mark { .. } | Record::Finish { .. } => store.admits_event(),
-            Record::Sound { .. } | Record::Play { .. } => ring && store.admits_voice(),
-            Record::PlayToEnd { .. } => ring && store.admits_voice() && store.admits_register(),
-            Record::Fail { .. } => ring && store.admits_event(),
-        }
-    }
-
-    /// Carries out `record`, taken from lane `lane` for source `source`.
-    fn apply(
-        &mut self,
-        lane: usize,
-        source: usize,
-        record: Record,
-        device: &mut dyn AudioDevice,
-        queued: &mut u64,
-    ) {
         let generation = self.generation;
         let current = |format: u64| format == generation;
-        // Every lane's source is one of the sources the mixer was built
-        // with. A record for none is a logic bug, which stops a debug
-        // build; a release one drops the record, and a block's samples
-        // with it, so the lane drains instead of stalling its producer,
-        // since the audio thread cannot log.
-        let Some(store) = self.sources.get_mut(source) else {
-            debug_assert!(false, "a record on lane {lane} for no source {source}");
-            if let Record::Frames { samples, .. } = record
-                && let Some(Ok(chunk)) = self
-                    .lanes
-                    .get_mut(lane)
-                    .and_then(|lane| lane.samples.as_mut())
-                    .map(|ring| ring.read_chunk(samples))
-            {
-                chunk.commit_all();
-            }
-            return;
-        };
-        match record {
-            Record::Register {
-                utterance,
-                trace_id,
-                generation: registered,
-            } => store.register(utterance, trace_id, registered),
-            Record::Frames {
-                utterance,
-                format,
-                frames,
-                samples,
-            } => {
-                let current = current(format);
-                match self
-                    .lanes
-                    .get_mut(lane)
-                    .and_then(|lane| lane.samples.as_mut())
-                    .map(|ring| ring.read_chunk(samples))
-                {
-                    Some(Ok(chunk)) => {
-                        store.frames(utterance, frames, chunk.as_slices(), current);
-                        chunk.commit_all();
+        let mut index: usize = 0;
+        loop {
+            let (before, rest) = self.sources.split_at_mut(index);
+            // The end of the sources.
+            let Some((run, after)) = rest.split_first_mut() else {
+                return;
+            };
+            index = index.saturating_add(1);
+            let SourceRun {
+                store,
+                control,
+                lanes,
+            } = run;
+            for lane in lanes.iter_mut() {
+                let capacity = lane.records.buffer().capacity();
+                let mut took: usize = 0;
+                while let Ok(record) = lane.records.peek() {
+                    if !admits(store, !self.out.is_full(), record) {
+                        break;
                     }
-                    // A lane pushes its samples before the record that
-                    // names them, so they are there; were they not, the
-                    // frames are counted let go of, as discarded.
-                    _ => store.frames(utterance, frames, (&[], &[]), false),
+                    // The record just peeked at.
+                    let Ok(record) = lane.records.pop() else {
+                        break;
+                    };
+                    took = took.saturating_add(1);
+                    match record {
+                        Record::Register {
+                            utterance,
+                            trace_id,
+                            generation: registered,
+                        } => store.register(utterance, trace_id, registered),
+                        Record::Frames {
+                            utterance,
+                            format,
+                            block,
+                        } => store.frames(utterance, &block, current(format)),
+                        Record::Mark { utterance, mark } => store.mark(utterance, mark),
+                        Record::Sound { utterance, voice } => {
+                            let current = current(voice.format);
+                            store.voice(Some(utterance), voice, current, &mut self.out);
+                            self.sent = true;
+                        }
+                        Record::Play { voice } => {
+                            let current = current(voice.format);
+                            store.voice(None, voice, current, &mut self.out);
+                            self.sent = true;
+                        }
+                        Record::PlayToEnd {
+                            utterance,
+                            trace_id,
+                            voice,
+                        } => {
+                            let current = current(voice.format);
+                            store.play_to_end(utterance, trace_id, voice, current, &mut self.out);
+                            self.sent = true;
+                        }
+                        Record::Finish { utterance } => store.finish(utterance),
+                        Record::Fail { utterance, reason } => {
+                            // A failure discards the device's queue, so what
+                            // of the utterance had been queued is not heard
+                            // either.
+                            let ran = self.queue.discard(device, queued);
+                            let played = self.queue.played;
+                            for other in before.iter_mut().chain(after.iter_mut()) {
+                                other.store.discarded(played, ran);
+                            }
+                            store.discarded(played, ran);
+                            if let Some(reason) = store.fail(utterance, reason) {
+                                let _ = self.out.push(Outbound::Reason(reason));
+                                self.sent = true;
+                            }
+                        }
+                    }
                 }
-            }
-            Record::Mark { utterance, mark } => store.mark(utterance, mark),
-            Record::Sound { utterance, voice } => {
-                let current = current(voice.format);
-                store.voice(Some(utterance), voice, current, &mut self.out);
-                self.sent = true;
-            }
-            Record::Play { voice } => {
-                let current = current(voice.format);
-                store.voice(None, voice, current, &mut self.out);
-                self.sent = true;
-            }
-            Record::PlayToEnd {
-                utterance,
-                trace_id,
-                voice,
-            } => {
-                let current = current(voice.format);
-                store.play_to_end(utterance, trace_id, voice, current, &mut self.out);
-                self.sent = true;
-            }
-            Record::Finish { utterance } => store.finish(utterance),
-            Record::Fail { utterance, reason } => {
-                // A failure discards the device's queue, so what of the
-                // utterance had been queued is not heard either.
-                self.discard(device, queued);
-                if let Some(reason) = self
-                    .sources
-                    .get_mut(source)
-                    .and_then(|store| store.fail(utterance, reason))
-                {
-                    let _ = self.out.push(Outbound::Reason(reason));
-                    self.sent = true;
+                if took > 0 && lane.records.slots() <= capacity / 2 {
+                    control.room.set();
                 }
             }
         }
@@ -343,19 +342,15 @@ impl AudioLoop {
     /// generation or a changed pause discards the device's queue, then the
     /// cancel or the pause is applied against what has played.
     fn read_controls(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
-        let changed = self
-            .sources
-            .iter()
-            .zip(&self.controls)
-            .any(|(store, control)| {
-                control.cancel_generation.load(Ordering::Acquire) > store.generation
-                    || control.paused.load(Ordering::Acquire) != store.paused
-            });
+        let changed = self.sources.iter().any(|run| {
+            run.control.cancel_generation.load(Ordering::Acquire) > run.store.generation
+                || run.control.paused.load(Ordering::Acquire) != run.store.paused
+        });
         if !changed {
             return;
         }
         self.discard(device, queued);
-        for (store, control) in self.sources.iter_mut().zip(&self.controls) {
+        for SourceRun { store, control, .. } in &mut self.sources {
             let generation = control.cancel_generation.load(Ordering::Acquire);
             if generation > store.generation {
                 store.cancel_older(generation);
@@ -370,18 +365,11 @@ impl AudioLoop {
 
     /// Discards the device's queue and rewinds every source to what has
     /// played, so a request is carried out against what was heard.
-    pub(crate) fn discard(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
-        if self.running {
-            device.stop();
-            self.running = false;
-            self.forget_clock();
-        }
-        self.written = self.played;
-        self.tap_pending.clear();
-        *queued = 0;
-        let played = self.played;
-        for store in &mut self.sources {
-            store.rewind(played);
+    fn discard(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
+        let ran = self.queue.discard(device, queued);
+        let played = self.queue.played;
+        for run in &mut self.sources {
+            run.store.discarded(played, ran);
         }
     }
 
@@ -390,10 +378,10 @@ impl AudioLoop {
     /// room. A start waits for the device's clock when `clocked`, the
     /// device having one ([`AudioDevice::has_clock`]).
     pub(crate) fn fire(&mut self, clocked: bool, at: Instant) {
-        let played = self.played;
-        for (index, store) in self.sources.iter_mut().enumerate() {
-            let fired = store.fire(index, played, clocked, at, &mut self.out);
-            let flushed = store.flush_retired(&mut self.out);
+        let played = self.queue.played;
+        for (index, run) in self.sources.iter_mut().enumerate() {
+            let fired = run.store.fire(index, played, clocked, at, &mut self.out);
+            let flushed = run.store.flush_retired(&mut self.out);
             self.sent |= fired || flushed;
         }
     }
@@ -402,7 +390,8 @@ impl AudioLoop {
     /// device's clock has passed its first frame, and when, from one reading
     /// of the clock, read only while the device runs.
     fn heard_by_clock(&mut self, device: &mut dyn AudioDevice, at: Instant) {
-        if !self.running || !self.sources.iter().any(SourceState::awaits_clock) {
+        if !self.queue.device.running() || !self.sources.iter().any(|run| run.store.awaits_clock())
+        {
             return;
         }
         let Some(reading) = device.clock_position() else {
@@ -410,8 +399,10 @@ impl AudioLoop {
         };
         let rate = f64::from(self.format.sample_rate.max(1));
         let clock = self.clock_base.saturating_add(reading.frames);
-        for (index, store) in self.sources.iter_mut().enumerate() {
-            self.sent |= store.heard_by_clock(index, clock, rate, reading.age, at, &mut self.out);
+        for (index, run) in self.sources.iter_mut().enumerate() {
+            self.sent |= run
+                .store
+                .heard_by_clock(index, clock, rate, reading.age, at, &mut self.out);
         }
     }
 
@@ -421,12 +412,11 @@ impl AudioLoop {
     /// this still finds it set.
     fn publish_room(&mut self) {
         let capacity = source_capacity(self.format);
-        for (store, control) in self.sources.iter_mut().zip(&self.controls) {
-            if !store.released_now {
+        for SourceRun { store, control, .. } in &mut self.sources {
+            let Some(released) = store.take_release() else {
                 continue;
-            }
-            store.released_now = false;
-            control.released.store(store.released, Ordering::Release);
+            };
+            control.released.store(released, Ordering::Release);
             if capacity.saturating_sub(store.held()) >= capacity / 2 {
                 control.room.set();
             }
@@ -435,8 +425,8 @@ impl AudioLoop {
 
     /// Forgets every start waiting for the device's clock.
     pub(crate) fn forget_clock(&mut self) {
-        for store in &mut self.sources {
-            store.forget_clock();
+        for run in &mut self.sources {
+            run.store.forget_clock();
         }
     }
 
@@ -446,11 +436,11 @@ impl AudioLoop {
     /// means wait; each record wakes the audio thread).
     fn frames_to_mix(&self, queued: u64) -> u64 {
         let room = u64::from(self.format.buffer_frames).saturating_sub(queued);
-        let written = self.written;
+        let written = self.queue.written;
         let available = self
             .sources
             .iter()
-            .map(|store| store.mixable(written))
+            .map(|run| run.store.mixable(written))
             .max()
             .unwrap_or(0);
         let frames = room.min(available);
@@ -458,8 +448,8 @@ impl AudioLoop {
         let still_writing = self
             .sources
             .iter()
-            .any(|store| store.mixable(written) > 0 && store.writing_any());
-        if !self.running && frames < start_frames && still_writing {
+            .any(|run| run.store.mixable(written) > 0 && run.store.writing_any());
+        if !self.queue.device.running() && frames < start_frames && still_writing {
             0
         } else {
             frames
@@ -470,16 +460,14 @@ impl AudioLoop {
     /// it was part-way through is about to play, publishes the count, and
     /// sends it for the delivery thread to report while the ring has room.
     fn note_underrun(&mut self) {
-        if self.ran_dry && self.sources.iter().any(SourceState::mid_utterance) {
-            self.underruns = self.underruns.saturating_add(1);
-            self.shared
-                .underruns
-                .store(self.underruns, Ordering::Release);
+        if self.queue.device.ran_dry() && self.sources.iter().any(|run| run.store.mid_utterance())
+        {
+            self.shared.underruns.fetch_add(1, Ordering::AcqRel);
         }
-        self.ran_dry = false;
-        if self.underruns > self.underruns_sent && !self.out.is_full() {
-            let _ = self.out.push(Outbound::Underrun(self.underruns));
-            self.underruns_sent = self.underruns;
+        let underruns = self.shared.underruns.load(Ordering::Acquire);
+        if underruns > self.underruns_sent && !self.out.is_full() {
+            let _ = self.out.push(Outbound::Underrun(underruns));
+            self.underruns_sent = underruns;
             self.sent = true;
         }
     }
@@ -492,12 +480,25 @@ impl AudioLoop {
             .saturating_mul(channels);
         self.mix.clear();
         self.mix.resize(samples, 0.0);
-        let written = self.written;
-        for store in &mut self.sources {
-            store.mix_into(frames, written, &mut self.mix);
+        let written = self.queue.written;
+        for run in &mut self.sources {
+            run.store.mix_into(frames, written, &mut self.mix);
         }
         for sample in &mut self.mix {
             *sample = sample.clamp(-1.0, 1.0);
         }
+    }
+}
+
+/// Whether `store`, and the outbound ring when `ring` says it has room,
+/// have room for what `record` adds.
+fn admits(store: &SourceState, ring: bool, record: &Record) -> bool {
+    match record {
+        Record::Register { .. } => store.admits_register(),
+        Record::Frames { block, .. } => store.admits_frames(block.samples().len()),
+        Record::Mark { .. } | Record::Finish { .. } => store.admits_event(),
+        Record::Sound { .. } | Record::Play { .. } => ring && store.admits_voice(),
+        Record::PlayToEnd { .. } => ring && store.admits_voice() && store.admits_register(),
+        Record::Fail { .. } => ring && store.admits_event(),
     }
 }

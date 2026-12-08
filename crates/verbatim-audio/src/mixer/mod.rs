@@ -5,9 +5,9 @@
 //! audio thread owns the mixer's state, and nothing outside it reads or
 //! writes that state. Everything it takes in comes through queues built
 //! before it starts: each producing thread has a lane of its own, a
-//! single-producer, single-consumer ring of [records](records::Record) and,
-//! for the synth thread, of samples ([`Lane`], [`SpeechLane`]), whose push
-//! never waits; a cancel and a pause are counters the speech queue thread
+//! single-producer, single-consumer ring of [records](records::Record),
+//! which carry the synth thread's frames inside them ([`Lane`],
+//! [`SpeechLane`]), whose push never waits; a cancel and a pause are counters the speech queue thread
 //! sets ([`SourceControl`]). Everything it gives out leaves through one
 //! outbound ring to a delivery thread, which runs the playback listeners,
 //! logs, and frees what the audio thread is done with. The audio thread
@@ -57,7 +57,6 @@ mod room_waits;
 mod run;
 mod store;
 
-use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
@@ -74,8 +73,8 @@ use crate::{
     AudioDevice, AudioError, DeviceEvents, DeviceFormat, PcmFormat, Signal, SilentDevice,
     SilentWake, Sound, Waker,
 };
-use records::{NewVoice, Record};
-use run::{AudioLoop, LaneEnd, Pass};
+use records::{Block, Framing, NewVoice, Record};
+use run::{AudioLoop, Device, LaneIn, Pass, Queue, SourceRun};
 use store::SourceState;
 
 /// How far ahead of the device a source may write, beyond the device's own
@@ -261,7 +260,6 @@ pub struct MixerBuilder {
     make: MakeDevice,
     shared: Arc<Shared>,
     sources: Vec<BuiltSource>,
-    lanes: Vec<LaneEnd>,
     tap: Option<Box<dyn AudioTap>>,
     on_delivery_thread: Option<Box<dyn FnOnce() + Send>>,
 }
@@ -273,6 +271,7 @@ struct BuiltSource {
     listener: PlaybackListener,
     shared: Arc<SourceShared>,
     takes_frames: bool,
+    lanes: Vec<LaneIn>,
 }
 
 impl MixerBuilder {
@@ -301,7 +300,6 @@ impl MixerBuilder {
             make: Box::new(make),
             shared,
             sources: Vec::new(),
-            lanes: Vec::new(),
             tap: None,
             on_delivery_thread: None,
         }
@@ -330,6 +328,7 @@ impl MixerBuilder {
                 room_waits: room_waits::RoomWaits::default(),
             }),
             takes_frames: false,
+            lanes: Vec::new(),
         });
         key
     }
@@ -357,41 +356,35 @@ impl MixerBuilder {
     )]
     pub fn lane(&mut self, source: SourceKey) -> Lane {
         let (producer, consumer) = RingBuffer::new(SOUND_RECORDS);
-        self.lanes.push(LaneEnd {
-            source: source.0,
-            records: consumer,
-            samples: None,
-        });
+        let built = &mut self.sources[source.0];
+        built.lanes.push(LaneIn { records: consumer });
         Lane {
             shared: Arc::clone(&self.shared),
-            source: Arc::clone(&self.sources[source.0].shared),
+            source: Arc::clone(&built.shared),
             records: producer,
         }
     }
 
     /// The lane that writes utterances to `source`, for the one thread that
-    /// synthesizes them: a ring of records and a ring of samples, sized for
-    /// the source's capacity at the largest format the mixer accepts.
+    /// synthesizes them: a ring of records, whose blocks of frames hold
+    /// more than the source's capacity at every format the mixer accepts.
     #[expect(
         clippy::indexing_slicing,
         reason = "a SourceKey is made only by this builder's source(), and sources are never removed"
     )]
     pub fn speech_lane(&mut self, source: SourceKey) -> SpeechLane {
         let (records, record_end) = RingBuffer::new(SPEECH_RECORDS);
-        let (samples, sample_end) = RingBuffer::new(store::SAMPLES);
-        self.sources[source.0].takes_frames = true;
-        self.lanes.push(LaneEnd {
-            source: source.0,
+        let built = &mut self.sources[source.0];
+        built.takes_frames = true;
+        built.lanes.push(LaneIn {
             records: record_end,
-            samples: Some(sample_end),
         });
         SpeechLane {
             lane: Lane {
                 shared: Arc::clone(&self.shared),
-                source: Arc::clone(&self.sources[source.0].shared),
+                source: Arc::clone(&built.shared),
                 records,
             },
-            samples,
             converter: None,
             pushed: 0,
             utterance: None,
@@ -428,7 +421,6 @@ impl MixerBuilder {
             make,
             shared,
             sources,
-            lanes,
             tap,
             on_delivery_thread,
         } = self;
@@ -439,7 +431,7 @@ impl MixerBuilder {
             .iter()
             .map(|source| Arc::clone(&source.listener))
             .collect();
-        let audio = audio_loop(&shared, &sources, lanes, out, &delivery, tap);
+        let audio = audio_loop(&shared, sources, out, &delivery, tap);
         let delivery_thread = {
             let waker = shared.waker.clone();
             let delivery = Arc::clone(&delivery);
@@ -490,12 +482,11 @@ impl MixerBuilder {
 }
 
 /// The audio thread's state, before the device opens: built from the
-/// builder's sources and lanes, with the outbound ring's producer and the
-/// delivery thread's event.
+/// builder's sources, each with its lanes, with the outbound ring's
+/// producer and the delivery thread's event.
 fn audio_loop(
     shared: &Arc<Shared>,
-    sources: &[BuiltSource],
-    lanes: Vec<LaneEnd>,
+    sources: Vec<BuiltSource>,
     out: Producer<records::Outbound>,
     delivery: &Arc<dyn Signal>,
     tap: Option<Box<dyn AudioTap>>,
@@ -503,14 +494,13 @@ fn audio_loop(
     AudioLoop {
         shared: Arc::clone(shared),
         sources: sources
-            .iter()
-            .map(|source| SourceState::new(source.takes_frames))
+            .into_iter()
+            .map(|source| SourceRun {
+                store: SourceState::new(source.takes_frames),
+                control: source.shared,
+                lanes: source.lanes,
+            })
             .collect(),
-        controls: sources
-            .iter()
-            .map(|source| Arc::clone(&source.shared))
-            .collect(),
-        lanes,
         out,
         delivery: Arc::clone(delivery),
         format: DeviceFormat {
@@ -519,16 +509,16 @@ fn audio_loop(
             buffer_frames: 0,
         },
         generation: 0,
-        written: 0,
-        played: 0,
-        running: false,
+        queue: Queue {
+            device: Device::Stopped { ran_dry: false },
+            written: 0,
+            played: 0,
+            tap_pending: std::collections::VecDeque::new(),
+        },
         clock_base: 0,
-        ran_dry: false,
         mix: Vec::new(),
         tap,
-        tap_pending: std::collections::VecDeque::new(),
         tapped: 0,
-        underruns: 0,
         underruns_sent: 0,
         sent: false,
     }
@@ -635,6 +625,10 @@ impl SourceControl {
 }
 
 /// Why a lane refused a record.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a record carries its block of frames by value, so nothing is boxed for the audio thread to free"
+)]
 enum Refused {
     /// The mixer has stopped.
     Stopped,
@@ -652,6 +646,10 @@ pub struct Lane {
 
 impl Lane {
     /// Pushes `record` and wakes the audio thread.
+    #[expect(
+        clippy::result_large_err,
+        reason = "a full lane gives the record back, block and all, for the producer to push again"
+    )]
     fn push(&mut self, record: Record) -> Result<(), Refused> {
         if self.shared.stopped() {
             return Err(Refused::Stopped);
@@ -748,7 +746,6 @@ fn refusal(refused: &Refused) -> AudioError {
 /// source's room event when it is.
 pub struct SpeechLane {
     lane: Lane,
-    samples: Producer<f32>,
     converter: Option<ActiveConverter>,
     /// Frames pushed, in all.
     pushed: u64,
@@ -760,11 +757,12 @@ pub struct SpeechLane {
 }
 
 /// A converter, tied to the format generation and utterance it was built
-/// for.
+/// for, with how that generation's frames are cut into blocks.
 struct ActiveConverter {
     generation: u64,
     utterance: UtteranceId,
     converter: Converter,
+    framing: Framing,
 }
 
 impl SpeechLane {
@@ -808,39 +806,47 @@ impl SpeechLane {
     ) -> ControlFlow<()> {
         let (generation, device) = self.lane.shared.format();
         let generation = record_generation(generation);
-        let reusable = self.converter.as_ref().is_some_and(|active| {
+        let reusable = self.converter.take().filter(|active| {
             active.generation == generation && active.converter.source() == format
         });
-        if let Some(active) = self.converter.as_mut()
-            && reusable
-            && active.utterance != utterance
-        {
-            // A new utterance: whatever the last one left in the converter
-            // (it was cut off before finishing) is dropped.
-            active.converter.finish(&mut Vec::new());
-            active.utterance = utterance;
-        }
-        if !reusable {
+        let mut active = if let Some(mut active) = reusable {
+            if active.utterance != utterance {
+                // A new utterance: whatever the last one left in the
+                // converter (it was cut off before finishing) is dropped.
+                active.converter.finish(&mut Vec::new());
+                active.utterance = utterance;
+            }
+            active
+        } else {
+            // The published format is parsed here, where a lane first meets
+            // it: before the device opens it has no channels.
+            let Some(framing) = Framing::of(device.channels) else {
+                let reason = format!(
+                    "no device format to write to: {} channels",
+                    device.channels
+                );
+                self.fail(utterance, reason);
+                return ControlFlow::Break(());
+            };
             match Converter::new(format, device) {
-                Ok(converter) => {
-                    self.converter = Some(ActiveConverter {
-                        generation,
-                        utterance,
-                        converter,
-                    });
-                }
+                Ok(converter) => ActiveConverter {
+                    generation,
+                    utterance,
+                    converter,
+                    framing,
+                },
                 Err(error) => {
                     self.fail(utterance, error.to_string());
                     return ControlFlow::Break(());
                 }
             }
-        }
+        };
         let mut converted = std::mem::take(&mut self.converted);
         converted.clear();
-        if let Some(active) = self.converter.as_mut() {
-            active.converter.push(samples, &mut converted);
-        }
-        let flow = self.append(utterance, generation, device, &converted);
+        active.converter.push(samples, &mut converted);
+        let framing = active.framing;
+        self.converter = Some(active);
+        let flow = self.append(utterance, generation, device, framing, &converted);
         self.converted = converted;
         flow
     }
@@ -852,9 +858,11 @@ impl SpeechLane {
         utterance: UtteranceId,
         generation: u64,
         format: DeviceFormat,
+        framing: Framing,
         frames: &[f32],
     ) -> ControlFlow<()> {
-        let channels = NonZeroUsize::new(usize::from(format.channels)).unwrap_or(NonZeroUsize::MIN);
+        let channels = framing.channels();
+        let per_block = count_u64(framing.block_frames().get());
         let capacity = source_capacity(format);
         let mut offset = 0;
         loop {
@@ -870,7 +878,8 @@ impl SpeechLane {
             let room = capacity.saturating_sub(held);
             let left = count_u64(frames.len().saturating_sub(offset) / channels);
             let wanted = left.min(capacity / 2).max(1);
-            let ring = count_u64(self.samples.slots() / channels);
+            // The lane's free records, in frames, a block to each.
+            let ring = count_u64(self.lane.records.slots()).saturating_mul(per_block);
             if room.min(ring) < wanted || self.lane.records.is_full() {
                 self.lane.source.wait_for_room();
                 continue;
@@ -886,21 +895,24 @@ impl SpeechLane {
                 // `take` is at most the frames left, so this never happens.
                 return ControlFlow::Break(());
             };
-            if self.samples.push_entire_slice(piece).is_err() {
-                self.lane.source.wait_for_room();
-                continue;
+            // `take` frames fit the lane's free records, one block each.
+            let mut rest = piece;
+            while !rest.is_empty() {
+                let (block, left) = Block::fill(rest, framing);
+                rest = left;
+                let frames = block.frames();
+                let samples = block.samples().len();
+                let record = Record::Frames {
+                    utterance,
+                    format: generation,
+                    block,
+                };
+                if self.lane.push(record).is_err() {
+                    return ControlFlow::Break(());
+                }
+                self.pushed = self.pushed.saturating_add(frames);
+                offset = offset.saturating_add(samples);
             }
-            let record = Record::Frames {
-                utterance,
-                format: generation,
-                frames: take,
-                samples: count,
-            };
-            if self.lane.push(record).is_err() {
-                return ControlFlow::Break(());
-            }
-            self.pushed = self.pushed.saturating_add(take);
-            offset = offset.saturating_add(count);
         }
     }
 
@@ -949,14 +961,14 @@ impl SpeechLane {
             && active.utterance == utterance
         {
             active.converter.finish(&mut tail);
-            format = Some(active.generation);
+            format = Some((active.generation, active.framing));
         }
-        if let Some(generation) = format
+        if let Some((generation, framing)) = format
             && !tail.is_empty()
         {
             let (published, device) = self.lane.shared.format();
             if record_generation(published) == generation {
-                let _ = self.append(utterance, generation, device, &tail);
+                let _ = self.append(utterance, generation, device, framing, &tail);
             }
         }
         let _ = self.lane.push_waiting(Record::Finish { utterance });

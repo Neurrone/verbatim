@@ -25,10 +25,21 @@ pub(crate) const PERIOD: Duration = Duration::from_millis(10);
 /// Plays frames at real-time speed into silence.
 pub struct SilentDevice {
     queued: f64,
-    running_since: Option<Instant>,
+    state: Silent,
     wake: SilentWake,
-    /// Its format was refused since it last opened.
-    refused: bool,
+}
+
+/// Whether a silent device plays, and whether its format was refused.
+#[derive(Clone, Copy)]
+enum Silent {
+    /// Opened, or stopped since.
+    Stopped,
+    /// Started, and playing out its queue in real time from `since`, the
+    /// last time the queue was brought up to date.
+    Playing { since: Instant },
+    /// Its format was refused since it last opened: stopped, and counting
+    /// as a failed open until the next open, which alone leaves this state.
+    Refused,
 }
 
 /// What ends a silent device's wait: a flag and a condition variable, made
@@ -60,20 +71,19 @@ impl SilentDevice {
     pub fn waking(wake: SilentWake) -> Self {
         Self {
             queued: 0.0,
-            running_since: None,
+            state: Silent::Stopped,
             wake,
-            refused: false,
         }
     }
 
     /// Removes from the queue what real time has played since the last
     /// call.
     fn advance(&mut self) {
-        if let Some(since) = self.running_since {
+        if let Silent::Playing { since } = self.state {
             let now = Instant::now();
             let played = now.duration_since(since).as_secs_f64() * f64::from(SAMPLE_RATE);
             self.queued = (self.queued - played).max(0.0);
-            self.running_since = Some(now);
+            self.state = Silent::Playing { since: now };
         }
     }
 }
@@ -82,7 +92,7 @@ impl SilentDevice {
     /// Whether the device is playing (started, not stopped).
     #[must_use]
     pub fn is_playing(&self) -> bool {
-        self.running_since.is_some()
+        matches!(self.state, Silent::Playing { .. })
     }
 }
 
@@ -96,8 +106,7 @@ impl SilentDevice {
     /// Opens the device, which cannot fail: stopped, with nothing queued.
     pub(crate) fn open_silent(&mut self) -> DeviceFormat {
         self.queued = 0.0;
-        self.running_since = None;
-        self.refused = false;
+        self.state = Silent::Stopped;
         DeviceFormat {
             sample_rate: SAMPLE_RATE,
             channels: CHANNELS,
@@ -111,18 +120,19 @@ impl AudioDevice for SilentDevice {
         Ok(self.open_silent())
     }
 
-    /// Stops it, and counts as a failed open until the next open. Its one
+    /// Stops it, and counts as a failed open until the next open, a start
+    /// meanwhile leaving it stopped. Its one
     /// format fits the mixer, which so never refuses it, and it reports no
     /// evidence, so only a reopen asked for elsewhere opens it again.
     fn refuse(&mut self) {
-        self.stop();
-        self.refused = true;
+        self.queued = 0.0;
+        self.state = Silent::Refused;
     }
 
     /// Whether its format was refused since it last opened; its open
     /// cannot fail.
     fn open_failed(&self) -> bool {
-        self.refused
+        matches!(self.state, Silent::Refused)
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -138,19 +148,24 @@ impl AudioDevice for SilentDevice {
     }
 
     fn start(&mut self) -> Result<(), AudioError> {
-        if self.running_since.is_none() {
-            self.running_since = Some(Instant::now());
+        // A refused device stays refused until it opens again.
+        if let Silent::Stopped = self.state {
+            self.state = Silent::Playing {
+                since: Instant::now(),
+            };
         }
         Ok(())
     }
 
     fn stop(&mut self) {
-        self.running_since = None;
+        if let Silent::Playing { .. } = self.state {
+            self.state = Silent::Stopped;
+        }
         self.queued = 0.0;
     }
 
     fn wait(&mut self, timeout: Duration) {
-        let timeout = if self.running_since.is_some() {
+        let timeout = if self.is_playing() {
             timeout.min(PERIOD)
         } else {
             timeout
@@ -161,5 +176,33 @@ impl AudioDevice for SilentDevice {
             .wait_timeout_while(guard, timeout, |woken| !*woken)
             .unwrap_or_else(PoisonError::into_inner);
         *woken = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A refused device counts as a failed open until it opens again, and
+    /// a start meanwhile does not set it playing.
+    #[test]
+    fn a_refused_device_stays_refused_through_a_start_until_it_opens_again() {
+        let mut device = SilentDevice::new();
+        let _ = device.open_silent();
+        device.start().unwrap();
+        assert!(device.is_playing());
+        device.refuse();
+        assert!(device.open_failed());
+        assert!(!device.is_playing());
+
+        device.start().unwrap();
+        assert!(device.open_failed());
+        assert!(!device.is_playing());
+
+        let _ = device.open_silent();
+        assert!(!device.open_failed());
+        assert!(!device.is_playing());
+        device.start().unwrap();
+        assert!(device.is_playing());
     }
 }

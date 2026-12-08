@@ -567,6 +567,14 @@ with index marks cut off or failed costs one post to the reducer and
 one recorded step; the time, the clipboard's result, sounds and a menu's
 end each take one thread hop and one step.
 
+### The audio pass
+
+Each pass of the mixer's audio thread must fit one 10 ms device period.
+Its worst case, the largest format the mixer accepts with the speech
+source full, is measured in release by
+`the_audio_pass_fits_a_device_period_at_its_worst`
+([verbatim-audio](crates/verbatim-audio.md)), which pins the budget.
+
 ### A flight-recorder dump
 
 A dump takes the recorder's lock, which the reducer takes for every

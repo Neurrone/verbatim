@@ -27,7 +27,7 @@ use std::time::Instant;
 use rtrb::Producer;
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 
-use super::records::{NewVoice, Outbound};
+use super::records::{Block, NewVoice, Outbound};
 use crate::PlaybackEvent;
 use crate::numbers::{count_u64, u64_to_f64};
 
@@ -165,9 +165,10 @@ pub(crate) struct SourceState {
     pub(crate) generation: u64,
     /// Frames of the source's lane let go of, played or discarded, in the
     /// lane's own count: what the producer compares its count with.
-    pub(crate) released: u64,
-    /// Frames were let go of this pass.
-    pub(crate) released_now: bool,
+    released: u64,
+    /// Frames were let go of since [`take_release`](Self::take_release)
+    /// last published the count.
+    released_now: bool,
 }
 
 impl SourceState {
@@ -253,8 +254,7 @@ impl SourceState {
         });
     }
 
-    /// Takes `frames` frames of `utterance` from `samples`, or discards
-    /// them when the utterance no longer accepts frames or `current` is
+    /// Takes `block`'s frames of `utterance`, or discards them when the utterance no longer accepts frames or `current` is
     /// false (they are in a device format no longer in use). Frames in an
     /// old format for an utterance still being written fail it: it was
     /// registered after the device changed format, its audio converted
@@ -262,10 +262,10 @@ impl SourceState {
     pub(crate) fn frames(
         &mut self,
         utterance: UtteranceId,
-        frames: u64,
-        samples: (&[f32], &[f32]),
+        block: &Block,
         current: bool,
     ) {
+        let frames = block.frames();
         if !current {
             self.release_count(frames);
             if let Some(index) = self
@@ -292,8 +292,7 @@ impl SourceState {
                 kind: Kind::Start,
             });
         }
-        self.data.extend(samples.0.iter().copied());
-        self.data.extend(samples.1.iter().copied());
+        self.data.extend(block.samples().iter().copied());
         self.write_end = self.write_end.saturating_add(frames);
     }
 
@@ -513,6 +512,19 @@ impl SourceState {
         usize::try_from(position.saturating_sub(self.data_start))
             .unwrap_or(usize::MAX)
             .saturating_mul(self.channels)
+    }
+
+    /// The count of frames let go of, when frames were let go of since it
+    /// was last taken: what the producer is to be told.
+    pub(crate) fn take_release(&mut self) -> Option<u64> {
+        std::mem::take(&mut self.released_now).then_some(self.released)
+    }
+
+    /// The count of frames let go of, taken whether or not any were let go
+    /// of since: for the recovery path, which tells every producer.
+    pub(crate) fn take_release_count(&mut self) -> u64 {
+        self.released_now = false;
+        self.released
     }
 
     /// Counts `frames` more frames let go of.
@@ -757,6 +769,16 @@ impl SourceState {
                 break;
             }
         }
+    }
+
+    /// The device's queue was discarded with mix position `played` heard:
+    /// rewinds to it, and forgets the device's clock when the device ran,
+    /// since it was stopped.
+    pub(crate) fn discarded(&mut self, played: u64, ran: bool) {
+        if ran {
+            self.forget_clock();
+        }
+        self.rewind(played);
     }
 
     /// Discards every frame from source position `from` onward.
