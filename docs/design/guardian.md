@@ -148,12 +148,12 @@ The count lives for the guardian's life; starting Verbatim again starts a new co
 - **On a crash or a panic**, Core's unhandled-exception filter, or the panic hook on any thread but the hook thread, claims the crash record through the `OnceLock` (a second crashing thread waits forever), fills it, sets `snapshot_wanted` and waits up to 2 seconds. The guardian takes `PssCaptureSnapshot`, which takes milliseconds, sets `snapshot_taken`, waits for Core's exit (ending it after 2 seconds), restarts, and only then writes the minidump from the snapshot on a short-lived low-priority thread, because the dump takes hundreds of milliseconds and would break the 1-second budget.
 - **On a hang**, the guardian snapshots with no record.
 - **What it holds**: the snapshot's threads and stacks, with the trace's window written beside it from the ring's section (section 2.3).
-- **Where**: `dumps\core-<UTC time>-<reason>.dmp`, keeping the 10 newest.
+- **Where**: `dumps\core-<UTC time>-<reason>.dmp`, keeping the 10 newest; the default kept on users' machines is set in the installation phase (Dickson, 2026-12-08).
 - **A fast-fail** (Rust's `abort`, a double panic, heap corruption) skips every filter and goes to Windows Error Reporting. The guardian suppresses Windows Error Reporting's dialog for Core, so a fast-fail never leaves a dialog waiting for a user who cannot see it, and still restarts Core from its exit as for any crash. Such a crash cannot be dumped from outside; its trace is still read from the ring's section.
 
 ## 10. The 1-second silence budget
 
-Measured from Core's death to the first audio frame of the focus utterance (decided: 1 second, no announcement).
+Measured from Core's death to the first audio frame of the focus utterance, after a panic with no reader stuck (decided: 1 second, no announcement; the best case, Dickson, 2026-12-08). A hang adds its detection, about 3 seconds, and a stuck reader the clean wait and the 2-second bound (section 7); those are figures of their own, not inside this budget.
 
 - At Core's start, Core's shell launches the listener, Verbatim's own outpost and the unassigned outposts, and the speech root opens the WASAPI device and starts its synthesizer host while Core starts; facts outposts report wait in Core's port, as now.
 - The budget includes the old generation's end (section 7), the guardian's launch (about 15 ms, to be measured), Core's startup and the speech root's start.
@@ -164,7 +164,7 @@ Measured from Core's death to the first audio frame of the focus utterance (deci
 
 - Developers run `target\debug\verbatim.exe` and attach a debugger to `verbatim-core.exe`, which the guardian then does not judge.
 - The end-to-end harness launches `verbatim.exe` through the agent. `verbatim-core.exe` joins the staged and crash-dump images and `dumps\core-*.dmp` is collected; Core's pid comes from the control-plane status; a scenario that injected no fault fails on any abnormal exit of `verbatim-core.exe`.
-- The developer endpoint gains `InjectFault` (a panic on Core's thread, a panic in Core's shell I/O, a Core crash, a Core hang). New scenarios pin the restart after a panic on Core's thread, in Core's shell I/O and on another Core thread, the held keys released before it, its time to speech, and the breaker. Each gets its row in `books/dev/src/reference/test-coverage.md`, and `cargo xtask e2e-durations` runs after its GitHub run.
+- The developer endpoint gains `InjectFault`, in the developer endpoint only and never in a release build's control plane, so no outside client can crash Verbatim (Dickson, 2026-12-08): a panic on Core's thread, a panic in Core's shell I/O, a Core crash or a Core hang. New scenarios pin the restart after a panic on Core's thread, in Core's shell I/O and on another Core thread, the held keys released before it, its time to speech, and the breaker. Each gets its row in `books/dev/src/reference/test-coverage.md`, and `cargo xtask e2e-durations` runs after its GitHub run.
 
 ## 12. Timeouts
 
