@@ -1,38 +1,141 @@
-//! The keyboard hook's two callbacks, which run on the hook thread
-//! (`books/dev/src/explanation/design/ownership.md`):
-//! the speech effect of a key, and the reports of what
-//! each caused, each turned into its commands for the reducer and posted
-//! to the reducer's port, in the order the hook decided them, with nothing
-//! between the hook and the port to reorder them.
+//! Where the hook thread sends what each key caused ([`KeyPorts`]): each
+//! key's effect on speech to the speech queue's port, and each report
+//! turned, on the hook thread, into its commands for the reducer and
+//! posted to the reducer's port, in the order the hook decided them, with
+//! nothing between the hook and the ports to reorder them.
 //!
-//! Nothing here blocks or takes a lock: the lookups are in tables made
-//! when the hook starts and never changed, the posts are completion-port
-//! posts, and `cargo xtask ci` checks this module as it checks the hook's
-//! own (`xtask/src/ownership.rs`, the hook rule).
+//! The hook is given this one concrete type rather than callbacks, so that
+//! no code that blocks can be handed to the hook thread: the lookups are
+//! in tables made when the hook starts and never changed, the posts are
+//! completion-port posts, and `cargo xtask ci` checks this module as it
+//! checks the hook's own (`xtask/src/ownership.rs`, the hook rule).
 //!
 //! A post a port refuses, which only a system out of memory does, is kept
 //! on the hook thread and posted again ahead of the next key's posts
-//! ([`Ports`]), with no lock and no timer.
+//! ([`Posts::post`]), with no lock and no timer.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use verbatim_input::{EmittedGesture, KeySpeechEffect, ScriptAction, Tables};
 use verbatim_model::request::{Press, PressAction, QueueInput};
+use verbatim_model::stroke::HeldStroke;
 use verbatim_model::{Arrival, CaretKey, CaretMotion, Input, KeySeq, Script, TraceId};
 use verbatim_process::port_queue::Poster;
 use verbatim_speech::SpeechControl;
 
-use crate::latency::LatencyLedger;
-use verbatim_input_windows::KeyReport;
+use crate::KeyReport;
 
-use crate::ShellCommand;
+/// What the hook posts to the reducer's port. The shell's own command
+/// type converts from it (`From<KeyCommand>`).
+#[derive(Debug)]
+pub enum KeyCommand {
+    /// An input for the reducer, stamped where it was made.
+    Input(Box<Arrival>),
+    /// An end-to-end harness's numbered key stroke has been handled by the
+    /// hook (`verbatim_input::harness`): everything it caused is ahead of
+    /// this in line.
+    Handled(u64),
+}
+
+/// The last key the hook saw: its time in microseconds since the Unix
+/// epoch shifted left one bit, the low bit set when it typed text, so the
+/// hook thread stores both at once without a lock; zero before the first
+/// key. The latency line times the speech queued after it from it.
+#[derive(Debug, Default)]
+pub struct LastKey(AtomicU64);
+
+impl LastKey {
+    /// No key seen yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records that the hook saw a key at `at_us`, and whether it typed
+    /// text.
+    pub fn saw(&self, at_us: u64, typed: bool) {
+        self.0
+            .store(at_us << 1 | u64::from(typed), Ordering::Relaxed);
+    }
+
+    /// The last key seen, its time and whether it typed text; `None`
+    /// before the first.
+    #[must_use]
+    pub fn get(&self) -> Option<(u64, bool)> {
+        let word = self.0.load(Ordering::Relaxed);
+        (word != 0).then_some((word >> 1, word & 1 == 1))
+    }
+}
+
+/// What the hook thread carries out for each key: its effect on speech,
+/// then its reports.
+pub(crate) trait Outlet: Send {
+    /// Carries out a key press's effect on speech, for key `key_seq`.
+    fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq);
+    /// Takes what a key caused, after its effect on speech.
+    fn report(&mut self, report: KeyReport);
+}
+
+/// Where the hook thread sends what each key caused: the reducer's port,
+/// the speech queue's, the fixed tables a gesture is looked up in, and
+/// the last key the latency line reads. Owned by the hook thread.
+pub struct KeyPorts(Box<dyn Outlet>);
+
+impl KeyPorts {
+    /// Ports that turn each key's reports into commands by `tables`, post
+    /// them to the reducer's port `commands`, post each key's effect on
+    /// speech to `control`, and note each key in `last_key`.
+    #[must_use]
+    pub fn new<C>(
+        tables: Tables,
+        commands: Poster<C>,
+        control: SpeechControl,
+        last_key: Arc<LastKey>,
+    ) -> Self
+    where
+        C: From<KeyCommand> + Send + 'static,
+    {
+        Self(Box::new(Ports {
+            tables,
+            last_key,
+            posts: Posts {
+                commands,
+                control,
+                kept: VecDeque::new(),
+            },
+        }))
+    }
+
+    /// Ports that hand each key's effect and reports to `outlet`, for the
+    /// hook's tests.
+    #[cfg(test)]
+    pub(crate) fn of(outlet: impl Outlet + 'static) -> Self {
+        Self(Box::new(outlet))
+    }
+
+    /// Carries out a key press's effect on speech, for key `key_seq`.
+    pub(crate) fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) {
+        self.0.speech(effect, key_seq);
+    }
+
+    /// Takes what a key caused.
+    pub(crate) fn report(&mut self, report: KeyReport) {
+        self.0.report(report);
+    }
+}
+
+impl std::fmt::Debug for KeyPorts {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("KeyPorts")
+    }
+}
 
 /// One of the hook's posts: a command for the reducer's port, or a key's
 /// cancel or pause toggle for the speech queue's.
-enum Post {
-    Command(ShellCommand),
+enum Post<C> {
+    Command(C),
     Cancel(KeySeq),
     TogglePause,
 }
@@ -46,55 +149,55 @@ struct PostSubject {
     key_seq: Option<KeySeq>,
 }
 
-thread_local! {
-    /// The hook thread's posts a port refused while it was still taken,
-    /// with the key each is of, in the hook's order: empty but while a
-    /// system out of memory refuses packets.
-    static KEPT: RefCell<VecDeque<(Post, Option<KeySeq>)>> = const { RefCell::new(VecDeque::new()) };
+/// [`KeyPorts`]' one form: the tables a report is turned into commands
+/// by, the last key, and the ports.
+struct Ports<C> {
+    tables: Tables,
+    last_key: Arc<LastKey>,
+    posts: Posts<C>,
 }
 
-/// The two ports the hook's callbacks post to, through one function on the
-/// hook thread ([`Ports::post`]): a post a port refuses is kept and posted
-/// again, ahead of the next one, so no command or cancel overtakes a
-/// refused one, and a key's cancel and the reducer's `SpeechCut`
-/// are both kept or both made. One whose port has closed is dropped, its
-/// taker having gone.
-#[derive(Clone)]
-pub(crate) struct Ports {
-    commands: Poster<ShellCommand>,
+/// The two ports, posted to through one function ([`Posts::post`]), and
+/// the posts a port refused while it was still taken, with the key each
+/// is of, in the hook's order: empty but while a system out of memory
+/// refuses packets.
+struct Posts<C> {
+    commands: Poster<C>,
     control: SpeechControl,
+    kept: VecDeque<(Post<C>, Option<KeySeq>)>,
 }
 
-impl Ports {
-    /// The reducer's port, `commands`, and the speech queue's, `control`.
-    pub(crate) fn new(commands: Poster<ShellCommand>, control: SpeechControl) -> Self {
-        Self { commands, control }
-    }
-
+impl<C: From<KeyCommand> + Send + 'static> Posts<C> {
     /// Posts `post`, of key `key_seq` if any: at once while nothing is
     /// kept; otherwise behind what is kept, which is posted from its front
-    /// until a port refuses again.
-    fn post(&self, post: Post, key_seq: Option<KeySeq>) {
-        KEPT.with_borrow_mut(|kept| {
-            if kept.is_empty() {
-                if let Some(refused) = self.try_post(post, key_seq) {
-                    kept.push_back((refused, key_seq));
-                }
+    /// until a port refuses again. So no command or cancel overtakes a
+    /// refused one, and a key's cancel and the reducer's `SpeechCut` are
+    /// both kept or both made. One whose port has closed is dropped, its
+    /// taker having gone.
+    fn post(&mut self, post: Post<C>, key_seq: Option<KeySeq>) {
+        if self.kept.is_empty() {
+            if let Some(refused) = self.try_post(post, key_seq) {
+                self.kept.push_back((refused, key_seq));
+            }
+            return;
+        }
+        self.kept.push_back((post, key_seq));
+        while let Some((post, key_seq)) = self.kept.pop_front() {
+            if let Some(refused) = self.try_post(post, key_seq) {
+                self.kept.push_front((refused, key_seq));
                 return;
             }
-            kept.push_back((post, key_seq));
-            while let Some((post, key_seq)) = kept.pop_front() {
-                if let Some(refused) = self.try_post(post, key_seq) {
-                    kept.push_front((refused, key_seq));
-                    return;
-                }
-            }
-        });
+        }
+    }
+
+    /// Posts `command` for the reducer, of key `key_seq` if any.
+    fn command(&mut self, command: KeyCommand, key_seq: Option<KeySeq>) {
+        self.post(Post::Command(C::from(command)), key_seq);
     }
 
     /// Posts `post`, and gives it back when its port refused it and is
     /// still taken; one taken, or whose port has closed, is gone.
-    fn try_post(&self, post: Post, key_seq: Option<KeySeq>) -> Option<Post> {
+    fn try_post(&self, post: Post<C>, key_seq: Option<KeySeq>) -> Option<Post<C>> {
         #[cfg(test)]
         let refused = verbatim_faults::hit(
             verbatim_faults::Fault::KeyPostRefused,
@@ -136,25 +239,44 @@ impl Ports {
     }
 }
 
-/// The hook's speech effect: a cancel names the key's number to the speech
-/// queue, which fences off speech earlier keys caused, and tells the
-/// reducer, whose say-all stops; Shift's pause toggles.
-pub(crate) fn speech_effect(ports: Ports) -> Box<dyn Fn(KeySpeechEffect, KeySeq) + Send> {
-    Box::new(move |effect, key_seq| match effect {
-        KeySpeechEffect::Cancel => {
-            ports.post(Post::Cancel(key_seq), Some(key_seq));
-            ports.post(
-                Post::Command(ShellCommand::Input(Box::new(crate::arrived(
-                    Input::Queue {
-                        trace_id: TraceId::mint(),
-                        input: QueueInput::SpeechCut { key: key_seq },
-                    },
-                )))),
-                Some(key_seq),
-            );
+impl<C: From<KeyCommand> + Send + 'static> Outlet for Ports<C> {
+    /// A cancel names the key's number to the speech queue, which fences
+    /// off speech earlier keys caused, and tells the reducer, whose
+    /// say-all stops; Shift's pause toggles.
+    fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) {
+        match effect {
+            KeySpeechEffect::Cancel => {
+                self.posts.post(Post::Cancel(key_seq), Some(key_seq));
+                self.posts.command(
+                    KeyCommand::Input(Box::new(Arrival {
+                        at_us: verbatim_process::clock::now_us(),
+                        input: Input::Queue {
+                            trace_id: TraceId::mint(),
+                            input: QueueInput::SpeechCut { key: key_seq },
+                        },
+                    })),
+                    Some(key_seq),
+                );
+            }
+            KeySpeechEffect::TogglePause => self.posts.post(Post::TogglePause, Some(key_seq)),
         }
-        KeySpeechEffect::TogglePause => ports.post(Post::TogglePause, Some(key_seq)),
-    })
+    }
+
+    /// Notes each key the latency line counts from, then posts the
+    /// report's commands to the reducer.
+    fn report(&mut self, report: KeyReport) {
+        match &report {
+            KeyReport::Typed { pressed_at_us, .. } => self.last_key.saw(*pressed_at_us, true),
+            KeyReport::Observed { pressed_at_us, .. }
+            | KeyReport::Held { pressed_at_us, .. }
+            | KeyReport::Passed { pressed_at_us, .. } => self.last_key.saw(*pressed_at_us, false),
+            _ => {}
+        }
+        let key_seq = key_of(&report);
+        commands_for(report, &self.tables, |command| {
+            self.posts.command(command, key_seq);
+        });
+    }
 }
 
 /// The key a report is of, when it names one.
@@ -168,30 +290,6 @@ fn key_of(report: &KeyReport) -> Option<KeySeq> {
         | KeyReport::Gesture { key_seq, .. } => Some(*key_seq),
         KeyReport::Deferred { .. } | KeyReport::Handled(_) | KeyReport::Alt { .. } => None,
     }
-}
-
-/// The hook's report callback: notes each key the latency line counts
-/// from, then posts the report's commands to the reducer.
-pub(crate) fn reports(
-    tables: Tables,
-    ledger: Arc<LatencyLedger>,
-    ports: Ports,
-) -> Box<dyn Fn(KeyReport) + Send> {
-    Box::new(move |report| {
-        // Every key the hook saw, for the latency line's time from the
-        // last key to speech.
-        match &report {
-            KeyReport::Typed { pressed_at_us, .. } => ledger.key_seen(*pressed_at_us, true),
-            KeyReport::Observed { pressed_at_us, .. }
-            | KeyReport::Held { pressed_at_us, .. }
-            | KeyReport::Passed { pressed_at_us, .. } => ledger.key_seen(*pressed_at_us, false),
-            _ => {}
-        }
-        let key_seq = key_of(&report);
-        commands_for(report, &tables, |command| {
-            ports.post(Post::Command(command), key_seq);
-        });
-    })
 }
 
 /// Any other key passed to the application that types no text.
@@ -208,7 +306,7 @@ fn press(
     key_seq: KeySeq,
     pressed_at_us: u64,
     action: PressAction,
-) -> ShellCommand {
+) -> KeyCommand {
     queued(
         trace_id,
         pressed_at_us,
@@ -221,15 +319,15 @@ fn press(
 }
 
 /// `input` for Core's event queue, traced `trace_id`, at `at_us`.
-fn queued(trace_id: TraceId, at_us: u64, input: QueueInput) -> ShellCommand {
-    ShellCommand::Input(Box::new(Arrival {
+fn queued(trace_id: TraceId, at_us: u64, input: QueueInput) -> KeyCommand {
+    KeyCommand::Input(Box::new(Arrival {
         at_us,
         input: Input::Queue { trace_id, input },
     }))
 }
 
 /// A caret key's action, not yet bound.
-fn caret_key(key: CaretKey, held: Option<verbatim_model::stroke::HeldStroke>) -> PressAction {
+fn caret_key(key: CaretKey, held: Option<HeldStroke>) -> PressAction {
     PressAction::CaretKey {
         key,
         held,
@@ -244,7 +342,7 @@ fn observed_commands(
     key_seq: KeySeq,
     pressed_at_us: u64,
     tables: &Tables,
-    post: &mut impl FnMut(ShellCommand),
+    post: &mut impl FnMut(KeyCommand),
 ) {
     let trace_id = gesture.trace_id;
     let action = |action| press(trace_id, key_seq, pressed_at_us, action);
@@ -268,7 +366,7 @@ fn observed_commands(
 
 /// The commands `report` is to the reducer, in order, each given to
 /// `post`: none for a gesture nothing is bound to.
-fn commands_for(report: KeyReport, tables: &Tables, mut post: impl FnMut(ShellCommand)) {
+fn commands_for(report: KeyReport, tables: &Tables, mut post: impl FnMut(KeyCommand)) {
     match report {
         KeyReport::Observed {
             gesture,
@@ -284,7 +382,7 @@ fn commands_for(report: KeyReport, tables: &Tables, mut post: impl FnMut(ShellCo
             pressed_at_us,
             stroke,
         } => {
-            let held = crate::strokes::held_of(&gesture.gesture, stroke);
+            let held = HeldStroke::of(&gesture.gesture, stroke);
             post(press(
                 gesture.trace_id,
                 key_seq,
@@ -337,7 +435,7 @@ fn commands_for(report: KeyReport, tables: &Tables, mut post: impl FnMut(ShellCo
                 post(command);
             }
         }
-        KeyReport::Handled(number) => post(ShellCommand::InputHandled(number)),
+        KeyReport::Handled(number) => post(KeyCommand::Handled(number)),
         // Alt joins Core's key state at once, in the order of the inputs
         // the reducer takes, so a tell reads it at its arrival.
         KeyReport::Alt { down } => post(queued(
@@ -356,7 +454,7 @@ fn gesture_command(
     key_seq: KeySeq,
     pressed_at_us: u64,
     tables: &Tables,
-) -> Option<ShellCommand> {
+) -> Option<KeyCommand> {
     let trace_id = gesture.trace_id;
     let repeat = gesture.repeat;
     let script = |script| {
@@ -371,7 +469,7 @@ fn gesture_command(
         return Some(script(Script::ShowMenu));
     }
     if let Some(&toggle) = tables.toggles.get(&gesture.gesture) {
-        return Some(ShellCommand::Input(Box::new(Arrival {
+        return Some(KeyCommand::Input(Box::new(Arrival {
             at_us: pressed_at_us,
             input: Input::ToggleKeyPressed { trace_id, toggle },
         })));
@@ -395,15 +493,31 @@ mod tests {
     use verbatim_input::KeyboardLayout;
     use verbatim_model::stroke::Stroke;
     use verbatim_model::{GestureId, LockKey, ReviewCommand, TraceId};
+    use verbatim_process::port_queue::{PortQueue, port_queue};
+    use verbatim_speech::{QueueItem, SpeechInbox};
 
     use super::*;
 
+    /// The gesture that shows the menu in these tests, the app's.
+    const SHOW_MENU: &str = "kb:verbatim+v";
+
+    /// The speech queue's inbox as a completion port's posting end, as the
+    /// app's is.
+    struct PortInbox(Poster<QueueItem>);
+
+    impl SpeechInbox for PortInbox {
+        fn post(&self, item: QueueItem) -> Result<(), QueueItem> {
+            self.0.send(item)
+        }
+
+        fn is_open(&self) -> bool {
+            self.0.is_open()
+        }
+    }
+
     /// The app's gesture table for `layout`.
     fn tables(layout: KeyboardLayout) -> Tables {
-        Tables::for_layout(
-            layout,
-            GestureId::parse(crate::SHOW_MENU_GESTURE).expect("valid binding"),
-        )
+        Tables::for_layout(layout, GestureId::parse(SHOW_MENU).expect("valid binding"))
     }
 
     /// The caret key the desktop layout's gesture map holds `name` with,
@@ -431,12 +545,11 @@ mod tests {
         commands
             .into_iter()
             .map(|command| match command {
-                ShellCommand::Input(arrival) => match arrival.input {
+                KeyCommand::Input(arrival) => match arrival.input {
                     Input::Queue { input, .. } => format!("{input:?}"),
                     input => format!("{input:?}"),
                 },
-                ShellCommand::InputHandled(number) => format!("handled {number}"),
-                _ => "something else".to_owned(),
+                KeyCommand::Handled(number) => format!("handled {number}"),
             })
             .collect()
     }
@@ -452,7 +565,7 @@ mod tests {
                 &tables(KeyboardLayout::Desktop),
                 |command| commands.push(command),
             );
-            let [ShellCommand::Input(input)] = commands.as_slice() else {
+            let [KeyCommand::Input(input)] = commands.as_slice() else {
                 panic!("one input: {} commands", commands.len());
             };
             let Input::Queue { input, .. } = &input.input else {
@@ -614,19 +727,19 @@ mod tests {
         );
     }
 
-    /// The reducer's port and the speech queue's, real completion-port
-    /// queues, as the hook posts to them, with their taking ends.
-    fn ports() -> (
-        Ports,
-        verbatim_process::port_queue::PortQueue<ShellCommand>,
-        verbatim_process::port_queue::PortQueue<verbatim_speech::QueueItem>,
-    ) {
-        let (commands, commands_taken) =
-            verbatim_process::port_queue::port_queue().expect("the reducer's port");
-        let (speech, speech_taken) =
-            verbatim_process::port_queue::port_queue().expect("the speech queue's port");
-        let control = SpeechControl::with_inbox(Arc::new(crate::PortInbox(speech)));
-        (Ports::new(commands, control), commands_taken, speech_taken)
+    /// The hook's ports over the reducer's port and the speech queue's,
+    /// real completion-port queues, with their taking ends.
+    fn ports() -> (KeyPorts, PortQueue<KeyCommand>, PortQueue<QueueItem>) {
+        let (commands, commands_taken) = port_queue().expect("the reducer's port");
+        let (speech, speech_taken) = port_queue().expect("the speech queue's port");
+        let control = SpeechControl::with_inbox(Arc::new(PortInbox(speech)));
+        let ports = KeyPorts::new(
+            tables(KeyboardLayout::Desktop),
+            commands,
+            control,
+            Arc::new(LastKey::new()),
+        );
+        (ports, commands_taken, speech_taken)
     }
 
     /// A command the hook posted to the reducer's port, by its key.
@@ -640,10 +753,10 @@ mod tests {
 
     /// Each command waiting on `port`, typed text and speech cuts being the
     /// only commands these tests post.
-    fn typed_keys(port: &mut verbatim_process::port_queue::PortQueue<ShellCommand>) -> Vec<Posted> {
+    fn typed_keys(port: &mut PortQueue<KeyCommand>) -> Vec<Posted> {
         std::iter::from_fn(|| port.try_recv())
             .map(|command| match command {
-                ShellCommand::Input(arrival) => match arrival.input {
+                KeyCommand::Input(arrival) => match arrival.input {
                     Input::Queue {
                         input: QueueInput::Press(press),
                         ..
@@ -656,16 +769,14 @@ mod tests {
                     } => Posted::Cut(key),
                     other => panic!("the hook posted {other:?}"),
                 },
-                _ => panic!("the hook posted something other than an input"),
+                KeyCommand::Handled(number) => panic!("the hook posted handled {number}"),
             })
             .collect()
     }
 
     /// The key each cancel waiting on `port` names, `None` for any other
     /// item, a pause toggle being the only other these tests post.
-    fn cancelled_keys(
-        port: &mut verbatim_process::port_queue::PortQueue<verbatim_speech::QueueItem>,
-    ) -> Vec<Option<KeySeq>> {
+    fn cancelled_keys(port: &mut PortQueue<QueueItem>) -> Vec<Option<KeySeq>> {
         std::iter::from_fn(|| port.try_recv())
             .map(|item| item.cancels_through())
             .collect()
@@ -698,16 +809,11 @@ mod tests {
             },
             1,
         );
-        let (ports, mut commands, _speech) = ports();
-        let report = reports(
-            tables(KeyboardLayout::Desktop),
-            Arc::new(LatencyLedger::new(1, 1, Arc::default())),
-            ports,
-        );
+        let (mut ports, mut commands, _speech) = ports();
 
-        report(typed(first));
+        ports.report(typed(first));
         assert_eq!(typed_keys(&mut commands), [], "the refused command is kept");
-        report(typed(second));
+        ports.report(typed(second));
         assert_eq!(
             typed_keys(&mut commands),
             [Posted::Typed(first), Posted::Typed(second)],
@@ -736,10 +842,9 @@ mod tests {
             },
             2,
         );
-        let (ports, mut commands, mut speech) = ports();
-        let effect = speech_effect(ports);
+        let (mut ports, mut commands, mut speech) = ports();
 
-        effect(KeySpeechEffect::Cancel, first);
+        ports.speech(KeySpeechEffect::Cancel, first);
         assert_eq!(
             cancelled_keys(&mut speech),
             [],
@@ -750,7 +855,7 @@ mod tests {
             [],
             "the key's SpeechCut waits behind its cancel"
         );
-        effect(KeySpeechEffect::Cancel, second);
+        ports.speech(KeySpeechEffect::Cancel, second);
         assert_eq!(
             cancelled_keys(&mut speech),
             [Some(first), Some(second)],
@@ -783,16 +888,15 @@ mod tests {
             },
             2,
         );
-        let (ports, _commands, mut speech) = ports();
-        let effect = speech_effect(ports);
+        let (mut ports, _commands, mut speech) = ports();
 
-        effect(KeySpeechEffect::Cancel, key);
+        ports.speech(KeySpeechEffect::Cancel, key);
         assert_eq!(
             cancelled_keys(&mut speech),
             [],
             "the refused cancel is kept"
         );
-        effect(KeySpeechEffect::TogglePause, key);
+        ports.speech(KeySpeechEffect::TogglePause, key);
         assert_eq!(
             cancelled_keys(&mut speech),
             [Some(key), None],
@@ -825,7 +929,7 @@ mod tests {
                         motion: CaretMotion::NewLine,
                         select: false
                     },
-                    Some(crate::strokes::held_of(
+                    Some(HeldStroke::of(
                         &GestureId::parse(name).expect("valid id"),
                         stroke
                     ))
@@ -857,8 +961,8 @@ mod tests {
                     motion: CaretMotion::NextLine,
                     select: false
                 },
-                Some(verbatim_model::stroke::HeldStroke {
-                    stroke: verbatim_model::stroke::Stroke {
+                Some(HeldStroke {
+                    stroke: Stroke {
                         vk: 0x28,
                         scan_code: 0x50,
                         extended: true,

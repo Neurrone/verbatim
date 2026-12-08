@@ -5,8 +5,8 @@
 //!
 //! Nothing here blocks or takes a lock: `cargo xtask ci` checks that this
 //! module names nothing that does (`xtask/src/ownership.rs`, the hook
-//! rule). Everything a key causes leaves through the one report callback,
-//! in the order the thread handled it, and the thread numbers every key
+//! rule). Everything a key causes leaves through [`KeyPorts`], in the
+//! order the thread handled it, and the thread numbers every key
 //! press ([`KeySeq`]) in that same order.
 
 use std::cell::RefCell;
@@ -30,8 +30,7 @@ use verbatim_model::{HookForeground, KeySeq, TraceId};
 
 use crate::typed::Typed;
 use crate::{
-    Effects, ForegroundView, KeyReport, KeyReportFn, OWN_INPUT_TAG, SpeechEffectFn,
-    passed_on_sequence, typed,
+    Effects, ForegroundView, KeyPorts, KeyReport, OWN_INPUT_TAG, passed_on_sequence, typed,
 };
 
 /// Per-hook-thread state reached by the hook procedure.
@@ -42,8 +41,7 @@ use crate::{
 /// exactly the right scope and needs no synchronization.
 pub(crate) struct HookState {
     machine: DecisionMachine,
-    speech: SpeechEffectFn,
-    reports: KeyReportFn,
+    ports: KeyPorts,
     typing: typed::Typing,
     /// The last key number given out, to a key press: this thread is the
     /// one minter of key numbers.
@@ -62,13 +60,12 @@ impl HookState {
     /// A hook state with nothing held, deciding with `machine`.
     pub(crate) fn new(
         machine: DecisionMachine,
-        (speech, reports, foreground): Effects,
+        (ports, foreground): Effects,
         typing: typed::Typing,
     ) -> Self {
         Self {
             machine,
-            speech,
-            reports,
+            ports,
             typing,
             last_key: KeySeq::NONE_YET,
             foreground,
@@ -156,7 +153,7 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
 
         let decision = HOOK_STATE.with(|state| {
             // A key delivered while another is still being handled, should a
-            // callback ever dispatch sent messages, passes through untouched
+            // post ever dispatch sent messages, passes through untouched
             // rather than panicking on the borrow, which would abort.
             let Ok(mut state) = state.try_borrow_mut() else {
                 return KeyDecision::Pass;
@@ -253,7 +250,7 @@ fn report_passed(
         (|| window.unwrap_or_else(front), view),
     );
     if let Some(Typed::Text(text)) = typed {
-        (state.reports)(KeyReport::Typed {
+        state.ports.report(KeyReport::Typed {
             trace_id,
             key_seq,
             text,
@@ -262,7 +259,7 @@ fn report_passed(
         return;
     }
     if typing == PressReport::TranslatedOrPassed {
-        (state.reports)(KeyReport::Passed {
+        state.ports.report(KeyReport::Passed {
             trace_id,
             key_seq,
             pressed_at_us,
@@ -270,7 +267,7 @@ fn report_passed(
     }
     // A control character ends the word after what else the key did.
     if typed == Some(Typed::Control) {
-        (state.reports)(KeyReport::Control {
+        state.ports.report(KeyReport::Control {
             trace_id: TraceId::mint(),
             key_seq,
             pressed_at_us,
@@ -281,12 +278,12 @@ fn report_passed(
 /// Reports a gesture's mask, if it has one, after the gesture: the unknown
 /// key pressed and released, from its places in line, sent on as any
 /// deferred transition.
-fn report_mask(state: &HookState, mask: Option<(u32, u32)>) {
+fn report_mask(state: &mut HookState, mask: Option<(u32, u32)>) {
     let Some((press, release)) = mask else {
         return;
     };
     for (sequence, pressed) in [(press, true), (release, false)] {
-        (state.reports)(KeyReport::Deferred {
+        state.ports.report(KeyReport::Deferred {
             stroke: Stroke {
                 vk: VK_MASK,
                 scan_code: 0,
@@ -346,16 +343,16 @@ fn num_lock_on() -> bool {
 
 /// Reports a transition deferred behind a held key, as `stroke`, after what
 /// the key did, so that whoever passes it on has been told of it first.
-fn report_deferred(state: &HookState, stroke: Option<Stroke>, pressed: bool) {
+fn report_deferred(state: &mut HookState, stroke: Option<Stroke>, pressed: bool) {
     if let Some(stroke) = stroke {
-        (state.reports)(KeyReport::Deferred { stroke, pressed });
+        state.ports.report(KeyReport::Deferred { stroke, pressed });
     }
 }
 
 /// Reports a lock key reaching the operating system, key `key_seq`, for
 /// its new state to be announced, as NVDA announces it.
-fn report_toggle(state: &HookState, toggle: verbatim_input::ToggleKey, key_seq: KeySeq) {
-    (state.reports)(KeyReport::Gesture {
+fn report_toggle(state: &mut HookState, toggle: verbatim_input::ToggleKey, key_seq: KeySeq) {
+    state.ports.report(KeyReport::Gesture {
         gesture: verbatim_input::state::EmittedGesture {
             trace_id: TraceId::mint(),
             gesture: toggle.gesture(),
@@ -417,16 +414,16 @@ pub(crate) fn decide(
     };
     let alt_down = state.machine.alt_down();
     if alt_down != alt_was {
-        (state.reports)(KeyReport::Alt { down: alt_down });
+        state.ports.report(KeyReport::Alt { down: alt_down });
     }
     if let Some(effect) = decision.speech {
-        (state.speech)(effect, key_seq);
+        state.ports.speech(effect, key_seq);
     }
     let verdict = decision.verdict();
     match decision.act {
         Act::Swallowed => {}
         Act::Gesture { gesture, mask } => {
-            (state.reports)(KeyReport::Gesture {
+            state.ports.report(KeyReport::Gesture {
                 gesture: gesture.stamped(TraceId::mint()),
                 key_seq,
                 pressed_at_us: unix_us(),
@@ -437,7 +434,7 @@ pub(crate) fn decide(
             gesture,
             key,
             place,
-        } => (state.reports)(KeyReport::Held {
+        } => state.ports.report(KeyReport::Held {
             gesture: gesture.stamped(TraceId::mint()),
             key,
             key_seq,
@@ -451,7 +448,7 @@ pub(crate) fn decide(
             toggle,
         } => {
             if let Some(observed) = observed {
-                (state.reports)(KeyReport::Observed {
+                state.ports.report(KeyReport::Observed {
                     gesture: observed.stamped(TraceId::mint()),
                     key_seq,
                     pressed_at_us: unix_us(),
@@ -481,7 +478,7 @@ pub(crate) fn decide(
         .and_then(verbatim_input::harness::decode)
         && numbered.last
     {
-        (state.reports)(KeyReport::Handled(numbered.number));
+        state.ports.report(KeyReport::Handled(numbered.number));
     }
     if verdict == Verdict::Pass {
         KeyDecision::Pass
@@ -499,7 +496,27 @@ mod tests {
     use verbatim_model::{FocusTextKind, GestureId, HookForeground, WindowHandle};
 
     use super::*;
+    use crate::ports::Outlet;
     use crate::{PASSED_ON_TAG, passed_on_info};
+
+    /// Ports that collect each report, in order, and carry out no effect
+    /// on speech.
+    struct Recorded(Arc<Mutex<Vec<KeyReport>>>);
+
+    impl Recorded {
+        /// Ports collecting into `reports`.
+        fn ports(reports: &Arc<Mutex<Vec<KeyReport>>>) -> KeyPorts {
+            KeyPorts::of(Self(Arc::clone(reports)))
+        }
+    }
+
+    impl Outlet for Recorded {
+        fn speech(&mut self, _: verbatim_input::KeySpeechEffect, _: KeySeq) {}
+
+        fn report(&mut self, report: KeyReport) {
+            self.0.lock().unwrap().push(report);
+        }
+    }
 
     /// Enter's virtual-key code, the main keyboard's and the numpad's.
     const VK_ENTER: u16 = 0x0D;
@@ -522,7 +539,7 @@ mod tests {
         let view = Arc::new(ForegroundView::new());
         let mut state = HookState::new(
             DecisionMachine::new(DecisionConfig::default(), map),
-            (Box::new(|_, _| {}), Box::new(|_| {}), Arc::clone(&view)),
+            (Recorded::ports(&Arc::default()), Arc::clone(&view)),
             typed::Typing::default(),
         );
         assert_eq!(decide(&mut state, key(CAPS), 0, 0), KeyDecision::Swallow);
@@ -554,11 +571,7 @@ mod tests {
         foreground.set(Some(IN_FRONT));
         let mut state = HookState::new(
             DecisionMachine::new(DecisionConfig::default(), map),
-            (
-                Box::new(|_, _| {}),
-                Box::new(move |report| sink.lock().unwrap().push(report)),
-                foreground,
-            ),
+            (Recorded::ports(&sink), foreground),
             typed::Typing::default(),
         );
         state.front = window_in_front;
@@ -694,11 +707,7 @@ mod tests {
                     },
                 )),
             ),
-            (
-                Box::new(|_, _| {}),
-                Box::new(move |report| sink.lock().unwrap().push(report)),
-                foreground,
-            ),
+            (Recorded::ports(&sink), foreground),
             typed::Typing::default(),
         );
         state.front = window_in_front;
@@ -935,11 +944,7 @@ mod tests {
         let map = GestureMap::new([GestureId::parse("kb:verbatim+alt+home").expect("valid id")]);
         let mut state = HookState::new(
             DecisionMachine::new(DecisionConfig::default(), map),
-            (
-                Box::new(|_, _| {}),
-                Box::new(move |report| sink.lock().unwrap().push(report)),
-                foreground,
-            ),
+            (Recorded::ports(&sink), foreground),
             typed::Typing::default(),
         );
         state.front = window_in_front;

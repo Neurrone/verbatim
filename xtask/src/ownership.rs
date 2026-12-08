@@ -113,7 +113,7 @@ const CHECKED: [Checked; 9] = [
         within: None,
     },
     Checked {
-        path: "crates/verbatim-app/src/key_reports.rs",
+        path: "crates/verbatim-input-windows/src/ports.rs",
         allowed: &HOOK_ALLOWED,
         forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
         skip_tests: true,
@@ -252,7 +252,7 @@ const AUDIO_FORBIDDEN: [&str; 26] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 14] = [
+const HOOK_ALLOWED: [&str; 13] = [
     "std::cell",
     "std::collections",
     "std::sync::Arc",
@@ -260,8 +260,6 @@ const HOOK_ALLOWED: [&str; 14] = [
     "std::time::Instant",
     "windows::Win32",
     "verbatim_input",
-    // The hook's reports, a plain enum, for the app's callbacks.
-    "verbatim_input_windows::KeyReport",
     "verbatim_model",
     "verbatim_process::clock",
     "verbatim_process::port_queue::Poster",

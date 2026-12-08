@@ -22,11 +22,11 @@
 //! compare like for like.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use verbatim_control::protocol::{LatencyRecord, LatencyStage, LatencyStageKind};
 use verbatim_control::server::ControlServer;
+use verbatim_input_windows::LastKey;
 use verbatim_model::protocol::EventTiming;
 use verbatim_model::{Indication, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_process::clock::now_us;
@@ -67,7 +67,7 @@ struct Stages {
     key_pressed: Option<u64>,
     /// The last key the hook saw when the trace's first utterance was
     /// queued, on any trace: when, and whether it typed text
-    /// ([`LatencyLedger::key_seen`]).
+    /// ([`LastKey`]).
     last_key: Option<(u64, bool)>,
     /// When the reducer first handled the trace's input before any outpost
     /// answered for it: a caret key, or a command, which may ask an outpost.
@@ -283,11 +283,9 @@ pub struct LatencyLedger {
     /// The ledger's clock, in microseconds since the Unix epoch: the
     /// outpost's [`now_us`], which a test replaces with its own.
     clock: fn() -> u64,
-    /// The last key the hook saw ([`key_seen`](Self::key_seen)): its time
-    /// in microseconds shifted left one bit, the low bit set when it typed
-    /// text, so the hook thread stores both at once without a lock; zero
-    /// before the first key.
-    last_key: AtomicU64,
+    /// The last key the hook saw, which the hook thread stores
+    /// ([`LastKey`]).
+    last_key: Arc<LastKey>,
 }
 
 impl LatencyLedger {
@@ -311,7 +309,7 @@ impl LatencyLedger {
             max_bytes,
             server,
             clock: now_us,
-            last_key: AtomicU64::new(0),
+            last_key: Arc::new(LastKey::new()),
         }
     }
 
@@ -333,13 +331,11 @@ impl LatencyLedger {
         });
     }
 
-    /// Records that the keyboard hook saw a key at `at_us`, in microseconds
-    /// since the Unix epoch, and whether it typed text: the last key before
-    /// each announcement is queued is timed to it in the latency line,
-    /// whatever trace the announcement came on. Called on the hook thread.
-    pub fn key_seen(&self, at_us: u64, typed: bool) {
-        self.last_key
-            .store(at_us << 1 | u64::from(typed), Ordering::Relaxed);
+    /// The last key the keyboard hook saw, for the hook to store: the last
+    /// key before each announcement is queued is timed to it in the latency
+    /// line, whatever trace the announcement came on.
+    pub fn last_key(&self) -> Arc<LastKey> {
+        Arc::clone(&self.last_key)
     }
 
     /// Records when an OS event behind `trace_id` was first observed, at
@@ -527,8 +523,7 @@ impl SpeechEvents for LatencyLedger {
     ) {
         let now = (self.clock)();
         let at_ms = now / 1_000;
-        let last_key = self.last_key.load(Ordering::Relaxed);
-        let last_key = (last_key != 0).then_some((last_key >> 1, last_key & 1 == 1));
+        let last_key = self.last_key.get();
         let event_observed_at_ms = self.update(trace_id, |entry| {
             // The first utterance of a trace is queued first and heard
             // first, so its queue time pairs with the trace's audio start.
@@ -884,11 +879,11 @@ mod tests {
     #[test]
     fn the_line_times_the_speech_from_the_last_key_before_it_was_queued() {
         let ledger = ledger_at(10_000);
-        ledger.key_seen(4_000, false);
-        ledger.key_seen(6_500, true);
+        ledger.last_key.saw(4_000, false);
+        ledger.last_key.saw(6_500, true);
         let trace = TraceId::mint();
         ledger.utterance_queued(UtteranceId(1), trace, "x", std::time::Instant::now());
-        ledger.key_seen(11_000, false);
+        ledger.last_key.saw(11_000, false);
         FAKE_US.set(12_000);
         ledger.audio_started(UtteranceId(1), trace, true, std::time::Instant::now());
         let line = ledger.timelines.lock().expect("ledger lock").entries[0]

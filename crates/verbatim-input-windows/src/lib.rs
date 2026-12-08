@@ -4,10 +4,11 @@
 //! loop; the hook procedure runs on that same thread, gathers each
 //! transition's inputs, feeds it to the pure [`DecisionMachine`], which
 //! decides it whole, carries out the verdict, returning `1` to swallow or
-//! calling `CallNextHookEx` to pass, and reports what each key caused
-//! through one callback ([`KeyReport`]). The code that runs on the thread
-//! is in the `hook` module; this one holds what other threads call:
-//! [`InputHook`], and Core's view the thread reads ([`ForegroundView`]).
+//! calling `CallNextHookEx` to pass, and hands what each key caused to
+//! [`KeyPorts`], which turns it into the reducer's commands and posts them.
+//! The code that runs on the thread is in the `hook` and `ports` modules;
+//! this one holds what other threads call: [`InputHook`], and Core's view
+//! the thread reads ([`ForegroundView`]).
 //! The thread takes nothing else from another thread but the `WM_QUIT`
 //! that stops it: every input it numbers is a key.
 //!
@@ -21,9 +22,10 @@
 //!
 //! - It runs the pure decision machine, which does no I/O and takes
 //!   microseconds against the gesture map it owns.
-//! - It reports through callbacks that post to completion ports, the
-//!   reducer's and the speech queue's, whose post never waits and takes no
-//!   lock; a backlog waits in memory in front of the reducer, as the
+//! - It reports through one concrete type, [`KeyPorts`], never a callback,
+//!   so no code that blocks can be handed to it: it looks keys up in fixed
+//!   tables and posts to completion ports, the reducer's and the speech
+//!   queue's, whose post never waits and takes no lock; a backlog waits in memory in front of the reducer, as the
 //!   communication design keeps every backlog
 //!   (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 //! - It touches no lock, and makes no call that dispatches sent messages,
@@ -72,7 +74,10 @@
 #![allow(unsafe_code)]
 
 mod hook;
+mod ports;
 mod typed;
+
+pub use ports::{KeyCommand, KeyPorts, LastKey};
 
 use std::io;
 use std::sync::{Arc, mpsc};
@@ -88,7 +93,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use verbatim_input::map::GestureMap;
-use verbatim_input::state::{DecisionConfig, DecisionMachine, EmittedGesture, KeySpeechEffect};
+use verbatim_input::state::{DecisionConfig, DecisionMachine, EmittedGesture};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq, TraceId};
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
@@ -163,27 +168,14 @@ impl ForegroundView {
     }
 }
 
-/// Carries out a key press's effect on speech, given the press's key
-/// number; called on the hook thread, so it must not block, nor make a
-/// call that dispatches sent messages (a cross-apartment COM call,
-/// `SendMessage`), which would deliver the next key to the hook while this
-/// one is still being handled.
-pub type SpeechEffectFn = Box<dyn Fn(KeySpeechEffect, KeySeq) + Send>;
-
 /// What the hook thread is given to act on and report keys through, and
-/// Core's view it reads: the speech effect, the key reports, and the
-/// foreground.
-type Effects = (SpeechEffectFn, KeyReportFn, Arc<ForegroundView>);
-
-/// Receives what each key caused, in the order the hook thread handled
-/// them; called on the hook thread, so it must not
-/// block, nor dispatch sent messages, as [`SpeechEffectFn`] explains.
-pub type KeyReportFn = Box<dyn Fn(KeyReport) + Send>;
+/// Core's view it reads: the ports, and the foreground.
+type Effects = (KeyPorts, Arc<ForegroundView>);
 
 /// What a key the hook handled caused, reported after the key's effect on
 /// speech. Every report of a press carries its key number.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum KeyReport {
+pub(crate) enum KeyReport {
     /// The key completed an observed gesture (`Decision::observed`): a
     /// caret key whose result the reducer speaks, a clearing key, or an
     /// editing chord.
@@ -309,11 +301,11 @@ impl InputHook {
     /// `config` chooses the Verbatim modifier keys and the double-tap timeout,
     /// and `map` the bound, observed and held gestures the decision machine
     /// owns.
-    /// `speech` carries out each key press's effect on speech (cancel, or
+    /// `ports` carries out each key press's effect on speech (cancel, or
     /// pause and resume), before anything the press caused is reported, so
-    /// speech it causes is never the speech it cancels. `reports` receives,
-    /// after the speech effect, everything each key caused ([`KeyReport`]). Both run on the hook thread and must never
-    /// block (see the crate's never-block constraint). `foreground` is Core's
+    /// speech it causes is never the speech it cancels, and then turns
+    /// everything each key caused into the reducer's commands and posts
+    /// them, on the hook thread ([`KeyPorts`]). `foreground` is Core's
     /// view of the window in front ([`ForegroundView`]).
     ///
     /// # Errors
@@ -323,8 +315,7 @@ impl InputHook {
     pub fn start(
         config: DecisionConfig,
         map: GestureMap,
-        speech: SpeechEffectFn,
-        reports: KeyReportFn,
+        ports: KeyPorts,
         foreground: Arc<ForegroundView>,
     ) -> io::Result<Self> {
         // The thread reports back either its id (hook installed) or the error
@@ -334,7 +325,7 @@ impl InputHook {
         let join = thread::Builder::new()
             .name("verbatim-input-hook".to_owned())
             .spawn(move || {
-                hook_thread(config, map, (speech, reports, foreground), &ready_tx);
+                hook_thread(config, map, (ports, foreground), &ready_tx);
             })?;
 
         match ready_rx.recv() {

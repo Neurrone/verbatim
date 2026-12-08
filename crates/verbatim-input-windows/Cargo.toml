@@ -13,8 +13,12 @@ tracing.workspace = true
 verbatim-input.workspace = true
 verbatim-model.workspace = true
 verbatim-process.workspace = true
+verbatim-speech.workspace = true
 windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-faults.workspace = true
 
 [lints]
 workspace = true

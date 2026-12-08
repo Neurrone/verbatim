@@ -678,7 +678,7 @@ fn a_typed_key_or_a_command_reads_the_dialog_first_under_the_older_fence() {
         (typed("a"), false, echo),
         (typed("a"), true, echo),
         (command, false, None),
-        // A passed key as the app posts it (key_reports.rs, KeyReport::Passed).
+        // A passed key as the hook's ports post it (KeyReport::Passed).
         (
             PressAction::CaretKey {
                 key: CaretKey {

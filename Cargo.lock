@@ -2167,9 +2167,11 @@ dependencies = [
  "arc-swap",
  "crossbeam-channel",
  "tracing",
+ "verbatim-faults",
  "verbatim-input",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-speech",
  "windows",
  "workspace-hack",
 ]

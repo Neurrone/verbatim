@@ -10,8 +10,7 @@
 
 crates/verbatim-app/src/error_sound.rs 1
 crates/verbatim-app/src/harness.rs 3
-crates/verbatim-app/src/key_reports.rs 1
-crates/verbatim-app/src/latency.rs 3
+crates/verbatim-app/src/latency.rs 2
 crates/verbatim-app/src/main.rs 5
 crates/verbatim-app/src/requests.rs 1
 crates/verbatim-app/src/screen_reader_flag.rs 1
@@ -47,6 +46,10 @@ crates/verbatim-ia2/src/event_thread.rs 3
 crates/verbatim-ia2/src/hook.rs 1
 crates/verbatim-ia2/src/registry.rs 2
 crates/verbatim-input-windows/src/hook.rs 1
+# reason: the last key moved here from the latency ledger, which reads it as
+# speech is queued; the hook thread cannot wait on the ledger, and its one
+# lock-free word is the hand-off.
+crates/verbatim-input-windows/src/ports.rs 1
 crates/verbatim-listener/src/call_log.rs 1
 crates/verbatim-listener/src/listener.rs 3
 crates/verbatim-listener/src/listener/checking.rs 3

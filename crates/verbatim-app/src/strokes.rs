@@ -22,21 +22,11 @@
 //! modifiers went down before the hook could see them.
 
 use verbatim_input_windows::passed_on_info;
-use verbatim_model::GestureId;
 use verbatim_model::stroke::{HeldStroke, Modifier, SentTransition, Stroke};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY,
 };
-
-/// The caret key the hook held as `gesture`, its stroke `stroke`, with the
-/// gesture's modifiers.
-pub(crate) fn held_of(gesture: &GestureId, stroke: Stroke) -> HeldStroke {
-    HeldStroke {
-        stroke,
-        modifiers: modifiers_of(gesture),
-    }
-}
 
 /// Sends `transitions`, in order, with one `SendInput`, which Windows never
 /// interleaves with other input.
@@ -92,25 +82,6 @@ fn send_inputs(inputs: &[INPUT]) {
             "keys held back could not be passed on in full"
         );
     }
-}
-
-/// `gesture`'s Shift, Control and Alt, in that order. A normalized
-/// identifier's parts are sorted, so the key is not always last; no caret
-/// key is itself a modifier.
-fn modifiers_of(gesture: &GestureId) -> Vec<Modifier> {
-    let name = gesture.as_str();
-    let name = name.strip_prefix("kb:").unwrap_or(name);
-    let mut modifiers: Vec<Modifier> = name
-        .split('+')
-        .filter_map(|part| match part {
-            "shift" => Some(Modifier::Shift),
-            "control" => Some(Modifier::Control),
-            "alt" => Some(Modifier::Alt),
-            _ => None,
-        })
-        .collect();
-    modifiers.sort_unstable();
-    modifiers
 }
 
 /// A modifier's virtual-key code.
@@ -207,17 +178,6 @@ fn held_inputs(held: &HeldStroke, inputs: &mut Vec<INPUT>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_gestures_modifiers_are_its_shift_control_and_alt() {
-        let of = |name: &str| modifiers_of(&GestureId::parse(name).expect("a gesture"));
-        assert_eq!(of("kb:rightarrow"), Vec::<Modifier>::new());
-        assert_eq!(
-            of("kb:shift+control+leftarrow"),
-            [Modifier::Shift, Modifier::Control]
-        );
-        assert_eq!(of("kb:control+backspace"), [Modifier::Control]);
-    }
 
     fn stroke(vk: u16, sequence: u32) -> Stroke {
         Stroke {

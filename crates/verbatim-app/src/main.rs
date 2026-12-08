@@ -37,7 +37,6 @@ mod flight_dump;
 mod hang_check;
 mod harness;
 mod idle;
-mod key_reports;
 mod latency;
 mod live;
 mod requests;
@@ -67,7 +66,7 @@ use verbatim_control::server::{ControlServer, ServerHandlers};
 use verbatim_core::{ReducerRecorder, SrState, reduce};
 use verbatim_gui::{GuiCommand, GuiEvent, GuiHandle, ShellItemKind, run_gui};
 use verbatim_input::DecisionConfig;
-use verbatim_input_windows::{ForegroundView, InputHook};
+use verbatim_input_windows::{ForegroundView, InputHook, KeyCommand, KeyPorts};
 use verbatim_model::protocol::{CoreToListener, ListenerToCore};
 use verbatim_model::protocol::{CoreToOutpost, EventTiming, OutpostToCore};
 use verbatim_model::request::{
@@ -429,15 +428,18 @@ fn run(
 
     // Keyboard hook. Everything it decides goes to the reducer's port, and
     // a key that cancels speech to the speech queue's, both made before
-    // it, through the callbacks in `key_reports`, in the order the keys
-    // were pressed; a key that cancels speech also tells the reducer,
-    // whose say-all stops.
-    let hook_ports = key_reports::Ports::new(command_tx.clone(), manager.control());
+    // it, through its ports, in the order the keys were pressed; a key
+    // that cancels speech also tells the reducer, whose say-all stops.
+    let gesture_map = tables.gesture_map();
     let hook = InputHook::start(
         decision_config,
-        tables.gesture_map(),
-        key_reports::speech_effect(hook_ports.clone()),
-        key_reports::reports(tables, Arc::clone(&ledger), hook_ports),
+        gesture_map,
+        KeyPorts::new(
+            tables,
+            command_tx.clone(),
+            manager.control(),
+            ledger.last_key(),
+        ),
         foreground,
     )?;
 
@@ -962,6 +964,17 @@ pub(crate) enum ShellCommand {
     /// clicked item is: ask the outpost of the process that owns the
     /// taskbar, and hand the outcome to the delivery callback.
     ShellItems(ShellItemKind, verbatim_gui::ShellAsk),
+}
+
+/// The hook's commands, posted on the hook thread: each is one of the
+/// reducer's.
+impl From<KeyCommand> for ShellCommand {
+    fn from(command: KeyCommand) -> Self {
+        match command {
+            KeyCommand::Input(arrival) => Self::Input(arrival),
+            KeyCommand::Handled(number) => Self::InputHandled(number),
+        }
+    }
 }
 
 /// What the reducer thread owns: the reducer state, the request table, and

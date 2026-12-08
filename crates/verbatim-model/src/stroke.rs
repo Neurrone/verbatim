@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::GestureId;
+
 /// `VK_PACKET`: a character typed as Unicode, its UTF-16 unit in the scan
 /// code.
 pub const VK_PACKET: u16 = 0xE7;
@@ -57,6 +59,35 @@ pub struct HeldStroke {
     pub modifiers: Vec<Modifier>,
 }
 
+impl HeldStroke {
+    /// The caret key held as `gesture`, its stroke `stroke`, with the
+    /// gesture's modifiers.
+    #[must_use]
+    pub fn of(gesture: &GestureId, stroke: Stroke) -> Self {
+        Self {
+            stroke,
+            modifiers: modifiers_of(gesture),
+        }
+    }
+}
+
+/// The Shift, Control and Alt a gesture names, in that order.
+fn modifiers_of(gesture: &GestureId) -> Vec<Modifier> {
+    let name = gesture.as_str();
+    let name = name.strip_prefix("kb:").unwrap_or(name);
+    let mut modifiers: Vec<Modifier> = name
+        .split('+')
+        .filter_map(|part| match part {
+            "shift" => Some(Modifier::Shift),
+            "control" => Some(Modifier::Control),
+            "alt" => Some(Modifier::Alt),
+            _ => None,
+        })
+        .collect();
+    modifiers.sort_unstable();
+    modifiers
+}
+
 /// One transition Core names for the shell to send, in line order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SentTransition {
@@ -70,4 +101,20 @@ pub enum SentTransition {
         /// A press, or else a release.
         pressed: bool,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gestures_modifiers_are_its_shift_control_and_alt() {
+        let of = |name: &str| modifiers_of(&GestureId::parse(name).expect("a gesture"));
+        assert_eq!(of("kb:rightarrow"), Vec::<Modifier>::new());
+        assert_eq!(
+            of("kb:shift+control+leftarrow"),
+            [Modifier::Shift, Modifier::Control]
+        );
+        assert_eq!(of("kb:control+backspace"), [Modifier::Control]);
+    }
 }

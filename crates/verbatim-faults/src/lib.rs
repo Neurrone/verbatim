@@ -46,8 +46,8 @@ pub enum Fault {
     /// The relay's port refuses its mailbox's wake
     /// (`verbatim-supervisor`'s `Mailbox::send`). Subject: the item sent.
     RelayWake,
-    /// A port refuses one of the keyboard hook's posts (`verbatim-app`'s
-    /// `key_reports`). Subject: the post.
+    /// A port refuses one of the keyboard hook's posts (`verbatim-input-windows`'s
+    /// `ports`). Subject: the post.
     KeyPostRefused,
     /// The speech queue's port refuses an utterance (`verbatim-app`'s
     /// `PortInbox`). Subject: the utterance's id.

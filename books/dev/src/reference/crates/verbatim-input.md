@@ -103,7 +103,7 @@ Public API:
   lock key reaching the operating system is reported as, for its new state
   to be announced. `verbatim-app` reads `Settings.keyboard.layout` once at
   startup and builds `Tables` for it, from which both the hook's map and
-  the lookup its hook callbacks make (`key_reports`) come. Rebinding at
+  the lookup the hook's ports make (`verbatim_input_windows::KeyPorts`) come. Rebinding at
   runtime, for example on a layout change, is not implemented; a new
   layout takes effect on the next start.
 - The review and typing commands (`docs/parity/review.md`, with NVDA's keys). Every layout: Verbatim+Alt+Home and Verbatim+Alt+End (the

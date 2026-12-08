@@ -5,19 +5,24 @@ never-blocking imperative shell around [verbatim-input](verbatim-input.md)'s
 pure `DecisionMachine`. It is a separate crate so that the machine, the key
 names, and the gesture tables carry no Windows dependency.
 
-Public API: `InputHook::start(config, map, speech, reports, foreground)`,
+Public API: `InputHook::start(config, map, ports, foreground)`,
 which installs `WH_KEYBOARD_LL` on a dedicated thread; drop
-uninstalls. The hook thread takes nothing from another thread but the
-`WM_QUIT` that stops it: every input it numbers is a key. It hooks
-nothing else and sends nowhere but its two callbacks (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): what it
+uninstalls. `ports` is a `KeyPorts`, made with `KeyPorts::new(tables,
+commands, control, last_key)` over the reducer's port (a `Poster` of any
+command type that converts from `KeyCommand`), the speech queue's
+`SpeechControl`, and the `LastKey` the latency line reads. The hook
+thread takes nothing from another thread but the `WM_QUIT` that stops
+it: every input it numbers is a key. It hooks nothing else and sends
+nowhere but its ports (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): what it
 needs to know of the window in front, `foreground`, is Core's.
 
 The code split follows who calls it (`books/dev/src/explanation/design/ownership.md`): the `hook` module holds everything
 that runs on the hook thread (`HookState`, the hook procedure, `decide`,
-`permit`, `report_passed` and the message loop), and `lib.rs` what other
+`permit`, `report_passed` and the message loop), `ports` what the hook
+hands each key to, also on the hook thread, and `lib.rs` what other
 threads call: `InputHook` and its drop, the thread's start-up, and
 `ForegroundView`. `cargo xtask ci` checks `hook`,
-`typed` and the app's `key_reports` by the hook rule
+`typed` and `ports` by the hook rule
 (`xtask/src/ownership.rs`): they may name no lock, wait, log, I/O,
 `SendMessageW`, private message (`WM_APP`, `WM_USER`), message loop
 of their own (`PeekMessage`, `DispatchMessage`, `GetMessageA`) or wait
@@ -40,14 +45,14 @@ queue drops speech of an earlier number that arrives after a later
 cancel. Only numbers one thread minted in its own handling order agree
 with the order the inputs reach Core.
 
-## The callbacks
+## The ports
 
-`speech` is a `SpeechEffectFn` (a boxed `Fn(KeySpeechEffect, KeySeq) +
-Send`) that carries out each key press's effect on speech, given the
-press's number, before anything the press caused is reported, so speech
-the press causes is never the speech it cancels. `reports` is a
-`KeyReportFn` that receives, after the speech effect, everything a key
-caused, as `KeyReport`s, in the order decided:
+The hook is given one concrete type, `KeyPorts`, never a callback, so no
+code that blocks can be handed to the hook thread. It carries out each
+key press's effect on speech, given the press's number, before anything
+the press caused is reported, so speech the press causes is never the
+speech it cancels, and then takes everything a key caused, as the
+crate's own `KeyReport`s, in the order decided:
 
 - `Alt { down }`, first, when the key changes whether either Alt key is
   down, as the decision machine's modifiers say (`alt_down`), so a tell
@@ -85,9 +90,42 @@ caused, as `KeyReport`s, in the order decided:
   this mark: they go straight to the reducer's port and wait there for
   the number they name.
 
-Both callbacks run on the hook thread, so they must not block nor
-dispatch sent messages. The app's callbacks post to the reducer's completion port
-and to the speech queue's, neither of which takes a lock or waits.
+The speech effect calls `cancel_through` with the key's number and posts
+`QueueInput::SpeechCut` with the same number, or posts the pause's
+toggle. Each report notes the key in `LastKey` (one atomic store of a
+time and a flag) and is turned into its `KeyCommand`s by lookups in the
+gesture table made when the hook starts (`verbatim_input::Tables`), on
+the hook thread, as NVDA translates a key on its hook's thread, and
+posted to the reducer's port in the order the hook decided them; a
+script action maps to its reducer command with
+`ScriptAction::review_command`. Both post through one function,
+`Posts::post`, over the reducer's completion port and the speech
+queue's, neither of which takes a lock or waits: a post a port refuses
+while its taker is still there, which only a system out of memory does,
+is kept in a queue the ports own on the hook thread, and the next post
+joins it and posts the queue from its front until a port refuses again,
+so no command, cancel or pause toggle overtakes a refused one and a
+key's cancel and its `SpeechCut` are both kept or both made; one whose
+port has closed is dropped. While posts succeed this adds one check of
+an empty queue, and no timer, lock or message; a kept post waits for the
+next key. Unit tests refuse a post through the `KeyPostRefused` fault
+point ([verbatim-faults](verbatim-faults.md)). The one piece of the
+shell's code the hook thread runs is its command type's `From<KeyCommand>`
+conversion, a variant wrap.
+
+Each key
+becomes a press of Core's event queue (`QueueInput::Press`), with its
+number: an observed caret key a `PressAction::CaretKey`, a held one with
+its stroke and the caret key its report carries; a clearing key
+`PressAction::Clearing`, then, unless it is Escape, a caret key with
+`CaretMotion::Other`; an editing chord `PressAction::EditingChord`, after
+`PressAction::Clearing` for Escape; a key passed that types no text a
+caret key with `CaretMotion::Other`; typed text `PressAction::Typed`, and a
+control character `PressAction::Control`; the menu's gesture `PressAction::Script`
+with `Script::ShowMenu`; the time and tray-list bindings
+`PressAction::Script` with `Script::ReportTime` and `Script::ShellList`;
+a review or object-navigation binding `PressAction::Command`. A lock
+key's gesture is `Input::ToggleKeyPressed`; an unbound gesture nothing; and `Handled` `KeyCommand::Handled`.
 `OWN_INPUT_TAG` is the `dwExtraInfo` Verbatim gives keys it injects for
 its own purposes (the GUI's Control tap that unlocks the foreground): the
 hook gives them to the machine as `KeySource::Own`, which still decides
@@ -110,8 +148,8 @@ bare callback with no user pointer, and only ever runs on the thread that
 installed it), gathers each key's inputs for the machine (`KeyInput`: the
 time, Num Lock from the keyboard's own toggle state, a local read, the
 key's source from `dwExtraInfo`, the permit, below, and `may_mask`,
-the view's `holds_keys` with no window read), calls `speech`
-with the decision's speech effect, reports, and carries out the verdict:
+the view's `holds_keys` with no window read), hands the ports
+the decision's speech effect, then its reports, and carries out the verdict:
 `CallNextHookEx` for `Pass`, and 1 for `Swallow`, `Hold` and `Defer`.
 The machine decides each key whole; the hook rewrites no decision. The
 never-block constraint is load-bearing: Windows silently removes
@@ -122,7 +160,7 @@ reducer reaches it. Both hold because the reports go to completion
 ports, whose post never waits and whose backlog waits in memory in front
 of the reducer. Each post allocates a box, so the allocator's own
 synchronisation stays on the hook thread; the hook takes no lock of
-Verbatim's. A re-entered hook procedure, should a callback ever dispatch
+Verbatim's. A re-entered hook procedure, should a post ever dispatch
 sent messages, passes its key untouched rather than panicking on the
 state's borrow.
 

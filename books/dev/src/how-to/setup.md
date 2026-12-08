@@ -248,8 +248,8 @@ thread of its own:
     its tests skipped, is held to the same list but `Arc`, with a lock's
     method and a log added.
   - The hook rule: the modules whose code runs on the keyboard hook's
-    thread (`crates/verbatim-input-windows/src/hook.rs` and `typed.rs`,
-    `crates/verbatim-app/src/key_reports.rs`, and `hook_thread` in
+    thread (`crates/verbatim-input-windows/src/hook.rs`, `typed.rs` and
+    `ports.rs`, and `hook_thread` in
     `crates/verbatim-input-windows/src/lib.rs`) may name nothing that
     takes a lock, waits, logs, does I/O or dispatches sent messages.
   - The audio rule: the audio thread's pass

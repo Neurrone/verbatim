@@ -59,45 +59,18 @@ path as an accessibility event; `Effect::Speak` is executed there, and so are
 `Effect::StopSpeech` and `Effect::DropExpiredSpeech`, through the speech
 manager's `SpeechControl` (`cancel` and `drop_expired`), while
 `Effect::CopyToClipboard` is handed to the clipboard thread. The hook's
-gesture map and `key_reports`' lookups come from one table,
+gesture map and its ports' lookups come from one table,
 `verbatim_input::Tables`, made for the configured keyboard layout with the
 menu's gesture (`Tables::gesture_map` builds the map), so the active
 review and navigation bindings follow `settings.toml`'s
 `keyboard.layout`.
 
-The keyboard hook's two callbacks are the `key_reports` module, which
-runs on the hook thread and is checked by `cargo xtask ci`'s hook rule
-(`xtask/src/ownership.rs`): the speech effect calls `cancel_through` with
-the key's number and posts `QueueInput::SpeechCut` with the same number, or posts the
-pause's toggle; the report callback notes the key in the latency ledger and turns
-each `KeyReport` into its `ShellCommand`s, by lookups in the gesture
-table made when the hook starts (`verbatim_input::Tables`), and posts them to the reducer's
-port in the order the hook decided them. Both callbacks post through one
-function, `key_reports::Ports`, over the reducer's port and the speech
-queue's: a post a port refuses while its taker is still there, which
-only a system out of memory does, is kept in a thread-local queue on the
-hook thread, and the next post joins it and posts the queue from its
-front until a port refuses again, so no command, cancel or pause toggle
-overtakes a refused one and a key's cancel and its `SpeechCut` are both kept or
-both made; one whose port has closed is dropped. While posts succeed this
-adds one check of an empty queue, and no timer, lock or message; a kept
-post waits for the next key. Unit tests refuse a post through the
-`KeyPostRefused` fault point ([verbatim-faults](verbatim-faults.md)) and
-check each port takes every post once, in the hook's order. Each key
-becomes a press of Core's event queue (`QueueInput::Press`), with its
-number: an observed caret key a `PressAction::CaretKey`, a held one with
-its stroke and the caret key its report carries; a clearing key
-`PressAction::Clearing`, then, unless it is Escape, a caret key with
-`CaretMotion::Other`; an editing chord `PressAction::EditingChord`, after
-`PressAction::Clearing` for Escape; a key passed that types no text a
-caret key with `CaretMotion::Other`; typed text `PressAction::Typed`, and a
-control character `PressAction::Control`; Verbatim+V `PressAction::Script`
-with `Script::ShowMenu`; the time and tray-list bindings
-`PressAction::Script` with `Script::ReportTime` and `Script::ShellList`;
-a review or object-navigation binding `PressAction::Command`. A lock
-key's gesture is `Input::ToggleKeyPressed`; an unbound gesture nothing;
-`Handled` the harness mark `ShellCommand::InputHandled` and `Barrier` the
-idle waiter `ShellCommand::AwaitIdle`. The speech queue's inbox is a completion
+The keyboard hook's ports, `verbatim_input_windows::KeyPorts`
+([verbatim-input-windows](verbatim-input-windows.md), "The ports"), are
+made over the reducer's port, the speech manager's `SpeechControl` and
+the latency ledger's `LastKey`; each `KeyCommand` they post becomes a
+`ShellCommand` (`Input`, or the harness mark `InputHandled`), and a
+control-plane `Barrier` the idle waiter `ShellCommand::AwaitIdle`. The speech queue's inbox is a completion
 port too (`PortInbox` and `PortTaker` over `port_queue::<QueueItem>`), so
 the hook's cancel takes no lock; a unit test refuses an utterance's post
 through the `SpeechPostRefused` fault point and checks that it ends
@@ -228,8 +201,7 @@ The text protocol is wired here (`books/dev/src/reference/crates/verbatim-model.
   post, so the hook never waits, and in the order the keys were
   pressed. The hook's `DecisionConfig` takes the two speech interrupt
   settings from `keyboard.speech_interrupt_for_characters` and
-  `keyboard.speech_interrupt_for_enter`. `key_reports` maps a script
-  action to its reducer command with `ScriptAction::review_command`.
+  `keyboard.speech_interrupt_for_enter`.
 - Held caret keys (`books/dev/src/explanation/design/key-holding.md`): the hook's gesture map
   holds the caret table's keys (`GestureMap::with_held`), while the
   hook's `ForegroundView`, which the reducer thread sets after every
@@ -527,9 +499,9 @@ knowing for review:
   reduction before an outpost answered) apart from its handling of the
   answer, so the line names the hook to Core, the request's way to the
   outpost, and caret wait stages as well. Every key the hook reports
-  (`key_seen`, called on the hook thread, one atomic store of a time and
-  a flag packed in one `AtomicU64`, since no lock may be taken on the hook
-  thread) is kept as the last key, and each line ends with the time from it to the speech
+  (`verbatim_input_windows::LastKey`, stored on the hook thread, one
+  atomic store of a time and a flag packed in one `AtomicU64`, since no
+  lock may be taken on the hook thread) is kept as the last key, and each line ends with the time from it to the speech
   queued, whatever trace the speech came on. When no key started the
   trace, its first point is when the reader observed the event
   (`EventTiming::observed_at_us`), and the reducer's stage runs from the
@@ -614,7 +586,7 @@ knowing for review:
   view of the foreground), the
   reducer thread
   (`ReducerThread`, described above), the keyboard hook (given
-  `key_reports`' callbacks), the control
+  its `KeyPorts`), the control
   server with its
   injected handlers (`dump_tree` hands a `ShellCommand::DumpTree` with a
   `DumpTicket`, whether locations are read, and a one-answer reply
