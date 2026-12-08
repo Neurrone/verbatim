@@ -36,7 +36,7 @@ use super::links::{
     self, Asking, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
     Deadline, Delivered, Each, Ending, Generation, Halt, Integrity, Launch, LaunchTicket, Launched,
     Life, ListenerTold, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed, Replied,
-    SendTo, ToChild, UnassignedOutpost, Unsent,
+    Sending, ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, WaitPoint, Waits};
@@ -159,7 +159,7 @@ pub enum Effect {
     /// Send a child a message of its pair's, unless this window of the
     /// request is hung. Only [`Open::send`] makes one, while the child's
     /// pipe is open.
-    Send(SendTo, ToChild, Option<WindowHandle>),
+    Send(Sending),
     /// Close a child's pipe, and wait for its exit.
     ClosePipe(Open),
     /// Start a child of this kind, answering with the ticket.
@@ -1351,6 +1351,7 @@ impl Shared {
 
     /// What Core holds of the linked child `generation`'s, as a message
     /// sure to be sent it: `None` once its pipe has ended.
+    #[cfg(feature = "sim")]
     fn tell_held(&mut self, generation: PeerGeneration) -> Option<HeldView> {
         let (_, linked, _) = self.core.links.sending(generation)?;
         Some(tell_held(generation, linked, &mut self.effects))

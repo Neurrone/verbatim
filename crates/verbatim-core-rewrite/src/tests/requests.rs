@@ -1142,11 +1142,11 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
     let answer = Input::Outpost(rig.generation(APP), answer);
     let effects = rig.reducer.step(answer, rig.now).into_iter();
     let held = effects.filter_map(|effect| match effect {
-        Effect::Send(_, ToChild::Assigned(ToAssignedOutpost::Ask(ask)), _) => {
-            Some(ask.held.ids.len())
-        }
-        Effect::Send(..)
-        | Effect::ClosePipe(_)
+        Effect::Send(sending) => match sending.message() {
+            ToChild::Assigned(ToAssignedOutpost::Ask(ask)) => Some(ask.held.ids.len()),
+            ToChild::Assigned(_) | ToChild::Listener(_) | ToChild::Unassigned(_) => None,
+        },
+        Effect::ClosePipe(_)
         | Effect::Launch(..)
         | Effect::Open(..)
         | Effect::EndChild(_)

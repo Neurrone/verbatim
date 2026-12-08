@@ -41,8 +41,10 @@ impl Shell for Recording {
 
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) {
         let name = match &effect {
-            Effect::Send(_, message, Some(_)) if message.asks().is_some() => {
-                let number = message.asks().expect("an ask");
+            Effect::Send(sending)
+                if sending.window().is_some() && sending.message().asks().is_some() =>
+            {
+                let number = sending.message().asks().expect("an ask");
                 inline.push(Input::RefusedHung(number));
                 "Send".to_owned()
             }

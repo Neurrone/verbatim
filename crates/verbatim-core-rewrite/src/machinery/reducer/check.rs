@@ -76,29 +76,6 @@ impl Generation {
     }
 }
 
-/// What the front entry awaits, as the check judges it.
-#[derive(Clone, Copy)]
-enum Awaits {
-    /// Nothing the check judges.
-    Nothing,
-    /// An answer, or a caret watch's.
-    Answer { number: RequestNumber, began: Time },
-    /// Blocking work.
-    Work { number: RequestNumber, began: Time },
-}
-
-impl Awaits {
-    const fn of(waits: &Waits) -> Self {
-        match *waits {
-            Waits::Nothing { .. } | Waits::Paused { .. } => Self::Nothing,
-            Waits::Answer { number, began } | Waits::CaretWatch { number, began } => {
-                Self::Answer { number, began }
-            }
-            Waits::Work { number, began, .. } => Self::Work { number, began },
-        }
-    }
-}
-
 impl Shared {
     /// Whether the running job waits for blocking work. It is asked between
     /// polls, as a step ends, when no job may be running.
@@ -165,42 +142,37 @@ impl Shared {
     /// It runs between polls, from the check's answer, which can come with
     /// no job running.
     fn give_up(&mut self, in_use: Option<InUse>, focus: Option<NodeWindow>) {
-        let Some(waits) = self
-            .core
-            .queue
-            .front()
-            .map(|front| Awaits::of(&front.turn.borrow().run.waits))
-        else {
+        let Some(front) = self.core.queue.front() else {
             return;
         };
         let now = self.core.now;
         let lasted = |began, time| after(began, time) <= now;
         let left = |window: &NodeWindow| in_use.is_some_and(|in_use| !in_use.holds(window));
-        match waits {
-            Awaits::Nothing => {}
-            Awaits::Answer { number, began } => {
-                let judged = self.core.links.judged().into_iter();
-                let mut own = judged.filter(|(each, _)| *each == number);
-                let left = own.next().is_some_and(|(_, window)| left(&window))
-                    && focus.is_none_or(|focus| left(&focus));
-                if left && lasted(began, CHECK) {
-                    self.log(Decision::Left(number));
-                    let why = Unanswered::Left.into();
-                    self.withdraw(number, CancelReason::Withdrawn, why);
-                }
-            }
-            Awaits::Work { number, began } => {
-                let over = match focus {
-                    Some(focus) => left(&focus) && lasted(began, CHECK),
-                    None => lasted(began, HANDLING_DEADLINE),
-                };
-                if over {
-                    self.log(Decision::Left(number));
-                    self.effects.push(Effect::AbandonWork(number));
-                    self.work_ended(Err(WorkFailed::Left));
-                }
+        let mut turn = front.turn.borrow_mut();
+        let work_over = |_, began| match &focus {
+            Some(focus) => left(focus) && lasted(began, CHECK),
+            None => lasted(began, HANDLING_DEADLINE),
+        };
+        if let Some((number, deliver)) = turn.run.waits.take_work(work_over) {
+            drop(turn);
+            self.log(Decision::Left(number));
+            self.effects.push(Effect::AbandonWork(number));
+            deliver(Err(WorkFailed::Left));
+        } else if let Waits::Answer { number, began } | Waits::CaretWatch { number, began } =
+            turn.run.waits
+        {
+            drop(turn);
+            let judged = self.core.links.judged().into_iter();
+            let mut own = judged.filter(|(each, _)| *each == number);
+            let left = own.next().is_some_and(|(_, window)| left(&window))
+                && focus.is_none_or(|focus| left(&focus));
+            if left && lasted(began, CHECK) {
+                self.log(Decision::Left(number));
+                let why = Unanswered::Left.into();
+                self.withdraw(number, CancelReason::Withdrawn, why);
             }
         }
+        // Nothing else it may await is judged.
     }
 }
 

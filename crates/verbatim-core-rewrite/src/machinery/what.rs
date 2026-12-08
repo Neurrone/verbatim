@@ -3,7 +3,6 @@
 //! (`docs/design/rewrite/design.md`, "What an event carries"). A change is
 //! diffed against what was last said of the control as its event starts.
 
-use std::future::Future;
 use std::pin::Pin;
 
 use verbatim_model::event_kind::EventKind;

@@ -56,7 +56,12 @@ hung-window check's answer, an abort) reads the front in the queue, where no
 job may be running.
 
 A wait leaves the function pending and says in its turn what it waits for. A
-job that is pending and waits for nothing there is ended as a defect.
+job that is pending and waits for nothing there is ended as a defect,
+`Defect::StrayWait`. The sealing check (`xtask/src/sealing.rs`) refuses
+the ways Core's own code could make such a wait: a future made outside
+`machinery/cx.rs`, by implementing `Future` or `IntoFuture` or through
+`std::future` or `core::future`. Another crate's future stays possible,
+which the log still catches.
 
 Each call that can fail has its own failure type, holding only what that call
 can produce (`machinery/failure.rs`): the model's `Unanswered` for a request
@@ -472,10 +477,11 @@ answered `NotThere` whether or not its child has exited yet.
 generation it has just minted; the shell hands it back once, in
 `Input::LaunchFailed` or as the `Open` of `Input::Launched`. The child holds
 its `Open` while it is launched or up, and `Effect::ClosePipe` takes it, so
-no pipe is closed twice or before its child runs. An `Effect::Send` is made
-only by `Open::send`, which pushes it in the same call and names the child
-by a `SendTo` nothing else can make, so a send is pushed only while the
-child's pipe is open, and never after its `ClosePipe`. The shell discharges it
+no pipe is closed twice or before its child runs. An `Effect::Send` carries
+a `Sending`, which only `Open::send` makes, pushing it in the same call, and
+which cannot be copied, so no send is made for a child after its
+`ClosePipe`; only moving one already made behind the close could put it
+there, and Core only appends to its effects. The shell discharges it
 with `Open::close` as it closes the pipe; one dropped anywhere else is a
 defect, handed to the drop hook its maker gave `LaunchTicket::launched`:
 Core's shell logs it and ends the child, and the test rig and the scenario

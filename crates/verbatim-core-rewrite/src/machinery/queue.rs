@@ -134,8 +134,9 @@ pub(super) enum Waits {
         deliver: Worked,
     },
     /// To leave the front, paused, as its poll ends: set by its pause call
-    /// alone, and taken by the reducer as the poll ends, so that a job in
-    /// the queue never holds it.
+    /// alone, and taken by the reducer as the poll ends, before the entry
+    /// goes back in the queue. The type does not keep it out of the queue,
+    /// so the matches there name it, though it cannot occur.
     Paused { resume: Resume, runs: Pause },
 }
 
@@ -148,6 +149,30 @@ impl Waits {
                 Some(Self::Nothing { chain: Some(began) })
             }
             Self::Nothing { .. } | Self::Work { .. } | Self::Paused { .. } => None,
+        }
+    }
+
+    /// Takes the blocking work the job awaits, with its number, if `ends`
+    /// says its number and when it began end it: the job then waits for
+    /// nothing, and the caller hands the work's ending to what it gives.
+    pub(super) fn take_work(
+        &mut self,
+        ends: impl Fn(RequestNumber, Time) -> bool,
+    ) -> Option<(RequestNumber, Worked)> {
+        match std::mem::replace(self, Self::Nothing { chain: None }) {
+            Self::Work {
+                number,
+                began,
+                deliver,
+            } if ends(number, began) => Some((number, deliver)),
+            waits @ (Self::Work { .. }
+            | Self::Nothing { .. }
+            | Self::Answer { .. }
+            | Self::CaretWatch { .. }
+            | Self::Paused { .. }) => {
+                *self = waits;
+                None
+            }
         }
     }
 }
@@ -225,7 +250,9 @@ pub(crate) type SharedTurn = Rc<RefCell<Turn>>;
 pub(crate) struct Front {
     /// Its job.
     pub(super) task: Task,
-    pub(super) turn: SharedTurn,
+    /// Written out, not as `SharedTurn`, so that the ledger of long-lived
+    /// state reaches the turn's fields through the record that owns it.
+    pub(super) turn: Rc<RefCell<Turn>>,
 }
 
 impl Front {

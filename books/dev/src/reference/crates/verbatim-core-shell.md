@@ -73,10 +73,10 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 
 ## The effects
 
-- `Send(to, message, window)`: with a window, an `Ask` whose window
-  Windows reports hung, a ghost taken as the window it stands for, is not
-  written and is answered `RefusedHung`. Otherwise the message is encoded
-  and given to the `PipeWriter` of the child `to.generation()` names. A
+- `Send(sending)`: with a window, an `Ask` whose window Windows reports
+  hung, a ghost taken as the window it stands for, is not written and is
+  answered `RefusedHung`. Otherwise the message is encoded and given to the
+  `PipeWriter` of the child whose generation `sending` names. A
   failed write is logged and leaves the entry's writer `Broken`, which
   drops every later message unwritten, so a message after a broken pipe is
   no defect: the pipe's end, which the I/O thread reads, is the one path by

@@ -5,7 +5,6 @@
 //! runs it itself, with [`Cx::run_control_handlers`], [`Cx::run_event`] or
 //! [`Cx::focus_now`], as NVDA's handlers call it.
 
-use std::future::Future;
 use std::pin::Pin;
 
 use verbatim_model::peer::{IdRef, Node};

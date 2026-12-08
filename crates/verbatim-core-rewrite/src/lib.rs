@@ -768,7 +768,7 @@ pub use machinery::focus::{
 pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press};
 pub use machinery::kinds::Teller;
 pub use machinery::links::{
-    ChildKind, Integrity, LaunchTicket, Open, Peer, SendTo, Serving, ToChild,
+    ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
 pub use machinery::queue::{Entry, WaitPoint};
 pub use machinery::reducer::{

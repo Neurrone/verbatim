@@ -337,33 +337,13 @@ impl Shared {
     /// logged as late.
     pub(super) fn worked(&mut self, number: RequestNumber, done: Option<WorkDone>) {
         let front = self.core.queue.front();
-        let awaits = front.is_some_and(|front| {
-            matches!(
-                front.turn.borrow().run.waits,
-                Waits::Work { number: awaited, .. } if awaited == number
-            )
+        let taken = front.and_then(|front| {
+            let mut turn = front.turn.borrow_mut();
+            turn.run.waits.take_work(|awaited, _| awaited == number)
         });
-        if awaits {
-            self.work_ended(done.ok_or(WorkFailed::NotStarted));
-        } else {
-            self.log(Decision::Late(number));
-        }
-    }
-
-    /// Hands the front entry's blocking work its ending, if it awaits one.
-    /// It runs between polls, from an input or the check's answer, which can
-    /// come with no job running.
-    pub(super) fn work_ended(&mut self, ending: Result<WorkDone, WorkFailed>) {
-        let Some(front) = self.core.queue.front() else {
-            return;
-        };
-        let mut turn = front.turn.borrow_mut();
-        if matches!(turn.run.waits, Waits::Work { .. })
-            && let Waits::Work { deliver, .. } =
-                std::mem::replace(&mut turn.run.waits, Waits::Nothing { chain: None })
-        {
-            drop(turn);
-            deliver(ending);
+        match taken {
+            Some((_, deliver)) => deliver(done.ok_or(WorkFailed::NotStarted)),
+            None => self.log(Decision::Late(number)),
         }
     }
 }

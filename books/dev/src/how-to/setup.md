@@ -309,8 +309,11 @@ thread of its own:
   code, keeping each category, writing a new field's line with none, and
   deleting the known copies that are gone.
 - Sealed records (`xtask/src/sealing.rs`), which holds the rewrite's Core to
-  private fields, to private enums for what carries data, and to the marker
-  that stops a job keeping a record across a wait.
+  private fields, to private enums for what carries data, to the marker
+  that stops a job keeping a record across a wait, and to no future made
+  outside a job's context (`machinery/cx.rs`): no `Future` or `IntoFuture`
+  implemented and no path into `std::future` or `core::future`, so a job
+  awaits only the waits Core sees.
 - Documents' links and paths (`xtask/src/docs.rs`): the documentation
   check below.
 

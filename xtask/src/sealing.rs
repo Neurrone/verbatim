@@ -32,7 +32,7 @@
 //!
 //! In Core's product code ([`JOBS`]), only a job's context ([`CONTEXT`])
 //! makes a future: no other file implements `Future` or `IntoFuture` or
-//! names `std::future`'s or `core::future`'s `pending` or `poll_fn`, so a
+//! reaches into `std::future` or `core::future` by any path, so a
 //! job awaits only the waits Core sees. Another crate's future stays
 //! possible, which the runner's `StrayWait` log catches as the job stops.
 
@@ -175,14 +175,15 @@ fn worker_mints(sources: &BTreeMap<String, String>) -> Vec<String> {
     found
 }
 
-/// Whether `text` implements `Future` or `IntoFuture`, in any of its paths.
+/// Whether `text` implements `Future` or `IntoFuture` by the prelude's
+/// names; a path to either goes through `std::future` or `core::future`,
+/// which [`own_futures`] refuses on its own.
 fn implements_a_future(text: &str) -> bool {
+    let in_word = |character: char| character.is_alphanumeric() || character == '_';
     text.match_indices("impl").any(|(at, _)| {
         let before = text[..at].chars().next_back();
         let rest = &text[at + "impl".len()..];
-        if before.is_some_and(|character| character.is_alphanumeric() || character == '_')
-            || rest.starts_with(|character: char| character.is_alphanumeric() || character == '_')
-        {
+        if before.is_some_and(in_word) || rest.starts_with(in_word) {
             return false;
         }
         let mut rest = rest.trim_start();
@@ -202,37 +203,71 @@ fn implements_a_future(text: &str) -> bool {
             };
             rest = rest[close + 1..].trim_start();
         }
-        let rest = rest.trim_start_matches("::");
-        let rest = ["std::future::", "core::future::", "future::"]
-            .iter()
-            .find_map(|path| rest.strip_prefix(path))
-            .unwrap_or(rest);
         ["Future", "IntoFuture"].iter().any(|name| {
             rest.strip_prefix(name)
-                .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+                .is_some_and(|after| !after.starts_with(in_word))
         })
     })
 }
 
+/// The words of `text` after its visibility.
+fn after_visibility(text: &str) -> impl Iterator<Item = &str> {
+    words(text).skip_while(|word| ["pub", "crate", "super", "in", "self"].contains(word))
+}
+
+/// Whether the `use` statement `statement`, its lines joined, reaches into
+/// `std`'s or `core`'s `future` module, in a list, renamed or by a glob.
+fn uses_std_future(statement: &str) -> bool {
+    let mut named = after_visibility(statement);
+    named.next() == Some("use")
+        && named
+            .next()
+            .is_some_and(|root| ["std", "core"].contains(&root))
+        && named.any(|word| word == "future")
+}
+
 /// The lines of Core's product code in `sources`, outside a job's context,
 /// that make a future a job could await: a job awaits only its context's
-/// waits, so that none is pending on what Core cannot see.
+/// waits, so that none is pending on what Core cannot see. Any path into
+/// `std::future` or `core::future` is refused, whatever it names, so that a
+/// glob, a renamed path or a wrapped list cannot hide `pending` or
+/// `poll_fn`; the prelude's `Future` names the trait without one.
 fn own_futures(sources: &BTreeMap<String, String>) -> Vec<String> {
     let mut found = Vec::new();
     for (path, source) in sources {
         if path == CONTEXT {
             continue;
         }
+        let mut lines = std::collections::BTreeSet::new();
+        // The `use` statement being read: its first line, and its text.
+        let mut statement: Option<(usize, String)> = None;
         for (index, text) in product_code(source).iter().enumerate() {
-            let from_std = text.contains("future::")
-                && words(text).any(|word| ["pending", "poll_fn"].contains(&word));
-            if from_std || implements_a_future(text) {
-                found.push(format!(
-                    "{path}:{}: a job awaits only its context's waits: make no future outside {CONTEXT}",
-                    index + 1
-                ));
+            let line = index + 1;
+            if statement.is_none() && after_visibility(text).next() == Some("use") {
+                statement = Some((line, String::new()));
+            }
+            if let Some((first, joined)) = &mut statement {
+                joined.push_str(text);
+                joined.push(' ');
+                if text.contains(';') {
+                    if uses_std_future(joined) {
+                        lines.insert(*first);
+                    }
+                    statement = None;
+                }
+            }
+            let path_to = ["std::future", "core::future"]
+                .iter()
+                .any(|module| text.contains(module));
+            if path_to || implements_a_future(text) {
+                lines.insert(line);
             }
         }
+        found.extend(lines.into_iter().map(|line| {
+            format!(
+                "{path}:{line}: a job awaits only its context's waits: make no future outside {CONTEXT}"
+            )
+        }));
     }
     found
 }
@@ -698,6 +733,13 @@ enum Stage",
             "impl<T: Send> core::future::Future for Stuck<T> {",
             "impl IntoFuture for Stuck {",
             "fn stuck() -> impl Future<Output = ()> {",
+            // A glob, whose `pending` stands on a later line.
+            "use std::future::*;\n    let _ = pending::<()>();",
+            // A renamed path.
+            "use std::future as later;\n    later::pending::<()>().await;",
+            // A list rustfmt wraps onto several lines.
+            "use std::future::{\n    self as later,\n    pending as stuck,\n};",
+            "use core::{\n    future as later,\n    mem,\n};",
         ] {
             let source = format!("fn job() {{\n{made}\n}}\n");
             let expected = format!(
@@ -710,6 +752,7 @@ enum Stage",
             "async fn job(mut cx: Cx) {\n    cx.ask(about, plan).await;\n}\n",
             "pub type Running = Pin<Box<dyn Future<Output = ()>>>;\n",
             "fn implement() {}\nfn pending() {}\nfn simple() -> Impl {}\n",
+            "pub use core::{Core, NotSend};\nuse std::{\n    sync::mpsc::Sender,\n    time::Duration,\n};\n",
             "#[cfg(test)]\nmod tests {\n    fn stuck() {\n        std::future::pending::<()>();\n    }\n}\n",
         ] {
             assert_eq!(found(passes), Vec::<String>::new(), "{passes}");
