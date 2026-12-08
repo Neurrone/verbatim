@@ -548,9 +548,10 @@ pub fn focus_of<S: PropertySet>() -> Prepared<Found<S>, NotRead> {
 
 /// The one step of a lone step's result.
 fn lone(results: Results) -> Result<StepOutcome, Malformed> {
-    match <[StepOutcome; 1]>::try_from(results.steps) {
-        Ok([step]) => Ok(step),
-        Err(_steps) => Err(Malformed::StepCount),
+    let mut steps = results.steps.into_iter();
+    match (steps.next(), steps.next()) {
+        (Some(step), None) => Ok(step),
+        (None, _) | (Some(_), Some(_)) => Err(Malformed::StepCount),
     }
 }
 

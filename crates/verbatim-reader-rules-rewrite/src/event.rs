@@ -428,8 +428,10 @@ impl<E: Clone> EventCheck<E> {
             Ok(Some(window)) => window,
             Ok(None) => return found,
             // NVDA's notification handler takes a failed walk as no window.
-            Err(_) if notification => return found,
-            Err(_) => {
+            Err(CallError::Gone | CallError::Failed | CallError::Refused) if notification => {
+                return found;
+            }
+            Err(CallError::Gone | CallError::Failed | CallError::Refused) => {
                 found.window = TellWindow::Failed;
                 return found;
             }

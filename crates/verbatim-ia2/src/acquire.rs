@@ -1444,7 +1444,12 @@ pub fn navigate(
             let parent_acc = match acc.parent() {
                 Ok(Some(parent)) => parent,
                 Err(error) if disconnected(&error) => return Err(AcquireError::Gone),
-                Ok(None) | Err(_) => return Ok(None),
+                Ok(None) => return Ok(None),
+                // Any other failure ends the walk as a top-level object does.
+                Err(error) => {
+                    tracing::debug!(%error, "an object's parent could not be read");
+                    return Ok(None);
+                }
             };
             let parent_hwnd = parent_acc.window().unwrap_or(hwnd);
             let parent_key = (parent_hwnd, OBJID_CLIENT.0, CHILDID_SELF);
