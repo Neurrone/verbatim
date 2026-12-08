@@ -8,7 +8,7 @@ use verbatim_reader_rules_rewrite::platform::RangeUnit;
 use verbatim_uia_rops::{Builder, kind};
 
 use super::emit;
-use super::shape::{Ends, Movement, Of, Reading, Shape, Spot};
+use super::shape::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 use super::table::{self, LIMIT, TABLE};
 
 /// The length of the program of `shapes`, its element and one imported
@@ -17,7 +17,12 @@ fn length(shapes: &[Shape]) -> u32 {
     let mut b = Builder::new();
     let element = b.new_null().assume::<kind::Element>();
     let range = b.new_null().assume::<kind::TextRange>();
-    let _ = emit::program(&mut b, element, &[range], shapes);
+    let mut all = Shapes::new();
+    for shape in shapes {
+        all.push(*shape)
+            .expect("each point of a step before is one it reads");
+    }
+    let _ = emit::program(&mut b, element, &[range], &all);
     u32::try_from(b.finish().len()).expect("a short program")
 }
 
@@ -186,7 +191,36 @@ fn a_program_of_the_most_units_a_row_allows_fits_the_limit() {
 
 /// Whether a program takes a step at `of` of a first step of `shape`.
 fn takes_point(shape: Shape, of: Of) -> bool {
-    of.read_by(&shape)
+    let mut shapes = Shapes::new();
+    shapes
+        .push(shape)
+        .expect("a first step names no step before it");
+    let at = Shape::Move {
+        at: Spot::Step(0, of),
+        movement: Movement {
+            unit: RangeUnit::Character,
+            count: 1,
+        },
+        char_offset: false,
+    };
+    shapes.push(at).is_ok()
+}
+
+/// A point of a step not before it is never taken.
+#[test]
+fn a_point_of_no_step_before_is_not_taken() {
+    let mut shapes = Shapes::new();
+    let at = |step| Shape::ReadText {
+        at: Spot::Step(step, Of::Caret),
+        movement: None,
+        reading: Reading::Units(RangeUnit::Line),
+        count: 1,
+        char_offset: false,
+    };
+    assert_eq!(shapes.push(at(0)), Err(at(0)));
+    shapes.push(CARET).expect("a caret names no point");
+    assert_eq!(shapes.push(at(1)), Err(at(1)));
+    assert_eq!(shapes.push(at(0)), Ok(()));
 }
 
 /// Every point of a step before against every kind of step it can be: a
