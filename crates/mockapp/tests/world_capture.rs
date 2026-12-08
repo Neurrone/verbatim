@@ -94,7 +94,6 @@ fn the_cache_holds_what_live_reads_answer_and_the_world_replays_it() {
     let now = clock.now();
     let cause = Cause {
         senders: BTreeMap::from([(slider.id.clone(), (now, slider.node.clone()))]),
-        first: now,
         turned: None,
         front: None,
     };

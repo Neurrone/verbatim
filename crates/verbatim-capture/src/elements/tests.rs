@@ -210,10 +210,31 @@ fn unmoved(t: u64, senders: &[&'static str]) -> Cause<&'static str> {
             .iter()
             .map(|id| (named(id), (WorldTime(t), *id)))
             .collect(),
-        first: WorldTime(t),
         turned: None,
         front: None,
     }
+}
+
+/// A round is dated by its turn, else by its earliest sender, and by
+/// nothing when it has neither.
+#[test]
+fn a_round_is_dated_by_its_turn_or_its_earliest_sender() {
+    let mut two = unmoved(80, &["list"]);
+    two.senders.insert(named("c"), (WorldTime(30), "c"));
+    assert_eq!(
+        (two.first(), two.at()),
+        (Some(WorldTime(30)), Some(WorldTime(30)))
+    );
+    let turned = Cause {
+        turned: Some(WorldTime(50)),
+        ..two
+    };
+    assert_eq!(
+        (turned.first(), turned.at()),
+        (Some(WorldTime(30)), Some(WorldTime(50)))
+    );
+    let none = unmoved(80, &[]);
+    assert_eq!((none.first(), none.at()), (None, None));
 }
 
 #[test]
@@ -363,7 +384,6 @@ fn a_new_element_is_told_from_the_one_whose_runtime_id_it_took() {
         elements.sender(&mut fake, WorldTime(t), &mut sender, true);
         let cause = Cause {
             senders: BTreeMap::from([(sender.id, (WorldTime(t), id))]),
-            first: WorldTime(t),
             turned: Some(WorldTime(t)),
             front: None,
         };

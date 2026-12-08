@@ -176,9 +176,9 @@ pub trait Tree {
 #[derive(Clone, Debug)]
 pub struct Cause<N> {
     /// The elements that raised them, each with when its first one arrived.
+    /// A round named by window events alone, or a world's first round,
+    /// has none.
     pub senders: BTreeMap<ElementId, (WorldTime, N)>,
-    /// When the first of them arrived.
-    pub first: WorldTime,
     /// When the focus or the foreground first changed among them, if one
     /// did, which alone has them read.
     pub turned: Option<WorldTime>,
@@ -187,11 +187,18 @@ pub struct Cause<N> {
 }
 
 impl<N> Cause<N> {
-    /// When the round's own reads are dated from: the turn, or the first
-    /// arrival if nothing turned.
+    /// When the first of the senders' events arrived, none when no element
+    /// raised one.
     #[must_use]
-    pub fn at(&self) -> WorldTime {
-        self.turned.unwrap_or(self.first)
+    pub fn first(&self) -> Option<WorldTime> {
+        self.senders.values().map(|(t, _)| *t).min()
+    }
+
+    /// When the round's own reads are dated from: the turn, or the first
+    /// sender's arrival if nothing turned, none when neither is there.
+    #[must_use]
+    pub fn at(&self) -> Option<WorldTime> {
+        self.turned.or_else(|| self.first())
     }
 }
 
@@ -494,14 +501,14 @@ impl<N: Clone> Elements<N> {
         let senders = cause.senders.iter();
         let mut senders: Vec<_> = senders.map(|(id, (t, node))| (*t, id, node)).collect();
         senders.sort_by(|one, other| (one.0, one.1).cmp(&(other.0, other.1)));
-        let t = cause.at();
-        let later = senders.split_off(senders.partition_point(|sender| sender.0 < t));
+        let before = |sender: &(WorldTime, _, _)| cause.at().is_some_and(|t| sender.0 < t);
+        let later = senders.split_off(senders.partition_point(before));
         round.senders(senders);
         let mut texts = Vec::new();
         let mut faults = Vec::new();
         // The focus and the foreground are read only when one of them moved.
-        let focused = cause.turned.map(|_| round.tree.focused());
-        if let Some(Ok(mut focused)) = focused {
+        let focused = cause.turned.map(|t| (t, round.tree.focused()));
+        if let Some((t, Ok(mut focused))) = focused {
             round.name(t, &mut focused, "unnamed, focused");
             let id = focused.id.clone();
             let ended = Some(focused.ended);
@@ -518,8 +525,9 @@ impl<N: Clone> Elements<N> {
             }
             round.dialogs(&id, t, &mut texts);
         }
-        let front = cause.front.filter(|_| cause.turned.is_some());
-        if let Some(front) = front.and_then(|hwnd| round.of_window(hwnd, t)) {
+        if let Some((t, hwnd)) = cause.turned.zip(cause.front)
+            && let Some(front) = round.of_window(hwnd, t)
+        {
             if front.has_text() && texts.iter().all(|(id, _)| *id != front.id) {
                 texts.push((front.id.clone(), front.node.clone()));
             }

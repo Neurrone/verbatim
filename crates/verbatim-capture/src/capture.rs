@@ -261,7 +261,6 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         }
         let cause = Cause {
             senders: round.senders,
-            first,
             turned: round.turned,
             front,
         };
@@ -363,7 +362,7 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
                     continue;
                 };
                 self.texts.insert(id.clone(), (text, Sampled::default()));
-                t = t.or(Some(cause.at()));
+                t = t.or(cause.at());
             }
             if t.is_some() {
                 lines.extend(self.text(&id, t, changed.get(&id).copied()));
