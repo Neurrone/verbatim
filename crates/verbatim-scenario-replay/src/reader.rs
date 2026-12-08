@@ -132,7 +132,7 @@ impl Reader {
             Root::Outpost { root, bench } => {
                 let effects = match given {
                     Given::Message(ToChild::Unassigned(message)) => {
-                        stepping(|| root.unassigned(message, at))
+                        stepping(|| root.unassigned(&message, at))
                     }
                     Given::Message(ToChild::Assigned(message)) => {
                         stepping(|| root.assigned(message, at))

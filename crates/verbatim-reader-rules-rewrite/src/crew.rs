@@ -218,23 +218,24 @@ impl<E, M> Crew<E, M> {
             let place = jobs.position(|job| request(job) == Some(number))?;
             Some((*slot, post.jobs.remove(place)))
         })?;
-        match waiting {
-            Some(Job::Steps(run) | Job::Look(run, _)) => {
+        // A job taken back before it ran: a follow's opening holds nothing
+        // yet.
+        if let Some(job) = waiting {
+            if let Job::Steps(run) | Job::Look(run, _) = job {
                 self.discard(slot, run);
-                None
             }
-            // A follow's opening, which holds nothing yet.
-            Some(_) => None,
-            None if reason == CancelReason::ForegroundStop && self.may_abandon(slot) => {
-                let worker = self.start();
-                let post = self.posts.get_mut(&slot)?;
-                post.stage = Stage::Idle;
-                let old = std::mem::replace(&mut post.worker, worker);
-                self.abandoned.insert(old, slot);
-                Some(old)
-            }
-            _ => None,
+            return None;
         }
+        // A running job, which only a foreground stop abandons.
+        if reason != CancelReason::ForegroundStop || !self.may_abandon(slot) {
+            return None;
+        }
+        let worker = self.start();
+        let post = self.posts.get_mut(&slot)?;
+        post.stage = Stage::Idle;
+        let old = std::mem::replace(&mut post.worker, worker);
+        self.abandoned.insert(old, slot);
+        Some(old)
     }
 
     fn may_abandon(&self, slot: Slot) -> bool {

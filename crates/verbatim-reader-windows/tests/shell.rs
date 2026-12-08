@@ -160,14 +160,14 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
         handled: Handled::NoneYet,
     };
     started.send(&ping);
-    let pong = |started: &mut Started, of| {
-        let pong = started.read::<FromOutpost>();
+    let answered = |started: &mut Started, of| {
+        let reply = started.read::<FromOutpost>();
         assert!(
-            matches!(&pong, FromOutpost::Answer(Answer { number, outcome: Outcome::Result(OutpostResult::Pong(_)) }) if *number == request(of)),
-            "{pong:?}"
+            matches!(&reply, FromOutpost::Answer(Answer { number, outcome: Outcome::Result(OutpostResult::Pong(_)) }) if *number == request(of)),
+            "{reply:?}"
         );
     };
-    pong(&mut started, 1);
+    answered(&mut started, 1);
     let program = ProcessRun {
         pid: Pid(std::process::id()),
         created: 1,
@@ -175,7 +175,7 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
     let assignment = verbatim_model::peer::Assignment { program };
     started.send(&ToUnassignedOutpost::Assign(assignment));
     started.send(&ToAssignedOutpost::Ask(ask(2, OutpostAsk::Ping)));
-    pong(&mut started, 2);
+    answered(&mut started, 2);
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
 }
 

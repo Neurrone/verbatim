@@ -113,7 +113,7 @@ fn elements(served: &mut Served) -> (Vec<IdRef<Token>>, Vec<String>) {
     let (sent, rest) = served.bench.sent_and();
     let told = sent.into_iter().map(|sent| match sent {
         FromOutpost::Event { tell, .. } => tell.object,
-        sent => panic!("{sent:?}"),
+        sent @ FromOutpost::Answer(_) => panic!("{sent:?}"),
     });
     let elements = told.map(|told| match told {
         Told::Element { token, .. } => token,

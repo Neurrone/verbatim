@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Op, StepOutcome};
+use verbatim_model::peer::batch::Op;
 use verbatim_model::peer::{
     Answer, Ask, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending, OutpostAsk,
     OutpostResult, RequestNumber, Time, ToAssignedOutpost, ToUnassignedOutpost, Told,
@@ -37,6 +37,7 @@ use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{Heard, Object};
+use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{Job, Opening, Outcome};
@@ -157,7 +158,7 @@ impl<E: Clone> Outpost<E> {
     /// It has its program, so it takes none.
     pub fn unassigned(
         &mut self,
-        message: ToUnassignedOutpost,
+        message: &ToUnassignedOutpost,
         now: Time,
     ) -> Result<Vec<Effect<E, FromOutpost>>, Untaken> {
         if self.stage != Stage::Unassigned {
@@ -169,13 +170,13 @@ impl<E: Clone> Outpost<E> {
         };
         match message {
             ToUnassignedOutpost::Assign(_) => self.stage = Stage::Assigned,
-            ToUnassignedOutpost::Ping {
+            &ToUnassignedOutpost::Ping {
                 number, handled, ..
             } => {
                 self.reader.held(&unheld(handled));
                 self.pong(number);
             }
-            ToUnassignedOutpost::Handled(handled) => self.reader.held(&unheld(handled)),
+            &ToUnassignedOutpost::Handled(handled) => self.reader.held(&unheld(handled)),
         }
         Ok(self.finish(now))
     }
@@ -238,7 +239,7 @@ impl<E: Clone> Outpost<E> {
                 self.reader.held(&held);
                 match ask {
                     OutpostAsk::Steps(batch) => {
-                        self.advance(Run::new(number, deadline, batch), now)
+                        self.advance(Run::new(number, deadline, batch), now);
                     }
                     OutpostAsk::Follow(follow) => {
                         // Core holds the node as long as the follow lasts.
@@ -286,7 +287,7 @@ impl<E: Clone> Outpost<E> {
 
     /// Registers a follow on what the worker found, or ends it with why it
     /// found nothing.
-    fn opened(&mut self, number: RequestNumber, opened: Result<Opened<E>, StepOutcome>) {
+    fn opened(&mut self, number: RequestNumber, opened: Result<Opened<E>, Unanswered>) {
         let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
             if let Ok(Opened { elements, .. }) = opened {
                 let elements = elements.into_iter().map(|followed| followed.element);
@@ -305,9 +306,9 @@ impl<E: Clone> Outpost<E> {
             Err(outcome) => {
                 self.requests.remove(&number);
                 let why = match outcome {
-                    StepOutcome::Refused(_) => Ending::Refused,
-                    StepOutcome::NotThere(_) => Ending::NotThere,
-                    _ => Ending::Ended,
+                    Unanswered::Refused(_) => Ending::Refused,
+                    Unanswered::NotThere(_) => Ending::NotThere,
+                    Unanswered::Failed | Unanswered::Skipped => Ending::Ended,
                 };
                 self.reader.end(number, why);
             }

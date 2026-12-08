@@ -351,11 +351,11 @@ fn an_abandoned_workers_elements_are_lost_to_a_wait_at_the_root() {
     let [StepOutcome::Done(Done::Read(node)), waited, last] = answered.steps.as_slice() else {
         panic!("{answered:?}");
     };
-    let lost = (
+    let gone = (
         StepOutcome::NotThere(Missing::Object),
         StepOutcome::NotThere(Missing::Object),
     );
-    assert_eq!(text(&(waited, last)), text(&lost));
+    assert_eq!(text(&(waited, last)), text(&gone));
     let node = node.node.clone();
     brought.push(node.id());
     let ids: Vec<_> = brought.into_iter().map(|id| (id, true)).collect();

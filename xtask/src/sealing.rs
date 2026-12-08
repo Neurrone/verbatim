@@ -76,7 +76,12 @@ const OPEN: &[(&str, &[&str])] = &[
     ("failure.rs", &["KeyEffect"]),
     // A program's integrity level is an input the shell steps as it opens
     // the program (Claude, 2026-12-08).
-    ("links.rs", &["Peer", "Integrity"]),
+    // What Core sends a child passes to the shell in `Effect::Send`
+    // (Claude, 2026-12-08).
+    ("links.rs", &["Peer", "Integrity", "ToChild"]),
+    // Who told an event passes to the shell in `Decision::Replaced`
+    // (Claude, 2026-12-08).
+    ("kinds.rs", &["Teller"]),
     ("peers.rs", &["Job"]),
     ("work.rs", &["ShellWork", "WorkDone"]),
     // A command's scope, the line control it binds to, a user's map entry

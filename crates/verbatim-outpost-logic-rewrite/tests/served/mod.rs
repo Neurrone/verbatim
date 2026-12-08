@@ -128,7 +128,7 @@ impl Served {
         served.input(Input::Due);
         assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
         let assign = ToUnassignedOutpost::Assign(Assignment { program: PROGRAM });
-        let effects = served.outpost.unassigned(assign, Time(now));
+        let effects = served.outpost.unassigned(&assign, Time(now));
         assert_eq!(text(&effects.expect("it takes its program")), "[]");
         served
     }

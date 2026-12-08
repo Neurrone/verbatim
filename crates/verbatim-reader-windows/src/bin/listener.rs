@@ -26,7 +26,7 @@
     )
 )]
 
-use verbatim_listener_logic_rewrite::{Input, Listener};
+use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromListener, Time, ToListener};
@@ -63,7 +63,7 @@ impl Root for ListenerRoot {
     ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
         let message = decode::<ToListener>(parts)?;
         let stepped = self.listener.step(Input::Core(message), now);
-        stepped.map_err(|_| Stop::Ends(ReaderEnd::StartFailed))
+        stepped.map_err(|StartFailed| Stop::Ends(ReaderEnd::StartFailed))
     }
 
     fn step(
@@ -89,7 +89,7 @@ impl Root for ListenerRoot {
         // Only the desktop's registration, made at its start, fails it.
         self.listener
             .step(input, now)
-            .map_err(|_| ReaderEnd::StartFailed)
+            .map_err(|StartFailed| ReaderEnd::StartFailed)
     }
 
     fn next_due(&self) -> Option<Time> {

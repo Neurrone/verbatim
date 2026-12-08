@@ -677,7 +677,7 @@ fn the_filters_a_step_leaves_changed_are_sent_once() {
             cx.change(|core| {
                 core.features
                     .probe
-                    .set_filters(filters(&[EventKind::NameChange]))
+                    .set_filters(filters(&[EventKind::NameChange]));
             });
             cx.change(|core| core.features.probe.set_filters(last));
         })

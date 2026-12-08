@@ -8,7 +8,7 @@ use verbatim_model::request::FollowGroup;
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::event::{CheckedEvent, EventCheck};
-use crate::execute::{self, Segment, of_worker};
+use crate::execute::{self, Segment, Unanswered, of_worker};
 use crate::platform::{Call, Platform, Transit};
 use crate::run::{FollowedElement, Found, Opened, Run};
 
@@ -84,7 +84,7 @@ pub enum Outcome<E> {
     /// An event's facts.
     Checked(Box<CheckedEvent<E>>),
     /// What a follow found to register on, or how it ended.
-    Opened(RequestNumber, Result<Opened<E>, StepOutcome>),
+    Opened(RequestNumber, Result<Opened<E>, Unanswered>),
     /// Whether the desktop's registration was made.
     DesktopRegistered(Call<()>),
     /// Whether a follow's registration was made.

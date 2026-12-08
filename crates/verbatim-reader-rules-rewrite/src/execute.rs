@@ -52,7 +52,7 @@ pub fn open<P: Platform>(
     arena: &Arena<P>,
     names: &Names<P::Element>,
     follow: &Follow,
-) -> Result<Opened<P::Element>, StepOutcome> {
+) -> Result<Opened<P::Element>, Unanswered> {
     let mut reads = AnswerPrograms::default();
     let mut elements = Vec::new();
     for followed in [Some(&follow.node), follow.extra.as_ref()]
@@ -66,7 +66,7 @@ pub fn open<P: Platform>(
             names,
         };
         let held = finder.arena.get(followed.id(), names);
-        if let Reached::Node(node) = reach(&mut finder, held).map_err(StepOutcome::from)?
+        if let Reached::Node(node) = reach(&mut finder, held)?
             && let (Object::Uia(element), window) = node.into_object()
         {
             elements.push(FollowedElement {
@@ -261,11 +261,14 @@ impl<R> Raw<R> {
     }
 }
 
-/// Why a step has no answer.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Unanswered {
+/// Why a step, or a follow's opening, has no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unanswered {
+    /// It was refused, for this reason.
     Refused(StepRefusal),
+    /// What it names is not there.
     NotThere(Missing),
+    /// A call failed.
     Failed,
     /// Its condition does not hold, or tests a step that has no answer.
     Skipped,

@@ -49,8 +49,11 @@ pub trait Pair: Outgoing {
     /// A cancel.
     fn cancel(cancel: Cancel) -> Self::To;
 
-    /// The request it answers, and how its steps ended; `None` for any
-    /// other message.
+    /// The request it answers, and how its steps ended.
+    ///
+    /// # Errors
+    ///
+    /// It answers no steps: the message is given back.
     fn answered(self) -> Result<(RequestNumber, Ending<Results>), Self>
     where
         Self: Sized;

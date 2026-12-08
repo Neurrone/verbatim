@@ -311,7 +311,7 @@ fn a_hung_window_is_reported_and_its_event_told() {
         let (sent, rest) = served.bench.sent_and();
         let told = sent.into_iter().map(|sent| match sent {
             FromOutpost::Event { tell, .. } => (tell.kind, tell.object),
-            sent => panic!("{sent:?}"),
+            sent @ FromOutpost::Answer(_) => panic!("{sent:?}"),
         });
         (told.collect::<Vec<_>>(), shape(&rest))
     };
@@ -629,7 +629,7 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
     served.core(ack);
     let kind = |sent: &FromOutpost| match sent {
         FromOutpost::Event { tell, .. } => tell.kind,
-        sent => panic!("{sent:?}"),
+        sent @ FromOutpost::Answer(_) => panic!("{sent:?}"),
     };
     // The kinds told, and every other effect.
     let kinds = |served: &mut Served| {
@@ -785,22 +785,22 @@ fn an_outpost_takes_only_what_its_state_can() {
         deadline: None,
         handled: Handled::NoneYet,
     };
-    let ponged = outpost.unassigned(unassigned_ping, Time(0));
-    let pong = FromOutpost::Answer(Answer {
+    let replies = outpost.unassigned(&unassigned_ping, Time(0));
+    let answer = FromOutpost::Answer(Answer {
         number: request(2),
         outcome: Outcome::Result(OutpostResult::Pong(vitals(0))),
     });
-    let sent = [Effect::<Element, FromOutpost>::Send(pong)];
-    assert_eq!(text(&ponged.expect("it takes a ping")), text(&sent));
+    let sent = [Effect::<Element, FromOutpost>::Send(answer)];
+    assert_eq!(text(&replies.expect("it takes a ping")), text(&sent));
     let assign = || {
         ToUnassignedOutpost::Assign(Assignment {
             program: served::PROGRAM,
         })
     };
-    assert_eq!(outpost.unassigned(assign(), Time(0)).map(|_| ()), Ok(()));
+    assert_eq!(outpost.unassigned(&assign(), Time(0)).map(|_| ()), Ok(()));
     assert_eq!(outpost.stage(), Stage::Assigned);
     assert_eq!(
-        outpost.unassigned(assign(), Time(0)).map(|_| ()),
+        outpost.unassigned(&assign(), Time(0)).map(|_| ()),
         Err(Untaken(Stage::Assigned))
     );
     assert_eq!(outpost.assigned(ping(), Time(0)).map(|_| ()), Ok(()));

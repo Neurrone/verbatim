@@ -61,7 +61,7 @@ impl Root for OutpostRoot {
         let taken = match self.0.stage() {
             Stage::Unassigned => {
                 let message = decode::<ToUnassignedOutpost>(parts)?;
-                self.0.unassigned(message, now)
+                self.0.unassigned(&message, now)
             }
             Stage::Assigned => {
                 let message = decode::<ToAssignedOutpost>(parts)?;
