@@ -607,7 +607,9 @@ impl Replay {
 
     fn effect(&mut self, effect: Effect) {
         let answer = match effect {
-            Effect::Send(to, message, window) => return self.message(to, message, window),
+            Effect::Send(to, message, window) => {
+                return self.message(to.generation(), message, window);
+            }
             Effect::Say(utterance, latest_key, speech) => {
                 let segments = speech.segments();
                 let spoken = self.speaker.say(self.now, utterance, latest_key, segments);

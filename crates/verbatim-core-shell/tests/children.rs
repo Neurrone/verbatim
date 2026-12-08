@@ -182,15 +182,18 @@ fn launch(shell: &mut CoreShell<Hung>, generation: PeerGeneration, kind: ChildKi
     })
 }
 
+/// The effect that sends `message` through `open`.
+fn sent(open: &Open, message: ToChild, window: Option<WindowHandle>) -> Effect {
+    let mut effects = Vec::new();
+    open.send(&mut effects, message, window);
+    let [sent] = <[Effect; 1]>::try_from(effects).expect("one effect");
+    sent
+}
+
 /// Pings a child, and waits for the answer.
-fn ping_answered(
-    shell: &mut CoreShell<Hung>,
-    generation: PeerGeneration,
-    kind: ChildKind,
-    number: u64,
-) {
-    let ping = ping(kind, number);
-    assert!(apply(shell, Effect::Send(generation, ping, None)).is_empty());
+fn ping_answered(shell: &mut CoreShell<Hung>, open: &Open, kind: ChildKind, number: u64) {
+    let generation = open.generation();
+    assert!(apply(shell, sent(open, ping(kind, number), None)).is_empty());
     until(shell, |input| match (kind, input) {
         (ChildKind::Listener, Input::Listener(from, FromListener::Answer(answer)))
             if from == generation =>
@@ -252,7 +255,7 @@ fn a_launched_child_answers_its_ping_and_exits_at_its_pipes_close() {
             matches!(read_process(pid.0), ProcessRead::Running { .. }),
             "{kind:?} runs as {pid:?}"
         );
-        ping_answered(&mut shell, child, kind, number);
+        ping_answered(&mut shell, &open, kind, number);
         assert!(apply(&mut shell, Effect::ClosePipe(open)).is_empty());
         assert_eq!(
             exited(&mut shell, child),
@@ -358,15 +361,13 @@ fn a_request_to_a_hung_window_is_refused_unwritten() {
     let mut shell = shell(launcher(&readers()), IgnoredProcesses::default(), true);
     let child = generation(1);
     let (open, _) = launch(&mut shell, child, ChildKind::Listener);
-    let refused = apply(
-        &mut shell,
-        Effect::Send(child, ping(ChildKind::Listener, 5), Some(WindowHandle(7))),
-    );
+    let ping = ping(ChildKind::Listener, 5);
+    let refused = apply(&mut shell, sent(&open, ping, Some(WindowHandle(7))));
     assert!(
         matches!(refused.as_slice(), [Input::RefusedHung(number)] if *number == request(5)),
         "{refused:?}"
     );
-    ping_answered(&mut shell, child, ChildKind::Listener, 6);
+    ping_answered(&mut shell, &open, ChildKind::Listener, 6);
     assert!(apply(&mut shell, Effect::ClosePipe(open)).is_empty());
     assert_eq!(
         exited(&mut shell, child),

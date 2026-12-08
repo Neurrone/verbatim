@@ -134,6 +134,94 @@ impl Open {
         self.stray = None;
         self.generation
     }
+
+    /// Has Core's shell send its child `message`, unless `window`, the
+    /// window of the request it asks, is hung: the one way an
+    /// [`Effect::Send`] is made, pushed onto `effects` in the same call. So
+    /// a send is pushed only while the pipe is open: once
+    /// [`Effect::ClosePipe`] has taken the `Open`, nothing can name its
+    /// child to send to.
+    ///
+    /// ```
+    /// # use std::num::NonZeroU64;
+    /// # use verbatim_core_rewrite::{Effect, LaunchTicket, ToChild};
+    /// # use verbatim_model::peer::message::{Handled, ToUnassignedOutpost};
+    /// # use verbatim_model::peer::{PeerGeneration, RequestNumber};
+    /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+    /// # let number = RequestNumber(NonZeroU64::MIN);
+    /// # let handled = Handled::NoneYet;
+    /// let open = LaunchTicket::fixture(generation).launched(|_| {});
+    /// let mut effects = Vec::new();
+    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled };
+    /// let ping = ToChild::Unassigned(ping);
+    /// open.send(&mut effects, ping, None);
+    /// effects.push(Effect::ClosePipe(open));
+    /// ```
+    ///
+    /// A send after the close does not compile:
+    ///
+    /// ```compile_fail,E0382
+    /// # use std::num::NonZeroU64;
+    /// # use verbatim_core_rewrite::{Effect, LaunchTicket, ToChild};
+    /// # use verbatim_model::peer::message::{Handled, ToUnassignedOutpost};
+    /// # use verbatim_model::peer::{PeerGeneration, RequestNumber};
+    /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+    /// # let number = RequestNumber(NonZeroU64::MIN);
+    /// # let handled = Handled::NoneYet;
+    /// let open = LaunchTicket::fixture(generation).launched(|_| {});
+    /// let mut effects = Vec::new();
+    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled };
+    /// let ping = ToChild::Unassigned(ping);
+    /// effects.push(Effect::ClosePipe(open));
+    /// open.send(&mut effects, ping, None);
+    /// ```
+    ///
+    /// Nor does a send made without its `Open`:
+    ///
+    /// ```compile_fail,E0451
+    /// # use std::num::NonZeroU64;
+    /// # use verbatim_core_rewrite::{Effect, SendTo, ToChild};
+    /// # use verbatim_model::peer::message::{Handled, ToUnassignedOutpost};
+    /// # use verbatim_model::peer::{PeerGeneration, RequestNumber};
+    /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+    /// # let number = RequestNumber(NonZeroU64::MIN);
+    /// # let handled = Handled::NoneYet;
+    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled };
+    /// let ping = ToChild::Unassigned(ping);
+    /// let send = Effect::Send(SendTo { generation }, ping, None);
+    /// ```
+    pub fn send(
+        &self,
+        effects: &mut Vec<Effect>,
+        message: ToChild,
+        window: Option<verbatim_model::WindowHandle>,
+    ) {
+        let to = SendTo {
+            generation: self.generation,
+        };
+        effects.push(Effect::Send(to, message, window));
+    }
+}
+
+/// The child an [`Effect::Send`] is for, which only [`Open::send`] names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SendTo {
+    generation: PeerGeneration,
+}
+
+impl SendTo {
+    /// The child's generation, whose pipe Core's shell writes to.
+    #[must_use]
+    pub const fn generation(self) -> PeerGeneration {
+        self.generation
+    }
+}
+
+impl std::fmt::Debug for SendTo {
+    /// As its generation, the one fact it holds.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.generation.fmt(formatter)
+    }
 }
 
 impl Drop for Open {
@@ -401,21 +489,21 @@ impl From<OutpostResult> for Replied {
 pub(crate) struct UnassignedOutpost {}
 
 impl UnassignedOutpost {
-    /// Gives the outpost `generation` the program `program`, opened with
-    /// `integrity`: the assignment is written now, before any request.
+    /// Gives the outpost whose pipe is `open` the program `program`, opened
+    /// with `integrity`: the assignment is written now, before any request.
     #[expect(
         clippy::unused_self,
         reason = "taking the unassigned state is what makes the outpost assigned once"
     )]
     pub(super) fn assign(
         self,
-        generation: PeerGeneration,
+        open: &Open,
         program: ProcessRun,
         integrity: Integrity,
-    ) -> (AssignedOutpost, Effect) {
-        let written = AssignedOutpost { integrity };
-        let assign = ToChild::assignment(program);
-        (written, Effect::Send(generation, assign, None))
+        effects: &mut Vec<Effect>,
+    ) -> AssignedOutpost {
+        open.send(effects, ToChild::assignment(program), None);
+        AssignedOutpost { integrity }
     }
 }
 
@@ -821,16 +909,24 @@ pub(super) enum Bound {
 }
 
 impl Child {
-    /// Its link, from its launch until its pipe's end.
-    pub(super) fn linked(&mut self) -> Option<&mut Generation> {
+    /// Its link and its open pipe, from its launch until its pipe's end.
+    pub(super) fn sending(&mut self) -> Option<(&mut Generation, &Open)> {
         match &mut self.state {
-            ChildState::Up { link, .. } => Some(link),
+            ChildState::Up { link, open, .. } => Some((link, open)),
             ChildState::Starting {
                 launch: Launch::Launched(launched),
                 ..
-            } => Some(&mut launched.link),
+            } => {
+                let Launched { link, open, .. } = &mut **launched;
+                Some((link, open))
+            }
             ChildState::Starting { .. } | ChildState::Ending(_) => None,
         }
+    }
+
+    /// Its link, from its launch until its pipe's end.
+    pub(super) fn linked(&mut self) -> Option<&mut Generation> {
+        self.sending().map(|(link, _)| link)
     }
 
     pub(super) const fn ending(&self) -> bool {
@@ -1013,6 +1109,18 @@ impl Links {
     /// The link of `generation`, from its launch until its pipe's end.
     pub(super) fn linked(&mut self, generation: PeerGeneration) -> Option<&mut Generation> {
         self.child(generation)?.1.linked()
+    }
+
+    /// The child `generation`'s pair, its link and its open pipe, through
+    /// which alone a message is sent it, from its launch until its pipe's
+    /// end.
+    pub(super) fn sending(
+        &mut self,
+        generation: PeerGeneration,
+    ) -> Option<(Pair, &mut Generation, &Open)> {
+        let (peer, child) = self.child(generation)?;
+        let (link, open) = child.sending()?;
+        Some((Pair::of(peer), link, open))
     }
 
     /// Every generation that is up.

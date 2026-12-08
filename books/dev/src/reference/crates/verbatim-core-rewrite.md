@@ -472,7 +472,10 @@ answered `NotThere` whether or not its child has exited yet.
 generation it has just minted; the shell hands it back once, in
 `Input::LaunchFailed` or as the `Open` of `Input::Launched`. The child holds
 its `Open` while it is launched or up, and `Effect::ClosePipe` takes it, so
-no pipe is closed twice or before its child runs. The shell discharges it
+no pipe is closed twice or before its child runs. An `Effect::Send` is made
+only by `Open::send`, which pushes it in the same call and names the child
+by a `SendTo` nothing else can make, so a send is pushed only while the
+child's pipe is open, and never after its `ClosePipe`. The shell discharges it
 with `Open::close` as it closes the pipe; one dropped anywhere else is a
 defect, handed to the drop hook its maker gave `LaunchTicket::launched`:
 Core's shell logs it and ends the child, and the test rig and the scenario

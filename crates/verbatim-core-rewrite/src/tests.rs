@@ -301,7 +301,9 @@ impl Rig {
 
     fn effect(&mut self, effect: Effect) -> Option<String> {
         Some(match effect {
-            Effect::Send(to, message, judged) => return self.sent(to, message, judged),
+            Effect::Send(to, message, judged) => {
+                return self.sent(to.generation(), message, judged);
+            }
             effect @ (Effect::ClosePipe(_)
             | Effect::Launch(..)
             | Effect::Open(..)

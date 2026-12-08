@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use verbatim_core_rewrite::{ChildKind, Decision, Effect, Input, Reducer, ToChild};
+use verbatim_core_rewrite::{ChildKind, Decision, Effect, Input, LaunchTicket, Reducer, ToChild};
 use verbatim_model::Pid;
 use verbatim_model::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
@@ -151,10 +151,14 @@ fn an_inline_result_is_stepped_after_its_list() {
     let generation = PeerGeneration(number(1));
     let mut reducer = Scripted {
         script: |input: &Input| match input {
-            Input::Time => vec![
-                Effect::Send(generation, ping(number(5)), Some(WindowHandle(7))),
-                Effect::StopAllSpeech,
-            ],
+            Input::Time => {
+                let open = LaunchTicket::fixture(generation).launched(|_| {});
+                let mut effects = Vec::new();
+                open.send(&mut effects, ping(number(5)), Some(WindowHandle(7)));
+                let _ = open.close();
+                effects.push(Effect::StopAllSpeech);
+                effects
+            }
             Input::RefusedHung(refused) => vec![Effect::Log(Decision::Late(*refused))],
             Input::Listener(..)
             | Input::Outpost(..)

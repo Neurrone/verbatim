@@ -3,7 +3,7 @@
 //! (`docs/design/rewrite/design.md`, "Core's queue and its async rules").
 
 use std::cell::{Ref, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::mem::Discriminant;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
@@ -36,7 +36,7 @@ use super::links::{
     self, Asking, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
     Deadline, Delivered, Each, Ending, Generation, Halt, Integrity, Launch, LaunchTicket, Launched,
     Life, ListenerTold, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed, Replied,
-    ToChild, UnassignedOutpost, Unsent,
+    SendTo, ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, WaitPoint, Waits};
@@ -157,8 +157,9 @@ pub enum SpeechProgress {
 #[derive(Debug)]
 pub enum Effect {
     /// Send a child a message of its pair's, unless this window of the
-    /// request is hung.
-    Send(PeerGeneration, ToChild, Option<WindowHandle>),
+    /// request is hung. Only [`Open::send`] makes one, while the child's
+    /// pipe is open.
+    Send(SendTo, ToChild, Option<WindowHandle>),
     /// Close a child's pipe, and wait for its exit.
     ClosePipe(Open),
     /// Start a child of this kind, answering with the ticket.
@@ -403,9 +404,9 @@ impl Shared {
         let Some(listener) = self.core.links.serving(Peer::Listener) else {
             return;
         };
-        if self.core.links.linked(listener).is_some() {
+        if let Some((_, _, open)) = self.core.links.sending(listener) {
             let watch = ToChild::Listener(ToListener::Watch(runs));
-            self.effects.push(Effect::Send(listener, watch, None));
+            open.send(&mut self.effects, watch, None);
         }
     }
 }
@@ -545,7 +546,7 @@ impl Reducer {
     )> {
         let mut shared = self.shared.borrow_mut();
         let pair = shared.core.links.pair(generation)?;
-        let held = shared.tell_held(generation);
+        let held = shared.tell_held(generation)?;
         let ids = held.ids.clone();
         Some((pair.held_view(held), ids))
     }
@@ -1332,47 +1333,27 @@ impl Shared {
         } = unsent;
         out.sent = self.core.now;
         let window = out.judged_by().map(|window| window.handle);
-        let held = match window {
-            // The shell may refuse to send it, so it tells the peer nothing
-            // for certain.
-            Some(_) => self.held(generation),
-            None => self.tell_held(generation),
-        };
-        let Some(linked) = self.core.links.linked(generation) else {
+        let Some((_, linked, open)) = self.core.links.sending(generation) else {
             let ended = Unanswered::ReaderEnded.into();
             self.deliver(out, number, None, Err(ended));
             return;
         };
+        let held = match window {
+            // The shell may refuse to send it, so it tells the peer nothing
+            // for certain.
+            Some(_) => held(generation, linked, &mut self.effects),
+            None => tell_held(generation, linked, &mut self.effects),
+        };
         linked.out.insert(number, out);
         let message = ask.message(number, deadline, held);
-        self.effects.push(Effect::Send(generation, message, window));
+        open.send(&mut self.effects, message, window);
     }
 
-    /// What Core holds of `generation`'s as a message is sent it.
-    fn held(&mut self, generation: PeerGeneration) -> HeldView {
-        let Some(up) = self.core.links.linked(generation) else {
-            return HeldView {
-                handled: Handled::NoneYet,
-                ids: BTreeSet::new(),
-            };
-        };
-        up.brought.retain(|object| object.strong_count() > 0);
-        let ids = up.held();
-        let handled = up.counted.through();
-        let many = !u32::try_from(ids.len()).is_ok_and(|held| held <= MOST_HELD);
-        if many && !std::mem::replace(&mut up.crowded, true) {
-            self.log(Decision::ManyHeld(generation, ids.len()));
-        }
-        HeldView { handled, ids }
-    }
-
-    /// The same, in a message sure to be sent.
-    fn tell_held(&mut self, generation: PeerGeneration) -> HeldView {
-        let held = self.held(generation);
-        if let Some(linked) = self.core.links.linked(generation) {
-            linked.told = held.handled;
-        }
-        held
+    /// What Core holds of the linked child `generation`'s, as a message
+    /// sure to be sent it: `None` once its pipe has ended.
+    fn tell_held(&mut self, generation: PeerGeneration) -> Option<HeldView> {
+        let (_, linked, _) = self.core.links.sending(generation)?;
+        Some(tell_held(generation, linked, &mut self.effects))
     }
 
     // Peers.
@@ -1549,8 +1530,7 @@ impl Shared {
                 .links
                 .start(Peer::UnassignedOutpost, Child { generation, state });
         };
-        let (assigned, written) = unassigned.assign(generation, run, integrity);
-        self.effects.push(written);
+        let assigned = unassigned.assign(&open, run, integrity, &mut self.effects);
         let state = ChildState::Up {
             link,
             child,
@@ -1633,7 +1613,10 @@ impl Shared {
             crowded: false,
             life: Life::Probed(probe),
         };
-        let assigned = matches!(facts, ChildFacts::Assigned(_));
+        // An outpost's program is written before any request.
+        if let (ChildFacts::Assigned(_), Peer::Outpost(program)) = (&facts, peer) {
+            open.send(&mut self.effects, ToChild::assignment(program), None);
+        }
         let due = deadline.at;
         let launch = Launch::Launched(Box::new(Launched {
             child: pid,
@@ -1647,10 +1630,6 @@ impl Shared {
             launch,
         };
         self.core.links.start(peer, Child { generation, state });
-        if let (true, Peer::Outpost(program)) = (assigned, peer) {
-            let assign = ToChild::assignment(program);
-            self.effects.push(Effect::Send(generation, assign, None));
-        }
         // Its deadline is the start's, whose own timer ends it.
         let ping = Unsent {
             number: probe,
@@ -1993,8 +1972,9 @@ impl Shared {
         self.fill_pool();
         self.say_ready();
         self.tell_filters();
+        // Each generation named is linked, as the list was taken in this call.
         for (generation, cancelled) in self.core.links.take_cancels() {
-            let Some(pair) = self.core.links.pair(generation) else {
+            let Some((pair, linked, open)) = self.core.links.sending(generation) else {
                 continue;
             };
             // An outpost with no program is asked only its `Ping`s, which
@@ -2002,22 +1982,51 @@ impl Shared {
             if pair == Pair::Unassigned {
                 continue;
             }
-            let held = self.tell_held(generation);
+            let held = tell_held(generation, linked, &mut self.effects);
             if let Some(cancel) = pair.cancel(Cancel { cancelled, held }) {
-                self.effects.push(Effect::Send(generation, cancel, None));
+                open.send(&mut self.effects, cancel, None);
             }
         }
         for generation in self.core.links.unacknowledged(WINDOW) {
-            let Some(pair) = self.core.links.pair(generation) else {
+            let Some((pair, linked, open)) = self.core.links.sending(generation) else {
                 continue;
             };
-            let held = self.tell_held(generation);
-            let view = pair.held_view(held);
-            self.effects.push(Effect::Send(generation, view, None));
+            let held = tell_held(generation, linked, &mut self.effects);
+            open.send(&mut self.effects, pair.held_view(held), None);
         }
         self.plan_check();
         self.take_notices();
     }
+}
+
+/// What Core holds of the objects of `generation`, whose link is `linked`,
+/// as a message is sent it; a reader's first count past the most it may hold
+/// is logged in `effects`.
+fn held(
+    generation: PeerGeneration,
+    linked: &mut Generation,
+    effects: &mut Vec<Effect>,
+) -> HeldView {
+    linked.brought.retain(|object| object.strong_count() > 0);
+    let ids = linked.held();
+    let handled = linked.counted.through();
+    let many = !u32::try_from(ids.len()).is_ok_and(|held| held <= MOST_HELD);
+    if many && !std::mem::replace(&mut linked.crowded, true) {
+        effects.push(Effect::Log(Decision::ManyHeld(generation, ids.len())));
+    }
+    HeldView { handled, ids }
+}
+
+/// The same, in a message sure to be sent, which then tells the reader
+/// what Core has stepped.
+fn tell_held(
+    generation: PeerGeneration,
+    linked: &mut Generation,
+    effects: &mut Vec<Effect>,
+) -> HeldView {
+    let held = held(generation, linked, effects);
+    linked.told = held.handled;
+    held
 }
 
 /// The requests that waited for a starting child, by their numbers.

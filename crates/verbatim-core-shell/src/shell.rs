@@ -523,8 +523,8 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
 
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) {
         match effect {
-            Effect::Send(generation, message, window) => {
-                self.send(generation, &message, window, inline);
+            Effect::Send(to, message, window) => {
+                self.send(to.generation(), &message, window, inline);
             }
             Effect::ClosePipe(open) => self.close_pipe(open.close(), inline),
             Effect::Launch(ticket, kind) => {

@@ -73,14 +73,18 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 
 ## The effects
 
-- `Send(generation, message, window)`: with a window, an `Ask` whose window
+- `Send(to, message, window)`: with a window, an `Ask` whose window
   Windows reports hung, a ghost taken as the window it stands for, is not
   written and is answered `RefusedHung`. Otherwise the message is encoded
-  and given to the child's `PipeWriter`. A failed write is logged and
-  leaves the entry's writer `Broken`, which drops every later message
-  unwritten, so a message after a broken pipe is no defect: the pipe's
-  end, which the I/O thread reads, is the one path by which a child's end
-  reaches the reducer.
+  and given to the `PipeWriter` of the child `to.generation()` names. A
+  failed write is logged and leaves the entry's writer `Broken`, which
+  drops every later message unwritten, so a message after a broken pipe is
+  no defect: the pipe's end, which the I/O thread reads, is the one path by
+  which a child's end reaches the reducer. Core makes a `Send` only through
+  the child's `Open`, before its `ClosePipe`, so no sequence of Core's
+  reaches a child with no entry; the table stays the writer's one owner,
+  since a write in flight holds its buffer past the close, and its lookup's
+  miss is the shell's one check, logged as a defect.
 - `Launch(ticket, kind)`: a launch thread makes the child's two
   overlapped pipes of `EVENT_PIPE_BUFFER`, its job, with the 200 MB memory
   cap and no kill on close (`verbatim_process::launch_kept`), and its log
