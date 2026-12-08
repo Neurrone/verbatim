@@ -196,7 +196,7 @@ impl<T> RootPort<T> {
 /// finished. It is not `Send`, so it stays on the thread whose port its
 /// completions reach:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// fn sent<T: Send>() {}
 /// sent::<verbatim_process::link::PipeWriter>();
 /// ```

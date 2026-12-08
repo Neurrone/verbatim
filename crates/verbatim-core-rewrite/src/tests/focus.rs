@@ -589,9 +589,16 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
         ..live(1, None, &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), detached);
+    // The commit is told as any is.
+    assert_eq!(
+        reacted(&mut rig),
+        [entered(3), entered(2), gained(1, false)]
+    );
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
     assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
+    // Attached silently.
+    assert_eq!(reacted(&mut rig), []);
 }
 
 /// Another element focused, or a read that fails, leaves the focus detached.
