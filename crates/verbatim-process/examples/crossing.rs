@@ -73,7 +73,8 @@ use std::thread;
 use std::time::Duration;
 
 use verbatim_process::overlapped::{
-    Completion, Completions, End, Flow, PipeIo, Port, PortFile, Started, pipe,
+    Completion, Completions, End, Flow, InFlight, PipeIo, Port, PortFile, Reads, Started, Writes,
+    pipe,
 };
 use verbatim_process::port_queue::port_queue;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_current_thread};
@@ -466,39 +467,67 @@ fn transport_child(
 /// finished by the thread serving the port.
 struct FloorWriter {
     file: PortFile,
-    slot: Mutex<PipeIo>,
+    slot: Mutex<FloorSlot>,
+}
+
+/// A floor writer's slot: idle, or its write pending; `Moving` only while
+/// the lock is held.
+enum FloorSlot {
+    Idle(PipeIo),
+    Writing(InFlight<PortFile, Writes>),
+    Moving,
 }
 
 impl FloorWriter {
+    fn new(file: PortFile) -> Self {
+        Self {
+            file,
+            slot: Mutex::new(FloorSlot::Idle(PipeIo::new(0))),
+        }
+    }
+
     fn write(&self, message: &Message, bytes: usize) {
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        assert!(!slot.in_flight(), "a floor write while one pends");
-        let started = slot
+        let FloorSlot::Idle(idle) = std::mem::replace(&mut *slot, FloorSlot::Moving) else {
+            fail("a floor write while one pends");
+        };
+        let started = idle
             .write_with(&self.file, |buffer| {
                 message.put(buffer, bytes);
                 Ok::<(), Infallible>(())
             })
-            .unwrap_or_else(|never| match never {});
-        match started {
-            Started::Done(moved) => assert_eq!(moved, bytes, "a whole message written"),
-            Started::Pending => {}
-            Started::Failed(error) => fail(&format!("a floor write: {error}")),
-        }
+            .unwrap_or_else(|(_, never)| match never {});
+        *slot = match started {
+            Started::Done(idle, moved) => {
+                assert_eq!(moved, bytes, "a whole message written");
+                FloorSlot::Idle(idle)
+            }
+            Started::Pending(writing) => FloorSlot::Writing(writing),
+            Started::Failed(_, error) => fail(&format!("a floor write: {error}")),
+        };
     }
 
     fn complete(&self, completion: &Completion) {
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
-        let moved = slot
-            .complete(&self.file, completion)
-            .unwrap_or_else(|error| fail(&format!("a pended floor write: {error}")));
+        let FloorSlot::Writing(writing) = std::mem::replace(&mut *slot, FloorSlot::Moving) else {
+            fail("a floor write's completion with none pending");
+        };
+        let Ok((idle, moved)) = writing.complete(&self.file, completion) else {
+            fail("a completion not the floor write's");
+        };
+        let moved = moved.unwrap_or_else(|error| fail(&format!("a pended floor write: {error}")));
         assert!(moved > 0, "a pended write moved its bytes");
+        *slot = FloorSlot::Idle(idle);
     }
 }
 
 /// One end's reads in the floor shape, gathering fixed-size messages.
 struct FloorReader {
     file: PortFile,
-    slot: PipeIo,
+    /// The slot while no read is in flight.
+    idle: Option<PipeIo>,
+    /// The read in flight.
+    reading: Option<InFlight<PortFile, Reads>>,
     gathered: Vec<u8>,
 }
 
@@ -506,7 +535,8 @@ impl FloorReader {
     fn new(file: PortFile, bytes: usize) -> Self {
         Self {
             file,
-            slot: PipeIo::new(bytes),
+            idle: Some(PipeIo::new(bytes)),
+            reading: None,
             gathered: Vec::new(),
         }
     }
@@ -520,14 +550,31 @@ impl FloorReader {
         bytes: usize,
         mut message: impl FnMut(Message),
     ) -> bool {
-        let mut done = completion.map(|completion| self.slot.complete(&self.file, completion));
+        let (mut slot, mut done) = match completion {
+            Some(completion) => {
+                let reading = self
+                    .reading
+                    .take()
+                    .unwrap_or_else(|| fail("a read's completion with none pending"));
+                let Ok((slot, done)) = reading.complete(&self.file, completion) else {
+                    fail("a completion not the floor read's");
+                };
+                (slot, Some(done))
+            }
+            None => (
+                self.idle
+                    .take()
+                    .unwrap_or_else(|| fail("a start with a read pending")),
+                None,
+            ),
+        };
         loop {
             if let Some(done) = done.take() {
                 match done {
                     Ok(0) => return false,
                     Ok(_) => {
                         self.gathered
-                            .extend_from_slice(self.slot.data().expect("a finished read"));
+                            .extend_from_slice(slot.data().expect("a finished read"));
                         while self.gathered.len() >= bytes {
                             let whole: Vec<u8> = self.gathered.drain(..bytes).collect();
                             message(Message::parse(&whole, bytes));
@@ -537,11 +584,20 @@ impl FloorReader {
                     Err(error) => fail(&format!("a floor read: {error}")),
                 }
             }
-            match self.slot.read(&self.file) {
-                Started::Pending => return true,
-                Started::Done(moved) => done = Some(Ok(moved)),
-                Started::Failed(error) => done = Some(Err(error)),
-            }
+            slot = match slot.read(&self.file) {
+                Started::Pending(reading) => {
+                    self.reading = Some(reading);
+                    return true;
+                }
+                Started::Done(slot, moved) => {
+                    done = Some(Ok(moved));
+                    slot
+                }
+                Started::Failed(slot, error) => {
+                    done = Some(Err(error));
+                    slot
+                }
+            };
         }
     }
 }
@@ -557,12 +613,10 @@ fn floor_child(settings: &Settings, commands: OwnedHandle, messages: OwnedHandle
             .unwrap_or_else(|error| fail(&format!("associating: {error}"))),
         bytes,
     );
-    let writer = Arc::new(FloorWriter {
-        file: port
-            .associate(messages, WRITE_KEY)
+    let writer = Arc::new(FloorWriter::new(
+        port.associate(messages, WRITE_KEY)
             .unwrap_or_else(|error| fail(&format!("associating: {error}"))),
-        slot: Mutex::new(PipeIo::new(0)),
-    });
+    ));
     let (answered, rounds) = mpsc::channel();
     let producer = {
         let writer = Arc::clone(&writer);
@@ -742,12 +796,10 @@ fn floor_core(
             .unwrap_or_else(|error| fail(&format!("associating: {error}"))),
         bytes,
     );
-    let writer = FloorWriter {
-        file: port
-            .associate(to_child, WRITE_KEY)
+    let writer = FloorWriter::new(
+        port.associate(to_child, WRITE_KEY)
             .unwrap_or_else(|error| fail(&format!("associating: {error}"))),
-        slot: Mutex::new(PipeIo::new(0)),
-    };
+    );
     let finished = std::cell::Cell::new(false);
     let mut handle = |message: Message| {
         if let Some(request) = core.take(message, 0) {

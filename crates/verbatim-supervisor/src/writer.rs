@@ -379,12 +379,18 @@ mod tests {
     struct Child {
         port: Port,
         pipe: verbatim_process::overlapped::PortFile,
-        reading: verbatim_process::overlapped::PipeIo,
+        /// The read in flight, armed before anything is written.
+        reading: Option<
+            verbatim_process::overlapped::InFlight<
+                verbatim_process::overlapped::PortFile,
+                verbatim_process::overlapped::Reads,
+            >,
+        >,
     }
 
     impl Child {
         fn new() -> (WriterHandle<CoreToOutpost>, Self) {
-            use verbatim_process::overlapped::{End, Flow, PipeIo, pipe};
+            use verbatim_process::overlapped::{End, Flow, pipe};
             let (ours, theirs) = pipe(Flow::Inbound, 4096, End::Overlapped).expect("a pipe");
             let writer = WriterHandle::on_port(theirs, Arc::new(Port::new().expect("a port")), 2)
                 .expect("a writer");
@@ -393,7 +399,7 @@ mod tests {
             let mut child = Self {
                 port,
                 pipe,
-                reading: PipeIo::new(4096),
+                reading: None,
             };
             child.arm();
             (writer, child)
@@ -401,10 +407,12 @@ mod tests {
 
         /// Starts the next read, before anything is written.
         fn arm(&mut self) {
-            assert!(matches!(
-                self.reading.read(&self.pipe),
-                verbatim_process::overlapped::Started::Pending
-            ));
+            let verbatim_process::overlapped::Started::Pending(reading) =
+                verbatim_process::overlapped::PipeIo::new(4096).read(&self.pipe)
+            else {
+                panic!("the read waits");
+            };
+            self.reading = Some(reading);
         }
 
         /// Whether nothing has been written: every write is begun on the
@@ -429,10 +437,16 @@ mod tests {
                 1
             );
             let completion = completions.iter().next().expect("one completion");
-            self.reading
+            let Ok((slot, read)) = self
+                .reading
+                .take()
+                .expect("a read armed")
                 .complete(&self.pipe, &completion)
-                .expect("read");
-            let names = names(self.reading.data().expect("a finished read"));
+            else {
+                panic!("the read's completion");
+            };
+            read.expect("read");
+            let names = names(slot.data().expect("a finished read"));
             self.arm();
             names
         }
