@@ -25,6 +25,7 @@
 // open work in the skeleton phase.
 #![allow(unsafe_code)]
 
+mod called;
 pub mod capture;
 pub mod clipboard;
 pub mod clock;

@@ -1,5 +1,6 @@
 //! MSAA's objects, by raw calls.
 
+use crate::called::NoObject;
 use verbatim_world::format::{Hwnd, Link, List, Msaa, MsaaProps, ObjectId, Value, WorldTime};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
@@ -158,10 +159,10 @@ impl Objects for Live {
         // A part of an object has the object as its parent.
         let parent = if own == 0 {
             // SAFETY: as above.
-            match unsafe { object.accParent() } {
+            match crate::called::object(unsafe { object.accParent() }) {
                 Ok(parent) => self.address(&parent).map_or(Link::Unrecorded, Link::Is),
-                Err(none) if none.code().is_ok() => Link::None,
-                Err(_) => Link::Unrecorded,
+                Err(NoObject::None) => Link::None,
+                Err(NoObject::Failed) => Link::Unrecorded,
             }
         } else {
             Link::Is(ObjectId { child: 0, ..id })

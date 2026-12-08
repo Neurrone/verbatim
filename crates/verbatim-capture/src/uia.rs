@@ -3,6 +3,7 @@
 //! makes raw calls of its own, never through `verbatim-uia`, so that a
 //! misreading there is found at replay rather than recorded.
 
+use crate::called::NoObject;
 use std::collections::BTreeMap;
 
 use verbatim_world::format::{Hwnd, Property, Value, WorldTime};
@@ -252,11 +253,11 @@ impl Uia {
         element: &IUIAutomationElement,
     ) -> Option<Vec<Found<IUIAutomationElement>>> {
         // SAFETY: a local read of a live element's cache.
-        let array = match unsafe { element.GetCachedChildren() } {
+        let array = match crate::called::object(unsafe { element.GetCachedChildren() }) {
             Ok(array) => array,
             // No error and no array: it has none.
-            Err(none) if none.code().is_ok() => return Some(Vec::new()),
-            Err(_) => return None,
+            Err(NoObject::None) => return Some(Vec::new()),
+            Err(NoObject::Failed) => return None,
         };
         // SAFETY: a local read of a live array.
         let length = unsafe { array.Length() }.ok()?;

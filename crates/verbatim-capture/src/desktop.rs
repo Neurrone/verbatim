@@ -121,8 +121,11 @@ impl Windows for Machine {
                 Some(process)
             }
             // Nothing tells when it exits: it is the system's own.
-            Err(error) if error.code() == E_ACCESSDENIED => refused(pid, error.code()),
-            Err(_) => None,
+            Err(error) => match error.code() {
+                E_ACCESSDENIED => refused(pid, E_ACCESSDENIED),
+                // Any other failure records no process.
+                _ => None,
+            },
         }
     }
 

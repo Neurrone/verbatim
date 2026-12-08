@@ -1,5 +1,6 @@
 //! An element's text by UI Automation's text pattern.
 
+use crate::called::NoObject;
 use std::collections::BTreeMap;
 
 use verbatim_world::format::{Unit, Value, WorldTime};
@@ -58,11 +59,11 @@ fn unit(unit: Unit) -> TextUnit {
 fn ranges(
     read: windows::core::Result<IUIAutomationTextRangeArray>,
 ) -> Option<Vec<IUIAutomationTextRange>> {
-    let array = match read {
+    let array = match crate::called::object(read) {
         Ok(array) => array,
         // No error and no array: there are none.
-        Err(none) if none.code().is_ok() => return Some(Vec::new()),
-        Err(_) => return None,
+        Err(NoObject::None) => return Some(Vec::new()),
+        Err(NoObject::Failed) => return None,
     };
     // SAFETY: a local read of a live array.
     let length = unsafe { array.Length() }.ok()?;
@@ -112,10 +113,10 @@ impl Provider for UiaText {
         };
         let mut active = BOOL::default();
         // SAFETY: as above, with a local out-parameter.
-        match unsafe { pattern.GetCaretRange(&raw mut active) } {
+        match crate::called::object(unsafe { pattern.GetCaretRange(&raw mut active) }) {
             Ok(range) => Some(Some((range, active.as_bool()))),
-            Err(none) if none.code().is_ok() => Some(None),
-            Err(_) => None,
+            Err(NoObject::None) => Some(None),
+            Err(NoObject::Failed) => None,
         }
     }
 
@@ -196,10 +197,10 @@ impl Provider for UiaText {
 
     fn embedded(&mut self, range: &IUIAutomationTextRange) -> Option<Vec<Inside<Self>>> {
         // SAFETY: a call on a live range.
-        let children = match unsafe { range.GetChildren() } {
+        let children = match crate::called::object(unsafe { range.GetChildren() }) {
             Ok(children) => children,
-            Err(none) if none.code().is_ok() => return Some(Vec::new()),
-            Err(_) => return None,
+            Err(NoObject::None) => return Some(Vec::new()),
+            Err(NoObject::Failed) => return None,
         };
         // SAFETY: a local read of a live array.
         let length = unsafe { children.Length() }.ok()?;
