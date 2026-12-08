@@ -67,9 +67,10 @@ review and navigation bindings follow `settings.toml`'s
 
 The keyboard hook's ports, `verbatim_input_windows::KeyPorts`
 ([verbatim-input-windows](verbatim-input-windows.md), "The ports"), are
-made over the reducer's port, the speech manager's `SpeechControl` and
+made over the reducer's port, the speech queue's completion port and
 the latency ledger's `LastKey`; each `KeyCommand` they post becomes a
-`ShellCommand` (`Input`, or the harness mark `InputHandled`), and a
+`ShellCommand` (`Input`, or the harness mark `InputHandled`) in
+`key_commands.rs`, which the hook rule checks, and a
 control-plane `Barrier` the idle waiter `ShellCommand::AwaitIdle`. The speech queue's inbox is a completion
 port too (`PortInbox` and `PortTaker` over `port_queue::<QueueItem>`), so
 the hook's cancel takes no lock; a unit test refuses an utterance's post

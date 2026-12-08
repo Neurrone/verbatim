@@ -17,7 +17,10 @@
 //!   keys. Their test modules, which collect reports under a lock, are
 //!   skipped. The hook thread's start-up in `lib.rs`, `hook_thread`, is
 //!   read alone by the same rule, but may report on a channel and log once
-//!   before the loop, and may not run a message loop of its own.
+//!   before the loop, and may not run a message loop of its own. The
+//!   hook's commands are turned into a shell's on the hook thread, so
+//!   every `From<KeyCommand>` impl in the workspace must be in a module
+//!   the rule checks whole.
 //! - The audio rule (`books/dev/src/explanation/design/ownership.md`): the module of the audio thread's pass may
 //!   name nothing that takes a lock, waits, allocates, formats or logs, and
 //!   may use only atomics, `Arc`, time, `VecDeque`, `rtrb` and the audio
@@ -69,7 +72,7 @@ struct Checked {
 /// the hook thread's body in `lib.rs`, by the hook thread's start-up rule,
 /// the audio thread's pass, by the audio rule, and the listener's event
 /// path, by its rule of reads.
-const CHECKED: [Checked; 9] = [
+const CHECKED: [Checked; 10] = [
     Checked {
         path: "crates/verbatim-listener-logic/src/schedule.rs",
         allowed: &[
@@ -115,6 +118,13 @@ const CHECKED: [Checked; 9] = [
     Checked {
         path: "crates/verbatim-input-windows/src/ports.rs",
         allowed: &HOOK_ALLOWED,
+        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
+        skip_tests: true,
+        within: None,
+    },
+    Checked {
+        path: "crates/verbatim-app/src/key_commands.rs",
+        allowed: &KEY_COMMANDS_ALLOWED,
         forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN],
         skip_tests: true,
         within: None,
@@ -263,11 +273,16 @@ const HOOK_ALLOWED: [&str; 13] = [
     "verbatim_model",
     "verbatim_process::clock",
     "verbatim_process::port_queue::Poster",
-    // Its cancel posts to the speech queue's completion port.
-    "verbatim_speech::SpeechControl",
+    // Its cancel and pause toggle, posted to the speech queue's completion port.
+    "verbatim_speech::QueueItem",
     "crate",
     "super",
 ];
+
+/// What the app's conversion of the hook's commands may `use`: the two
+/// types it converts between.
+const KEY_COMMANDS_ALLOWED: [&str; 2] =
+    ["verbatim_input_windows::KeyCommand", "crate::ShellCommand"];
 
 /// What the hook thread's modules and its start-up may not name:
 /// identifiers, matched whole, and paths, matched as written. The private
@@ -354,6 +369,26 @@ const FORBIDDEN: [&str; 17] = [
 /// as the error.
 pub fn check(root: &Path) -> Result<(), String> {
     let mut report = String::new();
+    let mut files = Vec::new();
+    collect_rust_files(&root.join("crates"), &mut files)?;
+    for file in files {
+        let source =
+            fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let relative = file
+            .strip_prefix(root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if is_hook_module(&relative) {
+            continue;
+        }
+        for line in key_command_conversions(&source) {
+            let _ = writeln!(
+                report,
+                "  {relative}:{line}: converts the hook's commands outside the hook rule's modules"
+            );
+        }
+    }
     for checked in &CHECKED {
         for (path, source) in sources(root, checked.path)? {
             for finding in findings(&source, checked) {
@@ -368,6 +403,39 @@ pub fn check(root: &Path) -> Result<(), String> {
             "a checked module names something outside its rule (the pure rule, books/dev/src/explanation/design/ownership.md; the hook rule, books/dev/src/explanation/design/ownership.md):\n{report}"
         ))
     }
+}
+
+/// Whether the file at `relative` (from the workspace root, with `/`) is
+/// one of the modules the hook rule checks whole.
+fn is_hook_module(relative: &str) -> bool {
+    CHECKED.iter().any(|checked| {
+        checked.within.is_none()
+            && checked.path == relative
+            && checked.forbidden.first() == Some(&&HOOK_FORBIDDEN[..])
+    })
+}
+
+/// The lines of `source`, numbered from 1, that implement a conversion
+/// from the hook's commands (`From<KeyCommand>`, by any path), which runs
+/// on the hook thread.
+fn key_command_conversions(source: &str) -> Vec<usize> {
+    source
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            let code: String = strip_strings(&strip_comments(line))
+                .split_whitespace()
+                .collect();
+            code.contains("impl")
+                && code.split("From<").skip(1).any(|after| {
+                    after
+                        .split('>')
+                        .next()
+                        .is_some_and(|named| named.ends_with("KeyCommand"))
+                })
+        })
+        .map(|(index, _)| index + 1)
+        .collect()
 }
 
 /// The sources `path` names under `root`, each with its path: the file, or,
@@ -967,6 +1035,23 @@ mod tests {
             findings(source, &HOOK),
             ["1: names `Mutex`", "2: names `lock`"]
         );
+    }
+
+    #[test]
+    fn a_conversion_of_the_hooks_commands_is_found_by_any_path() {
+        let source = "// impl From<KeyCommand> for Said {}
+impl From<KeyCommand> for ShellCommand {
+impl From<verbatim_input_windows::KeyCommand> for Other {
+impl From<KeyCommandish> for Unrelated {
+";
+        assert_eq!(key_command_conversions(source), [2, 3]);
+    }
+
+    #[test]
+    fn only_the_hook_rules_whole_modules_may_convert_the_hooks_commands() {
+        assert!(is_hook_module("crates/verbatim-app/src/key_commands.rs"));
+        assert!(!is_hook_module("crates/verbatim-app/src/main.rs"));
+        assert!(!is_hook_module("crates/verbatim-input-windows/src/lib.rs"));
     }
 
     #[test]

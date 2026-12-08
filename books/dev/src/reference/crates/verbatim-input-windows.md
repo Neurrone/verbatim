@@ -8,9 +8,11 @@ names, and the gesture tables carry no Windows dependency.
 Public API: `InputHook::start(config, map, ports, foreground)`,
 which installs `WH_KEYBOARD_LL` on a dedicated thread; drop
 uninstalls. `ports` is a `KeyPorts`, made with `KeyPorts::new(tables,
-commands, control, last_key)` over the reducer's port (a `Poster` of any
-command type that converts from `KeyCommand`), the speech queue's
-`SpeechControl`, and the `LastKey` the latency line reads. The hook
+commands, speech, last_key)` over the reducer's port (a `Poster` of any
+command type that converts from `KeyCommand`), the speech queue's port
+(a `Poster<QueueItem>`, so no inbox whose post takes a lock can be given,
+which a `compile_fail` doctest holds), and the `LastKey` the latency
+line reads. The hook
 thread takes nothing from another thread but the `WM_QUIT` that stops
 it: every input it numbers is a key. It hooks nothing else and sends
 nowhere but its ports (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): what it
@@ -39,7 +41,7 @@ out: a key press takes the next and a release the last, in the order the
 thread handles them. Every report of a press carries its number. The
 control plane injects no gestures: a harness presses a gesture's keys
 (`books/dev/src/explanation/design/ownership.md`). Speech is fenced by key order: the
-key's cancel names its number (`SpeechControl::cancel_through`), Core
+key's cancel names its number (`QueueItem::cancel_through`), Core
 stamps the speech each input causes with its number, and the speech
 queue drops speech of an earlier number that arrives after a later
 cancel. Only numbers one thread minted in its own handling order agree
@@ -90,9 +92,9 @@ crate's own `KeyReport`s, in the order decided:
   this mark: they go straight to the reducer's port and wait there for
   the number they name.
 
-The speech effect calls `cancel_through` with the key's number and posts
-`QueueInput::SpeechCut` with the same number, or posts the pause's
-toggle. Each report notes the key in `LastKey` (one atomic store of a
+The speech effect posts `QueueItem::cancel_through` with the key's
+number to the speech queue's port and `QueueInput::SpeechCut` with the
+same number to the reducer's, or posts `QueueItem::toggle_pause`. Each report notes the key in `LastKey` (one atomic store of a
 time and a flag) and is turned into its `KeyCommand`s by lookups in the
 gesture table made when the hook starts (`verbatim_input::Tables`), on
 the hook thread, as NVDA translates a key on its hook's thread, and
@@ -111,7 +113,9 @@ an empty queue, and no timer, lock or message; a kept post waits for the
 next key. Unit tests refuse a post through the `KeyPostRefused` fault
 point ([verbatim-faults](verbatim-faults.md)). The one piece of the
 shell's code the hook thread runs is its command type's `From<KeyCommand>`
-conversion, a variant wrap.
+conversion, a variant wrap, in a module of its own that the hook rule
+checks (`xtask/src/ownership.rs`), which finds every such conversion in
+the workspace and fails one outside the modules it checks.
 
 Each key
 becomes a press of Core's event queue (`QueueInput::Press`), with its

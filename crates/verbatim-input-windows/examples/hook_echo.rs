@@ -42,18 +42,14 @@ fn main() {
         GestureId::parse("kb:verbatim+v").expect("valid gesture identifier"),
     );
     // The commands are printed on this thread, not the hook's, which must
-    // never block; the speech effects go to an inbox nothing reads.
+    // never block; the speech effects go to a port nothing reads.
     let (commands, mut taken) = port_queue::<KeyCommand>().expect("the commands' port");
-    let (inbox, _speech) = verbatim_speech::channel_inbox();
+    let (speech, _speech_taken) =
+        port_queue::<verbatim_speech::QueueItem>().expect("the speech queue's port");
     let _hook = InputHook::start(
         DecisionConfig::default(),
         tables.gesture_map(),
-        KeyPorts::new(
-            tables,
-            commands,
-            verbatim_speech::SpeechControl::with_inbox(inbox),
-            Arc::new(LastKey::new()),
-        ),
+        KeyPorts::new(tables, commands, speech, Arc::new(LastKey::new())),
         Arc::new(ForegroundView::new()),
     )
     .expect("install hook");

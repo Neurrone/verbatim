@@ -23,7 +23,7 @@ use verbatim_model::request::{Press, PressAction, QueueInput};
 use verbatim_model::stroke::HeldStroke;
 use verbatim_model::{Arrival, CaretKey, CaretMotion, Input, KeySeq, Script, TraceId};
 use verbatim_process::port_queue::Poster;
-use verbatim_speech::SpeechControl;
+use verbatim_speech::QueueItem;
 
 use crate::KeyReport;
 
@@ -86,12 +86,30 @@ pub struct KeyPorts(Box<dyn Outlet>);
 impl KeyPorts {
     /// Ports that turn each key's reports into commands by `tables`, post
     /// them to the reducer's port `commands`, post each key's effect on
-    /// speech to `control`, and note each key in `last_key`.
+    /// speech to the speech queue's port `speech`, and note each key in
+    /// `last_key`.
+    ///
+    /// The speech queue is reached only through its completion port, whose
+    /// post takes no lock: a handle over any other inbox, such as a
+    /// channel's, whose post takes its lock, does not type-check.
+    ///
+    /// ```compile_fail,E0308
+    /// # use std::sync::Arc;
+    /// # use verbatim_input::{KeyboardLayout, Tables};
+    /// # use verbatim_input_windows::{KeyCommand, KeyPorts, LastKey};
+    /// # use verbatim_model::GestureId;
+    /// # use verbatim_process::port_queue::port_queue;
+    /// let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
+    /// let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
+    /// let (commands, _taken) = port_queue::<KeyCommand>().expect("a port");
+    /// let (inbox, _taker) = verbatim_speech::channel_inbox();
+    /// let _ = KeyPorts::new(tables, commands, inbox, Arc::new(LastKey::new()));
+    /// ```
     #[must_use]
     pub fn new<C>(
         tables: Tables,
         commands: Poster<C>,
-        control: SpeechControl,
+        speech: Poster<QueueItem>,
         last_key: Arc<LastKey>,
     ) -> Self
     where
@@ -102,7 +120,7 @@ impl KeyPorts {
             last_key,
             posts: Posts {
                 commands,
-                control,
+                speech,
                 kept: VecDeque::new(),
             },
         }))
@@ -163,7 +181,7 @@ struct Ports<C> {
 /// refuses packets.
 struct Posts<C> {
     commands: Poster<C>,
-    control: SpeechControl,
+    speech: Poster<QueueItem>,
     kept: VecDeque<(Post<C>, Option<KeySeq>)>,
 }
 
@@ -224,16 +242,16 @@ impl<C: From<KeyCommand> + Send + 'static> Posts<C> {
                 }
             }
             Post::Cancel(key) => {
-                if !refused && self.control.cancel_through(key) {
+                if !refused && self.speech.send(QueueItem::cancel_through(key)).is_ok() {
                     return None;
                 }
-                self.control.is_open().then_some(Post::Cancel(key))
+                self.speech.is_open().then_some(Post::Cancel(key))
             }
             Post::TogglePause => {
-                if !refused && self.control.toggle_pause() {
+                if !refused && self.speech.send(QueueItem::toggle_pause()).is_ok() {
                     return None;
                 }
-                self.control.is_open().then_some(Post::TogglePause)
+                self.speech.is_open().then_some(Post::TogglePause)
             }
         }
     }
@@ -270,7 +288,11 @@ impl<C: From<KeyCommand> + Send + 'static> Outlet for Ports<C> {
             KeyReport::Observed { pressed_at_us, .. }
             | KeyReport::Held { pressed_at_us, .. }
             | KeyReport::Passed { pressed_at_us, .. } => self.last_key.saw(*pressed_at_us, false),
-            _ => {}
+            KeyReport::Control { .. }
+            | KeyReport::Gesture { .. }
+            | KeyReport::Deferred { .. }
+            | KeyReport::Handled(_)
+            | KeyReport::Alt { .. } => {}
         }
         let key_seq = key_of(&report);
         commands_for(report, &self.tables, |command| {
@@ -494,26 +516,11 @@ mod tests {
     use verbatim_model::stroke::Stroke;
     use verbatim_model::{GestureId, LockKey, ReviewCommand, TraceId};
     use verbatim_process::port_queue::{PortQueue, port_queue};
-    use verbatim_speech::{QueueItem, SpeechInbox};
 
     use super::*;
 
     /// The gesture that shows the menu in these tests, the app's.
     const SHOW_MENU: &str = "kb:verbatim+v";
-
-    /// The speech queue's inbox as a completion port's posting end, as the
-    /// app's is.
-    struct PortInbox(Poster<QueueItem>);
-
-    impl SpeechInbox for PortInbox {
-        fn post(&self, item: QueueItem) -> Result<(), QueueItem> {
-            self.0.send(item)
-        }
-
-        fn is_open(&self) -> bool {
-            self.0.is_open()
-        }
-    }
 
     /// The app's gesture table for `layout`.
     fn tables(layout: KeyboardLayout) -> Tables {
@@ -732,11 +739,10 @@ mod tests {
     fn ports() -> (KeyPorts, PortQueue<KeyCommand>, PortQueue<QueueItem>) {
         let (commands, commands_taken) = port_queue().expect("the reducer's port");
         let (speech, speech_taken) = port_queue().expect("the speech queue's port");
-        let control = SpeechControl::with_inbox(Arc::new(PortInbox(speech)));
         let ports = KeyPorts::new(
             tables(KeyboardLayout::Desktop),
             commands,
-            control,
+            speech,
             Arc::new(LastKey::new()),
         );
         (ports, commands_taken, speech_taken)

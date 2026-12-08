@@ -210,21 +210,15 @@ impl SpeechControl {
         let _ = inbox::post(&*self.inbox, QueueEvent::Cancel(None));
     }
 
-    /// Cancels current and queued speech, and ends a pause, for key press
-    /// `key` (its key sequence number): speech an earlier key press caused
-    /// that reaches the manager after this cancel ends cancelled, unspoken,
-    /// as it would have had it come first. A key press cancels
-    /// at once, while what the press before it caused may still be on its
-    /// way; NVDA runs a key's cancel in order behind the earlier keys'
-    /// scripts (`docs/nvda/input.md`, "What a key press does to speech"),
-    /// and this keeps that order without making the cancel wait.
+    /// Posts a key press's cancel for key press `key`
+    /// ([`QueueItem::cancel_through`]).
     ///
     /// Returns whether the queue's inbox took the cancel; one given back,
     /// refused or with the queue gone ([`is_open`](Self::is_open) says
     /// which), is the caller's to post again or drop.
     #[must_use]
     pub fn cancel_through(&self, key: KeySeq) -> bool {
-        inbox::post(&*self.inbox, QueueEvent::Cancel(Some(key))).is_ok()
+        self.inbox.post(QueueItem::cancel_through(key)).is_ok()
     }
 
     /// Whether the speech queue still takes what is posted
@@ -234,13 +228,6 @@ impl SpeechControl {
         self.inbox.is_open()
     }
 
-    /// A handle posting to `inbox`, for a test that reads what a key
-    /// press's cancel posts without a speech pipeline.
-    #[must_use]
-    pub fn with_inbox(inbox: Arc<dyn SpeechInbox>) -> Self {
-        Self { inbox }
-    }
-
     /// Pauses speech where it is, or resumes it when paused.
     ///
     /// Returns whether the queue's inbox took the toggle; one given back,
@@ -248,7 +235,7 @@ impl SpeechControl {
     /// to post again or drop.
     #[must_use]
     pub fn toggle_pause(&self) -> bool {
-        inbox::post(&*self.inbox, QueueEvent::TogglePause).is_ok()
+        self.inbox.post(QueueItem::toggle_pause()).is_ok()
     }
 
     /// Tells the manager where the focus now is: speech being spoken whose

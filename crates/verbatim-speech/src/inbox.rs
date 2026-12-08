@@ -19,6 +19,28 @@ use crate::manager::QueueEvent;
 pub struct QueueItem(pub(crate) QueueEvent);
 
 impl QueueItem {
+    /// A key press's cancel, for key press `key` (its key sequence
+    /// number): it cancels current and queued speech, and ends a pause,
+    /// and speech an earlier key press caused that reaches the manager
+    /// after this cancel ends cancelled, unspoken, as it would have had it
+    /// come first. A key press cancels at once, while what the press
+    /// before it caused may still be on its way; NVDA runs a key's cancel
+    /// in order behind the earlier keys' scripts (`docs/nvda/input.md`,
+    /// "What a key press does to speech"), and this keeps that order
+    /// without making the cancel wait. The keyboard hook posts it to the
+    /// queue's completion port itself.
+    #[must_use]
+    pub fn cancel_through(key: verbatim_model::KeySeq) -> Self {
+        Self(QueueEvent::Cancel(Some(key)))
+    }
+
+    /// Shift's toggle: pauses speech where it is, or resumes it when
+    /// paused.
+    #[must_use]
+    pub fn toggle_pause() -> Self {
+        Self(QueueEvent::TogglePause)
+    }
+
     /// The key a key press's cancel names
     /// ([`SpeechControl::cancel_through`](crate::SpeechControl::cancel_through)),
     /// `None` for any other event: for a test that reads what was posted.

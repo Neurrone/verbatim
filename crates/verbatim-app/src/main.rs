@@ -37,6 +37,7 @@ mod flight_dump;
 mod hang_check;
 mod harness;
 mod idle;
+mod key_commands;
 mod latency;
 mod live;
 mod requests;
@@ -65,7 +66,7 @@ use verbatim_control::server::{ControlServer, ServerHandlers};
 use verbatim_core::{ReducerRecorder, SrState, reduce};
 use verbatim_gui::{GuiCommand, GuiEvent, GuiHandle, ShellItemKind, run_gui};
 use verbatim_input::DecisionConfig;
-use verbatim_input_windows::{ForegroundView, InputHook, KeyCommand, KeyPorts};
+use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts};
 use verbatim_model::protocol::{CoreToListener, ListenerToCore};
 use verbatim_model::protocol::{CoreToOutpost, EventTiming, OutpostToCore};
 use verbatim_model::request::{
@@ -313,8 +314,17 @@ fn run(
         ledger: Arc::clone(&ledger),
         commands: command_tx.clone(),
     });
-    let (manager, speak_token, gui_sounds) =
-        build_speech_manager(speech_settings, initial_synth, speech_events, theme)?;
+    // The speech queue's inbox is a completion port, so the keyboard hook's
+    // cancel, posted to it directly, takes no lock
+    // (`books/dev/src/explanation/design/ownership.md`).
+    let (speech_port, speech_taken) = port_queue::<QueueItem>()?;
+    let (manager, speak_token, gui_sounds) = build_speech_manager(
+        speech_settings,
+        initial_synth,
+        speech_events,
+        theme,
+        (speech_port.clone(), speech_taken),
+    )?;
     // Errors logged from here on play the error sound, through the reducer
     // thread.
     error_sound::report_to(command_tx.clone());
@@ -433,12 +443,7 @@ fn run(
     let hook = InputHook::start(
         decision_config,
         gesture_map,
-        KeyPorts::new(
-            tables,
-            command_tx.clone(),
-            manager.control(),
-            ledger.last_key(),
-        ),
+        KeyPorts::new(tables, command_tx.clone(), speech_port, ledger.last_key()),
         foreground,
     )?;
 
@@ -677,7 +682,8 @@ fn load_locales(exe_dir: &std::path::Path, config: &ConfigStore) {
 
 /// Builds the speech pipeline: eSpeak NG (or the configured synthesizer),
 /// each in a synthesizer host, through the mixer and WASAPI by default,
-/// observed by the latency ledger, and presenting speech with `theme`.
+/// observed by the latency ledger, presenting speech with `theme`, its
+/// queue taking what is posted to the completion port `inbox`.
 /// `VERBATIM_TEST_AUDIO=null` is a
 /// test-only escape hatch (documented in books/dev/src/reference/crates/verbatim-audio.md) that
 /// adds the capture synth and plays through [`verbatim_audio::SilentDevice`] instead, which
@@ -686,12 +692,13 @@ fn load_locales(exe_dir: &std::path::Path, config: &ConfigStore) {
 /// # Errors
 ///
 /// Returns an error if no registered synthesizer can start, the audio
-/// device cannot open, or the speech queue's port cannot be made.
+/// device cannot open.
 fn build_speech_manager(
     settings: speech_settings::SpeechSettings,
     initial_synth: SynthId,
     events: Arc<dyn verbatim_speech::SpeechEvents>,
     theme: verbatim_speech::ActiveTheme,
+    (inbox, taker): (Poster<QueueItem>, PortQueue<QueueItem>),
 ) -> Result<(Arc<SpeechManager>, SpeakToken, Lane), verbatim_speech::SynthError> {
     let test_audio = std::env::var("VERBATIM_TEST_AUDIO").is_ok_and(|value| value == "null");
     let mut registry = SynthRegistry::new();
@@ -739,10 +746,6 @@ fn build_speech_manager(
             verbatim_process::scheduling::ThreadPriority::Highest,
         );
     }));
-    // The speech queue's inbox is a completion port, so the keyboard hook's
-    // cancel takes no lock (`books/dev/src/explanation/design/ownership.md`).
-    let (inbox, taker) = port_queue::<QueueItem>()
-        .map_err(|error| verbatim_speech::SynthError::Unavailable(error.to_string()))?;
     let (manager, token, gui_sounds) = SpeechManager::new(SpeechManagerConfig {
         registry,
         initial_synth,
@@ -960,17 +963,6 @@ pub(crate) enum ShellCommand {
     /// clicked item is: ask the outpost of the process that owns the
     /// taskbar, and hand the outcome to the delivery callback.
     ShellItems(ShellItemKind, verbatim_gui::ShellAsk),
-}
-
-/// The hook's commands, posted on the hook thread: each is one of the
-/// reducer's.
-impl From<KeyCommand> for ShellCommand {
-    fn from(command: KeyCommand) -> Self {
-        match command {
-            KeyCommand::Input(arrival) => Self::Input(arrival),
-            KeyCommand::Handled(number) => Self::InputHandled(number),
-        }
-    }
 }
 
 /// What the reducer thread owns: the reducer state, the request table, and

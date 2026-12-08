@@ -141,18 +141,19 @@ Public API:
   lock. `SpeechInbox::is_open()`, which every inbox implements, says
   whether a post given back was refused for now or the queue has gone;
   the channel inbox's is always true, as it cannot see its taker go;
+  `QueueItem::cancel_through(key)` and `QueueItem::toggle_pause()` make
+  a key press's cancel and Shift's toggle, which the keyboard hook posts
+  to the queue's completion port itself;
   `QueueItem::cancels_through()` names the key a key
   press's cancel carries, for a test that reads what was posted, and
   `QueueItem::speaks()` the utterance a `Speak` carries, the subject of
   the app's `SpeechPostRefused` fault point.
 - `SpeechControl` — a cheap, cloneable handle for cutting speech off from
-  any thread without blocking, which the keyboard hook and the reducer's
-  effects use: `cancel()` cancels current and queued speech and ends a
-  pause; `cancel_through(key)` does so for key press `key` and returns
-  whether the inbox took it, and `is_open()` whether a cancel given back
-  may be posted again, so the hook keeps a refused one;
-  `with_inbox(inbox)` makes a handle over an inbox of a test's;
-  `toggle_pause()` pauses speech where it is, or resumes it when paused,
+  any thread without blocking, which the reducer's effects use:
+  `cancel()` cancels current and queued speech and ends a pause;
+  `cancel_through(key)` posts a key press's cancel and returns whether the
+  inbox took it, and `is_open()` whether a cancel given back may be posted
+  again; `toggle_pause()` pauses speech where it is, or resumes it when paused,
   and returns, as `cancel_through` does, whether the inbox took it; `drop_expired(now)` drops focus speech whose `FocusValidity` no
   longer holds for the `FocusNow` given (see "When speech is cut off"
   below).
@@ -381,7 +382,7 @@ When speech is cut off (`docs/parity/focus-events.md`, "When speech is cut off, 
 cancellation of expired focus speech"). Besides an `Interrupt` utterance,
 three things end speech early, all carried to the queue thread as events:
 
-- `SpeechControl::cancel_through`, which every key press calls with its
+- A key press's cancel (`QueueItem::cancel_through`), which every key press posts with its
   number (`verbatim_model::KeySeq`), cancels everything as above, at once, and fences
   off speech an earlier key press caused that reaches the queue thread
   after it: `SpeechManager::speak_for_key`, given that earlier press's
@@ -404,7 +405,7 @@ three things end speech early, all carried to the queue thread as events:
   utterance against it when its turn comes, reporting one that no longer
   holds cancelled and moving on, so valid speech queued ahead of expired
   speech is still heard. Utterances without a validity never expire.
-- Pausing. `SpeechControl::toggle_pause`, which Shift calls, pauses the
+- Pausing. Shift's toggle (`QueueItem::toggle_pause`) pauses the
   manager's mixer source (`SourceControl::pause`), which holds its audio and
   playback events where they are; calling it again resumes. Any cancel ends
   the pause, and an utterance arriving while paused cancels what was paused
