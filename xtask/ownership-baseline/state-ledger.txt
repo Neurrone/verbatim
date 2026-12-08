@@ -526,13 +526,14 @@ Stack.0: Vec<ProfileName> -- owner the value of the profile stack as derived at 
 Hold::Held.names: Vec<AppName> -- owner the program names of the last focus line outside Verbatim's own program, in force while the focus is in it
 Hold::Held.say_all: bool -- owner whether say-all read as the focus entered Verbatim's own program
 Settings.base: Profile -- owner the base layer's values, from the settings file and written when no profile is in force
-Settings.profiles: BTreeMap<ProfileName, Entered> -- owner each profile's values
+Settings.profiles: Profiles -- owner each profile's values
+Settings.apps: BTreeMap<Executable, Key> -- configuration
+Settings.say_all: Option<Key> -- configuration
+Settings.chosen: Option<Key> -- owner which profile the user chose
 Settings.hold: Hold -- owner whether the application names are held, and which
 Settings._not_send: NotSend -- handle
-Entered.values: Profile -- owner
-Entered.apps: Vec<Executable> -- configuration
-Entered.say_all: bool -- configuration
-Entered.chosen: bool -- owner whether the user chose this profile
+Profiles.held: Vec<(ProfileName, Profile, Key)> -- owner each profile's name and values, in the order added
+Key.0: usize -- owner a profile's place among the profiles
 
 ## crates/verbatim-core-rewrite/src/machinery/speech.rs
 Speech.0: Vec<UtteranceSegment> -- owner
