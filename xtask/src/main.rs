@@ -143,6 +143,14 @@ use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 // The portable modules, built on every host.
+// uia-facts' own comparison of its copied settings, so that their rules
+// stay in one file (`uia-facts/readme.md`, "The workspace").
+#[path = "../../uia-facts/check-copies/src/copies.rs"]
+#[expect(
+    dead_code,
+    reason = "the lock's comparison needs the lock uia-facts' build derives, so only check-copies runs it"
+)]
+mod copies;
 mod coverage;
 mod docs;
 mod items;
@@ -618,6 +626,21 @@ fn repository_checks(
         one("the real-API matrix's test modules", matrix::check),
         one("port markers", markers::check),
         one("recorded worlds", worlds::check),
+        one(
+            "uia-facts' copies of the main workspace's settings",
+            |root| {
+                let mut failures = Vec::new();
+                copies::tables(&root.join("uia-facts"), root, &mut failures)?;
+                if failures.is_empty() {
+                    Ok(())
+                } else {
+                    Err(failures.join(
+                        "
+",
+                    ))
+                }
+            },
+        ),
         one("scenario files", |root| {
             verbatim_scenario::files::check(root).map_err(|problems| problems.join("\n"))
         }),

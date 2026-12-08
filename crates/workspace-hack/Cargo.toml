@@ -29,9 +29,13 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_core = { version = "1", default-features = false, features = ["alloc", "rc", "result", "std"] }
 stable_deref_trait = { version = "1", default-features = false, features = ["alloc"] }
 tinystr = { version = "0.8", features = ["zerovec"] }
+toml_datetime = { version = "1", features = ["serde"] }
+toml_parser = { version = "1" }
+toml_writer = { version = "1" }
 tracing-core = { version = "0.1" }
 unic-langid = { version = "0.9", features = ["serde"] }
 unic-langid-impl = { version = "0.9", default-features = false, features = ["serde"] }
+winnow = { version = "1" }
 yoke = { version = "0.8", default-features = false, features = ["alloc", "derive"] }
 zerofrom = { version = "0.1", default-features = false, features = ["alloc", "derive"] }
 zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
@@ -55,9 +59,13 @@ stable_deref_trait = { version = "1", default-features = false, features = ["all
 syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["full"] }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
 tinystr = { version = "0.8", features = ["zerovec"] }
+toml_datetime = { version = "1", features = ["serde"] }
+toml_parser = { version = "1" }
+toml_writer = { version = "1" }
 tracing-core = { version = "0.1" }
 unic-langid = { version = "0.9", features = ["serde"] }
 unic-langid-impl = { version = "0.9", default-features = false, features = ["serde"] }
+winnow = { version = "1" }
 yoke = { version = "0.8", default-features = false, features = ["alloc", "derive"] }
 zerofrom = { version = "0.1", default-features = false, features = ["alloc", "derive"] }
 zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
