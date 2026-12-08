@@ -42,7 +42,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
 | Requests out, with each ticket's `Out` half and owner | the generation's `Out` in `Links` | the driver: asks, answers, cancels, drops, the peer's end | the driver; dumps | "Core", `Links` |
-| Timers | the timer table | `due_in` (in turn or in a handler) enters; the driver fires and removes; its ticket's drop cancels | the driver; `WakeAt` | "Core's state" |
+| Timers | the timer table | `due_in` (in turn or in a handler) enters; the driver fires and removes; its ticket's drop cancels | the driver; the shell, through `Driver::next_due` | "Core's state" |
 | A late result whose job has not run | the waiting entry, with what it came from (`Waiting.of`) | the driver queues it; its ticket's drop removes it | the job | "Core's state" |
 | The jobs of an utterance's marks not yet reached | the driver's `Utterances` | `say_marked` enters; a `Mark` queues those up to it; `Ended` or the ticket's drop removes the rest | the driver | "Items" |
 | Core's children: one per address in `children`, the unassigned outposts in `pool`; each child's generation, state (`Starting`, `Up`, `Ending`) and typestate (`Listener`, `Unassigned`, `Assigned` with its integrity level); a `Starting` child's waiting requests | the driver | `Launched`, `LaunchFailed`, `Opened`, `Unopened`, the first `Ping`'s answer, the pipe's end of file, the liveness judge, `Gone`, `Exited` | the driver; `cx.ask` for "not there" unsent; the hook view; the control plane's status | the protocol's design, changes 1, 2, 5 and 9 |
