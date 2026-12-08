@@ -472,7 +472,7 @@ fn focus_reads<P: Platform>(
         let sibling = platform.walk(element, Walk::Previous, &Condition::Raw, &[]);
         let sibling = match sibling {
             Ok(sibling) => Read::Answered(sibling.is_some()),
-            Err(_) => Read::Failed,
+            Err(CallError::Gone | CallError::Failed | CallError::Refused) => Read::Failed,
         };
         // NVDA's placeholder, whose focus is allowed with no read.
         if sibling != Read::Answered(true) {

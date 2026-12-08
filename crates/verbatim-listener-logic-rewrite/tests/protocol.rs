@@ -523,7 +523,15 @@ fn an_element_in_an_ignored_processs_window_is_released() {
     let mut served = Served::listening(&[PROCESS]);
     served.process = conhost();
     served.uia(EventKind::UiaFocus);
-    served.bench.did();
+    assert_eq!(
+        shape(&served.bench.did()),
+        [
+            "Started(0)",
+            "Started(1)",
+            "process 9000 created 1",
+            "Gave(0, Check)"
+        ]
+    );
     served.work();
     let did = shape(&served.bench.did());
     assert_eq!(did, ["Gave(0, Release(0, 1))"]);
