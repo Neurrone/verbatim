@@ -11,17 +11,19 @@ use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};
 use crate::platform::Transit;
 
-/// An element kept with the root, not yet told: only sending the message
-/// that names it ends it.
+/// An element to keep with the root, not yet told: its id is minted, and
+/// it is recorded among the ids Core may hold only as the message that
+/// tells it is sent ([`crate::reader::Reader::send_kept`]). Dropped
+/// untold, its element is a [`Transit`] dropped on its way, which strays
+/// to its platform: a defect, reported there, with the element released on
+/// a thread that may block and its id never held.
 #[derive(Debug)]
 #[must_use = "a kept element is told Core in this step"]
-pub struct Kept(IdRef<Token>);
-
-impl Kept {
-    /// The reference the message that tells it carries.
-    pub(crate) fn into_token(self) -> IdRef<Token> {
-        self.0
-    }
+pub struct Kept<E> {
+    id: Id,
+    slot: Slot,
+    lent: Lent<E>,
+    runtime_id: RuntimeId,
 }
 
 /// An object let go, which its slot's worker releases.
@@ -142,17 +144,34 @@ impl<E: Clone> Ids<E> {
 
     /// Keeps an event's element with the root, for `slot` to release, once
     /// it is known to be told: the message that tells it is sent in this
-    /// step ([`crate::reader::Reader::send_kept`]), so that none is kept for
-    /// a message not sent.
-    pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: RuntimeId) -> Kept {
+    /// step ([`crate::reader::Reader::send_kept`]), which records it, so
+    /// that none is kept for a message not sent.
+    pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: RuntimeId) -> Kept<E> {
         let id = Id::mint(Keeper::Root, self.kept);
         // Each id is unique: a u64 counted once per element kept never
         // wraps in practice.
         self.kept = self.kept.wrapping_add(1);
+        Kept {
+            id,
+            slot,
+            lent,
+            runtime_id,
+        }
+    }
+
+    /// Records `kept` among the ids Core may hold, as the message that
+    /// tells it is sent, and gives the reference that message carries.
+    pub(crate) fn hold(&mut self, kept: Kept<E>) -> IdRef<Token> {
+        let Kept {
+            id,
+            slot,
+            lent,
+            runtime_id,
+        } = kept;
         let window = Some(lent.window.clone());
         let backing = Backing::Lent(slot, lent, runtime_id);
         self.objects.insert(id, Object::new(backing));
-        Kept(IdRef::sent(id, window))
+        IdRef::sent(id, window)
     }
 
     /// The elements kept for events that have this runtime id.

@@ -91,8 +91,9 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     }
 
     /// Sends the message that tells `kept`, made from its reference.
-    pub fn send_kept(&mut self, kept: Kept, message: impl FnOnce(IdRef<Token>) -> M) {
-        self.send(message(kept.into_token()));
+    pub fn send_kept(&mut self, kept: Kept<E>, message: impl FnOnce(IdRef<Token>) -> M) {
+        let token = self.ids.hold(kept);
+        self.send(message(token));
     }
 
     /// Gives a request of steps its one ending.

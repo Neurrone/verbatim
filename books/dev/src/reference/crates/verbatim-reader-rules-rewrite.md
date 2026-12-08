@@ -31,8 +31,12 @@ each idle worker its next job.
   steps read, each by an id of its own; abandoning it loses them. An
   event's element is kept by the root and lent to whichever worker reads it,
   so no worker's end loses it (Claude, 2026-12-04). Keeping it gives a
-  `Kept`, which only sending the message that tells it ends
-  (`Reader::send_kept`), so no element is kept for a message not sent. An object is released
+  `Kept<E>`, which holds the element and its minted id; only sending the
+  message that tells it (`Reader::send_kept`) records it among the ids, so
+  no element is kept for a message not sent. A `Kept` dropped untold
+  drops its element in transit, which strays like any other: a defect its
+  platform reports (the world counts it and fails the step), with the
+  element released on the registration thread and its id never held. An object is released
   when a held view leaves it out and nothing waits to bring it.
 - `outbox` sends messages in order, 64 at most beyond what Core has stepped.
   While messages wait, a newer event replaces an older one it merges with, by
