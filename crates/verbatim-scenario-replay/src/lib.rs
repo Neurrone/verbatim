@@ -28,7 +28,7 @@ pub mod report;
 mod speaker;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
 use verbatim_core_rewrite::{
@@ -39,7 +39,7 @@ use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::{
-    Follow, ListenerAsk, OutpostAsk, PeerGeneration, ProcessRun, Time, ToAssignedOutpost,
+    Follow, Id, ListenerAsk, OutpostAsk, PeerGeneration, ProcessRun, Time, ToAssignedOutpost,
     ToListener,
 };
 use verbatim_model::request::FollowGroup;
@@ -309,15 +309,31 @@ impl Replay {
         }
     }
 
-    /// At the end, tells each reader what Core holds of its objects, as
-    /// Core's next message to it would, and stops if the reader then keeps
-    /// any other id: a reader keeps only what Core's records name.
+    /// At the end, once all is quiet, Core needs only what its focus record
+    /// holds, the last focus accepted's element, the committed focus's node
+    /// and its ancestors' (`Focus::held_ids`), and the elements of the last
+    /// two events the probe's record keeps. The replay stops if Core holds
+    /// any other reference, which a record that keeps one for ever would,
+    /// and then tells each reader what Core holds, as Core's next message to
+    /// it would, and stops if the reader keeps any other id.
     fn leaks(&mut self) {
+        let core = self.driver.core();
+        let mut needed = core.focus().held_ids();
+        let elements = core.features.probe.elements().iter();
+        needed.extend(elements.filter_map(|(token, _)| Some((token.object()?.of(), token.id()))));
+        drop(core);
         let generations: Vec<PeerGeneration> = self.readers.keys().copied().collect();
         for generation in generations {
             let Some((view, held)) = self.driver.held_view(generation) else {
                 continue;
             };
+            let needs = needed.iter().filter(|(of, _)| *of == generation);
+            let needs: BTreeSet<Id> = needs.map(|(_, id)| *id).collect();
+            if held != needs {
+                self.stop(format_args!(
+                    "Core holds {held:?} of {generation:?}, where its focus needs {needs:?}"
+                ));
+            }
             self.reader(generation, Given::Message(view));
             let kept = self.readers.get(&generation).map(Reader::kept);
             if kept.as_ref() != Some(&held) {

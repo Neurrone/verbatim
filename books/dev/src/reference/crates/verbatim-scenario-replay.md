@@ -14,10 +14,13 @@ at the end. `misses()` lists every read and deed that the recording does not
 answer, `speech_misses` what Verbatim said that the recording cannot time, `trace` every event, input and effect with its time, `said` what Verbatim
 said in each step, and `cancels` the keys that cancelled speech.
 
-At the end, each reader is told what Core holds of its objects, as Core's
-next message would tell it (`Driver::held_view`), and the replay stops if the
-reader then keeps any other id, so a reader that keeps what Core let go of, or
-lets go of what Core holds, fails the replay.
+At the end, once all is quiet, Core may hold only what its focus record needs
+(`Focus::held_ids`: the last focus accepted's element, the committed focus's
+node and its ancestors') and the elements of the last two events the probe's
+record keeps; the replay stops if it holds any other reference, as a record
+that keeps one for ever would. Each reader is then told what Core holds, as
+Core's next message would tell it (`Driver::held_view`), and the replay stops
+if the reader keeps any other id.
 
 Nothing is random, so a replay always goes the same way:
 `each_recording_replays_the_same_twice` replays every recording twice and

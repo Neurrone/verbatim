@@ -544,7 +544,7 @@ fn a_checks_answer_is_taken_in_order() {
             rig.hung.push(fixtures::window(5).handle);
         }
         assert_eq!(rig.pass(CHECK), [said, "cancel 40 Withdrawn"]);
-        eprintln!("W {:?}", rig.woke());
+        assert_eq!(rig.woke(), []);
     }
 }
 
@@ -826,7 +826,7 @@ fn an_outpost_that_ends_a_watch_is_kept() {
     rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
     assert_eq!(rig.decisions, [ended]);
-    eprintln!("W {:?}", rig.woke());
+    assert_eq!(rig.woke(), []);
 }
 
 #[test]
