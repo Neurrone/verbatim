@@ -31,7 +31,7 @@ use verbatim_model::peer::batch::{Batch, Op, Point, Subject, When};
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::text_range_unit;
 use verbatim_reader_rules_rewrite::execute::{Imported, Raw, Segment};
-use verbatim_reader_rules_rewrite::platform::Platform as _;
+use verbatim_reader_rules_rewrite::platform::{Platform as _, RangeUnit};
 use verbatim_reader_rules_rewrite::values::Object;
 use verbatim_uia_rops::{Error, Import, ProgramCache};
 
@@ -255,17 +255,19 @@ fn fusable(step: &Op) -> Option<&Subject> {
             // A span's end moves by its unit, as a movement does; units are
             // read by UI Automation's.
             let units = if read.whole {
-                moves_by(read.unit)
+                movable(read.unit).is_some()
             } else {
                 text_range_unit(read.unit).is_some()
             };
-            let movement = read.movement.is_none_or(|movement| moves_by(movement.unit));
+            let movement = read
+                .movement
+                .is_none_or(|movement| movable(movement.unit).is_some());
             (units && movement).then_some(&read.subject)
         }
         Op::ReadRange(read) => Some(&read.subject),
         Op::Select(select) => Some(&select.subject),
         Op::Visible(visible) => Some(&visible.subject),
-        Op::Move(moved) => moves_by(moved.movement.unit).then_some(&moved.subject),
+        Op::Move(moved) => movable(moved.movement.unit).map(|_| &moved.subject),
         Op::ComparePoints(compare) => Some(&compare.subject),
         Op::Read(_)
         | Op::Test(_)
@@ -284,10 +286,14 @@ fn fusable(step: &Op) -> Option<&Subject> {
     }
 }
 
-/// Whether a program can move by `unit`: one UI Automation has, or the
-/// document.
-fn moves_by(unit: verbatim_model::TextUnit) -> bool {
-    unit == verbatim_model::TextUnit::Document || text_range_unit(unit).is_some()
+/// The unit a program moves by for `unit`, if it can: one UI Automation
+/// has, or the document.
+fn movable(unit: verbatim_model::TextUnit) -> Option<RangeUnit> {
+    if unit == verbatim_model::TextUnit::Document {
+        Some(RangeUnit::Document)
+    } else {
+        text_range_unit(unit)
+    }
 }
 
 /// Whether two steps' subjects are surely the same text, which the
@@ -370,9 +376,12 @@ impl Plan {
             },
             Op::ReadText(read) => Shape::ReadText {
                 at: spot(self, &read.at)?,
-                movement: read.movement.map(movement),
+                movement: match read.movement {
+                    Some(moved) => Some(movement(moved)?),
+                    None => None,
+                },
                 reading: if read.whole {
-                    Reading::Span(read.unit)
+                    Reading::Span(movable(read.unit)?)
                 } else {
                     Reading::Units(text_range_unit(read.unit)?)
                 },
@@ -389,7 +398,7 @@ impl Plan {
             Op::Visible(_) => Shape::Visible,
             Op::Move(moved) => Shape::Move {
                 at: spot(self, &moved.at)?,
-                movement: movement(moved.movement),
+                movement: movement(moved.movement)?,
                 char_offset: moved.char_offset,
             },
             Op::ComparePoints(compare) => Shape::ComparePoints {
@@ -553,11 +562,11 @@ impl Plan {
     }
 }
 
-const fn movement(movement: verbatim_model::TextMovement) -> Movement {
-    Movement {
-        unit: movement.unit,
+fn movement(movement: verbatim_model::TextMovement) -> Option<Movement> {
+    Some(Movement {
+        unit: movable(movement.unit)?,
         count: movement.count,
-    }
+    })
 }
 
 #[cfg(test)]

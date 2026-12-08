@@ -2,7 +2,6 @@
 //! its emitter needs but the objects the program imports, which is the
 //! program cache's key.
 
-use verbatim_model::TextUnit;
 use verbatim_model::peer::batch::PointOf;
 use verbatim_reader_rules_rewrite::platform::RangeUnit;
 
@@ -75,8 +74,8 @@ impl Of {
 /// A movement by units, positive forward.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Movement {
-    /// The unit.
-    pub unit: TextUnit,
+    /// The unit: one of UI Automation's, or the document.
+    pub unit: RangeUnit,
     /// How many, and which way.
     pub count: i32,
 }
@@ -108,7 +107,7 @@ impl Ends {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Reading {
     /// As one span, its end moved by this unit.
-    Span(TextUnit),
+    Span(RangeUnit),
     /// One by one, by this unit of UI Automation's.
     Units(RangeUnit),
 }
