@@ -131,9 +131,13 @@ pub fn wait_chains(windows: &[u64], pids: &[u32]) -> Vec<WaitChain> {
         subjects.extend(threads.into_iter().map(|thread| (None, pid, Ok(thread))));
     }
     let mut seen = HashSet::new();
-    subjects.retain(|(_, _, thread)| match thread {
-        Ok(thread) => seen.insert(*thread),
-        Err(_) => true,
+    // A subject with no thread is kept for its reason.
+    // A subject with no thread is kept for its reason.
+    subjects.retain(|(_, _, thread)| {
+        thread
+            .as_ref()
+            .ok()
+            .is_none_or(|thread| seen.insert(*thread))
     });
 
     with_session(|opened| {
