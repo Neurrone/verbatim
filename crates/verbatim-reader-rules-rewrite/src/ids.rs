@@ -11,6 +11,19 @@ use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};
 use crate::platform::Transit;
 
+/// An element kept with the root, not yet told: only sending the message
+/// that names it ends it.
+#[derive(Debug)]
+#[must_use = "a kept element is told Core in this step"]
+pub struct Kept(IdRef<Token>);
+
+impl Kept {
+    /// The reference the message that tells it carries.
+    pub(crate) fn into_token(self) -> IdRef<Token> {
+        self.0
+    }
+}
+
 /// An object let go, which its slot's worker releases.
 #[derive(Debug)]
 pub(crate) enum Released<E> {
@@ -127,8 +140,11 @@ impl<E: Clone> Ids<E> {
         self.objects.insert(id, Object::new(backing));
     }
 
-    /// Keeps an event's element with the root, for `slot` to release.
-    pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: RuntimeId) -> IdRef<Token> {
+    /// Keeps an event's element with the root, for `slot` to release, once
+    /// it is known to be told: the message that tells it is sent in this
+    /// step ([`crate::reader::Reader::send_kept`]), so that none is kept for
+    /// a message not sent.
+    pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: RuntimeId) -> Kept {
         let id = Id::mint(Keeper::Root, self.kept);
         // Each id is unique: a u64 counted once per element kept never
         // wraps in practice.
@@ -136,7 +152,7 @@ impl<E: Clone> Ids<E> {
         let window = Some(lent.window.clone());
         let backing = Backing::Lent(slot, lent, runtime_id);
         self.objects.insert(id, Object::new(backing));
-        IdRef::sent(id, window)
+        Kept(IdRef::sent(id, window))
     }
 
     /// The elements kept for events that have this runtime id.

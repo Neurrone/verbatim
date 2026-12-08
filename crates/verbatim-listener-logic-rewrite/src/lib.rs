@@ -575,15 +575,7 @@ impl<E: Clone + Debug> Listener<E> {
         workers.probes.extend(probed);
         // A progress bar's change is spoken from what came with it.
         let of = of.filter(|_| about.kind != EventKind::UiaProgress);
-        let object = if let Some(window) = of {
-            let lent = Lent { element, window };
-            let ids = &mut self.reader.ids;
-            let token = ids.keep(workers.reading, lent, runtime_id.clone());
-            Told::Element { token, runtime_id }
-        } else {
-            self.reader.crew.release(slot, vec![element]);
-            Told::Followed { runtime_id }
-        };
+        let reading = workers.reading;
         // One released since is no one's last focus.
         let kept = kept.into_iter();
         let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
@@ -594,10 +586,23 @@ impl<E: Clone + Debug> Listener<E> {
             kept,
         };
         self.know_programs(programs);
-        self.tell(Tell {
-            checked: Some(checked),
-            ..about.tell(key, object, window)
-        });
+        let tell = |object| {
+            FromListener::Event(Box::new(Tell {
+                checked: Some(checked),
+                ..about.tell(key, object, window)
+            }))
+        };
+        // Told whenever it is checked: `passes` judged it as `tell` would,
+        // and its process's record is the run it names.
+        if let Some(window) = of {
+            let lent = Lent { element, window };
+            let kept = self.reader.ids.keep(reading, lent, runtime_id.clone());
+            self.reader
+                .send_kept(kept, |token| tell(Told::Element { token, runtime_id }));
+        } else {
+            self.reader.crew.release(slot, vec![element]);
+            self.reader.send(tell(Told::Followed { runtime_id }));
+        }
     }
 
     /// Tells Core an event, unless the run it names is no longer the one its

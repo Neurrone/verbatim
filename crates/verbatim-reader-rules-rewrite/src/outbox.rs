@@ -254,7 +254,10 @@ mod tests {
                 element: transit(element),
                 window: window(1),
             };
-            reader.ids.keep(slot, lent, RuntimeId(vec![42, 1]))
+            reader
+                .ids
+                .keep(slot, lent, RuntimeId(vec![42, 1]))
+                .into_token()
         };
         let older = keep("older");
         let newer = keep("newer");
@@ -281,11 +284,18 @@ mod tests {
             element: transit(element),
             window: window(1),
         };
-        let first = reader.ids.keep(slot, lent("first"), RuntimeId(vec![42, 1]));
+        let first = reader
+            .ids
+            .keep(slot, lent("first"), RuntimeId(vec![42, 1]))
+            .into_token();
         let second = reader
             .ids
-            .keep(slot, lent("second"), RuntimeId(vec![42, 1]));
-        let third = reader.ids.keep(slot, lent("third"), RuntimeId(vec![42, 1]));
+            .keep(slot, lent("second"), RuntimeId(vec![42, 1]))
+            .into_token();
+        let third = reader
+            .ids
+            .keep(slot, lent("third"), RuntimeId(vec![42, 1]))
+            .into_token();
         reader.send(name_change(&first));
         reader.end(request(2), Outcome::NotThere);
         reader.send(name_change(&second));

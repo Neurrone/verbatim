@@ -459,32 +459,33 @@ impl<E: Clone + Debug> Outpost<E> {
                 watch.heard(about.kind, node.id(), about.at);
             }
         }
+        let terminal = about.kind == EventKind::TerminalChanged;
+        let caret = about.kind == EventKind::UiaTextSelectionChanged;
+        let tell = |object| FromOutpost::Event {
+            follow,
+            tell: Box::new(about.tell(program, object, window)),
+        };
         let object = match object {
             Object::Uia {
                 element,
                 runtime_id,
             } => {
-                let caret = about.kind == EventKind::UiaTextSelectionChanged;
-                if let Some(window) = self.reader.ids.window(node.id()).filter(|_| caret) {
+                let held = self.reader.ids.window(node.id());
+                if let Some(window) = held.filter(|_| caret && !terminal) {
                     // Core may read the caret in the element that told it,
                     // which the reading worker releases.
                     let element = Lent { element, window };
                     let slot = self.reading;
-                    let token = self.reader.ids.keep(slot, element, runtime_id.clone());
-                    Told::Element { token, runtime_id }
-                } else {
-                    self.reader.crew.release(self.reading, vec![element]);
-                    Told::Followed { runtime_id }
+                    let kept = self.reader.ids.keep(slot, element, runtime_id.clone());
+                    let told = |token| tell(Told::Element { token, runtime_id });
+                    return self.reader.send_kept(kept, told);
                 }
+                self.reader.crew.release(self.reading, vec![element]);
+                Told::Followed { runtime_id }
             }
             Object::Msaa(msaa) => Told::Msaa(msaa.ids),
         };
-        let object = if about.kind == EventKind::TerminalChanged {
-            Told::Node(node)
-        } else {
-            object
-        };
-        let tell = Box::new(about.tell(program, object, window));
-        self.reader.send(FromOutpost::Event { follow, tell });
+        let object = if terminal { Told::Node(node) } else { object };
+        self.reader.send(tell(object));
     }
 }

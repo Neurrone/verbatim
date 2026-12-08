@@ -5,12 +5,12 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::batch::{Results, Vitals};
 use verbatim_model::peer::{
-    CancelReason, HeldView, Id, NamesIds, Outcome as Ending, RequestNumber,
+    CancelReason, HeldView, Id, IdRef, NamesIds, Outcome as Ending, RequestNumber, Token,
 };
 
 use crate::arena::Names;
 use crate::crew::{Crew, Posted, Slot, WorkerId};
-use crate::ids::{Ids, Released};
+use crate::ids::{Ids, Kept, Released};
 use crate::outbox::Outbox;
 use crate::platform::Transit;
 use crate::role::Role;
@@ -88,6 +88,11 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     /// Tells Core `message`, in place of the event it supersedes.
     pub fn send(&mut self, message: M) {
         self.outbox.add(message, &mut self.ids);
+    }
+
+    /// Sends the message that tells `kept`, made from its reference.
+    pub fn send_kept(&mut self, kept: Kept, message: impl FnOnce(IdRef<Token>) -> M) {
+        self.send(message(kept.into_token()));
     }
 
     /// Gives a request of steps its one ending.
