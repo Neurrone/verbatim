@@ -373,10 +373,13 @@ impl<E: Clone> Outpost<E> {
                 _ => self.advance(run, now),
             },
             Outcome::Done => {}
-            // The listener's: the outpost gives no job that answers it.
-            Outcome::Checked(_) => {
+            // The listener's: the outpost gives no job that answers it. Its
+            // element is released off the root's thread.
+            Outcome::Checked(checked) => {
                 let listeners = "the listener's outcome";
                 self.reader.effect(Effect::Defect(listeners));
+                let unkept = Effect::ReleaseOnRegistration(vec![checked.element]);
+                self.reader.effect(unkept);
             }
         }
     }

@@ -286,6 +286,7 @@ The listener alone watches a program's start (`Process`), its exit (`ProcessExit
 - The `Gone` path closes the pipe itself and does not detach the focus, as `Became::Gone` does not today; a focus on a gone program is replaced by the next focus.
 - At a run's `ProcessExited`, or an `Unopenable` record's end (change 4), Core queues the run's `Exited` and `Gone` and prunes its withdrawn answers (`driver.rs` 768 to 772), keyed by the run; `Gone` drops the run's `Serving`, which ends its child: `Starting { Opening }` and `Starting { Pending }` are dropped with their requests answered `NotThere`; `Starting { Launched }` and `Up` move to `Ending`, their requests answered `NotThere`, no failure counted and no new run asked.
 - The outpost has no hook and no hook thread; its elements in a destroyed window answer "not there" at their next call and are released when Core's held view leaves them out. `Lost` stays for an abandoned worker's elements.
+- A registered follow lasts past its window's destruction until Core withdraws it, when its owner drops the ticket (the focus at its next commit, the terminal model at its end), or until the outpost itself ends.
 
 ### Change 9: the control plane's outpost status, read from Core's records
 
@@ -518,7 +519,7 @@ None. An unassigned outpost given a program skips its process start, which ADR 0
 ### Lifecycle states added and removed
 
 - Moved from the supervisor: `Child::Ending`, `Starting.launch`, the unassigned outposts under `Serving`. Removed with the guardian's change: the hold for an old generation's children (`OldChildren`, `OldGone`).
-- Added: Core's outpost typestate `Unassigned | Assigned` beside the listener, which has none, replacing `Peer::role`; the outpost root's decoder state `Unassigned | Assigned`, replacing `OutpostTarget`; the listener's waiting batch `Unrun | Ran`.
+- Added: Core's outpost typestate `Unassigned | Assigned` beside the listener, which has none, replacing `Peer::role`; the outpost root's decoder state `Unassigned | Assigned`, replacing `OutpostTarget`; the listener's waiting batch `Unrun | Ran`; the outpost's `Follow::Registering`, its elements with the registration thread, which keeps a `Barrier` waiting as for any work left (change 10).
 - Removed: `Peer::Supervisor`, `Peer::Speech` and their links; the listener's desktop follow and its `Desktop` record (`listener-logic-rewrite/src/lib.rs` 299 to 305); the speech link's `Listen`; the registering worker slot in each reader; the outpost's hook thread; `InFront::App.integrity`.
 - Removed with the end queued at the exit: the owed `Replacement` and its `Next`.
 - Timers: `Starting.deadline` (armed at `Launch`), `Ending.deadline` and its second deadline; the guardian's clean wait, `SHUTDOWN_LIMIT` (21 seconds in the skeleton, 1 second from the product phase), and its 2-second bound after `TerminateJobObject`; the guardian's `io_beat` deadline becomes `io_busy`'s.
