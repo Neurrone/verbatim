@@ -140,6 +140,9 @@ captures and troubleshooting.
   - [logging-latency.md](design/logging-latency.md) — the skeleton phase: one logging
     setup for every process, and the trace id and stage times that follow an
     announcement from its cause to its first audio frame.
+  - [objects.md](design/objects.md) — the Core lane's objects and navigator:
+    the batch steps object navigation needs, the full tree and simple review,
+    and the captures made before its build.
   - [protocol.md](design/protocol.md) — the skeleton phase: the messages between
     Core and the listener and outposts with no supervisor process, each child's
     states, programs named by their run, and how a child starts and ends.
