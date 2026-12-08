@@ -9,7 +9,7 @@ Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, w
 - **Busy stamp**: one 64-bit value a thread writes when it starts a step of work and sets to 0 when it goes back to waiting; only that thread writes it.
 - **Core's thread**: the thread that runs `Core::step`. It is **stale** while its busy stamp is nonzero and older than Core's step limit, 1 second, the one limit [the guardian](guardian.md) also judges by (section 6).
 - **Reader**: the listener or an outpost, the processes that hold connections to applications.
-- **Pipe I/O threads**: the threads of a process that read its pipes and hand each message to its root as an input, and in a reader also write them. Core's is **Core's shell I/O**, which only reads: Core's thread writes the children's pipes (Claude, 2026-12-08, until Dickson decides the placement).
+- **Pipe I/O threads**: the threads of a process that read its pipes and hand each message to its root as an input, and in a reader also write them. Core's is **Core's shell I/O**, which only reads: Core's thread writes the children's pipes, so they go out in the order of its effects with no hand-off (Dickson, 2026-12-08).
 
 ## The problem
 
