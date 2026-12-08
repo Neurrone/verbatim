@@ -15,8 +15,8 @@ use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled,
-    HeldView, IdRef, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey, ProcessRun,
-    RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
+    HeldView, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
+    ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::FollowGroup;
@@ -34,13 +34,13 @@ use super::focus::{self, FocusHandle};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::{Kind, Teller};
 use super::links::{
-    self, Asking, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
-    Deadline, Delivered, Each, Ending, Generation, Halt, Integrity, Launch, Launched, Life,
-    ListenerTold, MOST_HELD, Names, Out, Owner, Pair, Peer, Posed, Replied, ToChild,
+    self, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing, Deadline,
+    Delivered, Each, Ending, Generation, Halt, Integrity, Launch, LaunchTicket, Launched, Life,
+    ListenerTold, MOST_HELD, Names, Open, Out, Owner, Pair, Paired, Peer, Posed, Replied, ToChild,
     UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
-use super::queue::{Front, Running, WaitPoint, Waits};
+use super::queue::{Front, WaitPoint, Waits};
 use super::settings::Stack;
 use super::speech::{Marked, Speech};
 use super::thing::{Reader, Thing};
@@ -88,10 +88,12 @@ pub enum Input {
     Undecoded(PeerGeneration),
     /// A peer's pipe ended, after every message it wrote.
     PipeEnded(PeerGeneration),
-    /// A child's process started, with this id.
-    Launched(PeerGeneration, Pid),
-    /// A child's process could not be started.
-    LaunchFailed(PeerGeneration),
+    /// A child's process started, with this id: its launch's ticket, become
+    /// its open pipe.
+    Launched(Open, Pid),
+    /// A child's process could not be started: its launch's ticket, given
+    /// back.
+    LaunchFailed(LaunchTicket),
     /// A program was opened for its outpost: its run, as read, and its
     /// integrity level.
     Opened(PeerGeneration, ProcessRun, Integrity),
@@ -159,9 +161,9 @@ pub enum Effect {
     /// request is hung.
     Send(PeerGeneration, ToChild, Option<WindowHandle>),
     /// Close a child's pipe, and wait for its exit.
-    ClosePipe(PeerGeneration),
-    /// Start a child of this kind.
-    Launch(PeerGeneration, ChildKind),
+    ClosePipe(Open),
+    /// Start a child of this kind, answering with the ticket.
+    Launch(LaunchTicket, ChildKind),
     /// Open a program for its outpost, as the next input says.
     Open(PeerGeneration, ProcessRun),
     /// End a child that did not exit in time.
@@ -320,8 +322,6 @@ impl PlanFault {
 pub enum Defect {
     /// A job waited on something other than its context; it was ended.
     StrayWait,
-    /// The front entry had no job to go on with; it was ended.
-    LostJob,
     /// A plan broke a rule of the protocol.
     Plan(PlanFault),
     /// A job read this request's answers through another plan's handle.
@@ -345,8 +345,6 @@ pub enum Defect {
 /// Core's driver.
 pub struct Driver {
     cx: Cx,
-    /// The running job, last, and those paused under it.
-    jobs: Vec<Running>,
 }
 
 /// What the driver and its running job take turns to use.
@@ -528,7 +526,6 @@ impl Driver {
         shared.run_peer(Peer::Outpost(own));
         Self {
             cx: Cx::new(Rc::new(RefCell::new(shared))),
-            jobs: Vec::new(),
         }
     }
 
@@ -615,12 +612,6 @@ impl Driver {
         self
     }
 
-    /// Loses the running job, as only a defect could.
-    #[cfg(test)]
-    pub(crate) fn lose_job(&mut self) {
-        drop(self.jobs.pop());
-    }
-
     /// Takes `input` at `now`, and runs what it lets run.
     pub fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
         self.cx.shared.borrow_mut().begin(input, now);
@@ -670,10 +661,9 @@ impl Shared {
                 }
             }
             Input::PipeEnded(from) => self.close(from, Unanswered::ReaderEnded),
-            Input::Launched(generation, pid) => self.launched(generation, pid),
-            Input::LaunchFailed(generation) => {
-                self.give_up_start(generation, Unanswered::ReaderEnded);
-            }
+            Input::Launched(open, pid) => self.launched(open, pid),
+            // Its ticket comes back once, so a child it names is still pending.
+            Input::LaunchFailed(ticket) => self.close(ticket.generation(), Unanswered::ReaderEnded),
             Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
             Input::Unopened(generation) => self.unopened(generation),
             Input::Exited(generation, end) => self.exited(generation, end),
@@ -1033,16 +1023,20 @@ impl Shared {
                 let why = Unanswered::NotResponding.into();
                 self.withdraw(number, CancelReason::Withdrawn, why);
             }
+            // Its timer is its link's, which only a child up holds.
             Timed::Silent(generation) => {
-                let at = after(self.core.now, PROBED_FOR);
-                let ping =
-                    self.post_own(generation, Asking::Ping, Owner::Ping(generation), Some(at));
-                if let Some(up) = self.core.links.up(generation) {
-                    up.life = Life::Probed(ping);
+                if let Some(pair) = self.core.links.pair(generation) {
+                    let at = after(self.core.now, PROBED_FOR);
+                    let owner = Owner::Ping(generation);
+                    let ping = self.post_own(generation, pair.ping(), owner, Some(at));
+                    if let Some(up) = self.core.links.up(generation) {
+                        up.life = Life::Probed(ping);
+                    }
                 }
             }
             Timed::Key(key) => self.let_go(key),
-            Timed::Start(generation) => self.give_up_start(generation, Unanswered::ReaderEnded),
+            // Its timer is its starting state's, so the child is starting.
+            Timed::Start(generation) => self.close(generation, Unanswered::ReaderEnded),
             Timed::Ending(generation) => self.ending_due(generation),
             Timed::Check => self.ask_check(),
         }
@@ -1180,17 +1174,19 @@ impl Shared {
         }
     }
 
-    /// The run of `reader` to ask, which is started if it is a program's that
-    /// is not run.
-    fn run_of(&mut self, reader: Reader) -> Result<PeerGeneration, Unanswered> {
+    /// The run of `reader` to ask, with its pair, which is started if it is
+    /// a program's that is not run.
+    fn run_of(&mut self, reader: Reader) -> Result<(PeerGeneration, Pair), Unanswered> {
         let peer = match reader {
             Reader::None => return Err(Unanswered::NotThere),
             // A generation whose pipe is closed keeps nothing, whether or
             // not its child has exited yet.
             Reader::Run(run) => {
                 let child = self.core.links.child(run);
-                let open = child.is_some_and(|(_, child)| !child.ending());
-                return open.then_some(run).ok_or(Unanswered::NotThere);
+                let open = child.filter(|(_, child)| !child.ending());
+                return open
+                    .map(|(peer, _)| (run, Pair::of(peer)))
+                    .ok_or(Unanswered::NotThere);
             }
             Reader::Program(ProcessKey::Run(run)) => Peer::Outpost(run),
             // No outpost can be opened in a process no one can open.
@@ -1204,7 +1200,12 @@ impl Shared {
             return Err(Unanswered::ReaderEnded);
         }
         self.run_peer(peer);
-        self.core.links.serving(peer).ok_or(Unanswered::ReaderEnded)
+        let run = self
+            .core
+            .links
+            .serving(peer)
+            .ok_or(Unanswered::ReaderEnded)?;
+        Ok((run, Pair::of(peer)))
     }
 
     /// Asks `reader` what the running job posed, whose results `owner` takes.
@@ -1217,8 +1218,11 @@ impl Shared {
         owner: fn(T) -> Owner,
     ) {
         let run = self.run_of(reader);
-        let asked = run.and_then(|to| Ok((to, links::batch(posed.asked, &posed.names, to)?)));
-        let run = run.ok();
+        let asked = run.and_then(|(to, pair)| {
+            let asking = links::batch(posed.asked, &posed.names, to)?;
+            Ok((to, pair.ask(asking)))
+        });
+        let run = run.ok().map(|(run, _)| run);
         let named = posed.names.iter().flatten();
         let mut own = named.filter(|object| Some(object.of()) == run);
         let window = own.clone().find_map(|object| object.window().cloned());
@@ -1234,16 +1238,23 @@ impl Shared {
             due: None,
         };
         match asked {
-            Ok((generation, batch)) => {
+            Ok((generation, Ok(paired))) => {
                 let timer = |at| self.core.timers.at(at, Timed::Request(posed.number));
                 out.due = due.map(timer);
                 let unsent = Unsent {
                     number: posed.number,
                     deadline: due,
-                    ask: batch,
+                    ask: paired,
                     out,
                 };
                 self.post(generation, unsent);
+            }
+            // As the reader would refuse it (`docs/design/protocol.md`,
+            // change 3).
+            Ok((_, Err(_refused))) => {
+                let unsent = PlanFault::unsent(posed.number);
+                self.log(Decision::Defect(Defect::Plan(unsent)));
+                self.deliver(out, posed.number, None, Err(Halt::Refused));
             }
             Err(why) => {
                 if why == Unanswered::Malformed {
@@ -1259,7 +1270,7 @@ impl Shared {
     fn post_own(
         &mut self,
         generation: PeerGeneration,
-        ask: Asking,
+        ask: Paired,
         owner: Owner,
         at: Option<Time>,
     ) -> RequestNumber {
@@ -1300,8 +1311,7 @@ impl Shared {
 
     /// Sends a request to the linked child `generation` as its pair's
     /// message, the one place an ask becomes one; ends it as one whose
-    /// reader ended when the child has no pipe, and refuses it unsent when
-    /// its pair does not take it, as the reader would
+    /// reader ended when the child has no pipe
     /// (`docs/design/protocol.md`, change 3).
     fn send(&mut self, generation: PeerGeneration, unsent: Unsent) {
         let Unsent {
@@ -1311,16 +1321,6 @@ impl Shared {
             mut out,
         } = unsent;
         out.sent = self.core.now;
-        let Some(pair) = self.core.links.pair(generation) else {
-            let ended = Unanswered::ReaderEnded.into();
-            self.deliver(out, number, None, Err(ended));
-            return;
-        };
-        let Ok(paired) = pair.ask(ask) else {
-            self.log(Decision::Defect(Defect::Plan(PlanFault::unsent(number))));
-            self.deliver(out, number, None, Err(Halt::Refused));
-            return;
-        };
         let window = out.judged_by().map(|window| window.handle);
         let held = match window {
             // The shell may refuse to send it, so it tells the peer nothing
@@ -1334,7 +1334,7 @@ impl Shared {
             return;
         };
         linked.out.insert(number, out);
-        let message = paired.message(number, deadline, held);
+        let message = ask.message(number, deadline, held);
         self.effects.push(Effect::Send(generation, message, window));
     }
 
@@ -1385,8 +1385,10 @@ impl Shared {
         let launch = match peer {
             Peer::Listener => {
                 let facts = ChildFacts::Listener(ListenerTold::default());
-                self.effects
-                    .push(Effect::Launch(generation, ChildKind::Listener));
+                self.effects.push(Effect::Launch(
+                    LaunchTicket::new(generation),
+                    ChildKind::Listener,
+                ));
                 Launch::Pending(facts)
             }
             Peer::Outpost(run) => {
@@ -1424,8 +1426,10 @@ impl Shared {
         }
         while self.core.peers.runs(Peer::UnassignedOutpost) && self.core.links.pool().0 < POOL {
             let generation = PeerGeneration(self.core.mint());
-            self.effects
-                .push(Effect::Launch(generation, ChildKind::Outpost));
+            self.effects.push(Effect::Launch(
+                LaunchTicket::new(generation),
+                ChildKind::Outpost,
+            ));
             let state = ChildState::Starting {
                 requests: Vec::new(),
                 deadline: self.start_deadline(generation),
@@ -1492,8 +1496,10 @@ impl Shared {
         };
         *launch = Launch::Pending(ChildFacts::Assigned(AssignedOutpost::owed(integrity)));
         *due = deadline;
-        self.effects
-            .push(Effect::Launch(generation, ChildKind::Outpost));
+        self.effects.push(Effect::Launch(
+            LaunchTicket::new(generation),
+            ChildKind::Outpost,
+        ));
     }
 
     /// Gives the program `run`, opened for the child `opening` with
@@ -1511,6 +1517,7 @@ impl Shared {
         let ChildState::Up {
             link,
             child,
+            open,
             facts: ChildFacts::Unassigned(unassigned),
         } = state
         else {
@@ -1535,6 +1542,7 @@ impl Shared {
         let state = ChildState::Up {
             link,
             child,
+            open,
             facts: ChildFacts::Assigned(assigned),
         };
         self.core
@@ -1549,70 +1557,56 @@ impl Shared {
     /// The program of the outpost `generation` could not be opened: it is
     /// gone, and so is what Core wants of it.
     fn unopened(&mut self, generation: PeerGeneration) {
-        let opening = |child: &Child| {
-            matches!(
-                child.state,
-                ChildState::Starting {
-                    launch: Launch::Opening,
-                    ..
-                }
-            )
-        };
-        if !self
-            .core
-            .links
-            .child(generation)
-            .is_some_and(|(_, child)| opening(child))
-        {
+        // One given up as it was opened has ended already.
+        let Some((peer, Child { generation, state })) = self.core.links.remove(generation) else {
             return;
-        }
-        if let Some((peer, child)) = self.core.links.remove(generation) {
-            self.log(Decision::Ended(peer, generation));
-            self.answer_all(child.state, Unanswered::NotThere);
-            if let Peer::Outpost(run) = peer {
-                self.queue(peers::Job(Became::Gone(run)).into());
-            }
+        };
+        let requests = match state {
+            ChildState::Starting {
+                requests,
+                launch: Launch::Opening,
+                ..
+            } => requests,
+            state => return self.core.links.start(peer, Child { generation, state }),
+        };
+        self.log(Decision::Ended(peer, generation));
+        self.answer_all(unsent(requests).collect(), Unanswered::NotThere);
+        if let Peer::Outpost(run) = peer {
+            self.queue(peers::Job(Became::Gone(run)).into());
         }
     }
 
     /// The child `generation`'s process runs: it is told its program, if it
     /// is an outpost's, and then asked whether it is up. One Core no longer
-    /// holds is ended unwritten.
-    fn launched(&mut self, generation: PeerGeneration, pid: Pid) {
-        let pending = |child: &Child| {
-            matches!(
-                child.state,
-                ChildState::Starting {
-                    launch: Launch::Pending(_),
+    /// holds pending is ended unwritten: its launch's ticket comes back
+    /// once, so a child held is pending, and any other is ended rather than
+    /// left running.
+    fn launched(&mut self, open: Open, pid: Pid) {
+        let generation = open.generation();
+        let held = self.core.links.remove(generation);
+        let (peer, requests, deadline, facts) = match held {
+            Some((
+                peer,
+                Child {
+                    state:
+                        ChildState::Starting {
+                            requests,
+                            deadline,
+                            launch: Launch::Pending(facts),
+                        },
                     ..
+                },
+            )) => (peer, requests, deadline, facts),
+            held => {
+                if let Some((peer, child)) = held {
+                    self.core.links.start(peer, child);
                 }
-            )
-        };
-        let held = self.core.links.child(generation);
-        let probe = match held.map(|(_, child)| pending(child)) {
-            Some(true) => self.core.mint(),
-            Some(false) => return,
-            None => {
-                self.effects.push(Effect::ClosePipe(generation));
+                self.effects.push(Effect::ClosePipe(open));
                 self.effects.push(Effect::EndChild(generation));
                 return;
             }
         };
-        let Some((peer, child)) = self.core.links.child(generation) else {
-            return;
-        };
-        let ChildState::Starting {
-            launch: launch @ Launch::Pending(_),
-            deadline,
-            ..
-        } = &mut child.state
-        else {
-            return;
-        };
-        let deadline = deadline.at;
-        let Launch::Pending(facts) = std::mem::replace(launch, Launch::Opening) else {
-            return;
-        };
+        let probe = self.core.mint();
         let link = Generation {
             out: BTreeMap::new(),
             counted: Counted::default(),
@@ -1624,11 +1618,19 @@ impl Shared {
             life: Life::Probed(probe),
         };
         let assigned = matches!(facts, ChildFacts::Assigned(_));
-        *launch = Launch::Launched(Box::new(Launched {
+        let due = deadline.at;
+        let launch = Launch::Launched(Box::new(Launched {
             child: pid,
+            open,
             facts,
             link,
         }));
+        let state = ChildState::Starting {
+            requests,
+            deadline,
+            launch,
+        };
+        self.core.links.start(peer, Child { generation, state });
         if let (true, Peer::Outpost(program)) = (assigned, peer) {
             let assign = ToChild::assignment(program);
             self.effects.push(Effect::Send(generation, assign, None));
@@ -1636,8 +1638,8 @@ impl Shared {
         // Its deadline is the start's, whose own timer ends it.
         let ping = Unsent {
             number: probe,
-            deadline: Some(deadline),
-            ask: Asking::Ping,
+            deadline: Some(due),
+            ask: Pair::of(peer).ping(),
             out: Out {
                 owner: Owner::Ping(generation),
                 _names: Names::new(),
@@ -1674,14 +1676,15 @@ impl Shared {
         };
         let Launched {
             child: pid,
+            open,
             facts,
             mut link,
-            ..
         } = *launched;
         link.life = Life::Heard(self.core.timers.at(at, Timed::Silent(generation)));
         let state = ChildState::Up {
             link,
             child: pid,
+            open,
             facts,
         };
         self.core.links.start(peer, Child { generation, state });
@@ -1715,64 +1718,53 @@ impl Shared {
     }
 
     /// Closes the child `generation`'s pipe, for its pipe's end, Core's
-    /// judgement or its program's exit, its requests answered `why`: the
-    /// generation's half of its end, and the focus detached. The address's half waits for its exit. One
-    /// with no process yet is given up at once.
+    /// judgement, its program's exit, its launch's failure or its start's
+    /// deadline, its requests answered `why`: the generation's half of its
+    /// end, and the focus detached. The address's half waits for its exit.
+    /// One with no process yet is dropped at once with both halves of its
+    /// end, and one ending already is left as it is.
     fn close(&mut self, generation: PeerGeneration, why: Unanswered) {
         let ended = self.core.now;
         let at = after(ended, SHUTDOWN_LIMIT);
-        let Some((peer, child)) = self.core.links.child(generation) else {
+        // A generation no child holds has ended already.
+        let Some((peer, Child { generation, state })) = self.core.links.remove(generation) else {
             return;
         };
-        match &child.state {
-            ChildState::Ending(_) => return,
+        let (open, out) = match state {
+            ChildState::Ending(closing) => {
+                let state = ChildState::Ending(closing);
+                return self.core.links.start(peer, Child { generation, state });
+            }
             ChildState::Starting {
+                requests,
                 launch: Launch::Opening | Launch::Pending(_),
                 ..
-            } => return self.give_up_start(generation, why),
-            ChildState::Starting {
-                launch: Launch::Launched(_),
-                ..
+            } => {
+                self.log(Decision::Ended(peer, generation));
+                self.answer_all(unsent(requests).collect(), why);
+                return self.exited_at(peer, ended);
             }
-            | ChildState::Up { .. } => {}
-        }
+            ChildState::Starting {
+                requests,
+                launch: Launch::Launched(launched),
+                ..
+            } => {
+                let Launched { open, link, .. } = *launched;
+                let mut out: Vec<_> = link.out.into_iter().collect();
+                out.extend(unsent(requests));
+                (open, out)
+            }
+            ChildState::Up { link, open, .. } => (open, link.out.into_iter().collect()),
+        };
         let bound = Bound::Closed {
             _until: self.core.timers.at(at, Timed::Ending(generation)),
         };
-        let state = std::mem::replace(
-            &mut child.state,
-            ChildState::Ending(Closing { ended, bound }),
-        );
-        self.effects.push(Effect::ClosePipe(generation));
+        let state = ChildState::Ending(Closing { ended, bound });
+        self.core.links.start(peer, Child { generation, state });
+        self.effects.push(Effect::ClosePipe(open));
         self.log(Decision::Ended(peer, generation));
-        self.answer_all(state, why);
+        self.answer_all(out, why);
         self.queue(peers::Job(Became::Closed(generation)).into());
-    }
-
-    /// The child `generation` failed to start, or its start deadline came:
-    /// one launched is closed, and one with no process is dropped with both
-    /// halves of its end.
-    fn give_up_start(&mut self, generation: PeerGeneration, why: Unanswered) {
-        let launched = match self.core.links.child(generation) {
-            Some((
-                _,
-                Child {
-                    state: ChildState::Starting { launch, .. },
-                    ..
-                },
-            )) => matches!(launch, Launch::Launched(_)),
-            _ => return,
-        };
-        if launched {
-            return self.close(generation, why);
-        }
-        let Some((peer, child)) = self.core.links.remove(generation) else {
-            return;
-        };
-        self.log(Decision::Ended(peer, generation));
-        self.answer_all(child.state, why);
-        let ended = self.core.now;
-        self.exited_at(peer, ended);
     }
 
     /// Queues the address's half of `peer`'s end, its pipe ended at `ended`.
@@ -1846,24 +1838,9 @@ impl Shared {
         }
     }
 
-    /// Answers every request of a child left in `state` with `why`. A job
+    /// Answers every request `out` of a child that ended with `why`. A job
     /// that names one of its objects runs, and what it asks is not sent.
-    fn answer_all(&mut self, state: ChildState, why: Unanswered) {
-        let out: Vec<(RequestNumber, Out)> = match state {
-            ChildState::Up { link, .. } => link.out.into_iter().collect(),
-            ChildState::Starting {
-                requests, launch, ..
-            } => {
-                let sent = match launch {
-                    Launch::Launched(launched) => launched.link.out,
-                    Launch::Opening | Launch::Pending(_) => BTreeMap::new(),
-                };
-                let unsent = requests.into_iter();
-                let unsent = unsent.map(|unsent| (unsent.number, unsent.out));
-                sent.into_iter().chain(unsent).collect()
-            }
-            ChildState::Ending(_) => Vec::new(),
-        };
+    fn answer_all(&mut self, out: Vec<(RequestNumber, Out)>, why: Unanswered) {
         for (number, out) in out {
             self.deliver(out, number, None, Err(why.into()));
         }
@@ -1997,7 +1974,7 @@ impl Shared {
         }
         *told = Some(filters.clone());
         let at = after(self.core.now, HANDLING_DEADLINE);
-        let change = Asking::SetFilters(filters);
+        let change = Paired::Listener(ListenerAsk::SetFilters(filters));
         self.post_own(listener, change, Owner::Filters(listener), Some(at));
     }
 
@@ -2031,6 +2008,13 @@ impl Shared {
         self.plan_check();
         self.take_notices();
     }
+}
+
+/// The requests that waited for a starting child, by their numbers.
+fn unsent(requests: Vec<Unsent>) -> impl Iterator<Item = (RequestNumber, Out)> {
+    requests
+        .into_iter()
+        .map(|unsent| (unsent.number, unsent.out))
 }
 
 /// A child's message Core does not take.

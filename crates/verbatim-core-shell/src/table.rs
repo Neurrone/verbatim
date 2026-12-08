@@ -77,15 +77,11 @@ impl<W, C, X> Default for Table<W, C, X> {
 }
 
 impl<W: Settles, C, X> Table<W, C, X> {
-    /// Holds a launched child's resources; `false`, holding nothing, when the
-    /// generation is held already.
-    pub fn insert(&mut self, generation: PeerGeneration, writer: W, child: C) -> bool {
-        if self.entries.contains_key(&generation) {
-            return false;
-        }
+    /// Holds a launched child's resources. A generation is launched once,
+    /// since its launch's ticket comes back once.
+    pub fn insert(&mut self, generation: PeerGeneration, writer: W, child: C) {
         self.entries
             .insert(generation, Entry::Launched { writer, child });
-        true
     }
 
     /// The writer of a child whose pipe is open.
@@ -233,7 +229,7 @@ mod tests {
             in_flight,
             ..Writer::default()
         };
-        assert!(table.insert(generation(1), writer, "child"));
+        table.insert(generation(1), writer, "child");
         table
     }
 
@@ -279,12 +275,11 @@ mod tests {
     }
 
     /// A closing child has no writer to send to, but keeps its child for
-    /// an end; a generation is held once.
+    /// an end.
     #[test]
     fn a_closing_child_takes_no_frame_but_can_be_ended() {
         let mut table = launched(true);
         assert!(table.writer(generation(1)).is_some());
-        assert!(!table.insert(generation(1), Writer::default(), "again"));
         assert_eq!(table.close(generation(1), |_| Some(())), Closed::Waiting);
         assert!(table.writer(generation(1)).is_none());
         assert_eq!(table.child(generation(1)), Some(&"child"));

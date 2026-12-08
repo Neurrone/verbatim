@@ -28,7 +28,7 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use verbatim_core_rewrite::ToChild;
-use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity};
+use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open};
 use verbatim_core_shell::Shell;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::CoreShell;
@@ -123,7 +123,7 @@ fn apply(shell: &mut CoreShell<Hung>, effect: Effect) -> Vec<Input> {
 
 /// Takes what the shell's waits bring until an input `wanted` picks, each
 /// wait woken at the test's bound as the driver's next wake.
-fn until<T>(shell: &mut CoreShell<Hung>, mut wanted: impl FnMut(&Input) -> Option<T>) -> T {
+fn until<T>(shell: &mut CoreShell<Hung>, mut wanted: impl FnMut(Input) -> Option<T>) -> T {
     let bound = Time(shell.now().0 + BOUND_US);
     let mut passed = Vec::new();
     loop {
@@ -133,10 +133,11 @@ fn until<T>(shell: &mut CoreShell<Hung>, mut wanted: impl FnMut(&Input) -> Optio
                 "the bound passed; inputs taken meanwhile: {passed:?}"
             );
             for input in shell.take(woken) {
-                if let Some(found) = wanted(&input) {
+                let taken = format!("{input:?}");
+                if let Some(found) = wanted(input) {
                     return found;
                 }
-                passed.push(format!("{input:?}"));
+                passed.push(taken);
             }
         }
     }
@@ -150,12 +151,15 @@ fn pinged<R>(answer: &Answer<R>, number: u64, pong: impl Fn(&R) -> bool) -> bool
 }
 
 /// Launches a child of `kind` as `generation`, and waits for its
-/// `Launched`, which names its process.
-fn launch(shell: &mut CoreShell<Hung>, generation: PeerGeneration, kind: ChildKind) -> Pid {
-    assert!(apply(shell, Effect::Launch(generation, kind)).is_empty());
+/// `Launched`, which gives its open pipe and names its process.
+fn launch(shell: &mut CoreShell<Hung>, generation: PeerGeneration, kind: ChildKind) -> (Open, Pid) {
+    let ticket = LaunchTicket::fixture(generation);
+    assert!(apply(shell, Effect::Launch(ticket, kind)).is_empty());
     until(shell, |input| match input {
-        Input::Launched(launched, pid) if *launched == generation => Some(*pid),
-        Input::LaunchFailed(failed) if *failed == generation => panic!("the launch failed"),
+        Input::Launched(open, pid) if open.generation() == generation => Some((open, pid)),
+        Input::LaunchFailed(failed) if failed.generation() == generation => {
+            panic!("the launch failed")
+        }
         _ => None,
     })
 }
@@ -171,20 +175,20 @@ fn ping_answered(
     assert!(apply(shell, Effect::Send(generation, ping, None)).is_empty());
     until(shell, |input| match (kind, input) {
         (ChildKind::Listener, Input::Listener(from, FromListener::Answer(answer)))
-            if *from == generation =>
+            if from == generation =>
         {
             let is_pong = |result: &ListenerResult| matches!(result, ListenerResult::Pong(_));
-            assert!(pinged(answer, number, is_pong), "{answer:?}");
+            assert!(pinged(&answer, number, is_pong), "{answer:?}");
             Some(())
         }
         (ChildKind::Outpost, Input::Outpost(from, FromOutpost::Answer(answer)))
-            if *from == generation =>
+            if from == generation =>
         {
             let is_pong = |result: &OutpostResult| matches!(result, OutpostResult::Pong(_));
-            assert!(pinged(answer, number, is_pong), "{answer:?}");
+            assert!(pinged(&answer, number, is_pong), "{answer:?}");
             Some(())
         }
-        (_, Input::Undecoded(from)) if *from == generation => {
+        (_, Input::Undecoded(from)) if from == generation => {
             panic!("{kind:?}'s message did not decode as its pair's")
         }
         _ => None,
@@ -194,7 +198,7 @@ fn ping_answered(
 /// Waits for a closing child's exit, and returns its end.
 fn exited(shell: &mut CoreShell<Hung>, generation: PeerGeneration) -> ChildEnd {
     until(shell, |input| match input {
-        Input::Exited(ended, end) if *ended == generation => Some(*end),
+        Input::Exited(ended, end) if ended == generation => Some(end),
         _ => None,
     })
 }
@@ -207,13 +211,13 @@ fn a_launched_child_answers_its_ping_and_exits_at_its_pipes_close() {
     let mut shell = shell(launcher(&readers()), IgnoredProcesses::default(), false);
     for (number, kind) in [(1, ChildKind::Listener), (2, ChildKind::Outpost)] {
         let child = generation(number);
-        let pid = launch(&mut shell, child, kind);
+        let (open, pid) = launch(&mut shell, child, kind);
         assert!(
             matches!(read_process(pid.0), ProcessRead::Running { .. }),
             "{kind:?} runs as {pid:?}"
         );
         ping_answered(&mut shell, child, kind, number);
-        assert!(apply(&mut shell, Effect::ClosePipe(child)).is_empty());
+        assert!(apply(&mut shell, Effect::ClosePipe(open)).is_empty());
         assert_eq!(
             exited(&mut shell, child),
             ChildEnd::Deliberate(ReaderEnd::PipeClosed),
@@ -235,9 +239,10 @@ fn a_launch_of_a_missing_executable_fails() {
         .join("no-such-folder");
     let mut shell = shell(launcher(&missing), IgnoredProcesses::default(), false);
     let child = generation(1);
-    assert!(apply(&mut shell, Effect::Launch(child, ChildKind::Listener)).is_empty());
+    let ticket = LaunchTicket::fixture(child);
+    assert!(apply(&mut shell, Effect::Launch(ticket, ChildKind::Listener)).is_empty());
     until(&mut shell, |input| match input {
-        Input::LaunchFailed(failed) if *failed == child => Some(()),
+        Input::LaunchFailed(failed) if failed.generation() == child => Some(()),
         Input::Launched(..) => panic!("a missing executable launched"),
         _ => None,
     });
@@ -250,9 +255,9 @@ fn a_launch_of_a_missing_executable_fails() {
 fn an_ended_child_exits_as_ended_by_core() {
     let mut shell = shell(launcher(&readers()), IgnoredProcesses::default(), false);
     let child = generation(1);
-    launch(&mut shell, child, ChildKind::Listener);
+    let (open, _) = launch(&mut shell, child, ChildKind::Listener);
     assert!(apply(&mut shell, Effect::EndChild(child)).is_empty());
-    assert!(apply(&mut shell, Effect::ClosePipe(child)).is_empty());
+    assert!(apply(&mut shell, Effect::ClosePipe(open)).is_empty());
     assert_eq!(exited(&mut shell, child), ChildEnd::EndedByCore);
     assert!(!shell.holds(child));
 }
@@ -263,7 +268,7 @@ fn an_ended_child_exits_as_ended_by_core() {
 fn a_request_to_a_hung_window_is_refused_unwritten() {
     let mut shell = shell(launcher(&readers()), IgnoredProcesses::default(), true);
     let child = generation(1);
-    launch(&mut shell, child, ChildKind::Listener);
+    let (open, _) = launch(&mut shell, child, ChildKind::Listener);
     let refused = apply(
         &mut shell,
         Effect::Send(child, ping(ChildKind::Listener, 5), Some(WindowHandle(7))),
@@ -273,7 +278,7 @@ fn a_request_to_a_hung_window_is_refused_unwritten() {
         "{refused:?}"
     );
     ping_answered(&mut shell, child, ChildKind::Listener, 6);
-    assert!(apply(&mut shell, Effect::ClosePipe(child)).is_empty());
+    assert!(apply(&mut shell, Effect::ClosePipe(open)).is_empty());
     assert_eq!(
         exited(&mut shell, child),
         ChildEnd::Deliberate(ReaderEnd::PipeClosed)

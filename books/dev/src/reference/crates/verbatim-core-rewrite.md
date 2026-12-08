@@ -39,9 +39,12 @@ The driver's state is `Shared`, which the driver and each job's `Cx` hold
 together. They are on one thread and take turns, and `Cx::with`, through which
 every call goes, borrows it for that call alone. No code that has a `Cx` runs
 meanwhile: a closure given to `change` is `Send`, which a `Cx` is not, and a
-function given to `read` captures nothing. A job's future is in
-`Driver::jobs`, outside `Shared`, so a job may use its `Cx` from its first line
-until it has let go of all it holds.
+function given to `read` captures nothing. A job's future is its entry's
+`Task`, held by the entry at the front or paused, so no entry is there without
+its job; the driver polls it through a second handle, outside `Shared`, so a
+job may use its `Cx` from its first line until it has let go of all it holds,
+and an ended job is let go of before its entry ends. The started entries are
+dropped as the driver goes, with `Shared` free.
 
 A wait leaves the function pending and says in the queue what it waits for. A
 job that is pending and waits for nothing there is ended as a defect.
@@ -125,10 +128,14 @@ shell as they are read: the listener's `FromListener`, an answer, an event, a
 event naming its follow. A follow is a standing ask, `OutpostAsk::Follow`,
 whose one answer is its ending. A message of the other pair's, or an event
 naming a request that is no follow, is logged as malformed and dropped, as is
-an event whose payload is not its kind's (`Event::agrees`). Core keeps one
-plan of asks: its send turns each into the pair's message by the child's state,
-and an ask the child does not take is answered `Refused` unsent and logged as
-`Defect::Plan` (`PlanFault::Unsent`). A step cannot name another plan's
+an event whose payload is not its kind's (`Event::agrees`). A job's ask,
+steps or a follow (`links::Asking`), is turned into its pair's message
+(`links::Paired`) as its reader is found, by the pair the reader's address
+names (`links::Pair::of`); one that pair does not take, as a follow of a node
+the listener keeps, is answered `Refused` unsent and logged as
+`Defect::Plan` (`PlanFault::Unsent`). Core's own asks, a `Ping` and the
+listener's `SetFilters`, are made as their pair's message from the start, so
+none can name a pair that does not take it. A step cannot name another plan's
 step, or one past the last place: `place`, `result` and `point` answer
 `NoPlace`, which a job passes up with `?`, and Core logs the job's giving up
 as `Defect::Plan` (`PlanFault::NoPlace`). Each event becomes an
@@ -451,8 +458,18 @@ program cannot be opened, is forgotten with no failure counted
 (`peers::Became::Gone`); so is one whose program the listener tells has
 exited, and its child, if not already ending, is closed with its requests
 answered `NotThere`. A question naming an object of a closed generation is
-answered `NotThere` whether or not its child has exited yet. A `Launched` for a generation Core no longer holds is
-answered `ClosePipe` and `EndChild`.
+answered `NotThere` whether or not its child has exited yet.
+
+`Effect::Launch` carries a `LaunchTicket`, which only the driver makes, for a
+generation it has just minted; the shell hands it back once, in
+`Input::LaunchFailed` or as the `Open` of `Input::Launched`. The child holds
+its `Open` while it is launched or up, and `Effect::ClosePipe` takes it, so
+no pipe is closed twice or before its child runs. `Shared::close` takes the
+child out and matches its state once: an ending one is left as it is, one
+with no process yet is dropped with both halves of its end, and one launched
+or up is closed; a launch's failure and a start's deadline go through it too.
+A `Launched` for a generation Core no longer holds pending is answered
+`ClosePipe` and `EndChild`, so its process is ended, not left running.
 
 `Driver::new` takes Core's own process: it records it as a program, as the
 listener's `Process` records any other, and opens its outpost beside the

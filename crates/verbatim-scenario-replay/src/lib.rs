@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
 use verbatim_core_rewrite::{
-    ChildKind, Decision, Driver, Effect, InUse, Input, Integrity, ShellWork, Speech,
+    ChildKind, Decision, Driver, Effect, InUse, Input, Integrity, LaunchTicket, ShellWork, Speech,
     SpeechProgress, ToChild, WorkDone, probe,
 };
 use verbatim_input::DecisionMachine;
@@ -543,7 +543,7 @@ impl Replay {
             Effect::Cull(utterances) => return self.cull(&utterances),
             Effect::SendKeys(keys) => return self.send_keys(keys),
             // No recording holds a chord a command pressed.
-            Effect::Launch(generation, kind) => return self.launch(generation, kind),
+            Effect::Launch(ticket, kind) => return self.launch(ticket, kind),
             Effect::Open(generation, run) => {
                 // The recording holds no integrity level.
                 let opened = Input::Opened(generation, run, Integrity::Unreadable);
@@ -628,7 +628,8 @@ impl Replay {
     /// Core's shell launches a child: its reader runs the recording's, and
     /// its process id is its generation's number, since the replay runs no
     /// process.
-    fn launch(&mut self, generation: PeerGeneration, kind: ChildKind) {
+    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) {
+        let generation = ticket.generation();
         let reader = match kind {
             ChildKind::Listener => Reader::listener(&self.server),
             ChildKind::Outpost => Reader::outpost(&self.server),
@@ -638,7 +639,7 @@ impl Replay {
         };
         self.readers.insert(generation, reader);
         self.reader(generation, Given::Due);
-        let launched = Input::Launched(generation, Pid(pid));
+        let launched = Input::Launched(ticket.launched(), Pid(pid));
         self.send(self.now, Coming::Core(launched));
     }
     fn is_hung(&self, window: WindowHandle) -> bool {

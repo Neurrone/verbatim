@@ -226,7 +226,7 @@ fn a_question_to_a_reader_that_waits_to_be_run_again_ends_at_once() {
     );
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     // The second failure's replacement waits a second.
-    rig.step(Input::LaunchFailed(rig.generation(APP))).nothing();
+    rig.launch_failed(rig.generation(APP)).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["say ReaderEnded"]);
 }
 

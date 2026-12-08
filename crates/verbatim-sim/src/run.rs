@@ -11,7 +11,9 @@ use std::time::Duration;
 use verbatim_core_rewrite::commands::Resolved;
 
 use verbatim_core_rewrite::probe::{self, Happened as Told};
-use verbatim_core_rewrite::{ChildKind, Driver, Input, Integrity, Peer, SpeechProgress};
+use verbatim_core_rewrite::{
+    ChildKind, Driver, Input, Integrity, LaunchTicket, Peer, SpeechProgress,
+};
 use verbatim_model::peer::batch::{Missing, Results, StepOutcome};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::fixtures::Of;
@@ -832,8 +834,10 @@ impl Sim {
     fn end(&mut self, generation: PeerGeneration, end: ChildEnd) {
         let at = after(self.now, self.chooser.pick(Stream::Ends, &PIPES));
         if self.starting.remove(&generation) {
-            self.later
-                .push((at, Later::Core(Input::LaunchFailed(generation))));
+            self.later.push((
+                at,
+                Later::Core(Input::LaunchFailed(LaunchTicket::fixture(generation))),
+            ));
             return;
         }
         if let Some(peer) = self.peers.get_mut(&generation)
@@ -875,7 +879,10 @@ impl Sim {
         };
         self.start(generation, stream, window);
         self.unready.insert(generation);
-        self.feed(Input::Launched(generation, Pid(1)));
+        self.feed(Input::Launched(
+            LaunchTicket::fixture(generation).launched(),
+            Pid(1),
+        ));
     }
 
     /// Core's shell closes the child `generation`'s pipe, and the child

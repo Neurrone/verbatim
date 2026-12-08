@@ -14,8 +14,7 @@ use crate::machinery::driver::CHECK;
 use crate::machinery::keys::RELEASE_AFTER;
 use crate::probe::Job;
 use crate::{
-    Clipboard, Cx, Decision, Defect, GaveUp, Input, KeyEffect, Peer, WaitPoint, WorkDone,
-    WorkFailed,
+    Clipboard, Cx, Decision, GaveUp, Input, KeyEffect, Peer, WaitPoint, WorkDone, WorkFailed,
 };
 
 /// Waits in every way there is, and gives up if any wait has no answer.
@@ -462,20 +461,4 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             assert_eq!(took, did, "{label}");
         }
     }
-}
-
-/// Only a defect of the driver's loses one. Its entry ends, so its key goes.
-#[test]
-fn an_entry_whose_job_is_lost_is_a_defect_and_ends() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    assert_eq!(
-        caret_key(&mut rig, |cx| ask(cx, APP, 1)),
-        ["ask 40 Activate"]
-    );
-    rig.driver.lose_job();
-    rig.defects = vec![Defect::LostJob];
-    rig.step(Input::Probe(says("next"))).nothing();
-    assert_eq!(rig.answer(APP, activated()), ["keys held 1", "say next"]);
-    assert_eq!(rig.defects, []);
 }

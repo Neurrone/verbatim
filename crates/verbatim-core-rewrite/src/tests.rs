@@ -59,8 +59,8 @@ use crate::machinery::settings::{ProfileName, Stack};
 use crate::machinery::tickets::after;
 use crate::probe::{Job, Nothing};
 use crate::{
-    Core, Cx, Decision, Defect, Driver, Effect, GaveUp, InUse, Input, Integrity, KeySpeech, Peer,
-    Press, Speech, ToChild, probe,
+    Core, Cx, Decision, Defect, Driver, Effect, GaveUp, InUse, Input, Integrity, KeySpeech,
+    LaunchTicket, Peer, Press, Speech, ToChild, probe,
 };
 
 /// The process of every child Core's shell launches.
@@ -119,6 +119,8 @@ struct Rig {
     /// The outposts launched with no program, whose launch the shell steps
     /// by itself unless `hold_pool`.
     pooled: BTreeSet<PeerGeneration>,
+    /// The launches the shell has not stepped, by their generations.
+    launches: BTreeMap<PeerGeneration, LaunchTicket>,
     /// Whether the shell leaves the pool's launches unstepped.
     hold_pool: bool,
     /// What the last batch sent names, and the window it is judged by.
@@ -196,6 +198,7 @@ impl Rig {
             unopenable: BTreeSet::new(),
             lingering: BTreeSet::new(),
             pooled: BTreeSet::new(),
+            launches: BTreeMap::new(),
             hold_pool: false,
             named: Vec::new(),
             judged: None,
@@ -486,21 +489,26 @@ impl Rig {
     /// is to be found gone.
     fn child(&mut self, effect: Effect) -> String {
         match effect {
-            Effect::ClosePipe(peer) => {
+            Effect::ClosePipe(open) => {
+                let peer = open.generation();
                 if !self.lingering.contains(&peer) {
                     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
                     self.shell.push_back(Input::Exited(peer, closed));
                 }
                 format!("close {}", self.name(peer))
             }
-            Effect::Launch(generation, kind) => {
+            Effect::Launch(ticket, kind) => {
+                let generation = ticket.generation();
                 let own = self.driver.serving(Peer::Outpost(OWN)) == Some(generation);
                 let pooled = self.driver.pooled(generation);
                 if pooled {
                     self.pooled.insert(generation);
                 }
                 if own || (pooled && !self.hold_pool) {
-                    self.shell.push_back(Input::Launched(generation, CHILD));
+                    self.shell
+                        .push_back(Input::Launched(ticket.launched(), CHILD));
+                } else {
+                    self.launches.insert(generation, ticket);
                 }
                 format!("launch {kind:?}")
             }
@@ -679,7 +687,7 @@ impl Rig {
             assert_eq!(self.done(), taken);
             return;
         }
-        let launched = Input::Launched(generation, CHILD);
+        let launched = self.launched(generation);
         self.run(launched);
         let did = self.done();
         match peer {
@@ -709,8 +717,24 @@ impl Rig {
     /// `Ping` at once.
     #[track_caller]
     fn ready(&mut self, peer: Peer) -> Did {
-        let launched = Input::Launched(self.generation(peer), CHILD);
+        let launched = self.launched(self.generation(peer));
         self.step(launched)
+    }
+
+    /// Core's shell says the child `generation`, whose launch it holds,
+    /// runs.
+    #[track_caller]
+    fn launched(&mut self, generation: PeerGeneration) -> Input {
+        let ticket = self.launches.remove(&generation);
+        Input::Launched(ticket.expect("its launch is held").launched(), CHILD)
+    }
+
+    /// Core's shell says the launch of `generation`, which it holds,
+    /// failed.
+    #[track_caller]
+    fn launch_failed(&mut self, generation: PeerGeneration) -> Did {
+        let ticket = self.launches.remove(&generation);
+        self.step(Input::LaunchFailed(ticket.expect("its launch is held")))
     }
 
     /// Brings the listener up, with its filters set.

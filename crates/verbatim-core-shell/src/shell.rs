@@ -14,7 +14,9 @@ use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 
-use verbatim_core_rewrite::{ChildKind, Driver, Effect, Input, Integrity, ToChild, WorkDone};
+use verbatim_core_rewrite::{
+    ChildKind, Driver, Effect, Input, Integrity, LaunchTicket, Open, ToChild, WorkDone,
+};
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
@@ -71,12 +73,17 @@ pub enum Item {
     /// What the I/O thread read from a child, decoded as its pair's.
     Arrived(Arrived<FromChild>),
     /// A launch's child started, with its resources.
-    Launched(PeerGeneration, Resources),
+    Launched(LaunchTicket, Resources),
     /// A launch's child could not be started.
-    LaunchFailed(PeerGeneration),
+    LaunchFailed(LaunchTicket),
     /// A closing child's process exited, told by its wait.
-    Exited(PeerGeneration),
+    Exited(Exit),
 }
+
+/// A closing child's exit, as its exit wait posts it: only the close that
+/// starts the wait makes one, so no other path tells an exit.
+#[derive(Clone, Debug)]
+pub struct Exit(PeerGeneration);
 
 /// What arrives in Core's inbox: an item to take, or the end of the shell
 /// I/O thread.
@@ -308,13 +315,16 @@ impl<W: Windows> CoreShell<W> {
         }
     }
 
-    /// Closes a child's pipe, stops reading it, and waits for its exit.
-    fn close_pipe(&mut self, generation: PeerGeneration, inline: &mut Vec<Input>) {
+    /// Closes a child's pipe, which its launch opened, stops reading it,
+    /// and waits for its exit.
+    fn close_pipe(&mut self, open: &Open, inline: &mut Vec<Input>) {
+        let generation = open.generation();
         let inbox = self.inbox.clone();
         let closed = self.table.close(generation, |child| {
+            let exit = Exit(generation);
             let waited = child.process.try_clone().and_then(|process| {
                 ExitWait::start(Exiting::new(process), move || {
-                    let _ = inbox.send(Item::Exited(generation).into());
+                    let _ = inbox.send(Item::Exited(exit.clone()).into());
                 })
             });
             match waited {
@@ -332,6 +342,7 @@ impl<W: Windows> CoreShell<W> {
         match closed {
             Closed::Waiting => {}
             Closed::Ended => inline.push(Input::Exited(generation, ChildEnd::EndedByCore)),
+            // Its `Open` was made as its entry was, and is taken here.
             Closed::NotOpen => {
                 tracing::error!(target: DEFECT_TARGET, ?generation,
                     "a close of a child with no open pipe");
@@ -371,7 +382,9 @@ impl<W: Windows> CoreShell<W> {
     /// Holds a launched child's resources, has the I/O thread read its
     /// pipe, and says it launched: then, if its writing end could not join
     /// Core's port, that its pipe ended.
-    fn launched(&mut self, generation: PeerGeneration, resources: Resources) -> Vec<Input> {
+    fn launched(&mut self, ticket: LaunchTicket, resources: Resources) -> Vec<Input> {
+        let open = ticket.launched();
+        let generation = open.generation();
         let (commands, messages, child, kind) = resources.into_parts();
         let pid = Pid(child.pid);
         let writer = match self.port.associate(commands) {
@@ -382,16 +395,10 @@ impl<W: Windows> CoreShell<W> {
             }
         };
         let joined = matches!(writer, Writer::Pipe(_));
-        if !self.table.insert(generation, writer, child) {
-            tracing::error!(target: DEFECT_TARGET, ?generation, "a generation launched twice");
-            return Vec::new();
-        }
+        self.table.insert(generation, writer, child);
         if !joined {
             drop::<OwnedHandle>(messages);
-            return vec![
-                Input::Launched(generation, pid),
-                Input::PipeEnded(generation),
-            ];
+            return vec![Input::Launched(open, pid), Input::PipeEnded(generation)];
         }
         if self
             .io
@@ -404,12 +411,13 @@ impl<W: Windows> CoreShell<W> {
         {
             tracing::error!(target: DEFECT_TARGET, ?generation, "the I/O thread has gone");
         }
-        vec![Input::Launched(generation, pid)]
+        vec![Input::Launched(open, pid)]
     }
 
     /// Takes a closing child's exit: its code read on the handle held, and
     /// parsed once.
-    fn exited(&mut self, generation: PeerGeneration) -> Vec<Input> {
+    fn exited(&mut self, exit: &Exit) -> Vec<Input> {
+        let Exit(generation) = *exit;
         let read = self
             .table
             .exited(generation, verbatim_process::Kept::exit_code);
@@ -471,9 +479,9 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             Effect::Send(generation, message, window) => {
                 self.send(generation, &message, window, inline);
             }
-            Effect::ClosePipe(generation) => self.close_pipe(generation, inline),
-            Effect::Launch(generation, kind) => {
-                self.launcher.launch(generation, kind, self.inbox.clone());
+            Effect::ClosePipe(open) => self.close_pipe(&open, inline),
+            Effect::Launch(ticket, kind) => {
+                self.launcher.launch(ticket, kind, self.inbox.clone());
             }
             Effect::Open(generation, run) => inline.push(self.open(generation, run)),
             Effect::EndChild(generation) => {
@@ -546,11 +554,9 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             Waking::Item(Item::Arrived(Arrived::Ended(generation))) => {
                 vec![Input::PipeEnded(generation)]
             }
-            Waking::Item(Item::Launched(generation, resources)) => {
-                self.launched(generation, resources)
-            }
-            Waking::Item(Item::LaunchFailed(generation)) => vec![Input::LaunchFailed(generation)],
-            Waking::Item(Item::Exited(generation)) => self.exited(generation),
+            Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
+            Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
+            Waking::Item(Item::Exited(exit)) => self.exited(&exit),
             Waking::Io(completion) => {
                 self.complete(&completion);
                 Vec::new()

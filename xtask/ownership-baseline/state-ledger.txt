@@ -217,8 +217,8 @@ Cx.nesting: Nesting -- owner the job's run events: how deep they nest, their num
 Effect::Send.0: PeerGeneration -- owner
 Effect::Send.1: ToChild -- owner
 Effect::Send.2: Option<WindowHandle> -- owner
-Effect::ClosePipe.0: PeerGeneration -- owner
-Effect::Launch.0: PeerGeneration -- owner
+Effect::ClosePipe.0: Open -- owner
+Effect::Launch.0: LaunchTicket -- owner
 Effect::Launch.1: ChildKind -- owner
 Effect::Open.0: PeerGeneration -- owner
 Effect::Open.1: ProcessRun -- owner
@@ -283,7 +283,6 @@ Defect::Carried.1: Option<WaitPoint> -- owner
 Defect::DecidedLate.0: &'static std::panic::Location<'static> -- owner
 Defect::DecidedLate.1: Option<WaitPoint> -- owner
 Driver.cx: Cx -- owner
-Driver.jobs: Vec<Running> -- owner
 Shared.core: Core -- owner
 Shared.notices: Receiver<Notice> -- handle
 Shared.check: check::Next -- owner
@@ -300,7 +299,7 @@ Readiness::Waiting.hooked: bool -- owner
 Next::Due._timer: Due -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/driver/runner.rs
-Next::Start.0: Job -- owner
+Next::Poll.0: Task -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/event.rs
 Event.kind: EventKind -- owner an event as told: what happened
@@ -394,14 +393,15 @@ Kind::Event.1: Option<MergeKey> -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/links.rs
 Peer::Outpost.0: ProcessRun -- owner
+LaunchTicket.0: PeerGeneration -- owner
+Open.0: PeerGeneration -- owner
 Integrity::Level.0: u32 -- owner
 ChildFacts::Listener.0: ListenerTold -- owner
 ChildFacts::Unassigned.0: UnassignedOutpost -- owner
 ChildFacts::Assigned.0: AssignedOutpost -- owner
 ListenerTold.filters: Option<Filters> -- own-outbound-record
-Asking::Steps.0: Batch -- request-table
-Asking::Follow.0: Follow -- request-table
-Asking::SetFilters.0: Filters -- request-table
+Paired::Listener.0: ListenerAsk -- request-table
+Paired::Assigned.0: OutpostAsk -- request-table
 ToChild::Listener.0: ToListener -- owner
 ToChild::Unassigned.0: ToUnassignedOutpost -- owner
 ToChild::Assigned.0: ToAssignedOutpost -- owner
@@ -423,7 +423,7 @@ Life::Heard.0: Due -- handle
 Life::Probed.0: RequestNumber -- owner
 Unsent.number: RequestNumber -- request-table
 Unsent.deadline: Option<Time> -- request-table
-Unsent.ask: Asking -- request-table
+Unsent.ask: Paired -- request-table
 Unsent.out: Out -- request-table
 Generation.out: BTreeMap<RequestNumber, Out> -- request-table
 Generation.counted: Counted -- owner
@@ -441,6 +441,7 @@ ChildState::Starting.deadline: Deadline -- owner
 ChildState::Starting.launch: Launch -- owner
 ChildState::Up.link: Generation -- owner
 ChildState::Up.child: Pid -- owner
+ChildState::Up.open: Open -- handle
 ChildState::Up.facts: ChildFacts -- owner
 ChildState::Ending.0: Closing -- owner
 Deadline.at: Time -- owner
@@ -448,6 +449,7 @@ Deadline._timer: Due -- handle
 Launch::Pending.0: ChildFacts -- owner
 Launch::Launched.0: Box<Launched> -- owner
 Launched.child: Pid -- owner
+Launched.open: Open -- handle
 Launched.facts: ChildFacts -- owner
 Launched.link: Generation -- owner
 Closing.ended: Time -- owner
@@ -477,6 +479,7 @@ Became::WaitedOut.0: Peer -- owner
 WaitPoint.job: &'static str -- owner
 WaitPoint.at: &'static Location<'static> -- owner
 EntryId.0: u64 -- owner
+Task.0: Rc<RefCell<Running>> -- owner
 Waiting.id: EntryId -- owner
 Waiting.kind: Kind -- owner
 Waiting.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
@@ -498,6 +501,7 @@ Front.key: Option<HeldKey> -- owner
 Front.job: &'static str -- owner
 Front.at: Option<&'static Location<'static>> -- owner
 Front.run: Run -- owner
+Front.task: Task -- owner
 Paused.front: Front -- owner
 Paused.resume: Resume -- handle
 Paused.runs: Runs -- owner what a paused job runs: the round, or one watch's items of it
@@ -532,8 +536,8 @@ Settings.say_all: Option<Key> -- configuration
 Settings.chosen: Option<Key> -- owner which profile the user chose
 Settings.hold: Hold -- owner whether the application names are held, and which
 Settings._not_send: NotSend -- handle
-Profiles.held: Vec<(ProfileName, Profile, Key)> -- owner each profile's name and values, in the order added
 Key.0: usize -- owner a profile's place among the profiles
+Profiles.held: Vec<(ProfileName, Profile, Key)> -- owner each profile's name and values, in the order added
 
 ## crates/verbatim-core-rewrite/src/machinery/speech.rs
 Speech.0: Vec<UtteranceSegment> -- owner
@@ -609,10 +613,11 @@ Launcher.ignored: Vec<Pid> -- configuration
 FromChild::Listener.0: FromListener -- owner
 FromChild::Outpost.0: FromOutpost -- owner
 Item::Arrived.0: Arrived<FromChild> -- owner
-Item::Launched.0: PeerGeneration -- owner
+Item::Launched.0: LaunchTicket -- owner
 Item::Launched.1: Resources -- owner
-Item::LaunchFailed.0: PeerGeneration -- owner
-Item::Exited.0: PeerGeneration -- owner
+Item::LaunchFailed.0: LaunchTicket -- owner
+Item::Exited.0: Exit -- owner
+Exit.0: PeerGeneration -- owner
 ToCore::Item.0: Item -- owner
 ToCore::IoFailed.0: std::io::Error -- owner
 Writer::Pipe.0: PipeWriter -- handle

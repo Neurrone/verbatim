@@ -23,5 +23,10 @@ verbatim-process.workspace = true
 verbatim-win32.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+[dev-dependencies]
+# A test of the shell launches by itself, with a ticket only the `sim`
+# feature makes.
+verbatim-core-rewrite = { workspace = true, features = ["sim"] }
+
 [lints]
 workspace = true

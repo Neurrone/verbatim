@@ -61,6 +61,57 @@ pub enum ChildKind {
     Outpost,
 }
 
+/// A launch's one answer, given in [`Effect::Launch`] and handed back
+/// once: as the [`Open`] pipe of its child, or in its failure. Only the
+/// driver makes one, for a generation it has just minted, so no
+/// generation is launched twice.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LaunchTicket(PeerGeneration);
+
+impl LaunchTicket {
+    /// The launch of `generation`, which the driver has just minted.
+    pub(super) const fn new(generation: PeerGeneration) -> Self {
+        Self(generation)
+    }
+
+    /// The generation it launches.
+    #[must_use]
+    pub const fn generation(&self) -> PeerGeneration {
+        self.0
+    }
+
+    /// Its child runs: its pipe is open, until [`Effect::ClosePipe`]
+    /// takes it.
+    #[must_use]
+    pub const fn launched(self) -> Open {
+        Open(self.0)
+    }
+}
+
+/// Only a test of a shell, which runs no driver, launches by itself.
+#[cfg(feature = "sim")]
+impl LaunchTicket {
+    /// The launch of `generation`, which no driver asked for.
+    #[must_use]
+    pub const fn fixture(generation: PeerGeneration) -> Self {
+        Self(generation)
+    }
+}
+
+/// A launched child's open pipe, made only from its launch's ticket and
+/// taken by the one [`Effect::ClosePipe`] that closes it, so that no pipe
+/// is closed twice or before its child runs.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Open(PeerGeneration);
+
+impl Open {
+    /// The generation of the child.
+    #[must_use]
+    pub const fn generation(&self) -> PeerGeneration {
+        self.0
+    }
+}
+
 /// A program's integrity level, as Core's shell read it from its token as
 /// it opened the program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,17 +135,6 @@ pub(crate) enum ChildFacts {
     Assigned(AssignedOutpost),
 }
 
-impl ChildFacts {
-    /// Which pair's messages it is written.
-    pub(super) const fn pair(&self) -> Pair {
-        match self {
-            Self::Listener(_) => Pair::Listener,
-            Self::Unassigned(_) => Pair::Unassigned,
-            Self::Assigned(_) => Pair::Assigned,
-        }
-    }
-}
-
 /// What a listener was last told of what to tell Core.
 #[derive(Debug, Default)]
 pub(crate) struct ListenerTold {
@@ -102,20 +142,17 @@ pub(crate) struct ListenerTold {
     pub(super) filters: Option<Filters>,
 }
 
-/// What Core asks a child: one plan for every pair, turned into the pair's
-/// message as it is sent, by the child's typestate
-/// (`docs/design/protocol.md`, change 3). It gains `Barrier` with the harness's idle
-/// report (`docs/design/rewrite/design.md`), the one asker of it.
+/// What a job asks a reader: one plan for every pair, turned into its
+/// pair's message as its reader is found, by the pair the reader's address
+/// names (`docs/design/protocol.md`, change 3). Core's own asks, a `Ping`
+/// and the listener's filters, are made as their pair's message from the
+/// start, so that none can name a pair that does not take it.
 #[derive(Debug)]
 pub(crate) enum Asking {
     /// Steps from the shared list.
     Steps(Batch),
     /// Follow a node, an outpost's standing ask.
     Follow(Follow),
-    /// How the child is.
-    Ping,
-    /// The listener's filters.
-    SetFilters(Filters),
 }
 
 impl NamesIds for Asking {
@@ -123,12 +160,11 @@ impl NamesIds for Asking {
         match self {
             Self::Steps(batch) => batch.names_ids(seen),
             Self::Follow(follow) => follow.names_ids(seen),
-            Self::Ping | Self::SetFilters(_) => {}
         }
     }
 }
 
-/// Which pair a child's messages are of, by its typestate.
+/// Which pair a child's messages are of, by its address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Pair {
     /// The listener's.
@@ -140,31 +176,44 @@ pub(super) enum Pair {
 }
 
 impl Pair {
-    /// `asking` as the pair takes it; given back for an ask the pair does
-    /// not take, which is answered `Refused` unsent.
+    /// The pair of `peer`'s child: an address holds children of one pair,
+    /// and an outpost of the pool takes its program's address as it is
+    /// given it.
+    pub(super) const fn of(peer: Peer) -> Self {
+        match peer {
+            Peer::Listener => Self::Listener,
+            Peer::Outpost(_) => Self::Assigned,
+            Peer::UnassignedOutpost => Self::Unassigned,
+        }
+    }
+
+    /// A job's `asking` as the pair takes it; given back for one the pair
+    /// does not take, which is answered `Refused` unsent: steps or a follow
+    /// of an object kept by a reader that does not take them.
     pub(super) fn ask(self, asking: Asking) -> Result<Paired, Asking> {
         Ok(match (self, asking) {
             (Self::Listener, Asking::Steps(batch)) => match ListenerBatch::try_from(batch) {
                 Ok(batch) => Paired::Listener(ListenerAsk::Steps(batch)),
                 Err(alone) => return Err(Asking::Steps(alone.0)),
             },
-            (Self::Listener, Asking::SetFilters(filters)) => {
-                Paired::Listener(ListenerAsk::SetFilters(filters))
-            }
-            (Self::Listener, Asking::Ping) => Paired::Listener(ListenerAsk::Ping),
-            (Self::Unassigned, Asking::Ping) => Paired::UnassignedPing,
             (Self::Assigned, Asking::Steps(batch)) => Paired::Assigned(OutpostAsk::Steps(batch)),
             (Self::Assigned, Asking::Follow(follow)) => {
                 Paired::Assigned(OutpostAsk::Follow(follow))
             }
-            (Self::Assigned, Asking::Ping) => Paired::Assigned(OutpostAsk::Ping),
             (Self::Listener, asking @ Asking::Follow(_))
-            | (
-                Self::Unassigned,
-                asking @ (Asking::Steps(_) | Asking::Follow(_) | Asking::SetFilters(_)),
-            )
-            | (Self::Assigned, asking @ Asking::SetFilters(_)) => return Err(asking),
+            | (Self::Unassigned, asking @ (Asking::Steps(_) | Asking::Follow(_))) => {
+                return Err(asking);
+            }
         })
+    }
+
+    /// Its `Ping`, which every pair takes.
+    pub(super) const fn ping(self) -> Paired {
+        match self {
+            Self::Listener => Paired::Listener(ListenerAsk::Ping),
+            Self::Unassigned => Paired::UnassignedPing,
+            Self::Assigned => Paired::Assigned(OutpostAsk::Ping),
+        }
     }
 
     /// The message that tells it Core no longer awaits `cancel`'s requests;
@@ -576,7 +625,8 @@ pub(super) enum Life {
 pub(super) struct Unsent {
     pub(super) number: RequestNumber,
     pub(super) deadline: Option<Time>,
-    pub(super) ask: Asking,
+    /// The ask, as the pair of the address it waits at takes it.
+    pub(super) ask: Paired,
     pub(super) out: Out,
 }
 
@@ -665,6 +715,8 @@ pub(super) enum ChildState {
         link: Generation,
         /// Its own process.
         child: Pid,
+        /// Its pipe.
+        open: Open,
         facts: ChildFacts,
     },
     /// Its pipe is closed, and its exit awaited.
@@ -694,6 +746,8 @@ pub(super) enum Launch {
 #[derive(Debug)]
 pub(super) struct Launched {
     pub(super) child: Pid,
+    /// Its pipe.
+    pub(super) open: Open,
     pub(super) facts: ChildFacts,
     /// Its messages, counted from its first.
     pub(super) link: Generation,
@@ -864,14 +918,8 @@ impl Links {
     /// Which pair's messages the child `generation` is written, from its
     /// launch until its pipe's end.
     pub(super) fn pair(&mut self, generation: PeerGeneration) -> Option<Pair> {
-        match &self.child(generation)?.1.state {
-            ChildState::Up { facts, .. } => Some(facts.pair()),
-            ChildState::Starting {
-                launch: Launch::Launched(launched),
-                ..
-            } => Some(launched.facts.pair()),
-            ChildState::Starting { .. } | ChildState::Ending(_) => None,
-        }
+        let (peer, child) = self.child(generation)?;
+        child.linked().map(|_| Pair::of(peer))
     }
 
     /// What the generation `generation`, once up, was last told.
@@ -1124,10 +1172,11 @@ impl Peers {
 mod pair_tests {
     use std::collections::BTreeSet;
 
-    use verbatim_model::peer::{Cancel, CancelReason, Handled, HeldView, ToUnassignedOutpost};
+    use verbatim_model::peer::{
+        Cancel, CancelReason, Handled, HeldView, ListenerAsk, OutpostAsk, ToUnassignedOutpost,
+    };
 
-    use super::{Asking, Pair, ToChild};
-    use verbatim_model::peer::batch::Filters;
+    use super::{Pair, Paired, ToChild};
 
     fn held() -> HeldView {
         HeldView {
@@ -1157,21 +1206,17 @@ mod pair_tests {
         ));
     }
 
-    /// The filters are the listener's alone, and an outpost with no program
-    /// takes nothing but a `Ping`.
+    /// Each pair's `Ping` is its own pair's message.
     #[test]
-    fn each_pair_takes_only_its_own_asks() {
-        for pair in [Pair::Unassigned, Pair::Assigned] {
-            let refused = pair.ask(Asking::SetFilters(Filters::default()));
-            assert!(matches!(refused, Err(Asking::SetFilters(_))), "{pair:?}");
-        }
-        assert!(
-            Pair::Listener
-                .ask(Asking::SetFilters(Filters::default()))
-                .is_ok()
-        );
-        for pair in [Pair::Listener, Pair::Unassigned, Pair::Assigned] {
-            assert!(pair.ask(Asking::Ping).is_ok(), "{pair:?}");
-        }
+    fn each_pairs_ping_is_its_own() {
+        assert!(matches!(
+            Pair::Listener.ping(),
+            Paired::Listener(ListenerAsk::Ping)
+        ));
+        assert!(matches!(Pair::Unassigned.ping(), Paired::UnassignedPing));
+        assert!(matches!(
+            Pair::Assigned.ping(),
+            Paired::Assigned(OutpostAsk::Ping)
+        ));
     }
 }

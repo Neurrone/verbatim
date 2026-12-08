@@ -98,7 +98,7 @@ fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
     let mut rig = Rig::new();
     assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
     rig.probe(|cx| ask(cx, APP, 1)).nothing();
-    let fail = |rig: &mut Rig| rig.step(Input::LaunchFailed(rig.generation(APP)));
+    let fail = |rig: &mut Rig| rig.launch_failed(rig.generation(APP));
     assert_eq!(fail(&mut rig), ["say ReaderEnded"]);
     let again = ["open 40", "launch Outpost"];
     assert_eq!(rig.pass(Duration::ZERO), again);
@@ -135,7 +135,7 @@ fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
     );
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     // The second failure's replacement waits a second.
-    rig.step(Input::LaunchFailed(rig.generation(APP))).nothing();
+    rig.launch_failed(rig.generation(APP)).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["say ReaderEnded"]);
     rig.pass(just_under(Duration::from_secs(1))).nothing();
     assert_eq!(
@@ -460,16 +460,6 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
 }
 
-/// A second launch of a child up is the shell's, never Core's to act on.
-#[test]
-fn a_second_launch_changes_nothing() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    rig.ready(APP).nothing();
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-}
-
 /// The driver's next wake is read after each step, so a time that has just
 /// come is due again when something else falls due at it, as the
 /// replacement of a peer whose child exits then does.
@@ -696,8 +686,7 @@ fn filters_changed_with_no_listener_up_are_in_the_next_opening() {
     );
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
     // The second failure's replacement waits a second.
-    rig.step(Input::LaunchFailed(rig.generation(Peer::Listener)))
-        .nothing();
+    rig.launch_failed(rig.generation(Peer::Listener)).nothing();
     let waiting = || filters(&[EventKind::NameChange]);
     set(&mut rig, waiting()).nothing();
     assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
@@ -985,16 +974,17 @@ fn a_frame_of_an_ending_child_is_dropped() {
     assert_eq!(rig.decisions, []);
 }
 
-/// A process launched for a generation Core no longer holds is ended
-/// unwritten, its pipe closed.
+/// A process launched for a generation Core gave up at its start deadline
+/// is ended unwritten, its pipe closed.
 #[test]
 fn a_late_launch_is_ended() {
     let mut rig = Rig::new();
-    let late = PeerGeneration(fixtures::request(99));
-    assert_eq!(
-        rig.step(Input::Launched(late, Pid(7))),
-        ["close gone", "end gone"]
-    );
+    assert_eq!(rig.does(|cx| cx.serve(APP)), ["open 40", "launch Outpost"]);
+    let late = rig.generation(APP);
+    let given_up = ["launch Listener", "open 40", "launch Outpost"];
+    assert_eq!(rig.pass(HANDLING_DEADLINE), given_up);
+    let launched = rig.launched(late);
+    assert_eq!(rig.step(launched), ["close gone", "end gone"]);
 }
 
 /// Each way a child exits is logged; one that found Core's message

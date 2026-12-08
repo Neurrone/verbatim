@@ -33,6 +33,10 @@ crates/verbatim-control/src/server.rs 2
 # reason: the driver and its running job take turns on one thread, and a job's
 # calls that act at once need Core's records.
 crates/verbatim-core-rewrite/src/machinery/cx.rs 1
+# reason: a started entry holds its job, which the driver polls through a
+# second handle outside Core's records, since the job uses them as it runs;
+# it replaces the driver's own stack of jobs, so no entry lacks its job.
+crates/verbatim-core-rewrite/src/machinery/queue.rs 1
 crates/verbatim-core/src/batch.rs 2
 crates/verbatim-core/src/event_queue/driver.rs 3
 crates/verbatim-gui/src/lib.rs 8

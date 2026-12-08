@@ -2,10 +2,13 @@
 //! jobs paused under it (`docs/design/rewrite/design.md`, "Core's queue and
 //! its async rules"). Core's records change only in a job at the front.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::panic::Location;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::mpsc::Sender;
+use std::task::{Context, Poll};
 
 use verbatim_model::KeySeq;
 use verbatim_model::peer::{AbortedBy, RequestNumber, Time};
@@ -51,6 +54,38 @@ pub(crate) struct EntryId(u64);
 
 /// A job's future. One that gives up says nothing, and its key goes.
 pub type Running = Pin<Box<dyn Future<Output = Result<(), GaveUp>>>>;
+
+/// A started entry's job, which its entry holds at the front or paused, so
+/// that no entry is there without its job. The driver polls it through a
+/// second handle, outside Core's records, since the job uses them as it
+/// runs; that handle is the last, so the job goes with the records free.
+#[derive(Clone)]
+pub(crate) struct Task(Rc<RefCell<Running>>);
+
+impl Task {
+    /// The task of `job`'s future.
+    pub(super) fn new(running: Running) -> Self {
+        Self(Rc::new(RefCell::new(running)))
+    }
+
+    /// Runs its job to its next wait or its end.
+    pub(super) fn poll(&self, context: &mut Context<'_>) -> Poll<Result<(), GaveUp>> {
+        self.0.borrow_mut().as_mut().poll(context)
+    }
+
+    /// Takes its job out, to be let go of before its entry ends, since what
+    /// the job holds may use its entry; an ended job is left in its place.
+    pub(super) fn end(&self) -> Running {
+        let ended: Running = Box::pin(std::future::ready(Ok(())));
+        std::mem::replace(&mut *self.0.borrow_mut(), ended)
+    }
+}
+
+impl std::fmt::Debug for Task {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Task")
+    }
+}
 
 /// An entry: its name and its job.
 pub trait Entry: Sized {
@@ -148,6 +183,8 @@ pub(crate) struct Front {
     /// Where it last waited, `None` until it has.
     pub(super) at: Option<&'static Location<'static>>,
     pub(super) run: Run,
+    /// Its job.
+    pub(super) task: Task,
 }
 
 impl Front {
@@ -287,6 +324,15 @@ impl Queue {
     /// Ends the front.
     pub(super) fn end_front(&mut self) {
         self.front = None;
+    }
+
+    /// Takes the front and every paused entry out, to be dropped with the
+    /// records free as the driver goes: each holds its job, which holds the
+    /// records.
+    pub(super) fn take_started(&mut self) -> Vec<Front> {
+        let paused = std::mem::take(&mut self.paused).into_iter();
+        let paused = paused.map(|paused| paused.front);
+        self.front.take().into_iter().chain(paused).collect()
     }
 
     /// Pauses the front, to run what waits now and nothing that arrives

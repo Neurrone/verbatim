@@ -77,15 +77,18 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
   unwritten, so a message after a broken pipe is no defect: the pipe's
   end, which the I/O thread reads, is the one path by which a child's end
   reaches the driver.
-- `Launch(generation, kind)`: a launch thread makes the child's two
+- `Launch(ticket, kind)`: a launch thread makes the child's two
   overlapped pipes of `EVENT_PIPE_BUFFER`, its job, with the 200 MB memory
   cap and no kill on close (`verbatim_process::launch_kept`), and its log
   file, `listener.log` or `outpost-<generation>.log`, and starts the child
   with its launch line (`verbatim_process::arguments::rewrite`): the
   listener's `--ignore-pids`, an outpost's `--classic-uia` from
-  `uia.remote_operations`. Its one answer is its reply token: `Launched`
-  with the resources, or `LaunchFailed` when the token is dropped
-  unanswered, by a failed launch, a panic or a thread that never started.
+  `uia.remote_operations`. Its one answer is its reply token, which
+  carries the driver's `LaunchTicket` back: `Launched` with the
+  resources, or `LaunchFailed` when the token is dropped unanswered, by a
+  failed launch, a panic or a thread that never started. The ticket comes
+  back once, so no generation is launched twice and the table's insert
+  has no duplicate to refuse.
 - `Open(generation, run)`: inline. An ignored process is `Unopened`;
   otherwise `verbatim_win32::process::open_run` opens the process once by
   id and reads, on that one handle, its creation time, a wait of zero,
@@ -93,10 +96,13 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
   creation time, and its token's integrity level, which is
   `Integrity::Unreadable` when the token cannot be read. A run gone,
   refused, of another creation time or exited is `Unopened`.
-- `ClosePipe(generation)`: closes the writer, which writes what it holds
-  first; has the I/O thread stop reading; and starts an `ExitWait` on a
-  copy of the process handle. A wait that cannot start ends the child's
-  job with `ENDED_BY_CORE` and is answered `Exited(EndedByCore)`.
+- `ClosePipe(open)`: takes the `Open` that the launch's ticket became
+  as its `Launched` was stepped, so a pipe is closed once and only after
+  its child runs; closes the writer, which writes what it holds first; has
+  the I/O thread stop reading; and starts an `ExitWait` on a copy of the
+  process handle, whose callback posts the shell's `Exit`, which only that
+  close makes. A wait that cannot start ends the child's job with
+  `ENDED_BY_CORE` and is answered `Exited(EndedByCore)`.
 - `EndChild(generation)`: `TerminateJobObject` with `ENDED_BY_CORE`. Its
   `Exited` is the `ClosePipe` before it's.
 - `Check(windows)`: inline: the hung ones, and what is in use (the root
@@ -127,7 +133,8 @@ or failed, since a write in flight keeps its buffer until its completion
 reaches Core's port, and the exit's post and that completion come by
 different paths in either order; the entry leaves when both have come. A
 write's completion finds its writer through `PipeWriter::owns`. An exit's
-post carries only the generation: the shell reads the exit code on the
+post carries only its `Exit`, the generation its wait was started for: the
+shell reads the exit code on the
 handle it holds and parses it once (`ChildEnd::parse`); a code Windows
 will not give is logged on the defect target and stepped as
 `ChildEnd::Unread`, so the driver is never left to its own bound; and an end that is

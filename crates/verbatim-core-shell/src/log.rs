@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn decisions_and_ends_take_their_levels() {
         let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
-        assert_eq!(level(&Decision::Defect(Defect::LostJob)), Level::Defect);
+        assert_eq!(level(&Decision::Defect(Defect::StrayWait)), Level::Defect);
         assert_eq!(level(&Decision::Malformed(generation, None)), Level::Defect);
         assert_eq!(level(&Decision::ManyHeld(generation, 9)), Level::Warn);
         let exited = Decision::Exited(generation, ChildEnd::EndedByCore);

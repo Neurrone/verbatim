@@ -80,9 +80,9 @@ impl Sim {
     fn effect(&mut self, effect: Effect) -> Option<Input> {
         match effect {
             Effect::Send(to, message, window) => return self.sends(to, message, window),
-            Effect::ClosePipe(peer) => self.closes(peer),
+            Effect::ClosePipe(open) => self.closes(open.generation()),
             Effect::Open(generation, run) => self.opens(generation, run),
-            Effect::Launch(generation, kind) => self.launches(generation, kind),
+            Effect::Launch(ticket, kind) => self.launches(ticket.generation(), kind),
             Effect::EndChild(generation) => self.ends(generation),
             Effect::Say(utterance, fence, speech) => {
                 self.spoken.insert(utterance, 0);

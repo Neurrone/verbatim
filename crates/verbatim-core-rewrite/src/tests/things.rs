@@ -337,15 +337,14 @@ fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
     assert_ne!(rig.generation(APP), started);
 }
 
-/// A reader up is not ended at its start's deadline, and a second launch of
-/// it changes nothing.
+/// A reader up is not ended at its start's deadline. A second launch of it
+/// cannot be stepped, since its launch's ticket became its open pipe.
 #[test]
-fn a_ready_reader_told_of_as_launched_is_not_ended() {
+fn a_ready_reader_is_not_ended_at_its_start_deadline() {
     let mut rig = Rig::new();
     rig.listening();
     rig.up(APP);
     let app = rig.generation(APP);
-    rig.step(Input::Launched(app, Pid(1))).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
     assert_eq!(rig.generation(APP), app);
 }

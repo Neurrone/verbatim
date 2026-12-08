@@ -19,7 +19,7 @@ use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Deliver, Halt, Owner, Posed};
-use crate::machinery::queue::{Entry, Front, Resume, Run, Waits};
+use crate::machinery::queue::{Entry, Front, Resume, Run, Task, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::{Read, Reads};
 use crate::machinery::settings::MultiPressTimeout;
@@ -39,10 +39,8 @@ pub(in crate::machinery) type WaitsFor<F> =
 
 /// What the driver does next.
 enum Next {
-    /// Goes on with the running job.
-    Poll,
-    /// Starts this job, which is at the front.
-    Start(Job),
+    /// Goes on with the front entry's job.
+    Poll(Task),
     /// Looks again.
     Again,
     /// Nothing, until the next step.
@@ -53,33 +51,30 @@ impl Driver {
     /// Runs jobs until the front one waits for something outside, or none
     /// is left.
     pub(super) fn run(&mut self) {
+        let shared = Rc::clone(&self.cx.shared);
+        // A job is run on its first poll, with its front begun.
+        let task = move |job: Job| {
+            let cx = Cx::new(Rc::clone(&shared));
+            Task::new(Box::pin(async move { job.run(cx).await }))
+        };
         loop {
-            let next = self.cx.shared.borrow_mut().next();
+            let next = self.cx.shared.borrow_mut().next(&task);
             match next {
-                Next::Poll => self.poll(),
-                Next::Start(job) => {
-                    let cx = Cx::new(Rc::clone(&self.cx.shared));
-                    self.jobs.push(Box::pin(async move { job.run(cx).await }));
-                }
+                Next::Poll(job) => self.poll(&job),
                 Next::Again => {}
                 Next::Idle => return,
             }
         }
     }
 
-    /// Runs the front job to its next wait or its end. What it holds then goes
-    /// with the state free, since that may use its context.
-    fn poll(&mut self) {
+    /// Runs the front entry's job to its next wait or its end. One that
+    /// ends goes with the state free and before its entry, since what it
+    /// holds may use its context.
+    fn poll(&mut self, job: &Task) {
         #[cfg(feature = "sim")]
         self.cx.shared.borrow_mut().judge_reads(Reads::resumed);
-        let Some(job) = self.jobs.last_mut() else {
-            let mut shared = self.cx.shared.borrow_mut();
-            shared.log(Decision::Defect(Defect::LostJob));
-            shared.core.queue.end_front();
-            return;
-        };
         let mut context = Context::from_waker(Waker::noop());
-        let over = match job.as_mut().poll(&mut context) {
+        let over = match job.poll(&mut context) {
             Poll::Ready(ended) => {
                 if let Err(why) = ended {
                     self.cx.shared.borrow_mut().gave_up(why);
@@ -89,7 +84,7 @@ impl Driver {
             Poll::Pending => self.cx.shared.borrow_mut().strays(),
         };
         if over {
-            drop(self.jobs.pop());
+            drop(job.end());
             self.cx.shared.borrow_mut().core.queue.end_front();
         }
         #[cfg(feature = "sim")]
@@ -97,12 +92,26 @@ impl Driver {
     }
 }
 
+impl Drop for Driver {
+    /// The started entries hold their jobs, and each job holds Core's
+    /// records: they are dropped with the records free.
+    fn drop(&mut self) {
+        let started = self.cx.shared.borrow_mut().core.queue.take_started();
+        drop(started);
+    }
+}
+
 impl Shared {
-    /// What the driver does next.
-    fn next(&mut self) -> Next {
+    /// What the driver does next; a job begun is made a task by `task`.
+    fn next(&mut self, task: &dyn Fn(Job) -> Task) -> Next {
         self.take_notices();
-        match self.core.queue.front().map(|front| &front.run.waits) {
-            Some(Waits::Nothing { .. }) => Next::Poll,
+        match self
+            .core
+            .queue
+            .front()
+            .map(|front| (&front.run.waits, &front.task))
+        {
+            Some((Waits::Nothing { .. }, job)) => Next::Poll(job.clone()),
             Some(_) => {
                 if self.aborted() {
                     Next::Again
@@ -111,18 +120,21 @@ impl Shared {
                 }
             }
             None => {
-                if self.core.queue.resume() {
+                if self.core.queue.resume() || self.start(task) {
                     Next::Again
                 } else {
-                    self.start().map_or(Next::Idle, Next::Start)
+                    Next::Idle
                 }
             }
         }
     }
 
-    /// Puts the next entry at the front, if there is one.
-    fn start(&mut self) -> Option<Job> {
-        let next = self.core.queue.next()?;
+    /// Puts the next entry at the front, its job made a task by `task`;
+    /// whether there was one.
+    fn start(&mut self, task: &dyn Fn(Job) -> Task) -> bool {
+        let Some(next) = self.core.queue.next() else {
+            return false;
+        };
         // NVDA counts a press as its script starts (`scriptHandler.py` 283
         // to 291).
         // TODO(port): a command pressed again while its own job is paused in
@@ -135,18 +147,20 @@ impl Shared {
                 .presses
                 .started(next.job.command(), self.core.now, timeout);
         }
+        let name = next.job.name();
         self.core.queue.begin(Front {
             fence: next.fence,
             key: next.key,
-            job: next.job.name(),
+            job: name,
             at: None,
             run: Run {
                 waits: Waits::Nothing { chain: None },
                 #[cfg(feature = "sim")]
                 reads: Reads::default(),
             },
+            task: task(next.job),
         });
-        Some(next.job)
+        true
     }
 
     /// Whether the job that just stopped waits for nothing of its context's,

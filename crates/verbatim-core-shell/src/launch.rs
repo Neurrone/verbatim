@@ -9,9 +9,8 @@
 use std::os::windows::io::OwnedHandle;
 use std::path::PathBuf;
 
-use verbatim_core_rewrite::ChildKind;
+use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_model::Pid;
-use verbatim_model::peer::PeerGeneration;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::arguments::{OutpostOptions, Pipes};
 use verbatim_process::link::Inbox;
@@ -73,12 +72,12 @@ impl Launcher {
         }
     }
 
-    /// Launches a child of `kind` as `generation` on a thread of its own,
-    /// which answers on `inbox`.
-    pub fn launch(&self, generation: PeerGeneration, kind: ChildKind, inbox: Inbox<ToCore>) {
+    /// Launches a child of `kind` on a thread of its own, which answers
+    /// on `inbox` with `ticket`.
+    pub fn launch(&self, ticket: LaunchTicket, kind: ChildKind, inbox: Inbox<ToCore>) {
+        let generation = ticket.generation();
         let reply = Reply {
-            generation,
-            inbox: Some(inbox),
+            answer: Some((inbox, ticket)),
         };
         let (exe, line, log_stem) = match kind {
             ChildKind::Listener => {
@@ -149,26 +148,25 @@ fn start(
 /// A launch's one answer: `Launched` when it is given the resources,
 /// `LaunchFailed` when it is dropped unanswered.
 struct Reply {
-    generation: PeerGeneration,
-    /// Taken by the answer, so that the drop answers only an unanswered
-    /// reply.
-    inbox: Option<Inbox<ToCore>>,
+    /// Where it answers, and the launch's ticket it hands back: taken by
+    /// the answer, so that the drop answers only an unanswered reply.
+    answer: Option<(Inbox<ToCore>, LaunchTicket)>,
 }
 
 impl Reply {
     /// Answers with the child's resources.
     fn launched(mut self, resources: Resources) {
-        if let Some(inbox) = self.inbox.take() {
+        if let Some((inbox, ticket)) = self.answer.take() {
             // Core's thread has gone only as the process ends.
-            let _ = inbox.send(Item::Launched(self.generation, resources).into());
+            let _ = inbox.send(Item::Launched(ticket, resources).into());
         }
     }
 }
 
 impl Drop for Reply {
     fn drop(&mut self) {
-        if let Some(inbox) = self.inbox.take() {
-            let _ = inbox.send(Item::LaunchFailed(self.generation).into());
+        if let Some((inbox, ticket)) = self.answer.take() {
+            let _ = inbox.send(Item::LaunchFailed(ticket).into());
         }
     }
 }
