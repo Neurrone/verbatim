@@ -506,7 +506,10 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
         rig.pass(std::time::Duration::ZERO),
         ["open 40", "launch Outpost"]
     );
-    assert_eq!(rig.ready(APP), ["assign 40"]);
+    // The new outpost reports another element focused, so the focus stays
+    // detached.
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    finds(&mut rig, 9, 1).nothing();
     let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
     assert_eq!(
@@ -519,6 +522,56 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
     );
     assert_eq!(held(&mut rig), live(2, Some(4), &[4, 2, 3]));
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
+}
+
+/// The focus's outpost ends and is run again, and the new outpost is up.
+fn rerun(rig: &mut Rig) {
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
+    assert_eq!(
+        rig.pass(std::time::Duration::ZERO),
+        ["open 40", "launch Outpost"]
+    );
+}
+
+/// The user stays in one field across its outpost's end: the new outpost
+/// reports it focused, and the focus is live again under a new commit's
+/// number, watched, with nothing said (`docs/design/protocol.md`, change 1,
+/// sequence 23).
+#[test]
+fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    rerun(&mut rig);
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
+    assert_eq!(reacted(&mut rig), []);
+    assert_eq!(rig.read(|core| core.focus().kept_ids()), [None, None]);
+}
+
+/// Another element focused, or a read that fails, leaves the focus detached.
+#[test]
+fn a_detached_focus_another_element_replaced_stays_detached() {
+    let detached = Held {
+        detached: true,
+        node: None,
+        ..live(1, None, &[1, 2, 3])
+    };
+    for answered in [Some(4), None] {
+        let (mut rig, follow) = rig();
+        first(&mut rig, follow);
+        rerun(&mut rig);
+        assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+        match answered {
+            Some(other) => finds(&mut rig, other, 1).nothing(),
+            None => rig.answer(APP, Outcome::NotThere).nothing(),
+        }
+        assert_eq!(held(&mut rig), detached, "{answered:?}");
+        assert_eq!(reacted(&mut rig), [], "{answered:?}");
+    }
 }
 
 #[test]

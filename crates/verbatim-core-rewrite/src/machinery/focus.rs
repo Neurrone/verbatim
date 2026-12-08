@@ -27,7 +27,7 @@ use verbatim_model::peer::{
     AfterKey, Answers, Asks, Checked, Handle, IdRef, Identity, Node, NotRead, Object,
     PeerGeneration, Plan, Token, Unanswered,
 };
-use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf};
+use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun, ProgramOf};
 use verbatim_model::peer::{property_set, props};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::property::{PropertyAnswer, PropertyValues};
@@ -769,6 +769,48 @@ impl Focus {
         }
     }
 
+    /// The commit held detached, with its focus's window, when that window is
+    /// served by `run`.
+    fn detached_on(&self, run: ProcessRun) -> Option<(FocusGeneration, NodeWindow)> {
+        let Now::Detached(detached) = &self.now else {
+            return None;
+        };
+        let window = &detached.line.focus.window;
+        (window.process.key() == Some(ProcessKey::Run(run)))
+            .then(|| (detached.generation, window.clone()))
+    }
+
+    /// Whether the commit `of` is held detached, and its focus is
+    /// `identity`.
+    fn detached_is(&self, of: FocusGeneration, identity: Option<&Identity>) -> bool {
+        let Now::Detached(detached) = &self.now else {
+            return false;
+        };
+        let held = detached.line.focus.identity.as_ref();
+        detached.generation == of
+            && matches!((held, identity), (Some(held), Some(read)) if held.is(read))
+    }
+
+    /// The detached focus becomes live as the commit `generation`, reached
+    /// by `reach`; its ancestors keep no node, its review position starts
+    /// unset and it has no late results, as after a detach.
+    fn reattach(&mut self, generation: FocusGeneration, reach: Reach) {
+        let Now::Detached(detached) = std::mem::replace(&mut self.now, Now::Starting) else {
+            return;
+        };
+        let line = detached.line;
+        let ancestors = line.ancestors.into_iter();
+        self.now = Now::Live(Box::new(Live {
+            generation,
+            line: Line {
+                focus: line.focus,
+                ancestors: ancestors.map(|(entry, ())| (entry, Kept::Unkept)).collect(),
+            },
+            reach,
+            late: BTreeMap::new(),
+        }));
+    }
+
     /// The reader `ended` ended: a focus whose line holds a node it kept,
     /// the focus's or an ancestor's, keeps its line, and drops every node,
     /// its watch and its late results. Every reference a live line holds is
@@ -1059,25 +1101,40 @@ impl Shared {
         let commit = commit.named();
         let generation = self.core.focus.next();
         let reach = match node {
-            Some(node) => {
-                let handle = FocusHandle {
-                    of: generation,
-                    node: Some(node.clone()),
-                };
-                let each: Each = Box::new(move |tell| {
-                    let event = Event::about(tell, On::Focus(handle.clone()));
-                    Some(events::Job::new(event).into())
-                });
-                let watch = self.watch(&node, FollowGroup::Base, each);
-                Reach::Watched {
-                    node,
-                    watch,
-                    review: Review::Unset,
-                }
-            }
+            Some(node) => self.reach(generation, node),
             None => Reach::Unfound,
         };
         self.core.commit(generation, commit, reach)
+    }
+
+    /// The focus of the commit `generation`, found as `node`, watched.
+    fn reach(&mut self, generation: FocusGeneration, node: IdRef<Node>) -> Reach {
+        let handle = FocusHandle {
+            of: generation,
+            node: Some(node.clone()),
+        };
+        let each: Each = Box::new(move |tell| {
+            let event = Event::about(tell, On::Focus(handle.clone()));
+            Some(events::Job::new(event).into())
+        });
+        let watch = self.watch(&node, FollowGroup::Base, each);
+        Reach::Watched {
+            node,
+            watch,
+            review: Review::Unset,
+        }
+    }
+
+    /// The focus of the commit `of`, held detached, is attached again at
+    /// `node` when its program reports it, `identity`, focused; otherwise
+    /// nothing changes.
+    fn reattach(&mut self, of: FocusGeneration, identity: Option<&Identity>, node: IdRef<Node>) {
+        if !self.core.focus.detached_is(of, identity) {
+            return;
+        }
+        let generation = self.core.focus.next();
+        let reach = self.reach(generation, node);
+        self.core.focus.reattach(generation, reach);
     }
 
     /// Keeps a late result about the commit `of` in `slot`, or drops it.
@@ -1375,13 +1432,26 @@ impl AncestorNode {
     }
 }
 
-/// The focus job: what a UI Automation focus becomes.
+/// The focus jobs: what a UI Automation focus becomes, and a detached
+/// focus attached again at its program's new outpost.
 #[derive(Debug)]
-pub struct Job(Box<Event>);
+pub struct Job(Kind);
+
+#[derive(Debug)]
+enum Kind {
+    Gain(Box<Event>),
+    Reattach(ProcessRun),
+}
 
 impl Job {
     pub(in crate::machinery) fn new(event: Event) -> Self {
-        Self(Box::new(event))
+        Self(Kind::Gain(Box::new(event)))
+    }
+
+    /// Attaches a focus detached on `run` again, once `run`'s new outpost is
+    /// up (`docs/design/protocol.md`, change 1).
+    pub(in crate::machinery) const fn reattach(run: ProcessRun) -> Self {
+        Self(Kind::Reattach(run))
     }
 }
 
@@ -1393,12 +1463,39 @@ impl From<Job> for features::Job {
 
 impl Entry for Job {
     fn name(&self) -> &'static str {
-        "focus"
+        match self.0 {
+            Kind::Gain(_) => "focus",
+            Kind::Reattach(_) => "reattach",
+        }
     }
 
     fn run(self, cx: Cx) -> Running {
-        Box::pin(gain(cx, *self.0))
+        match self.0 {
+            Kind::Gain(event) => Box::pin(gain(cx, *event)),
+            Kind::Reattach(run) => Box::pin(reattach(cx, run)),
+        }
     }
+}
+
+/// A focus detached on `run` becomes live again, silently, when `run`'s new
+/// outpost reports the same element focused: only its node is found again,
+/// under a new commit's number, so that nothing held across a wait writes
+/// into it. Nothing is spoken, announced or told to the profiles.
+async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
+    let detached = cx.read_for(|core, run| core.focus.detached_on(*run), run);
+    let Some((of, window)) = detached else {
+        return Ok(());
+    };
+    let found = cx
+        .ask_prepared(Thing::from(&window), focus_of::<()>())
+        .await;
+    let Ok(found) = found else {
+        return Ok(());
+    };
+    cx.with(true, |shared| {
+        shared.reattach(of, found.identity.as_ref(), found.node);
+    });
+    Ok(())
 }
 
 /// The focus job, in NVDA's order: a UI Automation focus's or an MSAA

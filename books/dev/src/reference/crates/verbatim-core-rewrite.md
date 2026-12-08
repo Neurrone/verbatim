@@ -194,7 +194,13 @@ it, the job first pumps the committed focus's watch's waiting items, once; if
 a pumped item moved the focus, it starts again from the acceptance. Each item
 of the committed focus's watch becomes an event about `On::Focus`, the
 commit's `FocusHandle`. The `PeerEnded` entry detaches the focus when its
-node's reader ends. Each line entry keeps `Reported`, what was last said of
+node's reader ends. When an outpost comes up, the driver queues the reattach
+job, `focus::Job::reattach(run)`: if the focus is detached in a window `run`
+serves, it asks the new outpost for its focus (`plan::focus_of`), and if the
+focus is still detached under the same commit and the element read is the
+detached focus, the focus becomes `Live` again under a new commit's number,
+watched, its ancestors `Unkept`, its review position unset, with nothing
+spoken. Each line entry keeps `Reported`, what was last said of
 the control (`features/announcement.rs`); only the announcement's `speak` and
 `remember` write it. Each also keeps the control's behaviours ("Behaviours"),
 chosen as the commit brings it into the line.

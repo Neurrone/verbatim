@@ -1449,6 +1449,9 @@ impl Shared {
         for unsent in requests {
             self.post(generation, unsent);
         }
+        if let Peer::Outpost(run) = peer {
+            self.queue(focus::Job::reattach(run).into());
+        }
         if peer == Peer::Listener {
             // Its watch on the desktop opens before the runs it is to watch,
             // so that each exit it tells is carried. Change 4 queues the
