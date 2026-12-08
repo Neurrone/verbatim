@@ -187,7 +187,7 @@ Decided by Dickson on 2026-11-05. The rule: every limit is longer than everythin
 - The crash handshake: the claimed record and its two events.
 - The guardian: the current Core's phase, read from its events; the crash history; the next start's arguments; the dead generation being waited out, with its handles, the clean wait's deadline and the 2-second bound; "session possibly ending", with a held Core exit; and the namespace's `ready` and `restarting` events.
 
-Generated tests against a much simpler reference model, with exact postconditions after every step, cover the restart breaker and the wait for a dead generation (a job that empties within the clean wait, one that does not, and a process still there at the 2-second bound).
+Scripted unit tests over the restart breaker's and the dead generation's wait's pure logic, with exact postconditions after every step, cover each case: a job that empties within the clean wait, one that does not, and a process still there at the 2-second bound; the end-to-end fault scenarios of section 11 cover them live. No test generates sequences (Dickson, 2026-12-08).
 
 ## Costs
 
