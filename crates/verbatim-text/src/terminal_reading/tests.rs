@@ -398,6 +398,19 @@ fn trailing_spaces_are_padding_and_never_spoken() {
     assert_eq!(term.write("a b   \r\n", 100), says(vec![line(0, "a b")]));
 }
 
+#[test]
+fn a_blank_new_line_above_a_kept_line_counts_as_new_output() {
+    // Each line is judged by its own rows' kinds alone: the rows below the
+    // erased first line, the status line kept among them, do not make
+    // that blank line old.
+    let mut term = Term::new(20, 4, 10);
+    term.write("top\r\n\x1b[4;1Hstatus", 100);
+    assert_eq!(
+        term.write("\x1b[1;1H\x1b[2K\x1b[3;1Hb", 1000),
+        says(vec![line(0, ""), line(2, "b")])
+    );
+}
+
 // "Changed rows": redrawn rows.
 
 #[test]
