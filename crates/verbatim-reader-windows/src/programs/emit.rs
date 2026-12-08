@@ -10,7 +10,7 @@ use windows::Win32::UI::Accessibility::{
     TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph, TextUnit_Word,
 };
 
-use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES, TextUnit};
+use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
 use verbatim_reader_rules_rewrite::platform::{End, RangeUnit};
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
@@ -420,14 +420,9 @@ fn between_ends(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], ends: 
 /// `Text::moved`: the point moved by units, and how many it went.
 fn moved(b: &mut Builder, cx: Cx, from: Range, movement: Movement) -> (Range, Number) {
     let Movement { unit: by, count } = movement;
-    let Some(by) = verbatim_reader_rules_rewrite::execute::text_range_unit(by) else {
+    if by == RangeUnit::Document {
         // The document: its start or end, and one unit unless the point
         // was there already.
-        debug_assert_eq!(
-            by,
-            TextUnit::Document,
-            "a plan moves by a unit UI Automation has"
-        );
         let to = edge(b, cx, if count < 0 { End::Start } else { End::Finish });
         let went = b.new_int(count.signum());
         if count != 0 {
@@ -436,7 +431,7 @@ fn moved(b: &mut Builder, cx: Cx, from: Range, movement: Movement) -> (Range, Nu
             b.if_(there, |b| b.set(went, cx.zero));
         }
         return (to, went);
-    };
+    }
     let by = unit(b, by);
     let expanded = b.text_range_clone(from);
     b.text_range_expand_to_enclosing_unit(expanded, by);
@@ -587,10 +582,7 @@ fn units(
         let no_next = b.new_bool(false);
         let no_next = b.add_to_results(no_next);
         let next = b.if_(going, |b| {
-            let movement = Movement {
-                unit: unit_of_range(by),
-                count: 1,
-            };
+            let movement = Movement { unit: by, count: 1 };
             let (to, went) = moved(b, cx, last_start, movement);
             let stopped = b.equal(went, cx.zero);
             let ((), next) = b.if_else(
@@ -617,24 +609,12 @@ fn units(
     (first, rest)
 }
 
-/// The model's unit a range unit is.
-const fn unit_of_range(unit: RangeUnit) -> TextUnit {
-    match unit {
-        RangeUnit::Character => TextUnit::Character,
-        RangeUnit::Word => TextUnit::Word,
-        RangeUnit::Line => TextUnit::Line,
-        RangeUnit::Paragraph => TextUnit::Paragraph,
-        RangeUnit::Page => TextUnit::Page,
-        RangeUnit::Document => TextUnit::Document,
-    }
-}
-
 /// `Text::span`: the unit, and how far its end moved.
 fn span(
     b: &mut Builder,
     cx: Cx,
     point: Range,
-    by: TextUnit,
+    by: RangeUnit,
     count: u16,
 ) -> (UnitRegisters, Number) {
     let asked = i32::from(count);

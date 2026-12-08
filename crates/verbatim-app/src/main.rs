@@ -544,7 +544,7 @@ fn run(
     let heard = match heard_rx.recv_deadline(deadline) {
         Ok(Some(exit_sound)) => exit_sound.wait_until(deadline),
         Ok(None) => true,
-        Err(_) => false,
+        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => false,
     };
     if replaced {
         tracing::info!("being replaced by a new instance; no exit sound");

@@ -27,11 +27,11 @@ use std::sync::Arc;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
-use verbatim_model::peer::batch::{Batch, Op, Point, Subject, When};
+use verbatim_model::peer::batch::{self, Batch, Op, Point, Subject, When};
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::text_range_unit;
 use verbatim_reader_rules_rewrite::execute::{Imported, Raw, Segment};
-use verbatim_reader_rules_rewrite::platform::Platform as _;
+use verbatim_reader_rules_rewrite::platform::{Platform as _, RangeUnit};
 use verbatim_reader_rules_rewrite::values::Object;
 use verbatim_uia_rops::{Error, Import, ProgramCache};
 
@@ -195,7 +195,7 @@ fn plan_and_run<M: Programs>(
     let batch: Arc<Batch> = segment.batch();
     let steps = batch.steps().get(first..first.checked_add(count)?)?;
     let (step, _) = steps.split_first()?;
-    let Some(subject) = fusable(step) else {
+    let Some(subject) = fusable(step).map(|(fused, _)| fused.subject()) else {
         return Some(Next::Calls(first));
     };
     let Ok(of) = segment.import(platform, subject) else {
@@ -213,11 +213,13 @@ fn plan_and_run<M: Programs>(
     // The place of the last step the program takes.
     let mut last = None;
     for (place, step) in (first..).zip(steps) {
-        match fusable(step) {
-            Some(other) if plan.shapes.is_empty() || same(subject, other) => {}
-            _ => break,
+        let Some((fused, row)) = fusable(step) else {
+            break;
+        };
+        if !(plan.shapes.is_empty() || same(subject, fused.subject())) {
+            break;
         }
-        if !plan.takes(platform, segment, &of, step) {
+        if !plan.takes(platform, segment, &of, row, &fused) {
             break;
         }
         last = Some(place);
@@ -242,31 +244,78 @@ fn plan_and_run<M: Programs>(
     ))))
 }
 
-/// The subject of a step a program may run, if it is one.
-fn fusable(step: &Op) -> Option<&Subject> {
-    if !matches!(step.when(), When::Always) || table::row(step.kind()).is_none() {
+/// A step a program may run, its units parsed once into those a program
+/// reads and moves by.
+enum Fused<'a> {
+    Caret(&'a batch::Caret),
+    ReadText {
+        read: &'a batch::ReadText,
+        movement: Option<Movement>,
+        reading: Reading,
+    },
+    ReadRange(&'a batch::ReadRange),
+    Select(&'a batch::Select),
+    Visible(&'a batch::Visible),
+    Move {
+        moved: &'a batch::Move,
+        movement: Movement,
+    },
+    ComparePoints(&'a batch::ComparePoints),
+}
+
+impl<'a> Fused<'a> {
+    /// The text the step is of.
+    const fn subject(&self) -> &'a Subject {
+        match self {
+            Self::Caret(caret) => &caret.subject,
+            Self::ReadText { read, .. } => &read.subject,
+            Self::ReadRange(read) => &read.subject,
+            Self::Select(select) => &select.subject,
+            Self::Visible(visible) => &visible.subject,
+            Self::Move { moved, .. } => &moved.subject,
+            Self::ComparePoints(compare) => &compare.subject,
+        }
+    }
+}
+
+/// The step a program may run, with its row of the table, if `step` is
+/// one.
+fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
+    if !matches!(step.when(), When::Always) {
         return None;
     }
-    match step {
+    let row = table::row(step.kind())?;
+    let fused = match step {
         // PERF(port): a caret read that adopts another element when its
         // own has no text runs by calls.
-        Op::Caret(caret) => caret.adopt.is_none().then_some(&caret.subject),
-        Op::ReadText(read) => {
+        Op::Caret(caret) => {
+            if caret.adopt.is_some() {
+                return None;
+            }
+            Fused::Caret(caret)
+        }
+        Op::ReadText(read) => Fused::ReadText {
+            read,
+            movement: match read.movement {
+                Some(moved) => Some(movement(moved)?),
+                None => None,
+            },
             // A span's end moves by its unit, as a movement does; units are
             // read by UI Automation's.
-            let units = if read.whole {
-                moves_by(read.unit)
+            reading: if read.whole {
+                Reading::Span(movable(read.unit)?)
             } else {
-                text_range_unit(read.unit).is_some()
-            };
-            let movement = read.movement.is_none_or(|movement| moves_by(movement.unit));
-            (units && movement).then_some(&read.subject)
-        }
-        Op::ReadRange(read) => Some(&read.subject),
-        Op::Select(select) => Some(&select.subject),
-        Op::Visible(visible) => Some(&visible.subject),
-        Op::Move(moved) => moves_by(moved.movement.unit).then_some(&moved.subject),
-        Op::ComparePoints(compare) => Some(&compare.subject),
+                Reading::Units(text_range_unit(read.unit)?)
+            },
+        },
+        Op::ReadRange(read) => Fused::ReadRange(read),
+        Op::Select(select) => Fused::Select(select),
+        Op::Visible(visible) => Fused::Visible(visible),
+        Op::Move(moved) => Fused::Move {
+            moved,
+            movement: movement(moved.movement)?,
+        },
+        Op::ComparePoints(compare) => Fused::ComparePoints(compare),
         Op::Read(_)
         | Op::Test(_)
         | Op::Related(_)
@@ -280,14 +329,19 @@ fn fusable(step: &Op) -> Option<&Subject> {
         | Op::MoveBySentence(_)
         | Op::WaitForCaret(_)
         | Op::FindText(_)
-        | Op::ReadColours(_) => None,
-    }
+        | Op::ReadColours(_) => return None,
+    };
+    Some((fused, row))
 }
 
-/// Whether a program can move by `unit`: one UI Automation has, or the
-/// document.
-fn moves_by(unit: verbatim_model::TextUnit) -> bool {
-    unit == verbatim_model::TextUnit::Document || text_range_unit(unit).is_some()
+/// The unit a program moves by for `unit`, if it can: one UI Automation
+/// has, or the document.
+fn movable(unit: verbatim_model::TextUnit) -> Option<RangeUnit> {
+    if unit == verbatim_model::TextUnit::Document {
+        Some(RangeUnit::Document)
+    } else {
+        text_range_unit(unit)
+    }
 }
 
 /// Whether two steps' subjects are surely the same text, which the
@@ -334,13 +388,11 @@ impl Plan {
         platform: &mut WinPlatform<M>,
         segment: &mut Segment<'_, WinPlatform<M>>,
         of: &Imported<WinPlatform<M>>,
-        step: &Op,
+        row: table::Row,
+        fused: &Fused<'_>,
     ) -> bool {
-        let Some(row) = table::row(step.kind()) else {
-            return false;
-        };
         let ranges = self.ranges.len();
-        let shape = self.shape(platform, segment, of, step);
+        let shape = self.shape(platform, segment, of, fused);
         let cost = shape.map(|shape| self.cost.saturating_add(row.worst(shape.units())));
         match (shape, cost) {
             (Some(shape), Some(cost)) if cost <= table::LIMIT => {
@@ -355,61 +407,47 @@ impl Plan {
         }
     }
 
-    /// `op`'s shape, its points found.
+    /// `fused`'s shape, its points found.
     fn shape<M: Programs>(
         &mut self,
         platform: &mut WinPlatform<M>,
         segment: &mut Segment<'_, WinPlatform<M>>,
         of: &Imported<WinPlatform<M>>,
-        op: &Op,
+        fused: &Fused<'_>,
     ) -> Option<Shape> {
         let mut spot = |plan: &mut Self, point: &Point| plan.spot(platform, segment, of, point);
-        Some(match op {
-            Op::Caret(caret) => Shape::Caret {
+        Some(match *fused {
+            Fused::Caret(caret) => Shape::Caret {
                 char_offset: caret.char_offset,
             },
-            Op::ReadText(read) => Shape::ReadText {
+            Fused::ReadText {
+                read,
+                movement,
+                reading,
+            } => Shape::ReadText {
                 at: spot(self, &read.at)?,
-                movement: read.movement.map(movement),
-                reading: if read.whole {
-                    Reading::Span(read.unit)
-                } else {
-                    Reading::Units(text_range_unit(read.unit)?)
-                },
+                movement,
+                reading,
                 count: read.count,
                 char_offset: read.char_offset,
             },
-            Op::ReadRange(read) => Shape::ReadRange(
+            Fused::ReadRange(read) => Shape::ReadRange(
                 self.ends(&mut spot, (&read.start, &read.end, read.through.as_ref()))?,
             ),
-            Op::Select(select) => Shape::Select(self.ends(
+            Fused::Select(select) => Shape::Select(self.ends(
                 &mut spot,
                 (&select.start, &select.end, select.through.as_ref()),
             )?),
-            Op::Visible(_) => Shape::Visible,
-            Op::Move(moved) => Shape::Move {
+            Fused::Visible(_) => Shape::Visible,
+            Fused::Move { moved, movement } => Shape::Move {
                 at: spot(self, &moved.at)?,
-                movement: movement(moved.movement),
+                movement,
                 char_offset: moved.char_offset,
             },
-            Op::ComparePoints(compare) => Shape::ComparePoints {
+            Fused::ComparePoints(compare) => Shape::ComparePoints {
                 point: spot(self, &compare.point)?,
                 than: spot(self, &compare.than)?,
             },
-            Op::Read(_)
-            | Op::Test(_)
-            | Op::Related(_)
-            | Op::Ancestors(_)
-            | Op::Descendants(_)
-            | Op::IsOneOf(_)
-            | Op::Activate(_)
-            | Op::TakeFocus(_)
-            | Op::CompareSelection(_)
-            | Op::Locate(_)
-            | Op::MoveBySentence(_)
-            | Op::WaitForCaret(_)
-            | Op::FindText(_)
-            | Op::ReadColours(_) => return None,
         })
     }
 
@@ -553,11 +591,11 @@ impl Plan {
     }
 }
 
-const fn movement(movement: verbatim_model::TextMovement) -> Movement {
-    Movement {
-        unit: movement.unit,
+fn movement(movement: verbatim_model::TextMovement) -> Option<Movement> {
+    Some(Movement {
+        unit: movable(movement.unit)?,
         count: movement.count,
-    }
+    })
 }
 
 #[cfg(test)]

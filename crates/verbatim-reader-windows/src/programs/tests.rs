@@ -3,7 +3,6 @@
 //! instructions at most once: its length bounds what it executes, and each
 //! step's share of it is measured for every shape that costs most.
 
-use verbatim_model::TextUnit;
 use verbatim_model::peer::batch::OpKind;
 use verbatim_reader_rules_rewrite::platform::RangeUnit;
 use verbatim_uia_rops::{Builder, kind};
@@ -53,11 +52,11 @@ fn movements() -> [Option<Movement>; 3] {
     [
         None,
         Some(Movement {
-            unit: TextUnit::Line,
+            unit: RangeUnit::Line,
             count: 1,
         }),
         Some(Movement {
-            unit: TextUnit::Document,
+            unit: RangeUnit::Document,
             count: -1,
         }),
     ]
@@ -87,7 +86,7 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
                 for movement in movements() {
                     let readings = [
                         Reading::Units(RangeUnit::Line),
-                        Reading::Span(TextUnit::Document),
+                        Reading::Span(RangeUnit::Document),
                     ];
                     for reading in readings {
                         all.push(Shape::ReadText {

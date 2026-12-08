@@ -64,19 +64,15 @@ pub(crate) fn hide_window_handle() {
 /// The root's provider, as a fragment: a [`RootProvider`], or a
 /// [`CountingRootProvider`] around one when registrations are counted.
 pub(crate) fn root_fragment(tree: SharedTree, hwnd: HWND) -> IRawElementProviderFragment {
-    let root: IRawElementProviderFragment = RootProvider {
+    let root = windows_core::ComObject::new(RootProvider {
         tree,
         hwnd,
         index: 0,
-    }
-    .into();
+    });
     if !COUNT_REGISTRATIONS.load(std::sync::atomic::Ordering::Relaxed) {
-        return root;
+        return root.to_interface();
     }
-    match CountingRootProvider::around(&root) {
-        Ok(counting) => counting,
-        Err(_) => root,
-    }
+    CountingRootProvider::around(&root)
 }
 
 /// The window whose own root provider fails `ProviderOptions`
@@ -625,20 +621,26 @@ fn flood(
     kind: crate::stdin::FloodKind,
 ) -> Result<(), String> {
     use crate::stdin::FloodKind;
-    let index = match kind {
-        FloodKind::Name => 0,
+    /// The floods this backend raises, each with the node it raises from.
+    enum Flood {
+        Name,
+        Text(usize),
+    }
+    let flood = match kind {
+        FloodKind::Name => Flood::Name,
         FloodKind::NewValues | FloodKind::RepeatedValues | FloodKind::NewShows => {
             return Err(format!(
                 "flood {kind:?} is not supported on the uia backend"
             ));
         }
-        FloodKind::Text => tree
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .nodes
-            .iter()
-            .position(|node| node.text.is_some())
-            .ok_or("the fixture has no text node")?,
+        FloodKind::Text => Flood::Text(
+            tree.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .nodes
+                .iter()
+                .position(|node| node.text.is_some())
+                .ok_or("the fixture has no text node")?,
+        ),
     };
     let started = std::time::Instant::now();
     for raised in 0..count {
@@ -646,18 +648,15 @@ fn flood(
             crate::window::wait_pumping(started + interval * raised)
                 .map_err(|error| format!("the wait between two events failed: {error}"))?;
         }
-        match kind {
-            FloodKind::Name => {
+        match flood {
+            Flood::Name => {
                 tree.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .nodes[index]
+                    .nodes[0]
                     .name = Some(format!("Flood {}", raised + 1));
-                raise_property_changed(tree, hwnd, index, UIA_NamePropertyId)?;
+                raise_property_changed(tree, hwnd, 0, UIA_NamePropertyId)?;
             }
-            FloodKind::Text => raise_text_changed(tree, hwnd, index)?,
-            FloodKind::NewValues | FloodKind::RepeatedValues | FloodKind::NewShows => {
-                unreachable!("refused above")
-            }
+            Flood::Text(index) => raise_text_changed(tree, hwnd, index)?,
         }
     }
     Ok(())
@@ -1411,14 +1410,14 @@ mod handler {
         /// A counting provider answering through `root`, a
         /// [`RootProvider`].
         pub(crate) fn around(
-            root: &IRawElementProviderFragment,
-        ) -> WinResult<IRawElementProviderFragment> {
-            Ok(Self {
-                simple: root.cast()?,
-                fragment: root.clone(),
-                root: root.cast()?,
+            root: &windows_core::ComObject<RootProvider>,
+        ) -> IRawElementProviderFragment {
+            Self {
+                simple: root.to_interface(),
+                fragment: root.to_interface(),
+                root: root.to_interface(),
             }
-            .into())
+            .into()
         }
     }
 

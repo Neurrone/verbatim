@@ -532,11 +532,23 @@ fn flood(
     kind: crate::stdin::FloodKind,
 ) -> Result<(), String> {
     use crate::stdin::FloodKind;
-    if matches!(kind, FloodKind::Name | FloodKind::Text) {
-        return Err(format!(
-            "flood {kind:?} is not supported on the msaa backend"
-        ));
+    /// The floods this backend raises.
+    #[derive(PartialEq, Eq)]
+    enum Flood {
+        NewValues,
+        RepeatedValues,
+        NewShows,
     }
+    let flood = match kind {
+        FloodKind::NewValues => Flood::NewValues,
+        FloodKind::RepeatedValues => Flood::RepeatedValues,
+        FloodKind::NewShows => Flood::NewShows,
+        FloodKind::Name | FloodKind::Text => {
+            return Err(format!(
+                "flood {kind:?} is not supported on the msaa backend"
+            ));
+        }
+    };
     let nodes = tree
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -544,7 +556,7 @@ fn flood(
         .len();
     // A show event is taken only from a tooltip window's objects, so the
     // flood's come from one of its own, hidden.
-    let target = if kind == FloodKind::NewShows {
+    let target = if flood == Flood::NewShows {
         hidden_tooltip()?
     } else {
         hwnd
@@ -555,14 +567,13 @@ fn flood(
             crate::window::wait_pumping(started + interval * raised)
                 .map_err(|error| format!("the wait between two events failed: {error}"))?;
         }
-        let (event, object) = match kind {
-            FloodKind::NewValues => (EVENT_OBJECT_VALUECHANGE, new_object(raised)),
-            FloodKind::RepeatedValues => (
+        let (event, object) = match flood {
+            Flood::NewValues => (EVENT_OBJECT_VALUECHANGE, new_object(raised)),
+            Flood::RepeatedValues => (
                 EVENT_OBJECT_VALUECHANGE,
                 objid_for(usize::try_from(raised).unwrap_or(usize::MAX) % nodes.max(1)),
             ),
-            FloodKind::NewShows => (EVENT_OBJECT_SHOW, new_object(raised)),
-            FloodKind::Name | FloodKind::Text => unreachable!("refused above"),
+            Flood::NewShows => (EVENT_OBJECT_SHOW, new_object(raised)),
         };
         // SAFETY: `hwnd` is the mockapp window's own live handle.
         unsafe {

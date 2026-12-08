@@ -1567,11 +1567,11 @@ impl Aligned {
                 let to = isize_of(row)
                     .saturating_sub(isize_of(skip))
                     .saturating_add(self.place);
-                match usize::try_from(to) {
-                    Ok(to) if to < self.new.len() => OldRow::Kept(to),
-                    Ok(_) => OldRow::Gone { lingering: false },
-                    Err(_) if self.left => OldRow::Left,
-                    Err(_) => OldRow::Above,
+                match placed(to) {
+                    Placed::Row(to) if to < self.new.len() => OldRow::Kept(to),
+                    Placed::Row(_) => OldRow::Gone { lingering: false },
+                    Placed::Above if self.left => OldRow::Left,
+                    Placed::Above => OldRow::Above,
                 }
             })
             .collect();
@@ -1869,15 +1869,15 @@ fn keep_places(next: &mut Screen, memory: &Screen, aligned: &Aligned) {
             return anchor_at(rows, *to, anchor.column);
         }
         let row = anchor.row.saturating_add(shift);
-        match usize::try_from(row) {
+        match placed(row) {
             // A command mark keeps its own line, by which it is found
             // ("Moving by command"): the line at its place now may be
             // another, once a full history moved under it.
-            Ok(_) if mark => Some(Anchor { row, ..anchor }),
-            Ok(row) => anchor_at(rows, row, anchor.column),
-            Err(_) if at_start && mark => None,
-            Err(_) if at_start => anchor_at(rows, 0, anchor.column),
-            Err(_) => Some(Anchor { row, ..anchor }),
+            Placed::Row(_) if mark => Some(Anchor { row, ..anchor }),
+            Placed::Row(row) => anchor_at(rows, row, anchor.column),
+            Placed::Above if at_start && mark => None,
+            Placed::Above if at_start => anchor_at(rows, 0, anchor.column),
+            Placed::Above => Some(Anchor { row, ..anchor }),
         }
     };
     let places = memory
@@ -2483,10 +2483,10 @@ fn map_anchor(
         if aligned.refused && above(row) {
             return None;
         }
-        let to = match usize::try_from(row) {
-            Err(_) if memory.at_document_start => return None,
-            Err(_) => row.saturating_add(place),
-            Ok(from) => match fates.get(from)? {
+        let to = match placed(row) {
+            Placed::Above if memory.at_document_start => return None,
+            Placed::Above => row.saturating_add(place),
+            Placed::Row(from) => match fates.get(from)? {
                 OldRow::Kept(to) | OldRow::Rewritten(to) => return Some(isize_of(*to)),
                 OldRow::Above => row.saturating_add(place),
                 OldRow::Gone { .. } => {
@@ -2519,9 +2519,9 @@ fn map_anchor(
         row = row.saturating_sub(1);
     };
     match found {
-        Some(to) => match usize::try_from(to) {
-            Ok(to) if to < rows.len() => anchor_at(rows, to, anchor.column),
-            _ => Some(Anchor { row: to, ..anchor }),
+        Some(to) => match placed(to) {
+            Placed::Row(row) if row < rows.len() => anchor_at(rows, row, anchor.column),
+            Placed::Row(_) | Placed::Above => Some(Anchor { row: to, ..anchor }),
         },
         None => next
             .caret
@@ -2544,9 +2544,9 @@ fn map_mark(
     (rows, at_document_start): (&[Row], bool),
 ) -> Option<Anchor> {
     let kept = |row: isize| (!at_document_start || row >= 0).then_some(Anchor { row, ..mark });
-    let to = match usize::try_from(mark.row) {
-        Err(_) => return kept(mark.row.saturating_add(place)),
-        Ok(from) => match fates.get(from)? {
+    let to = match placed(mark.row) {
+        Placed::Above => return kept(mark.row.saturating_add(place)),
+        Placed::Row(from) => match fates.get(from)? {
             OldRow::Kept(to) => *to,
             OldRow::Above => return kept(mark.row.saturating_add(place)),
             OldRow::Rewritten(_) | OldRow::Gone { .. } | OldRow::Left => return None,
@@ -3043,6 +3043,25 @@ fn hashes<'a>(rows: &'a [Row], indices: &'a [usize]) -> impl Iterator<Item = u64
 /// text, as their hashes say.
 fn same_hash(old: &[Row], from: usize, rows: &[Row], to: usize) -> bool {
     matches!((old.get(from), rows.get(to)), (Some(old), Some(new)) if old.hash == new.hash)
+}
+
+/// Where a row counted from a read's first row lies.
+#[derive(Clone, Copy)]
+enum Placed {
+    /// Above the read.
+    Above,
+    /// At this row of it.
+    Row(usize),
+}
+
+/// Where `row`, counted from a read's first row, lies: a row at or below
+/// the first is its own distance from it.
+const fn placed(row: isize) -> Placed {
+    if row < 0 {
+        Placed::Above
+    } else {
+        Placed::Row(row.unsigned_abs())
+    }
 }
 
 fn isize_of(value: usize) -> isize {

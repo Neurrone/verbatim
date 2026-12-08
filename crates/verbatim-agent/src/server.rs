@@ -281,8 +281,9 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
             }
         }
 
-        if matches!(envelope.request, Request::OpenControlTunnel) {
-            match tunnel::open(pipe_name) {
+        let frame = match dispatch(&mut connection, envelope.id, envelope.request) {
+            Dispatched::Answer(frame) => frame,
+            Dispatched::Tunnel => match tunnel::open(pipe_name) {
                 Ok(pipe) => {
                     let reply = Frame::Reply {
                         to: envelope.id,
@@ -304,24 +305,27 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                     );
                     continue;
                 }
-            }
-        }
-
-        let frame = dispatch(&mut connection, envelope.id, envelope.request);
+            },
+        };
         if write_message(&mut writer, &frame).is_err() {
             return;
         }
     }
 }
 
-/// Dispatches one already-validated (post-`Hello`, non-tunnel) request,
-/// made on `connection`, to a [`Frame`] reply or error.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one arm for each request or group of requests, each handing it to its handler"
-)]
-fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Frame {
-    match request {
+/// What a request made on a connection comes to.
+enum Dispatched {
+    /// A [`Frame`] reply or error.
+    Answer(Frame),
+    /// [`Request::OpenControlTunnel`], which the connection's loop opens,
+    /// since the tunnel takes the connection over.
+    Tunnel,
+}
+
+/// Dispatches one already-validated (post-`Hello`) request, made on
+/// `connection`.
+fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatched {
+    Dispatched::Answer(match request {
         Request::Hello { .. } => Frame::Reply {
             to: id,
             payload: ReplyPayload::Hello {
@@ -491,10 +495,8 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Frame {
             (delay_ms, interval_ms),
             repeats,
         ),
-        Request::OpenControlTunnel => {
-            unreachable!("OpenControlTunnel is handled in handle_connection before dispatch")
-        }
-    }
+        Request::OpenControlTunnel => return Dispatched::Tunnel,
+    })
 }
 
 /// Answers [`Request::LaunchProcess`]: launches the program, and for a
