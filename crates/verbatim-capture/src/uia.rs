@@ -256,7 +256,7 @@ impl Uia {
         let array = match crate::called::object(unsafe { element.GetCachedChildren() }) {
             Ok(array) => array,
             // No error and no array: it has none.
-            Err(NoObject::None) => return Some(Vec::new()),
+            Err(NoObject::Absent) => return Some(Vec::new()),
             Err(NoObject::Failed) => return None,
         };
         // SAFETY: a local read of a live array.

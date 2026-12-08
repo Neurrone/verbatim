@@ -62,7 +62,7 @@ fn ranges(
     let array = match crate::called::object(read) {
         Ok(array) => array,
         // No error and no array: there are none.
-        Err(NoObject::None) => return Some(Vec::new()),
+        Err(NoObject::Absent) => return Some(Vec::new()),
         Err(NoObject::Failed) => return None,
     };
     // SAFETY: a local read of a live array.
@@ -115,7 +115,7 @@ impl Provider for UiaText {
         // SAFETY: as above, with a local out-parameter.
         match crate::called::object(unsafe { pattern.GetCaretRange(&raw mut active) }) {
             Ok(range) => Some(Some((range, active.as_bool()))),
-            Err(NoObject::None) => Some(None),
+            Err(NoObject::Absent) => Some(None),
             Err(NoObject::Failed) => None,
         }
     }
@@ -199,7 +199,7 @@ impl Provider for UiaText {
         // SAFETY: a call on a live range.
         let children = match crate::called::object(unsafe { range.GetChildren() }) {
             Ok(children) => children,
-            Err(NoObject::None) => return Some(Vec::new()),
+            Err(NoObject::Absent) => return Some(Vec::new()),
             Err(NoObject::Failed) => return None,
         };
         // SAFETY: a local read of a live array.

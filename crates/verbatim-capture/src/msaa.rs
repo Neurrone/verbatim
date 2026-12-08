@@ -161,7 +161,7 @@ impl Objects for Live {
             // SAFETY: as above.
             match crate::called::object(unsafe { object.accParent() }) {
                 Ok(parent) => self.address(&parent).map_or(Link::Unrecorded, Link::Is),
-                Err(NoObject::None) => Link::None,
+                Err(NoObject::Absent) => Link::None,
                 Err(NoObject::Failed) => Link::Unrecorded,
             }
         } else {

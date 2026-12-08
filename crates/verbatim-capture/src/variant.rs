@@ -31,10 +31,17 @@ pub fn value(variant: &VARIANT, names: &mut Vec<(ElementId, IUIAutomationElement
             let text = BSTR::try_from(variant).ok();
             text.map(|text| Value::Text(String::from_utf16_lossy(&text)))
         }
-        VT_UNKNOWN => match IUnknown::try_from(variant) {
-            Ok(object) => unknown(&object, names),
-            Err(_) => Some(Value::Empty),
-        },
+        VT_UNKNOWN => {
+            // SAFETY: a variant's tagged member, which every variant has.
+            let tagged = unsafe { &variant.Anonymous.Anonymous };
+            // SAFETY: a variant of this type holds its object in this member.
+            let object = unsafe { &tagged.Anonymous.punkVal };
+            match &**object {
+                Some(object) => unknown(object, names),
+                // A null object in a variant of this type is the empty one.
+                None => Some(Value::Empty),
+            }
+        }
         VARENUM(vt) if vt == VT_ARRAY.0 | VT_I4.0 => integers(variant).map(Value::I4s),
         VARENUM(vt) if vt == VT_ARRAY.0 | VT_R8.0 => {
             let numbers = doubles(variant);
@@ -161,6 +168,23 @@ mod tests {
 
     use super::*;
 
+    /// A variant of the object type that holds no object.
+    fn null_object() -> VARIANT {
+        VARIANT {
+            Anonymous: VARIANT_0 {
+                Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                    vt: VT_UNKNOWN,
+                    wReserved1: 0,
+                    wReserved2: 0,
+                    wReserved3: 0,
+                    Anonymous: VARIANT_0_0_0 {
+                        punkVal: ManuallyDrop::new(None),
+                    },
+                }),
+            },
+        }
+    }
+
     #[test]
     fn each_variant_keeps_its_own_kind() {
         // SAFETY: a local call that copies the items.
@@ -183,6 +207,7 @@ mod tests {
             (integers, Value::I4s(vec![42, -7])),
             (doubles, Value::R8s(vec![Double(0.5)])),
             (VARIANT::from(unsupported), Value::NotSupported),
+            (null_object(), Value::Empty),
             // A type no reader has met is named rather than guessed at.
             (VARIANT::from(7_i64), Value::Other(20)),
         ];
