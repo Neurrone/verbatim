@@ -15,9 +15,9 @@ use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_model::WindowHandle;
+use verbatim_model::peer::batch::Results;
 use verbatim_model::peer::batch::{Batch, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::{request, text};
-use verbatim_model::peer::batch::Results;
 use verbatim_model::peer::{
     Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
@@ -473,7 +473,8 @@ mod tests {
     fn a_request_answered_twice_fails_its_result() {
         let world = include_str!("../tests/worlds/readers.jsonl");
         let mut bench = Bench::<FromOutpost>::new(world).expect("the world loads");
-        let answer = || FromOutpost::steps(request(1), Ending::Result(Results { steps: Vec::new() }));
+        let answer =
+            || FromOutpost::steps(request(1), Ending::Result(Results { steps: Vec::new() }));
         bench.take(vec![Effect::Send(answer()), Effect::Send(answer())]);
         let _ = bench.result(1);
     }

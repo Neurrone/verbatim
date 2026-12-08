@@ -43,7 +43,11 @@ as Windows and the peers are, and nothing is filtered out afterwards:
   no reader for it.
 - One `Fake`, in `fake.rs`, plays every peer, since what it is asked says what
   it does. It gives its work to workers, each doing one job at a time: one runs
-  batches, one registers follows, and one speaks. `Ping` is the root's own.
+  batches, one registers follows and the listener's start, which its
+  `SetFilters` waits for, and one speaks. `Ping` and `Barrier` are the root's
+  own. Each writes its own pair's messages (`docs/design/protocol.md`,
+  change 3): the listener tells every exit from its start, and its events,
+  which come under no follow, once its first filters are set (change 4).
   A foreground stop abandons the worker only if it is stuck in that batch, and an
   outpost then loses what that worker found. The listener has a reading worker for
   each program.

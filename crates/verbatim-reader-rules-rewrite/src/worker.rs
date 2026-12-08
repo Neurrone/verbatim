@@ -153,7 +153,8 @@ impl<P: Platform> Worker<P> {
             }
             Job::Check(check) => Outcome::Checked(Box::new(check.run(&mut self.platform, &names))),
             Job::Open(opening) => {
-                let opened = execute::open(&mut self.platform, &self.arena, &names, &opening.follow);
+                let opened =
+                    execute::open(&mut self.platform, &self.arena, &names, &opening.follow);
                 Outcome::Opened(opening.number, opened)
             }
             Job::RegisterDesktop => Outcome::DesktopRegistered(self.platform.register_desktop()),

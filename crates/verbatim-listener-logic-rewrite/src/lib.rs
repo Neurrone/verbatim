@@ -41,7 +41,7 @@ use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
 };
-use verbatim_reader_rules_rewrite::platform::Transit;
+use verbatim_reader_rules_rewrite::platform::{CallError, Transit};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
@@ -384,7 +384,9 @@ impl<E: Clone> Listener<E> {
             Outcome::Ran(run) => self.advance(slot, run),
             Outcome::Checked(checked) => self.checked(slot, *checked, now),
             Outcome::DesktopRegistered(Ok(())) => self.registered(),
-            Outcome::DesktopRegistered(Err(_)) => return Err(StartFailed),
+            Outcome::DesktopRegistered(Err(
+                CallError::Gone | CallError::Failed | CallError::Refused,
+            )) => return Err(StartFailed),
             // An outpost's: the listener gives no job that answers them.
             Outcome::Registered(..) | Outcome::Opened(..) => {
                 let outposts = "an outpost's outcome";

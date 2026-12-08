@@ -441,8 +441,7 @@ fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
         switch.payload = Payload::DesktopSwitch {
             input_desktop_open: open,
         };
-        rig.heard(switch)
-            .nothing();
+        rig.heard(switch).nothing();
         let dropped = if open {
             KeyState::Held
         } else {

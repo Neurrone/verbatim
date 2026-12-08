@@ -587,10 +587,7 @@ fn a_follow_that_cannot_be_registered_ends() {
     let over = Outcome::Ended;
     assert_eq!(
         served.bench.did(),
-        [
-            ending(20, over),
-            registers(Given::Unregister(20))
-        ]
+        [ending(20, over), registers(Given::Unregister(20))]
     );
 }
 

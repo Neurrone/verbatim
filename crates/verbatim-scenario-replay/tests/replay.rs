@@ -17,7 +17,6 @@
 )]
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, channel};
 
 use verbatim_core_rewrite::commands::{Refused, Resolved};
@@ -451,7 +450,6 @@ fn what_a_focus_is_told_by_replays() {
             cx.change(move |core| {
                 core.features.probe.set_filters(Filters {
                     kinds: wanted.into_iter().chain(others).collect(),
-                    ignored: BTreeSet::new(),
                 });
             });
             Ok(())
@@ -645,7 +643,7 @@ fn a_watch_on_file_explorers_item_replays() {
             // The item, found by the reader's fourteenth object, and watched
             // from the fourth commit.
             let node = "Some(FocusNode { node: Id { keeper: Worker(WorkerId(0)), number: 13 } \
-                        of PeerGeneration(RequestNumber(9)), of: FocusGeneration(4) })";
+                        of PeerGeneration(RequestNumber(8)), of: FocusGeneration(4) })";
             assert_eq!(format!("{:?}", focus.node()), node);
             let reads = focus.reads();
             let name = reads.first().and_then(|read| read.name());
@@ -930,8 +928,8 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
 #[test]
 fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
     for (world, box_window, request) in [
-        (SWITCHING, 54_068_670, 30),
-        (SWITCHING_AGAIN, 51_774_894, 30),
+        (SWITCHING, 54_068_670, 29),
+        (SWITCHING_AGAIN, 51_774_894, 29),
     ] {
         let mut replay = replay(world);
         while let Some(due) = replay.release()

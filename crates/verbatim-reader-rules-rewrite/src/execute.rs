@@ -17,8 +17,8 @@ use verbatim_model::matcher::Matcher;
 use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::Point;
 use verbatim_model::peer::batch::{
-    Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order,
-    StepOutcome, StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When,
+    Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order, StepOutcome,
+    StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When,
 };
 use verbatim_model::peer::{Follow, Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
@@ -55,7 +55,10 @@ pub fn open<P: Platform>(
 ) -> Result<Opened<P::Element>, StepOutcome> {
     let mut reads = AnswerPrograms::default();
     let mut elements = Vec::new();
-    for followed in [Some(&follow.node), follow.extra.as_ref()].into_iter().flatten() {
+    for followed in [Some(&follow.node), follow.extra.as_ref()]
+        .into_iter()
+        .flatten()
+    {
         let mut finder = Finder {
             platform: &mut *platform,
             reads: &mut reads,

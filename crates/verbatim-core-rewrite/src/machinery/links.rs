@@ -15,8 +15,8 @@ use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Ask, Assignment, Cancel, CancelReason, Counted, Follow, Handled, HeldView, Id,
     ListenerAsk, ListenerResult, NamesIds, NodeWindow, Object, OutpostAsk, OutpostResult,
-    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, SeenRef, Tell, Time,
-    ToAssignedOutpost, ToListener, ToUnassignedOutpost, Unanswered,
+    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, SeenRef, Tell, Time, ToAssignedOutpost,
+    ToListener, ToUnassignedOutpost, Unanswered,
 };
 
 use super::driver::Effect;
@@ -1141,7 +1141,10 @@ mod pair_tests {
     #[test]
     fn an_unassigned_outpost_is_sent_no_cancel_and_its_held_view_as_handled() {
         let cancel = || Cancel {
-            cancelled: vec![(verbatim_model::peer::fixtures::request(1), CancelReason::Withdrawn)],
+            cancelled: vec![(
+                verbatim_model::peer::fixtures::request(1),
+                CancelReason::Withdrawn,
+            )],
             held: held(),
         };
         assert!(Pair::Unassigned.cancel(cancel()).is_none());
@@ -1161,7 +1164,11 @@ mod pair_tests {
             let refused = pair.ask(Asking::SetFilters(Filters::default()));
             assert!(matches!(refused, Err(Asking::SetFilters(_))), "{pair:?}");
         }
-        assert!(Pair::Listener.ask(Asking::SetFilters(Filters::default())).is_ok());
+        assert!(
+            Pair::Listener
+                .ask(Asking::SetFilters(Filters::default()))
+                .is_ok()
+        );
         for pair in [Pair::Listener, Pair::Unassigned, Pair::Assigned] {
             assert!(pair.ask(Asking::Ping).is_ok(), "{pair:?}");
         }

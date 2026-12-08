@@ -121,7 +121,7 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
         (Wrong::AnswersTwice, Rule::OneEnding),
         (Wrong::LosesUtterances, Rule::Utterances),
         (Wrong::EndsUtterancesTwice, Rule::Utterances),
-        (Wrong::SaysAborted, Rule::Defects),
+        (Wrong::Refuses, Rule::Defects),
         (Wrong::ReleasesAll, Rule::Protocol),
         (Wrong::ReleasesNothing, Rule::Leaks),
         (Wrong::KeepsUnsent, Rule::Leaks),

@@ -5,9 +5,7 @@
 
 use std::time::Duration;
 
-use verbatim_model::peer::{
-    FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures,
-};
+use verbatim_model::peer::{FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures};
 use verbatim_model::request::{Probe, ProviderAnswer};
 use verbatim_model::{Pid, TypingEcho, WindowHandle};
 
@@ -98,8 +96,7 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
         assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
         assert_eq!(starts(&mut rig), opening(first(), &[run(1)]));
         let exits = |rig: &mut Rig| {
-            rig.tells(FromListener::ProcessExited(run(1)))
-                .nothing();
+            rig.tells(FromListener::ProcessExited(run(1))).nothing();
         };
         if exited_first {
             exits(&mut rig);

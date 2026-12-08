@@ -4,9 +4,7 @@ use crate::commands::Pressed;
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, StepRefusal, Waited};
-use verbatim_model::peer::{
-    AbortedBy, Outcome, StepFailed, Unanswered,
-};
+use verbatim_model::peer::{AbortedBy, Outcome, StepFailed, Unanswered};
 
 use super::{
     APP, Did, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_watch, plan,
@@ -197,10 +195,7 @@ const WATCH_ENDS: [(KeyEffect, End, Said); 2] = [
     ),
     (
         KeyEffect::Ended(AbortedBy::Focus),
-        |rig| {
-            rig.tell(EventKind::UiaFocus, 1)
-                .and(focus_gone(rig))
-        },
+        |rig| rig.tell(EventKind::UiaFocus, 1).and(focus_gone(rig)),
         &[
             "ask Listener Read Ancestors",
             "cancel 40 Withdrawn",

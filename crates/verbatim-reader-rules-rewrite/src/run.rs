@@ -6,9 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::batch::{
-    Batch, Condition, Op, PointOf, StepOutcome, StepPlace,
-};
+use verbatim_model::peer::batch::{Batch, Condition, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_model::peer::{Id, NamesIds, RequestNumber, Time};
 use verbatim_model::request::FollowGroup;
 

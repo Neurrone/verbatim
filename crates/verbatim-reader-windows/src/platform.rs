@@ -25,8 +25,8 @@ use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds, ProgramOf, Provider
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit,
-    TextLength, ThreadWindows, Value, Walk, WindowFacts,
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, TextLength,
+    ThreadWindows, Value, Walk, WindowFacts,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Mta, Step, Uia, Variant};

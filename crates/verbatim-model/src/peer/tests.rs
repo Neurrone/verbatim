@@ -105,8 +105,13 @@ fn each_message_core_sends_travels_and_returns_the_same() {
         assert_eq!(encoded(&back), text);
     }
     let assigned = [
-        ToAssignedOutpost::Ask(asked(OutpostAsk::Steps(batch::Batch::new(steps()).unwrap()))),
-        ToAssignedOutpost::Ask(asked(OutpostAsk::Follow(Follow::of(&node, FollowGroup::Base)))),
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Steps(
+            batch::Batch::new(steps()).unwrap(),
+        ))),
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Follow(Follow::of(
+            &node,
+            FollowGroup::Base,
+        )))),
         ToAssignedOutpost::Ask(asked(OutpostAsk::Ping)),
         ToAssignedOutpost::Ask(asked(OutpostAsk::Barrier)),
         ToAssignedOutpost::Cancel(cancel()),
@@ -154,8 +159,12 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
     };
     let before = [
         asked(OutpostAsk::Steps(
-            batch::Batch::new(step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).prepare().steps)
-                .unwrap(),
+            batch::Batch::new(
+                step::Read::<Named>::of(Subject::Focus(Sealed::fixture()))
+                    .prepare()
+                    .steps,
+            )
+            .unwrap(),
         )),
         asked(OutpostAsk::Barrier),
         asked(OutpostAsk::Ping),
@@ -345,11 +354,9 @@ fn an_object_is_of_the_program_it_was_read_from() {
         // The listener's event says its own; what a follow is about says
         // it for an outpost's.
         let kept: Box<dyn std::fmt::Debug> = match about {
-            None => Box::new(FromListener::Event(Box::new(told)).parse(
-                reader,
-                about,
-                &mut brought,
-            )),
+            None => {
+                Box::new(FromListener::Event(Box::new(told)).parse(reader, about, &mut brought))
+            }
             Some(_) => Box::new(
                 FromOutpost::Event {
                     follow: request(3),
@@ -607,10 +614,7 @@ fn a_condition_its_step_does_not_take_does_not_decode() {
         let decoded = serde_json::from_str::<batch::Batch>(&text);
         assert!(decoded.is_ok(), "{text}: {decoded:?}");
     }
-    for (op, step_text, when) in [
-        ("Read", read, not_after),
-        ("Read", read, found),
-    ] {
+    for (op, step_text, when) in [("Read", read, not_after), ("Read", read, found)] {
         let text = step(op, step_text, when);
         assert!(
             serde_json::from_str::<batch::Batch>(&text).is_err(),

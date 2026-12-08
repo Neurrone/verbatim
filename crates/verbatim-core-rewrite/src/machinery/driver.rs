@@ -34,7 +34,7 @@ use super::focus::{self, FocusHandle};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::{Kind, Teller};
 use super::links::{
-    self, AssignedOutpost, Asking, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
+    self, Asking, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
     Deadline, Delivered, Each, Ending, Generation, Halt, Integrity, Launch, Launched, Life,
     ListenerTold, MOST_HELD, Names, Out, Owner, Pair, Peer, Posed, Replied, ToChild,
     UnassignedOutpost, Unsent,
@@ -362,7 +362,6 @@ enum Readiness {
     /// It has.
     Said,
 }
-
 
 impl Shared {
     /// Tells the speech root the profile stack, in order with speech, if it
@@ -905,7 +904,10 @@ impl Shared {
                     None => self.ready(probed),
                 }
             }
-            Ok(Replied::Pong(_)) | Err(_) => self.kill(probed),
+            Ok(Replied::Pong(_))
+            | Err(Halt::Unanswered(_) | Halt::Refused | Halt::Ended | Halt::Aborted(_)) => {
+                self.kill(probed);
+            }
             Ok(Replied::Steps(_) | Replied::FiltersSet | Replied::Idle) => {
                 self.log(Decision::Malformed(probed, Some(Malformed::Kind)));
                 self.kill(probed);
@@ -926,7 +928,6 @@ impl Shared {
         }
         self.kill(listener);
     }
-
 
     /// Takes what speech reached.
     fn speech_progress(&mut self, progress: SpeechProgress) {
@@ -1016,7 +1017,8 @@ impl Shared {
             }
             Timed::Silent(generation) => {
                 let at = after(self.core.now, PROBED_FOR);
-                let ping = self.post_own(generation, Asking::Ping, Owner::Ping(generation), Some(at));
+                let ping =
+                    self.post_own(generation, Asking::Ping, Owner::Ping(generation), Some(at));
                 if let Some(up) = self.core.links.up(generation) {
                     up.life = Life::Probed(ping);
                 }

@@ -20,8 +20,8 @@ use verbatim_world::{
 };
 
 use crate::platform::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit,
-    TextLength, ThreadWindows, Value, Walk, WindowFacts,
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, TextLength,
+    ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::values::uia;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program};

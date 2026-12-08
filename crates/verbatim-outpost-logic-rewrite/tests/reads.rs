@@ -26,19 +26,20 @@ use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    Ancestors, BatchStep, Candidates, Caret, CaretWait, Check, Chunks, Condition as When,
-    Done, Holds, IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Redirect, Related,
-    Relation, Select, StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, TextCondition,
-    Verdict, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
+    Ancestors, BatchStep, Candidates, Caret, CaretWait, Check, Chunks, Condition as When, Done,
+    Holds, IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Redirect, Related, Relation,
+    Select, StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, TextCondition, Verdict,
+    Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
-    Answer, Ask, CancelReason, FromOutpost, NonEmpty, Outcome, OutpostAsk, OutpostResult, Time,
-    ToAssignedOutpost, Told,
+    Answer, Ask, CancelReason, FromOutpost, NamesIds, NonEmpty, Outcome, OutpostAsk, OutpostResult,
+    Time, ToAssignedOutpost, Told,
 };
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSummary};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
+use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
 use verbatim_world::format::{Action, ElementId, Span};
@@ -269,6 +270,119 @@ fn a_watchs_bound_is_counted_from_its_start() {
     assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Bound)]));
 }
 
+/// A caret wait waits at the root between its looks, so its worker reads
+/// another batch, which hangs. When Core stops that one, the worker is
+/// abandoned to its call with every object it read, and the wait's next
+/// look, given to the worker that replaces it, finds the wait's subject
+/// lost, as does the step after it (`docs/design/rewrite/design.md`,
+/// "References and held views").
+#[test]
+fn an_abandoned_workers_elements_are_lost_to_a_wait_at_the_root() {
+    const NEXT: u64 = 2;
+    let mut served = Served::new(0);
+    let first = || Subject::Result(StepPlace(0));
+    let mut done = served.ask(1, vec![focus(), caret(first())]);
+    let [Done::Read(_), Done::Caret(start)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    let from = start.held.clone();
+    // Every object the first batch brought, which the worker keeps.
+    let mut brought = Vec::new();
+    done.names_ids(&mut |named| brought.push(named.id()));
+    served.now = 500_000;
+    let wait = CaretWait {
+        from: from.clone(),
+        line: "one two\r".to_owned(),
+        offset: 0,
+        word: Some("one ".to_owned()),
+        effect: EffectTest {
+            unit: true,
+            line: false,
+        },
+        poll_us: 10_000,
+        bound_us: 100_000,
+        events: true,
+    };
+    let wait = Op::WaitForCaret(BatchStep::boxed(WaitForCaret {
+        subject: first(),
+        wait,
+    }));
+    let read_first = Op::Read(BatchStep::boxed(Read {
+        subject: first(),
+        set: Vec::new(),
+    }));
+    served.send(2, vec![focus(), wait, read_first]);
+    // Its focus is read, and its first look shows no effect, so it waits
+    // at the root for its next.
+    for _ in 0..2 {
+        let (worker, ran) = served.bench.run(served.now).expect("a job");
+        served.input(Input::Completed(worker, ran));
+    }
+    assert_eq!(
+        shape(&served.bench.did()),
+        ["Gave(0, Steps(2))", "Gave(0, Look(2))"]
+    );
+    assert_eq!(served.outpost.next_due(), Some(Time(510_000)));
+    served.send(3, vec![focus()]);
+    assert_eq!(served.bench.did(), [Did::Gave(0, Given::Steps(3))]);
+    let cancel = served.bench.cancel(3, CancelReason::ForegroundStop);
+    served.core(cancel);
+    assert_eq!(served.bench.did(), [Did::Started(NEXT), Did::Abandoned(0)]);
+    served.now = 510_000;
+    served.due();
+    let (sent, rest) = served.bench.sent_and();
+    assert_eq!(
+        shape(&rest),
+        [
+            "Gave(2, Look(2))",
+            "Ended(0)",
+            "Logged(\"an abandoned worker's answer\")"
+        ]
+    );
+    let [
+        FromOutpost::Answer(Answer {
+            outcome: Outcome::Result(OutpostResult::Steps(answered)),
+            ..
+        }),
+    ] = sent.as_slice()
+    else {
+        panic!("{sent:?}");
+    };
+    let [StepOutcome::Done(Done::Read(node)), waited, last] = answered.steps.as_slice() else {
+        panic!("{answered:?}");
+    };
+    let lost = (
+        StepOutcome::NotThere(Missing::Object),
+        StepOutcome::NotThere(Missing::Object),
+    );
+    assert_eq!(text(&(waited, last)), text(&lost));
+    let node = node.node.clone();
+    brought.push(node.id());
+    let ids: Vec<_> = brought.into_iter().map(|id| (id, true)).collect();
+    assert_eq!(served.outpost.dump().ids, ids);
+    served.send(
+        4,
+        vec![Op::Read(BatchStep::boxed(Read {
+            subject: Subject::from(&node),
+            set: Vec::new(),
+        }))],
+    );
+    served.work();
+    let (sent, rest) = served.bench.sent_and();
+    assert_eq!(shape(&rest), ["Gave(2, Steps(4))"]);
+    let missing = [StepOutcome::NotThere(Missing::Id)];
+    let [
+        FromOutpost::Answer(Answer {
+            outcome: Outcome::Result(OutpostResult::Steps(answered)),
+            ..
+        }),
+    ] = sent.as_slice()
+    else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(text(&answered.steps), text(&missing));
+}
+
 /// The document's text as the world has it, but from 2.5 seconds on with no
 /// selection.
 const NO_SELECTION: &str = r#"{"text":{"t0":2500000,"t1":2500000,"element":"document","model":"uia","content":"one two\rred fox\rend\r","runs":[{"span":[0,20],"attributes":{"Culture":{"i4":2057}}}],"selection":{"complete":true,"items":[]},"caret":{"is":{"at":0,"active":true}},"visible":{"complete":true,"items":[[0,20]]},"boundaries":{"character":"code_points","word":{"starts":[0,4,8,12,16]},"line":{"starts":[0,8,16]},"paragraph":{"starts":[0,8,16]},"document":"whole"},"end":"final_mark","embedded":{"complete":true,"items":[]}}}"#;
@@ -279,7 +393,11 @@ fn a_text_with_no_selection_has_no_caret() {
     served.send(1, vec![caret(Subject::Focus(Sealed::fixture()))]);
     served.work();
     let sent = served.answer(1);
-    let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
+    let FromOutpost::Answer(Answer {
+        outcome: Outcome::Result(OutpostResult::Steps(results)),
+        ..
+    }) = sent
+    else {
         panic!("{sent:?}");
     };
     let [StepOutcome::NotThere(Missing::Object)] = results.steps.as_slice() else {
@@ -497,7 +615,11 @@ fn an_act_past_its_due_time_fails() {
         served.core(batch);
         served.work();
         let sent = served.answer(number);
-        let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
+        let FromOutpost::Answer(Answer {
+            outcome: Outcome::Result(OutpostResult::Steps(results)),
+            ..
+        }) = sent
+        else {
             panic!("{sent:?}");
         };
         // The recording has no selection of its text's end.
@@ -598,7 +720,11 @@ fn a_step_is_skipped_for_its_condition_alone() {
     served.send(2, steps);
     served.work();
     let sent = served.answer(2);
-    let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
+    let FromOutpost::Answer(Answer {
+        outcome: Outcome::Result(OutpostResult::Steps(results)),
+        ..
+    }) = sent
+    else {
         panic!("{sent:?}");
     };
     assert_eq!(kinds(&results.steps), expected);
@@ -693,7 +819,10 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
 /// waits for this.
 #[test]
 fn an_edit_controls_text_is_not_built_yet() {
-    let mut served = Served::on(Bench::new(SWITCHING_WINDOWS).expect("the recording loads"), 55_000_000);
+    let mut served = Served::on(
+        Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
+        55_000_000,
+    );
     let edit = Subject::Msaa {
         ids: MsaaIds {
             window: WindowHandle(54_068_670),
@@ -705,7 +834,11 @@ fn an_edit_controls_text_is_not_built_yet() {
     served.send(1, vec![caret(edit)]);
     served.work();
     let sent = served.answer(1);
-    let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
+    let FromOutpost::Answer(Answer {
+        outcome: Outcome::Result(OutpostResult::Steps(results)),
+        ..
+    }) = sent
+    else {
         panic!("{sent:?}");
     };
     let refused = StepOutcome::Refused(StepRefusal::NoText);
@@ -729,7 +862,10 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
         child: 0,
     };
     let read = |redirect| {
-        let mut served = Served::on(Bench::new(SWITCHING_WINDOWS).expect("the recording loads"), 260_000);
+        let mut served = Served::on(
+            Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
+            260_000,
+        );
         let done = served.ask(
             1,
             vec![Op::Read(BatchStep::boxed(Read {
@@ -801,7 +937,10 @@ fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
 fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
     let form = WindowHandle(57_935_424);
     let walk = |verdicts: Vec<Verdict>| {
-        let mut served = Served::on(Bench::new(SWITCHING_WINDOWS).expect("the recording loads"), 55_000_000);
+        let mut served = Served::on(
+            Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
+            55_000_000,
+        );
         let edit = Subject::Msaa {
             ids: MsaaIds {
                 window: WindowHandle(54_068_670),
@@ -863,7 +1002,10 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
 #[test]
 fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
     let (edit, form) = (WindowHandle(54_068_670), WindowHandle(57_935_424));
-    let mut served = Served::on(Bench::new(SWITCHING_WINDOWS).expect("the recording loads"), 55_000_000);
+    let mut served = Served::on(
+        Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
+        55_000_000,
+    );
     let ids = |window, object| MsaaIds {
         window,
         object,
@@ -1110,7 +1252,11 @@ fn a_window_that_is_not_there_is_no_object() {
     served.send(1, vec![read_of(msaa_window(99), Vec::new())]);
     served.work();
     let sent = served.answer(1);
-    let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
+    let FromOutpost::Answer(Answer {
+        outcome: Outcome::Result(OutpostResult::Steps(results)),
+        ..
+    }) = sent
+    else {
         panic!("{sent:?}");
     };
     let [StepOutcome::NotThere(Missing::Object)] = results.steps.as_slice() else {

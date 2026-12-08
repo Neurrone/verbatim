@@ -5,9 +5,10 @@
 //! and the effects the driver gives, applied in order.
 //!
 //! The shell I/O thread, started with it at `Highest` priority, reads every
-//! child's message pipe (`verbatim_process::link::ReadSet`) and posts each
-//! frame and each pipe's end to Core's inbox. Core's thread writes every
-//! pipe itself, through each child's `PipeWriter`.
+//! child's message pipe (`verbatim_process::link::ReadSet`), decodes each
+//! frame once, as its child's pair's message, and posts it and each pipe's
+//! end to Core's inbox. Core's thread writes every pipe itself, through each
+//! child's `PipeWriter`.
 
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
@@ -20,7 +21,8 @@ use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
 use verbatim_process::Kept;
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::link::{
-    Arrived, Inbox, PipeWriter, ReadControl, ReadSet, RootPort, Unsent, Woke, WriterState, encode,
+    Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RootPort, Unsent, Woke, WriterState,
+    decode, encode,
 };
 use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
@@ -45,12 +47,39 @@ pub struct Child {
     pub kind: ChildKind,
 }
 
+/// A child's message, of its pair's.
+#[derive(Debug)]
+pub enum FromChild {
+    /// The listener's.
+    Listener(FromListener),
+    /// An outpost's, in either of its states.
+    Outpost(FromOutpost),
+}
+
+impl FromChild {
+    /// How a child of `kind` has its frames decoded, as its pair's, on the
+    /// I/O thread as each is read (`docs/design/protocol.md`, change 16).
+    fn decode(kind: ChildKind) -> Decode<Self> {
+        match kind {
+            ChildKind::Listener => |parts| decode(parts).map(Self::Listener),
+            ChildKind::Outpost => |parts| decode(parts).map(Self::Outpost),
+        }
+    }
+
+    /// The driver's input of it, from `generation`.
+    fn input(self, generation: PeerGeneration) -> Input {
+        match self {
+            Self::Listener(message) => Input::Listener(generation, message),
+            Self::Outpost(message) => Input::Outpost(generation, message),
+        }
+    }
+}
+
 /// What other threads send Core's thread.
 #[derive(Debug)]
 pub enum Item {
-    /// What the I/O thread read from a child, decoded as its pair's on
-    /// Core's thread, which knows the child's kind.
-    Arrived(Arrived<serde_json::Value>),
+    /// What the I/O thread read from a child, decoded as its pair's.
+    Arrived(Arrived<FromChild>),
     /// A launch's child started, with its resources.
     Launched(PeerGeneration, Resources),
     /// A launch's child could not be started.
@@ -77,8 +106,8 @@ impl From<Item> for ToCore {
     }
 }
 
-impl From<Arrived<serde_json::Value>> for ToCore {
-    fn from(arrived: Arrived<serde_json::Value>) -> Self {
+impl From<Arrived<FromChild>> for ToCore {
+    fn from(arrived: Arrived<FromChild>) -> Self {
         Self::Item(Item::Arrived(arrived))
     }
 }
@@ -139,7 +168,7 @@ pub struct CoreShell<W> {
     port: RootPort<ToCore>,
     inbox: Inbox<ToCore>,
     /// The I/O thread's inbox.
-    io: Inbox<ReadControl>,
+    io: Inbox<ReadControl<FromChild>>,
     table: Table<Writer, Child, ExitWait>,
     launcher: Launcher,
     ignored: IgnoredProcesses,
@@ -349,7 +378,11 @@ impl<W: Windows> CoreShell<W> {
         }
         if self
             .io
-            .send(ReadControl::Open(generation, messages))
+            .send(ReadControl::Open(
+                generation,
+                messages,
+                FromChild::decode(kind),
+            ))
             .is_err()
         {
             tracing::error!(target: DEFECT_TARGET, ?generation, "the I/O thread has gone");
@@ -360,7 +393,10 @@ impl<W: Windows> CoreShell<W> {
     /// Takes a closing child's exit: its code read on the handle held, and
     /// parsed once.
     fn exited(&mut self, generation: PeerGeneration) -> Vec<Input> {
-        match self.table.exited(generation, |child| child.kept.exit_code()) {
+        match self
+            .table
+            .exited(generation, |child| child.kept.exit_code())
+        {
             Some(Ok(code)) => {
                 let end = ChildEnd::parse(code);
                 crate::log::child_end(generation, end);
@@ -378,24 +414,6 @@ impl<W: Windows> CoreShell<W> {
                 Vec::new()
             }
         }
-    }
-
-    /// A child's message, decoded as its pair's: the listener's or an
-    /// outpost's, by the kind it was launched as. A frame of a child the
-    /// shell no longer holds is undecoded, which the driver drops as it
-    /// would the child's message.
-    fn decode(&self, generation: PeerGeneration, frame: serde_json::Value) -> Input {
-        let decoded = match self.table.child(generation).map(|child| child.kind) {
-            Some(ChildKind::Listener) => serde_json::from_value::<FromListener>(frame)
-                .map(|message| Input::Listener(generation, message)),
-            Some(ChildKind::Outpost) => serde_json::from_value::<FromOutpost>(frame)
-                .map(|message| Input::Outpost(generation, message)),
-            None => return Input::Undecoded(generation),
-        };
-        decoded.unwrap_or_else(|error| {
-            tracing::debug!(?generation, %error, "a child's message did not decode as its pair's");
-            Input::Undecoded(generation)
-        })
     }
 
     /// Takes a write's completion.
@@ -495,8 +513,8 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
 
     fn take(&mut self, woken: Woken) -> Vec<Input> {
         match woken {
-            Woken::Item(Item::Arrived(Arrived::Message(generation, frame))) => {
-                vec![self.decode(generation, frame)]
+            Woken::Item(Item::Arrived(Arrived::Message(generation, message))) => {
+                vec![message.input(generation)]
             }
             Woken::Item(Item::Arrived(Arrived::Undecoded(generation))) => {
                 vec![Input::Undecoded(generation)]
@@ -530,13 +548,13 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
 
 /// Starts the shell I/O thread, which reads every child's message pipe and
 /// hands what it reads to `core`, and returns its inbox.
-fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl>> {
+fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
     let (made, port) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("verbatim-core-io".to_owned())
         .spawn(move || {
             prioritize_role("verbatim-core-io", PRIORITY);
-            let mut io = match RootPort::<ReadControl>::new() {
+            let mut io = match RootPort::<ReadControl<FromChild>>::new() {
                 Ok(io) => io,
                 Err(error) => {
                     let _ = made.send(Err(error));
@@ -546,7 +564,7 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl>> {
             if made.send(Ok(io.inbox())).is_err() {
                 return;
             }
-            let read = ReadSet::<serde_json::Value, ToCore>::new(core.clone());
+            let read = ReadSet::<FromChild, ToCore>::new(core.clone());
             if let Err(error) = read.serve(&mut io) {
                 tracing::error!(target: DEFECT_TARGET, %error, "the shell I/O thread's wait failed");
                 // Core gone too means the process is already ending.

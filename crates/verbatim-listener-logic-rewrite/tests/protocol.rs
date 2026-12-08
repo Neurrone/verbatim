@@ -23,8 +23,8 @@ use std::collections::BTreeSet;
 use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener, StartFailed};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Ancestors, BatchStep, Done, Filters, Missing, NodeRead, Op, Read, Results, Sealed,
-    StepOutcome, Subject, Vitals, WalkEnd,
+    Ancestors, BatchStep, Done, Filters, Missing, NodeRead, Op, Read, Results, Sealed, StepOutcome,
+    Subject, Vitals, WalkEnd,
 };
 use verbatim_model::peer::fixtures::{self, request, text};
 use verbatim_model::peer::{
@@ -32,8 +32,8 @@ use verbatim_model::peer::{
     ListenerResult, NodeWindow, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf,
     RequestNumber, ServedBy, Tell, Time, ToListener, Token, Told,
 };
-use verbatim_model::request::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId};
+use verbatim_model::request::ProviderAnswer;
 use verbatim_model::request::{MsaaIds, Probe};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
@@ -452,7 +452,11 @@ fn a_failed_desktop_registration_fails_the_start() {
     assert_eq!(served.bench.did(), []);
     let failed = Err(verbatim_reader_rules_rewrite::platform::CallError::Failed);
     let outcome = Worked::DesktopRegistered(failed);
-    let step = stepping(|| served.listener.step(Input::Completed(worker, outcome), Time(0)));
+    let step = stepping(|| {
+        served
+            .listener
+            .step(Input::Completed(worker, outcome), Time(0))
+    });
     assert_eq!(step.err(), Some(StartFailed));
 }
 
@@ -623,7 +627,10 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
     served.input(Input::Exited(RUN));
     assert_eq!(
         shape(&served.bench.did()),
-        ["Awaits(ProcessRun { pid: Pid(8120), created: 1 })", "exited 8120"]
+        [
+            "Awaits(ProcessRun { pid: Pid(8120), created: 1 })",
+            "exited 8120"
+        ]
     );
     served.send(3, vec![read(&token(&told))]);
     served.work();
@@ -1155,7 +1162,9 @@ const fn gone() -> FromListener {
 #[must_use = "a test asserts every effect"]
 fn items(served: &mut Served) -> (Vec<FromListener>, Vec<String>) {
     let (sent, rest) = served.bench.sent_and();
-    let answer = sent.iter().find(|sent| matches!(sent, FromListener::Answer(_)));
+    let answer = sent
+        .iter()
+        .find(|sent| matches!(sent, FromListener::Answer(_)));
     assert!(answer.is_none(), "{answer:?}");
     (sent, shape(&rest))
 }
@@ -1525,7 +1534,9 @@ fn a_cancelled_barrier_is_never_answered() {
 /// One taken and discarded is refused when the test is built, since the
 /// bench's `did` must be used.
 #[test]
-#[should_panic(expected = "effects never taken: [Sent(Answer(Answer { number: RequestNumber(10), outcome: Result(FiltersSet) }))]")]
+#[should_panic(
+    expected = "effects never taken: [Sent(Answer(Answer { number: RequestNumber(10), outcome: Result(FiltersSet) }))]"
+)]
 fn an_effect_never_taken_fails_the_test() {
     let mut served = Served::new(&[]);
     served.set_filters(FILTERS, KINDS);

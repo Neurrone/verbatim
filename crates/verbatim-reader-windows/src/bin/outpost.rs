@@ -28,19 +28,19 @@
 )]
 
 use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost};
 use verbatim_outpost_logic_rewrite::{Input, Outpost, Stage, Untaken};
-use verbatim_process::link::{Undecoded, decode};
-use verbatim_process::transport::Parts;
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
 use verbatim_process::child::init_tracing;
+use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
+use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_windows::events::Delivered;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::programs::Remote;
-use verbatim_model::peer::end::ReaderEnd;
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 
 /// The outpost's root, as the shell steps it.
@@ -69,7 +69,9 @@ impl Root for OutpostRoot {
             }
         };
         taken.map_err(|Untaken(stage)| {
-            Stop::Undecoded(Undecoded(format!("a message its {stage:?} state cannot take")))
+            Stop::Undecoded(Undecoded(format!(
+                "a message its {stage:?} state cannot take"
+            )))
         })
     }
 

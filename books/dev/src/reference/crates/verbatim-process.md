@@ -148,7 +148,9 @@ Public API:
   drops the handle and refuses later sends. `encode` and `decode` frame a
   message as a JSON body with no raw section. `ReadSet` is Core's I/O
   thread's set of message pipes, by peer generation: a
-  `ReadControl::Open` reads a pipe with a `PortReader`, every frame
+  `ReadControl::Open` reads a pipe with a `PortReader` and the pipe's own
+  `Decode`, the function that decodes a frame as its peer's pair's
+  message, so that each frame is decoded once, where it is read, and
   handed to Core's inbox as an `Arrived` (`Message`, `Undecoded`) in the
   order read and the pipe's end as `Ended` after its last frame; a
   `ReadControl::Close` cancels the read in flight (`PortReader::cancel`,

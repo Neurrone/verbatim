@@ -27,12 +27,12 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
+use verbatim_core_rewrite::ToChild;
 use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity};
 use verbatim_core_shell::Shell;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::CoreShell;
 use verbatim_core_shell::windows::Windows;
-use verbatim_core_rewrite::ToChild;
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,

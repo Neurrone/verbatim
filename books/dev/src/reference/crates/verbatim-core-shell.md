@@ -29,8 +29,12 @@ any thread runs.
   may call it or spawn a thread that does. It starts the shell, then the
   driver, and serves them (`serve`).
 - The shell I/O thread, `verbatim-core-io`, at `Highest`, started with the
-  shell, runs `ReadSet::serve`: it reads every child's message pipe and
-  posts each frame and each pipe's end to Core's inbox. It only reads.
+  shell, runs `ReadSet::serve`: it reads every child's message pipe,
+  decodes each frame once, as its child's pair's message (`FromChild`, the
+  listener's `FromListener` or an outpost's `FromOutpost`, by the kind the
+  child was launched as, given with its pipe), and posts it, or that it did
+  not decode, and each pipe's end to Core's inbox. It only reads and
+  decodes; Core's thread turns each message into the driver's input.
 - A launch thread, `verbatim-launch-<generation>`, per launch.
 - Windows' pool runs each exit wait's callback, which posts the exit's
   generation to Core's inbox and nothing else.

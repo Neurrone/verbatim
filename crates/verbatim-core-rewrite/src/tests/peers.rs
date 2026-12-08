@@ -9,11 +9,11 @@ use verbatim_model::peer::batch::{
     Filters, MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::{
-    FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun,
-    RequestNumber, Unanswered, fixtures, step,
-};
 use verbatim_model::peer::step::Found;
+use verbatim_model::peer::{
+    FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
+    Unanswered, fixtures, step,
+};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::tell::TellWindow;
 use verbatim_model::{HANDLING_DEADLINE, Pid};
@@ -286,7 +286,6 @@ fn a_readers_end_ends_its_follow_once() {
         );
     }
 }
-
 
 /// An id of an ended generation names nothing of the next one's.
 #[test]
@@ -629,7 +628,11 @@ fn a_listener_that_does_not_take_its_filters_is_run_again_once() {
     let wrong = [Vec::new(), missing].map(|steps| Outcome::Result(Results { steps }));
     let wrong = wrong.into_iter().chain([activated()]).map(Reply::from);
     let wrong = wrong.chain([vitals(false, 0)]);
-    let answers = endings().into_iter().map(Reply::from).chain(wrong).map(Some);
+    let answers = endings()
+        .into_iter()
+        .map(Reply::from)
+        .chain(wrong)
+        .map(Some);
     for outcome in answers.chain([None]) {
         let label = format!("{outcome:?}");
         let mut rig = Rig::new();
@@ -671,7 +674,11 @@ fn the_filters_a_step_leaves_changed_are_sent_once() {
     assert_eq!(set(&mut rig, new()), [""; 0], "none changed");
     let twice = |rig: &mut Rig, last: Filters| {
         rig.does(|cx| {
-            cx.change(|core| core.features.probe.set_filters(filters(&[EventKind::NameChange])));
+            cx.change(|core| {
+                core.features
+                    .probe
+                    .set_filters(filters(&[EventKind::NameChange]))
+            });
             cx.change(|core| core.features.probe.set_filters(last));
         })
     };
@@ -712,10 +719,7 @@ pub(super) fn program(pid: u32) -> ProcessRun {
 #[track_caller]
 fn tells_of(rig: &mut Rig, pid: u32) {
     let item = FromListener::Process(ProcessKey::Run(program(pid)));
-    assert_eq!(
-        rig.tells(item),
-        [format!("watch Listener {pid} created 1")]
-    );
+    assert_eq!(rig.tells(item), [format!("watch Listener {pid} created 1")]);
 }
 
 /// A new listener watches every run Core holds, which the one before told
@@ -773,6 +777,41 @@ fn a_program_told_of_as_its_listener_ends_is_watched_by_the_next() {
     assert_eq!(starts(&mut rig), opening(first(), &[program(60)]));
 }
 
+/// A program the starting listener tells of while a job waits has its
+/// first record made by a job behind it, after the start's job wrote the
+/// runs Core held: that job writes its run to the listener, which still
+/// starts, its first `Ping` unanswered (`docs/design/protocol.md`,
+/// change 4).
+#[test]
+fn a_programs_first_record_made_while_the_listener_starts_is_watched_by_it() {
+    let mut rig = Rig::new();
+    rig.listening();
+    rig.up(APP);
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
+        ["close gone"]
+    );
+    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
+    let starting = rig.generation(Peer::Listener);
+    rig.silent.insert(starting);
+    rig.deaf.insert(starting);
+    assert_eq!(
+        rig.ready(Peer::Listener),
+        ["ask Listener Ping", WATCHES_OWN]
+    );
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    let item = FromListener::Process(ProcessKey::Run(program(60)));
+    rig.tells(item).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "watch Listener 60 created 1"]
+    );
+    assert_eq!(
+        rig.answer(Peer::Listener, vitals(false, 0)),
+        [change(first())]
+    );
+}
+
 /// Each pair writes its own messages, and an outpost's events name a
 /// follow: a listener's message from an outpost, or an event naming a
 /// request that is no follow, is a broken message, logged and taken by
@@ -805,7 +844,10 @@ fn a_starting_listeners_process_is_taken_and_counted() {
     let mut rig = Rig::new();
     let listener = rig.generation(Peer::Listener);
     rig.silent.insert(listener);
-    assert_eq!(rig.ready(Peer::Listener), ["ask Listener Ping", WATCHES_OWN]);
+    assert_eq!(
+        rig.ready(Peer::Listener),
+        ["ask Listener Ping", WATCHES_OWN]
+    );
     let told = FromListener::Process(ProcessKey::Run(program(60)));
     assert_eq!(rig.tells(told), ["watch Listener 60 created 1"]);
     rig.answer(Peer::Listener, vitals(false, 0)).nothing();
@@ -828,8 +870,7 @@ fn an_event_whose_found_window_names_no_thread_is_refused() {
         unreachable!("a UI Automation focus's fixture names its window");
     };
     facts.window.thread = 0;
-    rig.heard(threadless)
-        .nothing();
+    rig.heard(threadless).nothing();
     assert_eq!(
         std::mem::take(&mut rig.decisions),
         [Decision::Malformed(listener, Some(Malformed::Window))]
@@ -845,8 +886,7 @@ fn an_event_whose_payload_disagrees_with_its_kind_is_refused() {
     rig.decisions.clear();
     let listener = rig.generation(Peer::Listener);
     let bare = fixtures::tell(EventKind::UiaNotification, 9);
-    rig.heard(bare)
-        .nothing();
+    rig.heard(bare).nothing();
     assert_eq!(
         std::mem::take(&mut rig.decisions),
         [Decision::Malformed(listener, Some(Malformed::Kind))]

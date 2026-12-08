@@ -33,15 +33,17 @@ use std::fmt::{Debug, Display};
 use std::rc::Rc;
 use verbatim_core_rewrite::{
     ChildKind, Decision, Driver, Effect, InUse, Input, Integrity, ShellWork, Speech,
-    SpeechProgress, WorkDone, probe,
+    SpeechProgress, ToChild, WorkDone, probe,
 };
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Followed, Op};
-use verbatim_model::peer::{Asked, PeerGeneration, ProcessRun, Time, ToPeer};
+use verbatim_model::peer::batch::Filters;
+use verbatim_model::peer::{
+    Follow, ListenerAsk, OutpostAsk, PeerGeneration, ProcessRun, Time, ToAssignedOutpost,
+    ToListener,
+};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
-use verbatim_reader_rules_rewrite::bench::Did;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform};
 use verbatim_reader_rules_rewrite::worker::Outcome;
@@ -81,7 +83,7 @@ enum Coming {
     /// An input of Core's.
     Core(Input),
     /// A message to a reader.
-    Message(PeerGeneration, ToPeer),
+    Message(PeerGeneration, ToChild),
     /// What the calls of a reader's worker gave.
     Completed(PeerGeneration, WorkerId, Outcome<Element>),
 }
@@ -386,23 +388,34 @@ impl Replay {
             let Some(reader) = self.readers.get_mut(&id) else {
                 self.stop(format_args!("{id:?} ended"));
             };
-            reader.hear((*number, event), self.now);
+            if let Err(stopped) = reader.hear((*number, event), self.now) {
+                self.stop(stopped);
+            }
             self.work(id);
         }
     }
 
     /// Steps a reader, and does what it asks for.
     fn reader(&mut self, id: PeerGeneration, given: Given) {
-        if let Given::Message(ToPeer::Ask(ask)) = &given
-            && let Asked::Batch(batch) = &ask.ask
-            && let Some(Op::Follow(step)) = batch.steps().first()
-        {
-            self.watch(id, &step.of);
+        match &given {
+            Given::Message(ToChild::Listener(ToListener::Ask(ask))) => {
+                if let ListenerAsk::SetFilters(filters) = &ask.ask {
+                    self.filters(id, filters);
+                }
+            }
+            Given::Message(ToChild::Assigned(ToAssignedOutpost::Ask(ask))) => {
+                if let OutpostAsk::Follow(follow) = &ask.ask {
+                    self.follows(follow);
+                }
+            }
+            _ => {}
         }
         let Some(reader) = self.readers.get_mut(&id) else {
             self.stop(format_args!("{id:?} ended"));
         };
-        reader.step(given, self.now);
+        if let Err(stopped) = reader.step(given, self.now) {
+            self.stop(stopped);
+        }
         self.work(id);
     }
 
@@ -412,14 +425,14 @@ impl Replay {
         let Some(reader) = self.readers.get_mut(&id) else {
             self.stop(format_args!("{id:?} ended"));
         };
-        let completed: Vec<_> = std::iter::from_fn(|| reader.bench.run(now.0)).collect();
-        for did in reader.bench.did() {
-            match did {
-                Did::Sent(answer) => self.send(now, Coming::Core(Input::Answer(id, answer))),
-                did => self.note(format_args!("{id:?} {did:?}")),
-            }
+        let done = reader.work(id, now);
+        for did in done.did {
+            self.note(format_args!("{id:?} {did}"));
         }
-        for (worker, outcome) in completed {
+        for message in done.sent {
+            self.send(now, Coming::Core(message));
+        }
+        for (worker, outcome) in done.completed {
             // A worker that only let go of objects made no call that takes time.
             let calls = if matches!(outcome, Outcome::Done) {
                 0
@@ -431,31 +444,35 @@ impl Replay {
         }
     }
 
-    /// Takes the events that a reader is to hear from now on.
-    fn watch(&mut self, id: PeerGeneration, of: &Followed) {
-        match of {
-            Followed::Desktop { filters, .. } | Followed::Filters(filters) => {
-                let mut kinds = filters.kinds.iter();
-                // Core asks for every desktop switch, and none may come. Which
-                // events are the shell's is not told apart.
-                let unsupported = kinds.find(|kind| {
-                    **kind == EventKind::ShellForeground
-                        || event::has_payload(**kind) && **kind != EventKind::DesktopSwitch
-                });
-                if let Some(kind) = unsupported {
-                    self.stop(kind);
-                }
-                if let Some(reader) = self.readers.get_mut(&id) {
-                    reader.hook(&filters.kinds);
-                }
-            }
-            // What its worker registers for says which events it hears.
-            Followed::Object {
+    /// Takes the events that the listener is to hear from now on.
+    fn filters(&mut self, id: PeerGeneration, filters: &Filters) {
+        let mut kinds = filters.kinds.iter();
+        // Core asks for every desktop switch, and none may come. Which
+        // events are the shell's is not told apart.
+        let unsupported = kinds.find(|kind| {
+            **kind == EventKind::ShellForeground
+                || event::has_payload(**kind) && **kind != EventKind::DesktopSwitch
+        });
+        if let Some(kind) = unsupported {
+            self.stop(kind);
+        }
+        if let Some(reader) = self.readers.get_mut(&id) {
+            reader.hook(&filters.kinds);
+        }
+    }
+
+    /// Checks that an outpost's follow is one a replay supports: what its
+    /// worker registers for says which events it hears.
+    fn follows(&self, follow: &Follow) {
+        if !matches!(
+            follow,
+            Follow {
                 group: FollowGroup::Base | FollowGroup::Extended,
                 extra: None,
                 ..
-            } => {}
-            Followed::Object { .. } => self.stop(of),
+            }
+        ) {
+            self.stop(follow);
         }
     }
 
@@ -596,11 +613,11 @@ impl Replay {
     }
 
     /// Delivers a message of Core's, unless its window is hung.
-    fn message(&mut self, to: PeerGeneration, message: ToPeer, window: Option<WindowHandle>) {
-        if let ToPeer::Ask(ask) = &message
+    fn message(&mut self, to: PeerGeneration, message: ToChild, window: Option<WindowHandle>) {
+        if let Some(number) = message.asks()
             && window.is_some_and(|window| self.is_hung(window))
         {
-            let refused = Input::RefusedHung(ask.number);
+            let refused = Input::RefusedHung(number);
             return self.send(self.now, Coming::Core(refused));
         }
         self.send(self.now, Coming::Message(to, message));

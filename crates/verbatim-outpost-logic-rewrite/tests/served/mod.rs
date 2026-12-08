@@ -136,7 +136,8 @@ impl Served {
     /// Writes the outpost a message of Core's, which it takes.
     pub fn core(&mut self, message: ToAssignedOutpost) {
         let effects = stepping(|| self.outpost.assigned(message, Time(self.now)));
-        self.bench.take(effects.expect("an assigned outpost takes it"));
+        self.bench
+            .take(effects.expect("an assigned outpost takes it"));
     }
 
     pub fn input(&mut self, input: Input<Element>) {

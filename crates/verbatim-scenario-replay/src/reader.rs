@@ -4,11 +4,12 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use verbatim_core_rewrite::{Input, ToChild};
 use verbatim_listener_logic_rewrite::{self as listener, Listener};
 use verbatim_model::event_kind::EventKind as Kind;
-use verbatim_model::peer::{Time, ToPeer};
+use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, Time};
 use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
-use verbatim_reader_rules_rewrite::bench::Bench;
+use verbatim_reader_rules_rewrite::bench::{Bench, Did};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::Front;
 use verbatim_reader_rules_rewrite::worker::Outcome;
@@ -21,45 +22,78 @@ use super::event;
 /// What a reader is given.
 #[derive(Debug)]
 pub(crate) enum Given {
-    /// A message from Core.
-    Message(ToPeer),
+    /// A message from Core, of its pair's.
+    Message(ToChild),
     /// What a worker's calls gave.
     Completed(WorkerId, Outcome<Element>),
     /// What was due is.
     Due,
 }
 
+/// A reader's root with its bench, which writes its pair's messages.
 #[derive(Debug)]
 enum Root {
     /// The listener's, with the kinds of event it hears.
-    Listener(Box<Listener<Element>>, BTreeSet<Kind>),
-    Outpost(Box<Outpost<Element>>),
+    Listener {
+        root: Box<Listener<Element>>,
+        kinds: BTreeSet<Kind>,
+        bench: Bench<FromListener>,
+    },
+    Outpost {
+        root: Box<Outpost<Element>>,
+        bench: Bench<FromOutpost>,
+    },
 }
 
 /// A reader.
 #[derive(Debug)]
 pub(crate) struct Reader {
     root: Root,
-    pub(crate) bench: Bench,
 }
 
+/// What a reader did.
+pub(crate) struct Done {
+    /// The messages it wrote Core, as Core takes them.
+    pub(crate) sent: Vec<Input>,
+    /// Every other effect, as text for the trace.
+    pub(crate) did: Vec<String>,
+    /// What its workers' calls gave.
+    pub(crate) completed: Vec<(WorkerId, Outcome<Element>)>,
+}
+
+/// Why a reader cannot go on as it would live.
+pub(crate) type Stopped = String;
+
 impl Reader {
+    /// The listener, which registers at its start
+    /// (`docs/design/protocol.md`, change 4). The replay's runs ignore no
+    /// process: the recording holds none of Verbatim's own.
     pub(crate) fn listener(server: &Rc<RefCell<Server>>) -> Self {
-        Self::new(server, Root::Listener(Box::default(), BTreeSet::new()))
+        let mut bench = Bench::over(Rc::clone(server));
+        let (root, effects) = stepping(|| Listener::new(BTreeSet::new()));
+        bench.take(effects);
+        Self {
+            root: Root::Listener {
+                root: Box::new(root),
+                kinds: BTreeSet::new(),
+                bench,
+            },
+        }
     }
 
     pub(crate) fn outpost(server: &Rc<RefCell<Server>>) -> Self {
-        Self::new(server, Root::Outpost(Box::default()))
-    }
-
-    fn new(server: &Rc<RefCell<Server>>, root: Root) -> Self {
         let bench = Bench::over(Rc::clone(server));
-        Self { root, bench }
+        Self {
+            root: Root::Outpost {
+                root: Box::default(),
+                bench,
+            },
+        }
     }
 
     /// Has the listener hear these kinds of event in place of the last.
     pub(crate) fn hook(&mut self, to: &BTreeSet<Kind>) {
-        if let Root::Listener(_, kinds) = &mut self.root {
+        if let Root::Listener { kinds, .. } = &mut self.root {
             kinds.clone_from(to);
         }
     }
@@ -67,65 +101,120 @@ impl Reader {
     /// When it is next to be given `Given::Due`.
     pub(crate) fn next_due(&self) -> Option<Time> {
         match &self.root {
-            Root::Listener(listener, _) => listener.next_due(),
-            Root::Outpost(outpost) => outpost.next_due(),
+            Root::Listener { root, .. } => root.next_due(),
+            Root::Outpost { root, .. } => root.next_due(),
         }
     }
 
     /// Steps its root, whose effects its bench takes.
-    pub(crate) fn step(&mut self, given: Given, now: SimTime) {
+    ///
+    /// # Errors
+    ///
+    /// When the listener's start failed, or an outpost was sent a message
+    /// its state does not take.
+    pub(crate) fn step(&mut self, given: Given, now: SimTime) -> Result<(), Stopped> {
         let at = Time(now.0);
-        let effects = match &mut self.root {
-            Root::Listener(root, _) => {
+        match &mut self.root {
+            Root::Listener { root, bench, .. } => {
                 let input = match given {
-                    Given::Message(message) => listener::Input::Core(message),
+                    Given::Message(ToChild::Listener(message)) => listener::Input::Core(message),
+                    Given::Message(message) => {
+                        return Err(format!("the listener was sent {message:?}"));
+                    }
                     Given::Completed(worker, outcome) => {
                         listener::Input::Completed(worker, outcome)
                     }
-                    Given::Due => {
-                        listener::Input::Due(Front::read(&mut self.bench.platform(now.0)))
+                    Given::Due => listener::Input::Due(Front::read(&mut bench.platform(now.0))),
+                };
+                let effects = stepping(|| root.step(input, at));
+                bench.take(effects.map_err(|failed| format!("the listener {failed:?}"))?);
+            }
+            Root::Outpost { root, bench } => {
+                let effects = match given {
+                    Given::Message(ToChild::Unassigned(message)) => {
+                        stepping(|| root.unassigned(message, at))
                     }
+                    Given::Message(ToChild::Assigned(message)) => {
+                        stepping(|| root.assigned(message, at))
+                    }
+                    Given::Message(message) => {
+                        return Err(format!("an outpost was sent {message:?}"));
+                    }
+                    Given::Completed(worker, outcome) => {
+                        let input = outpost::Input::Completed(worker, outcome);
+                        Ok(stepping(|| root.step(input, at)))
+                    }
+                    Given::Due => Ok(stepping(|| root.step(outpost::Input::Due, at))),
                 };
-                stepping(|| root.step(input, at))
+                bench.take(effects.map_err(|untaken| format!("an outpost {untaken:?}"))?);
             }
-            Root::Outpost(root) => {
-                let input = match given {
-                    Given::Message(message) => outpost::Input::Core(message),
-                    Given::Completed(worker, outcome) => outpost::Input::Completed(worker, outcome),
-                    Given::Due => outpost::Input::Due,
-                };
-                stepping(|| root.step(input, at))
-            }
-        };
-        self.bench.take(effects);
+        }
+        Ok(())
     }
 
     /// Gives its root a recorded event, if it hears it: the listener by its
     /// kind, and an outpost under each watch on the event's element itself.
-    pub(crate) fn hear(&mut self, event: (usize, &Event), now: SimTime) {
-        let (server, at) = (&self.bench.server, Time(now.0));
-        let mut effects = Vec::new();
+    pub(crate) fn hear(&mut self, event: (usize, &Event), now: SimTime) -> Result<(), Stopped> {
+        let at = Time(now.0);
         match &mut self.root {
-            Root::Listener(root, kinds) => {
-                if let Some(heard) = event::heard(server, now, kinds, event, None) {
-                    effects = stepping(|| root.step(listener::Input::Heard(heard), at));
+            Root::Listener { root, kinds, bench } => {
+                if let Some(heard) = event::heard(&bench.server, now, kinds, event, None) {
+                    let effects = stepping(|| root.step(listener::Input::Heard(heard), at));
+                    bench.take(effects.map_err(|failed| format!("the listener {failed:?}"))?);
                 }
             }
-            Root::Outpost(root) => {
+            Root::Outpost { root, bench } => {
                 let EventKind::Uia { sender, .. } = &event.1.kind else {
-                    return;
+                    return Ok(());
                 };
-                let watches = self.bench.registered();
-                for (_, watch, window, group) in watches.filter(|(element, ..)| *element == sender)
-                {
+                let watches = bench.registered();
+                let watches = watches.filter(|(element, ..)| *element == sender);
+                let watches: Vec<_> = watches
+                    .map(|(_, watch, window, group)| (watch, window, group))
+                    .collect();
+                let mut effects = Vec::new();
+                for (watch, window, group) in watches {
                     let of = (window, group);
-                    if let Some((window, heard)) = event::watched(server, now, of, event) {
+                    if let Some((window, heard)) = event::watched(&bench.server, now, of, event) {
                         let input = outpost::Input::Heard(watch, window, heard);
                         effects.extend(stepping(|| root.step(input, at)));
                     }
                 }
+                bench.take(effects);
             }
         }
-        self.bench.take(effects);
+        Ok(())
+    }
+
+    /// Runs its workers' jobs at `now`, and says what it did, its messages
+    /// as `id`'s.
+    pub(crate) fn work(&mut self, id: PeerGeneration, now: SimTime) -> Done {
+        match &mut self.root {
+            Root::Listener { bench, .. } => {
+                done(bench, now, |message| Input::Listener(id, message))
+            }
+            Root::Outpost { bench, .. } => done(bench, now, |message| Input::Outpost(id, message)),
+        }
+    }
+}
+
+fn done<M: verbatim_reader_rules_rewrite::bench::Pair>(
+    bench: &mut Bench<M>,
+    now: SimTime,
+    input: impl Fn(M) -> Input,
+) -> Done {
+    let completed: Vec<_> = std::iter::from_fn(|| bench.run(now.0)).collect();
+    let mut sent = Vec::new();
+    let mut did = Vec::new();
+    for each in bench.did() {
+        match each {
+            Did::Sent(message) => sent.push(input(message)),
+            each => did.push(format!("{each:?}")),
+        }
+    }
+    Done {
+        sent,
+        did,
+        completed,
     }
 }

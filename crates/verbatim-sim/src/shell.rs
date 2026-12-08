@@ -5,15 +5,15 @@ use std::collections::{BTreeSet, VecDeque};
 
 use verbatim_core_rewrite::probe::Woke;
 use verbatim_core_rewrite::{
-    Decision, Defect, Dump, Effect, InUse, Input, KeyState, Peer, ShellWork, WorkDone,
+    Decision, Defect, Dump, Effect, InUse, Input, KeyState, Peer, ShellWork, ToChild, WorkDone,
 };
-use verbatim_model::peer::{Asked, PeerGeneration, RequestNumber, Time, ToPeer, fixtures};
+use verbatim_model::peer::{PeerGeneration, RequestNumber, Time, fixtures};
 use verbatim_model::{KeySeq, SegmentContent, WindowHandle};
 
 use crate::Process;
 use crate::check::{Broken, MOST_KEPT, Report, Rule, Wrong};
 use crate::choices::Stream;
-use crate::fake::{Fake, Heard, Shown};
+use crate::fake::{Fake, Heard, Sent, Shown};
 use crate::run::{CALLS, Fault, Later, PIPES, Running, Sim, after, put};
 
 /// How long after its window hung a request may still be awaited.
@@ -51,7 +51,9 @@ impl Sim {
             let mut asked = false;
             for effect in effects {
                 match &effect {
-                    Effect::Send(_, ToPeer::Ask(ask), _) => asked |= awaited == Some(ask.number),
+                    Effect::Send(_, message, _) => {
+                        asked |= message.asks().is_some_and(|number| awaited == Some(number));
+                    }
                     Effect::SendKeys(keys) if asked => {
                         self.broke(Rule::Keys, format!("{keys:?} follow a later request"));
                     }
@@ -124,34 +126,36 @@ impl Sim {
     fn sends(
         &mut self,
         to: PeerGeneration,
-        mut message: ToPeer,
+        message: ToChild,
         window: Option<WindowHandle>,
     ) -> Option<Input> {
+        let mut message = Sent::from(message);
         match &message {
-            ToPeer::Ask(ask) => {
+            Sent::Ask {
+                number, deadline, ..
+            } => {
                 if window.is_some_and(|window| self.hung(window)) {
                     self.reached.insert(Fault::Refused);
-                    return Some(Input::RefusedHung(ask.number));
+                    return Some(Input::RefusedHung(*number));
                 }
-                if let (Some(due), Asked::Batch(_), Some(window)) = (ask.deadline, &ask.ask, window)
-                {
-                    self.dues.insert(ask.number, (due, window));
-                    self.about.insert(ask.number, window.0);
+                if let (Some(due), Some(window)) = (deadline, window) {
+                    self.dues.insert(*number, (*due, window));
+                    self.about.insert(*number, window.0);
                 }
             }
-            ToPeer::Cancel(cancel) => {
-                let peer = self.peers.get(&to);
-                let listens = peer.is_some_and(|peer| peer.stream == Stream::Listener);
+            // The listener's events come under no follow, so no cancel ends
+            // them.
+            Sent::Cancel(cancel) => {
                 for took in self.told.iter_mut().skip(self.idle_at) {
                     let mut cancelled = cancel.cancelled.iter();
-                    let named = cancelled.any(|(number, _)| *number == took.watch);
-                    took.dropped |= named && took.from == to && !listens;
+                    let named = cancelled.any(|(number, _)| Some(*number) == took.watch);
+                    took.dropped |= named && took.from == to;
                 }
             }
-            ToPeer::HeldView(_) | ToPeer::Watch(_) | ToPeer::Assign(_) => {}
+            Sent::Held(_) | Sent::Other => {}
         }
         if let Some(peer) = self.peers.get_mut(&to)
-            && let Err(how) = peer.side.read(&mut message)
+            && let Err(how) = message.read(&mut peer.side)
         {
             self.broke(Rule::Protocol, how);
         }

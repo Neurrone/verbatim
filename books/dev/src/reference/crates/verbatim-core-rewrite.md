@@ -110,14 +110,23 @@ logged as `Decision::WatchEnded`, and no job is told.
 
 The driver's own timers have a private ticket, `Due`.
 
-The driver owns the listener's follow of the desktop, through which every event
-is heard. `Shared::tell_filters` ends each step: it opens the follow for a new
-listener, and sends it the filters when `Features::filters`, with the desktop
-switches and the UI Automation focus the driver itself needs, gives others.
-Each item is taken by the kind of request that carries it (`Shared::item`): an
-event only from the desktop's follow or a watch, a process only from the
-desktop's, and any other pair is logged as malformed and dropped, as is an
-event whose payload is not its kind's (`Event::agrees`). Each event becomes an
+The listener is always listening (`docs/design/protocol.md`, change 4): it
+registers its hooks at its start and tells every event its filters allow.
+`Shared::tell_filters` ends each step: it sends the listener `SetFilters` once
+it is up, and again whenever `Features::filters`, with the desktop switches and
+the UI Automation and MSAA focuses the driver itself needs, gives others than
+it last sent; readiness counts the first one answered, and one refused or
+unanswered ends the listener (`Shared::filters_failed`), which is then run
+again. Each child writes its own pair's messages (change 3), decoded by Core's
+shell as they are read: the listener's `FromListener`, an answer, an event, a
+`Process` or a `ProcessExited`, and an outpost's `FromOutpost`, an answer or an
+event naming its follow. A follow is a standing ask, `OutpostAsk::Follow`,
+whose one answer is its ending. A message of the other pair's, or an event
+naming a request that is no follow, is logged as malformed and dropped, as is
+an event whose payload is not its kind's (`Event::agrees`). Core keeps one
+plan of asks: its send turns each into the pair's message by the child's state,
+and an ask the child does not take is answered `Refused` unsent and logged as
+`Defect::Plan`. Each event becomes an
 `Event` as it is queued (`machinery/event.rs`): a UI Automation or MSAA focus
 the focus job's, any other an event job's ("Handling an event"). A focus that
 NVDA drops before its queue is queued as no focus, so it ends no caret watch
@@ -127,10 +136,9 @@ window's class says UI Automation. A repeat
 of the last focus accepted is queued as a focus and dropped at its turn:
 NVDA judges a repeat at arrival against the last focus queued, a fact Core
 does not hold, so a return to the last focus accepted while a newer focus
-waits is read and said, and a waiting repeat ends a caret watch. If the
-follow ends, or a change of filters fails, `Shared::watch_failed` ends the
-listener, which is then run again. A feature changes what is told by its own
-record alone, and may get an event that only another wanted.
+waits is read and said, and a waiting repeat ends a caret watch. A feature
+changes what is told by its own record alone, and may get an event that only
+another wanted.
 Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id
 and creation time, or `Unopenable(Pid)` for one Windows lets no one open,
 whose creation time is never guessed. The listener's `Process` and
@@ -140,8 +148,8 @@ drops the program's record in `core.applications`
 probe, standing half a second from the probe's start (NVDA's
 `UIAWindowHandleCache`). A `Process` of an opened run ends a record of its id
 as unopenable, whose exit is never told. The job that makes a run's record
-has the listener watch it (`ToPeer::Watch`), if one is up, and a job queued
-as each listener comes up, after its desktop follow opens, has it watch
+has the listener watch it (`ToListener::Watch`) if the listener has a pipe,
+starting or up, and a job queued at each listener's `Launched` has it watch
 every run held, so that a run that exited while no listener ran is told
 exited. Jobs judge the key their input carried, never a pid looked up
 later: a request's reader is the event's program or the window's serving

@@ -9,8 +9,8 @@
 use std::any::Any;
 use std::cell::RefCell;
 
-use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
 use verbatim_model::peer::Outcome;
+use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
@@ -330,10 +330,7 @@ type Read = (Role, bool);
 /// 2 focused, read as `menu`: what the second commit did.
 fn item_then(item: Read, under: bool, menu: Read) -> Did {
     let mut rig = rig();
-    assert_eq!(
-        focuses(&mut rig, 1, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let mut ancestors = vec![control(3, 1)];
     if under {
         ancestors.insert(0, menu_control(2, Role::Menu, menu.1));

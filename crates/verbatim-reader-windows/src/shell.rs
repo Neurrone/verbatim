@@ -25,9 +25,7 @@ use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_process::child::end_without_detach;
-use verbatim_process::link::{
-    Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, encode,
-};
+use verbatim_process::link::{Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, encode};
 use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{Parts, PortReader, Reading};
@@ -280,7 +278,10 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         };
-        let started = root.start().into_iter().try_for_each(|effect| self.effect(effect));
+        let started = root
+            .start()
+            .into_iter()
+            .try_for_each(|effect| self.effect(effect));
         let ending = match started {
             Err(ending) => ending,
             Ok(()) => loop {

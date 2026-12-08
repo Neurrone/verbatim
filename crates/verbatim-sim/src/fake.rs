@@ -8,28 +8,191 @@ use std::num::NonZeroU64;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Batch, Done, Followed, Missing, NodeRead, Op, Results, StepOutcome, Subject, Vitals,
+    Batch, Done, Filters, Missing, NodeRead, Op, Results, StepOutcome, Subject, Vitals,
 };
-use verbatim_model::peer::fixtures::{self, Side};
+use verbatim_model::peer::fixtures::{self, Of, Side};
 use verbatim_model::peer::{
-    AbortedBy, Answer, Asked, CancelReason, EndReason, Id, IdRef, Item, Keeper, Node, Outcome,
-    Part, PeerGeneration, Position, ProcessKey, RequestNumber, Tell, Time, ToPeer, Told,
+    Answer, Cancel, CancelReason, Follow, FromListener, FromOutpost, HeldView, Id, IdRef, Keeper,
+    ListenerAsk, ListenerResult, NamesIds, Node, Outcome, OutpostAsk, OutpostResult,
+    PeerGeneration, Position, ProcessKey, RequestNumber, Tell, Time, ToAssignedOutpost, ToListener,
+    ToUnassignedOutpost, Told,
 };
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
 use verbatim_model::{KeySeq, Pid, UtteranceId};
 
-use verbatim_core_rewrite::SpeechProgress;
+use verbatim_core_rewrite::{SpeechProgress, ToChild};
 
 use crate::Process;
 use crate::check::{Broken, Rule, Wrong};
 
+/// What Core asks a peer, whatever its pair.
+#[derive(Debug)]
+pub(crate) enum Asked {
+    /// Steps.
+    Steps(Batch),
+    /// A follow of a node, an outpost's.
+    Follow(Follow),
+    /// The listener's filters.
+    Filters(Filters),
+    /// How it is.
+    Ping,
+    /// That it has no work left.
+    Barrier,
+}
+
+/// A message of Core's to a child, whatever its pair
+/// (`docs/design/protocol.md`, change 3), as the simulator's peers and its
+/// side of Core's pipes take it.
+#[derive(Debug)]
+pub(crate) enum Sent {
+    /// A request.
+    Ask {
+        number: RequestNumber,
+        deadline: Option<Time>,
+        held: HeldView,
+        asked: Asked,
+    },
+    /// Requests Core no longer awaits.
+    Cancel(Cancel),
+    /// The held view alone, or how far Core has stepped an outpost with no
+    /// program, which holds no ids.
+    Held(HeldView),
+    /// What names no object: an outpost's program, or the runs the
+    /// listener watches.
+    Other,
+}
+
+impl From<ToChild> for Sent {
+    fn from(message: ToChild) -> Self {
+        let ask = |number, deadline, held, asked| Self::Ask {
+            number,
+            deadline,
+            held,
+            asked,
+        };
+        match message {
+            ToChild::Listener(ToListener::Ask(sent)) => {
+                let asked = match sent.ask {
+                    ListenerAsk::Steps(batch) => Asked::Steps(batch.into_batch()),
+                    ListenerAsk::SetFilters(filters) => Asked::Filters(filters),
+                    ListenerAsk::Ping => Asked::Ping,
+                    ListenerAsk::Barrier => Asked::Barrier,
+                };
+                ask(sent.number, sent.deadline, sent.held, asked)
+            }
+            ToChild::Assigned(ToAssignedOutpost::Ask(sent)) => {
+                let asked = match sent.ask {
+                    OutpostAsk::Steps(batch) => Asked::Steps(batch),
+                    OutpostAsk::Follow(follow) => Asked::Follow(follow),
+                    OutpostAsk::Ping => Asked::Ping,
+                    OutpostAsk::Barrier => Asked::Barrier,
+                };
+                ask(sent.number, sent.deadline, sent.held, asked)
+            }
+            ToChild::Unassigned(ToUnassignedOutpost::Ping {
+                number,
+                deadline,
+                handled,
+            }) => ask(number, deadline, unassigned(handled), Asked::Ping),
+            ToChild::Listener(ToListener::Cancel(cancel))
+            | ToChild::Assigned(ToAssignedOutpost::Cancel(cancel)) => Self::Cancel(cancel),
+            ToChild::Listener(ToListener::HeldView(held))
+            | ToChild::Assigned(ToAssignedOutpost::HeldView(held)) => Self::Held(held),
+            ToChild::Unassigned(ToUnassignedOutpost::Handled(handled)) => {
+                Self::Held(unassigned(handled))
+            }
+            ToChild::Listener(ToListener::Watch(_))
+            | ToChild::Unassigned(ToUnassignedOutpost::Assign(_)) => Self::Other,
+        }
+    }
+}
+
+/// The held view of an outpost with no program, which holds no ids.
+fn unassigned(handled: verbatim_model::peer::Handled) -> HeldView {
+    HeldView {
+        handled,
+        ids: BTreeSet::new(),
+    }
+}
+
+impl Sent {
+    /// Takes it by `side`'s rules of the protocol.
+    ///
+    /// # Errors
+    ///
+    /// How it breaks them.
+    pub(crate) fn read(&mut self, side: &mut Side) -> Result<(), String> {
+        match self {
+            Self::Ask {
+                number,
+                held,
+                asked,
+                ..
+            } => {
+                let mut nothing = ();
+                let named: &mut dyn NamesIds = match asked {
+                    Asked::Steps(batch) => batch,
+                    Asked::Follow(follow) => follow,
+                    Asked::Filters(filters) => filters,
+                    Asked::Ping | Asked::Barrier => &mut nothing,
+                };
+                side.read(held, Some((*number, named)), &[])
+            }
+            Self::Cancel(cancel) => {
+                let cancelled = cancel.cancelled.iter().map(|(number, _)| *number);
+                let cancelled: Vec<RequestNumber> = cancelled.collect();
+                side.read(&cancel.held, None, &cancelled)
+            }
+            Self::Held(held) => side.read(held, None, &[]),
+            Self::Other => Ok(()),
+        }
+    }
+}
+
+/// A message of a peer's, of its pair.
+#[derive(Debug)]
+pub(crate) enum Wrote {
+    /// The listener's.
+    Listener(FromListener),
+    /// An outpost's.
+    Outpost(FromOutpost),
+}
+
+impl Wrote {
+    /// What request it is of.
+    pub(crate) const fn of(&self) -> Of {
+        match self {
+            Self::Listener(message) => Of::listener(message),
+            Self::Outpost(message) => Of::outpost(message),
+        }
+    }
+
+    /// Counts it as sent by `side`; whether its request was open.
+    pub(crate) fn sent(&mut self, side: &mut Side) -> bool {
+        let of = self.of();
+        match self {
+            Self::Listener(message) => side.send(message, of),
+            Self::Outpost(message) => side.send(message, of),
+        }
+    }
+
+    /// The kind of event it tells, and the follow it tells it under.
+    fn event(&self) -> Option<(Option<RequestNumber>, EventKind)> {
+        match self {
+            Self::Listener(FromListener::Event(tell)) => Some((None, tell.kind)),
+            Self::Outpost(FromOutpost::Event { follow, tell }) => Some((Some(*follow), tell.kind)),
+            _ => None,
+        }
+    }
+}
+
 /// A worker's job.
 #[derive(Debug)]
 enum Job {
-    /// Run a batch.
-    Batch(RequestNumber, Batch),
+    /// Answer a request.
+    Ask(RequestNumber, Asked),
     /// Speak an utterance of this fence.
     Speak(UtteranceId, KeySeq),
 }
@@ -49,8 +212,9 @@ pub(crate) enum Takes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Place {
     /// The worker in charge, which runs batches: the listener has one for
-    /// each program it has heard of.
-    Reading(Pid),
+    /// each program it has heard of, and one for batches that name no
+    /// element of a program's.
+    Reading(Option<Pid>),
     /// The worker that registers follows.
     Registering,
     /// The speech process's voice.
@@ -81,7 +245,7 @@ pub(crate) enum Happened {
 #[derive(Debug)]
 pub(crate) enum Heard {
     /// A message of Core's.
-    Message(ToPeer),
+    Message(Sent),
     /// An utterance to speak, of this fence.
     Say(UtteranceId, KeySeq),
     /// The newest key pressed.
@@ -97,7 +261,7 @@ pub(crate) enum Heard {
 #[derive(Debug)]
 pub(crate) enum Does {
     /// Sends Core a message.
-    Send(Answer),
+    Send(Wrote),
     /// Begins the job of this call.
     Begin(u64, Takes),
     /// Abandons the worker of a batch, which Core had withdrawn before or not.
@@ -108,19 +272,11 @@ pub(crate) enum Does {
     Progress(SpeechProgress),
 }
 
-fn follows(batch: &Batch) -> bool {
-    matches!(batch.steps(), [Op::Follow(_)])
-}
-
 /// The object the step `op` names.
 fn names(op: &Op) -> Option<Id> {
     match op {
         Op::Read(read) => about(&read.subject),
         Op::Activate(activate) => about(&activate.subject),
-        Op::Follow(follow) => match &follow.of {
-            Followed::Object { node, .. } => Some(node.id()),
-            Followed::Desktop { .. } | Followed::Filters(_) => None,
-        },
         _ => None,
     }
 }
@@ -138,14 +294,18 @@ fn about(subject: &Subject) -> Option<Id> {
 pub(crate) struct Fake {
     side: Side,
     /// What waits for Core to have stepped more of its messages.
-    waiting: VecDeque<Answer>,
+    waiting: VecDeque<Wrote>,
     workers: BTreeMap<Place, Worker>,
     /// The calls of workers abandoned to them.
     abandoned: BTreeSet<u64>,
     /// How many jobs have begun.
     calls: u64,
-    /// Its follow of the desktop.
-    desktop: Option<RequestNumber>,
+    /// Whether it is the listener, which tells every exit from its start
+    /// (`docs/design/protocol.md`, change 4).
+    listener: bool,
+    /// Whether the listener has applied its first filters, and so tells
+    /// events.
+    filtered: bool,
     /// Its follows of nodes.
     nodes: BTreeSet<RequestNumber>,
     /// The newest key pressed.
@@ -227,15 +387,22 @@ impl Process for Fake {
 }
 
 impl Fake {
-    /// Whether it follows the desktop, and so tells Core of an exit.
+    /// Whether it is the listener, and so tells Core of an exit.
     pub(crate) const fn listens(&self) -> bool {
-        self.desktop.is_some()
+        self.listener
     }
 
-    /// The process of `generation`, which reads `window`'s application.
-    pub(crate) fn new(generation: PeerGeneration, window: u64, wrong: Option<Wrong>) -> Self {
+    /// The process of `generation`, the listener or one that reads
+    /// `window`'s application.
+    pub(crate) fn new(
+        generation: PeerGeneration,
+        listener: bool,
+        window: u64,
+        wrong: Option<Wrong>,
+    ) -> Self {
         Self {
             run: generation.0.0.get(),
+            listener,
             outpost: window != 0,
             window,
             wrong,
@@ -274,13 +441,13 @@ impl Fake {
             && let Some(job) = worker.waiting.pop_front()
         {
             let takes = match &job {
-                Job::Batch(number, _) if !self.side.open.contains(number) => continue,
-                Job::Batch(number, _) if matches!(place, Place::Reading(_)) => {
+                Job::Ask(number, _) if !self.side.open.contains(number) => continue,
+                Job::Ask(number, _) if matches!(place, Place::Reading(_)) => {
                     Takes::Application(*number)
                 }
 
                 Job::Speak(..) => Takes::Voice,
-                Job::Batch(..) => Takes::Windows,
+                Job::Ask(..) => Takes::Windows,
             };
             self.calls = self.calls.saturating_add(1);
             worker.running = Some((self.calls, job));
@@ -297,7 +464,7 @@ impl Fake {
         });
         let Some((place, job)) = done else { return };
         match job {
-            Job::Batch(number, batch) => self.ran(number, &batch, gone),
+            Job::Ask(number, asked) => self.ran(number, &asked, gone),
 
             Job::Speak(utterance, _) => {
                 let mark = SpeechProgress::Mark { utterance, mark: 0 };
@@ -311,7 +478,7 @@ impl Fake {
     /// Core stops a request in another's way: a worker stuck in its call is
     /// abandoned to it, with the objects it has. Returns whether one was.
     fn stop(&mut self, number: RequestNumber) -> bool {
-        let is = |job: &Job| matches!(job, Job::Batch(running, _) if *running == number);
+        let is = |job: &Job| matches!(job, Job::Ask(running, _) if *running == number);
         let mut reading = self.workers.iter_mut();
         let stuck = reading.find_map(|(place, worker)| {
             let reads = matches!(place, Place::Reading(_));
@@ -361,42 +528,51 @@ impl Fake {
 
     // Its pipe.
 
-    /// Sends `answer` once its window has room. An event takes the place of
+    /// Sends `wrote` once its window has room. An event takes the place of
     /// one that still waits.
-    fn send(&mut self, answer: Answer) {
-        let event = |answer: &Answer| match &answer.part {
-            Part::Item {
-                item: Item::Event(tell),
-                ..
-            } => Some((answer.number, tell.kind)),
-            _ => None,
-        };
-        let new = event(&answer);
+    fn send(&mut self, wrote: Wrote) {
+        let new = wrote.event();
         self.waiting
-            .retain(|old| new.is_none() || event(old) != new);
-        self.waiting.push_back(answer);
+            .retain(|old| new.is_none() || old.event() != new);
+        self.waiting.push_back(wrote);
     }
 
-    fn item(&mut self, of: RequestNumber, item: Item) {
-        self.send(fixtures::item(of, 1, item));
+    /// Sends the answer `answer`, as its pair writes it.
+    fn answer(&mut self, answer: Answer<Results>) {
+        let wrote = self.steps_answer(answer);
+        self.send(wrote);
     }
 
-    /// Puts `answer` on the pipe, unless Core has ended its request.
-    fn post(&mut self, mut answer: Answer) {
-        if !self.side.open.contains(&answer.number) {
+    /// The steps answer `answer`, as its pair writes it.
+    fn steps_answer(&self, answer: Answer<Results>) -> Wrote {
+        if self.listener {
+            Wrote::Listener(fixtures::listener(answer))
+        } else {
+            Wrote::Outpost(fixtures::outpost(answer))
+        }
+    }
+
+    /// Puts `wrote` on the pipe, unless Core has ended its request or the
+    /// follow it is of.
+    fn post(&mut self, mut wrote: Wrote) {
+        let open = match wrote.of() {
+            Of::Answer(number) | Of::Follow(number) => self.side.open.contains(&number),
+            Of::Nothing => true,
+        };
+        if !open {
             return;
         }
-        self.side.send(&mut answer);
+        wrote.sent(&mut self.side);
         if self.is(Wrong::Miscounts) {
             self.side.counted.count();
         }
-        self.does.push(Does::Send(answer));
+        self.does.push(Does::Send(wrote));
     }
 
-    fn read(&mut self, mut message: ToPeer) {
+    fn read(&mut self, mut message: Sent) {
         let before = self.side.kept.clone();
         let open = self.side.open.clone();
-        if let Err(how) = self.side.read(&mut message) {
+        if let Err(how) = message.read(&mut self.side) {
             self.broke(Rule::Protocol, how);
         }
         match self.wrong {
@@ -406,34 +582,41 @@ impl Fake {
             _ => {}
         }
         match message {
-            ToPeer::Ask(ask) => {
-                let Asked::Batch(batch) = ask.ask;
-                self.ask(ask.number, batch);
-            }
-            ToPeer::Cancel(cancel) => {
+            Sent::Ask { number, asked, .. } => self.ask(number, asked),
+            Sent::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
                     if reason == CancelReason::ForegroundStop && self.stop(number) {
                         self.does.push(Does::Stopped(!open.contains(&number)));
                     }
                 }
             }
-            // The simulated listener tells of no process, so Core has it watch
-            // none; a simulated outpost reads the application of its window.
-            ToPeer::HeldView(_) | ToPeer::Watch(_) | ToPeer::Assign(_) => {}
+            // The simulated listener tells of no process, so Core has it
+            // watch its own alone, which runs as long as Core; a simulated
+            // outpost reads the application of its window.
+            Sent::Held(_) | Sent::Other => {}
         }
     }
 
-    fn ask(&mut self, number: RequestNumber, batch: Batch) {
-        let pings = matches!(batch.steps(), [Op::Ping(_)]);
-        if pings && !self.is(Wrong::PingsItsWorker) {
-            self.ran(number, &batch, false);
-        } else if follows(&batch) {
-            self.begin(Place::Registering, Job::Batch(number, batch));
-        } else {
-            let mut named = batch.steps().iter().filter_map(names);
-            let of = named.find_map(|id| self.elements.get(&id));
-            let place = Place::Reading(of.map_or(Pid(0), |(_, pid)| *pid));
-            self.begin(place, Job::Batch(number, batch));
+    fn ask(&mut self, number: RequestNumber, asked: Asked) {
+        match asked {
+            Asked::Ping | Asked::Barrier if !self.is(Wrong::PingsItsWorker) => {
+                self.ran(number, &asked, false);
+            }
+            // The listener's filters are answered once its start's
+            // registrations are made, which the registering worker stands
+            // for.
+            Asked::Follow(_) | Asked::Filters(_) => {
+                self.begin(Place::Registering, Job::Ask(number, asked));
+            }
+            Asked::Steps(ref batch) => {
+                let mut named = batch.steps().iter().filter_map(names);
+                let of = named.find_map(|id| self.elements.get(&id));
+                let place = Place::Reading(of.map(|(_, pid)| *pid));
+                self.begin(place, Job::Ask(number, asked));
+            }
+            Asked::Ping | Asked::Barrier => {
+                self.begin(Place::Reading(None), Job::Ask(number, asked));
+            }
         }
     }
 
@@ -442,9 +625,9 @@ impl Fake {
         fixtures::sent(self.minted, self.window)
     }
 
-    /// Answers `batch`, if Core still awaits it: a worker's answer after its
-    /// batch was cancelled keeps nothing and opens no follow.
-    fn ran(&mut self, number: RequestNumber, batch: &Batch, gone: bool) {
+    /// Answers `asked`, if Core still awaits it: a worker's answer after
+    /// its request was cancelled keeps nothing and opens no follow.
+    fn ran(&mut self, number: RequestNumber, asked: &Asked, gone: bool) {
         if !self.side.open.contains(&number) {
             if self.is(Wrong::KeepsUnsent) {
                 let unsent = Position(NonZeroU64::MAX);
@@ -453,38 +636,75 @@ impl Fake {
             }
             return;
         }
-        if let Some(of) = batch.watch() {
-            self.watch(number, of, gone);
-            return;
-        }
-        let pings = matches!(batch.steps(), [Op::Ping(_)]);
-        if self.is(Wrong::SaysAborted) && !pings {
-            let aborted = Outcome::Ended(EndReason::Aborted(AbortedBy::Command));
-            self.send(fixtures::ended(number, aborted));
+        let batch = match asked {
+            Asked::Steps(batch) => batch,
+            Asked::Follow(follow) => {
+                self.watch(number, follow, gone);
+                return;
+            }
+            Asked::Filters(_) => {
+                self.filtered = true;
+                let set = Outcome::Result(ListenerResult::FiltersSet);
+                self.send(Wrote::Listener(FromListener::Answer(Answer {
+                    number,
+                    outcome: set,
+                })));
+                return;
+            }
+            Asked::Ping => {
+                let vitals = Vitals {
+                    stalled: false,
+                    abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
+                };
+                let wrote = if self.listener {
+                    let outcome = Outcome::Result(ListenerResult::Pong(vitals));
+                    Wrote::Listener(FromListener::Answer(Answer { number, outcome }))
+                } else {
+                    let outcome = Outcome::Result(OutpostResult::Pong(vitals));
+                    Wrote::Outpost(FromOutpost::Answer(Answer { number, outcome }))
+                };
+                self.send(wrote);
+                return;
+            }
+            Asked::Barrier => {
+                let wrote = if self.listener {
+                    let outcome = Outcome::Result(ListenerResult::Idle);
+                    Wrote::Listener(FromListener::Answer(Answer { number, outcome }))
+                } else {
+                    let outcome = Outcome::Result(OutpostResult::Idle);
+                    Wrote::Outpost(FromOutpost::Answer(Answer { number, outcome }))
+                };
+                self.send(wrote);
+                return;
+            }
+        };
+        if self.is(Wrong::Refuses) {
+            self.answer(fixtures::ended(number, Outcome::Refused));
             return;
         }
         if self.is(Wrong::AnswersTwice) {
             // Past its own side, which knows better.
             let none = Results { steps: Vec::new() };
             let again = fixtures::ended(number, Outcome::Result(none));
+            let again = self.steps_answer(again);
             self.does.push(Does::Send(again));
         }
         let steps = batch.steps().iter();
         let steps = steps.map(|step| self.did_step(step, gone)).collect();
-        self.send(fixtures::ended(number, Outcome::Result(Results { steps })));
+        self.answer(fixtures::ended(number, Outcome::Result(Results { steps })));
     }
 
     /// Opens the follow `number`, or ends it with its object gone.
-    fn watch(&mut self, number: RequestNumber, of: &Followed, gone: bool) {
-        if let Followed::Object { node, .. } = of {
-            let id = node.id();
-            if gone || !self.side.kept.contains_key(&id) || self.lost.contains(&id) {
-                self.send(fixtures::ended(number, Outcome::NotThere));
-            } else {
-                self.nodes.insert(number);
-            }
+    fn watch(&mut self, number: RequestNumber, follow: &Follow, gone: bool) {
+        let id = follow.node.id();
+        if gone || !self.side.kept.contains_key(&id) || self.lost.contains(&id) {
+            let outcome = Outcome::NotThere;
+            self.send(Wrote::Outpost(FromOutpost::Answer(Answer {
+                number,
+                outcome,
+            })));
         } else {
-            self.desktop = Some(number);
+            self.nodes.insert(number);
         }
     }
 
@@ -501,19 +721,8 @@ impl Fake {
             return StepOutcome::NotThere(Missing::Object);
         }
         StepOutcome::Done(match op {
-            Op::Ping(_) => Done::Ping(Vitals {
-                stalled: false,
-                abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
-            }),
-            Op::Follow(_) => {
-                let open = self.desktop.filter(|open| self.side.open.contains(open));
-                if open.is_none() {
-                    return StepOutcome::NotThere(Missing::Object);
-                }
-                Done::Follow(())
-            }
             _ if gone => return StepOutcome::NotThere(Missing::Object),
-            _ if self.is(Wrong::Malformed) => Done::Follow(()),
+            _ if self.is(Wrong::Malformed) => Done::TakeFocus(()),
             Op::Read(read) => {
                 let runtime_id = named.and_then(|id| self.elements.get(&id));
                 let value = runtime_id.map(|(id, _)| PropertyValue::RuntimeId(id.clone()));
@@ -531,37 +740,43 @@ impl Fake {
         })
     }
 
-    /// Tells Core what happened under each follow that hears of it.
+    /// Tells Core what happened: the listener once its filters are set, or
+    /// its exit at once, and an outpost under each follow that hears of it.
     fn tell(&mut self, of: Pid, happened: Happened) {
-        let desktop = self.desktop.into_iter();
+        let listens = self.listener && self.filtered;
         match happened {
             Happened::Exited(pid) => {
-                for follow in desktop {
-                    self.item(follow, Item::ProcessExited(crate::jobs::run(pid)));
+                if self.listener {
+                    let run = crate::jobs::run(pid);
+                    self.send(Wrote::Listener(FromListener::ProcessExited(run)));
                 }
                 for follow in std::mem::take(&mut self.nodes) {
-                    let ended = Outcome::Ended(EndReason::FollowEnded);
-                    self.send(fixtures::ended(follow, ended));
+                    let ended = Outcome::Ended;
+                    self.send(Wrote::Outpost(FromOutpost::Answer(Answer {
+                        number: follow,
+                        outcome: ended,
+                    })));
                 }
             }
             Happened::Focus => {
-                for follow in desktop {
+                if listens {
                     // A UI Automation focus is Core's own job, whose reads
                     // this fake does not answer; a selection stands for an
-                    // element's event of the desktop's follow, which the probe
+                    // element's event the listener tells, which the probe
                     // takes in order.
-                    self.event(of, fixtures::tell(EventKind::Selection, 0), follow);
+                    self.event(of, fixtures::tell(EventKind::Selection, 0), None);
                 }
             }
             Happened::Foreground => {
-                for follow in desktop {
-                    self.event(of, fixtures::foreground(self.window), follow);
+                if listens {
+                    self.event(of, fixtures::foreground(self.window), None);
                 }
             }
             Happened::Changed => {
                 self.nodes.retain(|follow| self.side.open.contains(follow));
                 for follow in self.nodes.clone() {
-                    self.event(of, fixtures::tell(EventKind::NameChange, 0), follow);
+                    let tell = fixtures::tell(EventKind::NameChange, 0);
+                    self.event(of, tell, Some(follow));
                 }
             }
         }
@@ -572,7 +787,7 @@ impl Fake {
         reason = "a run mints far fewer ids than a runtime id's part holds, and an id that \
                   saturated or wrapped would stand for another element"
     )]
-    fn event(&mut self, process: Pid, tell: Tell, of: RequestNumber) {
+    fn event(&mut self, process: Pid, tell: Tell, follow: Option<RequestNumber>) {
         let token = self.mint();
         let parts = [self.run, self.minted];
         let parts = parts.map(|part| i32::try_from(part).expect("a run is short"));
@@ -580,13 +795,14 @@ impl Fake {
         let whose = (runtime_id.clone(), process);
         self.elements.insert(token.id(), whose);
         let object = Told::Element { token, runtime_id };
-        self.item(
-            of,
-            Item::Event(Box::new(Tell {
-                process: ProcessKey::Run(crate::jobs::run(process)),
-                object,
-                ..tell
-            })),
-        );
+        let tell = Box::new(Tell {
+            process: ProcessKey::Run(crate::jobs::run(process)),
+            object,
+            ..tell
+        });
+        self.send(match follow {
+            Some(follow) => Wrote::Outpost(FromOutpost::Event { follow, tell }),
+            None => Wrote::Listener(FromListener::Event(tell)),
+        });
     }
 }

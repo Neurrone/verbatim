@@ -4,10 +4,10 @@
 use super::super::batch::{
     Activate, Ancestors, Batch, BatchStep, Before, Candidates, Caret, CaretWait, Check,
     ComparePoints, CompareSelection, Condition, Descendants, EffectTest, FindText, Holds, IsOneOf,
-    Locate, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS,
-    MAX_WHOLE_UNITS, MIN_POLL_US, Malformed, Move, MoveBySentence, Op, Point, PointOf, Read,
-    ReadColours, ReadRange, ReadText, Related, Sealed, Select, StepHolds, StepPlace, Subject, Test,
-    TakeFocus, TextCondition, Through, View, Visible, WaitForCaret, Walk, ListenerBatch,
+    ListenerBatch, Locate, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES,
+    MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, Malformed, Move, MoveBySentence, Op, Point, PointOf,
+    Read, ReadColours, ReadRange, ReadText, Related, Sealed, Select, StepHolds, StepPlace, Subject,
+    TakeFocus, Test, TextCondition, Through, View, Visible, WaitForCaret, Walk,
 };
 use super::super::fixtures::sent;
 use super::super::{Anchor, Baseline, IdRef};
@@ -449,7 +449,13 @@ fn a_batch_with_an_outposts_step_is_no_listeners() {
     assert!(ListenerBatch::try_from(batch).is_err());
     assert!(serde_json::from_str::<ListenerBatch>(&text).is_err());
     assert!(serde_json::from_str::<Batch>(&text).is_ok());
-    let read = Batch::new(vec![Visible { subject: Subject::Focus(Sealed::fixture()) }.into()]).unwrap();
+    let read = Batch::new(vec![
+        Visible {
+            subject: Subject::Focus(Sealed::fixture()),
+        }
+        .into(),
+    ])
+    .unwrap();
     let text = serde_json::to_string(&read).unwrap();
     let listener = ListenerBatch::try_from(read).unwrap();
     assert_eq!(serde_json::to_string(&listener).unwrap(), text);

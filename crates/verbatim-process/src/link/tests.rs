@@ -16,6 +16,17 @@ const BOUND: Duration = Duration::from_secs(10);
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Note(u32);
 
+/// A message of another pair's.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Word(String);
+
+/// What Core's inbox takes of either pair.
+#[derive(Debug, PartialEq, Eq)]
+enum Either {
+    Note(Note),
+    Word(Word),
+}
+
 fn generation(number: u64) -> PeerGeneration {
     PeerGeneration(RequestNumber(NonZeroU64::new(number).expect("not zero")))
 }
@@ -226,13 +237,13 @@ fn a_message_round_trips_through_the_codec_and_a_raw_section_is_refused() {
 
 /// Core's side of a test: the I/O thread's port and set, and Core's port,
 /// driven by the test's thread.
-struct CoreEnd {
-    io: RootPort<ReadControl>,
-    set: ReadSet<Note, Arrived<Note>>,
-    core: RootPort<Arrived<Note>>,
+struct CoreEnd<M> {
+    io: RootPort<ReadControl<M>>,
+    set: ReadSet<M, Arrived<M>>,
+    core: RootPort<Arrived<M>>,
 }
 
-impl CoreEnd {
+impl<M: std::fmt::Debug + PartialEq> CoreEnd<M> {
     fn new() -> Self {
         let core = RootPort::new().expect("Core's port");
         Self {
@@ -243,7 +254,7 @@ impl CoreEnd {
     }
 
     /// Hands the I/O thread a control item through its inbox.
-    fn control(&mut self, item: ReadControl) {
+    fn control(&mut self, item: ReadControl<M>) {
         self.io.inbox().send(item).expect("sent");
         self.turn();
     }
@@ -262,7 +273,7 @@ impl CoreEnd {
     }
 
     /// What Core's inbox holds now.
-    fn arrived(&mut self) -> Vec<Arrived<Note>> {
+    fn arrived(&mut self) -> Vec<Arrived<M>> {
         match self.core.wait(Some(Duration::ZERO)).expect("waited") {
             Woke::Inbox(items) => items,
             Woke::Due => Vec::new(),
@@ -272,7 +283,7 @@ impl CoreEnd {
 
     /// Turns the I/O thread until `generation`'s end has reached Core,
     /// and returns everything that did.
-    fn until_ended(&mut self, generation: PeerGeneration) -> Vec<Arrived<Note>> {
+    fn until_ended(&mut self, generation: PeerGeneration) -> Vec<Arrived<M>> {
         let mut arrived = Vec::new();
         while !arrived.contains(&Arrived::Ended(generation)) {
             self.turn();
@@ -294,7 +305,7 @@ fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
         Ok(())
     });
     let peer_one = generation(5);
-    end.control(ReadControl::Open(peer_one, ours));
+    end.control(ReadControl::Open(peer_one, ours, decode::<Note>));
     assert!(end.set.holds(peer_one));
     let arrived = end.until_ended(peer_one);
     peer.join().expect("the peer ends").expect("written");
@@ -312,6 +323,47 @@ fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
     assert_eq!(end.arrived(), [], "nothing after the end");
 }
 
+/// Each pipe's frames are decoded once, by the decode it was opened with,
+/// as its peer's pair's: the same frames on two pipes come out as each
+/// one's pair, and a frame of the other pair's is undecoded.
+#[test]
+fn each_pipe_decodes_its_frames_as_its_own_pairs() {
+    let mut end = CoreEnd::new();
+    let mut opened = Vec::new();
+    let notes: Decode<Either> = |parts| decode(parts).map(Either::Note);
+    let words: Decode<Either> = |parts| decode(parts).map(Either::Word);
+    for (number, decode) in [(8, notes), (9, words)] {
+        let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        thread::spawn(move || -> io::Result<()> {
+            let mut writer = BlockingWriter::new(theirs)?;
+            std::io::Write::write_all(&mut writer, &encode(&Note(1))?)?;
+            std::io::Write::write_all(&mut writer, &encode(&Word("one".to_owned()))?)
+        })
+        .join()
+        .expect("the peer ends")
+        .expect("written");
+        let peer = generation(number);
+        end.control(ReadControl::Open(peer, ours, decode));
+        opened.push(end.until_ended(peer));
+    }
+    let (notes, words) = (generation(8), generation(9));
+    assert_eq!(
+        opened,
+        [
+            vec![
+                Arrived::Message(notes, Either::Note(Note(1))),
+                Arrived::Undecoded(notes),
+                Arrived::Ended(notes),
+            ],
+            vec![
+                Arrived::Undecoded(words),
+                Arrived::Message(words, Either::Word(Word("one".to_owned()))),
+                Arrived::Ended(words),
+            ],
+        ]
+    );
+}
+
 #[test]
 fn a_frame_cut_by_the_pipes_end_is_the_end() {
     let mut end = CoreEnd::new();
@@ -327,7 +379,7 @@ fn a_frame_cut_by_the_pipes_end_is_the_end() {
     .expect("the peer ends")
     .expect("written");
     let peer_one = generation(6);
-    end.control(ReadControl::Open(peer_one, ours));
+    end.control(ReadControl::Open(peer_one, ours, decode::<Note>));
     assert_eq!(
         end.until_ended(peer_one),
         [
@@ -342,7 +394,7 @@ fn close_cancels_the_read_in_flight_and_the_set_no_longer_holds_the_pipe() {
     let mut end = CoreEnd::new();
     let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
     let peer_one = generation(7);
-    end.control(ReadControl::Open(peer_one, ours));
+    end.control(ReadControl::Open(peer_one, ours, decode::<Note>));
     // The posted wake starts the read, which waits: the peer has written
     // nothing.
     end.turn();

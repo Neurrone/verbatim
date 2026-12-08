@@ -14,16 +14,18 @@ use verbatim_core_rewrite::probe::{self, Happened as Told};
 use verbatim_core_rewrite::{ChildKind, Driver, Input, Integrity, Peer, SpeechProgress};
 use verbatim_model::peer::batch::{Missing, Results, StepOutcome};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_model::peer::fixtures::Of;
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
-    Answer, Item, Outcome, Part, PeerGeneration, ProcessRun, RequestNumber, Time,
+    FromListener, FromOutpost, ListenerResult, Outcome, OutpostResult, PeerGeneration, ProcessRun,
+    RequestNumber, Tell, Time,
 };
 use verbatim_model::{KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 
 use crate::Process;
 use crate::check::{Broken, Report, Reports, Rule, Wrong};
 use crate::choices::{Choices, Chooser, Stream};
-use crate::fake::{Does, Fake, Happened, Heard, Takes};
+use crate::fake::{Does, Fake, Happened, Heard, Takes, Wrote};
 use crate::jobs::{self, Awaits, Read, Then};
 use crate::world::{App, Keyboard};
 
@@ -118,14 +120,19 @@ impl Running {
     /// Whether its answer to `number` is on its way.
     fn answers(&self, number: RequestNumber) -> bool {
         let mut from = self.from.iter();
-        from.any(|(_, it)| matches!(it, Input::Answer(_, answer) if answer.number == number))
+        from.any(|(_, it)| match it {
+            Input::Listener(_, FromListener::Answer(answer)) => answer.number == number,
+            Input::Outpost(_, FromOutpost::Answer(answer)) => answer.number == number,
+            _ => false,
+        })
     }
 }
 
 /// An event Core took.
 pub(crate) struct Took {
     pub(crate) from: PeerGeneration,
-    pub(crate) watch: RequestNumber,
+    /// The follow it came under, `None` for the listener's.
+    pub(crate) watch: Option<RequestNumber>,
     pub(crate) event: Told,
     /// Whether Core ended its watch before it was next idle.
     pub(crate) dropped: bool,
@@ -555,20 +562,33 @@ impl Sim {
             return;
         };
         match &mut input {
-            Input::Answer(_, answer) => {
-                let open = peer.side.open.contains(&answer.number);
-                peer.side.send(answer);
-                match &answer.part {
-                    Part::Item { item, .. } if open => {
-                        self.item(generation, answer.number, item);
+            Input::Listener(_, message) => {
+                let of = Of::listener(message);
+                let open = peer.side.send(message, of);
+                match message {
+                    FromListener::Event(tell) => self.took(generation, None, tell),
+                    FromListener::ProcessExited(run) => self.free.push(run.pid),
+                    FromListener::Answer(answer) => {
+                        if let Outcome::Result(ListenerResult::Steps(results)) = &answer.outcome {
+                            self.released(open, answer.number, results);
+                        }
                     }
-                    // Core asks about a node before it cancels the requests
-                    // that name the one it let go of.
-                    Part::Final(Outcome::Result(results)) if open && names_released(results) => {
-                        let how = format!("{answer:?} answers a request Core awaits");
-                        self.broke(Rule::Protocol, how);
+                    FromListener::Process(_) => {}
+                }
+            }
+            Input::Outpost(_, message) => {
+                let of = Of::outpost(message);
+                let open = peer.side.send(message, of);
+                match message {
+                    FromOutpost::Event { follow, tell } if open => {
+                        self.took(generation, Some(*follow), tell);
                     }
-                    _ => {}
+                    FromOutpost::Answer(answer) => {
+                        if let Outcome::Result(OutpostResult::Steps(results)) = &answer.outcome {
+                            self.released(open, answer.number, results);
+                        }
+                    }
+                    FromOutpost::Event { .. } => {}
                 }
             }
             Input::PipeEnded(_) => drop(self.peers.remove(&generation)),
@@ -583,41 +603,46 @@ impl Sim {
         self.feed(input);
     }
 
-    /// Core takes an item it awaits.
-    fn item(&mut self, from: PeerGeneration, watch: RequestNumber, item: &Item) {
-        match item {
-            Item::ProcessExited(run) => self.free.push(run.pid),
-            Item::Event(tell) => {
-                let to = match &tell.object {
-                    verbatim_model::peer::Told::Element { token, .. } => {
-                        Some(format!("{:?} of {from:?}", token.id()))
-                    }
-                    _ => None,
-                };
-                let kind = tell.kind;
-                self.told.push(Took {
-                    from,
-                    watch,
-                    event: Told::new(kind, to),
-                    dropped: false,
-                });
-                let awaited = self.core.dump().awaited();
-                let answers = |peer: &Running| awaited.is_some_and(|it| peer.answers(it));
-                if self.peers.values().any(answers) {
-                    self.reached.insert(Fault::Between);
-                }
+    /// Core asks about a node before it cancels the requests that name the
+    /// one it let go of, so no answer to a request it awaits finds one
+    /// released.
+    fn released(&mut self, open: bool, number: RequestNumber, results: &Results) {
+        if open && names_released(results) {
+            let how = format!("{number:?} answers a request Core awaits with {results:?}");
+            self.broke(Rule::Protocol, how);
+        }
+    }
+
+    /// Core takes an event, of the follow `watch` or the listener's.
+    fn took(&mut self, from: PeerGeneration, watch: Option<RequestNumber>, tell: &Tell) {
+        let to = match &tell.object {
+            verbatim_model::peer::Told::Element { token, .. } => {
+                Some(format!("{:?} of {from:?}", token.id()))
             }
-            Item::Process(_) => {}
+            _ => None,
+        };
+        let kind = tell.kind;
+        self.told.push(Took {
+            from,
+            watch,
+            event: Told::new(kind, to),
+            dropped: false,
+        });
+        let awaited = self.core.dump().awaited();
+        let answers = |peer: &Running| awaited.is_some_and(|it| peer.answers(it));
+        if self.peers.values().any(answers) {
+            self.reached.insert(Fault::Between);
         }
     }
 
     // Peers.
 
     fn start(&mut self, generation: PeerGeneration, stream: Stream, window: u64) {
+        let listener = stream == Stream::Listener;
         let running = Running {
             stream,
             window,
-            fake: Some(Fake::new(generation, window, self.profile.wrong)),
+            fake: Some(Fake::new(generation, listener, window, self.profile.wrong)),
             frozen: false,
             to: Pipe::new(),
             from: Pipe::new(),
@@ -642,7 +667,7 @@ impl Sim {
         }
         for does in does {
             match does {
-                Does::Send(answer) => self.send(generation, stream, answer),
+                Does::Send(wrote) => self.send(generation, stream, wrote),
                 Does::Begin(call, takes) => {
                     let at = self.returns_at(stream, takes);
                     self.later.push((at, Later::Call(generation, call, takes)));
@@ -668,18 +693,21 @@ impl Sim {
         }
     }
 
-    fn send(&mut self, generation: PeerGeneration, stream: Stream, answer: Answer) {
+    fn send(&mut self, generation: PeerGeneration, stream: Stream, wrote: Wrote) {
         self.unready.remove(&generation);
-        match &answer.part {
-            Part::Final(_) if !self.ended.insert((generation, answer.number)) => {
-                let how = format!("{:?} was answered twice", answer.number);
-                self.broke(Rule::OneEnding, how);
-            }
-            _ => {}
+        if let Of::Answer(number) = wrote.of()
+            && !self.ended.insert((generation, number))
+        {
+            let how = format!("{number:?} was answered twice");
+            self.broke(Rule::OneEnding, how);
         }
         let at = after(self.now, self.chooser.pick(stream, &PIPES));
+        let input = match wrote {
+            Wrote::Listener(message) => Input::Listener(generation, message),
+            Wrote::Outpost(message) => Input::Outpost(generation, message),
+        };
         if let Some(peer) = self.peers.get_mut(&generation) {
-            put(&mut peer.from, at, Input::Answer(generation, answer));
+            put(&mut peer.from, at, input);
         }
     }
 

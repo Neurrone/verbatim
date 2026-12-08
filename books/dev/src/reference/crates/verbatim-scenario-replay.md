@@ -113,7 +113,8 @@ never returns from a job that goes on for ever without waiting.
   hears the UI Automation events of each object Core watches, from the time its
   worker registers for them: the caret's moves, the changes of the properties NVDA
   follows on a focus, and for the extended group the text's.
-- The supervisor starts each reader at once. It and the speech process keep the
+- Core's shell starts each reader at once, and gives each the messages of its
+  pair and state. It and the speech process keep the
   protocol's rules, through `verbatim-model`'s `fixtures::Side`.
 - Core's shell answers from the world which windows are hung and which are in
   use.
@@ -121,7 +122,7 @@ never returns from a job that goes on for ever without waiting.
 Anything else stops the run with a panic that names it, the time and the step:
 Shift pausing speech, a sound, the clipboard, a watch on a terminal or on an extra object
 such as the parent of a slider's thumb, a desktop event that brings a payload, foreground events of the shell alone, and whatever would end a reader. So does a defect, a malformed
-message, or an item no feature takes.
+message, or an event no feature takes.
 
 ## Limits
 

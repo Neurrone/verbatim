@@ -10,8 +10,7 @@ use verbatim_model::peer::batch::{
     Ancestry, CaretAt, Chunk, Chunks, Done, NodeRead, Results, StepOutcome, Waited, WalkEnd,
 };
 use verbatim_model::peer::{
-    FromListener, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
-    fixtures,
+    FromListener, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, fixtures,
 };
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 
@@ -82,8 +81,7 @@ fn process(rig: &mut Rig, pid: u32) {
 
 /// The listener tells that process `pid`'s run exited.
 fn exited(rig: &mut Rig, pid: u32) {
-    rig.tells(FromListener::ProcessExited(run(pid)))
-        .nothing();
+    rig.tells(FromListener::ProcessExited(run(pid))).nothing();
 }
 
 /// Control `number` in a window of `owner`, which serves it.
@@ -335,10 +333,7 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
     process(&mut rig, 70);
     process(&mut rig, 71);
     // The console host serves the window; Windows names cmd its owner.
-    assert_eq!(
-        focuses(&mut rig, 1, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let mut read = in_process(1, (70, "conhost"));
     read.window.program = ProgramOf::Owner(program((71, "cmd")));
     let steps = vec![
@@ -368,10 +363,7 @@ fn two_processes_under_one_name_share_its_trigger() {
         committed(Some("profiles notepad"), false)
     );
     // The other Notepad process: the stack is the same, and not told again.
-    assert_eq!(
-        commit(&mut rig, 2, &[NOTEPAD_TOO]),
-        committed(None, true)
-    );
+    assert_eq!(commit(&mut rig, 2, &[NOTEPAD_TOO]), committed(None, true));
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
 }
 
@@ -404,10 +396,7 @@ fn a_program_whose_name_was_not_read_enters_none() {
     // The focus's window's owner could not be read, and its ancestor's is
     // one Windows lets no one open, so its name was not read. The program
     // whose reader told the focus, 40, is Notepad, which names neither.
-    assert_eq!(
-        focuses(&mut rig, 1, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let mut read = in_process(1, (54, ""));
     read.window.program = ProgramOf::Unreadable;
     let mut ancestor = in_process(11, (55, ""));
@@ -512,10 +501,7 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
         ]
     );
     // The settings window, opened from Notepad, keeps Notepad's profile.
-    assert_eq!(
-        commit(&mut rig, 2, &[VERBATIM]),
-        committed(None, true)
-    );
+    assert_eq!(commit(&mut rig, 2, &[VERBATIM]), committed(None, true));
     let held = Hold::Held {
         names: vec![told("notepad"), told("explorer")],
         say_all: false,

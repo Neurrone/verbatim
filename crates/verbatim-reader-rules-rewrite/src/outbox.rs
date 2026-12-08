@@ -112,8 +112,7 @@ impl<M: Outgoing> Outbox<M> {
         if let Some(key) = message.merge_key() {
             let of = message.of();
             let waiting = self.waiting.iter().enumerate().rev();
-            let mut since =
-                waiting.take_while(|(_, held)| !matches!(held.of(), Of::Answer(_)));
+            let mut since = waiting.take_while(|(_, held)| !matches!(held.of(), Of::Answer(_)));
             let older =
                 since.find(|(_, held)| held.of() == of && held.merge_key().as_ref() == Some(&key));
             let place = older.map(|(place, _)| place);
@@ -277,7 +276,9 @@ mod tests {
             window: window(1),
         };
         let first = reader.ids.keep(slot, lent("first"), RuntimeId(vec![42, 1]));
-        let second = reader.ids.keep(slot, lent("second"), RuntimeId(vec![42, 1]));
+        let second = reader
+            .ids
+            .keep(slot, lent("second"), RuntimeId(vec![42, 1]));
         let third = reader.ids.keep(slot, lent("third"), RuntimeId(vec![42, 1]));
         reader.send(name_change(&first));
         reader.end(request(2), Outcome::NotThere);
@@ -291,7 +292,9 @@ mod tests {
         };
         reader.send(other);
         let effects = reader.finish();
-        let sent = effects.iter().filter(|effect| matches!(effect, Effect::Send(_)));
+        let sent = effects
+            .iter()
+            .filter(|effect| matches!(effect, Effect::Send(_)));
         assert_eq!(sent.count(), 4, "{}", text(&effects));
     }
 }

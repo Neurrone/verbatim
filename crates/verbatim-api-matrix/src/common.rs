@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::batch::{EffectTest, MAX_BOUND_US, MIN_POLL_US};
+use verbatim_model::peer::Follow;
 use verbatim_model::peer::batch::{
     Ancestors, Batch, Caret, CaretWait, Done as StepDone, Op, Point, Read, ReadText, Redirect,
     Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::Follow;
 use verbatim_model::peer::ids::{Baseline, IdRef, NamesIds, Node};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, MsaaIds};

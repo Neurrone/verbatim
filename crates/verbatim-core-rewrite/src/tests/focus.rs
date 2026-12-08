@@ -6,8 +6,8 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Checked;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
 use verbatim_model::peer::{
-    Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProcessRun, ProgramOf,
-    ServedBy, Tell, Told, fixtures, step,
+    Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProcessRun, ProgramOf, ServedBy, Tell,
+    Told, fixtures, step,
 };
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
@@ -378,19 +378,13 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
         let mut rig = rig();
         first(&mut rig);
         let before = held(&mut rig);
-        assert_eq!(
-            focuses(&mut rig, 4, 1),
-            ["ask Listener Read Ancestors"]
-        );
+        assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
         fails(&mut rig).nothing();
         assert_eq!(held(&mut rig), before);
         assert_eq!(reacted(&mut rig), []);
         // The ping that `kept` sends to learn what the listener keeps.
         assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
-        assert_eq!(
-            focuses(&mut rig, 4, 1),
-            ["ask Listener Read Ancestors"]
-        );
+        assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
         assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
     }
 }
@@ -400,10 +394,7 @@ fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
     let mut rig = rig();
     first(&mut rig);
     let before = held(&mut rig);
-    assert_eq!(
-        focuses(&mut rig, 4, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
     rig.answer(APP, Outcome::NotResponding).nothing();
     assert_eq!(held(&mut rig), before);
@@ -430,11 +421,7 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
         first(&mut rig);
         let before = held(&mut rig);
         let tell = focus_tell(number, 1, Some(checked));
-        assert_eq!(
-            rig.heard(tell),
-            [""; 0],
-            "{number}"
-        );
+        assert_eq!(rig.heard(tell), [""; 0], "{number}");
         assert_eq!(held(&mut rig), before);
         assert_eq!(reacted(&mut rig), []);
     }
@@ -449,10 +436,7 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
 fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     let mut rig = rig();
     first(&mut rig);
-    assert_eq!(
-        focuses(&mut rig, 4, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
     let still = Checked {
         probe: None,
         keyboard_focus: None,
@@ -461,8 +445,7 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
             .collect(),
     };
     let back = focus_tell(1, 1, Some(still));
-    rig.heard(back)
-        .nothing();
+    rig.heard(back).nothing();
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
     let next = [
         "ask 40 Follow",
@@ -654,8 +637,7 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
             facet.process = Some(other_run().pid);
         }
     }
-    rig.heard(tell)
-        .nothing();
+    rig.heard(tell).nothing();
     let mut did = rig.pass(verbatim_model::HANDLING_DEADLINE);
     let ancestry = Ancestry {
         ancestors: Vec::new(),
@@ -973,10 +955,7 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
     ];
     for (identified_read, focused, has_node) in cases {
         let mut rig = rig();
-        assert_eq!(
-            focuses(&mut rig, 1, 1),
-            ["ask Listener Read Ancestors"]
-        );
+        assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
         let mut element = control(1, 1);
         if !identified_read {
             let id = PropertyId::RuntimeId;

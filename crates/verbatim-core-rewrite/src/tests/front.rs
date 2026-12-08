@@ -704,8 +704,7 @@ fn hears(rig: &mut Rig, program: u32, window: u64) {
         },
         ..fixtures::tell(EventKind::Selection, window)
     };
-    rig.heard(tell)
-        .nothing();
+    rig.heard(tell).nothing();
 }
 
 /// Asks the listener about the older or the newer of the last two elements.
@@ -824,8 +823,7 @@ fn a_watch_has_no_due_time_and_no_window_to_refuse_it_for() {
 fn an_outpost_that_ends_a_watch_is_kept() {
     let mut rig = in_window(1);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    rig.answer(APP, Outcome::Ended)
-        .nothing();
+    rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
     assert_eq!(rig.decisions, [ended]);
     assert_eq!(rig.woke(), []);

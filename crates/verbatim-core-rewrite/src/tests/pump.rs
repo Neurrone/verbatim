@@ -374,10 +374,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
 fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
     let mut rig = rig();
     probe::script([REFOCUSES]);
-    assert_eq!(
-        focuses(&mut rig, 1, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(
         hears(&mut rig, 1, 1, &[2, 3], WalkEnd::Top),
         ["ask 40 Read"]
@@ -423,9 +420,6 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
     );
     assert_eq!(held(&mut rig), live_said(1, Some(4), &[4, 5], &[4], None));
     reacted(&mut rig);
-    assert_eq!(
-        focuses(&mut rig, 6, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 6, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(rig.until, Some(super::focus::stops_at(&[4, 5])));
 }

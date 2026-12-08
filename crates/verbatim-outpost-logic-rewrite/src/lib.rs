@@ -237,7 +237,9 @@ impl<E: Clone> Outpost<E> {
             }) => {
                 self.reader.held(&held);
                 match ask {
-                    OutpostAsk::Steps(batch) => self.advance(Run::new(number, deadline, batch), now),
+                    OutpostAsk::Steps(batch) => {
+                        self.advance(Run::new(number, deadline, batch), now)
+                    }
                     OutpostAsk::Follow(follow) => {
                         // Core holds the node as long as the follow lasts.
                         let following = Request::Following(follow.node.id(), Follow::Opening);
@@ -288,9 +290,7 @@ impl<E: Clone> Outpost<E> {
         let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
             if let Ok(Opened { elements, .. }) = opened {
                 let elements = elements.into_iter().map(|followed| followed.element);
-                self.reader
-                    .crew
-                    .release(self.reading, elements.collect());
+                self.reader.crew.release(self.reading, elements.collect());
             }
             return;
         };

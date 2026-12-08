@@ -247,10 +247,7 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
     let exited = FromListener::ProcessExited(fixtures::RUN);
-    assert_eq!(
-        rig.tells(exited),
-        ["close gone", "say NotThere"]
-    );
+    assert_eq!(rig.tells(exited), ["close gone", "say NotThere"]);
     assert_eq!(rig.decisions, [Decision::Ended(APP, outpost)]);
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();

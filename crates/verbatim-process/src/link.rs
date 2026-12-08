@@ -16,7 +16,6 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
-use std::marker::PhantomData;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
@@ -441,13 +440,17 @@ pub fn decode<M: DeserializeOwned>(parts: Parts<'_>) -> Result<M, Undecoded> {
     serde_json::from_slice(body).map_err(|error| Undecoded(error.to_string()))
 }
 
+/// How a pipe's frames are decoded: as the message of the pair its peer
+/// writes, turned into the one type Core's inbox takes.
+pub type Decode<M> = fn(Parts<'_>) -> Result<M, Undecoded>;
+
 /// An item of Core's I/O thread's inbox: what has it read a peer's message
 /// pipe, or stop.
 #[derive(Debug)]
-pub enum ReadControl {
+pub enum ReadControl<M> {
     /// Read this peer's message pipe, Core's end, opened for overlapped
-    /// I/O.
-    Open(PeerGeneration, OwnedHandle),
+    /// I/O, decoding each frame by its peer's pair, where it is read.
+    Open(PeerGeneration, OwnedHandle, Decode<M>),
     /// Stop reading this peer's pipe: its read in flight is cancelled and
     /// its handle dropped.
     Close(PeerGeneration),
@@ -471,35 +474,35 @@ pub struct CoreGone;
 
 /// The message pipes Core's I/O thread reads, by generation: its own
 /// record, written only by it, from its inbox's [`ReadControl`] items and
-/// each pipe's end. Every frame read is decoded and sent to Core's inbox
-/// as an [`Arrived`] in the order read, a pipe's end after its last frame.
+/// each pipe's end. Every frame read is decoded once, by its pipe's
+/// [`Decode`], and sent to Core's inbox as an [`Arrived`] in the order
+/// read, a pipe's end after its last frame.
 pub struct ReadSet<M, T> {
     /// By port key, which is never used twice.
-    pipes: BTreeMap<usize, Pipe>,
+    pipes: BTreeMap<usize, Pipe<M>>,
     out: Inbox<T>,
-    message: PhantomData<fn() -> M>,
 }
 
 /// A pipe of a [`ReadSet`].
-enum Pipe {
-    /// Read, its frames handed on.
+enum Pipe<M> {
+    /// Read, its frames decoded by `decode` and handed on.
     Reading {
         generation: PeerGeneration,
         reader: PortReader,
+        decode: Decode<M>,
     },
     /// Closed with a read in flight, kept until the read's completion
     /// comes; nothing it brings is handed on.
     Cancelled { reader: PortReader },
 }
 
-impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
+impl<M, T: From<Arrived<M>>> ReadSet<M, T> {
     /// An empty set, handing what it reads to `out`, Core's inbox.
     #[must_use]
-    pub fn new(out: Inbox<T>) -> Self {
+    pub const fn new(out: Inbox<T>) -> Self {
         Self {
             pipes: BTreeMap::new(),
             out,
-            message: PhantomData,
         }
     }
 
@@ -516,7 +519,7 @@ impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
     /// # Errors
     ///
     /// Returns the error if the port's wait fails.
-    pub fn serve(mut self, port: &mut RootPort<ReadControl>) -> io::Result<()> {
+    pub fn serve(mut self, port: &mut RootPort<ReadControl<M>>) -> io::Result<()> {
         loop {
             let turned = match port.wait(None)? {
                 Woke::Inbox(items) => items
@@ -538,11 +541,11 @@ impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
     /// [`CoreGone`] once Core's inbox has gone.
     pub fn control(
         &mut self,
-        port: &mut RootPort<ReadControl>,
-        item: ReadControl,
+        port: &mut RootPort<ReadControl<M>>,
+        item: ReadControl<M>,
     ) -> Result<(), CoreGone> {
         match item {
-            ReadControl::Open(generation, pipe) => match port.associate(pipe) {
+            ReadControl::Open(generation, pipe, decode) => match port.associate(pipe) {
                 Ok(file) => {
                     let key = file.key();
                     self.pipes.insert(
@@ -550,6 +553,7 @@ impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
                         Pipe::Reading {
                             generation,
                             reader: PortReader::new(file),
+                            decode,
                         },
                     );
                     if let Err(error) = port.port().post(key) {
@@ -589,7 +593,7 @@ impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
     /// [`CoreGone`] once Core's inbox has gone.
     pub fn io(
         &mut self,
-        port: &RootPort<ReadControl>,
+        port: &RootPort<ReadControl<M>>,
         completion: &Completion,
     ) -> Result<(), CoreGone> {
         let Some(pipe) = self.pipes.get_mut(&completion.key) else {
@@ -609,12 +613,16 @@ impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
                 }
                 Ok(())
             }
-            Pipe::Reading { generation, reader } => {
-                let generation = *generation;
+            Pipe::Reading {
+                generation,
+                reader,
+                decode,
+            } => {
+                let (generation, decode) = (*generation, *decode);
                 let out = &self.out;
                 let mut gone = false;
                 let reading = reader.take(completion, port.port(), |parts| {
-                    let arrived = match decode::<M>(parts) {
+                    let arrived = match decode(parts) {
                         Ok(message) => Arrived::Message(generation, message),
                         Err(Undecoded(error)) => {
                             tracing::warn!(?generation, %error, "a peer's frame did not decode");

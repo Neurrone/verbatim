@@ -25,11 +25,11 @@ use super::{
 };
 use crate::machinery::driver::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
-use verbatim_model::peer::fixtures::Of;
 use crate::{
     Clipboard, Core, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, Speech,
     SpeechProgress, ToChild, WatchEnd, WorkDone,
 };
+use verbatim_model::peer::fixtures::Of;
 
 /// The read of `node`.
 fn read(node: u64) -> StepOutcome {
@@ -254,10 +254,7 @@ fn a_command_or_focus_ends_a_caret_watch_alone() {
             |rig| rig.tell(EventKind::UiaFocus, 1),
             Some(("Focus", "ask Listener Read Ancestors")),
         ),
-        (
-            |rig| rig.tell(EventKind::NameChange, 1),
-            None,
-        ),
+        (|rig| rig.tell(EventKind::NameChange, 1), None),
     ];
     for (arrives, by) in arrivals {
         let mut rig = reading(watches);
@@ -292,8 +289,7 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
         keyboard_focus: Some(Read::Answered(false)),
         kept: std::iter::empty().collect(),
     });
-    rig.heard(tell)
-        .nothing();
+    rig.heard(tell).nothing();
 }
 
 #[test]
@@ -486,8 +482,7 @@ fn a_watchs_ending_alone_is_logged_as_one() {
         r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
     );
     assert_eq!(rig.decisions, []);
-    rig.answer(APP, Outcome::Ended)
-        .nothing();
+    rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(watch, WatchEnd::Followed);
     assert_eq!(rig.decisions, [ended]);
     assert_eq!(rig.woke(), []);
@@ -518,8 +513,7 @@ fn a_watch_that_cannot_be_opened_ends_and_is_logged() {
             logged.insert(0, Decision::Malformed(outpost, Some(Malformed::Kind)));
         }
         assert_eq!(rig.decisions, logged);
-        rig.answer(APP, Outcome::Ended)
-            .nothing();
+        rig.answer(APP, Outcome::Ended).nothing();
         logged.push(Decision::Late(watch));
         assert_eq!(rig.decisions, logged);
         assert_eq!(rig.woke(), []);

@@ -37,8 +37,8 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Activate, CaretAt, CaretWait, Done, EffectTest, MIN_POLL_US, Op, Results, Sealed,
-    StepOutcome, Subject, Vitals,
+    Activate, CaretAt, CaretWait, Done, EffectTest, MIN_POLL_US, Op, Results, Sealed, StepOutcome,
+    Subject, Vitals,
 };
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::fixtures::{Of, Side};
@@ -362,7 +362,8 @@ impl Rig {
         let read = match &message {
             ToChild::Listener(ToListener::Cancel(cancel))
             | ToChild::Assigned(ToAssignedOutpost::Cancel(cancel)) => {
-                let cancelled: Vec<_> = cancel.cancelled.iter().map(|(number, _)| *number).collect();
+                let cancelled: Vec<_> =
+                    cancel.cancelled.iter().map(|(number, _)| *number).collect();
                 side.read(&cancel.held, None, &cancelled)
             }
             ToChild::Listener(ToListener::HeldView(held))
@@ -372,7 +373,9 @@ impl Rig {
                 Ok(())
             }
             ToChild::Listener(ToListener::Ask(_) | ToListener::Watch(_))
-            | ToChild::Unassigned(ToUnassignedOutpost::Assign(_) | ToUnassignedOutpost::Ping { .. })
+            | ToChild::Unassigned(
+                ToUnassignedOutpost::Assign(_) | ToUnassignedOutpost::Ping { .. },
+            )
             | ToChild::Assigned(ToAssignedOutpost::Ask(_)) => Ok(()),
         };
         read.expect("the protocol's rules are kept");
@@ -1005,9 +1008,15 @@ impl From<Outcome<Results>> for Reply {
 fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -> Said {
     let listener = rig.driver.serving(Peer::Listener) == Some(from);
     match (listener, reply) {
-        (true, Reply::Steps(outcome)) => fixtures::listener(fixtures::ended(number, outcome)).into(),
-        (false, Reply::Steps(outcome)) => fixtures::outpost(fixtures::ended(number, outcome)).into(),
-        (true, Reply::Pong(vitals)) => listened(number, Outcome::Result(ListenerResult::Pong(vitals))),
+        (true, Reply::Steps(outcome)) => {
+            fixtures::listener(fixtures::ended(number, outcome)).into()
+        }
+        (false, Reply::Steps(outcome)) => {
+            fixtures::outpost(fixtures::ended(number, outcome)).into()
+        }
+        (true, Reply::Pong(vitals)) => {
+            listened(number, Outcome::Result(ListenerResult::Pong(vitals)))
+        }
         (true, Reply::FiltersSet) => listened(number, Outcome::Result(ListenerResult::FiltersSet)),
         (false, Reply::Pong(vitals)) => {
             let outcome = Outcome::Result(OutpostResult::Pong(vitals));
@@ -1215,7 +1224,6 @@ fn watched(runs: &NonEmpty<ProcessRun>) -> String {
     let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
     runs.collect::<Vec<_>>().join(", ")
 }
-
 
 /// The rig's own check: a step whose effects no assertion read fails the
 /// test when the rig ends.

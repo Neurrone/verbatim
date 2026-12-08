@@ -7,6 +7,7 @@ use verbatim_core_rewrite::commands::Pressed;
 use verbatim_core_rewrite::features::FocusSlot;
 use verbatim_core_rewrite::probe::{self, Job, Nothing};
 use verbatim_core_rewrite::{Clipboard, Core, Cx, KeyState, Peer, Speech, WorkFailed};
+use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
@@ -37,8 +38,8 @@ pub(crate) struct Read {
     pub(crate) then: Then,
 }
 
-/// A process that no program uses.
-const UNUSED: Pid = Pid(1);
+/// A kind of event that no application of the simulator's raises.
+const UNRAISED: EventKind = EventKind::Alert;
 
 /// The run of the simulator's process `pid`. The simulator names its
 /// processes by their ids alone, so an id it reuses names the same run: a
@@ -55,13 +56,13 @@ pub(crate) fn outpost(pid: Pid) -> Job {
     })
 }
 
-/// Has events of a process that no program uses ignored, or heard again.
+/// Has events of a kind that no application raises told, or no longer.
 pub(crate) fn updates() -> Job {
     Job::new("update", move |mut cx: Cx| async move {
         cx.change(|core| {
             let mut filters = core.features.probe.filters().clone();
-            if !filters.ignored.remove(&UNUSED) {
-                filters.ignored.insert(UNUSED);
+            if !filters.kinds.remove(&UNRAISED) {
+                filters.kinds.insert(UNRAISED);
             }
             core.features.probe.set_filters(filters);
         });

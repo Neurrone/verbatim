@@ -26,13 +26,13 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::NodeRead;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    BatchStep, Descendants, Done, Missing, Op, Point, Read, Results, StepOutcome,
-    StepPlace, Subject, View, Walk, WindowOf,
+    BatchStep, Descendants, Done, Missing, Op, Point, Read, Results, StepOutcome, StepPlace,
+    Subject, View, Walk, WindowOf,
 };
 use verbatim_model::peer::fixtures::text;
 use verbatim_model::peer::{
-    Answer, AppName, CancelReason, FromOutpost, Id, IdRef, Keeper, NodeWindow, Outcome, OutpostResult, ProcessKey,
-    ProcessRun, Program, ProgramOf, ServedBy, Token, Told,
+    Answer, AppName, CancelReason, FromOutpost, Id, IdRef, Keeper, NodeWindow, Outcome,
+    OutpostResult, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, Token, Told,
 };
 
 /// Notepad's run in the readers' world.

@@ -25,8 +25,8 @@ use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::event::{NotHeard, uia_cache, uia_heard};
 use crate::platform::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit,
-    TextLength, ThreadWindows, Value, Walk, WindowFacts,
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, TextLength,
+    ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::run::Run;
 use crate::worker::{Job, Outcome, Worker};

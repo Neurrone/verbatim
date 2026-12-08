@@ -230,8 +230,14 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
     let name = told(watch, changed(PropertyId::Name));
     assert!(name.replaces(&told(watch, changed(PropertyId::Name))));
     let others = [
-        told(Teller::Follow(fixtures::request(2)), changed(PropertyId::Name)),
-        told(Teller::Listener(PeerGeneration(fixtures::request(1))), changed(PropertyId::Name)),
+        told(
+            Teller::Follow(fixtures::request(2)),
+            changed(PropertyId::Name),
+        ),
+        told(
+            Teller::Listener(PeerGeneration(fixtures::request(1))),
+            changed(PropertyId::Name),
+        ),
         told(watch, changed(PropertyId::Value)),
     ];
     assert!(others.iter().all(|other| !name.replaces(other)));

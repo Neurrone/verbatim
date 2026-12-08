@@ -63,10 +63,7 @@ fn commits(read: NodeRead) -> (Rig, RequestNumber) {
 /// As [`commits`], the walk finding `ancestors`, nearest first.
 pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, RequestNumber) {
     let mut rig = rig();
-    assert_eq!(
-        focuses(&mut rig, 1, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(Done::Ancestors(Ancestry {
@@ -189,10 +186,7 @@ fn addressed(mut read: NodeRead, object: i32, child: i32) -> NodeRead {
 fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let class = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
     let mut rig = super::focus::rig();
-    assert_eq!(
-        focuses(&mut rig, 1, 1),
-        ["ask Listener Read Ancestors"]
-    );
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let read = addressed(control(1, role, class, None), object, child);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),

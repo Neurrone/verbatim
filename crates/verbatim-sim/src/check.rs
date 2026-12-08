@@ -142,8 +142,8 @@ pub enum Wrong {
     LosesUtterances,
     /// It ends an utterance twice.
     EndsUtterancesTwice,
-    /// It answers that Core aborted the read.
-    SaysAborted,
+    /// It refuses a batch of steps it takes.
+    Refuses,
     /// It releases what Core names.
     ReleasesAll,
     /// It releases nothing.

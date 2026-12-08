@@ -31,7 +31,8 @@ const NOTEPAD_CARET: &str = include_str!(
 fn a_number_with_no_name_is_a_logged_miss() {
     const CLICKABLE_POINT: i32 = 30014;
     const FONT_WEIGHT: i32 = 40007;
-    let bench = Bench::<verbatim_model::peer::FromOutpost>::new(NOTEPAD_CARET).expect("the recording loads");
+    let bench = Bench::<verbatim_model::peer::FromOutpost>::new(NOTEPAD_CARET)
+        .expect("the recording loads");
     let mut platform = bench.platform(20_000_000);
     let plain = Access::Plain;
     let document = platform.focused(&[CLICKABLE_POINT]).expect("a focus");
