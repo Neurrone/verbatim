@@ -48,6 +48,8 @@
 //! cancel ends every voice of the source.
 
 mod delivery;
+#[cfg(test)]
+mod measure;
 mod records;
 mod recover;
 #[cfg(feature = "faults")]
@@ -437,38 +439,7 @@ impl MixerBuilder {
             .iter()
             .map(|source| Arc::clone(&source.listener))
             .collect();
-        let audio = AudioLoop {
-            shared: Arc::clone(&shared),
-            sources: sources
-                .iter()
-                .map(|source| SourceState::new(source.takes_frames))
-                .collect(),
-            controls: sources
-                .iter()
-                .map(|source| Arc::clone(&source.shared))
-                .collect(),
-            lanes,
-            out,
-            delivery: Arc::clone(&delivery),
-            format: DeviceFormat {
-                sample_rate: 0,
-                channels: 0,
-                buffer_frames: 0,
-            },
-            generation: 0,
-            written: 0,
-            played: 0,
-            running: false,
-            clock_base: 0,
-            ran_dry: false,
-            mix: Vec::new(),
-            tap,
-            tap_pending: std::collections::VecDeque::new(),
-            tapped: 0,
-            underruns: 0,
-            underruns_sent: 0,
-            sent: false,
-        };
+        let audio = audio_loop(&shared, &sources, lanes, out, &delivery, tap);
         let delivery_thread = {
             let waker = shared.waker.clone();
             let delivery = Arc::clone(&delivery);
@@ -515,6 +486,51 @@ impl MixerBuilder {
             audio: Some(audio_thread),
             delivery: Some(delivery_thread),
         })
+    }
+}
+
+/// The audio thread's state, before the device opens: built from the
+/// builder's sources and lanes, with the outbound ring's producer and the
+/// delivery thread's event.
+fn audio_loop(
+    shared: &Arc<Shared>,
+    sources: &[BuiltSource],
+    lanes: Vec<LaneEnd>,
+    out: Producer<records::Outbound>,
+    delivery: &Arc<dyn Signal>,
+    tap: Option<Box<dyn AudioTap>>,
+) -> AudioLoop {
+    AudioLoop {
+        shared: Arc::clone(shared),
+        sources: sources
+            .iter()
+            .map(|source| SourceState::new(source.takes_frames))
+            .collect(),
+        controls: sources
+            .iter()
+            .map(|source| Arc::clone(&source.shared))
+            .collect(),
+        lanes,
+        out,
+        delivery: Arc::clone(delivery),
+        format: DeviceFormat {
+            sample_rate: 0,
+            channels: 0,
+            buffer_frames: 0,
+        },
+        generation: 0,
+        written: 0,
+        played: 0,
+        running: false,
+        clock_base: 0,
+        ran_dry: false,
+        mix: Vec::new(),
+        tap,
+        tap_pending: std::collections::VecDeque::new(),
+        tapped: 0,
+        underruns: 0,
+        underruns_sent: 0,
+        sent: false,
     }
 }
 

@@ -884,6 +884,102 @@ fn a_failed_utterance_is_reported_failed_and_its_unheard_audio_dropped() {
     assert_eq!(harness.device.written(), [SPOKEN; 10]);
 }
 
+/// A failure discards the device's queue, so every source is rewound to
+/// what played, not only the failing one: speech on the first source,
+/// queued and not played, is written again after a failure on the last
+/// source's lane.
+#[test]
+fn a_failure_on_a_later_source_rewinds_an_earlier_one() {
+    let mut harness = harness();
+    let trace = harness.speak(1, 10);
+    harness.play(4);
+    assert_eq!(harness.next(), started(1, trace));
+    harness.device.settle();
+    assert_eq!(harness.device.written(), [SPOKEN; 10]);
+
+    harness.probe.register(utterance(900), TraceId::mint(), 0);
+    harness
+        .probe
+        .fail(utterance(900), "synthesis failed".to_owned());
+    assert_eq!(harness.probed.recv_timeout(WAIT), Ok(utterance(900)));
+    harness
+        .device
+        .wait_written(16, "the unplayed speech is written again");
+    harness.nothing_more();
+    assert_eq!(harness.device.written(), [SPOKEN; 16]);
+    harness.play(6);
+    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
+}
+
+/// As above, the other way round: a failure on the first source's lane
+/// rewinds the last source, whose unplayed audio is written again.
+#[test]
+fn a_failure_on_an_earlier_source_rewinds_a_later_one() {
+    let mut harness = harness();
+    harness.probe.register(utterance(900), TraceId::mint(), 0);
+    assert!(
+        harness
+            .probe
+            .write(utterance(900), PCM, &samples(10, 2_000))
+            .is_continue()
+    );
+    harness.probe.finish(utterance(900));
+    harness
+        .device
+        .wait_written(10, "the mixer fills the device's queue");
+    harness.play(4);
+    harness.device.settle();
+
+    let trace = harness.register(1);
+    harness
+        .lane
+        .fail(utterance(1), "synthesis failed".to_owned());
+    assert_eq!(
+        harness.next(),
+        ended(
+            1,
+            trace,
+            UtteranceEnding::Failed("synthesis failed".to_owned())
+        )
+    );
+    harness
+        .device
+        .wait_written(16, "the later source's unplayed audio is written again");
+    harness.device.settle();
+    let written = harness.device.written();
+    assert_frames(&written, &[level(2_000); 16]);
+    harness.play(6);
+    assert_eq!(harness.probed.recv_timeout(WAIT), Ok(utterance(900)));
+    harness.nothing_more();
+}
+
+/// The device running dry in the middle of an utterance stops it, and once
+/// more of that utterance plays, the gap is counted as an underrun.
+#[test]
+fn a_device_stopped_dry_mid_utterance_counts_an_underrun_when_more_plays() {
+    let mut harness = harness();
+    harness.register(1);
+    assert!(harness.write(1, 10).is_continue());
+    harness
+        .device
+        .wait_written(10, "the mixer fills the device's queue");
+    harness.play(10);
+    harness.device.settle();
+    assert_eq!(
+        harness.device.state.0.lock().unwrap().stops,
+        1,
+        "the device stopped, dry"
+    );
+    assert_eq!(harness.mixer.underruns(), 0);
+
+    assert!(harness.write(1, 20).is_continue());
+    harness
+        .device
+        .wait_written(20, "the rest of the utterance is written");
+    harness.device.settle();
+    assert_eq!(harness.mixer.underruns(), 1);
+}
+
 /// Only with the `faults` feature (`cargo xtask faults`), whose observation
 /// point says when the producer has begun to wait.
 #[cfg(feature = "faults")]
