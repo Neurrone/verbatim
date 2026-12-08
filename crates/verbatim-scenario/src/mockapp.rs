@@ -220,9 +220,12 @@ mod tests {
     fn a_mode_with_no_fixture_file_is_refused() {
         let root = verbatim_test_temp::TempFolder::new("scenario-mockapp-missing");
         let error = Tree::load(&root, &Mode::parse("nothing_here").unwrap()).unwrap_err();
-        // The rest is the system's message, in its language: no folder of
-        // fixtures is there.
-        let missing = std::io::Error::from_raw_os_error(3);
+        // The rest is the system's message, in its language and with its
+        // own error code, for the same missing file: no folder of fixtures
+        // is there.
+        let missing =
+            fs::read_to_string(root.join("crates/mockapp/tests/fixtures/nothing_here.json"))
+                .unwrap_err();
         assert_eq!(
             error,
             format!("crates/mockapp/tests/fixtures/nothing_here.json: {missing}")
