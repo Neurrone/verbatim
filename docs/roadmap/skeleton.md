@@ -124,7 +124,7 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
     - [ ] Being built: the hook's concrete callback type, the audio device made on its thread, the launch token dropped, and two small thread markers.
     - [ ] Every existing bug-only path removed, the `proven` module of `verbatim-text` and the audio mixer's fallbacks among them.
     - [ ] Clippy's `wildcard_enum_match_arm` denied.
-    - [ ] The self-check prompting on a new defect log, a silent early return, a hand-written `unsafe impl Send` or `Sync`, and an allowed panic lint.
+    - [x] The self-check prompting on a new defect log, a silent early return, a hand-written `unsafe impl Send` or `Sync`, and an allowed panic lint.
     - [ ] Every rewrite crate under the state ledger and the sealing check, a new crate by default.
     - [ ] Core's rig written in domain terms, with an address type of its own for an outpost with a program, so that a follow sent anywhere else does not compile.
     - [ ] The renames: `Driver` to `Reducer`, and `Effect::Cull` to `DropStaleSpeech`.

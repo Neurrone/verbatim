@@ -73,6 +73,22 @@
 //!   ([`doomed_crates`]), anywhere in an added line, outside that crate's
 //!   own folder and guide, the roadmap and the designs under
 //!   `docs/design/`, which say what their builds replace.
+//! - A new defect log: a line of Rust code outside tests naming the defect
+//!   target, `DEFECT_TARGET` or `"verbatim::defect"`, other than an import.
+//!   Whether a plain type could make the path impossible is the builder's
+//!   answer.
+//! - A bare `return`: the word `return` followed by `;` or `}` in Rust code
+//!   outside tests, as in `else { return; }`. Of the two rules the item
+//!   offered, this one is exact, where a function's name or its doc saying
+//!   it handles input would be a guess; whether the return drops an input
+//!   or a failure silently is the builder's answer.
+//! - A hand-written `unsafe impl Send` or `unsafe impl Sync`, in any Rust
+//!   code, tests included: whether a plain owned type could carry the value
+//!   instead is the builder's answer.
+//! - An `allow` or `expect` of a lint the workspace denies: a lint set to
+//!   `deny` or `forbid` in the root `Cargo.toml`'s `[workspace.lints.*]`
+//!   tables, named inside a `#[allow(`, `#![allow(`, `#[expect(` or
+//!   `cfg_attr(.., allow(` attribute on an added line, tests included.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
@@ -125,6 +141,12 @@ const AMENDED: &[&str] = &[
 
 /// The arrows written with two characters.
 const ASCII_ARROWS: &[&str] = &["->", "<-", "=>"];
+
+/// The workspace's manifest, whose lint tables name the denied lints.
+const MANIFEST: &str = "Cargo.toml";
+
+/// The names of the defect target, which a defect log is written to.
+const DEFECT_TARGETS: &[&str] = &["DEFECT_TARGET", "\"verbatim::defect\""];
 
 /// The calls that may give a default for a missing value.
 const DEFAULTS: &[&str] = &[
@@ -181,6 +203,10 @@ enum Pattern {
     UnknownSymbol,
     UntestedFigure,
     DoomedCrate,
+    DefectLog,
+    BareReturn,
+    UnsafeSendSync,
+    AllowedDeniedLint,
 }
 
 impl Pattern {
@@ -209,6 +235,10 @@ impl Pattern {
             Self::UnknownSymbol => "backticked symbol found nowhere",
             Self::UntestedFigure => "figure in no test or experiments file",
             Self::DoomedCrate => "citation of a crate to be deleted",
+            Self::DefectLog => "new defect log",
+            Self::BareReturn => "early return with no value",
+            Self::UnsafeSendSync => "hand-written unsafe impl of Send or Sync",
+            Self::AllowedDeniedLint => "allow or expect of a denied lint",
         }
     }
 }
@@ -256,6 +286,8 @@ struct Corpus {
     test_numbers: HashSet<String>,
     /// The crates the roadmap deletes.
     doomed: Vec<String>,
+    /// The lints the workspace denies, a Clippy lint as `clippy::name`.
+    denied: Vec<String>,
 }
 
 impl Corpus {
@@ -319,6 +351,9 @@ fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
     let roadmap =
         fs::read_to_string(root.join(ROADMAP)).map_err(|error| format!("{ROADMAP}: {error}"))?;
     corpus.doomed = doomed_crates(&roadmap)?;
+    let manifest =
+        fs::read_to_string(root.join(MANIFEST)).map_err(|error| format!("{MANIFEST}: {error}"))?;
+    corpus.denied = denied_lints(&manifest)?;
 
     let tracked: HashSet<&str> = tracked.into_iter().collect();
     let mut texts = Vec::new();
@@ -641,6 +676,7 @@ fn file_hits(
         Some("rs") => {
             let test_lines = waits::cfg_test_lines(text);
             let prose = comment_prose(text);
+            let lint_attributes = lint_attributes(text);
             let speech = if file.starts_with(E2E_SCENARIOS) {
                 speech_calls(text)
             } else {
@@ -651,7 +687,13 @@ fn file_hits(
                 Box::new(move |index, raw| {
                     let facts = LineFacts {
                         in_test: whole_test || test_lines.get(index).copied().unwrap_or(true),
-                        in_speech_call: speech.get(index).copied().unwrap_or(false),
+                        within: if speech.get(index).copied().unwrap_or(false) {
+                            Within::SpeechCall
+                        } else if lint_attributes.get(index).copied().unwrap_or(false) {
+                            Within::LintAttribute
+                        } else {
+                            Within::Code
+                        },
                         prose: prose.get(index).copied().unwrap_or(false),
                     };
                     rust_line(raw, facts, cites_doomed, corpus)
@@ -709,10 +751,130 @@ fn file_hits(
 struct LineFacts {
     /// It is test code.
     in_test: bool,
-    /// It is part of an end-to-end scenario's `speech().expect(` call.
-    in_speech_call: bool,
+    /// What it is part of.
+    within: Within,
     /// Its comment is prose, outside a fenced code block of the comments.
     prose: bool,
+}
+
+/// What a line of Rust is part of, for [`rust_line`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Within {
+    /// Code of no construct the patterns read apart.
+    Code,
+    /// An end-to-end scenario's `speech().expect(` call.
+    SpeechCall,
+    /// An attribute that allows or expects lints.
+    LintAttribute,
+}
+
+/// For each line of Rust `text`, whether it is part of an attribute that
+/// allows or expects lints: from a line whose code starts with `#[` or
+/// `#![` and holds `allow(` or `expect(`, to the bracket that closes the
+/// attribute.
+fn lint_attributes(text: &str) -> Vec<bool> {
+    let mut marks = Vec::new();
+    let mut depth = 0_i64;
+    for raw in text.lines() {
+        let bare = waits::strip_strings(&waits::strip_comments(raw));
+        let trimmed = bare.trim_start();
+        let opens = depth == 0
+            && (trimmed.starts_with("#[") || trimmed.starts_with("#!["))
+            && (trimmed.contains("allow(") || trimmed.contains("expect("));
+        let marked = depth > 0 || opens;
+        if marked {
+            for character in bare.chars() {
+                match character {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    _ => {}
+                }
+            }
+            depth = depth.max(0);
+        }
+        marks.push(marked);
+    }
+    marks
+}
+
+/// The lints the root manifest's `[workspace.lints.<tool>]` tables set to
+/// `deny` or `forbid`, a Clippy lint as `clippy::name` and a compiler lint
+/// by its name.
+fn denied_lints(manifest: &str) -> Result<Vec<String>, String> {
+    let mut denied = Vec::new();
+    let mut tool: Option<&str> = None;
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            tool = line
+                .strip_prefix("[workspace.lints.")
+                .and_then(|rest| rest.strip_suffix(']'));
+            continue;
+        }
+        let Some(tool) = tool else { continue };
+        let Some((name, level)) = line.split_once('=') else {
+            continue;
+        };
+        if line.starts_with('#') {
+            continue;
+        }
+        let level = level.trim();
+        if ["\"deny\"", "\"forbid\""]
+            .iter()
+            .any(|word| level == *word || level.contains(&format!("level = {word}")))
+        {
+            let name = name.trim();
+            denied.push(if tool == "rust" {
+                name.to_owned()
+            } else {
+                format!("{tool}::{name}")
+            });
+        }
+    }
+    if denied.is_empty() {
+        return Err(format!(
+            "{MANIFEST} denies no lint in a `[workspace.lints.<tool>]` table, so its form has changed"
+        ));
+    }
+    Ok(denied)
+}
+
+/// The denied lints of `denied` that `code` names as a whole name.
+fn names_lints<'a>(code: &str, denied: &'a [String]) -> Vec<&'a str> {
+    let is_name =
+        |character: char| character.is_alphanumeric() || character == '_' || character == ':';
+    denied
+        .iter()
+        .filter(|lint| {
+            code.match_indices(lint.as_str()).any(|(at, _)| {
+                !code[..at].chars().next_back().is_some_and(is_name)
+                    && !code[at + lint.len()..].chars().next().is_some_and(is_name)
+            })
+        })
+        .map(String::as_str)
+        .collect()
+}
+
+/// Whether `code`, stripped of comments, holds a bare `return`: the word
+/// followed by `;` or `}`.
+fn bare_return(code: &str) -> bool {
+    code.match_indices("return").any(|(at, word)| {
+        let before = code[..at].chars().next_back();
+        let after = code[at + word.len()..].trim_start().chars().next();
+        !before.is_some_and(|character| character.is_alphanumeric() || character == '_')
+            && matches!(after, Some(';' | '}'))
+    })
+}
+
+/// The trait of a hand-written `unsafe impl` of `Send` or `Sync` in `code`.
+fn unsafe_send_sync(code: &str) -> Option<&'static str> {
+    let (_, rest) = code.split_once("unsafe impl")?;
+    let (header, _) = rest.split_once(" for ")?;
+    let name = header
+        .trim()
+        .rsplit(|character: char| !(character.is_alphanumeric() || character == '_'))
+        .next()?;
+    ["Send", "Sync"].into_iter().find(|marker| *marker == name)
 }
 
 /// For each line of Rust `text`, whether its comment is prose: it has a
@@ -801,7 +963,35 @@ fn rust_line(
             hits.push((Pattern::DoomedCrate, doomed_detail(name)));
         }
     }
-    if facts.in_speech_call {
+    let import = bare.trim_start().starts_with("use ") || bare.trim_start().starts_with("pub use ");
+    if !in_test && !import && DEFECT_TARGETS.iter().any(|target| code.contains(target)) {
+        hits.push((
+            Pattern::DefectLog,
+            "answer whether a plain type could make this path impossible, so that no log is needed"
+                .to_owned(),
+        ));
+    }
+    if !in_test && bare_return(&bare) {
+        hits.push((
+            Pattern::BareReturn,
+            "answer whether it drops an input or a failure silently, rather than passing it up or turning it into an input".to_owned(),
+        ));
+    }
+    if let Some(marker) = unsafe_send_sync(&bare) {
+        hits.push((
+            Pattern::UnsafeSendSync,
+            format!("`unsafe impl {marker}`: answer why no owned type that is already {marker} can carry the value"),
+        ));
+    }
+    if facts.within == Within::LintAttribute {
+        for lint in names_lints(&bare, &corpus.denied) {
+            hits.push((
+                Pattern::AllowedDeniedLint,
+                format!("`{lint}` is denied workspace-wide: answer why this code may break it, or fix the code"),
+            ));
+        }
+    }
+    if facts.within == Within::SpeechCall {
         for fragment in string_fragments(&code) {
             if !corpus.captures.contains(fragment) {
                 hits.push((Pattern::UncapturedSpeech, format!("{fragment:?}")));
@@ -1240,6 +1430,11 @@ mod tests {
             experiments: captures.to_owned(),
             test_numbers: numbers.iter().map(|number| (*number).to_owned()).collect(),
             doomed: vec!["verbatim-gone".to_owned(), "verbatim-gone-logic".to_owned()],
+            denied: vec![
+                "unsafe_code".to_owned(),
+                "clippy::panic".to_owned(),
+                "clippy::unwrap_used".to_owned(),
+            ],
         }
     }
 
@@ -1500,6 +1695,85 @@ mod tests {
             let diff = run(&diff_arguments(base.trim()));
             assert_eq!(added_lines(&diff), expected, "{key}");
             run(&["config", "--unset", key]);
+        }
+    }
+
+    #[test]
+    fn a_defect_log_is_a_prompt_outside_tests_and_imports() {
+        let corpus = corpus(&[], &[], "", &[]);
+        let source = "use verbatim_model::DEFECT_TARGET;\nfn f() {\n    tracing::error!(target: DEFECT_TARGET, \"Core found a defect\");\n    tracing::warn!(target: \"verbatim::defect\", \"gone\");\n    tracing::warn!(target: \"verbatim::audio\", \"reopened\");\n    // DEFECT_TARGET in a comment\n}\n#[cfg(test)]\nmod tests {\n    fn g() { tracing::error!(target: DEFECT_TARGET, \"x\"); }\n}\n";
+        assert_eq!(
+            patterns("crates/a/src/lib.rs", source, &corpus),
+            [(3, Pattern::DefectLog), (4, Pattern::DefectLog)]
+        );
+        assert!(!Pattern::DefectLog.exact());
+    }
+
+    #[test]
+    fn a_bare_return_is_a_prompt_outside_tests() {
+        let corpus = corpus(&[], &[], "", &[]);
+        let source = "fn f(x: Option<u8>) {\n    let Some(y) = x else { return; };\n    let Some(z) = x else { return };\n    if y == z {\n        return;\n    }\n    return_to(y);\n    let r = \"return;\";\n}\nfn g() -> u8 {\n    return 1;\n}\n#[cfg(test)]\nmod tests {\n    fn h() { return; }\n}\n";
+        assert_eq!(
+            patterns("crates/a/src/lib.rs", source, &corpus),
+            [
+                (2, Pattern::BareReturn),
+                (3, Pattern::BareReturn),
+                (5, Pattern::BareReturn)
+            ]
+        );
+        assert!(!Pattern::BareReturn.exact());
+    }
+
+    #[test]
+    fn a_hand_written_unsafe_impl_of_send_or_sync_is_a_prompt() {
+        let corpus = corpus(&[], &[], "", &[]);
+        let source = "unsafe impl Send for Handle {}\nunsafe impl<T: Copy> Sync for Slot<T> {}\nunsafe impl std::marker::Send for Raw {}\nunsafe impl GlobalAlloc for Arena {}\nimpl Send for Nothing {}\n// unsafe impl Send for Comment {}\n";
+        assert_eq!(
+            patterns("crates/a/src/lib.rs", source, &corpus),
+            [
+                (1, Pattern::UnsafeSendSync),
+                (2, Pattern::UnsafeSendSync),
+                (3, Pattern::UnsafeSendSync)
+            ]
+        );
+        assert!(!Pattern::UnsafeSendSync.exact());
+    }
+
+    #[test]
+    fn an_allow_or_expect_of_a_denied_lint_is_a_prompt() {
+        let corpus = corpus(&[], &[], "", &[]);
+        let source = "#![cfg_attr(test, allow(clippy::panic, clippy::doc_markdown))]\n#![allow(\n    unsafe_code,\n    clippy::too_many_lines\n)]\n#[expect(clippy::unwrap_used, reason = \"a test's own value\")]\nfn f() {\n    let v = x.expect(\"unsafe_code\");\n    let w = clippy::panic;\n}\n#[allow(clippy::too_many_lines, clippy::panics)]\nfn g() {}\n";
+        assert_eq!(
+            patterns("crates/a/src/lib.rs", source, &corpus),
+            [
+                (1, Pattern::AllowedDeniedLint),
+                (3, Pattern::AllowedDeniedLint),
+                (6, Pattern::AllowedDeniedLint)
+            ]
+        );
+        assert!(!Pattern::AllowedDeniedLint.exact());
+    }
+
+    #[test]
+    fn the_denied_lints_are_read_from_the_workspace_lint_tables() {
+        let manifest = "[package]\nname = \"x\"\n\n[workspace.lints.rust]\nmissing_docs = \"warn\"\nunsafe_code = \"deny\"\n# panic = \"deny\"\n\n[workspace.lints.clippy]\npedantic = { level = \"warn\", priority = -1 }\nunwrap_used = \"deny\"\nexit = { level = \"forbid\" }\n\n[profile.dev]\nopt-level = \"deny\"\n";
+        assert_eq!(
+            denied_lints(manifest).expect("the tables are there"),
+            ["unsafe_code", "clippy::unwrap_used", "clippy::exit"]
+        );
+        assert!(denied_lints("[package]\nname = \"x\"\n").is_err());
+        let real =
+            fs::read_to_string(crate::workspace_root().join(MANIFEST)).expect("the manifest");
+        let denied = denied_lints(&real).expect("the tables are there");
+        for lint in [
+            "unsafe_code",
+            "clippy::wildcard_enum_match_arm",
+            "clippy::unwrap_used",
+        ] {
+            assert!(
+                denied.iter().any(|known| known == lint),
+                "{lint} in {denied:?}"
+            );
         }
     }
 
