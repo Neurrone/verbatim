@@ -1,5 +1,6 @@
 //! A COM object of the multithreaded apartment carried between the threads
-//! in it ([`InMta`]), and the proof that a thread is in it ([`Mta`]).
+//! in it ([`InMta`]), made and opened with the proof that a thread is in it
+//! (`verbatim_win32::threads::Mta`).
 //!
 //! A proxy made in the multithreaded apartment may be called from any
 //! thread in that apartment, with no marshalling: that is what the
@@ -12,47 +13,15 @@
 //! What this rests on: the apartment lives while any thread is in it, and
 //! UI Automation's first-time setup holds it for the process
 //! (`CoIncrementMTAUsage`, the client's `Setup::Done`), so an object made in
-//! it stays callable from every thread that holds an [`Mta`]. A process that
-//! gives that hold back ([`crate::release_mta_usage`]) does so only once no
-//! [`InMta`] value is left, as a reader does at its clean end, after every
-//! worker has ended.
+//! it stays callable from every thread that holds an [`Mta`]: every UI
+//! Automation object comes from a client, and making one does the setup
+//! first. A process that gives that hold back
+//! ([`crate::release_mta_usage`]) does so only once no [`InMta`] value is
+//! left, as a reader does at its clean end, after every worker has ended.
 
-use std::marker::PhantomData;
 use std::mem::ManuallyDrop;
 
-/// Proof that this thread is in the multithreaded apartment, and that UI
-/// Automation's setup holds the apartment for the process. Not `Send`: it
-/// proves something of the thread that made it. The thread stays in the
-/// apartment while it lives, since leaving takes it ([`Mta::leave`]).
-#[derive(Debug)]
-pub struct Mta {
-    /// The thread's own.
-    _thread: PhantomData<*const ()>,
-}
-
-impl Mta {
-    /// Joins this thread to the multithreaded apartment, once UI
-    /// Automation's first-time setup holds it for the process.
-    ///
-    /// # Errors
-    ///
-    /// The COM error when the setup or the joining fails, as on a thread
-    /// already in a single-threaded apartment.
-    pub fn join() -> windows::core::Result<Self> {
-        crate::client::ensure_ready()?;
-        crate::com::init_mta()?;
-        Ok(Self {
-            _thread: PhantomData,
-        })
-    }
-
-    /// Leaves the apartment, balancing [`Mta::join`], once the thread holds
-    /// no COM object, so that its releases are not left to the thread's
-    /// thread-local destructors.
-    pub fn leave(self) {
-        crate::com::leave_mta();
-    }
-}
+use verbatim_win32::threads::Mta;
 
 /// A COM object of the multithreaded apartment, which may cross to another
 /// thread in it. It is made and opened only with an [`Mta`], so no thread
@@ -73,7 +42,8 @@ impl Mta {
 ///
 /// ```compile_fail
 /// use std::rc::Rc;
-/// use verbatim_uia::{InMta, Mta};
+/// use verbatim_uia::InMta;
+/// use verbatim_win32::threads::Mta;
 ///
 /// let mta = Mta::join().unwrap();
 /// let _ = InMta::new(&mta, Rc::new(0));

@@ -873,7 +873,9 @@ impl Registration {
     /// or released, since its objects may not be released on this thread.
     pub fn open_answering(
         key: u64,
-        prepare: impl FnOnce(&crate::Mta) -> windows::core::Result<Vec<Keyed>> + Send + 'static,
+        prepare: impl FnOnce(&verbatim_win32::threads::Mta) -> windows::core::Result<Vec<Keyed>>
+        + Send
+        + 'static,
         reply: Reply,
     ) {
         let command = Command::Open {
@@ -1493,11 +1495,11 @@ fn start(
 
 /// The registering thread's client, and its proof of the apartment the
 /// client joined it to, which a keyed open's objects are of.
-fn joined() -> windows::core::Result<(Client, crate::Mta)> {
+fn joined() -> windows::core::Result<(Client, verbatim_win32::threads::Mta)> {
     let uia = Uia::new()?;
     let client = uia.client().cast()?;
     let client = Client { uia, client };
-    match crate::Mta::join() {
+    match verbatim_win32::threads::Mta::join() {
         Ok(mta) => Ok((client, mta)),
         Err(error) => {
             drop(client);
@@ -1508,14 +1510,15 @@ fn joined() -> windows::core::Result<(Client, crate::Mta)> {
 }
 
 /// What a keyed open registers, made on the registering thread.
-type Prepare = Box<dyn FnOnce(&crate::Mta) -> windows::core::Result<Vec<Keyed>> + Send>;
+type Prepare =
+    Box<dyn FnOnce(&verbatim_win32::threads::Mta) -> windows::core::Result<Vec<Keyed>> + Send>;
 
 /// Opens each registration `prepare` gives, run here, under the caller's
 /// `key`, until one fails.
 fn open_prepared(
     client: &Client,
     keys: &mut BTreeMap<u64, Vec<u64>>,
-    (key, prepare, mta): (u64, Prepare, &crate::Mta),
+    (key, prepare, mta): (u64, Prepare, &verbatim_win32::threads::Mta),
     (followers, unremoved): (&mut Vec<Follower>, &mut Vec<Follower>),
 ) -> windows::core::Result<()> {
     let started = Instant::now();

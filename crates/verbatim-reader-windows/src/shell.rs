@@ -37,8 +37,9 @@ use verbatim_reader_rules_rewrite::event::Heard;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::{ListenerAnswer, ListenerAsks, OutpostAsks, Role};
 use verbatim_reader_rules_rewrite::worker::Outcome;
-use verbatim_uia::{Mta, Registration};
+use verbatim_uia::Registration;
 use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
+use verbatim_win32::threads::Mta;
 
 use crate::events::{self, FollowHeard, Hearing, Hooks, refuse_calls};
 use crate::platform::{CallsOnly, Element, Programs, WinPlatform};

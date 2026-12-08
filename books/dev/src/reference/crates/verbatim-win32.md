@@ -21,6 +21,11 @@ Windows-specific crate and depends on `verbatim-model`,
 
 Public API:
 
+- `threads` — proofs of what a thread is, each not `Send` and made only by
+  what makes the thread so: `Mta::join()` joins the multithreaded
+  apartment and gives the thread a token, which `Mta::leave` takes back.
+  It does not hold the apartment for the process; UI Automation's setup
+  does, before any client is made (`verbatim-uia`'s `InMta`).
 - `calls` — the call gate an outpost's worker installs on its thread,
   bound to its charge (`calls::install`, the `calls::Charge` trait), and
   uninstalls as its thread ends (`calls::uninstall`), so the charge is

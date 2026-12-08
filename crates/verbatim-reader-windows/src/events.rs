@@ -37,9 +37,10 @@ use verbatim_reader_rules_rewrite::platform::{Call, UnopenedElement, Value};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_uia::{
-    ById, Group, InMta, Keyed, Mta, Part, Registration, Reply, Scope, Subscription, Uia,
+    ById, Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia,
 };
 use verbatim_win32::calls::{self, Charge};
+use verbatim_win32::threads::Mta;
 
 use crate::platform::{CallsOnly, Element, WinPlatform, uia};
 
@@ -581,7 +582,7 @@ mod tests {
     #[test]
     fn an_element_released_on_a_refusing_thread_ends_the_process() {
         if std::env::var_os(RELEASING).is_some() {
-            let mta = verbatim_uia::Mta::join().expect("the apartment");
+            let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
             let uia = verbatim_uia::Uia::new().expect("a client");
             let root = uia.root_element().expect("the desktop's root");
             let first = Element::new(&mta, verbatim_uia::ById::delivered(root, &[]));

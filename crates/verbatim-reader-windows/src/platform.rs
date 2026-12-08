@@ -27,8 +27,9 @@ use verbatim_reader_rules_rewrite::platform::{
     ThreadWindows, Value, Walk, WindowFacts,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
-use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Mta, Step, Uia, Variant};
+use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Step, Uia, Variant};
 use verbatim_win32::process::ProcessRead;
+use verbatim_win32::threads::Mta;
 use verbatim_win32::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
 
 use crate::events::Hearing;

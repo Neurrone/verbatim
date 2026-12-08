@@ -44,8 +44,9 @@
 //!   live reads and the tree walker's steps, each holding one documented
 //!   `unsafe` call and counting its cross-process call, so the code that
 //!   reads UIA, here and in the outpost, is safe Rust.
-//! - [`Mta`] and [`InMta`] — a COM object carried between the threads of
-//!   the multithreaded apartment, which only a thread in it opens.
+//! - [`InMta`] — a COM object carried between the threads of the
+//!   multithreaded apartment, which only a thread in it opens, with its
+//!   proof `verbatim_win32::threads::Mta`.
 //! - [`text`] — the same kind of wrappers over the text pattern and its
 //!   ranges (milestone M4), which the outpost's text protocol reads with.
 
@@ -105,7 +106,7 @@ pub use com::{
 };
 pub use element::{ElementExt, WalkerExt, containing_grid, elements_of, runtime_id_key, table_id};
 pub use focus::FocusCallback;
-pub use mta::{Apartment, InMta, Mta};
+pub use mta::{Apartment, InMta};
 pub use nearest::{nearest_window_handle, nearest_window_lookup};
 pub use probe::{RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, Unprobed, raw_probe, raw_probe_verdict};
 pub use registry::{Interning, NodeIdRegistry, Released};

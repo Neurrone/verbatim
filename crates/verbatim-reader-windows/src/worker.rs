@@ -11,8 +11,8 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
-use verbatim_uia::Mta;
 use verbatim_win32::calls::{self, Charge};
+use verbatim_win32::threads::Mta;
 
 use crate::platform::{Element, Programs, WinPlatform};
 use crate::shell::Served;

@@ -30,7 +30,7 @@ use verbatim_reader_rules_rewrite::worker::{Look, OpenedFollow, Opening, Outpost
 use verbatim_reader_windows::events::{self, FollowHeard, Hearing};
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
-use verbatim_uia::Mta;
+use verbatim_win32::threads::Mta;
 
 /// A job of an outpost's worker, the only reader the matrix runs.
 pub type Job = verbatim_reader_rules_rewrite::worker::Job<Element, FromOutpost>;

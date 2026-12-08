@@ -15,6 +15,8 @@
 //! - [`calls`]: the call gate an outpost's worker installs, which refuses
 //!   every counted call once the worker is abandoned and tests a window
 //!   message's window with the outpost's reader.
+//! - [`threads`]: proofs of what a thread is, such as that it is in COM's
+//!   multithreaded apartment.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -44,5 +46,6 @@ pub mod held_locks;
 pub mod integrity;
 pub mod process;
 pub mod provider;
+pub mod threads;
 pub mod window;
 pub mod window_facts;

@@ -33,9 +33,9 @@ use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::Worker;
 use verbatim_reader_windows::platform::{Programs, WinPlatform};
 use verbatim_reader_windows::programs::{self, Next, Ran, RemoteCache};
-use verbatim_uia::Mta;
 use verbatim_uia::text::{Endpoint, TextRangeExt};
 use verbatim_uia_rops::counting;
+use verbatim_win32::threads::Mta;
 
 use crate::common::{Child, MockApp, batch, reach};
 
