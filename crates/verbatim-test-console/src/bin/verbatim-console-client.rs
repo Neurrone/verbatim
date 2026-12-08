@@ -143,7 +143,7 @@ fn main() -> ExitCode {
                 eprintln!("verbatim-console-client: the window was not made: error {error}");
                 return ExitCode::FAILURE;
             }
-            Err(_) => {
+            Err(mpsc::RecvError) => {
                 eprintln!("verbatim-console-client: the window's thread ended without an answer");
                 return ExitCode::FAILURE;
             }
