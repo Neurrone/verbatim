@@ -550,7 +550,9 @@ impl<E: Clone + Debug> Listener<E> {
             keyboard_focus,
             kept,
         } = checked;
-        let passes = self.passes(about.kind, about.process);
+        // Judged before its element is kept, as `tell` judges it, so that no
+        // element is kept for a message not sent.
+        let passes = self.passes(about.kind, about.process) && !self.root_ignored(&window);
         let app = self.apps.get_mut(&about.process);
         let app = app.and_then(|app| Some((app.key, app.workers.as_mut()?)));
         // One that has exited since has other workers, or none, as has one
@@ -600,15 +602,19 @@ impl<E: Clone + Debug> Listener<E> {
             .apps
             .get(&pid)
             .is_some_and(|app| app.key == tell.process);
-        let root_ignored = match &tell.window {
+        if self.passes(tell.kind, pid) && current && !self.root_ignored(&tell.window) {
+            self.reader.send(FromListener::Event(Box::new(tell)));
+        }
+    }
+
+    /// Whether an event's window's top-level window is an ignored process's.
+    fn root_ignored(&self, window: &TellWindow) -> bool {
+        match window {
             TellWindow::Found(facts) => facts
                 .root
                 .process
                 .is_some_and(|root| self.ignored.contains(&root)),
             _ => false,
-        };
-        if self.passes(tell.kind, pid) && current && !root_ignored {
-            self.reader.send(FromListener::Event(Box::new(tell)));
         }
     }
 

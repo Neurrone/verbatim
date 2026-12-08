@@ -516,6 +516,19 @@ fn an_event_in_an_ignored_processs_window_is_not_told() {
     assert_eq!(shape(&served.bench.did()), ["process 9000 created 1"]);
 }
 
+/// The same for a UI Automation event: its element is released by the
+/// worker that checked it, never kept for a message not sent.
+#[test]
+fn an_element_in_an_ignored_processs_window_is_released() {
+    let mut served = Served::listening(&[PROCESS]);
+    served.process = conhost();
+    served.uia(EventKind::UiaFocus);
+    served.bench.did();
+    served.work();
+    let did = shape(&served.bench.did());
+    assert_eq!(did, ["Gave(0, Release(0, 1))"]);
+}
+
 #[test]
 fn a_process_is_told_before_its_first_event() {
     let mut served = Served::listening(&[]);
