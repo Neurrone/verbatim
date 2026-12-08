@@ -1157,6 +1157,15 @@ impl Links {
         self.children.values_mut().chain(self.pool.values_mut())
     }
 
+    /// Each program's outpost child, by its program's run, with its state.
+    pub(super) fn programs(&self) -> impl Iterator<Item = (ProcessRun, &ChildState)> {
+        let children = self.children.iter();
+        children.filter_map(|(address, child)| match address {
+            Address::Outpost(run) => Some((*run, &child.state)),
+            Address::Listener => None,
+        })
+    }
+
     /// The generation of `peer` that is starting or up, not one ending.
     pub(super) fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
         let child = self.children.get(&Address::of(peer)?)?;
@@ -1421,6 +1430,16 @@ impl Peers {
     pub(super) fn runs(&self, peer: Peer) -> bool {
         let serving = self.serving.get(&peer);
         serving.is_some_and(|serving| matches!(serving.state, ServingState::Served))
+    }
+
+    /// The programs whose outposts Core wants run, whether or not it waits
+    /// out a failure of one.
+    pub(super) fn programs(&self) -> impl Iterator<Item = ProcessRun> {
+        let peers = self.serving.keys();
+        peers.filter_map(|peer| match peer {
+            Peer::Outpost(run) => Some(*run),
+            Peer::Listener | Peer::UnassignedOutpost => None,
+        })
     }
 
     /// The peer is run.

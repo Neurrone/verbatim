@@ -512,6 +512,18 @@ keyboard hook is installed (`Input::Hooked`), a listener has set its first
 filters, a focus has been committed, and its own outpost and two of the pool
 are up.
 
+`Reducer::status` reads, between two steps, what the control plane's
+`Status` reports (`machinery/status.rs`, `docs/design/protocol.md` change 9):
+whether Core has said it is ready, and one `OutpostStatus` for each program
+whose outpost `Peers` wants run or whose address holds a child, in the order
+of their runs, with no copy kept. Its `OutpostState` is the child's:
+`Starting` with the child's process once launched, `Ready` with it once up,
+and `Restarting` while it ends or while the address holds none. The pool is
+not listed. At a program's outpost's `Exited` the step gives
+`Effect::OutpostEnded` with its run and its `ChildEnd`, for the control
+plane's event subscribers; an ending child dropped at its second deadline
+has no `Exited`, and gives none.
+
 ## The half-second check
 
 While a request with a window or blocking work is out, `reducer/check.rs` has

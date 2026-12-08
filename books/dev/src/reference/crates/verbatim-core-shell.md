@@ -125,6 +125,10 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   section 3.4 (`log::level`).
 - `Ready`: logged at info. It needs `Input::Hooked`, which nothing steps
   until the keyboard hook is wired in, so no run says it yet.
+- `OutpostEnded`: logged at debug, until the control plane is wired into
+  the shell to send it to its event subscribers; `Decision::Exited` logs
+  the exit at info. Nothing serves `Reducer::status` yet either, for the
+  same reason.
 - `Say`, `Profiles`, `StopAllSpeech`, `DropStaleSpeech`, `SendKeys`, `Press`: logged at debug
   and dropped, until the keyboard hook and speech are wired in. A run
   without speech keeps every utterance said in the reducer's record, since

@@ -42,6 +42,7 @@ use super::peers::{self, Became};
 use super::queue::{Front, WaitPoint, Waits};
 use super::settings::Stack;
 use super::speech::{Marked, Speech};
+use super::status::{self, Status};
 use super::thing::{Reader, Thing};
 use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after};
 use super::what::On;
@@ -196,6 +197,10 @@ pub enum Effect {
     /// Verbatim's own outpost and two unassigned outposts are up
     /// (`docs/design/protocol.md`, change 2).
     Ready,
+    /// The outpost of this program exited, for this reason, and Core has
+    /// handled its end: sent to the control plane's event subscribers
+    /// (`docs/design/protocol.md`, change 9).
+    OutpostEnded(ProcessRun, ChildEnd),
     /// Log a decision.
     Log(Decision),
 }
@@ -578,6 +583,17 @@ impl Reducer {
     #[must_use]
     pub fn pool(&self) -> (usize, usize) {
         self.core().links.pool()
+    }
+
+    /// Core's status for the control plane's `Status`, read from its
+    /// records between two steps (`docs/design/protocol.md`, change 9).
+    #[must_use]
+    pub fn status(&self) -> Status {
+        let shared = self.shared.borrow();
+        Status {
+            outposts: status::outposts(&shared.core.links, &shared.core.peers),
+            ready: shared.readiness == Readiness::Said,
+        }
     }
 
     /// How many of Core's children are starting or ending, which the
@@ -1819,6 +1835,9 @@ impl Shared {
             // resources.
             return;
         };
+        if let (Peer::Outpost(run), Some(end)) = (peer, end) {
+            self.effects.push(Effect::OutpostEnded(run, end));
+        }
         match (peer, end) {
             (Peer::Outpost(run), Some(ChildEnd::Deliberate(ReaderEnd::ProgramGone))) => {
                 self.queue(peers::Job(Became::Gone(run)).into());

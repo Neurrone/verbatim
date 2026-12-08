@@ -1160,6 +1160,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::Work(..)
         | Effect::AbandonWork(_)
         | Effect::Ready
+        | Effect::OutpostEnded(..)
         | Effect::Log(_) => None,
     });
     assert_eq!(held.collect::<Vec<_>>(), [1, 0]);

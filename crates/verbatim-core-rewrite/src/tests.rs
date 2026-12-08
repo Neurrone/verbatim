@@ -24,6 +24,7 @@ mod review;
 mod say_all;
 mod settings;
 mod stale_speech;
+mod status;
 mod things;
 
 use crate::commands::Resolved;
@@ -98,6 +99,8 @@ struct Rig {
     /// The steps whose effects went unasserted, which the rig's end fails.
     unasserted: Ledger,
     decisions: Vec<Decision>,
+    /// Each program whose outpost Core said ended, with why, in order.
+    outposts_ended: Vec<(ProcessRun, ChildEnd)>,
     /// What the events' lists ran, in order.
     ran: Vec<Decision>,
     /// The defects a test expects.
@@ -189,6 +192,7 @@ impl Rig {
             did: Vec::new(),
             unasserted: Ledger::default(),
             decisions: Vec::new(),
+            outposts_ended: Vec::new(),
             ran: Vec::new(),
             defects: Vec::new(),
             silent: BTreeSet::new(),
@@ -311,6 +315,10 @@ impl Rig {
             | Effect::EndChild(_)) => self.child(effect),
             Effect::StopAllSpeech => "stop all speech".to_owned(),
             Effect::Ready => "ready".to_owned(),
+            Effect::OutpostEnded(run, end) => {
+                self.outposts_ended.push((run, end));
+                return None;
+            }
             Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
             Effect::Profiles(stack) => profiles(&stack),
             Effect::Say(_, latest_key, speech) => {
@@ -561,6 +569,7 @@ impl Rig {
             | Effect::Work(..)
             | Effect::AbandonWork(_)
             | Effect::Ready
+            | Effect::OutpostEnded(..)
             | Effect::Log(_)) => panic!("{effect:?} is no effect on a child"),
         }
     }

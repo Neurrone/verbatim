@@ -197,6 +197,7 @@ mod sim {
             | Effect::Work(..)
             | Effect::AbandonWork(_)
             | Effect::Ready
+            | Effect::OutpostEnded(..)
             | Effect::Log(_) => None,
         });
         found.collect()

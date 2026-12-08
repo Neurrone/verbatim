@@ -541,6 +541,12 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             }
             Effect::Log(decision) => crate::log::decision(&decision),
             Effect::Ready => tracing::info!("Core is ready"),
+            // Broadcast to the control plane's event subscribers once the
+            // control plane is wired into this shell; `Decision::Exited` has
+            // logged the exit at info.
+            Effect::OutpostEnded(program, end) => {
+                tracing::debug!(?program, ?end, "Core's shell has no control plane yet");
+            }
             // The speech item's (`docs/design/protocol.md`, change 11): until
             // it, no speech or key is made.
             Effect::Say(..)

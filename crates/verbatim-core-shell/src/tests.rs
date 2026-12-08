@@ -64,7 +64,8 @@ impl Shell for Recording {
             | Effect::Check(_)
             | Effect::Work(..)
             | Effect::AbandonWork(_)
-            | Effect::Ready) => format!("{other:?}")
+            | Effect::Ready
+            | Effect::OutpostEnded(..)) => format!("{other:?}")
                 .chars()
                 .take_while(|c| c.is_alphanumeric())
                 .collect(),

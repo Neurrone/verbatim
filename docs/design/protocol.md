@@ -291,7 +291,7 @@ The listener alone watches a program's start (`Process`), its exit (`ProcessExit
 
 ### Change 9: the control plane's outpost status, read from Core's records
 
-`Status` is answered in Core's step from the reducer's records, with no copy: one `OutpostStatus` per address `Outpost(run)` with a `Serving` or a child; unassigned outposts are not listed.
+`Status` is answered on Core's thread between two steps, from the reducer's records (`Reducer::status`), with no copy: one `OutpostStatus` per address `Outpost(run)` with a `Serving` or a child; unassigned outposts are not listed.
 
 | `OutpostStatus` | Read from |
 |---|---|
@@ -299,7 +299,7 @@ The listener alone watches a program's start (`Process`), its exit (`ProcessExit
 | `outpost_pid` | `Starting { Launched }` or the `Up` child's `pid`; `None` while `Starting { Opening }` or `Starting { Pending }` |
 | `state: Starting` | the child `Starting` |
 | `state: Ready` | the child `Up` |
-| `state: Restarting` | `Serving` is `WaitingOut`, or the address's child is `Ending` |
+| `state: Restarting` | `Serving` is `WaitingOut`, or the address's child is `Ending`, or the address holds no child while `Serving` is held, its exit's job not yet run (Claude, 2026-12-09) |
 
 `StatusInfo.ready` is Core's readiness (change 2). The shape, a public contract, is unchanged.
 
@@ -320,7 +320,7 @@ The reader's registering worker exists to wait: `Registration::open` blocks unti
 - The speech reducer runs on its own thread in Core's process, with no shared locks (Dickson, 2026-12-03), and its own audio thread. Core's shell posts it `Say`, `Profiles`, `StopAllSpeech` and `DropStaleSpeech`; it posts Core `SpeechProgress { Mark { utterance, mark }, Ended { utterance } }`, inputs of Core's reducer.
 - The profile stack last told is one reducer field, `told_stack: Stack`, set to Core's starting stack.
 - The speech reducer carries no busy stamp; the build measures how often an audio driver's call stalls on the audio thread, the one that calls the driver, and a watch on that thread is designed only if it shows stalls (Dickson, 2026-12-08; [the guardian](guardian.md), section 6). A panic on it or the audio thread is a panic in Core, which restarts Core. At `Synth::Failed` the speech reducer posts Core, which exits with `CoreEnd::NoSpeech` (guardian.md section 8).
-- Synthesizers are extensions in hosts launched by Core's shell for the speech reducer: it posts `Launch`, `ClosePipe` and `EndChild` for its own numbers to Core's shell thread, which posts back `Launched`, `LaunchFailed` and `Exited`, and the shell I/O thread posts the host's frames to the speech reducer. The speech reducer holds each host's link, `Starting | Up | Ending`, and judges its end. Until the extensions phase, today's `verbatim-synth-host` is launched this way.
+- Synthesizers are extensions in hosts launched by Core's shell for the speech reducer: it posts `Launch`, `ClosePipe` and `EndChild` for its own numbers to Core's shell thread, which posts back `Launched`, `LaunchFailed` and `Exited`. Who reads a host's pipe, and the host's link and its end, are [the speech reducer's design](speech-reducer.md)'s, sections 2 and 7. Until the extensions phase, today's `verbatim-synth-host` is launched this way.
 
 ### Change 12: deadlines
 
@@ -510,7 +510,7 @@ No fact is held twice, checked by grep: `Filters.ignored` (`peer/batch.rs` 310) 
 | The clean wait is over, and the 2-second bound | the guardian | the generation job's processes, which it waits on by handle | yes |
 | Decode by state | the outpost | its own state | yes |
 | Why it ended | each child | its own end | yes |
-| A synthesizer host's start, end and fallback | the speech reducer | `Launched`, `Exited`, the host's frames, posted to its inbox | yes, in the order the shell posts them |
+| A synthesizer host's start, end and fallback | the speech reducer | `Launched` and `Exited`, posted to its inbox; the host's frames and its pipe's end, read on its own port ([the speech reducer](speech-reducer.md), section 2) | yes: the posts in the order the shell makes them, the frames in the pipe's order |
 | Core's thread is hung | the guardian | Core's busy stamp, read only under `Judging::On` | yes |
 
 ### Mechanisms added for speed

@@ -654,8 +654,12 @@ impl Replay {
                 Input::Worked(number, Some(done))
             }
             // The replay's speaker reads no profiles; the trace notes the
-            // stack told. The recording's start is its own readiness.
-            Effect::AbandonWork(_) | Effect::Profiles(_) | Effect::Ready => return,
+            // stack told. The recording's start is its own readiness, and a
+            // replay has no control plane to tell an outpost's end.
+            Effect::AbandonWork(_)
+            | Effect::Profiles(_)
+            | Effect::Ready
+            | Effect::OutpostEnded(..) => return,
             Effect::StopAllSpeech => return self.stop_all_speech(),
             Effect::DropStaleSpeech(utterances) => return self.drop_stale_speech(&utterances),
             Effect::SendKeys(keys) => return self.send_keys(keys),
