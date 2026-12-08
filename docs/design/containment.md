@@ -192,7 +192,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | The keyboard hook's handle | the hook thread, which made it; not `Send` | never | the hook thread, at `WM_QUIT` or a restart, after which nothing is hooked |
 | `HookState`, its machine and `KeyPorts` | the hook thread | never | the hook thread |
 | `StampReader` of `reducer_busy` | the hook thread | never | the hook thread |
-| The hook's counts, and the raw-input window | the thread that holds the count (section "Open") | never | that thread |
+| The hook's counts, and the raw-input window | the hook thread | never | the hook thread |
 | A worker's arena and lent elements | the worker, a `MayBlock` thread | its calls | the worker, after a panic as at its end |
 | An `UnopenedElement` unwound on a main thread | none | none | the registration thread, a `MayBlock` thread, through `Platform::stray` |
 | A callback's platform, a `CacheReads` | its callback thread | never | its callback thread |
@@ -226,7 +226,7 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | A process's panic policy | its `main`, once, in the hook's capture | the panic hook |
 | Core's turn as the hook sees it, `CoreTurn` | no stored fact: read per key from `reducer_busy` | the decision machine, for that key |
 | The machine's line, `keys_down` and modifiers | the hook thread's machine, as built; Core's `Line` also holds the line's transitions to send, as before this design | the hook thread |
-| The hook's call count and raw input's count | the thread that holds both (section "Open") | that thread, which logs them |
+| The hook's call count and raw input's count | the hook thread | the hook thread, which logs them |
 | `Vitals { abandoned }` | the reader's root, in the `Ping`'s answer | Core's reducer |
 | Whether each of Core's ids is backed by a worker, `Ids`' `Backing` | the reader's root; `lose_worker` at each retirement | the root, routing each batch |
 | Whether the thread is the keyboard hook's | the hook thread, once, by `KeyHookThread` | the panic hook on that thread |
