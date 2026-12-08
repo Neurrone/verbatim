@@ -129,7 +129,7 @@ pub(super) fn committed(profiles: Option<&str>, replaces: bool) -> Vec<String> {
         "ask 40 Follow",
     ];
     did.extend(profiles);
-    did.push("cut");
+    did.push("stop all speech");
     did.extend(replaces.then_some("cancel 40 Withdrawn"));
     did.into_iter().map(str::to_owned).collect()
 }
@@ -249,7 +249,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles mine notepad",
-            "cut"
+            "stop all speech"
         ]
     );
     assert_eq!(layers(&mut rig), stack(&["mine", "notepad"]));
@@ -283,7 +283,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles mine wordpad",
-            "cut",
+            "stop all speech",
             "cancel 40 Withdrawn"
         ]
     );
@@ -310,7 +310,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles ",
-            "cut",
+            "stop all speech",
             "cancel 40 Withdrawn"
         ]
     );
@@ -367,7 +367,7 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
     );
     assert_eq!(
         finds(&mut rig, 1, 1),
-        ["ask 40 Follow", "profiles cmd", "cut"]
+        ["ask 40 Follow", "profiles cmd", "stop all speech"]
     );
     assert_eq!(layers(&mut rig), stack(&["cmd"]));
 }
@@ -397,7 +397,7 @@ fn a_process_id_used_again_enters_its_new_names_trigger() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "cut"
+            "stop all speech"
         ]
     );
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
@@ -435,7 +435,7 @@ fn a_program_whose_name_was_not_read_enters_none() {
         rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
         ["ask 40 Read"]
     );
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
     assert_eq!(layers(&mut rig), stack(&[]));
 }
 
@@ -449,7 +449,7 @@ fn a_profile_stays_in_force_after_its_process_ends_until_the_next_commit() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "cut"
+            "stop all speech"
         ]
     );
     exited(&mut rig, 50);
@@ -472,7 +472,7 @@ fn a_fixture_commit_names_no_program() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "cut"
+            "stop all speech"
         ]
     );
     // A window of WordPad's, whose name its reader read.
@@ -514,7 +514,7 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "cut"
+            "stop all speech"
         ]
     );
     // The settings window, opened from Notepad, keeps Notepad's profile.
@@ -543,7 +543,7 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "cut"
+            "stop all speech"
         ]
     );
     assert_eq!(
@@ -552,7 +552,7 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
-            "cut",
+            "stop all speech",
             "cancel 40 Withdrawn"
         ]
     );
@@ -576,7 +576,7 @@ fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_line() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles verbatim notepad",
-            "cut",
+            "stop all speech",
             "cancel 40 Withdrawn"
         ]
     );
@@ -624,7 +624,7 @@ fn the_hold_takes_whether_say_all_reads_from_its_record() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "cut"
+            "stop all speech"
         ]
     );
     super::say_all::reading(&mut rig).nothing();
@@ -636,7 +636,7 @@ fn the_hold_takes_whether_say_all_reads_from_its_record() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
-            "cut",
+            "stop all speech",
             "cancel 40 Withdrawn"
         ]
     );
@@ -660,7 +660,7 @@ fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_profile() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "cut"
+            "stop all speech"
         ]
     );
     let count = |rig: &mut Rig| rig.read(|core: &mut Core| core.press_count());

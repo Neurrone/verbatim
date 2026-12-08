@@ -1,4 +1,4 @@
-//! The cull of focus speech no longer current: which control a focus
+//! Dropping stale focus speech, no longer current: which control a focus
 //! utterance is about, judged at each commit against the line it writes, as
 //! NVDA's `FocusLossCancellableSpeechCommand` is (`eventHandler.py` 186 to
 //! 309 and 388 to 400). One test per rule and per row of Core's states for a
@@ -67,7 +67,7 @@ fn ends(rig: &mut Rig, utterance: u64) -> Did {
 /// How many focus utterances Core keeps a subject of, and how many
 /// utterances in all.
 fn kept(rig: &Rig) -> (usize, usize) {
-    let dump = rig.driver.dump();
+    let dump = rig.reducer.dump();
     (dump.subjects(), dump.utterances())
 }
 
@@ -80,7 +80,7 @@ fn first(rig: &mut Rig) {
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
-        "cut",
+        "stop all speech",
         "say c3",
         "say c2",
         "say c1",
@@ -89,24 +89,24 @@ fn first(rig: &mut Rig) {
     assert_eq!(kept(rig), (1, 1));
 }
 
-/// A commit that meets the line: its read and watch, its cull, the speech
+/// A commit that meets the line: its read and watch, its drop of stale speech, the speech
 /// `said`, and then the old watch's cancel, as its ticket's drop is taken.
-fn joined(cull: Option<&str>, said: &[&str]) -> Vec<String> {
+fn joined(dropped: Option<&str>, said: &[&str]) -> Vec<String> {
     let [read, find, follow, cancel] = JOINED;
     let mut did: Vec<String> = [read, find, follow].map(str::to_owned).to_vec();
-    did.extend(cull.map(str::to_owned));
+    did.extend(dropped.map(str::to_owned));
     did.extend(said.iter().map(|it| (*it).to_owned()));
     did.push(cancel.to_owned());
     did
 }
 
 #[test]
-fn a_focus_that_leaves_the_line_culls_the_old_focus_speech_before_its_own() {
+fn a_focus_that_leaves_the_line_drops_the_old_focus_speech_before_its_own() {
     let mut rig = rig();
     first(&mut rig);
     // Met at control 2: the line is 4, 5, 2, 3, without control 1.
     let did = gains(&mut rig, 4, (&[5], WalkEnd::Met(1)), 4);
-    assert_eq!(did, joined(Some("cull 3"), &["say c5", "say c4"]));
+    assert_eq!(did, joined(Some("drop stale 3"), &["say c5", "say c4"]));
     // Utterance 3 keeps its subject until its `Ended`; 6 is the new focus's.
     assert_eq!(kept(&rig), (2, 2));
     ends(&mut rig, 3).nothing();
@@ -128,9 +128,10 @@ fn a_focus_inside_the_old_focus_or_the_same_control_again_keeps_its_speech() {
     }
 }
 
-/// A cut has already ended every utterance a cull would name.
+/// Stopping all speech has already ended every utterance dropping stale
+/// speech would name.
 #[test]
-fn a_commit_that_cuts_culls_nothing_and_its_subjects_stay_until_they_end() {
+fn a_commit_that_stops_all_speech_drops_nothing_and_its_subjects_stay_until_they_end() {
     let mut rig = rig();
     first(&mut rig);
     let did = gains(&mut rig, 4, (&[], WalkEnd::Top), 4);
@@ -138,7 +139,7 @@ fn a_commit_that_cuts_culls_nothing_and_its_subjects_stay_until_they_end() {
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
-        "cut",
+        "stop all speech",
         "say c4",
         "cancel 40 Withdrawn",
     ];
@@ -148,10 +149,10 @@ fn a_commit_that_cuts_culls_nothing_and_its_subjects_stay_until_they_end() {
     assert_eq!(kept(&rig), (1, 1));
 }
 
-/// An utterance culled and judged again before its `Ended` is named again,
+/// An utterance dropped as stale and judged again before its `Ended` is named again,
 /// and the speech process ignores it; once ended it is named no more.
 #[test]
-fn an_utterance_culled_is_named_until_its_end_arrives() {
+fn an_utterance_dropped_as_stale_is_named_until_its_end_arrives() {
     let mut rig = rig();
     first(&mut rig);
     assert_eq!(
@@ -160,7 +161,7 @@ fn an_utterance_culled_is_named_until_its_end_arrives() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
-            "cull 3",
+            "drop stale 3",
             "say c4",
             "cancel 40 Withdrawn"
         ]
@@ -168,11 +169,11 @@ fn an_utterance_culled_is_named_until_its_end_arrives() {
     // Utterance 3 is c1's, 4 is c4's; the walk from 6 meets control 2,
     // place 1 of the line 4, 2, 3.
     let did = gains(&mut rig, 6, (&[], WalkEnd::Met(1)), 6);
-    assert_eq!(did, joined(Some("cull 3 4"), &["say c6"]));
+    assert_eq!(did, joined(Some("drop stale 3 4"), &["say c6"]));
     ends(&mut rig, 3).nothing();
     ends(&mut rig, 4).nothing();
     let did = gains(&mut rig, 7, (&[], WalkEnd::Met(1)), 7);
-    assert_eq!(did, joined(Some("cull 5"), &["say c7"]));
+    assert_eq!(did, joined(Some("drop stale 5"), &["say c7"]));
     ends(&mut rig, 5).nothing();
     ends(&mut rig, 6).nothing();
     assert_eq!(kept(&rig), (0, 0));
@@ -195,7 +196,7 @@ fn empty_speech_and_speech_about_an_older_commit_have_no_subject() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
-            "cull 3",
+            "drop stale 3",
             "say c4",
             "cancel 40 Withdrawn"
         ]
@@ -209,7 +210,7 @@ fn empty_speech_and_speech_about_an_older_commit_have_no_subject() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
-            "cull 3 4",
+            "drop stale 3 4",
             "say c6",
             "cancel 40 Withdrawn"
         ]
@@ -250,10 +251,10 @@ fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: Walk
 }
 
 /// A control with no identity is never current: nothing can show the new
-/// line holds it, so even its own commit again culls it (a difference
+/// line holds it, so even its own commit again drops it as stale (a difference
 /// from NVDA, pending).
 #[test]
-fn speech_about_a_focus_with_no_identity_is_culled_at_the_next_commit() {
+fn speech_about_a_focus_with_no_identity_is_dropped_at_the_next_commit() {
     let mut rig = rig();
     first(&mut rig);
     // Control 8, with no identity, inside control 1.
@@ -275,11 +276,11 @@ fn speech_about_a_focus_with_no_identity_is_culled_at_the_next_commit() {
     ];
     assert_eq!(did, unfound);
     assert_eq!(kept(&rig), (2, 2));
-    // Control 1 again: c8's speech, utterance 4, is culled.
+    // Control 1 again: c8's speech, utterance 4, is dropped as stale.
     // The unfound focus had no watch to cancel.
     let did = gains(&mut rig, 1, (&[], WalkEnd::Met(0)), 1);
     let [read, find, follow, _] = JOINED;
-    assert_eq!(did, [read, find, follow, "cull 4", "say c1"]);
+    assert_eq!(did, [read, find, follow, "drop stale 4", "say c1"]);
 }
 
 /// Control `number` in window 1 with a `role`: a UI Automation element, or
@@ -380,7 +381,7 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
     let menu_said = under.then_some("say c2");
     let first: Vec<_> = watched
         .into_iter()
-        .chain(["cut", "say c3"])
+        .chain(["stop all speech", "say c3"])
         .chain(menu_said)
         .chain(["say c1"])
         .collect();
@@ -408,17 +409,17 @@ const ITEM: Read = (Role::MenuItem, true);
 const MENU: Read = (Role::Menu, true);
 
 /// NVDA keeps a submenu's item announced before its menu is focused
-/// (`isMenuItemOfCurrentFocus`, NVDA issues 12624 and 14550), and culls it
+/// (`isMenuItemOfCurrentFocus`, NVDA issues 12624 and 14550), and drops it as stale
 /// when any condition fails: the old focus a menu item, the new a popup menu
 /// above it, and both MSAA objects.
 #[test]
 fn an_msaa_menu_items_speech_is_kept_only_when_its_popup_menu_is_focused() {
     // The item, an element, was found and watched.
-    let mut element_culled = unfound(&["cull 3", "say c2"]);
-    element_culled.push("cancel 40 Withdrawn".to_owned());
+    let mut element_dropped = unfound(&["drop stale 3", "say c2"]);
+    element_dropped.push("cancel 40 Withdrawn".to_owned());
     // The menu, an element, is found and watched.
     let [read, find, follow, _] = JOINED;
-    let menu_culled = [read, find, follow, "cull 3", "say c2"].map(str::to_owned);
+    let menu_dropped = [read, find, follow, "drop stale 3", "say c2"].map(str::to_owned);
     let cases = [
         ("kept", ITEM, true, MENU, unfound(&["say c2"])),
         (
@@ -426,35 +427,35 @@ fn an_msaa_menu_items_speech_is_kept_only_when_its_popup_menu_is_focused() {
             ITEM,
             true,
             (Role::List, true),
-            unfound(&["cull 3", "say c2"]),
+            unfound(&["drop stale 3", "say c2"]),
         ),
         (
             "not a menu item",
             (Role::ListItem, true),
             true,
             MENU,
-            unfound(&["cull 3", "say c2"]),
+            unfound(&["drop stale 3", "say c2"]),
         ),
         (
             "the menu not above it",
             ITEM,
             false,
             MENU,
-            unfound(&["cull 2", "say c2"]),
+            unfound(&["drop stale 2", "say c2"]),
         ),
         (
             "the item an element",
             (Role::MenuItem, false),
             true,
             MENU,
-            element_culled,
+            element_dropped,
         ),
         (
             "the menu an element",
             ITEM,
             true,
             (Role::Menu, false),
-            menu_culled.to_vec(),
+            menu_dropped.to_vec(),
         ),
     ];
     for (case, item, above, menu, said) in cases {

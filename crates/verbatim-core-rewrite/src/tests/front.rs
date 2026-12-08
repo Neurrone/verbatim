@@ -19,7 +19,7 @@ use super::Did;
 use super::{
     APP, OTHER, Rig, activated, ask, at, caret_key, caret_read, just_under, plan, says, watches,
 };
-use crate::machinery::driver::CHECK;
+use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{Clipboard, Cx, Decision, Desktop, GaveUp, Input, Peer, WatchEnd, WorkDone};
 

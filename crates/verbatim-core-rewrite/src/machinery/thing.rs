@@ -107,7 +107,7 @@ impl From<&Event> for Thing {
 }
 
 /// An event's window, served by the event's process: the tell names the
-/// process that serves its object. The driver refuses a tell whose found
+/// process that serves its object. The reducer refuses a tell whose found
 /// window names thread 0 as it arrives (`Event::well_formed`), so the
 /// thread's parse here, of facts shared with the old crates as a bare
 /// number, always holds.

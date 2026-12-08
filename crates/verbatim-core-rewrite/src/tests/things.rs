@@ -14,8 +14,8 @@ use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 
 use super::Did;
 use super::{APP, OTHER, Rig, activated, ask, at, just_under, plan};
-use crate::machinery::driver::CHECK;
 use crate::machinery::event::Event;
+use crate::machinery::reducer::CHECK;
 use crate::probe::Nothing;
 use crate::{Cx, Decision, Desktop, Input, Peer, Thing};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
@@ -171,7 +171,7 @@ fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
     for _ in 0..2 {
         let did = rig.probe(|cx| ask(cx, APP, 1));
         assert_eq!(did, ["open 40", "say NotThere"]);
-        assert!(!rig.driver.core().peers().wants(APP));
+        assert!(!rig.reducer.core().peers().wants(APP));
     }
 }
 
@@ -254,7 +254,7 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
-    assert!(!rig.driver.core().peers().wants(APP));
+    assert!(!rig.reducer.core().peers().wants(APP));
 }
 
 /// The other order: the outpost's pipe ends first, which answers its
@@ -277,15 +277,15 @@ fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
-    assert!(!rig.driver.core().peers().wants(APP));
+    assert!(!rig.reducer.core().peers().wants(APP));
 }
 
 #[test]
 fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
     let left = [0, 1, 2].map(|told| {
         let rig = closes(told);
-        let peers = format!("{:?}", rig.driver.core().peers());
-        (rig.driver.dump(), peers)
+        let peers = format!("{:?}", rig.reducer.core().peers());
+        (rig.reducer.dump(), peers)
     });
     assert_eq!(left[0], left[1]);
     assert_eq!(left[0], left[2]);

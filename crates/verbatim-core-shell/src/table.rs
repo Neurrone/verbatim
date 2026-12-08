@@ -1,7 +1,7 @@
 //! The resource table: Core's thread's record of each launched child's
 //! handles, by its generation, which Core's thread alone writes
 //! (`docs/design/protocol.md`, change 1). It holds no fact about the child:
-//! its lifecycle, pid, run and level are the driver's.
+//! its lifecycle, pid, run and level are the reducer's.
 //!
 //! An entry is one value: `Launched` from the launch's hand-over until
 //! `ClosePipe`, then `Closing`, which keeps its writer until the writer has

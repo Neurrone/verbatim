@@ -76,7 +76,7 @@ pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, Re
         rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
         ["ask 40 Read"]
     );
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
     rig.ran.clear();
     let watch = rig.last(APP);
     (rig, watch)
@@ -151,7 +151,7 @@ fn a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_th
     states_now(&mut rig, watch, &[State::Expanded, State::Selected]).nothing();
     states_now(&mut rig, watch, &[State::Collapsed]).nothing();
     assert_eq!(entries(&mut rig), [WITH_COUNT, WITH_COUNT].concat());
-    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
+    assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
 }
 
 #[test]
@@ -165,11 +165,11 @@ fn a_control_that_is_not_a_tree_view_item_skips_its_entry() {
 #[test]
 fn a_focused_edit_field_holds_the_caret_keys() {
     let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(true)));
-    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::Field);
+    assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::Field);
     let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(false)));
-    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
+    assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
     let rig = super::focus::rig();
-    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
+    assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
 }
 
 /// Control 1 as `control` reads it, the MSAA object at `object` and `child`
@@ -249,16 +249,19 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let mut found = addressed(control(1, role, class, None), object, child);
     found.node = fixtures::sent(101, 1);
     let steps = vec![StepOutcome::Done(Done::Read(found))];
-    assert_eq!(rig.answer(APP, Outcome::Result(Results { steps })), ["cut"]);
+    assert_eq!(
+        rig.answer(APP, Outcome::Result(Results { steps })),
+        ["stop all speech"]
+    );
     rig
 }
 
 #[test]
 fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scroll_bar_does_not() {
     let rig = commits_addressed(Role::EditableText, -4, 0);
-    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::Field);
+    assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::Field);
     let rig = commits_addressed(Role::Button, -5, 1);
-    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
+    assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
 }
 
 /// A tell's window, of class `class`.

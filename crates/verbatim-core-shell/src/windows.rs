@@ -1,5 +1,5 @@
-//! What Core's thread reads of Windows' windows for the driver, inline, at
-//! the moment the driver asks (`docs/design/rewrite/design.md`, "The front
+//! What Core's thread reads of Windows' windows for the reducer, inline, at
+//! the moment the reducer asks (`docs/design/rewrite/design.md`, "The front
 //! window"): whether a request's window is hung, before it is sent, and
 //! what is in use, at a check. Every read is a local call that sends no
 //! application a message, so a hung application cannot hold Core's thread.

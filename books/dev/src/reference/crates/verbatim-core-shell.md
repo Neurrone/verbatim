@@ -3,7 +3,7 @@
 The rewrite's Core process, `verbatim-core-rewrite.exe`, built beside
 today's `verbatim.exe`, which stays whole until the deletion's order moves
 `verbatim-app` onto it (Claude, 2026-12-08). Its shell runs
-[verbatim-core-rewrite](verbatim-core-rewrite.md)'s driver and executes its
+[verbatim-core-rewrite](verbatim-core-rewrite.md)'s reducer and executes its
 effects: it launches, holds and ends Core's children, the listener and the
 outposts of [verbatim-reader-windows](verbatim-reader-windows.md), writes
 their pipes and reads them
@@ -27,10 +27,10 @@ any thread runs.
 - Core's thread, named verbatim-core, at `Highest`, runs `shell::run_core`,
   which takes everything it owns by value in a `Start`, so the main thread
   may call it or spawn a thread that does. It starts the shell, then the
-  driver, and serves them (`serve_to_end`) until a wait fails, when it
+  reducer, and serves them (`serve_to_end`) until a wait fails, when it
   logs the defect and ends the process with the defect's code, the
-  driver still held, as the panic hook ends it before unwinding: dropped,
-  the driver would drop every live child's open pipe, each logged as a
+  reducer still held, as the panic hook ends it before unwinding: dropped,
+  the reducer would drop every live child's open pipe, each logged as a
   stray.
 - The shell I/O thread, `verbatim-core-io`, at `Highest`, started with the
   shell, runs `ReadSet::serve`: it reads every child's message pipe,
@@ -38,7 +38,7 @@ any thread runs.
   listener's `FromListener` or an outpost's `FromOutpost`, by the kind the
   child was launched as, given with its pipe), and posts it, or that it did
   not decode, and each pipe's end to Core's inbox. It only reads and
-  decodes; Core's thread turns each message into the driver's input.
+  decodes; Core's thread turns each message into the reducer's input.
 - A launch thread, `verbatim-launch-<generation>`, per launch.
 - Windows' pool runs each exit wait's callback, which posts the exit's
   generation to Core's inbox and nothing else.
@@ -52,22 +52,22 @@ restart path of `docs/design/guardian.md`.
 ## Core's loop
 
 `serve` first steps `Input::Time` at the start, which brings out the
-effects `Driver::new` queued, given Core's own process as `main` read it,
+effects `Reducer::new` queued, given Core's own process as `main` read it,
 the listener's launch and Core's own outpost among them, so that
 Core does not wait before its first child is launched. Then, for each
 thing a wait of its port brings, it steps `Input::Time` first when the
-driver's next wake (`Driver::next_due`) is due, then what was brought. The
-wait ends at that wake, read from the driver before each wait, so the shell
+reducer's next wake (`Reducer::next_due`) is due, then what was brought. The
+wait ends at that wake, read from the reducer before each wait, so the shell
 holds no copy of it. Each thing is turned into inputs
 (`Shell::take`) just before it is stepped, so the resource table moves
-with the driver: a launch's resources are taken in when its `Launched` is
+with the reducer: a launch's resources are taken in when its `Launched` is
 stepped, not when the wait brought it.
 
 `steps` applies a step's effects in the order given. An effect whose result
 is known at once puts its input on a list, stepped only once the whole
 effect list is applied, in the order made, each one's effects applied the
 same way, so that a job's effects never come between two of an earlier
-step's, as a `Say` after a `Cut` meant to stop it would. These are
+step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 `RefusedHung`, `Opened` or `Unopened`, `Checked`, `Worked`, and an
 `Exited(EndedByCore)` for a close whose wait could not start.
 
@@ -80,7 +80,7 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
   leaves the entry's writer `Broken`, which drops every later message
   unwritten, so a message after a broken pipe is no defect: the pipe's
   end, which the I/O thread reads, is the one path by which a child's end
-  reaches the driver.
+  reaches the reducer.
 - `Launch(ticket, kind)`: a launch thread makes the child's two
   overlapped pipes of `EVENT_PIPE_BUFFER`, its job, with the 200 MB memory
   cap and no kill on close (`verbatim_process::launch_kept`), and its log
@@ -88,7 +88,7 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
   with its launch line (`verbatim_process::arguments::rewrite`): the
   listener's `--ignore-pids`, an outpost's `--classic-uia` from
   `uia.remote_operations`. Its one answer is its reply token, which
-  carries the driver's `LaunchTicket` back: `Launched` with the
+  carries the reducer's `LaunchTicket` back: `Launched` with the
   resources, or `LaunchFailed` when the token is dropped unanswered, by a
   failed launch, a panic or a thread that never started. The ticket comes
   back once, so no generation is launched twice and the table's insert
@@ -121,9 +121,9 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
   section 3.4 (`log::level`).
 - `Ready`: logged at info. It needs `Input::Hooked`, which nothing steps
   until the keyboard hook is wired in, so no run says it yet.
-- `Say`, `Profiles`, `Cut`, `Cull`, `SendKeys`, `Press`: logged at debug
+- `Say`, `Profiles`, `StopAllSpeech`, `DropStaleSpeech`, `SendKeys`, `Press`: logged at debug
   and dropped, until the keyboard hook and speech are wired in. A run
-  without speech keeps every utterance said in the driver's record, since
+  without speech keeps every utterance said in the reducer's record, since
   only `SpeechProgress::Ended` drops one, so such a run is for a
   developer's look, not for long use.
 - `Work`: no job emits it yet; it is logged on the defect target and
@@ -145,9 +145,9 @@ post carries only its `Exit`, the generation its wait was started for: the
 shell reads the exit code on the
 handle it holds and parses it once (`ChildEnd::parse`); a code Windows
 will not give is logged on the defect target and stepped as
-`ChildEnd::Unread`, so the driver is never left to its own bound; and an end that is
+`ChildEnd::Unread`, so the reducer is never left to its own bound; and an end that is
 a defect of Verbatim's own (`Malformed`, `Defect`, `Panicked`, a crash or a
-code no reader's end has) is written on the defect target; the driver's
+code no reader's end has) is written on the defect target; the reducer's
 `Decision::Exited` writes every end at info.
 
 A child's writing end that cannot join Core's port takes the pipe's-end
@@ -177,7 +177,7 @@ which then ends the process as Core's own failed wait does.
 `table`'s tests hold an entry until both its write's completion and its
 exit have come, in either order. `tests/children.rs` runs the shell with
 the real listener and outpost executables over real pipes, with no
-desktop input, each test's own code playing the driver: each child is told
+desktop input, each test's own code playing the reducer: each child is told
 `Launched`, answers its first ping and, at `ClosePipe`, is told `Exited`
 with `PipeClosed`, its resources released; a missing executable is told
 `LaunchFailed`; an ended child exits `EndedByCore`; a request whose window

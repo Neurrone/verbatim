@@ -187,8 +187,8 @@ mod tests {
     }
 
     /// A check or radio menu item reports `ROLE_SYSTEM_MENUITEM` through
-    /// `accRole`, which alone is read, so it is a menu item for the cull of
-    /// expired focus speech, as NVDA's `isMenuItemOfCurrentFocus` counts it
+    /// `accRole`, which alone is read, so it is a menu item for dropping
+    /// stale focus speech, as NVDA's `isMenuItemOfCurrentFocus` counts it
     /// (`eventHandler.py` 266 to 278). Its `IAccessible2` role, which NVDA's
     /// `IAccessibleRole` prefers (`NVDAObjects/IAccessible/__init__.py` 1044
     /// to 1058), is not read, and an `accRole` answering one is no role

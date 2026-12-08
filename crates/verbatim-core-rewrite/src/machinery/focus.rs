@@ -39,12 +39,12 @@ use verbatim_model::{Backend, Role, State, UtteranceId, WindowHandle};
 use super::commands::LineNode;
 use super::commands::{self, SayAllAtPress};
 use super::cx::Cx;
-use super::driver::{Decision, NotKept, Shared};
 use super::event::{Event, EventElement, EventObject};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::GaveUp;
 use super::links::Each;
 use super::queue::{Entry, Running};
+use super::reducer::{Decision, NotKept, Shared};
 use super::settings::AppName;
 use super::speech::Subject as Announced;
 use super::text::HeldRange;
@@ -1347,7 +1347,7 @@ impl crate::Core {
             None => Reach::Unfound,
         };
         let generation = self.focus.next();
-        // A fixture's commit culls nothing: no job's speech awaits it.
+        // A fixture's commit drops no stale speech: no job's speech awaits it.
         let _expired = self.commit(generation, commit, reach);
     }
 }
@@ -1930,9 +1930,9 @@ fn met(end: WalkEnd, places: &[usize]) -> Result<Option<usize>, Unanswered> {
     }
 }
 
-/// Commits the focus, cuts speech when the walk met nothing (NVDA's default
-/// `event_foreground`, at a difference level of 1 or less) or else culls the
-/// focus speech no longer current (`eventHandler.py` 388 to 400), then runs
+/// Commits the focus, stops all speech when the walk met nothing (NVDA's default
+/// `event_foreground`, at a difference level of 1 or less) or else drops the
+/// stale focus speech, no longer current (`eventHandler.py` 388 to 400), then runs
 /// the `FocusEntered` list for each ancestor entered, outermost first, and
 /// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
@@ -1940,11 +1940,12 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) 
     let cuts = commit.met.is_none();
     let (Lent { gained, entered }, expired) =
         cx.with(true, |shared| shared.commit_focus(found, commit));
-    // A cut has already ended every utterance a cull would name.
+    // Stopping all speech has already ended every utterance dropping
+    // stale speech would name.
     if cuts {
-        cx.with(true, Shared::cut);
+        cx.with(true, Shared::stop_all_speech);
     } else if !expired.is_empty() {
-        cx.with(true, |shared| shared.cull(expired));
+        cx.with(true, |shared| shared.drop_stale_speech(expired));
     }
     let (focus, gained, behaviours) = gained;
     let entered = entered

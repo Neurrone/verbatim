@@ -32,7 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
 use verbatim_core_rewrite::{
-    ChildKind, Decision, Driver, Effect, InUse, Input, Integrity, LaunchTicket, ShellWork, Speech,
+    ChildKind, Decision, Effect, InUse, Input, Integrity, LaunchTicket, Reducer, ShellWork, Speech,
     SpeechProgress, ToChild, WorkDone, probe,
 };
 use verbatim_input::DecisionMachine;
@@ -145,7 +145,7 @@ pub struct Replay {
     machine: DecisionMachine,
     /// The number of the last key pressed.
     last_key: KeySeq,
-    driver: Driver,
+    reducer: Reducer,
     now: SimTime,
     /// The step running.
     step: Option<u32>,
@@ -192,7 +192,7 @@ impl Replay {
                 break;
             }
         }
-        let driver = Driver::new(Time(now.0), &ReaderSettings::default(), OWN);
+        let reducer = Reducer::new(Time(now.0), &ReaderSettings::default(), OWN);
 
         let mut replay = Self {
             server: Rc::new(RefCell::new(server)),
@@ -207,7 +207,7 @@ impl Replay {
             machine: keys::machine().map_err(Unstarted::Gesture)?,
             last_key: KeySeq::NONE_YET,
 
-            driver,
+            reducer,
             now,
             step: None,
             coming: BTreeMap::new(),
@@ -224,7 +224,7 @@ impl Replay {
     /// Core's records, as they stand.
     #[must_use]
     pub fn records(&self) -> std::cell::Ref<'_, verbatim_core_rewrite::Core> {
-        self.driver.core()
+        self.reducer.core()
     }
 
     /// Has Core run a probe at `at`.
@@ -234,8 +234,8 @@ impl Replay {
 
     /// Core, between its steps.
     #[must_use]
-    pub const fn driver(&self) -> &Driver {
-        &self.driver
+    pub const fn reducer(&self) -> &Reducer {
+        &self.reducer
     }
 
     /// Every read and deed so far that the recording does not answer.
@@ -302,7 +302,7 @@ impl Replay {
                     }
                     // Every focus utterance ended, unless its speech is
                     // still held: its subject goes at its `Ended`.
-                    let subjects = self.driver.dump().subjects();
+                    let subjects = self.reducer.dump().subjects();
                     if !self.speaker.is_speaking() && subjects > 0 {
                         self.stop(format_args!("{subjects} subjects outlived their speech"));
                     }
@@ -321,7 +321,7 @@ impl Replay {
     /// and then tells each reader what Core holds, as Core's next message to
     /// it would, and stops if the reader keeps any other id.
     fn leaks(&mut self) {
-        let core = self.driver.core();
+        let core = self.reducer.core();
         let mut needed = core.focus().held_ids();
         let elements = core.features.probe.elements().iter();
         needed.extend(elements.filter_map(|(token, _)| Some((token.object()?.of(), token.id()))));
@@ -329,7 +329,7 @@ impl Replay {
         let listeners = self.listeners.keys().copied();
         let generations = Vec::from_iter(listeners.chain(self.outposts.keys().copied()));
         for generation in generations {
-            let Some((view, held)) = self.driver.held_view(generation) else {
+            let Some((view, held)) = self.reducer.held_view(generation) else {
                 continue;
             };
             let needs = needed.iter().filter(|(of, _)| *of == generation);
@@ -593,7 +593,7 @@ impl Replay {
     fn core(&mut self, input: Input) {
         self.note(format_args!("Core takes {input:?}"));
         let strayed = STRAYED.get();
-        for effect in self.driver.step(input, Time(self.now.0)) {
+        for effect in self.reducer.step(input, Time(self.now.0)) {
             self.note(format_args!("Core does {effect:?}"));
             self.effect(effect);
         }
@@ -602,15 +602,15 @@ impl Replay {
             self.stop("Core dropped a launched child's open pipe undischarged");
         }
         // The shell's wait reads Core's next wake after each step.
-        self.wake_at = self.driver.next_due();
+        self.wake_at = self.reducer.next_due();
     }
 
     fn effect(&mut self, effect: Effect) {
         let answer = match effect {
             Effect::Send(to, message, window) => return self.message(to, message, window),
-            Effect::Say(utterance, fence, speech) => {
+            Effect::Say(utterance, latest_key, speech) => {
                 let segments = speech.segments();
-                let spoken = self.speaker.say(self.now, utterance, fence, segments);
+                let spoken = self.speaker.say(self.now, utterance, latest_key, segments);
                 let Spoken { words, cut, miss } = spoken.unwrap_or_else(|why| self.stop(why));
                 if let Some(miss) = miss {
                     self.speech_misses.push((self.step, miss));
@@ -653,8 +653,8 @@ impl Replay {
             // The replay's speaker reads no profiles; the trace notes the
             // stack told. The recording's start is its own readiness.
             Effect::AbandonWork(_) | Effect::Profiles(_) | Effect::Ready => return,
-            Effect::Cut => return self.cut(),
-            Effect::Cull(utterances) => return self.cull(&utterances),
+            Effect::StopAllSpeech => return self.stop_all_speech(),
+            Effect::DropStaleSpeech(utterances) => return self.drop_stale_speech(&utterances),
             Effect::SendKeys(keys) => return self.send_keys(keys),
             // No recording holds a chord a command pressed.
             Effect::Launch(ticket, kind) => return self.launch(ticket, kind),
@@ -699,15 +699,15 @@ impl Replay {
     }
 
     /// Core cuts all speech.
-    fn cut(&mut self) {
+    fn stop_all_speech(&mut self) {
         self.cuts.push((self.now, self.step));
-        let ended = self.speaker.cut();
+        let ended = self.speaker.stop_all_speech();
         self.ended(ended);
     }
 
-    /// Core culls focus speech no longer current.
-    fn cull(&mut self, utterances: &[UtteranceId]) {
-        let ended = self.speaker.cull(self.now, utterances);
+    /// Core drops stale focus speech, no longer current.
+    fn drop_stale_speech(&mut self, utterances: &[UtteranceId]) {
+        let ended = self.speaker.drop_stale_speech(self.now, utterances);
         self.ended(ended);
     }
 

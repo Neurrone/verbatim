@@ -10,8 +10,8 @@ use super::{
     APP, Did, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_watch, plan,
     says, unheld, watches,
 };
-use crate::machinery::driver::CHECK;
 use crate::machinery::keys::RELEASE_AFTER;
+use crate::machinery::reducer::CHECK;
 use crate::probe::Job;
 use crate::{
     Clipboard, Cx, Decision, GaveUp, Input, KeyEffect, Peer, WaitPoint, WorkDone, WorkFailed,
@@ -331,7 +331,7 @@ fn endings() -> [(On, On, Endings); 5] {
 #[test]
 fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
     for (from, at, endings) in endings() {
-        let at = waiting(at).driver.dump().front();
+        let at = waiting(at).reducer.dump().front();
         for (place, (why, end, did)) in endings.iter().enumerate() {
             let label = format!("{from:?}, ending {place}, {why:?}");
             let mut rig = waiting(from);

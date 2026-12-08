@@ -189,7 +189,7 @@ impl Speaker {
         &mut self,
         now: SimTime,
         utterance: UtteranceId,
-        fence: KeySeq,
+        latest_key: KeySeq,
         speech: &[UtteranceSegment],
     ) -> Result<Spoken, String> {
         let says = Utterance {
@@ -200,7 +200,7 @@ impl Speaker {
             validity: None,
             say_all: false,
         };
-        let cut = fence < self.cancelled;
+        let cut = latest_key < self.cancelled;
         let mut words = Vec::new();
         let mut items = VecDeque::new();
         // The marks since the last words, which are inside if more follow.
@@ -264,15 +264,15 @@ impl Speaker {
     }
 
     /// A key cancels speech. What it ends was all said before it, so has an
-    /// older fence.
+    /// older latest_key.
     pub(crate) fn cancel(&mut self, key: KeySeq) -> Vec<UtteranceId> {
         self.cancelled = key;
-        self.cut()
+        self.stop_all_speech()
     }
 
     /// Core cuts all speech, as NVDA's `speech.cancelSpeech` does: what is
     /// held ends now, and what comes after is said.
-    pub(crate) fn cut(&mut self) -> Vec<UtteranceId> {
+    pub(crate) fn stop_all_speech(&mut self) -> Vec<UtteranceId> {
         let Some(Speaking { now, then, .. }) = self.speaking.take() else {
             return Vec::new();
         };
@@ -280,14 +280,18 @@ impl Speaker {
         held.map(|queued| queued.utterance).collect()
     }
 
-    /// Core culls `utterances`: each it still holds is dropped, its marks
+    /// Core drops the stale `utterances`: each it still holds is dropped, its marks
     /// and end with it, and what was to follow starts that much sooner. The
     /// ones it held, which end now; an id it no longer holds is ignored.
-    pub(crate) fn cull(&mut self, now: SimTime, utterances: &[UtteranceId]) -> Vec<UtteranceId> {
+    pub(crate) fn drop_stale_speech(
+        &mut self,
+        now: SimTime,
+        utterances: &[UtteranceId],
+    ) -> Vec<UtteranceId> {
         let Some(speaking) = self.speaking.take() else {
             return Vec::new();
         };
-        // What follows a culled one being said starts now.
+        // What follows a dropped one being said starts now.
         let since = if utterances.contains(&speaking.now.utterance) {
             now
         } else {
@@ -416,9 +420,9 @@ mod tests {
     }
 
     /// Says it at `now`, and whether it is cut at once.
-    fn say(speaker: &mut Speaker, now: u64, utterance: u64, fence: KeySeq) -> bool {
+    fn say(speaker: &mut Speaker, now: u64, utterance: u64, latest_key: KeySeq) -> bool {
         let utterance = UtteranceId(utterance);
-        let spoken = speaker.say(SimTime(now), utterance, fence, &marked());
+        let spoken = speaker.say(SimTime(now), utterance, latest_key, &marked());
         let spoken = spoken.expect("no sound");
         assert_eq!(spoken.words, "a b");
         assert_eq!(spoken.miss, None);
@@ -530,13 +534,13 @@ mod tests {
             utterance(50_000, Of::Say(3), "a", Some(30_000)),
         ];
         let mut speaker = Speaker::new(Recording::new(&says, &speech));
-        let fences = [
+        let latest_keys = [
             (1, OLD, KEY),
             (2, KEY, KeySeq::new(3)),
             (3, KeySeq::new(3), KeySeq::new(4)),
         ];
-        for (utterance, fence, key) in fences {
-            say(&mut speaker, 0, utterance, fence);
+        for (utterance, latest_key, key) in latest_keys {
+            say(&mut speaker, 0, utterance, latest_key);
             assert_eq!(
                 reached(&mut speaker, 10_000_000),
                 [at_mark(0, utterance, 1)]
@@ -614,7 +618,7 @@ mod tests {
         assert_eq!(reached(&mut speaker, 10_000_000), expected);
         assert_eq!(speaker.next_due(), None);
         assert_eq!(speaker.past_cut_off(), None, "its miss was told");
-        assert_eq!(speaker.cut(), [UtteranceId(2), UtteranceId(3)]);
+        assert_eq!(speaker.stop_all_speech(), [UtteranceId(2), UtteranceId(3)]);
     }
 
     /// One NVDA's recording cut off has no end, so is held until something
@@ -651,16 +655,19 @@ mod tests {
         assert_eq!(heard.last(), Some(&at_mark(120_000, 2, 1)));
         let cut = speaker.cancel(KEY);
         assert_eq!(cut, [UtteranceId(2), UtteranceId(3)]);
-        assert!(say(&mut speaker, 190_000, 4, OLD), "an older fence");
+        assert!(say(&mut speaker, 190_000, 4, OLD), "an older latest_key");
         assert_eq!(speaker.next_due(), None);
 
-        assert!(!say(&mut speaker, 200_000, 5, KEY), "the key's own fence");
+        assert!(
+            !say(&mut speaker, 200_000, 5, KEY),
+            "the key's own latest_key"
+        );
         let heard = reached(&mut speaker, 1_000_000);
         assert_eq!(heard, whole(200_000, 5));
     }
 
-    /// Unlike a key, a cut is no fence: what comes after it is said, whatever
-    /// its fence.
+    /// Unlike a key, a cut is no latest_key: what comes after it is said, whatever
+    /// its latest_key.
     #[test]
     fn a_cut_ends_what_is_due_and_nothing_after() {
         let mut speaker = speaker();
@@ -668,18 +675,18 @@ mod tests {
         say(&mut speaker, 0, 2, OLD);
         let heard = reached(&mut speaker, 60_000);
         assert_eq!(heard, [at_mark(0, 1, 1)]);
-        assert_eq!(speaker.cut(), [UtteranceId(1), UtteranceId(2)]);
+        assert_eq!(speaker.stop_all_speech(), [UtteranceId(1), UtteranceId(2)]);
         assert_eq!(speaker.next_due(), None);
-        assert!(!say(&mut speaker, 70_000, 3, OLD), "no fence");
+        assert!(!say(&mut speaker, 70_000, 3, OLD), "no latest_key");
         let heard = reached(&mut speaker, 1_000_000);
         assert_eq!(heard, whole(70_000, 3));
     }
 
-    /// A cull drops what it names that is still held, the one speaking
+    /// Dropping stale speech removes what it names that is still held, the one speaking
     /// included, and what follows starts at once; an id already ended is
     /// ignored.
     #[test]
-    fn a_cull_drops_what_it_names_that_is_held_and_what_follows_moves_up() {
+    fn dropping_stale_speech_removes_what_it_names_that_is_held_and_what_follows_moves_up() {
         let mut speaker = speaker();
         say(&mut speaker, 0, 1, OLD);
         say(&mut speaker, 0, 2, OLD);
@@ -689,23 +696,23 @@ mod tests {
         let heard = reached(&mut speaker, 180_000);
         assert_eq!(heard.last(), Some(&at_mark(120_000, 2, 1)));
         let named = [1, 2, 3].map(UtteranceId);
-        let culled = speaker.cull(SimTime(200_000), &named);
-        assert_eq!(culled, [UtteranceId(2), UtteranceId(3)]);
+        let dropped = speaker.drop_stale_speech(SimTime(200_000), &named);
+        assert_eq!(dropped, [UtteranceId(2), UtteranceId(3)]);
         let heard = reached(&mut speaker, 1_000_000);
         assert_eq!(heard, whole(200_000, 4));
-        assert_eq!(speaker.cull(SimTime(1_000_000), &named), []);
+        assert_eq!(speaker.drop_stale_speech(SimTime(1_000_000), &named), []);
     }
 
-    /// A cull of one waiting keeps the one speaking, and moves up only what
-    /// came after the culled one.
+    /// Dropping one waiting utterance as stale keeps the one speaking, and moves up only what
+    /// came after the dropped one.
     #[test]
-    fn a_cull_of_waiting_speech_keeps_what_is_spoken() {
+    fn dropping_waiting_stale_speech_keeps_what_is_spoken() {
         let mut speaker = speaker();
         say(&mut speaker, 0, 1, OLD);
         say(&mut speaker, 0, 2, OLD);
         say(&mut speaker, 0, 3, OLD);
-        let culled = speaker.cull(SimTime(10_000), &[UtteranceId(2)]);
-        assert_eq!(culled, [UtteranceId(2)]);
+        let dropped = speaker.drop_stale_speech(SimTime(10_000), &[UtteranceId(2)]);
+        assert_eq!(dropped, [UtteranceId(2)]);
         let heard = reached(&mut speaker, 1_000_000);
         let expected = [whole(0, 1), whole(120_000, 3)].concat();
         assert_eq!(heard, expected);

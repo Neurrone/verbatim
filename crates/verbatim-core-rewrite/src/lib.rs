@@ -755,10 +755,6 @@ pub use features::announcement::{Change, Rewrite};
 pub use features::probe;
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
-pub use machinery::driver::{
-    Decision, Defect, Driver, Dump, Effect, InUse, Input, NotKept, PlanFault, SpeechProgress,
-    WatchEnd,
-};
 pub use machinery::event::{Event, EventElement, EventObject};
 pub use machinery::events::{
     Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
@@ -773,6 +769,10 @@ pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press};
 pub use machinery::kinds::Teller;
 pub use machinery::links::{ChildKind, Integrity, LaunchTicket, Open, Peer, Serving, ToChild};
 pub use machinery::queue::{Entry, WaitPoint};
+pub use machinery::reducer::{
+    Decision, Defect, Dump, Effect, InUse, Input, NotKept, PlanFault, Reducer, SpeechProgress,
+    WatchEnd,
+};
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};
 pub use machinery::text::{HeldRange, TextPos};

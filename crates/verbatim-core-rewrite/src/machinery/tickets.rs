@@ -13,13 +13,13 @@ use verbatim_model::{KeySeq, UtteranceId};
 use crate::core::NotSend;
 use crate::features::Job;
 
-/// What the driver hears of on its own thread: a ticket or a held key
+/// What the reducer hears of on its own thread: a ticket or a held key
 /// dropped, or an answer misread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Notice {
     /// A record's ticket was dropped.
     Ticket(Awaited),
-    /// The ticket of a timer of the driver's own was dropped.
+    /// The ticket of a timer of the reducer's own was dropped.
     Due(TimerNumber),
     /// The job of this held key ended.
     Key(KeySeq),
@@ -64,7 +64,7 @@ impl Ticket {
 
 impl Drop for Ticket {
     fn drop(&mut self) {
-        // With the driver gone there is nothing left to end.
+        // With the reducer gone there is nothing left to end.
         let _ = self.drops.send(Notice::Ticket(self.of));
     }
 }
@@ -79,7 +79,7 @@ impl fmt::Debug for Ticket {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TimerNumber(u64);
 
-/// A time the driver awaits. Dropping it cancels its timer.
+/// A time the reducer awaits. Dropping it cancels its timer.
 #[derive(Debug)]
 #[must_use]
 pub(crate) struct Due {
@@ -89,7 +89,7 @@ pub(crate) struct Due {
 
 impl Drop for Due {
     fn drop(&mut self) {
-        // With the driver gone there is nothing left to cancel.
+        // With the reducer gone there is nothing left to cancel.
         let _ = self.drops.send(Notice::Due(self.timer));
     }
 }
@@ -140,12 +140,12 @@ impl Timers {
         }
     }
 
-    /// Where tickets and answers send the driver what they notice.
+    /// Where tickets and answers send the reducer what they notice.
     pub(crate) fn drops(&self) -> Sender<Notice> {
         self.drops.clone()
     }
 
-    /// A timer of the driver's own.
+    /// A timer of the reducer's own.
     pub(crate) fn at(&mut self, time: Time, timed: Timed) -> Due {
         Due {
             timer: self.add(time, timed),

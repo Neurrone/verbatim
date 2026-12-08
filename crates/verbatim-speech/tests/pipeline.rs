@@ -1022,7 +1022,7 @@ fn speech_an_earlier_key_caused_is_dropped_after_a_later_keys_cancel() {
 }
 
 /// Speech for a focus the user has left is dropped, with everything queued
-/// before it, as NVDA culls expired focus speech; speech after it stays.
+/// before it, as NVDA drops expired focus speech; speech after it stays.
 #[test]
 fn expired_focus_speech_is_dropped_with_what_came_before_it() {
     let harness = control_manager();

@@ -1,6 +1,6 @@
 //! The kinds of job: what one that arrives does to those already there
 //! (`docs/design/rewrite/design.md`, "Core's queue and its async rules",
-//! rule 7). The driver gives a job its kind by how it arrived.
+//! rule 7). The reducer gives a job its kind by how it arrived.
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{AbortedBy, MergeKey, PeerGeneration, RequestNumber, Tell};

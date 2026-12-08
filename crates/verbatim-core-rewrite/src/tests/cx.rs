@@ -28,7 +28,7 @@ enum Goes {
     Pauses,
 }
 
-/// The driver is dropped while the last two wait.
+/// The reducer is dropped while the last two wait.
 #[test]
 fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
     for goes in [Goes::Ends, Goes::Strays, Goes::Asks, Goes::Pauses] {
@@ -75,12 +75,12 @@ fn what_a_job_says_as_it_is_let_go_of_is_fenced_as_its_own() {
     let (dropped, _told) = channel();
     let job = crate::probe::Job::new("last", |cx| async move {
         let _last = Last(cx, dropped);
-        // The driver lets go of it, where one that ends has done so itself.
+        // The reducer lets go of it, where one that ends has done so itself.
         std::future::pending().await
     });
     rig.defects = vec![Defect::StrayWait];
     assert_eq!(super::unheld(&mut rig, job), ["say dropped"]);
-    assert_eq!(rig.fence, verbatim_model::KeySeq::new(9));
+    assert_eq!(rig.latest_key, verbatim_model::KeySeq::new(9));
 }
 
 #[test]
@@ -179,7 +179,7 @@ mod sim {
         }
         let answer = fixtures::outpost(fixtures::ended(rig.last(APP), activated()));
         let answer = Input::Outpost(rig.generation(APP), answer);
-        let effects = rig.driver.step(answer, rig.now).into_iter();
+        let effects = rig.reducer.step(answer, rig.now).into_iter();
         let found = effects.filter_map(|effect| match effect {
             Effect::Log(Decision::Defect(defect)) => Some(defect),
             Effect::Send(..)
@@ -189,8 +189,8 @@ mod sim {
             | Effect::EndChild(_)
             | Effect::Say(..)
             | Effect::Profiles(_)
-            | Effect::Cut
-            | Effect::Cull(_)
+            | Effect::StopAllSpeech
+            | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
             | Effect::Press(_)
             | Effect::Check(_)

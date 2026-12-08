@@ -3,13 +3,13 @@
 //! the sources of each crate [`SEALED`] names, tests left out:
 //!
 //! - A struct's fields are private. The fields of Core's two roots are
-//!   their records, which features name ([`ROOTS`]), and the driver is one
+//!   their records, which features name ([`ROOTS`]), and the reducer is one
 //!   module in several files, so a field may be `pub(super)` in
 //!   [`MACHINERY`]. So no struct literal of a record compiles outside its
 //!   module, and no flag is set from outside. A property set's macro seals
 //!   the fields it declares.
 //! - An enum that carries data is private to its module, or in
-//!   [`MACHINERY`] to the driver, unless it is one [`OPEN`] lists.
+//!   [`MACHINERY`] to the reducer, unless it is one [`OPEN`] lists.
 //! - Each record of the roots carries the `NotSend` marker.
 //! - A module has at most one `fixture`.
 //! - Core mints no id and makes no reference.
@@ -39,7 +39,7 @@ use crate::items::{crate_sources, items, product_code, words};
 /// The crates checked.
 const SEALED: &[&str] = &["verbatim-core-rewrite", "verbatim-core-shell"];
 
-/// The folder of the driver's own files.
+/// The folder of the reducer's own files.
 const MACHINERY: &str = "/src/machinery/";
 
 /// The structs whose fields are Core's records.
@@ -53,7 +53,7 @@ const OPEN: &[(&str, &[&str])] = &[
     ("probe.rs", &["Woke", "Focused"]),
     // What speech reached is an input the shell steps (Claude, 2026-12-08).
     (
-        "driver.rs",
+        "reducer.rs",
         &[
             "Input",
             "Effect",
@@ -354,7 +354,7 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
         found.extend(makes_kept_node(path, &code));
     }
     for (path, field) in records {
-        // The driver's own values beside the records are no type of Core's.
+        // The reducer's own values beside the records are no type of Core's.
         let name = words(&field.ty).last().unwrap_or_default().to_owned();
         let own = sources.values().any(|source| {
             let items = items(&product_code(source));

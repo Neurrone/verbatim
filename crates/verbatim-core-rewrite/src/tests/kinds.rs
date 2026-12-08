@@ -67,7 +67,7 @@ fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
             let (older, newer) = (&kinds(listener)[older], &kinds(listener)[newer]);
             arrives(&mut rig, older).nothing();
             arrives(&mut rig, newer).nothing();
-            let waiting = rig.driver.dump().waiting();
+            let waiting = rig.reducer.dump().waiting();
             let logged = std::mem::take(&mut rig.decisions);
             if let (Kind::Event(..), Kind::Event(..)) = (older, newer) {
                 assert_eq!((waiting, logged), (1, vec![Decision::Replaced(listener)]));
@@ -105,9 +105,9 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
                 Kind::Focus => Some(AbortedBy::Focus),
                 Kind::Event(..) | Kind::Other => None,
             };
-            let before = rig.driver.dump();
+            let before = rig.reducer.dump();
             let arrived = arrives(&mut rig, kind);
-            let after = rig.driver.dump();
+            let after = rig.reducer.dump();
             if let Some(by) = by.filter(|_| name == "caret watch") {
                 let ended = before.awaited().expect("it awaits the watch");
                 assert_eq!(rig.decisions, [Decision::Aborted(ended, by)]);

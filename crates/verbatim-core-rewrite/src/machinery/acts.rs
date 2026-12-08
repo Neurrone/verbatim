@@ -5,7 +5,7 @@
 
 use verbatim_model::act::Act;
 
-use super::driver::Effect;
+use super::reducer::Effect;
 use super::work::ShellWork;
 
 /// The act `effect` makes on Windows, none for an effect that stays in
@@ -26,8 +26,8 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::EndChild(_)
         | Effect::Say(..)
         | Effect::Profiles(_)
-        | Effect::Cut
-        | Effect::Cull(_)
+        | Effect::StopAllSpeech
+        | Effect::DropStaleSpeech(_)
         | Effect::Check(_)
         | Effect::AbandonWork(_)
         | Effect::Ready
@@ -57,7 +57,7 @@ mod tests {
     use verbatim_model::peer::{RequestNumber, Time};
 
     use super::super::commands::Chord;
-    use super::super::driver::Effect;
+    use super::super::reducer::Effect;
     use super::super::work::{PointerMove, ScreenPoint, ShellWork};
     use super::of_effect;
 
@@ -77,7 +77,7 @@ mod tests {
                 None,
             ))),
             work(ShellWork::ReadClipboard),
-            Effect::Cut,
+            Effect::StopAllSpeech,
         ];
         let made: Vec<Act> = effects.iter().filter_map(of_effect).collect();
         assert_eq!(made, Act::ALL);

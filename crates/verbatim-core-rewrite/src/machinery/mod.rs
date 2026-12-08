@@ -1,4 +1,4 @@
-//! What every feature stands on: the queue, the driver that runs it, the
+//! What every feature stands on: the queue, the reducer that runs it, the
 //! requests and timers records hold, the peers' links and the key line.
 
 #[cfg(test)]
@@ -6,7 +6,6 @@ mod acts;
 pub(crate) mod applications;
 pub mod commands;
 pub(crate) mod cx;
-pub(crate) mod driver;
 pub(crate) mod event;
 pub(crate) mod events;
 pub(crate) mod failure;
@@ -18,6 +17,7 @@ pub(crate) mod peers;
 pub(crate) mod queue;
 #[cfg(feature = "sim")]
 mod reads;
+pub(crate) mod reducer;
 pub mod settings;
 pub(crate) mod speech;
 pub(crate) mod text;

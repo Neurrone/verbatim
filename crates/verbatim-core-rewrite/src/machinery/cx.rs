@@ -20,8 +20,6 @@ use verbatim_model::peer::{IdRef, Node, Tell};
 use verbatim_model::request::FollowGroup;
 
 use super::commands::{Chord, Emulated, Pressed};
-use super::driver::Shared;
-use super::driver::runner::WaitsFor;
 use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
@@ -29,6 +27,8 @@ use super::focus::{FocusAfterKey, FocusGeneration, FocusHandle, FocusPlan};
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::Waits;
+use super::reducer::Shared;
+use super::reducer::runner::WaitsFor;
 use super::speech::{Marked, Speech};
 use super::thing::Thing;
 use super::tickets::Ticket;
@@ -53,7 +53,7 @@ pub trait Readable: fmt::Debug + Send + 'static {}
 #[cfg(feature = "sim")]
 impl<T: fmt::Debug + Send + 'static> Readable for T {}
 
-/// A job's context, and the driver's own. They are on one thread and take
+/// A job's context, and the reducer's own. They are on one thread and take
 /// turns, and no code that has a context runs while the state is borrowed:
 /// what is run then is `Send` or captures nothing, and a context is neither.
 pub struct Cx {
@@ -68,14 +68,14 @@ impl fmt::Debug for Cx {
     }
 }
 
-/// The driver's answer to a wait.
+/// The reducer's answer to a wait.
 struct Reply<T>(Receiver<T>);
 
 impl<T> Future for Reply<T> {
     type Output = T;
 
     fn poll(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<T> {
-        // A job whose driver let go of its answer is ended by the driver,
+        // A job whose reducer let go of its answer is ended by the reducer,
         // which never polls it again.
         self.0.try_recv().map_or(Poll::Pending, Poll::Ready)
     }
@@ -154,7 +154,7 @@ impl Cx {
         }
     }
 
-    /// Runs `run` on the driver's state. A job that `acts` first has what it
+    /// Runs `run` on the reducer's state. A job that `acts` first has what it
     /// let go of ended, and then has the speech process told the profile
     /// stack if what it did changed it.
     pub(super) fn with<T>(&self, acts: bool, run: impl FnOnce(&mut Shared) -> T) -> T {
@@ -173,7 +173,7 @@ impl Cx {
         done
     }
 
-    /// Waits for what `begin` has the driver send.
+    /// Waits for what `begin` has the reducer send.
     async fn wait<T>(&mut self, acts: bool, begin: impl FnOnce(&mut Shared, Sender<T>)) -> T {
         let (answer, answered) = channel();
         self.with(acts, |shared| begin(shared, answer));
@@ -253,7 +253,7 @@ impl Cx {
     }
 
     /// Speaks the announcement of the committed focus `focus`, unless there
-    /// is nothing to say: speech the next commit culls once `focus` is
+    /// is nothing to say: speech the next commit drops as stale once `focus` is
     /// neither the focus nor one of its ancestors, as NVDA's
     /// `FocusLossCancellableSpeechCommand` (`eventHandler.py` 186 to 309).
     /// Speech about a commit no longer held is plain.

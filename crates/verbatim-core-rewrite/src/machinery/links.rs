@@ -1,4 +1,4 @@
-//! The peers Core asks: the driver's link to each, with the requests out to
+//! The peers Core asks: the reducer's link to each, with the requests out to
 //! it, and Core's own view of which are served
 //! (`docs/design/rewrite/design.md`, "Core").
 
@@ -19,7 +19,7 @@ use verbatim_model::peer::{
     ToListener, ToUnassignedOutpost, Unanswered,
 };
 
-use super::driver::Effect;
+use super::reducer::Effect;
 use super::tickets::{Due, Notice, Ticket, after};
 use crate::core::NotSend;
 use verbatim_model::Pid;
@@ -63,13 +63,13 @@ pub enum ChildKind {
 
 /// A launch's one answer, given in [`Effect::Launch`] and handed back
 /// once: as the [`Open`] pipe of its child, or in its failure. Only the
-/// driver makes one, for a generation it has just minted, so no
+/// reducer makes one, for a generation it has just minted, so no
 /// generation is launched twice.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LaunchTicket(PeerGeneration);
 
 impl LaunchTicket {
-    /// The launch of `generation`, which the driver has just minted.
+    /// The launch of `generation`, which the reducer has just minted.
     pub(super) const fn new(generation: PeerGeneration) -> Self {
         Self(generation)
     }
@@ -92,10 +92,10 @@ impl LaunchTicket {
     }
 }
 
-/// Only a test of a shell, which runs no driver, launches by itself.
+/// Only a test of a shell, which runs no reducer, launches by itself.
 #[cfg(feature = "sim")]
 impl LaunchTicket {
-    /// The launch of `generation`, which no driver asked for.
+    /// The launch of `generation`, which no reducer asked for.
     #[must_use]
     pub const fn fixture(generation: PeerGeneration) -> Self {
         Self(generation)
@@ -437,7 +437,7 @@ impl AssignedOutpost {
         self.integrity
     }
 }
-/// How a request ended without a result, as the driver alone knows it.
+/// How a request ended without a result, as the reducer alone knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Halt {
     /// It had none, for this reason.
@@ -511,7 +511,7 @@ impl<T> Posed<Deliver<T>> {
         let deliver: Deliver<T> = Box::new(move |ending| {
             let mut malformed = None;
             let misread = Box::new(move || {
-                // With the driver gone there is no one to notice.
+                // With the reducer gone there is no one to notice.
                 let _ = notices.send(Notice::Misread(number));
             });
             let mut broke = |why| {
@@ -604,9 +604,9 @@ pub(crate) enum Owner {
     Call(Deliver<Job>),
     /// The same, of a watch.
     Watch(Each),
-    /// The driver, of a peer it probes.
+    /// The reducer, of a peer it probes.
     Ping(PeerGeneration),
-    /// The driver, of the listener's filters.
+    /// The reducer, of the listener's filters.
     Filters(PeerGeneration),
 }
 
@@ -659,7 +659,7 @@ impl fmt::Debug for Out {
     }
 }
 
-/// How the driver judges that a peer lives.
+/// How the reducer judges that a peer lives.
 #[derive(Debug)]
 pub(super) enum Life {
     /// It was heard from; it is probed once this comes.
@@ -837,7 +837,7 @@ impl Child {
     }
 }
 
-/// The driver's children: the listener and each program's outpost, by
+/// The reducer's children: the listener and each program's outpost, by
 /// address, so that an address has at most one child by construction, and
 /// the outposts with no program, the pool, by generation.
 #[derive(Debug, Default)]
@@ -1110,7 +1110,7 @@ impl Links {
 }
 /// Core's view of whether a peer is served, changed only in turn, but for
 /// the pool's: its failure is counted at its child's exit, in the step, since
-/// only the driver's pool rule reads it (Claude, 2026-12-08).
+/// only the reducer's pool rule reads it (Claude, 2026-12-08).
 #[derive(Debug)]
 pub struct Serving {
     state: ServingState,

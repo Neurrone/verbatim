@@ -10,7 +10,7 @@
 # the roots.
 
 root crates/verbatim-core/src/state.rs SrState
-root crates/verbatim-core-rewrite/src/machinery/driver.rs Driver
+root crates/verbatim-core-rewrite/src/machinery/reducer.rs Reducer
 root crates/verbatim-core-shell/src/shell.rs CoreShell
 root crates/verbatim-core/src/terminal_model.rs TerminalModel
 root crates/verbatim-text/src/terminal_reading.rs TerminalReader
@@ -214,7 +214,7 @@ Job::Emulate.0: Emulated -- owner a queued emulation of a user's map entry
 Cx.shared: Rc<RefCell<Shared>> -- owner
 Cx.nesting: Nesting -- owner the job's run events: how deep they nest, their numbers and the one whose entries run
 
-## crates/verbatim-core-rewrite/src/machinery/driver.rs
+## crates/verbatim-core-rewrite/src/machinery/reducer.rs
 Effect::Send.0: PeerGeneration -- owner
 Effect::Send.1: ToChild -- owner
 Effect::Send.2: Option<WindowHandle> -- owner
@@ -228,7 +228,7 @@ Effect::Say.0: UtteranceId -- owner
 Effect::Say.1: KeySeq -- owner
 Effect::Say.2: Speech -- owner
 Effect::Profiles.0: Stack -- owner the profile stack told to the speech process at that step
-Effect::Cull.0: Vec<UtteranceId> -- owner
+Effect::DropStaleSpeech.0: Vec<UtteranceId> -- owner
 Effect::SendKeys.0: Vec<SentTransition> -- owner
 Effect::Press.0: Chord -- owner
 Effect::Check.0: Vec<(RequestNumber, WindowHandle)> -- owner
@@ -283,7 +283,7 @@ Defect::Carried.0: &'static std::panic::Location<'static> -- owner
 Defect::Carried.1: Option<WaitPoint> -- owner
 Defect::DecidedLate.0: &'static std::panic::Location<'static> -- owner
 Defect::DecidedLate.1: Option<WaitPoint> -- owner
-Driver.cx: Cx -- owner
+Reducer.cx: Cx -- owner
 Shared.core: Core -- owner
 Shared.notices: Receiver<Notice> -- handle
 Shared.check: check::Next -- owner
@@ -295,10 +295,10 @@ Shared.calls: u32 -- owner
 Readiness::Waiting.filtered: bool -- owner
 Readiness::Waiting.hooked: bool -- owner
 
-## crates/verbatim-core-rewrite/src/machinery/driver/check.rs
+## crates/verbatim-core-rewrite/src/machinery/reducer/check.rs
 Next::Due._timer: Due -- handle
 
-## crates/verbatim-core-rewrite/src/machinery/driver/runner.rs
+## crates/verbatim-core-rewrite/src/machinery/reducer/runner.rs
 Next::Poll.0: Task -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/event.rs
@@ -483,7 +483,7 @@ EntryId.0: u64 -- owner
 Task.0: Rc<RefCell<Running>> -- owner
 Waiting.id: EntryId -- owner
 Waiting.kind: Kind -- owner
-Waiting.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
+Waiting.latest_key: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
 Waiting.key: Option<HeldKey> -- owner
 Waiting.of: Option<Awaited> -- owner
 Waiting.job: Job -- owner
@@ -497,7 +497,7 @@ Waits::CaretWatch.number: RequestNumber -- owner
 Waits::Work.number: RequestNumber -- owner
 Waits::Work.began: Time -- owner
 Waits::Work.deliver: Worked -- handle
-Front.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
+Front.latest_key: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
 Front.key: Option<HeldKey> -- owner
 Front.job: &'static str -- owner
 Front.at: Option<&'static Location<'static>> -- owner

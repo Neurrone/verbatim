@@ -266,7 +266,7 @@ pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: 
 }
 
 /// Says `speech` of `on`: the focus's announcement for `Reason::Focus` as
-/// speech the next commit culls once it is no longer current, NVDA's
+/// speech the next commit drops as stale once it is no longer current, NVDA's
 /// `FocusLossCancellableSpeechCommand` (`speech/speech.py` 826 to 830), and
 /// anything else plain. An ancestor the focus entered is said plain, as
 /// NVDA's `FOCUSENTERED` carries no such command.

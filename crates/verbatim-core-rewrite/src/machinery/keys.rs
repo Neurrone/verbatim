@@ -1,6 +1,6 @@
 //! The key line: the keys the keyboard hook held or deferred that Core has
 //! yet to send, in the hook's order (`docs/design/rewrite/design.md`, "What
-//! Core may ask"). It is the driver's own, written as keys arrive, as a job
+//! Core may ask"). It is the reducer's own, written as keys arrive, as a job
 //! passes its key or ends, and as a held key's time runs out.
 
 use std::collections::VecDeque;
@@ -114,7 +114,7 @@ impl HeldKey {
 
 impl Drop for HeldKey {
     fn drop(&mut self) {
-        // With the driver gone there is nothing left to send it.
+        // With the reducer gone there is nothing left to send it.
         let _ = self.drops.send(Notice::Key(self.key));
     }
 }

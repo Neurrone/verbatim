@@ -19,7 +19,7 @@ their own and porting each area against NVDA ([ADR 0007](../reference/adr/0007-t
 The work is in phases, the skeleton first and then the product, today's
 Verbatim rebuilt on it ([the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md)).
 
-- **Built for the rewrite so far:** Core's queue and async driver
+- **Built for the rewrite so far:** Core's queue and async reducer
   ([verbatim-core-rewrite](../reference/crates/verbatim-core-rewrite.md)),
   the readers' logic ([verbatim-listener-logic-rewrite](../reference/crates/verbatim-listener-logic-rewrite.md),
   [verbatim-outpost-logic-rewrite](../reference/crates/verbatim-outpost-logic-rewrite.md),

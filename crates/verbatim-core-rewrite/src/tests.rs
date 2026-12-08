@@ -5,7 +5,6 @@
 mod behaviours;
 mod caret;
 mod commands;
-mod cull;
 mod cx;
 mod events;
 mod focus;
@@ -24,6 +23,7 @@ mod results;
 mod review;
 mod say_all;
 mod settings;
+mod stale_speech;
 mod things;
 
 use crate::commands::Resolved;
@@ -54,13 +54,13 @@ use verbatim_model::request::FollowGroup;
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
 
-use crate::machinery::driver::SILENT_FOR;
+use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::settings::{ProfileName, Stack};
 use crate::machinery::tickets::after;
 use crate::probe::{Job, Nothing};
 use crate::{
-    Core, Cx, Decision, Defect, Driver, Effect, GaveUp, InUse, Input, Integrity, KeySpeech,
-    LaunchTicket, Peer, Press, Speech, ToChild, probe,
+    Core, Cx, Decision, Defect, Effect, GaveUp, InUse, Input, Integrity, KeySpeech, LaunchTicket,
+    Peer, Press, Reducer, Speech, ToChild, probe,
 };
 
 /// The process of every child Core's shell launches.
@@ -88,7 +88,7 @@ const OTHER: Peer = Peer::Outpost(ProcessRun {
 
 /// Core with its shell and its peers scripted.
 struct Rig {
-    driver: Driver,
+    reducer: Reducer,
     now: Time,
     peers: BTreeMap<PeerGeneration, Side>,
     /// Every request sent, in order.
@@ -142,8 +142,8 @@ struct Rig {
     work: Option<RequestNumber>,
     /// Whether the shell answers no check by itself.
     stalled: bool,
-    /// The last utterance's fence.
-    fence: KeySeq,
+    /// The last utterance's latest_key.
+    latest_key: KeySeq,
     /// What is in use.
     front: Option<InUse>,
 }
@@ -176,13 +176,13 @@ impl Rig {
             "launch Outpost",
         ];
         assert_eq!(rig.step(Input::Time), did);
-        assert_eq!(rig.driver.pool(), (2, 2));
+        assert_eq!(rig.reducer.pool(), (2, 2));
         rig
     }
 
     fn starting() -> Self {
         Self {
-            driver: Driver::new(Time(0), &ReaderSettings::default(), OWN),
+            reducer: Reducer::new(Time(0), &ReaderSettings::default(), OWN),
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),
@@ -210,7 +210,7 @@ impl Rig {
             hung: Vec::new(),
             work: None,
             stalled: false,
-            fence: KeySeq::NONE_YET,
+            latest_key: KeySeq::NONE_YET,
             front: None,
         }
     }
@@ -241,7 +241,7 @@ impl Rig {
     /// ([`stray`]).
     fn run(&mut self, input: Input) {
         let strayed = STRAYED.get();
-        for effect in self.driver.step(input, self.now) {
+        for effect in self.reducer.step(input, self.now) {
             if let Some(line) = self.effect(effect) {
                 self.did.push(line);
             }
@@ -285,7 +285,7 @@ impl Rig {
     fn passing(&mut self, time: Duration) {
         let end = after(self.now, time);
         let mut woken = None;
-        while let Some(at) = self.driver.next_due().filter(|at| *at <= end) {
+        while let Some(at) = self.reducer.next_due().filter(|at| *at <= end) {
             assert!(at >= self.now, "a wake in the past");
             self.now = at;
             let did = self.did.len();
@@ -306,11 +306,12 @@ impl Rig {
             | Effect::Launch(..)
             | Effect::Open(..)
             | Effect::EndChild(_)) => self.child(effect),
-            Effect::Cut | Effect::Ready => format!("{effect:?}").to_lowercase(),
-            Effect::Cull(utterances) => culled(&utterances),
+            Effect::StopAllSpeech => "stop all speech".to_owned(),
+            Effect::Ready => "ready".to_owned(),
+            Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
             Effect::Profiles(stack) => profiles(&stack),
-            Effect::Say(_, fence, speech) => {
-                self.fence = fence;
+            Effect::Say(_, latest_key, speech) => {
+                self.latest_key = latest_key;
                 format!("say {}", text(&speech))
             }
             Effect::Press(chord) => format!("press {chord:?}"),
@@ -499,7 +500,7 @@ impl Rig {
         let peers = [Peer::Listener, APP, OTHER, Peer::Outpost(OWN)];
         let peer = peers
             .into_iter()
-            .find(|peer| self.driver.serving(*peer) == Some(generation));
+            .find(|peer| self.reducer.serving(*peer) == Some(generation));
         match peer {
             Some(Peer::Outpost(run)) => run.pid.0.to_string(),
             Some(peer) => format!("{peer:?}"),
@@ -523,8 +524,8 @@ impl Rig {
             }
             Effect::Launch(ticket, kind) => {
                 let generation = ticket.generation();
-                let own = self.driver.serving(Peer::Outpost(OWN)) == Some(generation);
-                let pooled = self.driver.pooled(generation);
+                let own = self.reducer.serving(Peer::Outpost(OWN)) == Some(generation);
+                let pooled = self.reducer.pooled(generation);
                 if pooled {
                     self.pooled.insert(generation);
                 }
@@ -549,8 +550,8 @@ impl Rig {
             effect @ (Effect::Send(..)
             | Effect::Say(..)
             | Effect::Profiles(_)
-            | Effect::Cut
-            | Effect::Cull(_)
+            | Effect::StopAllSpeech
+            | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
             | Effect::Press(_)
             | Effect::Check(_)
@@ -648,7 +649,7 @@ impl Rig {
 
     /// The last request sent to `peer`.
     fn last(&self, peer: Peer) -> RequestNumber {
-        let generation = self.driver.serving(peer);
+        let generation = self.reducer.serving(peer);
         let mut asked = self.asked.iter().rev();
         let last = asked.find(|(to, _)| Some(*to) == generation);
         last.expect("a request was sent").1
@@ -681,7 +682,7 @@ impl Rig {
 
     /// The generation that serves `peer`.
     fn generation(&self, peer: Peer) -> PeerGeneration {
-        self.driver.serving(peer).expect("it is served")
+        self.reducer.serving(peer).expect("it is served")
     }
 
     /// `peer` answers the request last sent to it.
@@ -821,7 +822,7 @@ impl Rig {
 
     /// Whether no job runs or waits.
     fn idle(&self) -> bool {
-        let dump = self.driver.dump();
+        let dump = self.reducer.dump();
         dump.front().is_none() && dump.waiting() == 0 && dump.paused().is_empty()
     }
 }
@@ -981,10 +982,10 @@ fn just_under(time: Duration) -> Duration {
     time.saturating_sub(Duration::from_micros(1))
 }
 
-/// A cull, as a line.
-fn culled(utterances: &[UtteranceId]) -> String {
+/// Dropping stale speech, as a line.
+fn dropped_stale(utterances: &[UtteranceId]) -> String {
     let ids = utterances.iter().map(|it| it.0.to_string());
-    format!("cull {}", ids.collect::<Vec<_>>().join(" "))
+    format!("drop stale {}", ids.collect::<Vec<_>>().join(" "))
 }
 
 fn text(speech: &Speech) -> String {
@@ -1086,7 +1087,7 @@ impl From<Outcome<Results>> for Reply {
 /// `reply` to the request `number`, as the child `from` writes it: the
 /// listener, if it is the rig's listener, or else an outpost.
 fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -> Said {
-    let listener = rig.driver.serving(Peer::Listener) == Some(from);
+    let listener = rig.reducer.serving(Peer::Listener) == Some(from);
     match (listener, reply) {
         (true, Reply::Steps(outcome)) => {
             fixtures::listener(fixtures::ended(number, outcome)).into()

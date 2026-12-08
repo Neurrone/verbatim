@@ -139,7 +139,7 @@ cx.send_key()?;                 // what the focus became is read after the wait,
 ### Is anything of this kind pending
 
 - NVDA: asks whether an event of a kind is queued (`isPendingEvents`) or a script is waiting (`isScriptWaiting`), and returns, skips an act or waits. `eventHandler.py:90`; `scriptHandler.py:333`; `cursorManager.py:253`; `documentBase.py:424`; `virtualBuffers/__init__.py:687`; `browseMode.py:1979`; `NVDAObjects/IAccessible/__init__.py:2723`; `NVDAObjects/JAB/__init__.py:689`; `UIAHandler/__init__.py:772`; `appModules/explorer.py:434` and 506; `appModules/spotify.py:26`.
-- Verbatim: in Core, a predicate over `Queue` read through `cx.read` at the decision when no request is out, and nothing when the check sits inside a caret watch, which the driver ends by itself. The running job is not "pending", as NVDA's running script is not in its queue, but a focus job paused in its watch pump is: `Core::focus_waits` counts it as a focus waiting, as NVDA's queue holds that focus behind the changes the pump runs (ADR 0003, "The narrow ordering rule"). A guest reads the context's pending facts, which Core reads again at each `Resume`, so a check made after a read, where NVDA makes it, is live as of that read's answer.
+- Verbatim: in Core, a predicate over `Queue` read through `cx.read` at the decision when no request is out, and nothing when the check sits inside a caret watch, which the reducer ends by itself. The running job is not "pending", as NVDA's running script is not in its queue, but a focus job paused in its watch pump is: `Core::focus_waits` counts it as a focus waiting, as NVDA's queue holds that focus behind the changes the pump runs (ADR 0003, "The narrow ordering rule"). A guest reads the context's pending facts, which Core reads again at each `Resume`, so a check made after a read, where NVDA makes it, is live as of that read's answer.
 - Trap: a counter or flag beside the queue is a second representation of it and drifts; a reader that answers "is a focus pending" needs Core's queue copied to it.
 
 ```rust
@@ -154,7 +154,7 @@ if cx.read(Core::command_waits) {
 ### One-shot delayed call
 
 - NVDA: `core.callLater` or `wx.CallLater` runs a function later on the main thread: a continuation after an act, a toggle-key report, a fake focus, a settle delay. `core.py:1206`; `browseMode.py:1806` and 2049; `IAccessibleHandler/__init__.py:988` and 796; `globalCommands.py:2561`; `keyboardHandler.py:742`; `NVDAObjects/behaviors.py:279`; `NVDAObjects/window/winConsole.py:90`; `ui.py:46`; `appModules/excel.py:100`.
-- Verbatim: `cx.due_in(delay, job)`, its ticket in the variant of the record that owns the behaviour; when it fires, the driver queues the job, which leaving the variant removes ([the state plan](state.md)). No newer job replaces it. Putting a ticket in place of another cancels the older one, which `callLater` does not, so waits that must all happen need a place each. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
+- Verbatim: `cx.due_in(delay, job)`, its ticket in the variant of the record that owns the behaviour; when it fires, the reducer queues the job, which leaving the variant removes ([the state plan](state.md)). No newer job replaces it. Putting a ticket in place of another cancels the older one, which `callLater` does not, so waits that must all happen need a place each. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
 - Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue.
 
 ```rust
@@ -244,7 +244,7 @@ pub enum SayAllAtPress { NotRunning, Running(SayAllMode) }   // inputCore.py 571
 ### Event-thread read of main-thread state at arrival
 
 - NVDA: UI Automation's callback thread reads the focus, the last queued focus and pending events to drop or redirect before queueing. `UIAHandler/__init__.py:772`, 809 and 902.
-- Verbatim: the rules of the job's kind, which the driver gives it ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules), rule 7), or a stamp under async rule 8; never a copy of Core's focus in a reader.
+- Verbatim: the rules of the job's kind, which the reducer gives it ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules), rule 7), or a stamp under async rule 8; never a copy of Core's focus in a reader.
 - Trap: a listener-side copy of the focus is the readers' ancestry-cache failure CLAUDE.md cites.
 
 ### Map shared between two threads with no owner
@@ -285,7 +285,7 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 ### Callback-thread prefilter or veto hook
 
 - NVDA: drops an event on the callback thread before queueing it, by fixed tests or by asking the app module. `UIAHandler/__init__.py:763` to 798; `appModuleHandler.py:786` and 791; `UIAHandler/__init__.py:1100`; `appModules/1password.py:12`.
-- Verbatim: rules as data in the listener's filters, which Core's driver sets by `SetFilters` and the listener applies with no crossing; any other drop is a rule of the job's kind, not built yet. No module code runs in a reader.
+- Verbatim: rules as data in the listener's filters, which Core's reducer sets by `SetFilters` and the listener applies with no crossing; any other drop is a rule of the job's kind, not built yet. No module code runs in a reader.
 - Trap: extension code called from the listener's callback puts a host call on the event path and makes the listener a judge.
 
 ```toml
@@ -299,7 +299,7 @@ action = "drop"
 ### Requested events
 
 - NVDA: an app module or overlay asks for background events of a kind from its process, removed when the process ends. `appModules/outlook.py:129`; `appModules/zoom.py:12`; `eventHandler.py:451`; `NVDAObjects/UIA/__init__.py:2737`.
-- Verbatim: an `accept` rule in the listener's filters, computed by Core's driver from the registrations its records hold (the module's instance in `Application`), so the next change it sends leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
+- Verbatim: an `accept` rule in the listener's filters, computed by Core's reducer from the registrations its records hold (the module's instance in `Application`), so the next change it sends leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
 - Trap: a registration made as a side effect of building an object and undone by a clean-up function has two writers and leaks when the clean-up is missed.
 
 ```toml
@@ -325,7 +325,7 @@ action = "accept"
 ### Latest-wins slot with acknowledgement
 
 - NVDA: queues braille writes in one slot under a lock, written by an APC with a waitable timer for the display's acknowledgement. `braille/brailleHandler.py:599` and 1092.
-- Verbatim: the driver host's reducer.
+- Verbatim: the reducer host's reducer.
 - Trap: a lock and an APC across processes is hand-written concurrency.
 
 ### In-process callback that filters and extracts at the event

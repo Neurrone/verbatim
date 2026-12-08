@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-core-shell"
-description = "Core's shell in the rewrite: the process that runs Core's driver, launches, holds and ends its children, and moves their messages"
+description = "Core's shell in the rewrite: the process that runs Core's reducer, launches, holds and ends its children, and moves their messages"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

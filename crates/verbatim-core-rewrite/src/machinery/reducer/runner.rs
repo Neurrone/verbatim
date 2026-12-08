@@ -10,7 +10,7 @@ use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{AbortedBy, Answers, CancelReason, RequestNumber, Time, Unanswered};
 
-use super::{Decision, Defect, Driver, Effect, PlanFault, Shared};
+use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared};
 use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
@@ -35,7 +35,7 @@ const MOST_CALLS: u32 = 10_000;
 pub(in crate::machinery) type WaitsFor<F> =
     (fn(RequestNumber, Time) -> Waits, fn(AbortedBy) -> Option<F>);
 
-/// What the driver does next.
+/// What the reducer does next.
 enum Next {
     /// Goes on with the front entry's job.
     Poll(Task),
@@ -45,7 +45,7 @@ enum Next {
     Idle,
 }
 
-impl Driver {
+impl Reducer {
     /// Runs jobs until the front one waits for something outside, or none
     /// is left.
     pub(super) fn run(&mut self) {
@@ -90,7 +90,7 @@ impl Driver {
     }
 }
 
-impl Drop for Driver {
+impl Drop for Reducer {
     /// The started entries hold their jobs, and each job holds Core's
     /// records: they are dropped with the records free.
     fn drop(&mut self) {
@@ -100,7 +100,7 @@ impl Drop for Driver {
 }
 
 impl Shared {
-    /// What the driver does next; a job begun is made a task by `task`.
+    /// What the reducer does next; a job begun is made a task by `task`.
     fn next(&mut self, task: &dyn Fn(Job) -> Task) -> Next {
         self.take_notices();
         match self
@@ -147,7 +147,7 @@ impl Shared {
         }
         let name = next.job.name();
         self.core.queue.begin(Front {
-            fence: next.fence,
+            latest_key: next.latest_key,
             key: next.key,
             job: name,
             at: None,

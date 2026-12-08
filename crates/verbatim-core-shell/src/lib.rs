@@ -1,5 +1,5 @@
 //! Core's shell in the rewrite (`docs/design/protocol.md`, change 1): the
-//! loop of Core's thread, which steps Core's driver and applies its effects
+//! loop of Core's thread, which steps Core's reducer and applies its effects
 //! in order, the resource table of the children it launches, the launch
 //! threads, and the shell I/O thread that reads every child's pipe
 //! (`books/dev/src/reference/crates/verbatim-core-shell.md`). Its code is
@@ -35,10 +35,10 @@ pub mod windows;
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use verbatim_core_rewrite::{Driver, Effect, Input};
+use verbatim_core_rewrite::{Effect, Input, Reducer};
 use verbatim_model::peer::Time;
 
-/// What steps Core: its driver.
+/// What steps Core: its reducer.
 pub trait Steps {
     /// Takes `input` at `now`, and says what to do, in order.
     fn step(&mut self, input: Input, now: Time) -> Vec<Effect>;
@@ -48,7 +48,7 @@ pub trait Steps {
     fn next_due(&self) -> Option<Time>;
 }
 
-impl Steps for Driver {
+impl Steps for Reducer {
     fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
         Self::step(self, input, now)
     }
@@ -70,7 +70,7 @@ pub trait Shell {
     /// input on `inline`, to be stepped after the rest of its list.
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>);
 
-    /// Waits until something comes, or `due`, the driver's next wake, has
+    /// Waits until something comes, or `due`, the reducer's next wake, has
     /// come.
     ///
     /// # Errors
@@ -78,45 +78,45 @@ pub trait Shell {
     /// The error of a wait that failed, which ends Core.
     fn wait(&mut self, due: Option<Time>) -> std::io::Result<Vec<Self::Woken>>;
 
-    /// What a thing a wait brought comes to for the driver, taken just
+    /// What a thing a wait brought comes to for the reducer, taken just
     /// before it is stepped, so that the shell's records move with the
-    /// driver's.
+    /// reducer's.
     fn take(&mut self, woken: Self::Woken) -> Vec<Input>;
 }
 
 /// Runs Core's loop on this thread: first `Input::Time` at the start, which
-/// brings out the effects `Driver::new` queued, the listener's launch
+/// brings out the effects `Reducer::new` queued, the listener's launch
 /// among them; then, for each thing a wait brings, `Input::Time` first when
-/// the driver's next wake is due, then what it brought. Returns only when a
+/// the reducer's next wake is due, then what it brought. Returns only when a
 /// wait fails.
 ///
 /// # Errors
 ///
 /// The error of the wait that failed.
-pub fn serve<D: Steps, S: Shell>(driver: &mut D, shell: &mut S) -> std::io::Result<Infallible> {
-    steps(driver, shell, vec![Input::Time]);
+pub fn serve<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> std::io::Result<Infallible> {
+    steps(reducer, shell, vec![Input::Time]);
     loop {
-        for woken in shell.wait(driver.next_due())? {
-            if driver.next_due().is_some_and(|due| due <= shell.now()) {
-                steps(driver, shell, vec![Input::Time]);
+        for woken in shell.wait(reducer.next_due())? {
+            if reducer.next_due().is_some_and(|due| due <= shell.now()) {
+                steps(reducer, shell, vec![Input::Time]);
             }
             let inputs = shell.take(woken);
-            steps(driver, shell, inputs);
+            steps(reducer, shell, inputs);
         }
     }
 }
 
-/// Serves `driver` until a wait fails, then hands the wait's error to
-/// `end` with the driver still held: Core's end ends the process there, so
+/// Serves `reducer` until a wait fails, then hands the wait's error to
+/// `end` with the reducer still held: Core's end ends the process there, so
 /// no live child's open pipe is dropped and taken for a stray
 /// (`verbatim_core_rewrite::Open`).
 pub fn serve_to_end<D: Steps, S: Shell, R>(
-    mut driver: D,
+    mut reducer: D,
     shell: &mut S,
     end: impl FnOnce(&std::io::Error, D) -> R,
 ) -> R {
-    let Err(error) = serve(&mut driver, shell);
-    end(&error, driver)
+    let Err(error) = serve(&mut reducer, shell);
+    end(&error, reducer)
 }
 
 /// Steps `inputs` in order, applying each step's effects in order. The
@@ -124,10 +124,10 @@ pub fn serve_to_end<D: Steps, S: Shell, R>(
 /// that made them, in the order made, each one's own effects applied the
 /// same way, so that no job's effects come between two of an earlier
 /// step's (`docs/design/protocol.md`, change 1, "the shell's next input").
-pub fn steps<D: Steps, S: Shell>(driver: &mut D, shell: &mut S, inputs: Vec<Input>) {
+pub fn steps<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S, inputs: Vec<Input>) {
     let mut queue = VecDeque::from(inputs);
     while let Some(input) = queue.pop_front() {
-        let effects = driver.step(input, shell.now());
+        let effects = reducer.step(input, shell.now());
         let mut inline = Vec::new();
         for effect in effects {
             shell.apply(effect, &mut inline);

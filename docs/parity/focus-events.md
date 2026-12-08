@@ -69,8 +69,9 @@ Verbatim:
 
 ### When speech is cut off, and cancellation of expired focus speech
 
-NVDA culls speech for a focus no longer current on each focus change (`FocusLossCancellableSpeechCommand`), testing the object of every utterance still waiting, and keeps speech for a menu item when the focus has moved to a popup menu above it (NVDA issues 12624 and 14550, MSAA only); Shift alone pauses and resumes speech ([Speech](../nvda/speech.md), "Expired focus speech"; [Keyboard input](../nvda/input.md), "What a key press does to speech").
+NVDA drops speech for a focus no longer current on each focus change (`FocusLossCancellableSpeechCommand`), testing the object of every utterance still waiting, and keeps speech for a menu item when the focus has moved to a popup menu above it (NVDA issues 12624 and 14550, MSAA only); Shift alone pauses and resumes speech ([Speech](../nvda/speech.md), "Expired focus speech"; [Keyboard input](../nvda/input.md), "What a key press does to speech").
 
 Verbatim:
 
+- Stale focus speech is dropped at each focus commit, where NVDA judges a waiting focus utterance when its turn to speak comes (`nvda/source/speech/manager.py` 496 to 510). So when the focus moves to A, then B, then back to A before A's first announcement plays, NVDA finds that announcement valid again and speaks it, while Verbatim has already dropped it at B's commit and gives the return to A its own fresh announcement. Matching NVDA would need the speech root to ask Core at each utterance's turn, a new kind of message and a round trip on the speech path. **Pending** Dickson's approval (Dickson agreed the recommendation, 2026-12-08).
 - Only in a race: a second Shift pressed before NVDA's main thread has applied the first pause pauses again, so speech stays paused, where Verbatim always resumes. **Pending**: built with no recorded decision.

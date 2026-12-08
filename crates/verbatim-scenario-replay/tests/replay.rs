@@ -471,7 +471,7 @@ fn a_focus_announcement_ends_with_its_subject() {
     while replay.release().is_some() {}
     let said = replay.said.iter().find(|said| said.words == TITLE);
     assert!(!said.expect("it was said").cut, "heard in full");
-    assert_eq!(replay.driver().dump().subjects(), 0);
+    assert_eq!(replay.reducer().dump().subjects(), 0);
 }
 
 /// Core hears of the kinds it asks for, from `WinEvent`s too.

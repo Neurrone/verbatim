@@ -263,7 +263,7 @@ const FOUND: [&str; 4] = [
     "ask Listener Read Ancestors",
     "ask 40 Read",
     "ask 40 Follow",
-    "cut",
+    "stop all speech",
 ];
 
 /// A later focus that meets the line: no cut, and the old watch dropped.
@@ -339,7 +339,7 @@ fn a_focus_whose_node_is_not_found_is_committed_unfound() {
     let unfound = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
-        "cut",
+        "stop all speech",
         "cancel 40 Withdrawn",
     ];
     assert_eq!(did, unfound);
@@ -351,7 +351,11 @@ fn a_focus_whose_node_is_not_found_is_committed_unfound() {
 fn a_first_focus_not_found_is_committed_unfound() {
     let mut rig = rig();
     let did = gains(&mut rig, 1, (&[2], WalkEnd::Top), 9);
-    let unfound = ["ask Listener Read Ancestors", "ask 40 Read", "cut"];
+    let unfound = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "stop all speech",
+    ];
     assert_eq!(did, unfound);
     assert_eq!(held(&mut rig), live(1, None, &[1, 2]));
     assert_eq!(reacted(&mut rig), [entered(2), gained(1, false)]);
@@ -577,7 +581,7 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     assert_eq!(walked, ["ask 40 Read"]);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone", "cut"]
+        ["close gone", "stop all speech"]
     );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
@@ -708,7 +712,7 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
         "cancel 40 Withdrawn",
         "ask 50 Read",
         "ask 50 Follow",
-        "cut",
+        "stop all speech",
     ];
     assert_eq!(focuses_the_other(&mut rig), committed);
     assert_eq!(
@@ -750,7 +754,14 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
 fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
     let mut rig = rig();
     let did = gains(&mut rig, 1, (&[2], WalkEnd::Top), 9);
-    assert_eq!(did, ["ask Listener Read Ancestors", "ask 40 Read", "cut"]);
+    assert_eq!(
+        did,
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "stop all speech"
+        ]
+    );
     let before = held(&mut rig);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
@@ -1016,7 +1027,7 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         let label = format!("{identified_read} {has_node}");
         // A focus with a node is watched.
         let watched = has_node.then_some("ask 40 Follow");
-        let did: Vec<_> = watched.into_iter().chain(["cut"]).collect();
+        let did: Vec<_> = watched.into_iter().chain(["stop all speech"]).collect();
         let found = rig.answer(APP, Outcome::Result(Results { steps }));
         assert_eq!(found, did, "{label}");
         let found = has_node.then_some(1);

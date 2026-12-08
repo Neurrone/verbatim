@@ -23,7 +23,7 @@ use super::{
     APP, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, commit, ids, just_under,
     plan, says, unheld, watch, watches,
 };
-use crate::machinery::driver::CHECK;
+use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{
     Clipboard, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, PlanFault, Speech,
@@ -476,7 +476,7 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     let watch = watch_node(&mut rig);
     let tell = fixtures::tell(EventKind::NameChange, 7);
     rig.followed(APP, watch, tell).nothing();
-    let told = format!("{:?}", rig.driver.core().features.probe.told());
+    let told = format!("{:?}", rig.reducer.core().features.probe.told());
     assert_eq!(
         told,
         r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
@@ -601,9 +601,9 @@ fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
 fn a_dump_shows_where_the_front_waits_and_every_request_out() {
     let mut rig = Rig::new();
     rig.up(APP);
-    let before = rig.driver.dump().requests().to_vec();
+    let before = rig.reducer.dump().requests().to_vec();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let dump = rig.driver.dump();
+    let dump = rig.reducer.dump();
     let front = dump.front().expect("a job runs");
     assert_eq!(front.job(), "probe");
     assert_eq!(front.at().file(), super::RIG_FILE, "it waits in `ask`");
@@ -897,7 +897,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
         assert_eq!(rig.decisions.iter().filter(many).count(), logged, "{read}");
     }
     assert_eq!(
-        rig.driver.dump().held().last().map(|held| held.1),
+        rig.reducer.dump().held().last().map(|held| held.1),
         Some(5 * 4_096)
     );
 }
@@ -1041,7 +1041,7 @@ fn an_utterance_queues_the_jobs_of_its_own_marks() {
         }),
         ["say text", "say unawaited"]
     );
-    assert_eq!(rig.driver.dump().utterances(), 1);
+    assert_eq!(rig.reducer.dump().utterances(), 1);
     for utterance in [UtteranceId(1), UtteranceId(2)] {
         rig.step(Input::SpeechProgress(SpeechProgress::Mark {
             utterance,
@@ -1052,7 +1052,7 @@ fn an_utterance_queues_the_jobs_of_its_own_marks() {
             .nothing();
     }
     assert_eq!(rig.woke(), [Woke::Spoken(5)]);
-    assert_eq!(rig.driver.dump().utterances(), 0);
+    assert_eq!(rig.reducer.dump().utterances(), 0);
 }
 
 /// An utterance whose marks' ticket is dropped leaves Core's records at
@@ -1064,7 +1064,7 @@ fn a_dropped_marks_ticket_removes_its_record() {
         rig.does(|cx| drop(cx.say_marked(Speech::at_mark(probe::spoken(5)).then("text")))),
         ["say text"]
     );
-    assert_eq!(rig.driver.dump().utterances(), 0);
+    assert_eq!(rig.reducer.dump().utterances(), 0);
     let utterance = UtteranceId(1);
     rig.step(Input::SpeechProgress(SpeechProgress::Mark {
         utterance,
@@ -1074,7 +1074,7 @@ fn a_dropped_marks_ticket_removes_its_record() {
     rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
         .nothing();
     assert_eq!(rig.woke(), []);
-    assert_eq!(rig.driver.dump().utterances(), 0);
+    assert_eq!(rig.reducer.dump().utterances(), 0);
 }
 
 /// The node a record's read finds is its record's from the job that brings the
@@ -1140,7 +1140,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
     );
     let answer = fixtures::outpost(fixtures::ended(rig.last(APP), found(1)));
     let answer = Input::Outpost(rig.generation(APP), answer);
-    let effects = rig.driver.step(answer, rig.now).into_iter();
+    let effects = rig.reducer.step(answer, rig.now).into_iter();
     let held = effects.filter_map(|effect| match effect {
         Effect::Send(_, ToChild::Assigned(ToAssignedOutpost::Ask(ask)), _) => {
             Some(ask.held.ids.len())
@@ -1152,8 +1152,8 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::EndChild(_)
         | Effect::Say(..)
         | Effect::Profiles(_)
-        | Effect::Cut
-        | Effect::Cull(_)
+        | Effect::StopAllSpeech
+        | Effect::DropStaleSpeech(_)
         | Effect::SendKeys(_)
         | Effect::Press(_)
         | Effect::Check(_)
@@ -1241,7 +1241,7 @@ fn unanswered(why: Unanswered) -> Woke {
 /// Core awaits each request its peers hold open, and no other.
 fn requests_agree(rig: &Rig, case: &str) {
     let core: std::collections::BTreeSet<RequestNumber> =
-        rig.driver.dump().requests().iter().copied().collect();
+        rig.reducer.dump().requests().iter().copied().collect();
     let peers = rig
         .peers
         .values()

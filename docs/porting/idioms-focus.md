@@ -9,7 +9,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 - NVDA: keeps the last focus queued apart from the focus executed; some rules judge one, some the other. `eventHandler.py:40` and 183; `UIAHandler/__init__.py:902`.
 - Verbatim: three named facts, and each rule says which it judges.
   - The committed focus is `core.focus`, written by the machinery's focus job's commit in turn. A feature reads it through `core.focus()`, and reacts to it with entries in the `FocusEntered` and `GainFocus` lists of `features/events.rs`, which the focus job runs after the commit, outermost ancestor first, as NVDA's `event_focusEntered` and `event_gainFocus`; the items of its watch are events about `On::Focus`. A late result about the focus is asked with `cx.call_focus` and kept with `keep_for(slot)`, so the commit of another control drops it. uTorrent's acceptance judges it (`appModules/utorrent.py:26`).
-  - The last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives (Dickson, 2026-12-04). The event limit's exemption judges it (`IAccessibleHandler/__init__.py:1025`).
+  - The last queued focus is the queue's arrival bookkeeping, written by the reducer as each focus tell arrives (Dickson, 2026-12-04). The event limit's exemption judges it (`IAccessibleHandler/__init__.py:1025`).
   - The last focus accepted is what both tests for a repeated focus judge. It is held beside the committed focus in `core.focus`, as `LastAccepted` (Claude, 2026-12-05): the listener's token for a UI Automation focus. The focus job's commit writes it whole, with no `run_pending` between the test and the write, so a focus refused at any stage, or whose read failed, never becomes it. A change of the foreground to a window unrelated to the committed focus empties it, so a return to a program is always spoken (Dickson, 2026-11-02); that change is not built yet.
 - Why the last two are apart: NVDA queues a focus only once it is accepted (`IAccessibleHandler/__init__.py` 772 to 782), so its `lastQueuedFocusObject` is both. Core queues a focus before judging it.
 - Trap: remembering the last focus read, or queued, for the test. A control whose event comes before it has the focus is refused, and its next event is then taken for a repeat, so nothing is said.
@@ -80,7 +80,7 @@ cx.queue(FocusJob::retake());
 
 - NVDA: a class or app module forces, refuses or conditionally allows a focus event, sometimes reading the current focus or the system; duplicates are judged by a method of the previous focus's class. `IAccessibleHandler/__init__.py:767` to 782; `NVDAObjects/IAccessible/__init__.py:874`; `NVDAObjects/IAccessible/msOffice.py:20`; `NVDAObjects/IAccessible/winword.py:561`; `UIAHandler/__init__.py:911`; `NVDAObjects/UIA/__init__.py:1632`; `appModules/calc.py:26`; `appModules/outlook.py:209`; `appModules/explorer.py:51`; `appModules/searchui.py:32` to 43; `appModules/instantbird.py:15`; `appModules/utorrent.py:21` to 26.
 - NVDA drops a UI Automation focus in this order (`UIAHandler/__init__.py` 873): its window isn't read through UI Automation (`class::by_class`, or else `Checked::probe`); it repeats the last one; its window isn't accepted; `Checked::keyboard_focus` is `Some(Read::Answered(false))`. A read that failed drops nothing (`NVDAObjects/UIA/__init__.py` 1632).
-- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's filters, which Core's driver sets by `SetFilters` and the listener applies. A rule that needs a live read is a property that `cx.read_event` reads, or for an MSAA focus a `Test` step in its batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
+- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's filters, which Core's reducer sets by `SetFilters` and the listener applies. A rule that needs a live read is a property that `cx.read_event` reads, or for an MSAA focus a `Test` step in its batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
 - Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape CLAUDE.md forbids.
 
 ```rust
@@ -313,14 +313,14 @@ kind = "speech-text-stage"   # module.toml
 ### Late validity check on queued speech
 
 - NVDA: a speech command checks at speaking time whether the focus it was for is still current. `eventHandler.py:186` and 208 (`FocusLossCancellableSpeechCommand._checkIfValid`).
-- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges only at the commit, in `Core::commit`, against the line it has just written, not in a `GainFocus` entry and not at a foreground change, and the focus job sends the speech root a `Cull` of the expired utterances before any list runs; the speech root holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference recorded as pending in the parity ledger.
+- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges only at the commit, in `Core::commit`, against the line it has just written, not in a `GainFocus` entry and not at a foreground change, and the focus job sends the speech root a `DropStaleSpeech` of the expired utterances before any list runs; the speech root holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference recorded as pending in the parity ledger.
 - Trap: the speech root checking the focus itself needs a copy of Core's focus.
 
 ```rust
 // eventHandler.py 208 to 218 and 388 to 400: judged by the commit, which has both lines in hand.
 let kept = self.focus.menu_item_under(&commit.focus);
 let lent = self.focus.commit(generation, commit, reach);
-(lent, self.expired(kept.as_ref()))   // what the Cull names
+(lent, self.expired(kept.as_ref()))   // what DropStaleSpeech names
 ```
 
 ### Callback at a speech position

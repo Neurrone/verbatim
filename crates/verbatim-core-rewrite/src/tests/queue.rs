@@ -29,7 +29,7 @@ fn entries_run_one_at_a_time_in_arrival_order() {
 
 /// The events told, as they show.
 fn told(rig: &Rig) -> Vec<Happened> {
-    rig.driver.core().features.probe.told().to_vec()
+    rig.reducer.core().features.probe.told().to_vec()
 }
 
 /// The name changes of the listener's elements `tokens`, as they show.
@@ -187,7 +187,7 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
         }),
         ["ask 40 Activate"]
     );
-    let dump = rig.driver.dump();
+    let dump = rig.reducer.dump();
     let front = dump.front().expect("a job runs");
     assert_eq!(front.job(), "holding");
     assert_eq!(front.at().file(), super::RIG_FILE, "{front:?}");
@@ -226,7 +226,7 @@ fn a_wake_waits_its_turn() {
     .nothing();
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.pass(Duration::from_millis(20)).nothing();
-    assert_eq!(rig.driver.dump().waiting(), 1);
+    assert_eq!(rig.reducer.dump().waiting(), 1);
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(rig.woke(), [crate::probe::Woke::Fired]);
 }

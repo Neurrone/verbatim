@@ -230,7 +230,7 @@ pub(crate) enum Subject {
 
 /// Core's record of an utterance sent, until it ends: the jobs of the marks
 /// a plain utterance has yet to reach, or the subject of the committed
-/// focus's announcement, which has no marks and which a later commit culls
+/// focus's announcement, which has no marks and which a later commit drops as stale
 /// once its subject is no longer current.
 #[derive(Debug)]
 enum Sent {

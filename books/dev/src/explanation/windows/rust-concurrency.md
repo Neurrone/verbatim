@@ -7,15 +7,15 @@ systems programming who has not written concurrent Rust. Unlike its
 siblings, this file is specific to Verbatim: each primitive is
 introduced with where the codebase actually uses it.
 
-## The overall shape: threads, channels and Core's own async driver
+## The overall shape: threads, channels and Core's own async reducer
 
 Verbatim uses no async runtime (no tokio). Core's jobs are `async fn`s,
-run one at a time by Core's own small driver on Core's thread, with no
+run one at a time by Core's own small reducer on Core's thread, with no
 reactor and no thread pool: the compiler splits each job at its waits,
 so a feature reads top to bottom like NVDA's script
-([ADR 0007](../../reference/adr/0007-the-rewrite.md); the driver is
-`crates/verbatim-core-rewrite/src/machinery/driver/runner.rs`, and the
-product's current Core has its own in
+([ADR 0007](../../reference/adr/0007-the-rewrite.md); its runner is
+`crates/verbatim-core-rewrite/src/machinery/reducer/runner.rs`, and the
+product's current Core has its own driver in
 `crates/verbatim-core/src/event_queue/driver.rs`). Everything else is a
 dedicated OS thread (`std::thread::spawn`) owning blocking calls, and
 threads talk through channels or completion ports. This is a

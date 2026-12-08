@@ -1104,7 +1104,7 @@ fn a_focus_carries_its_parents_automation_id() {
 /// A UIA focus event whose element still had the keyboard focus when the
 /// listener checked it is read and spoken, whatever has happened since:
 /// Windows Terminal's Control+Tab gives the focus to the tab it leaves,
-/// then to the tab it selects, and NVDA queues both, culling the first
+/// then to the tab it selects, and NVDA queues both, dropping the first as stale
 /// once the second is applied (`docs/nvda/editable-text-and-terminals.md`,
 /// "Terminals"). The first focus is told, with its check made, before the
 /// focus moves on; it is read and spoken, its states read when the outpost

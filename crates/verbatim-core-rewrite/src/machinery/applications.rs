@@ -108,7 +108,7 @@ impl Applications {
 #[derive(Clone, Copy, Debug)]
 pub struct Job(pub(super) Told);
 
-/// The same, as the driver writes it.
+/// The same, as the reducer writes it.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Told {
     /// The program runs: its record is made unless it is held, and an

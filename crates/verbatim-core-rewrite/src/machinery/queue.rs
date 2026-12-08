@@ -56,7 +56,7 @@ pub(crate) struct EntryId(u64);
 pub type Running = Pin<Box<dyn Future<Output = Result<(), GaveUp>>>>;
 
 /// A started entry's job, which its entry holds at the front or paused, so
-/// that no entry is there without its job. The driver polls it through a
+/// that no entry is there without its job. The reducer polls it through a
 /// second handle, outside Core's records, since the job uses them as it
 /// runs; that handle is the last, so the job goes with the records free.
 #[derive(Clone)]
@@ -107,7 +107,7 @@ const _: () = {
 pub(crate) struct Waiting {
     pub(super) id: EntryId,
     pub(super) kind: Kind,
-    pub(super) fence: KeySeq,
+    pub(super) latest_key: KeySeq,
     /// Its press's, if the hook held it.
     pub(super) key: Option<HeldKey>,
     /// What it is a result of, if its ticket can take it out of the line.
@@ -177,7 +177,7 @@ impl std::fmt::Debug for Run {
 /// The entry at the front, or one paused under it.
 #[derive(Debug)]
 pub(crate) struct Front {
-    pub(super) fence: KeySeq,
+    pub(super) latest_key: KeySeq,
     pub(super) key: Option<HeldKey>,
     pub(super) job: &'static str,
     /// Where it last waited, `None` until it has.
@@ -251,7 +251,7 @@ impl Queue {
         self.waiting.push_back(Waiting {
             id: self.last,
             kind,
-            fence: self.newest_key,
+            latest_key: self.newest_key,
             key,
             of,
             job,
@@ -327,7 +327,7 @@ impl Queue {
     }
 
     /// Takes the front and every paused entry out, to be dropped with the
-    /// records free as the driver goes: each holds its job, which holds the
+    /// records free as the reducer goes: each holds its job, which holds the
     /// records.
     pub(super) fn take_started(&mut self) -> Vec<Front> {
         let paused = std::mem::take(&mut self.paused).into_iter();

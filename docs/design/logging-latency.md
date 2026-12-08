@@ -28,9 +28,9 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 | The ledger's calls: `key_pressed`, `event_observed`, `event_received(EventTiming)`, `reduced`, `speech_requested` | `verbatim-app/src/latency.rs` 329 to 397 | one call, `said(utterance, Path)`, with the whole event side (section 4); the old rule that freezes "the message the speech came from" goes, since the path is made by the job that said it |
 | `LastKey`, the hook's last key, packed in an `AtomicU64` whose 0 means no key | `verbatim-input-windows`' `ports.rs`, `LastKey` and `Ports::report` | kept as the hook thread's one value read by the ledger, its "no key yet" made a variant (section 4.4) |
 | `EventTiming { raised_ms_ago, observed_at_us, listener_handled_at_us, listener_written_at_us }`, `hop_us` | `verbatim-model/src/protocol/mod.rs` 22 to 48 | `observed_at_us` is `Tell.at`, which exists; the listener's handling is the check's `Spent` (section 5); `raised_ms_ago` and the write stamp: not needed, since no stage has used them since control protocol version 5 removed the stages they fed (`verbatim-control/src/protocol.rs` 26 to 29) |
-| `TraceId::mint`, `TraceId::namespace(pid)` | `verbatim-model/src/lib.rs` 113 to 134 | Core's driver numbers traces (section 4.1); readers mint none |
+| `TraceId::mint`, `TraceId::namespace(pid)` | `verbatim-model/src/lib.rs` 113 to 134 | Core's reducer numbers traces (section 4.1); readers mint none |
 | `SpeechEvents` callbacks: queued, synthesis started, synthesizer audio, synth timing, audio to mixer, audio started, audio heard, utterance ended, mark reached, marks cancelled, sound played, speech paused | `verbatim-speech/src/events.rs` 23 to 95 | kept in the skeleton, feeding the ledger as today; the speech root's own inputs from the product phase (section 6) |
-| `Input::ErrorLogged` from `ErrorSoundLayer`, every error logged in Core's process playing the error sound | `verbatim-app/src/error_sound.rs` | kept from the first logging build: the layer in Core's setup posts the error indication straight to the speech side, with no input to Core's driver (Dickson, 2026-12-07) |
+| `Input::ErrorLogged` from `ErrorSoundLayer`, every error logged in Core's process playing the error sound | `verbatim-app/src/error_sound.rs` | kept from the first logging build: the layer in Core's setup posts the error indication straight to the speech side, with no input to Core's reducer (Dickson, 2026-12-07) |
 | `Request::Latency { last_n }`, `SubscribeSpeech`, `SubscribeEvents`, `DumpRecorder` | `verbatim-control/src/protocol.rs` | answered from the ledger (section 4.5), the speech frames, the executed entries with their trace (section 4.1), and the input ring's dump (skeleton.md 108 to 110) |
 | `cargo xtask measure` and `trace scenario` flags and environment: `--release`, `--verbatim-exe`, `--audible`, `--scenario`, `--label`; `VERBATIM_E2E_VERBATIM_EXE`, `VERBATIM_E2E_RECORD`, `VERBATIM_E2E_AUDIBLE`, `VERBATIM_E2E_ENDPOINT` | `xtask/src/perf.rs` | unchanged; `STAGED` names the rewrite's binaries when the shells replace them (`verbatim-outpost.exe`, `verbatim-listener.exe`, `verbatim-synth-host.exe`); `CARGO_TARGET_DIR` is skeleton.md 138 |
 | The measure set, `measure_` scenarios, `measure_speech_real` audible only | `verbatim-e2e/src/scenarios/measure.rs`; `perf.rs` 29 | unchanged; they drive the rewrite when `verbatim-e2e` moves onto it (skeleton.md 162) |
@@ -81,7 +81,7 @@ The readers' debug lines of every event's arrival, which the harness's default f
 
 ### 3.1 Which processes
 
-One setup, `verbatim_process::log::start(role)`, called first in every binary: the guardian, Core (its shell thread, which steps the driver, the shell I/O thread, the hook thread, the GUI thread, the speech root and its audio thread, the control plane's threads, the launch threads, blocking-work workers), the listener, each outpost and each synthesizer host. `verbatim-agent` is test tooling and keeps its own.
+One setup, `verbatim_process::log::start(role)`, called first in every binary: the guardian, Core (its shell thread, which steps the reducer, the shell I/O thread, the hook thread, the GUI thread, the speech root and its audio thread, the control plane's threads, the launch threads, blocking-work workers), the listener, each outpost and each synthesizer host. `verbatim-agent` is test tooling and keeps its own.
 
 ### 3.2 Levels and filters
 
@@ -115,12 +115,12 @@ One setup, `verbatim_process::log::start(role)`, called first in every binary: t
 - What a root pays per line: the format, a few microseconds, and one channel send, an allocation and, when the writer is asleep, one wake of the writer. Nothing on the roots blocks on the file.
 - At `info`, per announcement: Core logs one line, the latency line, so the writer is woken at most once per announcement, after its first audio; the readers log nothing per event. The hook and audio threads log only defects, and capture no backtrace, as containment says (containment.md 43).
 - A panic: the panic hook writes its line straight to the file handle with one blocking write, not through the channel, since the process is ending and the line is what fails the run; lines queued before it may be lost (Limits). A clean exit drops the sender and joins the writer, which writes what is queued first.
-- Core's shell writes the driver's `Effect::Log` (section 7) with its trace; the levels per decision: `Defect` at error on the defect target; `Malformed` on the defect target, a reader's defect Core found (protocol.md, change 6); `ManyHeld` at warn; `Ended` and `Exited` at info; `Late`, `Untaken`, `Replaced`, `WatchEnded`, `Aborted`, `Left`, `GaveUp`, `NotFocused`, `Unmade`, `Refocused`, `Unusable` at debug; `Entry` and `Runs` at trace.
+- Core's shell writes the reducer's `Effect::Log` (section 7) with its trace; the levels per decision: `Defect` at error on the defect target; `Malformed` on the defect target, a reader's defect Core found (protocol.md, change 6); `ManyHeld` at warn; `Ended` and `Exited` at info; `Late`, `Untaken`, `Replaced`, `WatchEnded`, `Aborted`, `Left`, `GaveUp`, `NotFocused`, `Unmade`, `Refocused`, `Unusable` at debug; `Entry` and `Runs` at trace.
 - A child's end, parsed into `ChildEnd` (protocol.md, change 6), is logged by Core's shell at info, and on the defect target for `Deliberate(Malformed)`, `Deliberate(Defect)`, `Deliberate(Panicked)`, `Crashed` and `Unknown`, so a reader's native crash, which leaves no line in its own log, still fails a run.
 
 ### 3.5 The defect channel
 
-Unchanged as a contract: any line on `verbatim::defect`, or a Rust panic line, in any of a launch's logs fails the scenario after its body (`artifacts.rs`, `defect_lines`). New producers: the driver's `Decision::Defect` and `Malformed`, the child ends above, the guardian's 2-second bound (protocol.md, change 18), and a `Spent` that does not parse (section 5).
+Unchanged as a contract: any line on `verbatim::defect`, or a Rust panic line, in any of a launch's logs fails the scenario after its body (`artifacts.rs`, `defect_lines`). New producers: the reducer's `Decision::Defect` and `Malformed`, the child ends above, the guardian's 2-second bound (protocol.md, change 18), and a `Spent` that does not parse (section 5).
 
 ### 3.6 The end-to-end harness's use of logs
 
@@ -135,7 +135,7 @@ Unchanged as a contract: any line on `verbatim::defect`, or a Rust panic line, i
 
 ```rust
 // verbatim-model, platform-neutral
-pub struct TraceId(NonZeroU64);                          // numbered by Core's driver, per Core run (Dickson, 2026-12-07)
+pub struct TraceId(NonZeroU64);                          // numbered by Core's reducer, per Core run (Dickson, 2026-12-07)
 
 pub enum Began {
     Key(Time),                                           // the hook saw a key: the key's `Press.at`
@@ -149,12 +149,12 @@ pub enum Check { Checked(Spent), Unchecked }            // `Unchecked`: an outpo
 pub struct Cause { trace: TraceId, began: Began, stepped: Time }   // `stepped`: the step that took the cause's input
 ```
 
-- One owner: the driver numbers traces from a counter beside the queue's `last` (`queue.rs` 197), so numbers are unique in a Core run and replay the same. No reader or hook mints one, and none crosses a pipe: a tell's place on its pipe and a key's number already name them, and the input ring keeps which input began each trace.
-- The caller of the one queueing call names the cause: `Shared::queue` (`driver.rs` 1332) and `arrive` take a `Cause`. `Cx::queue` (`cx.rs` 268), a job's own call, passes the running job's cause; every call the driver makes while stepping an input (`item`, `fired`, `result`, `end_generation`, `pressed` and the rest) passes a new cause made from that input, whatever job is at the front. So a listener's `Process` item stepped while the focus job awaits an answer begins its own trace. A trace begins at each such input that queues an entry: a key that queues a job, a tell, a speech mark's result, a fired due, a late answer's result, a listener's item, a peer's end, Core's start. A key that only passes, or a `Deferred` stroke, queues nothing and begins no trace. A cause is never changed after it is made, so the entries that carry it hold one value, as every entry holds its `fence` (`queue.rs` 75, 217).
+- One owner: the reducer numbers traces from a counter beside the queue's `last` (`queue.rs` 197), so numbers are unique in a Core run and replay the same. No reader or hook mints one, and none crosses a pipe: a tell's place on its pipe and a key's number already name them, and the input ring keeps which input began each trace.
+- The caller of the one queueing call names the cause: `Shared::queue` (`reducer.rs` 1332) and `arrive` take a `Cause`. `Cx::queue` (`cx.rs` 268), a job's own call, passes the running job's cause; every call the reducer makes while stepping an input (`item`, `fired`, `result`, `end_generation`, `pressed` and the rest) passes a new cause made from that input, whatever job is at the front. So a listener's `Process` item stepped while the focus job awaits an answer begins its own trace. A trace begins at each such input that queues an entry: a key that queues a job, a tell, a speech mark's result, a fired due, a late answer's result, a listener's item, a peer's end, Core's start. A key that only passes, or a `Deferred` stroke, queues nothing and begins no trace. A cause is never changed after it is made, so the entries that carry it hold one value, as every entry holds its `latest_key` (`queue.rs` 75, 217).
 - Every variant of `Began` names what its time is, so no cause has a missing time and none is defaulted. `Event.at`, held today by Core's `Event` and read only by the tests' probe (`machinery/event.rs` 19, 82; `features/probe.rs` 136, by grep), moves into the cause: `Event` loses it, and the probe reads the running job's cause, so a tell's time has one holder in Core. The check's `Spent` likewise: Core's parse of a `ListenerTell` (protocol.md, change 16) moves it out of `Checked` and `FocusChecked` into `Check::Checked`, so the `Checked` that Core's `Event` keeps (`event.rs` 24) holds none.
-- `Pressed` keeps `Press.at` for the key's release timer (`driver.rs` 591), which is used in the step and not kept.
+- `Pressed` keeps `Press.at` for the key's release timer (`reducer.rs` 591), which is used in the step and not kept.
 
-### 4.2 What the driver adds, and the path
+### 4.2 What the reducer adds, and the path
 
 ```rust
 struct Waiting { /* as now */ cause: Cause, joined: Time }               // `joined`: the step that queued it
@@ -169,11 +169,11 @@ struct Asks {
 pub struct Path { cause: Cause, joined: Time, ran: Time, asks: Asks, said: Time }   // `said`: stamped by Core's shell as it applies the `Say`, after the step
 ```
 
-`Out` (`links.rs` 222) gains `asked: Time`, the step at which the job asked, set once; its `sent` stays the time the request was written, which `post` sets when a starting reader's request is finally sent (`driver.rs` 1113 to 1128).
+`Out` (`links.rs` 222) gains `asked: Time`, the step at which the job asked, set once; its `sent` stays the time the request was written, which `post` sets when a starting reader's request is finally sent (`reducer.rs` 1113 to 1128).
 
-- The driver alone writes `Asks`, as it delivers to the running job, out of turn, as it writes the rest of the queue's bookkeeping (state.md 9). For every request: `starting += sent - asked`. An answer with `Spent::Worker { began, ended, working, calls }`, stepped at `now`: `to_readers += began - sent`, `reads += working`, `in_reader += (ended - began) - working`, `from_readers += now - ended`, `answered += 1`, `calls += calls`. An answer with `Spent::NoWorker`: `answered += 1`, and its whole `now - sent` into `to_readers`, since nothing splits it. A request ended with no answer: `now - sent` into `unanswered_for`, `unanswered += 1`. Blocking work: `now - began` of `Waits::Work` into `work`. An answer to a ticket a record keeps queues a result entry that begins its own trace; its figures are not carried (Limits).
-- At `say`, the driver makes the path from the running front, all but `said`, and emits `Effect::Say(UtteranceId, KeySeq, Speech, Unsaid)` (section 7); Core's shell stamps `said` as it applies the effect, after the step returns, completing the `Path`. The front's figures go on accumulating for any later utterance of the same job.
-- Every Core stamp but `said` is a step's `now`, read before the step runs (`driver.rs` 519), so a step's own work shows in the stage after its stamp: the asking step's in "to the readers", the saying step's in "reducer".
+- The reducer alone writes `Asks`, as it delivers to the running job, out of turn, as it writes the rest of the queue's bookkeeping (state.md 9). For every request: `starting += sent - asked`. An answer with `Spent::Worker { began, ended, working, calls }`, stepped at `now`: `to_readers += began - sent`, `reads += working`, `in_reader += (ended - began) - working`, `from_readers += now - ended`, `answered += 1`, `calls += calls`. An answer with `Spent::NoWorker`: `answered += 1`, and its whole `now - sent` into `to_readers`, since nothing splits it. A request ended with no answer: `now - sent` into `unanswered_for`, `unanswered += 1`. Blocking work: `now - began` of `Waits::Work` into `work`. An answer to a ticket a record keeps queues a result entry that begins its own trace; its figures are not carried (Limits).
+- At `say`, the reducer makes the path from the running front, all but `said`, and emits `Effect::Say(UtteranceId, KeySeq, Speech, Unsaid)` (section 7); Core's shell stamps `said` as it applies the effect, after the step returns, completing the `Path`. The front's figures go on accumulating for any later utterance of the same job.
+- Every Core stamp but `said` is a step's `now`, read before the step runs (`reducer.rs` 519), so a step's own work shows in the stage after its stamp: the asking step's in "to the readers", the saying step's in "reducer".
 - The event side's stages, each a difference of two stamps on one clock, adding up exactly from the cause to the speech queued:
 
 | Stage (label) | From | To | When present |
@@ -208,7 +208,7 @@ One line per announcement on `verbatim::latency` at `info`, written when the dev
 ### 4.4 The ledger
 
 - One owner of the latency record: the ledger, in Core's process. It holds each utterance's record from its `Say` until its line is written or the utterance ends, and the newest completed records, 256 and about 1 MiB as today, an owed record evicted last.
-- Each record's life is one value: `Said { path } | Queued { path, queued, last_key } | Started { .. } | Playing { .. } | Done`, `Said` from Core's `Say` until the speech queue takes it, the speech stamps held in the variant reached, replacing today's `speech_requested`, `line_written` and `ended` flags (`latency.rs` 65 to 98). An utterance cut, culled or failed before its first frame drops its record with no line.
+- Each record's life is one value: `Said { path } | Queued { path, queued, last_key } | Started { .. } | Playing { .. } | Done`, `Said` from Core's `Say` until the speech queue takes it, the speech stamps held in the variant reached, replacing today's `speech_requested`, `line_written` and `ended` flags (`latency.rs` 65 to 98). An utterance cut, dropped as stale or failed before its first frame drops its record with no line.
 - The last key: the hook thread's one value, its time and whether it typed text, read by the ledger as an utterance is queued, as `LastKey` is today, parsed at its one read into `LastKey { NoneYet, Pressed { at, typed } }`: the stored word sets a low bit for "a key was seen", so 0, its value before the first key, decodes as `NoneYet`, never as a time (Claude, 2026-12-07). It is a guess that can only cost a figure: a key the hook sees between the queue and the read replaces the key before it, and the line then leaves the sentence out, as today's `at <= queued` filter does (`latency.rs` 233 to 236).
 
 ### 4.5 The control plane
@@ -247,7 +247,7 @@ struct FocusChecked { probe: Option<Probe>, kept: Kept, keyboard_focus: Keyboard
 
 | | Skeleton: today's `verbatim-speech` in Core's process | Product phase: the speech root |
 |---|---|---|
-| The path reaches the ledger | Core's shell thread, applying `Say`, stamps `said` and calls `ledger.said(utterance, path)` before it hands the utterance to the speech manager: one short lock of the ledger's mutex, as today's reducer thread takes it for `reduced` and `speech_requested` (`latency.rs` 365 to 397) | `Say { utterance, fence, speech, path }`, the speech root's input; the record is a field of its utterance's record |
+| The path reaches the ledger | Core's shell thread, applying `Say`, stamps `said` and calls `ledger.said(utterance, path)` before it hands the utterance to the speech manager: one short lock of the ledger's mutex, as today's reducer thread takes it for `reduced` and `speech_requested` (`latency.rs` 365 to 397) | `Say { utterance, latest_key, speech, path }`, the speech root's input; the record is a field of its utterance's record |
 | The speech stamps | the `SpeechEvents` callbacks, as today | the speech root's own inputs: the host's frames, the audio thread's first-frame post, the clock's report |
 | The line and the records | the ledger, on the thread whose callback completes the record, as today | the speech root's thread |
 | `Latency` | Core's shell reads the ledger | Core's shell posts the request to the speech root, which answers from its records |
@@ -260,7 +260,7 @@ struct FocusChecked { probe: Option<Probe>, kept: Kept, keyboard_focus: Keyboard
 ## 7. Core's effects
 
 - `Effect::Say(UtteranceId, KeySeq, Speech, Unsaid)`; the shell completes the `Path`.
-- `Effect::Log(Traced, Decision)`, `Traced { Of(TraceId), OutOfTurn }`: the trace of the entry the decision is about; `OutOfTurn` for a decision about a peer or the driver's own records. A replaced entry's decision names the replaced entry's trace, so `queue.replace` returns the replaced entries' traces rather than their count (`queue.rs` 230, `driver.rs` 834 to 845).
+- `Effect::Log(Traced, Decision)`, `Traced { Of(TraceId), OutOfTurn }`: the trace of the entry the decision is about; `OutOfTurn` for a decision about a peer or the reducer's own records. A replaced entry's decision names the replaced entry's trace, so `queue.replace` returns the replaced entries' traces rather than their count (`queue.rs` 230, `reducer.rs` 834 to 845).
 
 ## 8. The clock
 
@@ -272,7 +272,7 @@ Every stamp is a `Time`, microseconds on the run's shared clock (`verbatim-model
 | `Tell.at` | the reader, at the event's callback | `verbatim-reader-windows/src/platform.rs` 284 |
 | A reader step's time | the reader's main thread | `verbatim-reader-windows/src/shell.rs` 343 |
 | `Spent.began`, `ended` | the reader's worker thread | new, beside `calls::take` |
-| Core's step time, `stepped`, `joined`, `ran`, `Out.asked`, `Out.sent` | Core's shell thread, read once per step and given as `now` | `driver.rs` 519 |
+| Core's step time, `stepped`, `joined`, `ran`, `Out.asked`, `Out.sent` | Core's shell thread, read once per step and given as `now` | `reducer.rs` 519 |
 | `said` | Core's shell thread, as it applies the `Say` after the step | new |
 | `SpeechProgress::Mark.reached` | the mixer's delivery thread in the skeleton, the speech root after | new |
 | The speech stamps | the ledger, as each callback or input arrives | `latency.rs`, `clock: now_us` |
@@ -292,16 +292,16 @@ Recorded as Claude's (2026-12-07), for Dickson to reverse: the levels in 3.2 and
 
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
-| A trace's number | Core's driver, its counter | the driver, at an input that begins a trace | entries, the path, logs, control frames |
-| A cause (its trace, where and when it began, its step) | the queue entry, `Waiting` then `Front`; an immutable value copied into the entries its job queues, as `fence` is | the driver, at `join` | the driver, at `say` and `log` |
-| A tell's time, and the listener's check of it | the tell, then its entry's cause (`Event.at` removed; `Spent` parsed out of the `Checked` Core keeps) | the reader | the driver; the probe through the cause |
-| When a request was asked | `Out.asked` | the driver, once | the driver, at delivery |
+| A trace's number | Core's reducer, its counter | the reducer, at an input that begins a trace | entries, the path, logs, control frames |
+| A cause (its trace, where and when it began, its step) | the queue entry, `Waiting` then `Front`; an immutable value copied into the entries its job queues, as `latest_key` is | the reducer, at `join` | the reducer, at `say` and `log` |
+| A tell's time, and the listener's check of it | the tell, then its entry's cause (`Event.at` removed; `Spent` parsed out of the `Checked` Core keeps) | the reader | the reducer; the probe through the cause |
+| When a request was asked | `Out.asked` | the reducer, once | the reducer, at delivery |
 | A request's running `Spent` in the reader | the reader root's record of the request | the root, at each completion of the request's jobs | the root, as it answers |
-| When an entry joined, when its job ran | `Waiting.joined`, `Front.ran` | the driver | the driver, at `say` |
-| A job's asks' figures | `Front.asks` | the driver, at each delivery to the front | the driver, at `say` |
-| A reader's work behind an answer or check | the reader's root, carried in `Spent` | the worker's stamps, folded by the root | Core's driver |
-| When speech reached a mark | the speech root | it | the driver, as `Began::Mark` |
-| An utterance's path | the ledger's record of the utterance | the driver makes it; the shell stamps `said` and hands it over | the ledger |
+| When an entry joined, when its job ran | `Waiting.joined`, `Front.ran` | the reducer | the reducer, at `say` |
+| A job's asks' figures | `Front.asks` | the reducer, at each delivery to the front | the reducer, at `say` |
+| A reader's work behind an answer or check | the reader's root, carried in `Spent` | the worker's stamps, folded by the root | Core's reducer |
+| When speech reached a mark | the speech root | it | the reducer, as `Began::Mark` |
+| An utterance's path | the ledger's record of the utterance | the reducer makes it; the shell stamps `said` and hands it over | the ledger |
 | An utterance's speech stamps | the ledger's record | the speech callbacks or inputs | the ledger |
 | The last key the hook saw | the hook thread | the hook thread | the ledger, at an utterance's queue |
 | A completed latency record | the ledger's ring | the ledger, once | the log line, `Latency` |
@@ -314,8 +314,8 @@ No fact is held twice, checked by grep: `Event.at` was the only other holder of 
 
 | Decision | Where | Facts | Sees them, in order? |
 |---|---|---|---|
-| Which trace an entry carries | the caller of the queueing call: a job's `Cx::queue`, or the driver stepping an input | the running job's cause, or the input being stepped | yes: each caller passes the cause it holds |
-| A job's asks' figures | the driver, at delivery | the answer's `Spent`, the request's `sent`, the step's time | yes |
+| Which trace an entry carries | the caller of the queueing call: a job's `Cx::queue`, or the reducer stepping an input | the running job's cause, or the input being stepped | yes: each caller passes the cause it holds |
+| A job's asks' figures | the reducer, at delivery | the answer's `Spent`, the request's `sent`, the step's time | yes |
 | A reader's work figures | the reader's worker shell | its own clock and call count | yes |
 | When a record's line is written, and whether its trace already has one | the ledger | the utterance's first frame, clock report and end; the ring's traces | yes: in the speech side's order, under one lock in the skeleton and on one thread after |
 | The last key before an utterance | the ledger | the hook's value | no: a guess that can only cost the sentence, marked as such (4.4) |
@@ -336,8 +336,8 @@ None. The writer thread is not for speed: it keeps blocking I/O off the roots, a
 
 | Started | Ends on success | On failure | At its limit | When its owner exits | When the user leaves |
 |---|---|---|---|---|---|
-| A trace | its last entry runs | a job gives up | the half-second check gives up its request | Core's exit | a key's cut ends its jobs (fence) |
-| An utterance's record | its line is written | the utterance fails | eviction from the ring | Core's exit | a cut or cull drops it |
+| A trace | its last entry runs | a job gives up | the half-second check gives up its request | Core's exit | a key's cut ends its jobs (`latest_key`) |
+| An utterance's record | its line is written | the utterance fails | eviction from the ring | Core's exit | stopping all speech or dropping stale speech drops it |
 | The writer thread | the process's clean end, after writing what is queued | a write error: the line is dropped (as `log_internal_errors(false)` today) | the size cap stops non-defect lines | the process's end | |
 | A log file | closed with its process | | the cap | | pruned after ten launches |
 
@@ -383,7 +383,7 @@ NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; 
 - A burst merged in a reader, or replaced in Core's queue, is measured from its last event.
 - A due's or late result's speech is measured from the due or the result, not from the key behind it, and a late answer's own read is not in it; the last-key sentence gives the key's figure. A lock key's announcement, due 30 ms after the key, is one.
 - Lines queued but not written when a process dies of a panic or a crash are lost; its panic line and its input ring are not.
-- A step's own work shows in the stage after its stamp, never on its own, since the driver's stamps are taken before each step.
+- A step's own work shows in the stage after its stamp, never on its own, since the reducer's stamps are taken before each step.
 - Trace numbers recur after a Core restart.
 - The pipe alone, without the work on each side, is not a stage: the crossings in the line include the reader's dispatch and Core's rest of the step; the `crossing` example measures the pipe itself (measuring.md, "One crossing between processes").
 - In the skeleton, Core's shell thread takes the ledger's lock once per utterance, until the speech root.

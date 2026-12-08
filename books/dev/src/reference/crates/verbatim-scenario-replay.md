@@ -19,7 +19,7 @@ At the end, once all is quiet, Core may hold only what its focus record needs
 node and its ancestors') and the elements of the last two events the probe's
 record keeps; the replay stops if it holds any other reference, as a record
 that keeps one for ever would. Each reader is then told what Core holds, as
-Core's next message would tell it (`Driver::held_view`), and the replay stops
+Core's next message would tell it (`Reducer::held_view`), and the replay stops
 if the reader keeps any other id.
 
 Nothing is random, so a replay always goes the same way:
@@ -76,7 +76,7 @@ One cut at once takes none.
 The recording tells when an utterance began and ended, and nothing between: a mark
 before its words is reached as it starts, one after them as it ends, and one between
 them stops the run. An utterance with no recorded match left, or whose match NVDA
-was cut off in, has no end: it and what follows wait until a key, a cut or a cull
+was cut off in, has no end: it and what follows wait until a key, stopping all speech or dropping stale speech
 ends them. The first is a miss as it is said; the second is one if it is still being
 said when the replay is over. Either fails its step, or the run before the first
 step.

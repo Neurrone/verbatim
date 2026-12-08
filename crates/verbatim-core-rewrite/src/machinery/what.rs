@@ -14,10 +14,10 @@ use verbatim_model::tell::{Payload, TellWindow};
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
 use super::cx::Cx;
-use super::driver::Decision;
 use super::event::{Event, EventObject};
 use super::failure::GaveUp;
 use super::focus::{AncestorNode, FocusHandle, LineAt};
+use super::reducer::Decision;
 use crate::features::announcement::{self, Heard, Presented, Reported};
 use crate::features::behaviours::{self, ClassRead, Judged, Rules};
 use crate::features::{ControlRead, FocusRead, FocusReadFields};
@@ -753,7 +753,7 @@ impl What {
             Becomes::Change(change) => change,
             Becomes::Bare(what) => return Some((told_behaviours(cx, event), what(made))),
             Becomes::Notification => {
-                // The driver refuses a notification with no payload as it
+                // The reducer refuses a notification with no payload as it
                 // arrives (`Event::well_formed`).
                 let data = notification(event.payload())?;
                 return Some((told_behaviours(cx, event), Self::Notification(data)));

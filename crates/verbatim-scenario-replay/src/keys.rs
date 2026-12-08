@@ -68,7 +68,7 @@ impl Replay {
             injected: key.injected,
             pressed: key.flags & 0x80 == 0,
         };
-        let text = (self.keyboard.focus_text)(&self.driver.core());
+        let text = (self.keyboard.focus_text)(&self.reducer.core());
         let decision = self.machine.on_key(KeyInput {
             event,
             now: self.now.0,
@@ -125,7 +125,7 @@ impl Replay {
             let resolved = if swallowed {
                 Resolved::Refused(Refused::Passes)
             } else {
-                resolve(&self.driver.core(), command, gesture, event.vk)
+                resolve(&self.reducer.core(), command, gesture, event.vk)
             };
             self.core(Input::Pressed(press, resolved));
         }
@@ -178,7 +178,7 @@ mod tests {
             "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/world-1.jsonl"
         ))
             .expect("the recording loads");
-        let core = replay.driver.core();
+        let core = replay.reducer.core();
         let command = Keyboard::default().command;
         let refused = |vk| match resolve(&core, command, None, vk) {
             Resolved::Refused(refused) => refused,

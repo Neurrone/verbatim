@@ -30,7 +30,7 @@ pub(super) fn item(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did 
 
 /// The kinds of the focus's watch's items run, in order.
 pub(super) fn watched(rig: &mut Rig) -> Vec<EventKind> {
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     let watched = core.features.probe.watched().iter();
     watched.map(crate::probe::Watched::kind).collect()
 }
@@ -124,13 +124,13 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
         passed("default::name_change"),
     ];
     assert_eq!(std::mem::take(&mut rig.ran), ran.concat());
-    assert_eq!(rig.driver.core().features.probe.told(), []);
+    assert_eq!(rig.reducer.core().features.probe.told(), []);
     assert_eq!(finds(&mut rig, 4, 1), JOINED[2..]);
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
     let listener = rig.generation(crate::Peer::Listener);
     let element = format!("{:?} of {listener:?}", super::ids(&[3])[0]);
     let show = probe::Happened::new(EventKind::Show, Some(element));
-    assert_eq!(rig.driver.core().features.probe.told(), [show]);
+    assert_eq!(rig.reducer.core().features.probe.told(), [show]);
 }
 
 #[test]
@@ -140,16 +140,16 @@ fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waitin
     probe::script([ASKS]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
-    assert!(!rig.driver.core().focus_waits());
+    assert!(!rig.reducer.core().focus_waits());
     assert_eq!(
         hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)),
         ["ask 40 Activate"]
     );
     // The value change's probe waits for the application.
-    assert!(rig.driver.core().focus_waits());
+    assert!(rig.reducer.core().focus_waits());
     item(&mut rig, watch, EventKind::StateChange).nothing();
     assert_eq!(rig.answer(APP, activated()), ["ask 40 Read"]);
-    assert!(!rig.driver.core().focus_waits());
+    assert!(!rig.reducer.core().focus_waits());
     let pumped = [EventKind::ValueChange, EventKind::NameChange];
     assert_eq!(watched(&mut rig), pumped);
     // The commit drops the old watch, and the state change with it.
@@ -382,7 +382,7 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
     // The commit, then the probe of ancestor 3's list finds node 104.
     assert_eq!(
         finds(&mut rig, 1, 1),
-        ["ask 40 Follow", "cut", "ask 40 Read"]
+        ["ask 40 Follow", "stop all speech", "ask 40 Read"]
     );
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
@@ -416,7 +416,7 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
         executes(&mut rig, 4, &[5], WalkEnd::Top),
-        ["ask 40 Follow", "cut"]
+        ["ask 40 Follow", "stop all speech"]
     );
     assert_eq!(held(&mut rig), live_said(1, Some(4), &[4, 5], &[4], None));
     reacted(&mut rig);

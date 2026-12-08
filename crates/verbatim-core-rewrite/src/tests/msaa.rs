@@ -179,7 +179,7 @@ fn provider(rig: &mut Rig, provider: bool, began_us: u64) -> Did {
 }
 
 /// The commit of a focus the walk met nothing for.
-const COMMITTED: [&str; 2] = ["ask 40 Follow", "cut"];
+const COMMITTED: [&str; 2] = ["ask 40 Follow", "stop all speech"];
 
 #[test]
 fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
@@ -240,7 +240,7 @@ fn completed(rig: &mut Rig) {
             rig,
             vec![Done::Read(control(8, 1)), ancestry(walked, WalkEnd::Top)],
         ),
-        ["cut"]
+        ["stop all speech"]
     );
 }
 
@@ -311,7 +311,7 @@ fn a_ui_automation_focus_whose_windows_class_says_msaa_never_waits_as_a_focus() 
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let edit = fixtures::window_of_class(WINDOW, "Edit");
     uia_focus(&mut rig, 7, edit, None);
-    assert!(!rig.driver.core().focus_waits());
+    assert!(!rig.reducer.core().focus_waits());
 }
 
 #[test]
@@ -319,7 +319,7 @@ fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus()
     let mut rig = rig();
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     msaa_focus(&mut rig, client(0), "RAIL_WINDOW").nothing();
-    assert!(!rig.driver.core().focus_waits());
+    assert!(!rig.reducer.core().focus_waits());
 }
 
 #[test]
@@ -536,7 +536,7 @@ fn the_probe_of_the_listeners_walk_is_written() {
         rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
         ["ask 40 Read"]
     );
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
     a_verdict_stands(&mut rig);
 }
 
@@ -553,7 +553,7 @@ fn the_probe_of_the_outposts_completion_is_written() {
     let walked = probed_walk(&rig, vec![ancestor(5, 5, false)], WalkEnd::Top);
     assert_eq!(
         answers(&mut rig, vec![Done::Read(control(8, 1)), walked]),
-        ["cut"]
+        ["stop all speech"]
     );
     a_verdict_stands(&mut rig);
 }
@@ -666,7 +666,7 @@ fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
     first(&mut rig);
     assert_eq!(
         takes(&mut rig, client(0), 20),
-        ["ask 40 Follow", "cut", "cancel 40 Withdrawn"]
+        ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"]
     );
     // Control 1 again, which the listener's check says still has the focus.
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
@@ -739,7 +739,7 @@ fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
     let mut rig = rig();
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(hears(&mut rig, 1, 1, &[2], WalkEnd::Top), ["ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
 }
 
 /// An MSAA focus judged MSAA at its job's first turn, by the verdict
@@ -765,7 +765,7 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     // The commit ends the first focus's follow.
     assert_eq!(
         answers(&mut rig, taken),
-        ["ask 40 Follow", "cut", "cancel 40 Withdrawn"]
+        ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"]
     );
 }
 

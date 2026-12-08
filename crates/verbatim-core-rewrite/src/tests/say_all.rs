@@ -255,7 +255,7 @@ fn the_focus_jobs_cut_stops_say_all() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
-            "cut",
+            "stop all speech",
             "cancel 40 Withdrawn"
         ]
     );
@@ -287,7 +287,7 @@ fn stamped(press: Pressed) -> features::Job {
 fn resolves(rig: &Rig, raw: &str) -> Resolved {
     let gesture = verbatim_model::GestureId::parse(raw).expect("a gesture");
     let open = Gate::new(Session::Unlocked, Sleep::Awake, Help::Off);
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     resolve_in(&core, &gesture, COMMANDS, &UserMap::default(), open)
 }
 
@@ -356,7 +356,7 @@ fn tapping_the_verbatim_modifier_alone_stops_say_all_and_fences_off_nothing_afte
     assert_eq!(state(&mut rig), IDLE);
     assert_eq!(rig.step(Input::Probe(says("next"))), ["say next"]);
     // Spoken behind the modifier's cut, not before it.
-    assert_eq!(rig.fence, KeySeq::new(5));
+    assert_eq!(rig.latest_key, KeySeq::new(5));
 }
 
 /// Say-all's profile, "reading", which nothing else enters.
@@ -426,7 +426,7 @@ fn a_focus_job_that_commits_and_cuts_ends_with_the_stack_told_without_say_all() 
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
-        "cut",
+        "stop all speech",
         "profiles ",
         "cancel 40 Withdrawn",
     ];

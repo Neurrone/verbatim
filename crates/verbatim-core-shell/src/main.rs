@@ -1,4 +1,4 @@
-//! `verbatim-core-rewrite.exe`: the rewrite's Core, its driver served by
+//! `verbatim-core-rewrite.exe`: the rewrite's Core, its reducer served by
 //! Core's shell (`books/dev/src/reference/crates/verbatim-core-shell.md`).
 //! It takes no argument. The main thread hands the run's clock on, sets up
 //! logging, reads `settings.toml` once, holds the processes the end-to-end

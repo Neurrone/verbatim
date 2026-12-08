@@ -51,7 +51,7 @@ fn waiting() -> Rig {
     rig
 }
 
-/// What the driver logged, a job's giving up by the job and why, without
+/// What the reducer logged, a job's giving up by the job and why, without
 /// the line of source where it last waited.
 fn logged(rig: &Rig) -> Vec<String> {
     let decisions = rig.decisions.iter().map(|decision| match decision {

@@ -1,4 +1,4 @@
-//! The levels at which Core's shell writes the driver's decisions and its
+//! The levels at which Core's shell writes the reducer's decisions and its
 //! children's ends (`docs/design/logging-latency.md`, section 3.4): a
 //! defect of Verbatim's own on the defect target, which fails an end-to-end
 //! scenario; a lifecycle at info; Core's decisions about requests and
@@ -74,7 +74,7 @@ pub const fn end_is_defect(end: ChildEnd) -> bool {
 }
 
 /// Writes a child's end on the defect target when it is a defect; the
-/// driver's `Decision::Exited` writes every end at info.
+/// reducer's `Decision::Exited` writes every end at info.
 pub fn child_end(generation: PeerGeneration, end: ChildEnd) {
     if end_is_defect(end) {
         tracing::error!(target: DEFECT_TARGET, ?generation, ?end, "a child ended at a defect");

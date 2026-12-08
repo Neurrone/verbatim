@@ -80,7 +80,7 @@ fn busy() -> Rig {
 }
 
 fn state(rig: &Rig, key: u64) -> KeyState {
-    rig.driver.core().keys().state(KeySeq::new(key))
+    rig.reducer.core().keys().state(KeySeq::new(key))
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig.step(press(2)).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-    assert_eq!(rig.fence, KeySeq::new(1));
+    assert_eq!(rig.latest_key, KeySeq::new(1));
 }
 
 #[test]

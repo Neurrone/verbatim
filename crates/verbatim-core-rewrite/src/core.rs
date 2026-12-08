@@ -1,5 +1,5 @@
 //! Core's state: one root, whose records only the running job changes, and
-//! the driver's own, which the driver changes as things arrive.
+//! the reducer's own, which the reducer changes as things arrive.
 
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
@@ -38,7 +38,7 @@ pub struct Core {
     pub(crate) presses: Presses,
     /// The settings and profiles, read through the stack.
     pub(crate) settings: Settings,
-    // The driver's own.
+    // The reducer's own.
     pub(crate) queue: Queue,
     pub(crate) keys: KeyLine,
     pub(crate) links: Links,

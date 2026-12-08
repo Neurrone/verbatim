@@ -1,5 +1,5 @@
 //! Core's shell with real children over real pipes, as Core's thread runs
-//! it, the driver's part played by each test: the rewrite's listener and an
+//! it, the reducer's part played by each test: the rewrite's listener and an
 //! outpost launched, a ping answered, a pipe closed and the child's exit
 //! told with its end; a launch that fails; a child ended; a program
 //! opened, or not, inline; and a request whose window is hung refused
@@ -122,7 +122,7 @@ fn apply(shell: &mut CoreShell<Hung>, effect: Effect) -> Vec<Input> {
 }
 
 /// Takes what the shell's waits bring until an input `wanted` picks, each
-/// wait woken at the test's bound as the driver's next wake.
+/// wait woken at the test's bound as the reducer's next wake.
 fn until<T>(shell: &mut CoreShell<Hung>, mut wanted: impl FnMut(Input) -> Option<T>) -> T {
     let bound = Time(shell.now().0 + BOUND_US);
     let mut passed = Vec::new();

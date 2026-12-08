@@ -13,7 +13,7 @@ use crate::{Input, Peer};
 fn pooled(rig: &Rig) -> Vec<PeerGeneration> {
     let pooled = rig.pooled.iter().copied();
     pooled
-        .filter(|generation| rig.driver.pooled(*generation))
+        .filter(|generation| rig.reducer.pooled(*generation))
         .collect()
 }
 
@@ -27,7 +27,7 @@ fn an_opened_program_takes_the_oldest_unassigned_outpost_and_the_pool_refills() 
     let taken = ["open 40", "assign 40", "ask 40 Activate", "launch Outpost"];
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), taken);
     assert_eq!(rig.generation(APP), oldest);
-    assert_eq!(rig.driver.pool(), (2, 2));
+    assert_eq!(rig.reducer.pool(), (2, 2));
 }
 
 /// With no outpost of the pool up, a program's outpost is launched for it,
@@ -40,7 +40,7 @@ fn a_program_opened_while_the_pool_starts_is_launched_its_own() {
         let run = Peer::Outpost(super::peers::program(pid));
         rig.up(run);
     }
-    assert_eq!(rig.driver.pool(), (2, 0));
+    assert_eq!(rig.reducer.pool(), (2, 0));
     assert_eq!(
         rig.probe(|cx| ask(cx, APP, 1)),
         ["open 40", "launch Outpost"]
@@ -57,28 +57,28 @@ fn an_unassigned_outpost_that_ends_is_replaced_after_its_exit_and_the_backoff() 
     let ends = pooled(&rig)[0];
     rig.lingering.insert(ends);
     assert_eq!(rig.step(Input::PipeEnded(ends)), ["close unassigned"]);
-    assert_eq!(rig.driver.pool(), (2, 1));
+    assert_eq!(rig.reducer.pool(), (2, 1));
     // The first failure's replacement waits nothing.
     let exited = Input::Exited(ends, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
     assert_eq!(rig.step(exited), ["launch Outpost"]);
-    assert_eq!(rig.driver.pool(), (2, 2));
+    assert_eq!(rig.reducer.pool(), (2, 2));
     let again = pooled(&rig)[0];
     assert_eq!(rig.step(Input::PipeEnded(again)), ["close unassigned"]);
     rig.pass(super::just_under(Duration::from_secs(1)))
         .nothing();
     assert_eq!(rig.pass(Duration::from_micros(1)), ["launch Outpost"]);
-    assert_eq!(rig.driver.pool(), (2, 2));
+    assert_eq!(rig.reducer.pool(), (2, 2));
 }
 
 /// No outpost of the pool runs while Verbatim's own outpost is not up.
 #[test]
 fn the_pool_waits_for_verbatims_own_outpost() {
     let mut rig = Rig::new();
-    assert_eq!(rig.driver.pool(), (0, 0));
+    assert_eq!(rig.reducer.pool(), (0, 0));
     rig.listening();
     rig.up(APP);
     rig.pass(Duration::from_mins(1)).nothing();
-    assert_eq!(rig.driver.pool(), (0, 0));
+    assert_eq!(rig.reducer.pool(), (0, 0));
 }
 
 /// Core says it is ready once, at the step that makes the last of its five
@@ -133,7 +133,7 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
     let ends = pooled(&rig)[0];
     rig.lingering.insert(ends);
     assert_eq!(rig.step(Input::PipeEnded(ends)), ["close unassigned"]);
-    assert_eq!(rig.driver.pool(), (2, 1));
+    assert_eq!(rig.reducer.pool(), (2, 1));
     rig.listening();
     rig.step(Input::Hooked).nothing();
     rig.change(commit).nothing();
@@ -150,7 +150,7 @@ fn a_ping_unanswered_at_assign_is_taken_after_it() {
     let mut rig = Rig::pooled();
     let oldest = pooled(&rig)[0];
     rig.silent.insert(oldest);
-    let pinged = rig.pass(crate::machinery::driver::SILENT_FOR);
+    let pinged = rig.pass(crate::machinery::reducer::SILENT_FOR);
     assert_eq!(pinged, ["ask unassigned Ping"]);
     let ping = rig.asked.last().copied().expect("a ping");
     assert_eq!(ping.0, oldest);

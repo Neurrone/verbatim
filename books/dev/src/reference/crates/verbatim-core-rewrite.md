@@ -14,10 +14,10 @@ each is kept.
 
 ## One step
 
-`Driver::step` takes one `Input` and returns the `Effect`s for Core's shell,
+`Reducer::step` takes one `Input` and returns the `Effect`s for Core's shell,
 in order. It does four things:
 
-1. It takes the input, on the driver's own records alone. A key, a tell or a
+1. It takes the input, on the reducer's own records alone. A key, a tell or a
    probe becomes a queue entry; a late result becomes the job it was given; the front
    job's answer is handed to it.
 2. It fires the timers that are due.
@@ -26,7 +26,7 @@ in order. It does four things:
 4. It sends the listener its filters if they changed, each peer one `Cancel` for
    the requests Core stopped awaiting, and a `HeldView` where the peer's window is
    full. When Core must be woken next is its earliest timer, which the
-   shell reads with `Driver::next_due` after each step; no effect copies it.
+   shell reads with `Reducer::next_due` after each step; no effect copies it.
 
 A job is an async function that holds a `Cx`. Only `Cx::ask`, `Cx::ask_focus`,
 `Cx::read_event`, `Cx::send_key_then_ask`, `Cx::run_pending` and
@@ -35,16 +35,16 @@ anything may happen meanwhile. Every other call acts at once, in the order it is
 `Cx::change` only changes records. Speaking, asking for a late result and queueing
 are calls of their own.
 
-The driver's state is `Shared`, which the driver and each job's `Cx` hold
+The reducer's state is `Shared`, which the reducer and each job's `Cx` hold
 together. They are on one thread and take turns, and `Cx::with`, through which
 every call goes, borrows it for that call alone. No code that has a `Cx` runs
 meanwhile: a closure given to `change` is `Send`, which a `Cx` is not, and a
 function given to `read` captures nothing. A job's future is its entry's
 `Task`, held by the entry at the front or paused, so no entry is there without
-its job; the driver polls it through a second handle, outside `Shared`, so a
+its job; the reducer polls it through a second handle, outside `Shared`, so a
 job may use its `Cx` from its first line until it has let go of all it holds,
 and an ended job is let go of before its entry ends. The started entries are
-dropped as the driver goes, with `Shared` free.
+dropped as the reducer goes, with `Shared` free.
 
 A wait leaves the function pending and says in the queue what it waits for. A
 job that is pending and waits for nothing there is ended as a defect.
@@ -56,14 +56,15 @@ step or an event's element, which can fail either way; Core's `NeverSent` for
 `Cx::send_key`, `KeyEffect` for `Cx::send_key_then_ask` and `WorkFailed` for
 `Cx::blocking`. Each converts into `GaveUp`, which only `From` builds and
 every job returns. A job that gives up with `?` says nothing and its key
-goes, as at any job's end. The driver logs `Decision::GaveUp` with the job's
+goes, as at any job's end. The reducer logs `Decision::GaveUp` with the job's
 name, where it last waited and the reason.
 
 ## The queue
 
 `Queue` holds the waiting line, the front entry and the jobs paused under
-it. An entry carries the number of the newest key when it arrived, which
-fences its speech, and its press's key if the hook held it. "Run what's pending"
+it. An entry carries the number of the newest key when it arrived, its
+`latest_key`, which every `Say` of its job carries: an utterance whose
+`latest_key` is older than the newest key is dropped, and its press's key if the hook held it. "Run what's pending"
 moves the front onto the paused jobs and begins a round, and resumes it once
 none of the round waits. Each paused job keeps what it runs, a `Runs`:
 `Round`, every entry of the round, or `Of`, the round's entries of one watch,
@@ -74,7 +75,7 @@ outer "run what's pending" waits for no more than it began with.
 `Core::focus_waits` counts the focus job paused in its pump as a focus
 waiting.
 
-The driver gives each job a `Kind` as it joins the line, from how it arrived.
+The reducer gives each job a `Kind` as it joins the line, from how it arrived.
 `machinery/kinds.rs` holds the kinds and what each does to the jobs already
 there: which waiting jobs it replaces, none of them of the current round, which
 is what was queued when the round began, and whether it ends a caret watch. A
@@ -89,7 +90,7 @@ line of code that called `Cx::ask` or another wait.
 `Links` holds one link for each generation of a peer, with the requests out
 to it. A request leaves that table once, by its answer, its time running out,
 a command or focus that ends a caret watch, a check, its owner dropping it or its peer
-ending, and each of those hands its owner the one ending, the driver
+ending, and each of those hands its owner the one ending, the reducer
 itself included for the requests it asks.
 
 A late result is asked for with `Cx::call`, `Cx::due_in` or
@@ -106,20 +107,20 @@ before `keep`. Without `keep`, the result is cancelled.
 A `Ticket` names what it stands for, an `Awaited`: a request, a timer or an
 utterance. Its job waits in `links::Owner`, in `Timers` or in `Utterances` until
 it is due, and then in the line, where `Waiting::of` has the same `Awaited`.
-Dropping the ticket sends it on a channel that the driver reads before each job
+Dropping the ticket sends it on a channel that the reducer reads before each job
 starts. `Shared::unwanted` then cancels it, and `Queue::forget` removes its
 waiting jobs.
 
 A watch is a request with no due time, so no check judges it. Its ending is
 logged as `Decision::WatchEnded`, and no job is told.
 
-The driver's own timers have a private ticket, `Due`.
+The reducer's own timers have a private ticket, `Due`.
 
 The listener is always listening (`docs/design/protocol.md`, change 4): it
 registers its hooks at its start and tells every event its filters allow.
 `Shared::tell_filters` ends each step: it sends the listener `SetFilters` once
 it is up, and again whenever `Features::filters`, with the desktop switches and
-the UI Automation and MSAA focuses the driver itself needs, gives others than
+the UI Automation and MSAA focuses the reducer itself needs, gives others than
 it last sent; readiness counts the first one answered, and one refused or
 unanswered ends the listener (`Shared::filters_failed`), which is then run
 again. Each child writes its own pair's messages (change 3), decoded by Core's
@@ -216,7 +217,7 @@ of the committed focus's watch becomes an event about `On::Focus`, the
 commit's `FocusHandle`. The `PeerEnded` entry detaches the focus when its
 node's reader ends, and a focus whose program's focus was answered
 `ReaderEnded` is committed detached, so that its program's next outpost
-finds it. When an outpost comes up, the driver queues the reattach
+finds it. When an outpost comes up, the reducer queues the reattach
 job, `focus::Job::reattach(run)`: if the focus is detached in a window `run`
 serves, it asks the new outpost for its focus (`plan::focus_of`), and if the
 focus is still detached under the same commit and the element read is the
@@ -370,7 +371,7 @@ value), and then the node rules, so a program's rule wins over a behaviour.
 ## Speech
 
 `Cx::say` takes a `Speech`, made from text or from `Span`s, and sends none that
-has only empty text. `Effect::Cut` cuts all speech, as the focus job does when
+has only empty text. `Effect::StopAllSpeech` stops all speech, as the focus job does when
 its walk meets nothing of the line held; every cut Core makes stops say-all in
 the same transition.
 
@@ -381,10 +382,10 @@ until its `Ended`; otherwise the speech is plain. Each commit that does not cut
 judges every subject against the line it has just written, in
 `Core::commit`: a subject is current while it is the focus or one of its
 ancestors, or is an MSAA menu item, the focus just replaced, under the MSAA
-popup menu now focused. The focus job sends `Effect::Cull` of the rest before
+popup menu now focused. The focus job sends `Effect::DropStaleSpeech` of the rest before
 any list runs, and the speech root drops each it still holds and posts its
-one `SpeechProgress::Ended`, an input of the driver's, as it posts each mark
-reached (`docs/design/protocol.md`, change 11). A culled utterance judged again before its `Ended` is named
+one `SpeechProgress::Ended`, an input of the reducer's, as it posts each mark
+reached (`docs/design/protocol.md`, change 11). An utterance dropped as stale and judged again before its `Ended` is named
 again. An utterance's record is either a plain one's marks or a focus
 one's subject, never both; `Dump::subjects` counts the subjects, and a replay
 stops if one is left once no speech is due at its end. A `Span` is one
@@ -434,7 +435,7 @@ program whose reader is
 already wanted neither starts a second process nor cuts the wait short. The
 listener is run as Core starts.
 
-Core's driver starts and ends its children through its shell's effects
+Core's reducer starts and ends its children through its shell's effects
 (`machinery/links.rs`, `docs/design/protocol.md` change 1). A child is held by
 its address, the listener or a program's run, so an address has at most one
 child, in one of three states. `Starting`: a program's outpost emits `Open` and
@@ -447,7 +448,7 @@ Core's judgement, emits `ClosePipe`, answers its requests `ReaderEnded`,
 detaches the focus and drops its frames unread; at `Exited` it is dropped and
 its failure counted at the pipe's end's time, in a queued job, so its run
 again finds the address empty. An outpost of the pool counts its failure at
-its `Exited` in the step instead, since only the driver's pool rule reads the
+its `Exited` in the step instead, since only the reducer's pool rule reads the
 pool's `Serving`, and it would otherwise relaunch before the job ran (Claude,
 2026-12-08). One that has not exited 21 seconds after its pipe closed is
 ended (`EndChild`), and dropped 2 seconds later with a defect logged; its late
@@ -458,7 +459,7 @@ exited, and its child, if not already ending, is closed with its requests
 answered `NotThere`. A question naming an object of a closed generation is
 answered `NotThere` whether or not its child has exited yet.
 
-`Effect::Launch` carries a `LaunchTicket`, which only the driver makes, for a
+`Effect::Launch` carries a `LaunchTicket`, which only the reducer makes, for a
 generation it has just minted; the shell hands it back once, in
 `Input::LaunchFailed` or as the `Open` of `Input::Launched`. The child holds
 its `Open` while it is launched or up, and `Effect::ClosePipe` takes it, so
@@ -474,7 +475,7 @@ or up is closed; a launch's failure and a start's deadline go through it too.
 A `Launched` for a generation Core no longer holds pending is answered
 `ClosePipe` and `EndChild`, so its process is ended, not left running.
 
-`Driver::new` takes Core's own process: it records it as a program, as the
+`Reducer::new` takes Core's own process: it records it as a program, as the
 listener's `Process` records any other, and opens its outpost beside the
 listener (`docs/design/protocol.md`, change 2). The outposts with no program,
 the pool, are children of their own map, by generation, whose facts are
@@ -495,10 +496,10 @@ are up.
 
 ## The half-second check
 
-While a request with a window or blocking work is out, `driver/check.rs` has
+While a request with a window or blocking work is out, `reducer/check.rs` has
 the shell say which of the requests' windows are hung, and which windows are in
 use (`InUse`). One check is out at a time. By its answer alone Core gives up the
-running job's wait (`Driver::give_up`) and stops the requests in a newer one's
+running job's wait (`Reducer::give_up`) and stops the requests in a newer one's
 way (`Generation::free`); the rules are the design's "The front window". Both
 tell the owner `Unanswered::Left`. The focus's window is the committed focus's
 (`core.focus().window()`), and its node's reader is spared at a foreground
@@ -516,7 +517,7 @@ for it.
 kept in the queue with its press's job. The key goes when the job sends it
 (`Cx::send_key`, `Cx::send_key_then_ask`) or ends, or 150 milliseconds after its press whatever job is
 running, with the keys behind it up to the next held one. Its drop reaches the
-driver on the same channel as a dropped ticket's, which is read before each call
+reducer on the same channel as a dropped ticket's, which is read before each call
 that acts and after each poll.
 
 Passing a key also passes those ahead of it, which are paused jobs'; a job's end
@@ -530,7 +531,7 @@ Each `Press` carries what the hook did to speech, a `KeySpeech`
 done, and whether the key is a modifier, the hook's own role, the Verbatim
 modifier included. Every press that does something to speech reaches Core,
 a swallowed one with no gesture resolved as `Refused::Passes`. For
-`Cancels` the driver queues `commands::Job::Cut` ahead of the press's own
+`Cancels` the reducer queues `commands::Job::Cut` ahead of the press's own
 job, as NVDA queues `cancelSpeech`, which stops say-all in its turn and
 sends no cut. At a modifier's arrival `KeyLine` keeps whether say-all read
 then, its carry, unless one is kept already; a key that is no modifier
@@ -622,7 +623,7 @@ key through the profile stack, newest first: the profile the user chose,
 say-all's trigger's while say-all reads, then each application profile, the
 focus's program first, then each ancestor's, nearest first, each name once;
 then the base, which is the settings file's `ReaderSettings` passed to
-`Driver::new`; then the key's default. The stack is derived at each read
+`Reducer::new`; then the key's default. The stack is derived at each read
 from those inputs and is held by no record. The profiles are held in the
 order they were added, none removed, and each trigger names one by a key,
 its place: one key per program name, one for say-all and one for the
@@ -655,7 +656,7 @@ layer, or the base when none is in force, and writes nothing when the stack
 already gives the value, so no profile takes a copy of a lower layer's.
 `Shared::tell_stack` is the one path that tells the speech root the
 stack: it derives the stack and, when it differs from the one last told
-(the driver's `told_stack`, Core's starting stack until it changes), emits
+(the reducer's `told_stack`, Core's starting stack until it changes), emits
 `Effect::Profiles`. It runs at the end of every acting
 `Cx::with`, the door for every job's commit, cut, setting and say-all
 change, and before each `Say`, so speech is always spoken under the stack
@@ -682,7 +683,7 @@ crate is its own dev-dependency with the `sim` feature, and
 
 ## Values carried across a wait
 
-Under the `sim` feature the driver keeps each read a job makes
+Under the `sim` feature the reducer keeps each read a job makes
 (`machinery/reads.rs`), with its place in the code. As the job goes on after a
 wait, each read is made again against Core's records. One that now finds
 something else, and that the job does not make again itself before it acts, is
@@ -697,7 +698,7 @@ in two places names the function in both, as in `cx.read(Core::now)`.
 first turn, such as the focus job's judgement of its window's API, which
 rule 4 of the design's "Core's queue and its async rules" governs.
 
-`Driver::disturbing` has each "run what's pending" also run a job that
+`Reducer::disturbing` has each "run what's pending" also run a job that
 changes the records a paused job may have read
 (`features::disturbances`), so a value carried across it is found in every
 run. A feature whose record a job may read adds its own job there.

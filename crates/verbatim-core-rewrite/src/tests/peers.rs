@@ -24,7 +24,7 @@ use super::{
     APP, OTHER, OWN, Reply, Rig, WATCHES_OWN, activated, ask, at, changed, just_under, plan, says,
     vitals,
 };
-use crate::machinery::driver::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
+use crate::machinery::reducer::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
 use crate::machinery::tickets::after;
 use crate::probe::{self, Nothing};
 use crate::{Decision, Defect, Desktop, Input, Peer, PlanFault, WatchEnd};
@@ -156,7 +156,7 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
         let outpost = rig.generation(APP);
         assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
         rig.pass(just_under(Duration::from_secs(wait))).nothing();
-        assert_eq!(rig.driver.serving(APP), None, "waiting {wait} seconds");
+        assert_eq!(rig.reducer.serving(APP), None, "waiting {wait} seconds");
         assert_eq!(
             rig.pass(Duration::from_micros(1)),
             ["open 40", "launch Outpost"]
@@ -175,7 +175,7 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     // The new generation is the one just run, which is opening its program.
-    assert_eq!(rig.driver.child_pid(APP), None);
+    assert_eq!(rig.reducer.child_pid(APP), None);
 }
 
 /// A new generation's messages are counted from its first, and the old
@@ -430,8 +430,8 @@ fn an_applications_exit_lets_go_of_its_outpost() {
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40"]);
     rig.pass(Duration::from_mins(1)).nothing();
-    assert!(rig.driver.core().peers().wants(OTHER));
-    assert!(!rig.driver.core().peers().wants(APP));
+    assert!(rig.reducer.core().peers().wants(OTHER));
+    assert!(!rig.reducer.core().peers().wants(APP));
 }
 
 /// A peer's message after its end was judged counts for nothing, and the
@@ -476,7 +476,7 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
 }
 
-/// The driver's next wake is read after each step, so a time that has just
+/// The reducer's next wake is read after each step, so a time that has just
 /// come is due again when something else falls due at it, as the
 /// replacement of a peer whose child exits then does.
 #[test]
@@ -488,11 +488,11 @@ fn a_time_that_has_come_is_asked_for_again() {
     assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
     let due = after(rig.now, PROBED_FOR);
     rig.pass(just_under(PROBED_FOR)).nothing();
-    assert_eq!(rig.driver.next_due(), Some(due));
+    assert_eq!(rig.reducer.next_due(), Some(due));
     rig.now = due;
     let outpost = rig.generation(APP);
     let step = |rig: &mut Rig, input| -> Vec<String> {
-        let effects = rig.driver.step(input, due);
+        let effects = rig.reducer.step(input, due);
         effects
             .into_iter()
             .filter_map(|effect| rig.effect(effect))
@@ -505,7 +505,7 @@ fn a_time_that_has_come_is_asked_for_again() {
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     assert_eq!(step(&mut rig, Input::Exited(outpost, closed)), [""; 0]);
     // The replacement's timer falls due at the time that has just come.
-    assert_eq!(rig.driver.next_due(), Some(due));
+    assert_eq!(rig.reducer.next_due(), Some(due));
     assert_eq!(
         rig.decisions,
         [
@@ -532,7 +532,7 @@ fn set(rig: &mut Rig, filters: Filters) -> Did {
     rig.change(|core| core.features.probe.set_filters(filters))
 }
 
-/// What the listener is told when the features want `filters`: the driver hears
+/// What the listener is told when the features want `filters`: the reducer hears
 /// of desktop switches whatever they want.
 fn sent(mut filters: Filters) -> Filters {
     filters.kinds.insert(EventKind::DesktopSwitch);
@@ -598,7 +598,7 @@ fn each_listener_is_told_the_runs_to_watch_and_then_its_filters_once() {
     rig.pass(Duration::from_mins(1)).nothing();
 }
 
-/// What the driver logs as it ends the listener `listener` to run it again:
+/// What the reducer logs as it ends the listener `listener` to run it again:
 /// first that its answer was `malformed`, when it was.
 fn run_again(listener: PeerGeneration, malformed: bool) -> Vec<Decision> {
     let logged = Decision::Malformed(listener, Some(Malformed::Kind));
@@ -1031,7 +1031,7 @@ fn each_childs_end_is_logged_and_a_gone_program_is_forgotten() {
             &[]
         };
         assert_eq!(rig.pass(Duration::ZERO), runs, "{end:?}");
-        assert_eq!(rig.driver.core().peers().wants(APP), again, "{end:?}");
+        assert_eq!(rig.reducer.core().peers().wants(APP), again, "{end:?}");
         let logged = [
             Decision::Ended(APP, outpost),
             Decision::Exited(outpost, end),

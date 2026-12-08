@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use verbatim_core_rewrite::{ChildKind, Decision, Driver, Effect, Input, ToChild};
+use verbatim_core_rewrite::{ChildKind, Decision, Effect, Input, Reducer, ToChild};
 use verbatim_model::Pid;
 use verbatim_model::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
@@ -55,8 +55,8 @@ impl Shell for Recording {
             | Effect::EndChild(_)
             | Effect::Say(..)
             | Effect::Profiles(_)
-            | Effect::Cut
-            | Effect::Cull(_)
+            | Effect::StopAllSpeech
+            | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
             | Effect::Press(_)
             | Effect::Check(_)
@@ -82,12 +82,12 @@ impl Shell for Recording {
     }
 }
 
-/// A driver that answers each input with what the test scripts, and notes
+/// A reducer that answers each input with what the test scripts, and notes
 /// what it took.
 struct Scripted<F> {
     script: F,
     taken: Vec<String>,
-    /// The driver's next wake.
+    /// The reducer's next wake.
     due: Option<Time>,
 }
 
@@ -120,11 +120,11 @@ fn ping(number: RequestNumber) -> ToChild {
 }
 
 /// Core's loop steps `Time` before its first wait, so the listener's
-/// launch, which `Driver::new` queued, is applied before Core waits for
+/// launch, which `Reducer::new` queued, is applied before Core waits for
 /// anything; without it Core would wait for ever.
 #[test]
 fn the_listeners_launch_is_applied_before_the_first_wait() {
-    let mut driver = Driver::new(
+    let mut reducer = Reducer::new(
         Time(1_000),
         &ReaderSettings::default(),
         ProcessRun {
@@ -133,7 +133,7 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
         },
     );
     let mut shell = Recording::default();
-    assert!(serve(&mut driver, &mut shell).is_err());
+    assert!(serve(&mut reducer, &mut shell).is_err());
     let launch = Seen::Applied("Launch(Listener)".to_owned());
     let launched = shell.seen.iter().position(|seen| *seen == launch);
     let waited = shell.seen.iter().position(|seen| *seen == Seen::Waited);
@@ -149,11 +149,11 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
 #[test]
 fn an_inline_result_is_stepped_after_its_list() {
     let generation = PeerGeneration(number(1));
-    let mut driver = Scripted {
+    let mut reducer = Scripted {
         script: |input: &Input| match input {
             Input::Time => vec![
                 Effect::Send(generation, ping(number(5)), Some(WindowHandle(7))),
-                Effect::Cut,
+                Effect::StopAllSpeech,
             ],
             Input::RefusedHung(refused) => vec![Effect::Log(Decision::Late(*refused))],
             Input::Listener(..)
@@ -178,11 +178,11 @@ fn an_inline_result_is_stepped_after_its_list() {
         due: None,
     };
     let mut shell = Recording::default();
-    steps(&mut driver, &mut shell, vec![Input::Time]);
-    let applied = ["Send", "Cut", "Log(Late(RequestNumber(5)))"];
+    steps(&mut reducer, &mut shell, vec![Input::Time]);
+    let applied = ["Send", "StopAllSpeech", "Log(Late(RequestNumber(5)))"];
     let applied: Vec<Seen> = applied.map(|name| Seen::Applied(name.to_owned())).into();
     assert_eq!(shell.seen, applied);
-    assert_eq!(driver.taken, ["Time", "RefusedHung(RequestNumber(5))"]);
+    assert_eq!(reducer.taken, ["Time", "RefusedHung(RequestNumber(5))"]);
 }
 
 /// When the wake asked for is due as a wait brings something else, `Time`
@@ -190,7 +190,7 @@ fn an_inline_result_is_stepped_after_its_list() {
 #[test]
 fn time_is_stepped_first_when_due() {
     let generation = PeerGeneration(number(1));
-    let mut driver = Scripted {
+    let mut reducer = Scripted {
         script: |_: &Input| Vec::new(),
         taken: Vec::new(),
         due: Some(Time(1_000)),
@@ -199,9 +199,9 @@ fn time_is_stepped_first_when_due() {
         wakes: vec![vec![Input::PipeEnded(generation)]],
         ..Recording::default()
     };
-    assert!(serve(&mut driver, &mut shell).is_err());
+    assert!(serve(&mut reducer, &mut shell).is_err());
     let ended = format!("{:?}", Input::PipeEnded(generation));
-    assert_eq!(driver.taken, ["Time".to_owned(), "Time".to_owned(), ended]);
+    assert_eq!(reducer.taken, ["Time".to_owned(), "Time".to_owned(), ended]);
 }
 
 /// A shell that launches each child at once, its open pipe's stray hook
@@ -237,7 +237,7 @@ impl Shell for Launching {
 }
 
 /// Core's end at a failed wait runs no live child's stray hook: the end is
-/// handed the driver with the children's open pipes still held, and the
+/// handed the reducer with the children's open pipes still held, and the
 /// process ends there, so nothing logs a dropped one as a defect.
 #[test]
 fn cores_end_at_a_failed_wait_strays_no_live_child() {
@@ -245,7 +245,7 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
     let mut shell = Launching {
         strays: Arc::clone(&strays),
     };
-    let driver = Driver::new(
+    let reducer = Reducer::new(
         Time(1_000),
         &ReaderSettings::default(),
         ProcessRun {
@@ -253,8 +253,8 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
             created: 1,
         },
     );
-    let ended = serve_to_end(driver, &mut shell, |_, driver| {
-        (strays.load(Ordering::Relaxed), driver)
+    let ended = serve_to_end(reducer, &mut shell, |_, reducer| {
+        (strays.load(Ordering::Relaxed), reducer)
     });
     assert_eq!(ended.0, 0);
 }

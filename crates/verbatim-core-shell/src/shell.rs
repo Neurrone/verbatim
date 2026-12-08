@@ -2,7 +2,7 @@
 //! change 1): one completion port, whose inbox brings what the I/O thread
 //! read, each launch's answer and each exit, and whose completions are the
 //! children's writes; the resource table, which only this thread writes;
-//! and the effects the driver gives, applied in order.
+//! and the effects the reducer gives, applied in order.
 //!
 //! The shell I/O thread, started with it at `Highest` priority, reads every
 //! child's message pipe (`verbatim_process::link::ReadSet`), decodes each
@@ -15,7 +15,7 @@ use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 
 use verbatim_core_rewrite::{
-    ChildKind, Driver, Effect, Input, Integrity, LaunchTicket, ToChild, WorkDone,
+    ChildKind, Effect, Input, Integrity, LaunchTicket, Reducer, ToChild, WorkDone,
 };
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE, ReaderEnd};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
@@ -59,7 +59,7 @@ impl FromChild {
         }
     }
 
-    /// The driver's input of it, from `generation`.
+    /// The reducer's input of it, from `generation`.
     fn input(self, generation: PeerGeneration) -> Input {
         match self {
             Self::Listener(message) => Input::Listener(generation, message),
@@ -136,7 +136,7 @@ enum Writer {
     /// No pipe to write: its end could not join Core's port, and the
     /// child's pipe was taken as ended, or a write to it failed, and its
     /// failed writer, which holds no write, was dropped. Each later
-    /// message is dropped, since the child's end reaches the driver by its
+    /// message is dropped, since the child's end reaches the reducer by its
     /// pipe's read end.
     Broken,
 }
@@ -170,7 +170,7 @@ fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
         // closed writer.
         Ok(()) | Err(Unsent::Ended) => {}
         // The pipe's end, read by the I/O thread, is the one path by
-        // which the child's end reaches the driver.
+        // which the child's end reaches the reducer.
         Err(Unsent::Failed(error)) => {
             tracing::debug!(?generation, %error, "a write to a child failed");
             *writer = Writer::Broken;
@@ -181,13 +181,13 @@ fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
 /// Everything Core's run takes at its start, by value.
 #[derive(Debug)]
 pub struct Start {
-    /// The `[reader]` settings, given to the driver.
+    /// The `[reader]` settings, given to the reducer.
     settings: ReaderSettings,
     /// What each launch is given.
     launcher: Launcher,
     /// The processes Verbatim ignores, held open.
     ignored: IgnoredProcesses,
-    /// Core's own process, whose outpost the driver opens.
+    /// Core's own process, whose outpost the reducer opens.
     own: ProcessRun,
 }
 
@@ -232,7 +232,7 @@ impl<W> std::fmt::Debug for CoreShell<W> {
 }
 
 /// Runs Core on this thread, at `Highest` priority: the shell and its I/O
-/// thread started, and the driver made and served until a wait fails,
+/// thread started, and the reducer made and served until a wait fails,
 /// when the process ends ([`end_core`]). The process's main thread calls
 /// it, or spawns a thread that does; it depends on neither.
 ///
@@ -249,16 +249,16 @@ pub fn run_core(start: Start, windows: impl Windows) -> std::io::Result<Infallib
         own,
     } = start;
     let mut shell = CoreShell::start(launcher, ignored, windows)?;
-    let driver = Driver::new(crate::Shell::now(&shell), &settings, own);
-    match crate::serve_to_end(driver, &mut shell, end_core) {}
+    let reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
+    match crate::serve_to_end(reducer, &mut shell, end_core) {}
 }
 
 /// Ends the process at Core's failed wait, or the shell I/O thread's which
 /// fails it: the restart path, as at a panic (`docs/design/guardian.md`).
-/// The driver is held until the process has ended, as the panic hook ends
+/// The reducer is held until the process has ended, as the panic hook ends
 /// it before unwinding, so no live child's open pipe is dropped and logged
 /// as a stray.
-fn end_core(error: &std::io::Error, _held: Driver) -> Infallible {
+fn end_core(error: &std::io::Error, _held: Reducer) -> Infallible {
     tracing::error!(target: DEFECT_TARGET, %error, "Core's thread ended; the process ends");
     report_error!("Core's thread ended: {error}");
     end_without_detach(ReaderEnd::Defect.code())
@@ -544,8 +544,8 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             // it, no speech or key is made.
             Effect::Say(..)
             | Effect::Profiles(_)
-            | Effect::Cut
-            | Effect::Cull(_)
+            | Effect::StopAllSpeech
+            | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
             | Effect::Press(_) => {
                 tracing::debug!(?effect, "Core's shell has no speech or keys yet");
@@ -650,7 +650,7 @@ mod tests {
     }
 
     /// An exit whose code cannot be read is stepped at once as an end that
-    /// names the miss, not left to the driver's bound.
+    /// names the miss, not left to the reducer's bound.
     #[test]
     fn an_unreadable_exit_code_is_an_end_naming_the_miss() {
         let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
@@ -664,7 +664,7 @@ mod tests {
 
     /// A child's pipe that breaks: the first write fails, and every later
     /// one is dropped with no defect, since the child's end reaches the
-    /// driver by its pipe's read end (`Unsent::Ended` is a defect only
+    /// reducer by its pipe's read end (`Unsent::Ended` is a defect only
     /// after Core closed the pipe, which the table refuses).
     #[test]
     fn a_broken_pipe_takes_later_writes_with_no_defect() {

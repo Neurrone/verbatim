@@ -318,7 +318,7 @@ letter (`sayCapForCapitals`) and a short beep (`beepForCapitals`).
   for say-all" without mid-word switches.
 - **Cancellation**: `speech.cancelSpeech()` clears queues and calls
   the driver's `cancel()`; cancellable commands are additionally
-  culled when their validity check fails while still queued
+  dropped when their validity check fails while still queued
   (`removeCancelledSpeechCommands`) — the expired-focus case. What
   cancels speech is listed under "What a key press does to speech" in
   [Keyboard input](input.md) and "The focus gate" in

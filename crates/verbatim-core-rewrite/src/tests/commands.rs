@@ -152,7 +152,7 @@ fn emulated() -> Emulated {
 fn each_layer_finds_its_own_commands_in_nvdas_order() {
     let none = UserMap::default();
     let rig = edit_field();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     // The focus first, its first command that applies, then the profiles,
     // then the global commands.
     assert_eq!(found(&core, "kb:a", &none), "edit field Probe(2)");
@@ -163,7 +163,7 @@ fn each_layer_finds_its_own_commands_in_nvdas_order() {
     assert_eq!(found(&core, "kb:E", &none), "edit field Probe(2)");
     drop(core);
     let rig = in_tree();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     // A command that propagates binds to the nearest ancestor with its
     // behaviour, and one of the focus's alone is not found above it, though
     // an ancestor has its behaviour.
@@ -178,12 +178,12 @@ fn each_layer_finds_its_own_commands_in_nvdas_order() {
     )
     .0;
     assert_eq!(
-        found(&rig.driver.core(), "kb:b", &none),
+        found(&rig.reducer.core(), "kb:b", &none),
         "tree item focus Probe(3)"
     );
     // With no focus, only the profiles and the global commands.
     let rig = Rig::new();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     assert_eq!(found(&core, "kb:a", &none), "profiles Probe(4)");
     assert_eq!(found(&core, "kb:e", &none), "Unbound");
 }
@@ -193,7 +193,7 @@ fn the_users_map_is_checked_at_each_layer_before_its_own_commands() {
     let edit = Layer::Behaviour(Is::EditableText);
     let tree = Layer::Behaviour(Is::TreeViewItem);
     let rig = edit_field();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     // A gesture mapped to a command of the layer runs it.
     let map = UserMap::new(vec![remap(
         "kb:x",
@@ -230,7 +230,7 @@ fn the_users_map_is_checked_at_each_layer_before_its_own_commands() {
     drop(core);
     // At an ancestor, an emulation does not apply, but a command does.
     let rig = in_tree();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     let map = UserMap::new(vec![remap("kb:z", tree, RemapTo::Emulates(emulated()))]);
     assert_eq!(found(&core, "kb:z", &map), "Unbound");
     let map = UserMap::new(vec![remap(
@@ -245,7 +245,7 @@ fn the_users_map_is_checked_at_each_layer_before_its_own_commands() {
 fn an_ancestors_map_entry_decides_its_layer_as_nvdas_does() {
     let edit = Layer::Behaviour(Is::EditableText);
     let rig = in_tree();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     // The edit field, the third ancestor, holds a command of the focus's
     // alone: the entry takes the layer, which runs nothing, and its own
     // binding is not reached.
@@ -270,7 +270,7 @@ fn an_ancestors_map_entry_decides_its_layer_as_nvdas_does() {
 #[test]
 fn a_modifier_runs_nothing_and_forgets_nothing() {
     let rig = Rig::new();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     assert_eq!(found(&core, "kb:shift", &UserMap::default()), "Passes");
     let help = Gate::new(Session::Unlocked, Sleep::Awake, Help::On);
     let resolved = resolve_in(
@@ -309,7 +309,7 @@ fn the_lock_screen_sleep_mode_and_input_help_decide_in_nvdas_order() {
         assert_eq!(may_run(flags, gate), runs, "{flags:?} {gate:?}");
     }
     let rig = edit_field();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     let none = UserMap::default();
     let resolved = |raw, gate| named(resolve_in(&core, &gesture(raw), COMMANDS, &none, gate));
     assert_eq!(resolved("kb:a", locked), "Unbound");
@@ -534,7 +534,7 @@ fn the_pointer_is_moved_by_the_shell_which_says_what_became_of_it() {
 #[test]
 fn an_edit_fields_caret_keys_are_its_commands() {
     let rig = edit_field();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     let none = UserMap::default();
     let commands: &'static [&'static [Command]] = features::COMMANDS;
     let script = |raw| {
@@ -560,7 +560,7 @@ fn an_edit_fields_caret_keys_are_its_commands() {
     drop(core);
     // Elsewhere they are not.
     let rig = in_tree();
-    let core = rig.driver.core();
+    let core = rig.reducer.core();
     let resolved = resolve_in(&core, &gesture("kb:downarrow"), commands, &none, OPEN);
     assert_eq!(named(resolved), "Unbound");
 }

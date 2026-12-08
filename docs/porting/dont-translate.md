@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). NVDA mechanisms that are replaced rather
 
 | NVDA mechanism | Replaced by |
 |---|---|
-| The event pump and its queues: `queueHandler`, `core`'s main loop, `api.processPendingEvents` | Core's queue and driver; a nested pump is the "run what's pending" wait ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
+| The event pump and its queues: `queueHandler`, `core`'s main loop, `api.processPendingEvents` | Core's queue and reducer; a nested pump is the "run what's pending" wait ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
 | `queueHandler.queueFunction`, `wx.CallAfter` | a job queued from a transition, or a `Say` from a job ([idioms](idioms-focus.md#queuing-speech-to-the-event-queue-from-a-handler)) |
 | `core.callLater`, `wx.CallLater`, `wx.Timer`, `time.sleep` in a handler | `cx.due_in(delay, job)`, its ticket in the owning record's variant, or the outpost's bounded poll inside one request ([idioms](idioms-flow.md#one-shot-delayed-call)) |
 | `isScriptWaiting`, `eventHandler.isPendingEvents` | a predicate over Core's queue, or nothing inside a caret watch ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |

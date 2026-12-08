@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-core-rewrite"
-description = "The rewrite's Core: one queue of jobs, the driver that runs them, and the records they write"
+description = "The rewrite's Core: one queue of jobs, the reducer that runs them, and the records they write"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

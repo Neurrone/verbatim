@@ -112,7 +112,7 @@ behavior:
    *focus difference level* — the index of the first ancestor that
    differs from the previous focus's chain.
 2. With the new focus and its ancestors in place, the speech manager
-   culls expired focus speech (`removeCancelledSpeechCommands`): of the
+   drops expired focus speech (`removeCancelledSpeechCommands`): of the
    utterances already handed to the synthesizer, the newest whose
    validity check fails is removed with everything queued before it,
    and the synthesizer is cancelled. Speech for an object stays valid
@@ -254,7 +254,7 @@ ordered by arrival, so the change is judged against the focus it was
 observed under and spoken (`event_stateChange`, reason CHANGE). A focus
 change within a window does not cancel that speech: only speech spoken
 for the focus carries the `FocusLossCancellableSpeechCommand` that
-`doPreGainFocus`'s `removeCancelledSpeechCommands` culls
+`doPreGainFocus`'s `removeCancelledSpeechCommands` drops
 (`eventHandler._getFocusLossCancellableSpeechCommand` returns none for
 any other reason), and `event_gainFocus` cancels nothing. A focus change
 into another top-level window, or into a menu, cancels it through the

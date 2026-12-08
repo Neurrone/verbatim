@@ -1,5 +1,5 @@
-//! The driver: Core's one step, which takes an input at once, on the
-//! driver's own records, and then runs the queue's jobs until each waits
+//! The reducer: Core's one step, which takes an input at once, on the
+//! reducer's own records, and then runs the queue's jobs until each waits
 //! (`docs/design/rewrite/design.md`, "Core's queue and its async rules").
 
 use std::cell::{Ref, RefCell};
@@ -77,7 +77,7 @@ pub(crate) const TERMINATED_BOUND: Duration = Duration::from_secs(2);
 /// or frees its reader.
 pub(crate) const CHECK: Duration = Duration::from_millis(500);
 
-/// What Core's shell hands the driver.
+/// What Core's shell hands the reducer.
 #[derive(Debug)]
 pub enum Input {
     /// The listener's message (`docs/design/protocol.md`, change 3).
@@ -126,7 +126,7 @@ pub enum Input {
     Checked(Vec<RequestNumber>, Option<InUse>),
     /// A job's blocking work ended; `None` when it had not started in time.
     Worked(RequestNumber, Option<WorkDone>),
-    /// The driver's next wake, [`Driver::next_due`], came.
+    /// The reducer's next wake, [`Reducer::next_due`], came.
     Time,
     /// What speech reached, posted by the speech root
     /// (`docs/design/protocol.md`, change 11).
@@ -154,7 +154,7 @@ pub enum SpeechProgress {
     },
 }
 
-/// What the driver has Core's shell do, in order.
+/// What the reducer has Core's shell do, in order.
 #[derive(Debug)]
 pub enum Effect {
     /// Send a child a message of its pair's, unless this window of the
@@ -173,13 +173,13 @@ pub enum Effect {
     /// Tell the speech root the profile stack, which changed here, in order
     /// with speech.
     Profiles(Stack),
-    /// Cut all speech, as NVDA's `speech.cancelSpeech` does.
-    Cut,
+    /// Stop all speech, as NVDA's `speech.cancelSpeech` does.
+    StopAllSpeech,
     /// Drop these focus utterances, each where the speech process still
     /// holds it, as NVDA's speech manager drops cancelled speech
     /// (`speech/manager.py` 565 to 580): their subject is no longer current.
     /// An id it no longer holds is ignored.
-    Cull(Vec<UtteranceId>),
+    DropStaleSpeech(Vec<UtteranceId>),
     /// Send the program these keys.
     SendKeys(Vec<SentTransition>),
     /// Send the program this chord: its modifiers not down pressed first
@@ -200,7 +200,7 @@ pub enum Effect {
     Log(Decision),
 }
 
-/// A decision of the driver's.
+/// A decision of the reducer's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
     /// A peer's message was for a request Core no longer awaits.
@@ -342,12 +342,12 @@ pub enum Defect {
     DecidedLate(&'static std::panic::Location<'static>, Option<WaitPoint>),
 }
 
-/// Core's driver.
-pub struct Driver {
+/// Core's reducer.
+pub struct Reducer {
     cx: Cx,
 }
 
-/// What the driver and its running job take turns to use.
+/// What the reducer and its running job take turns to use.
 pub(super) struct Shared {
     pub(super) core: Core,
     notices: Receiver<Notice>,
@@ -410,7 +410,7 @@ impl Shared {
     }
 }
 
-/// What a dump shows of the driver.
+/// What a dump shows of the reducer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dump {
     /// Where the front entry waits.
@@ -484,13 +484,13 @@ impl Dump {
     }
 }
 
-impl std::fmt::Debug for Driver {
+impl std::fmt::Debug for Reducer {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.dump().fmt(formatter)
     }
 }
 
-impl Driver {
+impl Reducer {
     /// Core as it starts, its own process `own`: it launches the listener,
     /// and opens its own program's outpost, which is recorded as any other
     /// (`docs/design/protocol.md`, changes 2 and 4).
@@ -1130,7 +1130,7 @@ impl Shared {
         }
     }
 
-    /// Hands a request's owner its one ending: the front entry and the driver
+    /// Hands a request's owner its one ending: the front entry and the reducer
     /// at once, a record by a job. A watch's is logged alone.
     fn deliver(
         &mut self,
@@ -1273,7 +1273,7 @@ impl Shared {
         }
     }
 
-    /// Asks for the driver itself.
+    /// Asks for the reducer itself.
     fn post_own(
         &mut self,
         generation: PeerGeneration,
@@ -1781,7 +1781,7 @@ impl Shared {
     }
 
     /// Queues the address's half of `peer`'s end, its pipe ended at `ended`.
-    /// The pool's own is decided at once, since only the driver's pool rule
+    /// The pool's own is decided at once, since only the reducer's pool rule
     /// reads the pool's record, which would otherwise run before the job and
     /// launch with no backoff (Claude, 2026-12-08).
     fn exited_at(&mut self, peer: Peer, ended: Time) {
@@ -1866,8 +1866,9 @@ impl Shared {
         self.tell_stack();
         let utterance = self.core.utterances.mint();
         let front = self.core.queue.front();
-        let fence = front.map_or(KeySeq::NONE_YET, |front| front.fence);
-        self.effects.push(Effect::Say(utterance, fence, speech));
+        let latest_key = front.map_or(KeySeq::NONE_YET, |front| front.latest_key);
+        self.effects
+            .push(Effect::Say(utterance, latest_key, speech));
         utterance
     }
 
@@ -1881,7 +1882,7 @@ impl Shared {
 
     /// Speaks the announcement of the focus `focus`, keeping which control
     /// it is about while `focus` names the commit held, so that a later
-    /// commit culls it; otherwise it is plain speech, as NVDA never cancels
+    /// commit drops it as stale; otherwise it is plain speech, as NVDA never cancels
     /// speech about an object that never had the focus.
     pub(super) fn say_about(&mut self, focus: &FocusHandle, speech: Speech) {
         let utterance = self.say(speech);
@@ -1890,16 +1891,16 @@ impl Shared {
         }
     }
 
-    /// Cuts all speech, and stops say-all, as NVDA's `cancelSpeech` stops
+    /// Stops all speech, and stops say-all, as NVDA's `cancelSpeech` stops
     /// it (`speech/speech.py` 217 to 222).
-    pub(in crate::machinery) fn cut(&mut self) {
-        self.effects.push(Effect::Cut);
+    pub(in crate::machinery) fn stop_all_speech(&mut self) {
+        self.effects.push(Effect::StopAllSpeech);
         self.core.features.say_all.stop();
     }
 
-    /// Culls the focus utterances `expired`.
-    pub(in crate::machinery) fn cull(&mut self, expired: Vec<UtteranceId>) {
-        self.effects.push(Effect::Cull(expired));
+    /// Drops the stale focus utterances `expired`.
+    pub(in crate::machinery) fn drop_stale_speech(&mut self, expired: Vec<UtteranceId>) {
+        self.effects.push(Effect::DropStaleSpeech(expired));
     }
 
     pub(super) fn queue(&mut self, job: Job) {
@@ -1969,7 +1970,7 @@ impl Shared {
     /// (`docs/design/protocol.md`, change 4).
     fn tell_filters(&mut self) {
         let mut filters = self.core.features.filters();
-        // The driver drops the held keys at one.
+        // The reducer drops the held keys at one.
         filters.kinds.insert(EventKind::DesktopSwitch);
         // The focus job is Core's own.
         filters.kinds.insert(EventKind::UiaFocus);

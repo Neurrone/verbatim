@@ -11,10 +11,10 @@ use std::pin::Pin;
 use verbatim_model::peer::{IdRef, Node};
 
 use super::cx::Cx;
-use super::driver::{Decision, Defect, PlanFault};
 use super::event::Event;
 use super::failure::GaveUp;
 use super::queue::{Entry as Queued, Running};
+use super::reducer::{Decision, Defect, PlanFault};
 use super::what::{
     self, Carried, DescriptionChange, NameChange, On, Runnable, StateChange, ValueChange, What,
 };

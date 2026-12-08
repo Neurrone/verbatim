@@ -307,7 +307,7 @@ fn a_pump_ends_though_a_dropped_ticket_took_out_what_it_waited_for() {
 
 #[test]
 fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
-    for (pressed_first, fence) in [(true, KeySeq::new(9)), (false, KeySeq::NONE_YET)] {
+    for (pressed_first, latest_key) in [(true, KeySeq::new(9)), (false, KeySeq::NONE_YET)] {
         for of in EACH {
             let mut rig = rig();
             let asked = awaits(&mut rig, of, 0, first);
@@ -331,7 +331,7 @@ fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
                 press(&mut rig);
             }
             assert_eq!(frees(&mut rig), ["say first"]);
-            assert_eq!(rig.fence, fence, "{of:?}");
+            assert_eq!(rig.latest_key, latest_key, "{of:?}");
         }
     }
 }
@@ -376,7 +376,7 @@ fn speech_in_parts_comes_after_its_mark() {
         Ok(())
     });
     // The speech is the step's one effect.
-    let effects = rig.driver.step(Input::Probe(says), rig.now);
+    let effects = rig.reducer.step(Input::Probe(says), rig.now);
     let [Effect::Say(_, _, said)] = <[Effect; 1]>::try_from(effects).expect("one effect") else {
         panic!("it speaks");
     };
@@ -419,7 +419,7 @@ fn speech_cut_off_drops_the_marks_it_did_not_reach() {
     ends(&mut rig, 1);
     marks(&mut rig, 1, 2).nothing();
     assert_eq!(rig.woke(), [Woke::Spoken(10)]);
-    assert_eq!(rig.driver.dump().utterances(), 0);
+    assert_eq!(rig.reducer.dump().utterances(), 0);
 }
 
 #[test]
