@@ -26,7 +26,6 @@ mod watch;
 
 use std::collections::BTreeMap;
 
-use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Op;
 use verbatim_model::peer::{
@@ -55,8 +54,6 @@ pub enum Input<E> {
     Registered(Registered),
     /// An event of a follow, with the facts of its window.
     Heard(RequestNumber, TellWindow, Heard<E>),
-    /// A window of the application was destroyed.
-    Destroyed(WindowHandle),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
     /// What was due is.
@@ -143,7 +140,6 @@ impl<E: Clone> Outpost<E> {
             }
             Input::Registered(registered) => self.registered(registered),
             Input::Heard(follow, window, heard) => self.heard(follow, window, heard),
-            Input::Destroyed(window) => self.destroyed(window),
             Input::Stalled(stalled) => self.reader.stalled = stalled,
             Input::Due => {}
         }
@@ -428,23 +424,6 @@ impl<E: Clone> Outpost<E> {
             self.reader.crew.discard(self.reading, *run);
         }
         self.reader.cancel(number, reason);
-    }
-
-    fn destroyed(&mut self, window: WindowHandle) {
-        let requests = self.requests.iter();
-        let ended = requests.filter_map(|(number, request)| match request {
-            Request::Following(node, _) => {
-                let of = self.reader.ids.window(*node);
-                of.is_some_and(|of| of.handle == window).then_some(*number)
-            }
-            _ => None,
-        });
-        for number in ended.collect::<Vec<_>>() {
-            self.end_follow(number);
-        }
-        self.reader
-            .ids
-            .lose(|_, of| of.is_some_and(|of| of.handle == window));
     }
 
     /// Tells Core an event of a follow, and that its window is hung.

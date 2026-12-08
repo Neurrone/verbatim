@@ -99,8 +99,8 @@ UI Automation core and compares the program's `Raw` with the calls'.
 ## Callbacks and hooks
 
 The `events` module holds what Windows' callbacks give a root, as
-`Delivered`: an event of the desktop, an event of a followed element with
-its nearest window's facts, or a window's destruction. Each UI Automation
+`Delivered`: an event of the desktop, or an event of a followed element
+with its nearest window's facts. Each UI Automation
 handler builds what it heard with the shared builder
 (`verbatim_reader_rules_rewrite::event`) on its callback thread, with a
 platform made for the call from the shared client, and hands it to the root;
@@ -118,8 +118,9 @@ event's sender that is not its focus object
 judged by"). `Hooks`
 starts the hook thread, `verbatim-ia2`'s event thread at its high priority,
 under the refusing gate (`Refusing`, a call gate whose charge is always
-dead), with the listener's `WinEvent` kinds over the desktop or an outpost's
-windows' destruction on its application.
+dead), with the listener's `WinEvent` kinds over the desktop. An outpost
+has no hook and no hook thread: the listener alone watches a window's
+destruction (`docs/design/protocol.md`, change 8).
 
 `events::register` asks `verbatim-uia`'s registration thread for a root's
 `Register` effect without waiting (`docs/design/protocol.md`, change 10):

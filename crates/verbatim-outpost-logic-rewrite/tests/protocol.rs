@@ -335,7 +335,7 @@ fn a_hung_window_is_reported_and_its_event_told() {
 }
 
 #[test]
-fn a_follow_tells_its_events_until_its_window_goes() {
+fn a_follow_tells_its_events() {
     let mut served = Served::new(0);
     let node = served.focus(1);
     assert_eq!(served.bench.did(), []);
@@ -359,21 +359,7 @@ fn a_follow_tells_its_events_until_its_window_goes() {
         text(&(EventKind::UiaTextChanged, Told::Followed { runtime_id }))
     );
     served.work();
-    served.input(Input::Destroyed(WindowHandle(31)));
-    let over = Outcome::Ended;
-    assert_eq!(
-        served.bench.did(),
-        [
-            Did::Unregisters(20),
-            ending(20, over),
-            Did::Gave(READING, Given::Release(1, 0)),
-        ]
-    );
-    served.heard(20, EventKind::UiaTextChanged);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Logged("an event of a follow that has ended")]
-    );
+    assert_eq!(served.bench.did(), []);
 }
 
 #[test]
@@ -507,35 +493,6 @@ fn a_dropped_follow_sends_nothing_at_any_stage() {
     }
 }
 
-#[test]
-fn a_follow_ends_once_as_its_window_goes_at_any_stage() {
-    let over = || {
-        let over = Outcome::Ended;
-        ending(20, over)
-    };
-    let unregister = || Did::Unregisters(20);
-    let node = || reads(Given::Release(1, 0));
-    let found = || reads(Given::Release(0, 1));
-    // A follow not yet registered owes no `Unregister`.
-    let stages: [LetGo; 4] = [
-        (
-            vec![over()],
-            // The first is what the call for no one had read.
-            vec![reads(Given::Open(20)), node(), node(), found()],
-        ),
-        (vec![over()], vec![node(), found()]),
-        (vec![unregister(), over(), node()], vec![]),
-        (vec![unregister(), over(), node()], vec![]),
-    ];
-    for (stage, (at_once, then)) in STAGES.into_iter().zip(stages) {
-        let mut served = come_to(stage);
-        served.input(Input::Destroyed(WindowHandle(31)));
-        assert_eq!(served.bench.did(), at_once, "{stage:?}");
-        served.work();
-        assert_eq!(served.bench.did(), then, "{stage:?}");
-    }
-}
-
 /// A follow of an MSAA object registers nothing, since the listener hears
 /// its events, so its cancel owes no `Unregister`.
 #[test]
@@ -601,18 +558,78 @@ fn a_follow_that_cannot_be_registered_ends() {
     assert_eq!(served.bench.did(), [Did::Unregisters(20), ending(20, over)]);
 }
 
+/// The document's element, gone with its window half a second on.
+const DOCUMENT_GONE: &str = r#"{"gone":{"t":500000,"what":{"element":"document"}}}"#;
+
+/// An element gone with its window answers "not there" at its next call,
+/// and is released once Core's held view leaves it out
+/// (`docs/design/protocol.md`, change 8).
 #[test]
-fn a_follow_whose_node_has_gone_ends_as_not_there() {
+fn an_element_gone_with_its_window_is_not_there_and_released_by_the_held_view() {
+    let mut served = Served::over(DOCUMENT_GONE, 0);
+    let node = served.focus(1);
+    served.now = 500_000;
+    served.send(2, vec![read(&node)]);
+    served.work();
+    let missing = StepOutcome::NotThere(Missing::Object);
+    let not_there = Did::Sent(outpost(result(request(2), missing)));
+    assert_eq!(served.bench.did(), [reads(Given::Steps(2)), not_there]);
+    let ack = served.bench.hold(2, &[]);
+    served.core(ack);
+    assert_eq!(served.bench.did(), [reads(Given::Release(1, 0))]);
+}
+
+/// A follow of an element gone with its window lasts until Core
+/// withdraws it, as Core's next focus does: the outpost hears nothing of
+/// the window's end (`docs/design/protocol.md`, change 8).
+#[test]
+fn a_follow_lasts_past_its_windows_end_until_it_is_withdrawn() {
+    let mut served = Served::over(DOCUMENT_GONE, 0);
+    let node = served.focus(1);
+    served.follow(20, &node);
+    assert_eq!(
+        served.bench.did(),
+        [reads(Given::Open(20)), Did::Registers(20)]
+    );
+    served.now = 500_000;
+    served.due();
+    assert_eq!(served.bench.did(), []);
+    let cancel = served.bench.cancel(20, CancelReason::Withdrawn);
+    served.core(cancel);
+    assert_eq!(served.bench.did(), [Did::Unregisters(20)]);
+}
+
+/// A follow of a node whose element went with its window is registered as
+/// any other, since UI Automation registers on a gone element with no
+/// error (the API matrix's `ask_follow::gone`).
+#[test]
+fn a_follow_of_a_node_gone_with_its_window_is_registered() {
+    let mut served = Served::over(DOCUMENT_GONE, 0);
+    let node = served.focus(1);
+    served.now = 500_000;
+    served.follow(20, &node);
+    assert_eq!(
+        served.bench.did(),
+        [reads(Given::Open(20)), Did::Registers(20)]
+    );
+    assert_eq!(served.bench.registered().count(), 1);
+}
+
+/// A follow of a node Core's held view has let go of ends "not there".
+#[test]
+fn a_follow_of_a_released_node_ends_as_not_there() {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    served.input(Input::Destroyed(WindowHandle(31)));
+    let ack = served.bench.hold(1, &[]);
+    served.core(ack);
+    assert_eq!(served.bench.did(), [reads(Given::Release(1, 0))]);
     served.work();
-    assert_eq!(shape(&served.bench.did()), ["Gave(0, Release(1, 0))"]);
     served.follow(20, &node);
     let gone = ending(20, Outcome::NotThere);
     assert_eq!(served.bench.did(), [reads(Given::Open(20)), gone]);
     // It has no record left to end.
-    served.input(Input::Destroyed(WindowHandle(31)));
+    let cancel = served.bench.cancel(20, CancelReason::Withdrawn);
+    served.core(cancel);
     assert_eq!(served.bench.did(), []);
 }
 

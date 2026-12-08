@@ -126,7 +126,6 @@ impl Root for OutpostRoot {
             ShellInput::Delivered(Delivered::Element(number, window, heard)) => {
                 Input::Heard(number, window, heard)
             }
-            ShellInput::Delivered(Delivered::Destroyed(window)) => Input::Destroyed(window),
             ShellInput::Delivered(Delivered::Desktop(heard)) => {
                 tracing::error!(target: DEFECT_TARGET, ?heard,
                     "an outpost heard the listener's kind of event");

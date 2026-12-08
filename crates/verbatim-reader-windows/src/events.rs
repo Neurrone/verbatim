@@ -29,7 +29,7 @@ use verbatim_model::peer::RequestNumber;
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::TellWindow;
-use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
     Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
 };
@@ -50,8 +50,6 @@ pub enum Delivered {
     /// An event of an element an outpost follows under request `number`,
     /// with the facts of its nearest window.
     Element(RequestNumber, TellWindow, Heard<Element>),
-    /// A window of the outpost's application was destroyed.
-    Destroyed(WindowHandle),
 }
 
 /// Where callbacks hand what they heard: the root's inbox.
@@ -428,13 +426,11 @@ pub const LISTENER_KINDS: &[WinEventKind] = &[
     WinEventKind::DesktopSwitch,
 ];
 
-/// The `WinEvent` kinds an outpost hooks on its application.
-pub const OUTPOST_KINDS: &[WinEventKind] = &[WinEventKind::Destroy];
-
 /// The hook thread: `verbatim_ia2`'s event thread, at its high priority,
-/// with the listener's kinds over the desktop, or an outpost's on its
-/// application, its callbacks building what they heard with window
-/// functions alone, under the refusing gate. Dropping it ends the thread.
+/// with the listener's kinds over the desktop, its callbacks building what
+/// they heard with window functions alone, under the refusing gate.
+/// Dropping it ends the thread. An outpost has none: the listener alone
+/// watches a window's destruction (`docs/design/protocol.md`, change 8).
 pub struct Hooks {
     _thread: verbatim_ia2::event_thread::EventThread,
 }
@@ -450,8 +446,6 @@ impl std::fmt::Debug for Hooks {
 pub enum Hooked {
     /// The listener's, over the desktop.
     Listener,
-    /// An outpost's, on its application.
-    Outpost(Pid),
 }
 
 impl Hooks {
@@ -463,7 +457,6 @@ impl Hooks {
     pub fn start(hearing: &Hearing, hooked: Hooked) -> Result<Self, String> {
         let (kinds, process) = match hooked {
             Hooked::Listener => (LISTENER_KINDS, 0),
-            Hooked::Outpost(pid) => (OUTPOST_KINDS, pid.0),
         };
         let hearing = hearing.clone();
         let make = Arc::new(move || {
@@ -482,8 +475,9 @@ impl Hooks {
                 let Some(platform) = &platform else {
                     return;
                 };
-                if let Some(delivered) = heard_win(&mut platform.borrow_mut(), hooked, &event) {
-                    hearing.deliver(delivered);
+                let Hooked::Listener = hooked;
+                if let Some(heard) = heard_win(&mut platform.borrow_mut(), &event) {
+                    hearing.deliver(Delivered::Desktop(heard));
                 }
             });
             verbatim_ia2::event_thread::EventHandlers {
@@ -499,29 +493,15 @@ impl Hooks {
     }
 }
 
-/// What a `WinEvent` callback hands the root, if anything.
-fn heard_win(
-    platform: &mut WinPlatform<CallsOnly>,
-    hooked: Hooked,
-    event: &WinEvent,
-) -> Option<Delivered> {
-    let window = WindowHandle::from(event.hwnd);
-    match hooked {
-        Hooked::Listener => {
-            let kind = verbatim_ia2::tell_kind(event)?;
-            let ids = MsaaIds {
-                window,
-                object: event.id_object,
-                child: event.id_child,
-            };
-            win_heard(platform, kind, ids).map(Delivered::Desktop)
-        }
-        Hooked::Outpost(_) => {
-            // A window's own destruction, not an object's within it.
-            let own = event.id_object == 0 && event.id_child == 0;
-            (event.kind == WinEventKind::Destroy && own).then_some(Delivered::Destroyed(window))
-        }
-    }
+/// What the listener's `WinEvent` callback hands the root, if anything.
+fn heard_win(platform: &mut WinPlatform<CallsOnly>, event: &WinEvent) -> Option<Heard<Element>> {
+    let kind = verbatim_ia2::tell_kind(event)?;
+    let ids = MsaaIds {
+        window: WindowHandle::from(event.hwnd),
+        object: event.id_object,
+        child: event.id_child,
+    };
+    win_heard(platform, kind, ids)
 }
 
 #[cfg(test)]

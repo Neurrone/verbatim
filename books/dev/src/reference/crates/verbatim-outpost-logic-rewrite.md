@@ -26,9 +26,13 @@ state, `Request`:
 - A `Barrier` is held until no watch waits and no worker has anything left to
   do but release, and is answered `Idle`. A `Ping` is answered `Pong` at once.
 - A follow has its record from when it arrives, before the reading worker looks
-  for its elements. It lasts until it is withdrawn, its window is destroyed, its
-  node is not found, or its registration fails. A worker's result for a follow
-  that has no record is released.
+  for its elements. It lasts until it is withdrawn, its node is not found, or
+  its registration fails. The outpost hears nothing of a window's end: the
+  listener alone watches it, and Core withdraws the follow, as its next focus
+  does; an element gone with its window answers "not there" at its next call
+  and is released when Core's held view leaves it out
+  (`docs/design/protocol.md`, change 8). A worker's result for a follow that
+  has no record is released.
 - A follow's record holds its stage: its `Open` job runs (`Opening`), its
   elements are being registered (`Registering`), they are registered
   (`Registered`), or it follows an MSAA object, whose events the listener
