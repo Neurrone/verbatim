@@ -104,11 +104,12 @@ fn main() -> ExitCode {
         }
     };
     match ended {
-        // Core's failed wait, or the shell I/O thread's which fails it: the
-        // restart path, as at a panic (`docs/design/guardian.md`).
+        // A port or a thread that could not be made before Core ran: the
+        // restart path, as at a panic (`docs/design/guardian.md`). A failed
+        // wait ends the process on Core's thread (`run_core`).
         Ok(Err(error)) => {
-            tracing::error!(target: DEFECT_TARGET, %error, "Core's thread ended; the process ends");
-            report_error!("Core's thread ended: {error}");
+            tracing::error!(target: DEFECT_TARGET, %error, "Core could not start; the process ends");
+            report_error!("Core could not start: {error}");
             end_without_detach(ReaderEnd::Defect.code());
         }
         Ok(Ok(never)) => match never {},

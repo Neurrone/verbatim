@@ -4,6 +4,8 @@
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_core_rewrite::{ChildKind, Decision, Driver, Effect, Input, ToChild};
 use verbatim_model::Pid;
@@ -11,7 +13,7 @@ use verbatim_model::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListe
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{ReaderSettings, WindowHandle};
 
-use crate::{Shell, Steps, serve, steps};
+use crate::{Shell, Steps, serve, serve_to_end, steps};
 
 /// What the stand-in shell saw, in order.
 #[derive(Debug, PartialEq, Eq)]
@@ -170,4 +172,59 @@ fn time_is_stepped_first_when_due() {
     assert!(serve(&mut driver, &mut shell).is_err());
     let ended = format!("{:?}", Input::PipeEnded(generation));
     assert_eq!(driver.taken, ["Time".to_owned(), "Time".to_owned(), ended]);
+}
+
+/// A shell that launches each child at once, its open pipe's stray hook
+/// counting in `strays`, and whose first wait fails, as Core's ends.
+struct Launching {
+    strays: Arc<AtomicUsize>,
+}
+
+impl Shell for Launching {
+    type Woken = Input;
+
+    fn now(&self) -> Time {
+        Time(1_000)
+    }
+
+    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) {
+        if let Effect::Launch(ticket, _) = effect {
+            let strays = Arc::clone(&self.strays);
+            let open = ticket.launched(move |_| {
+                strays.fetch_add(1, Ordering::Relaxed);
+            });
+            inline.push(Input::Launched(open, Pid(40)));
+        }
+    }
+
+    fn wait(&mut self, _due: Option<Time>) -> std::io::Result<Vec<Input>> {
+        Err(std::io::Error::other("Core's wait failed"))
+    }
+
+    fn take(&mut self, woken: Input) -> Vec<Input> {
+        vec![woken]
+    }
+}
+
+/// Core's end at a failed wait runs no live child's stray hook: the end is
+/// handed the driver with the children's open pipes still held, and the
+/// process ends there, so nothing logs a dropped one as a defect.
+#[test]
+fn cores_end_at_a_failed_wait_strays_no_live_child() {
+    let strays = Arc::new(AtomicUsize::new(0));
+    let mut shell = Launching {
+        strays: Arc::clone(&strays),
+    };
+    let driver = Driver::new(
+        Time(1_000),
+        &ReaderSettings::default(),
+        ProcessRun {
+            pid: Pid(4),
+            created: 1,
+        },
+    );
+    let ended = serve_to_end(driver, &mut shell, |_, driver| {
+        (strays.load(Ordering::Relaxed), driver)
+    });
+    assert_eq!(ended.0, 0);
 }

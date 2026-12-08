@@ -17,10 +17,10 @@ use std::time::Duration;
 use verbatim_core_rewrite::{
     ChildKind, Driver, Effect, Input, Integrity, LaunchTicket, ToChild, WorkDone,
 };
-use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
+use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE, ReaderEnd};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
-use verbatim_process::Kept;
+use verbatim_process::child::end_without_detach;
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::link::{
     Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RootPort, Unsent, Woke, WriterState,
@@ -28,6 +28,7 @@ use verbatim_process::link::{
 };
 use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
+use verbatim_process::{Kept, report_error};
 use verbatim_win32::process::{ExitWait, Exiting, RunRead, open_run};
 
 use crate::launch::{Launcher, Resources};
@@ -230,14 +231,15 @@ impl<W> std::fmt::Debug for CoreShell<W> {
     }
 }
 
-/// Runs Core on this thread, at `Highest` priority, until a wait fails:
-/// the shell and its I/O thread started, and the driver made and served.
-/// The process's main thread calls it, or spawns a thread that does; it
-/// depends on neither.
+/// Runs Core on this thread, at `Highest` priority: the shell and its I/O
+/// thread started, and the driver made and served until a wait fails,
+/// when the process ends ([`end_core`]). The process's main thread calls
+/// it, or spawns a thread that does; it depends on neither.
 ///
 /// # Errors
 ///
-/// The error of a port that could not be made, or of a wait that failed.
+/// The error of a port or a thread that could not be made, before Core
+/// runs.
 pub fn run_core(start: Start, windows: impl Windows) -> std::io::Result<Infallible> {
     prioritize_role("verbatim-core", PRIORITY);
     let Start {
@@ -247,8 +249,19 @@ pub fn run_core(start: Start, windows: impl Windows) -> std::io::Result<Infallib
         own,
     } = start;
     let mut shell = CoreShell::start(launcher, ignored, windows)?;
-    let mut driver = Driver::new(crate::Shell::now(&shell), &settings, own);
-    crate::serve(&mut driver, &mut shell)
+    let driver = Driver::new(crate::Shell::now(&shell), &settings, own);
+    match crate::serve_to_end(driver, &mut shell, end_core) {}
+}
+
+/// Ends the process at Core's failed wait, or the shell I/O thread's which
+/// fails it: the restart path, as at a panic (`docs/design/guardian.md`).
+/// The driver is held until the process has ended, as the panic hook ends
+/// it before unwinding, so no live child's open pipe is dropped and logged
+/// as a stray.
+fn end_core(error: &std::io::Error, _held: Driver) -> Infallible {
+    tracing::error!(target: DEFECT_TARGET, %error, "Core's thread ended; the process ends");
+    report_error!("Core's thread ended: {error}");
+    end_without_detach(ReaderEnd::Defect.code())
 }
 
 impl<W: Windows> CoreShell<W> {

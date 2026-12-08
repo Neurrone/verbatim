@@ -106,6 +106,19 @@ pub fn serve<D: Steps, S: Shell>(driver: &mut D, shell: &mut S) -> std::io::Resu
     }
 }
 
+/// Serves `driver` until a wait fails, then hands the wait's error to
+/// `end` with the driver still held: Core's end ends the process there, so
+/// no live child's open pipe is dropped and taken for a stray
+/// (`verbatim_core_rewrite::Open`).
+pub fn serve_to_end<D: Steps, S: Shell, R>(
+    mut driver: D,
+    shell: &mut S,
+    end: impl FnOnce(&std::io::Error, D) -> R,
+) -> R {
+    let Err(error) = serve(&mut driver, shell);
+    end(&error, driver)
+}
+
 /// Steps `inputs` in order, applying each step's effects in order. The
 /// inputs an effect gives at once are stepped only after the whole list
 /// that made them, in the order made, each one's own effects applied the

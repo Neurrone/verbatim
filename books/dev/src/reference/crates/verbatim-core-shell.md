@@ -27,7 +27,11 @@ any thread runs.
 - Core's thread, named verbatim-core, at `Highest`, runs `shell::run_core`,
   which takes everything it owns by value in a `Start`, so the main thread
   may call it or spawn a thread that does. It starts the shell, then the
-  driver, and serves them (`serve`).
+  driver, and serves them (`serve_to_end`) until a wait fails, when it
+  logs the defect and ends the process with the defect's code, the
+  driver still held, as the panic hook ends it before unwinding: dropped,
+  the driver would drop every live child's open pipe, each logged as a
+  stray.
 - The shell I/O thread, `verbatim-core-io`, at `Highest`, started with the
   shell, runs `ReadSet::serve`: it reads every child's message pipe,
   decodes each frame once, as its child's pair's message (`FromChild`, the
