@@ -190,7 +190,11 @@ impl IgnoredProcesses {
     pub fn from_env() -> Self {
         match std::env::var(IGNORE_PIDS_ENV) {
             Ok(list) => Self::hold(parse_pids(&list)),
-            Err(_) => Self::default(),
+            // A value that is no Unicode names no process the list's
+            // syntax allows, as an unset one names none.
+            Err(std::env::VarError::NotPresent | std::env::VarError::NotUnicode(_)) => {
+                Self::default()
+            }
         }
     }
 
