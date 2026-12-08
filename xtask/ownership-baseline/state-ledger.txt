@@ -1797,7 +1797,7 @@ Effect::Job.2: Names<E> -- handle
 Effect::End.0: WorkerId -- handle
 Effect::End.1: Outcome<E, M> -- owner
 Effect::Abandon.0: WorkerId -- handle
-Effect::Own.0: M::Asks<E> -- owner
+Effect::Own.0: M::Asks -- owner
 Effect::ReleaseOnRegistration.0: Vec<Transit<E>> -- handle
 Effect::Log.0: &'static str -- owner
 Effect::Defect.0: &'static str -- owner
@@ -1836,7 +1836,7 @@ Owners::Read.0: Programs -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/worker.rs
 Job::Steps.0: Run -- owner
-Job::Own.0: M::Job<E> -- owner
+Job::Own.0: M::Job -- owner
 Job::Release.0: Vec<Id> -- handle
 Job::Release.1: Vec<Transit<E>> -- handle
 OutpostJob::Look.0: Run -- owner
@@ -1848,7 +1848,7 @@ Opening.ids: Vec<Id> -- handle
 Look.word: bool -- owner
 Look.last: bool -- owner
 Outcome::Ran.0: Run -- owner
-Outcome::Own.0: M::Done<E> -- owner
+Outcome::Own.0: M::Done -- owner
 OpenedFollow.number: RequestNumber -- owner
 OpenedFollow.opened: Result<Opened<E>, Unanswered> -- owner
 

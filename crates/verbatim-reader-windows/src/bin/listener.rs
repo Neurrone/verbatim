@@ -75,6 +75,7 @@ impl Root for ListenerRoot {
             ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
             ShellInput::Answered(ListenerAnswer::Exited(process)) => Input::Exited(process),
+            ShellInput::Answered(ListenerAnswer::Unopenable(run)) => Input::Unopenable(run),
             ShellInput::Delivered(heard) => Input::Heard(heard),
             ShellInput::Due => Input::Due(Front::read(platform)),
         };

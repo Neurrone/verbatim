@@ -39,7 +39,7 @@ use crate::world::{Element, WorldPlatform, unstrayed};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
-pub trait Pair: Role {
+pub trait Pair: Role<Element> {
     /// What Core writes the reader.
     type To: std::fmt::Debug;
 
@@ -48,10 +48,10 @@ pub trait Pair: Role {
     type Registration: std::fmt::Debug;
 
     /// A job of its own, as a test compares it.
-    fn given(job: &Self::Job<Element>) -> Given;
+    fn given(job: &Self::Job) -> Given;
 
     /// Does what its root asks of its process alone, and says what it did.
-    fn ask(bench: &mut Bench<Self>, asks: Self::Asks<Element>) -> Did<Self>;
+    fn ask(bench: &mut Bench<Self>, asks: Self::Asks) -> Did<Self>;
 
     /// Makes a registration at `now`, and gives its answer.
     fn make(bench: &mut Bench<Self>, registration: Self::Registration, now: u64) -> Self::Answer;
@@ -79,7 +79,7 @@ impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
     type Registration = Following<Element>;
 
-    fn given(job: &Self::Job<Element>) -> Given {
+    fn given(job: &Self::Job) -> Given {
         match job {
             OutpostJob::Look(run, _) => Given::Look(run.number.0.get()),
             OutpostJob::Open(opening) => Given::Open(opening.number.0.get()),
@@ -174,7 +174,7 @@ impl Pair for FromListener {
     /// The desktop's.
     type Registration = ();
 
-    fn given(_: &Self::Job<Element>) -> Given {
+    fn given(_: &Self::Job) -> Given {
         Given::Check
     }
 

@@ -62,17 +62,17 @@ pub enum ShellInput<S: Served> {
 /// its callbacks hand the root, and how the process makes what only that
 /// reader asks ([`Role::Asks`]).
 pub trait Served:
-    Role<Job<Element>: Send, Done<Element>: Send, Asks<Element>: Send, Answer: Send>
-    + serde::Serialize
-    + Sized
-    + 'static
+    Role<Element, Job: Send, Done: Send, Asks: Send, Answer: Send> + serde::Serialize + Sized + 'static
 {
     /// What a callback hands the root.
     type Heard: std::fmt::Debug + Send + 'static;
 
+    /// What the process waits on for it, dropped at the reader's end.
+    type Waits: Default;
+
     /// Makes what the root asked, without waiting: its answer comes to the
     /// inbox.
-    fn ask(process: &mut Process<Self>, asks: Self::Asks<Element>);
+    fn ask(process: &mut Process<Self>, asks: Self::Asks);
 
     /// Takes an answer as it comes from the inbox, before the root does:
     /// nothing by default.
@@ -80,12 +80,11 @@ pub trait Served:
 }
 
 /// What the shell's own part of a reader reaches: the process's hearing,
-/// the main thread's inbox, and the wait on each process whose exit the
-/// root awaits, until it is told; its drop cancels it.
+/// the main thread's inbox, and the reader's own waits.
 pub struct Process<S: Served> {
     hearing: Hearing<S::Heard>,
     inbox: Inbox<Item<S>>,
-    exits: BTreeMap<ProcessRun, ExitWait>,
+    waits: S::Waits,
 }
 
 impl<S: Served> Process<S> {
@@ -110,17 +109,25 @@ impl Process<FromListener> {
                 let _ = self.inbox.send(Item::Answered(ListenerAnswer::Exited(run)));
                 return;
             }
+            // It may run, so its exit is not told: the root watches it no
+            // more, as an `Unopenable` program is never watched
+            // (`docs/design/protocol.md`, change 4).
             Opened::Refused => {
                 tracing::debug!(
                     pid = run.pid.0,
                     "a process to wait for cannot be opened now"
                 );
+                let _ = self
+                    .inbox
+                    .send(Item::Answered(ListenerAnswer::Unopenable(run)));
                 return;
             }
-            // It may run, so its exit is not told; it is not waited on.
             Opened::Failed(error) => {
                 tracing::warn!(pid = run.pid.0, %error,
                     "a process to wait for could not be opened");
+                let _ = self
+                    .inbox
+                    .send(Item::Answered(ListenerAnswer::Unopenable(run)));
                 return;
             }
         };
@@ -131,21 +138,29 @@ impl Process<FromListener> {
             Ok(wait) => {
                 // The root awaits each run once, while it is watched, so a
                 // run already waited on is a defect of the root's.
-                if self.exits.insert(run, wait).is_some() {
+                if self.waits.insert(run, wait).is_some() {
                     tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
                         "a run already waited on was awaited again");
                 }
             }
             // A failure of Windows' pool, such as no memory, outside
-            // Verbatim's code: the run's exit is not told.
-            Err(error) => tracing::warn!(pid = run.pid.0, %error,
-                "a process's exit cannot be waited for"),
+            // Verbatim's code. The listener ends, and Core's relaunch has the
+            // next one watch every run from Core's records
+            // (`docs/design/protocol.md`, sequence 9).
+            Err(error) => {
+                tracing::error!(pid = run.pid.0, %error,
+                    "a process's exit cannot be waited for");
+                defect("a process's exit wait could not start");
+            }
         }
     }
 }
 
 impl Served for FromListener {
     type Heard = Heard<Element>;
+    /// The wait on each process whose exit the root awaits, until it is
+    /// told; its drop cancels it.
+    type Waits = BTreeMap<ProcessRun, ExitWait>;
 
     fn ask(process: &mut Process<Self>, asks: ListenerAsks) {
         match asks {
@@ -163,13 +178,14 @@ impl Served for FromListener {
         if let ListenerAnswer::Exited(run) = answer {
             // Its wait has called back, so its drop waits on no more than
             // that call's return.
-            drop(process.exits.remove(run));
+            drop(process.waits.remove(run));
         }
     }
 }
 
 impl Served for FromOutpost {
     type Heard = FollowHeard;
+    type Waits = ();
 
     fn ask(process: &mut Process<Self>, asks: OutpostAsks<Element>) {
         match asks {
@@ -422,7 +438,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
             process: Process {
                 hearing,
                 inbox,
-                exits: BTreeMap::new(),
+                waits: S::Waits::default(),
             },
             platform,
             programs,
@@ -697,7 +713,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         }
         Registration::close_every_key();
         drop(hooks);
-        drop(std::mem::take(&mut self.process.exits));
+        drop(std::mem::take(&mut self.process.waits));
         end_without_detach(code)
     }
 }
@@ -794,7 +810,9 @@ mod tests {
                 ShellInput::Due => "due",
                 ShellInput::Answered(ListenerAnswer::Exited(_)) => "exited",
                 ShellInput::Completed(..)
-                | ShellInput::Answered(ListenerAnswer::Registered(_))
+                | ShellInput::Answered(
+                    ListenerAnswer::Registered(_) | ListenerAnswer::Unopenable(_),
+                )
                 | ShellInput::Delivered(_) => "other",
             });
             Ok(Vec::new())

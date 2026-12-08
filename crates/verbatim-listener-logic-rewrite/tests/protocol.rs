@@ -191,6 +191,7 @@ impl Served {
                 self.input(match answer {
                     ListenerAnswer::Registered(made) => Input::Registered(made),
                     ListenerAnswer::Exited(run) => Input::Exited(run),
+                    ListenerAnswer::Unopenable(run) => Input::Unopenable(run),
                 });
             } else {
                 break;
@@ -535,6 +536,21 @@ fn an_element_in_an_ignored_processs_window_is_released() {
     served.work();
     let did = shape(&served.bench.did());
     assert_eq!(did, ["Gave(0, Release(0, 1))"]);
+}
+
+/// A watched run that cannot be opened to wait on is watched no more, as
+/// an `Unopenable` program is not: its exit is never told, and a later
+/// `Watch` of it asks its wait again.
+#[test]
+fn a_run_that_cannot_be_waited_on_is_watched_no_more() {
+    let mut served = Served::listening(&[]);
+    served.watch(&[RUN]);
+    assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
+    served.input(Input::Unopenable(RUN));
+    served.input(Input::Exited(RUN));
+    assert_eq!(served.bench.did(), []);
+    served.watch(&[RUN]);
+    assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
 }
 
 #[test]

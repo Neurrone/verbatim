@@ -68,6 +68,10 @@ pub enum Input<E: Debug> {
     Heard(Heard<E>),
     /// A watched run exited, or was gone as its watch opened.
     Exited(ProcessRun),
+    /// A watched run that cannot be opened to wait on, which is watched no
+    /// more and whose exit is never told, as an `Unopenable` program's is
+    /// not (`docs/design/protocol.md`, change 4).
+    Unopenable(ProcessRun),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
     /// What was due is, with what is in front.
@@ -261,6 +265,9 @@ impl<E: Clone + Debug> Listener<E> {
             }
             Input::Heard(heard) => self.heard(heard, now),
             Input::Exited(process) => self.exited(process),
+            Input::Unopenable(run) => {
+                self.watched.remove(&run);
+            }
             Input::Stalled(stalled) => self.reader.stalled = stalled,
             Input::Due(front) => {
                 let due = self.pending.due(now);

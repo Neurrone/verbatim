@@ -16,11 +16,11 @@ use crate::run::{Found, Opened, Run};
 
 /// A job of a reader whose role is `M`.
 #[derive(Debug)]
-pub enum Job<E: Debug, M: Role> {
+pub enum Job<E: Debug, M: Role<E>> {
     /// Run a batch's next steps.
     Steps(Run),
     /// A job only this reader gives.
-    Own(M::Job<E>),
+    Own(M::Job),
     /// Release the worker's objects, and elements no worker keeps.
     Release(Vec<Id>, Vec<Transit<E>>),
 }
@@ -79,16 +79,16 @@ pub struct Look {
 
 /// What a job of a reader whose role is `M` gave.
 #[derive(Debug)]
-pub enum Outcome<E: Debug, M: Role> {
+pub enum Outcome<E: Debug, M: Role<E>> {
     /// A batch, some steps further on.
     Ran(Run),
     /// What a job only this reader gives gave.
-    Own(M::Done<E>),
+    Own(M::Done),
     /// Nothing to tell.
     Done,
 }
 
-impl<E: Debug, M: Role> Outcome<E, M> {
+impl<E: Debug, M: Role<E>> Outcome<E, M> {
     /// Lets go of what it holds, on its worker's thread, as an abandoned
     /// worker's outcome is let go at its end.
     pub fn let_go(self) {
@@ -145,7 +145,7 @@ impl<P: Platform> Worker<P> {
     /// it. Every element lent for it, and every element it releases,
     /// arrives here and is let go here, as the last reference to one may
     /// be, and that calls its application.
-    pub fn run<M: Role>(
+    pub fn run<M: Role<P::Element>>(
         &mut self,
         job: Job<P::Element, M>,
         names: Names<P::Element>,

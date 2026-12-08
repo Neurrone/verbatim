@@ -54,7 +54,7 @@ enum Stage {
 }
 
 #[derive(Debug)]
-struct Post<E: Debug, M: Role> {
+struct Post<E: Debug, M: Role<E>> {
     worker: WorkerId,
     stage: Stage,
     jobs: VecDeque<Job<E, M>>,
@@ -64,7 +64,7 @@ struct Post<E: Debug, M: Role> {
 
 /// A reader's workers, of a reader whose role is `M`.
 #[derive(Debug)]
-pub struct Crew<E: Debug, M: Role> {
+pub struct Crew<E: Debug, M: Role<E>> {
     /// How many workers of a slot may be abandoned, for a reader of many
     /// applications, which one of them must not end. `None` for a reader
     /// that Core replaces once it has abandoned [`MOST_ABANDONED`].
@@ -77,7 +77,7 @@ pub struct Crew<E: Debug, M: Role> {
     pub(crate) effects: Vec<Effect<E, M>>,
 }
 
-impl<E: Debug, M: Role> Default for Crew<E, M> {
+impl<E: Debug, M: Role<E>> Default for Crew<E, M> {
     fn default() -> Self {
         Self {
             most_abandoned: None,
@@ -89,7 +89,7 @@ impl<E: Debug, M: Role> Default for Crew<E, M> {
     }
 }
 
-fn request<E: Debug, M: Role>(job: &Job<E, M>) -> Option<RequestNumber> {
+fn request<E: Debug, M: Role<E>>(job: &Job<E, M>) -> Option<RequestNumber> {
     match job {
         Job::Steps(run) => Some(run.number),
         Job::Own(own) => M::request(own),
@@ -97,7 +97,7 @@ fn request<E: Debug, M: Role>(job: &Job<E, M>) -> Option<RequestNumber> {
     }
 }
 
-impl<E: Debug, M: Role> Crew<E, M> {
+impl<E: Debug, M: Role<E>> Crew<E, M> {
     fn start(&mut self) -> WorkerId {
         let worker = WorkerId::mint(self.next);
         // Each worker's number is unique: a u64 counted once per worker

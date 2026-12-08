@@ -159,6 +159,9 @@ impl Reader {
                     Given::Answered(Answered::Listener(ListenerAnswer::Exited(run))) => {
                         listener::Input::Exited(run)
                     }
+                    Given::Answered(Answered::Listener(ListenerAnswer::Unopenable(run))) => {
+                        listener::Input::Unopenable(run)
+                    }
                     Given::Completed(Worked::Outpost(..))
                     | Given::Answered(Answered::Outpost(_)) => {
                         return Err(format!("the listener was given an outpost's {given:?}"));

@@ -20,7 +20,7 @@ use crate::worker::{Job, Outcome};
 /// What a root asks of its process, which writes Core messages `M`, its
 /// role.
 #[derive(Debug)]
-pub enum Effect<E: Debug, M: Role> {
+pub enum Effect<E: Debug, M: Role<E>> {
     /// Send Core a message.
     Send(M),
     /// Start a worker.
@@ -34,7 +34,7 @@ pub enum Effect<E: Debug, M: Role> {
     /// application. Its `End` still follows, and no job.
     Abandon(WorkerId),
     /// Ask what only this reader asks of its process.
-    Own(M::Asks<E>),
+    Own(M::Asks),
     /// Have the registration thread release elements that no worker keeps
     /// and no worker of their application can take: it may block, and is
     /// never abandoned.
@@ -57,7 +57,7 @@ pub struct Dump {
 
 /// The parts of a reader's root, which writes Core messages `M`, its role.
 #[derive(Debug)]
-pub struct Reader<E: Debug, M: Role> {
+pub struct Reader<E: Debug, M: Role<E>> {
     /// The objects Core holds ids of.
     pub ids: Ids<E>,
     /// Whether a thread of the process that must not stall has.
@@ -67,7 +67,7 @@ pub struct Reader<E: Debug, M: Role> {
     outbox: Outbox<M>,
 }
 
-impl<E: Debug, M: Role> Default for Reader<E, M> {
+impl<E: Debug, M: Role<E>> Default for Reader<E, M> {
     fn default() -> Self {
         Self {
             ids: Ids::default(),
@@ -78,7 +78,7 @@ impl<E: Debug, M: Role> Default for Reader<E, M> {
     }
 }
 
-impl<E: Clone + Debug, M: Role> Reader<E, M> {
+impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     /// Takes what Core holds, as each of its messages says.
     pub fn held(&mut self, view: &HeldView) {
         self.outbox.handled(view.handled);

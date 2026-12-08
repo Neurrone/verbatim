@@ -18,36 +18,41 @@ use crate::registration::Following;
 use crate::run::Run;
 use crate::worker::{OpenedFollow, Outcome, OutpostJob, Worker};
 
-/// A reader's role, named by the message it writes Core.
-pub trait Role: Outgoing + Sized {
+/// A reader's role over its elements `E`, named by the message it writes
+/// Core.
+pub trait Role<E: Debug>: Outgoing + Sized {
     /// The jobs only its workers run.
-    type Job<E: Debug>: Debug;
+    type Job: Debug;
     /// What those jobs give.
-    type Done<E: Debug>: Debug;
+    type Done: Debug;
     /// What only it asks of its process.
-    type Asks<E: Debug>: Debug;
+    type Asks: Debug;
     /// What its process answers of those.
     type Answer: Debug;
 
     /// The request a job of its own is for, `None` for one of no request.
-    fn request<E: Debug>(job: &Self::Job<E>) -> Option<RequestNumber>;
+    fn request(job: &Self::Job) -> Option<RequestNumber>;
 
     /// The elements a job of its own is lent.
-    fn lent<E: Clone + Debug>(job: &Self::Job<E>, ids: &Ids<E>) -> Names<E>;
+    fn lent(job: &Self::Job, ids: &Ids<E>) -> Names<E>
+    where
+        E: Clone;
 
     /// The batch a job of its own holds, which is discarded when its request
     /// is taken back before the job runs.
-    fn taken_back<E: Debug>(job: Self::Job<E>) -> Option<Run>;
+    fn taken_back(job: Self::Job) -> Option<Run>;
 
     /// Runs a job of its own on `worker`, which is lent `names`.
-    fn run<P: Platform>(
+    fn run<P: Platform<Element = E>>(
         worker: &mut Worker<P>,
-        job: Self::Job<P::Element>,
-        names: &Names<P::Element>,
-    ) -> Outcome<P::Element, Self>;
+        job: Self::Job,
+        names: &Names<E>,
+    ) -> Outcome<E, Self>
+    where
+        E: Clone;
 
     /// Lets go of what a job of its own gave, on its worker's thread.
-    fn let_go<E: Debug>(done: Self::Done<E>);
+    fn let_go(done: Self::Done);
 }
 
 /// What only the listener asks of its process.
@@ -68,6 +73,8 @@ pub enum ListenerAnswer {
     Registered(Call<()>),
     /// A run it awaits exited, or was gone as its wait opened.
     Exited(ProcessRun),
+    /// A run it awaits could not be opened to wait on.
+    Unopenable(ProcessRun),
 }
 
 /// What only an outpost asks of its process.
@@ -92,58 +99,67 @@ pub struct FollowRegistered {
     pub made: Call<()>,
 }
 
-impl Role for FromListener {
-    type Job<E: Debug> = Box<EventCheck<E>>;
-    type Done<E: Debug> = Box<CheckedEvent<E>>;
-    type Asks<E: Debug> = ListenerAsks;
+impl<E: Debug> Role<E> for FromListener {
+    type Job = Box<EventCheck<E>>;
+    type Done = Box<CheckedEvent<E>>;
+    type Asks = ListenerAsks;
     type Answer = ListenerAnswer;
 
-    fn request<E: Debug>(_: &Self::Job<E>) -> Option<RequestNumber> {
+    fn request(_: &Self::Job) -> Option<RequestNumber> {
         None
     }
 
-    fn lent<E: Clone + Debug>(check: &Self::Job<E>, ids: &Ids<E>) -> Names<E> {
+    fn lent(check: &Self::Job, ids: &Ids<E>) -> Names<E>
+    where
+        E: Clone,
+    {
         ids.kept(&check.runtime_id)
     }
 
-    fn taken_back<E: Debug>(_: Self::Job<E>) -> Option<Run> {
+    fn taken_back(_: Self::Job) -> Option<Run> {
         None
     }
 
-    fn run<P: Platform>(
+    fn run<P: Platform<Element = E>>(
         worker: &mut Worker<P>,
-        check: Self::Job<P::Element>,
-        names: &Names<P::Element>,
-    ) -> Outcome<P::Element, Self> {
+        check: Self::Job,
+        names: &Names<E>,
+    ) -> Outcome<E, Self>
+    where
+        E: Clone,
+    {
         Outcome::Own(Box::new(check.run(&mut worker.platform, names)))
     }
 
-    fn let_go<E: Debug>(checked: Self::Done<E>) {
+    fn let_go(checked: Self::Done) {
         drop(checked.element.arrive());
     }
 }
 
-impl Role for FromOutpost {
-    type Job<E: Debug> = OutpostJob;
-    type Done<E: Debug> = OpenedFollow<E>;
-    type Asks<E: Debug> = OutpostAsks<E>;
+impl<E: Debug> Role<E> for FromOutpost {
+    type Job = OutpostJob;
+    type Done = OpenedFollow<E>;
+    type Asks = OutpostAsks<E>;
     type Answer = FollowRegistered;
 
-    fn request<E: Debug>(job: &Self::Job<E>) -> Option<RequestNumber> {
+    fn request(job: &Self::Job) -> Option<RequestNumber> {
         Some(match job {
             OutpostJob::Look(run, _) => run.number,
             OutpostJob::Open(opening) => opening.number,
         })
     }
 
-    fn lent<E: Clone + Debug>(job: &Self::Job<E>, ids: &Ids<E>) -> Names<E> {
+    fn lent(job: &Self::Job, ids: &Ids<E>) -> Names<E>
+    where
+        E: Clone,
+    {
         match job {
             OutpostJob::Look(run, _) => ids.lent(run.ids()),
             OutpostJob::Open(opening) => ids.lent(opening.ids()),
         }
     }
 
-    fn taken_back<E: Debug>(job: Self::Job<E>) -> Option<Run> {
+    fn taken_back(job: Self::Job) -> Option<Run> {
         match job {
             OutpostJob::Look(run, _) => Some(run),
             // A follow's opening holds nothing yet.
@@ -151,18 +167,21 @@ impl Role for FromOutpost {
         }
     }
 
-    fn run<P: Platform>(
+    fn run<P: Platform<Element = E>>(
         worker: &mut Worker<P>,
-        job: Self::Job<P::Element>,
-        names: &Names<P::Element>,
-    ) -> Outcome<P::Element, Self> {
+        job: Self::Job,
+        names: &Names<E>,
+    ) -> Outcome<E, Self>
+    where
+        E: Clone,
+    {
         match job {
             OutpostJob::Look(run, look) => Outcome::Ran(worker.look(run, look, names)),
             OutpostJob::Open(opening) => Outcome::Own(worker.open(&opening, names)),
         }
     }
 
-    fn let_go<E: Debug>(opened: Self::Done<E>) {
+    fn let_go(opened: Self::Done) {
         if let Ok(opened) = opened.opened {
             for followed in opened.elements {
                 drop(followed.element.arrive());
