@@ -6,7 +6,7 @@ use std::any::Any;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::WalkEnd;
-use verbatim_model::peer::{RequestNumber, Unanswered, fixtures};
+use verbatim_model::peer::{NoPlace, RequestNumber, Unanswered, fixtures, step};
 use verbatim_model::property::{Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::tell::Payload;
 use verbatim_model::{State, StateSet};
@@ -14,12 +14,13 @@ use verbatim_model::{State, StateSet};
 use super::Did;
 use super::Rig;
 use super::focus::hears;
+use super::plan;
 use crate::machinery::events::{Control, Entry, HookAnswer, Hooked, Then, run_list};
 use crate::probe::{self, EntryScript, Why};
 use crate::{
     Because, Cause, Change, Cx, Decision, Defect, Ended, GaveUp, HandedKind, HandedOn, HandedTo,
-    Hide, HookId, On, OnCancel, Outcome, Rewrite, RuleId, Runnable, Show, Start, StateChange,
-    ValueChange, Verdict,
+    Hide, HookId, On, OnCancel, Outcome, PlanFault, Rewrite, RuleId, Runnable, Show, Start,
+    StateChange, ValueChange, Verdict,
 };
 
 /// A rig with the listener up, and the scripts the probe's entries run.
@@ -92,6 +93,29 @@ async fn stops(_cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
 async fn fails(_cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
     Err(gone().into())
+}
+
+/// A handler whose plan names another plan's step gives up before it asks,
+/// and its entry logs the plan's fault as a defect once.
+#[test]
+fn a_handler_naming_another_plans_step_gives_up_as_a_defect() {
+    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
+    async fn misnames(_cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
+        let (_, other) = plan();
+        let (mut plan, _) = plan();
+        plan.add(step::Activate {
+            subject: plan.result(&other)?,
+        });
+        Ok(Verdict::Pass)
+    }
+    let mut rig = rig(&[|cx, on, data| Box::pin(misnames(cx, on, data))]);
+    rig.defects = vec![Defect::Plan(PlanFault::no_place(NoPlace::OtherPlan))];
+    rig.tell(EventKind::Show, 1).nothing();
+    let [rules, hooks, _] = top(1);
+    let gave_up = Outcome::GaveUp(NoPlace::OtherPlan.into());
+    let expected = [rules, hooks, entry(1, "probe::scripted", gave_up)];
+    assert_eq!(ran(&mut rig), expected);
+    assert_eq!(rig.defects, []);
 }
 
 #[test]

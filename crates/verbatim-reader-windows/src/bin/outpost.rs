@@ -185,8 +185,8 @@ fn main() {
         program: None,
     };
     match Mode::of(line.options) {
-        Mode::Remote => shell::run(root, pipes, None, || Remote),
-        Mode::CallsOnly => shell::run(root, pipes, None, || CallsOnly),
+        Mode::Remote => shell::run(root, pipes, || Remote),
+        Mode::CallsOnly => shell::run(root, pipes, || CallsOnly),
     }
 }
 

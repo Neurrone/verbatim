@@ -116,13 +116,14 @@ struct ListenedApp {
 /// An MSAA event that waits for its foreground, with the program it names.
 type HeldEvent = (About, ProcessKey, MsaaIds, TellWindow);
 
-/// A batch on its way: one no worker has run yet, which holds nothing, or
-/// one a worker has run part of, which that worker's slot releases what it
-/// kept for.
-#[derive(Debug)]
-enum Batch {
-    Unrun(Run),
-    Ran(Slot, Run),
+/// How a batch ends that names no element a worker keeps: the listener
+/// reads what it heard, and nothing else.
+fn unreachable(run: &Run) -> Ending<verbatim_model::peer::batch::Results> {
+    if run.ids().is_empty() {
+        Ending::Refused
+    } else {
+        Ending::NotThere
+    }
 }
 
 /// The listener's root: always listening, from its start to its end
@@ -298,7 +299,7 @@ impl<E: Clone> Listener<E> {
                 match ask {
                     ListenerAsk::Steps(batch) => {
                         let run = Run::reading_owners(number, deadline, batch.into_batch());
-                        self.advance(Batch::Unrun(run));
+                        self.start(run);
                     }
                     ListenerAsk::SetFilters(filters) => match &mut self.desktop {
                         Desktop::Registering(waiting) => waiting.push((number, filters)),
@@ -361,41 +362,31 @@ impl<E: Clone> Listener<E> {
         }
     }
 
-    /// Takes a batch on: every step the listener takes is a worker's, so it
+    /// Takes on a batch no worker has run, which holds nothing: every step
+    /// the listener takes is a worker's, and a batch has one at least, so it
     /// gives the batch to the worker that reads for the application that has
-    /// what it names, or answers it once every step has its outcome.
-    fn advance(&mut self, batch: Batch) {
-        let (ran, mut run) = match batch {
-            Batch::Unrun(run) => (None, run),
-            Batch::Ran(slot, run) => (Some(slot), run),
-        };
-        if run.next().is_some() {
-            if let Some(slot) = self.reader.ids.slot(run.ids()) {
-                return self.reader.crew.give(slot, Job::Steps(run));
-            }
-            // It reads what it heard, and nothing else.
-            let ending = if run.ids().is_empty() {
-                Ending::Refused
-            } else {
-                Ending::NotThere
-            };
-            self.reader.end(run.number, ending);
-            // One no worker has run keeps nothing.
-            if let Some(slot) = ran {
-                self.reader.crew.discard(slot, run);
-            }
-            return;
+    /// what it names.
+    fn start(&mut self, run: Run) {
+        match self.reader.ids.slot(run.ids()) {
+            Some(slot) => self.reader.crew.give(slot, Job::Steps(run)),
+            None => self.reader.end(run.number, unreachable(&run)),
         }
-        if let Some(slot) = ran {
+    }
+
+    /// Takes on a batch the worker in `slot` has run part of: gives its next
+    /// step to the worker that reads for what it names, or answers it once
+    /// every step has its outcome. The slot releases what it kept for it.
+    fn advance(&mut self, slot: Slot, mut run: Run) {
+        if run.next().is_none() {
             let programs = run.take_programs();
             self.know_programs(programs);
-            self.reader.answer(slot, run);
-        } else {
-            // A batch's steps are a worker's, so one no worker has run has
-            // a step left.
-            self.reader.effect(Effect::Defect("a batch with no step"));
-            self.reader.end(run.number, Ending::Refused);
+            return self.reader.answer(slot, run);
         }
+        if let Some(next) = self.reader.ids.slot(run.ids()) {
+            return self.reader.crew.give(next, Job::Steps(run));
+        }
+        self.reader.end(run.number, unreachable(&run));
+        self.reader.crew.discard(slot, run);
     }
 
     /// The desktop registration is made: applies and answers the
@@ -416,7 +407,7 @@ impl<E: Clone> Listener<E> {
 
     fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) {
         match outcome {
-            Outcome::Ran(run) => self.advance(Batch::Ran(slot, run)),
+            Outcome::Ran(run) => self.advance(slot, run),
             Outcome::Checked(checked) => self.checked(slot, *checked, now),
             // An outpost's: the listener gives no job that answers it.
             Outcome::Opened(..) => {

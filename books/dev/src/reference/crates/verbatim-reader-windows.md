@@ -150,7 +150,8 @@ each exit is told once, and a second wait on one run is logged as a defect.
 ## The shell and the executables
 
 `shell::run` serves a `Root`, the executable's adapter of its role's
-reducer, on the main thread at high priority under the refusing gate. It
+reducer, and `shell::run_listener` serves one with the listener's hooks
+installed first, on the main thread at high priority under the refusing gate. It
 makes the root's `start` effects, then
 waits on one completion port for Core's frames, its writes' completions,
 the inbox's items (workers' outcomes, callbacks' events, exits) and the

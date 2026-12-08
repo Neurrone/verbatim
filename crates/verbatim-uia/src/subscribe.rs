@@ -882,6 +882,9 @@ impl Registration {
             reply,
         };
         if let Err((error, command)) = send_to_registrar(command) {
+            // A reader's shell starts the thread before its root asks
+            // anything, so a reader comes here only once the thread has
+            // ended; the objects are leaked rather than released here.
             tracing::warn!(key, %error,
                 "a keyed UIA registration was not sent; its objects are kept unreleased");
             if let Command::Open { prepare, reply, .. } = *command {

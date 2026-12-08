@@ -441,23 +441,14 @@ impl std::fmt::Debug for Hooks {
     }
 }
 
-/// Which reader the hooks are for.
-#[derive(Clone, Copy, Debug)]
-pub enum Hooked {
-    /// The listener's, over the desktop.
-    Listener,
-}
-
 impl Hooks {
-    /// Starts the hook thread and installs its hooks.
+    /// Starts the hook thread and installs the listener's hooks, over the
+    /// desktop.
     ///
     /// # Errors
     ///
     /// The hooks' error when they cannot be installed.
-    pub fn start(hearing: &Hearing, hooked: Hooked) -> Result<Self, String> {
-        let (kinds, process) = match hooked {
-            Hooked::Listener => (LISTENER_KINDS, 0),
-        };
+    pub fn start(hearing: &Hearing) -> Result<Self, String> {
         let hearing = hearing.clone();
         let make = Arc::new(move || {
             let hearing = hearing.clone();
@@ -475,7 +466,6 @@ impl Hooks {
                 let Some(platform) = &platform else {
                     return;
                 };
-                let Hooked::Listener = hooked;
                 if let Some(heard) = heard_win(&mut platform.borrow_mut(), &event) {
                     hearing.deliver(Delivered::Desktop(heard));
                 }
@@ -486,9 +476,10 @@ impl Hooks {
                 timer: None,
             }
         });
-        let thread = verbatim_ia2::event_thread::EventThread::spawn(kinds, make)
+        let thread = verbatim_ia2::event_thread::EventThread::spawn(LISTENER_KINDS, make)
             .map_err(|error| format!("the hook thread could not start: {error}"))?;
-        thread.hook(process)?;
+        // Process 0: every process's events.
+        thread.hook(0)?;
         Ok(Self { _thread: thread })
     }
 }

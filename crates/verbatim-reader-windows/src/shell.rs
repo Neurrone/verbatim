@@ -38,7 +38,7 @@ use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_uia::{Mta, Registration};
 use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
 
-use crate::events::{self, Delivered, Hearing, Hooked, Hooks, refuse_calls};
+use crate::events::{self, Delivered, Hearing, Hooks, refuse_calls};
 use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
 use crate::worker::{self, Done, Lease, ToWorker};
 
@@ -203,23 +203,38 @@ fn defect(what: &str) -> ! {
 /// Runs `root` on this thread over Core's pipes, `commands` read and
 /// `messages` written, both opened for overlapped I/O, until its clean
 /// end, which ends the process. Its workers' platforms answer remote
-/// programs as `programs` makes them; `hooked` says which hooks its hook
-/// thread installs, `None` for none.
+/// programs as `programs` makes them. It installs no hooks: the outpost's.
 pub fn run<R: Root, M: Programs + Send + 'static>(
     root: R,
-    (commands, messages): (OwnedHandle, OwnedHandle),
-    hooked: Option<Hooked>,
+    pipes: (OwnedHandle, OwnedHandle),
     programs: impl Fn() -> M,
 ) -> ! {
+    start(pipes, programs).serve(root, |_| Ok(None))
+}
+
+/// Runs `root` as [`run`] does, with the listener's hooks over the desktop
+/// installed on a hook thread before its start.
+pub fn run_listener<R: Root, M: Programs + Send + 'static>(
+    root: R,
+    pipes: (OwnedHandle, OwnedHandle),
+    programs: impl Fn() -> M,
+) -> ! {
+    start(pipes, programs).serve(root, |hearing| Hooks::start(hearing).map(Some))
+}
+
+/// The main thread's shell, or the process's end when it cannot start.
+fn start<M: Programs + Send + 'static, F: Fn() -> M>(
+    (commands, messages): (OwnedHandle, OwnedHandle),
+    programs: F,
+) -> Shell<M, F> {
     prioritize_role("main", ThreadPriority::Highest);
-    let shell = match Shell::new((commands, messages), programs) {
+    match Shell::new((commands, messages), programs) {
         Ok(shell) => shell,
         Err(error) => {
             tracing::error!(%error, "the reader could not start");
             end_without_detach(ReaderEnd::StartFailed.code());
         }
-    };
-    shell.serve(root, hooked)
+    }
 }
 
 /// The main thread's resources.
@@ -279,9 +294,12 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     }
 
     /// Serves until the clean end.
-    fn serve<R: Root>(mut self, mut root: R, hooked: Option<Hooked>) -> ! {
-        let hooks = hooked.map(|hooked| Hooks::start(&self.hearing, hooked));
-        let hooks = match hooks.transpose() {
+    fn serve<R: Root>(
+        mut self,
+        mut root: R,
+        install: impl FnOnce(&Hearing) -> Result<Option<Hooks>, String>,
+    ) -> ! {
+        let hooks = match install(&self.hearing) {
             Ok(hooks) => hooks,
             Err(error) => {
                 tracing::error!(%error, "the reader's hooks could not be installed");

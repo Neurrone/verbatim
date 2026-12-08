@@ -37,7 +37,7 @@ use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::event::Front;
 use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_windows::events::{Delivered, Hooked};
+use verbatim_reader_windows::events::Delivered;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 
@@ -130,5 +130,5 @@ fn main() {
     };
     let (listener, start) = Listener::new(line.ignored.into_iter().collect());
     let root = ListenerRoot { listener, start };
-    shell::run(root, pipes, Some(Hooked::Listener), || CallsOnly)
+    shell::run_listener(root, pipes, || CallsOnly)
 }
