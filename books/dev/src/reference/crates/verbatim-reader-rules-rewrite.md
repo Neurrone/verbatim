@@ -31,10 +31,11 @@ each idle worker its next job.
   steps read, each by an id of its own; abandoning it loses them. An
   event's element is kept by the root and lent to whichever worker reads it,
   so no worker's end loses it (Claude, 2026-12-04). It is kept as a `Lent`,
-  its element with its nearest window from one read: a checked event's
-  `CheckedElement::Placed`, made by the check that found the element in that
-  window, or `Lent::of_kept`, the window `Ids` keeps for the node whose
-  follow heard the event; no other code pairs the two. Keeping it gives a
+  its element with one of two windows: a checked event's
+  `CheckedElement::Placed`, with the window the check that found the
+  element found it in, or `Lent::of_kept`, with the window of a `KeptNode`,
+  the node whose follow heard the event as `Ids::kept_node` gives it. No
+  other window can be given a `Lent`. Keeping it gives a
   `Kept<E>`, which holds the element and its minted id; only sending the
   message that tells it (`Reader::send_kept`) records it among the ids, so
   no element is kept for a message not sent. A `Kept` dropped untold

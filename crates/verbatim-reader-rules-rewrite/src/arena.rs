@@ -8,17 +8,17 @@ use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{Id, Keeper};
 
 use crate::crew::WorkerId;
-use crate::ids::Ids;
+use crate::ids::KeptNode;
 use crate::platform::{Platform, UnopenedElement};
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
-/// drops none: it sends each to a worker to release. Its element and window
-/// come from one read: the check that found the element in that window
-/// ([`crate::event::CheckedElement`]), or the node its event's follow
-/// follows ([`Lent::of_kept`]).
+/// drops none: it sends each to a worker to release. Its window is one of
+/// two: the one the check that found the element found it in
+/// ([`crate::event::CheckedElement`]), or the one a kept node was read in,
+/// for an element its follow heard ([`Lent::of_kept`]).
 ///
-/// No other code pairs an element with a window:
+/// No other window can be given it:
 ///
 /// ```compile_fail
 /// use verbatim_reader_rules_rewrite::arena::Lent;
@@ -43,29 +43,17 @@ impl<E> Lent<E> {
         Self { element, window }
     }
 
+    /// `element`, heard by the follow of `node`, in the window `node` was
+    /// read in.
+    #[must_use]
+    pub fn of_kept(element: UnopenedElement<E>, node: &KeptNode) -> Self {
+        Self::new(element, node.window())
+    }
+
     /// Its element, let go of its window.
     #[must_use]
     pub fn into_element(self) -> UnopenedElement<E> {
         self.element
-    }
-}
-
-impl<E: Clone> Lent<E> {
-    /// `element`, heard by the follow of `node`, in the window `ids` keeps
-    /// for that node; the element back when `ids` keeps no window for it.
-    ///
-    /// # Errors
-    ///
-    /// The element, when `node` has no window.
-    pub fn of_kept(
-        element: UnopenedElement<E>,
-        node: Id,
-        ids: &Ids<E>,
-    ) -> Result<Self, UnopenedElement<E>> {
-        match ids.window(node) {
-            Some(window) => Ok(Self::new(element, window)),
-            None => Err(element),
-        }
     }
 }
 

@@ -515,21 +515,16 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 element,
                 runtime_id,
             } => {
-                let element = if caret && !terminal {
+                let kept = self.reader.ids.kept_node(node.id());
+                if let Some(kept) = kept.filter(|_| caret && !terminal) {
                     // Core may read the caret in the element that told it,
                     // which the reading worker releases.
-                    match Lent::of_kept(element, node.id(), &self.reader.ids) {
-                        Ok(lent) => {
-                            let slot = self.reading;
-                            let kept = self.reader.ids.keep(slot, lent, runtime_id.clone());
-                            let told = |token| tell(Told::Element { token, runtime_id });
-                            return self.reader.send_kept(kept, told);
-                        }
-                        Err(element) => element,
-                    }
-                } else {
-                    element
-                };
+                    let lent = Lent::of_kept(element, &kept);
+                    let slot = self.reading;
+                    let kept = self.reader.ids.keep(slot, lent, runtime_id.clone());
+                    let told = |token| tell(Told::Element { token, runtime_id });
+                    return self.reader.send_kept(kept, told);
+                }
                 self.reader.crew.release(self.reading, vec![element]);
                 Told::Followed { runtime_id }
             }

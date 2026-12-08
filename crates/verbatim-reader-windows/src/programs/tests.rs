@@ -203,7 +203,14 @@ fn takes_point(shape: Shape, of: Of) -> bool {
         },
         char_offset: false,
     };
-    shapes.push(at).is_ok()
+    let taken = shapes.push(at).is_ok();
+    if taken {
+        // The emitter finds the point in the step's read: `Of::read_by`,
+        // which `push` judges by, and `Gathered::point`, which `at_spot`
+        // reads, agree on it.
+        length(&[shape, at]);
+    }
+    taken
 }
 
 /// A point of a step not before it is never taken.

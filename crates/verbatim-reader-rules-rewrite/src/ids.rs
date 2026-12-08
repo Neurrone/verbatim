@@ -26,6 +26,21 @@ pub struct Kept<E> {
     runtime_id: RuntimeId,
 }
 
+/// A node its reader keeps, by the window it was read in, made only by
+/// [`Ids::kept_node`]: the window an event its follow hears is kept in
+/// ([`Lent::of_kept`]).
+#[derive(Debug)]
+pub struct KeptNode {
+    window: NodeWindow,
+}
+
+impl KeptNode {
+    /// The window it was read in.
+    pub(crate) fn window(&self) -> NodeWindow {
+        self.window.clone()
+    }
+}
+
 /// An object let go, which its slot's worker releases.
 #[derive(Debug)]
 pub(crate) enum Released<E> {
@@ -195,6 +210,15 @@ impl<E: Clone> Ids<E> {
     #[must_use]
     pub fn window(&self, id: Id) -> Option<NodeWindow> {
         self.objects.get(&id)?.backing.window().cloned()
+    }
+
+    /// An object kept here, with the nearest window it was read in; `None`
+    /// for one released or read in no window.
+    #[must_use]
+    pub fn kept_node(&self, id: Id) -> Option<KeptNode> {
+        Some(KeptNode {
+            window: self.window(id)?,
+        })
     }
 
     /// The slot that has what `ids` name, `None` when all of it is gone.
