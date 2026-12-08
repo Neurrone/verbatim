@@ -5,6 +5,7 @@
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Checked;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProcessRun, ProgramOf, ServedBy, Tell,
     Told, fixtures, step,
@@ -13,7 +14,6 @@ use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
 use verbatim_model::tell::Read;
-use verbatim_model::tell::TellWindow;
 
 use super::Did;
 use super::things::asks;

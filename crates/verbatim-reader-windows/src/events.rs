@@ -26,9 +26,9 @@ use windows::core::AgileReference;
 use verbatim_ia2::{WinEvent, WinEventKind};
 use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
 use verbatim_model::peer::RequestNumber;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
-use verbatim_model::tell::TellWindow;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
     Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,

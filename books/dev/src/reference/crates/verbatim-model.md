@@ -405,6 +405,11 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   examples on `BatchStep`, `IsOneOf`'s `Candidates` (at least one node) and
   the peer's own `WindowOf` (no class path) pin these.
 - `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
+- A `Tell` is judged by its own `peer::window::TellWindow`, found with its
+  `WindowFacts`, none, or failed. Each miss in the facts is a variant: no
+  foreground window, root owner or active window is `None`, never Windows'
+  null handle, and no parent is a `parent_class` of `None`, never an empty
+  class. No window stands to a missing one, as none does to NVDA's 0 for it.
 - Each pair has its own messages, one set per state, so that a message its
   peer cannot take is not written (`message.rs`,
   [the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 3): the listener's

@@ -27,6 +27,7 @@ use verbatim_model::peer::batch::{
     Subject, Vitals, WalkEnd,
 };
 use verbatim_model::peer::fixtures::{self, request, text};
+use verbatim_model::peer::window::{TellWindow, WindowFacts};
 use verbatim_model::peer::{
     Answer, AppName, Ask, CancelReason, FromListener, Id, IdRef, Keeper, ListenerAsk,
     ListenerResult, NodeWindow, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf,
@@ -35,7 +36,7 @@ use verbatim_model::peer::{
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId};
 use verbatim_model::request::ProviderAnswer;
 use verbatim_model::request::{MsaaIds, Probe};
-use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
+use verbatim_model::tell::{Payload, Read as Answered, Relation};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::bench::Given;
@@ -122,17 +123,17 @@ fn running(created: u64) -> Program {
 /// `getForegroundWindow` and `getAncestor` (`winUser.py` 560 to 562 and 626
 /// to 628).
 const NOTHING_IN_FRONT: Front = Front {
-    window: WindowHandle(0),
-    root_owner: WindowHandle(0),
-    active: WindowHandle(0),
+    window: None,
+    root_owner: None,
+    active: None,
 };
 
 /// A top-level window in front, with no owner.
 const fn front_of(window: WindowHandle) -> Front {
     Front {
-        window,
-        root_owner: window,
-        active: window,
+        window: Some(window),
+        root_owner: Some(window),
+        active: Some(window),
     }
 }
 
@@ -1125,7 +1126,7 @@ fn a_foreground_that_never_comes_is_told_after_its_wait() {
 /// shapes.
 #[track_caller]
 #[must_use = "a test asserts every effect"]
-fn judged(served: &mut Served, others: &[&str]) -> Vec<(WindowHandle, Relation, Relation)> {
+fn judged(served: &mut Served, others: &[&str]) -> Vec<(Option<WindowHandle>, Relation, Relation)> {
     let (told, rest) = served.told_and();
     assert_eq!(rest, others);
     let told = told.into_iter().map(|tell| match tell.window {
@@ -1142,7 +1143,7 @@ fn judged(served: &mut Served, others: &[&str]) -> Vec<(WindowHandle, Relation, 
 
 #[test]
 fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
-    let in_terminal = (TERMINAL, Relation::Equal, Relation::Equal);
+    let in_terminal = (Some(TERMINAL), Relation::Equal, Relation::Equal);
     for by_event in [true, false] {
         let mut served = Served::listening(&[]);
         served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
@@ -1181,7 +1182,7 @@ fn a_window_is_under_the_one_in_front_that_is_its_root() {
     let TellWindow::Found(mut facts) = acceptance(&mut bench.platform(0), WindowHandle(31)) else {
         panic!("the window is there");
     };
-    let relations = |facts: &AcceptanceFacts| {
+    let relations = |facts: &WindowFacts| {
         let to_front = (facts.window_to_foreground, facts.root_owner_to_foreground);
         (to_front.0, to_front.1, facts.window_to_active)
     };

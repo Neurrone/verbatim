@@ -29,13 +29,13 @@ use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
     Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Tell, Time, ToListener, Told,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
-use verbatim_model::tell::TellWindow;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
@@ -170,8 +170,9 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
     };
     let taken = match kind {
         EventKind::NameChange => ids.object != CURSOR,
-        // A window's is taken of the one in front alone (ADR 0003).
-        EventKind::Show if of_window => msaa.front.window == ids.window,
+        // A window's is taken of the one in front alone (ADR 0003), so of
+        // none with nothing in front.
+        EventKind::Show if of_window => msaa.front.window == Some(ids.window),
         EventKind::Show => ids.object == CLIENT || ids.object > 0,
         EventKind::MsaaFocus
         | EventKind::Foreground

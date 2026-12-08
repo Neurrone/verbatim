@@ -29,11 +29,11 @@ use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Op;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Answer, Ask, Assignment, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending,
     OutpostAsk, OutpostResult, RequestNumber, Time, ToAssignedOutpost, ToUnassignedOutpost, Told,
 };
-use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{Heard, Object};

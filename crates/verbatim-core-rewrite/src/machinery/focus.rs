@@ -23,6 +23,7 @@ use verbatim_model::peer::batch::{Known, MAX_DEPTH, Subject, WalkEnd, WindowOf};
 use verbatim_model::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
 use verbatim_model::peer::step::CaretWatch;
 use verbatim_model::peer::step::{Ancestors, Found, Read as ReadStep, Step};
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     AfterKey, Answers, Asks, Checked, Handle, IdRef, Identity, NoPlace, Node, NotRead, Object,
     PeerGeneration, Plan, Token, Unanswered,
@@ -33,7 +34,6 @@ use verbatim_model::peer::{property_set, props};
 use verbatim_model::property::{PropertyAnswer, PropertyValues};
 use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
 use verbatim_model::tell::Read;
-use verbatim_model::tell::TellWindow;
 use verbatim_model::{Backend, Role, State, UtteranceId, WindowHandle};
 
 use super::commands::LineNode;

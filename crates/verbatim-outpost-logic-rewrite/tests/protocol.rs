@@ -25,12 +25,12 @@ use verbatim_model::peer::batch::{
     WindowOf,
 };
 use verbatim_model::peer::fixtures::{ended, outpost, request, result, text};
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Answer, CancelReason, FromOutpost, Id, IdRef, Keeper, Outcome, OutpostAsk, OutpostResult, Told,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
-use verbatim_model::tell::TellWindow;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given};

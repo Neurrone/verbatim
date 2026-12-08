@@ -3,13 +3,13 @@
 use std::time::Duration;
 
 use verbatim_model::peer::batch::Sealed;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     FromListener, Id, IdRef, Keeper, Node, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
     ProgramOf, ServedBy, Tell, Told, fixtures, step,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::MsaaIds;
-use verbatim_model::tell::TellWindow;
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 
 use super::Did;

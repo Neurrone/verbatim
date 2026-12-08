@@ -1,9 +1,9 @@
 //! What a question is about, which says which reader is asked, and in which
 //! window (`docs/design/rewrite/design.md`, "Core").
 
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
 use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy, ThreadId};
-use verbatim_model::tell::TellWindow;
 
 use super::event::{Event, EventObject};
 

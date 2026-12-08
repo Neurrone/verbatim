@@ -25,11 +25,13 @@ pub(crate) enum Pending<T> {
 
 impl<T> Pending<T> {
     /// Places an MSAA event, with its window and the foreground window as it
-    /// arrived, and gives those to tell now.
+    /// arrived, and gives those to tell now. With no window in front, the
+    /// window waited for is not in front, as NVDA's 0 is not it
+    /// (`IAccessibleHandler/internalWinEventHandler.py` 234 to 240).
     pub(crate) fn place(
         &mut self,
         (kind, window): (EventKind, WindowHandle),
-        in_front: WindowHandle,
+        in_front: Option<WindowHandle>,
         now: Time,
         event: T,
     ) -> Vec<T> {
@@ -46,7 +48,7 @@ impl<T> Pending<T> {
         let mut events = held;
         events.push(event);
         match awaited {
-            Some((front, until)) if in_front != front && now < until => {
+            Some((front, until)) if in_front != Some(front) && now < until => {
                 *self = Self::Holding {
                     front,
                     until,

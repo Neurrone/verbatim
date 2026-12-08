@@ -143,8 +143,9 @@ its order. `Crew::check` replaces a waiting check that the new event merges
 with, so a flood costs no calls. The elements of earlier events it compares with
 are looked up as a worker takes it (`Crew::dispatch`).
 
-`Front` is what is in front as a callback reads it. `Front::judge` says by it
-whether a window is in front or under the window that is, with no call.
+`Front` is what is in front as a callback reads it, each window `None` where
+Windows names none. `Front::judge` says by it whether a window is in front or
+under the window that is, with no call; no window stands to a missing one.
 
 `Heard` is what a callback posts, built by one builder for the product's
 callbacks and the replay alike: `uia_heard` from a UI Automation event's sender,

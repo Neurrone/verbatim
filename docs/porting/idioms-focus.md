@@ -95,13 +95,13 @@ let (line, check) = (got.get(line)?, got.get(check));
 ### Live system read at judgement time
 
 - NVDA: reads the foreground window, the focused window or a key state live while judging. `IAccessibleHandler/__init__.py:835`; `NVDAObjects/IAccessible/msOffice.py:23`; `eventHandler.py:403`; `NVDAObjects/__init__.py:1263`; `NVDAObjects/window/__init__.py:295`.
-- Verbatim: read the record that owns the fact (`Keys`) at the job's turn. Core keeps no copy of the window in front: the event carries it, as `AcceptanceFacts.foreground`. A live read by the shell only for the facts ADR 0003 lists: the hang check, and the window in front after a menu, popup or switcher ends (Claude, 2026-12-03). A fact is stamped at arrival only where NVDA judges at arrival.
+- Verbatim: read the record that owns the fact (`Keys`) at the job's turn. Core keeps no copy of the window in front: the event carries it, as `WindowFacts.foreground`, `None` where NVDA has 0. A live read by the shell only for the facts ADR 0003 lists: the hang check, and the window in front after a menu, popup or switcher ends (Claude, 2026-12-03). A fact is stamped at arrival only where NVDA judges at arrival.
 - Trap: a live system read from Core is a blocking call on the event path.
 
 ```rust
 /// IAccessibleHandler/__init__.py 835: a foreground event on a window that is not in front is dropped
 let TellWindow::Found(facts) = &tell.window else { return Ok(()) };
-let in_front = facts.foreground == facts.window.handle;
+let in_front = facts.foreground == Some(facts.window.handle);
 ```
 
 ### Application switch

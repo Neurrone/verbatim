@@ -8,8 +8,9 @@ use std::pin::Pin;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Unanswered;
 use verbatim_model::peer::step::Read;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::property::{Property, PropertyAnswer, PropertyId, PropertyValues, props};
-use verbatim_model::tell::{Payload, TellWindow};
+use verbatim_model::tell::Payload;
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
 use super::cx::Cx;
