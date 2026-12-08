@@ -92,3 +92,13 @@ Verbatim: an outpost's intake keeps a batch's newest popup start, per applicatio
 What users hear: a popup start followed in one flush by a popup end, a menu end or a menu start of any application, or by another application's popup start, is announced by Verbatim and not by NVDA, whose slot keeps only the later event (`IAccessibleHandler/__init__.py` 1093 to 1103). Each needs two menu events within one flush, so they are rare.
 
 **Approved** (Dickson, 2026-10-21).
+
+### An MSAA object's parent when `accParent` gives none
+
+NVDA's `accParent` answers `None` when the call fails, by a bare `except`, and when the parent it gives is not an `IAccessible` (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490). For either, `IAccessible._get_parent` falls back to its window's parent (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261), which is `GetAncestor(GA_PARENT)` (`nvda/source/NVDAObjects/window/__init__.py` 287 to 293).
+
+Verbatim, in the rewrite's readers (`verbatim-core-rewrite`'s pipeline): an MSAA object whose parent is not an `IAccessible` is the top of its walk (`Parent::Top`, `crates/verbatim-reader-rules-rewrite/src/node.rs`), and a failed `accParent` fails the step. Neither falls back to the window's parent.
+
+What users hear: for an object whose `accParent` fails or gives no `IAccessible`, NVDA goes on to the window's parent and the ancestors above it, while Verbatim stops there: fewer ancestors in a focus's context, and "No containing object" where NVDA moves to the parent window. No capture shows it yet.
+
+**Pending**: a gap found on 2026-12-08, with no decision recorded.
