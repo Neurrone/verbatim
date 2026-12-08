@@ -888,8 +888,8 @@ impl Links {
 
     /// Takes the child of `generation` out if it is ending, with its peer
     /// and the time its pipe ended; `None` when no ending child is of that
-    /// generation. The child is found and taken in one, so nothing between
-    /// the two can find it otherwise.
+    /// generation. The child is found and taken in one, so no later step can
+    /// find it in another state.
     pub(super) fn remove_ending(&mut self, generation: PeerGeneration) -> Option<(Peer, Time)> {
         let ended = |child: &Child| {
             if let ChildState::Ending(Closing { ended, .. }) = &child.state {

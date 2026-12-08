@@ -1443,11 +1443,15 @@ pub fn navigate(
             }
             let parent_acc = match acc.parent() {
                 Ok(Some(parent)) => parent,
-                Err(error) if disconnected(&error) => return Err(AcquireError::Gone),
                 Ok(None) => return Ok(None),
-                // Any other failure ends the walk as a top-level object does.
                 Err(error) => {
-                    tracing::debug!(%error, "an object's parent could not be read");
+                    if disconnected(&error) {
+                        return Err(AcquireError::Gone);
+                    }
+                    // Any other failed parent read ends the walk as a
+                    // top-level object does: telling the two apart would
+                    // change what a parent query answers, and so what is
+                    // spoken.
                     return Ok(None);
                 }
             };
