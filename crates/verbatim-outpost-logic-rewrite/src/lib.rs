@@ -37,6 +37,7 @@ use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{Heard, Object};
 use verbatim_reader_rules_rewrite::execute::Unanswered;
+use verbatim_reader_rules_rewrite::platform::CallError;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
@@ -392,7 +393,10 @@ impl<E: Clone> Outpost<E> {
         };
         match (*follow, made) {
             (Follow::Registering, Ok(())) => *follow = Follow::Registered,
-            (Follow::Registering, Err(_)) => self.end_follow(number),
+            (
+                Follow::Registering,
+                Err(CallError::Gone | CallError::Failed | CallError::Refused),
+            ) => self.end_follow(number),
             // One answer per registration, given while it is made.
             (Follow::Opening | Follow::Registered | Follow::Unheard, _) => {
                 let twice = "a registration's answer for no registration";
