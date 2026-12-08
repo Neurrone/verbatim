@@ -51,8 +51,7 @@ pub use inbox::{QueueItem, SpeechInbox, SpeechInboxTaker, channel_inbox};
 pub use manager::{EarconHeard, SpeakToken, SpeechControl, SpeechManager, SpeechManagerConfig};
 pub use registry::{SynthFactory, SynthRegistry};
 pub use settings::{
-    LabelKey, Setting, SettingDescriptor, SettingId, SettingLabel, SettingValue, SynthChoice,
-    SynthId,
+    Setting, SettingDescriptor, SettingId, SettingLabel, SettingValue, SynthChoice, SynthId,
 };
 pub use theme::{ActiveTheme, ThemeHandle, ThemePresenter};
 

@@ -124,7 +124,7 @@ pub struct Lifecycle {
 /// ```compile_fail,E0451
 /// use verbatim_gui::lifecycle::BoxShown;
 ///
-/// let _ = BoxShown { held: std::rc::Rc::new(()) };
+/// let _ = BoxShown { _held: std::rc::Rc::new(()) };
 /// ```
 ///
 /// and a box returns once:
@@ -139,7 +139,8 @@ pub struct Lifecycle {
 /// ```
 #[derive(Debug)]
 pub struct BoxShown {
-    held: Rc<()>,
+    /// Released as the box returns.
+    _held: Rc<()>,
 }
 
 impl Lifecycle {
@@ -214,7 +215,7 @@ impl Lifecycle {
     #[must_use]
     pub fn message_box_shown(&self) -> BoxShown {
         BoxShown {
-            held: Rc::clone(&self.boxes),
+            _held: Rc::clone(&self.boxes),
         }
     }
 

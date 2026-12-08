@@ -724,9 +724,6 @@ mod tests {
         tracing::subscriber::with_default(std::sync::Arc::clone(&targets), || {
             control(&setting, Some(&SettingValue::Number(3)));
         });
-        assert_eq!(
-            *targets.0.lock().unwrap(),
-            [verbatim_model::DEFECT_TARGET]
-        );
+        assert_eq!(*targets.0.lock().unwrap(), [verbatim_model::DEFECT_TARGET]);
     }
 }

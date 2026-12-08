@@ -63,12 +63,13 @@ Public API:
   pairs, `Toggle`), `SettingId`, `SettingValue`, `SynthId`, `SynthChoice` —
   NVDA's driver-setting model, the source the settings GUI generates its
   controls from. Label fields are Fluent message ids, never display text.
-- `Setting`, `SettingLabel`, `LabelKey` — a driver's setting as the
-  settings dialog shows it: `Setting::parse` takes its descriptor and
-  parses its label key once, where the speech manager takes the driver's
-  settings, into `SettingLabel::Message`, whose `LabelKey` is made only
-  for a key that names a message, or `Unlabelled` for a key that is empty
-  or names none, logged there once as the driver's miss.
+- `Setting`, `SettingLabel` — a driver's setting as the settings dialog
+  shows it: `Setting::parse` takes its descriptor and parses its label
+  key once, where the speech manager takes the driver's settings, into
+  `SettingLabel::Message` for a key that names a message, or
+  `Unlabelled` for a key that is empty or names none, logged there once
+  as the driver's miss. The setting's fields are private, so only the
+  parse pairs a label with its descriptor.
   `Setting::label_text` is the message, or the setting's id.
 - `SynthRegistry`, `SynthFactory` — drivers registered by id, built on
   demand, switchable at runtime.

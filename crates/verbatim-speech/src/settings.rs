@@ -163,17 +163,16 @@ impl Setting {
     /// [`SettingLabel::Unlabelled`].
     #[must_use]
     pub fn parse(descriptor: SettingDescriptor) -> Self {
-        let label = match LabelKey::parse(descriptor.label_key()) {
-            Some(key) => SettingLabel::Message(key),
-            None => {
-                tracing::warn!(
-                    target: "verbatim::speech",
-                    setting = %descriptor.id(),
-                    key = descriptor.label_key(),
-                    "a synthesizer's setting names no label message; it is shown by its id"
-                );
-                SettingLabel::Unlabelled
-            }
+        let label = if verbatim_i18n::loader().has(descriptor.label_key()) {
+            SettingLabel::Message
+        } else {
+            tracing::warn!(
+                target: "verbatim::speech",
+                setting = %descriptor.id(),
+                key = descriptor.label_key(),
+                "a synthesizer's setting names no label message; it is shown by its id"
+            );
+            SettingLabel::Unlabelled
         };
         Self { descriptor, label }
     }
@@ -195,40 +194,22 @@ impl Setting {
     #[must_use]
     pub fn label_text(&self) -> String {
         match &self.label {
-            SettingLabel::Message(key) => key.text(),
+            SettingLabel::Message => verbatim_i18n::loader().get(self.descriptor.label_key()),
             SettingLabel::Unlabelled => self.descriptor.id().to_string(),
         }
     }
 }
 
-/// A setting's label, parsed from the driver's `label_key`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A setting's label, parsed from the driver's `label_key`, which its
+/// [`Setting`]'s descriptor holds. Only [`Setting::parse`] pairs one with a
+/// descriptor, as the setting's fields are private.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingLabel {
-    /// The key names a message.
-    Message(LabelKey),
+    /// The key names a message of Verbatim's own.
+    Message,
     /// The key is empty or names no message: the setting is shown by its
-    /// id, which its [`Setting`]'s descriptor holds.
+    /// id.
     Unlabelled,
-}
-
-/// A label key that names a message of Verbatim's own: its only
-/// constructor checks that the message exists.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LabelKey(String);
-
-impl LabelKey {
-    /// `key`, when it names a message.
-    fn parse(key: &str) -> Option<Self> {
-        verbatim_i18n::loader()
-            .has(key)
-            .then(|| Self(key.to_owned()))
-    }
-
-    /// The message's text.
-    #[must_use]
-    pub fn text(&self) -> String {
-        verbatim_i18n::loader().get(&self.0)
-    }
 }
 
 #[cfg(test)]
@@ -246,10 +227,7 @@ mod tests {
             })
         };
         let labelled = toggle("setting-rate-boost");
-        assert_eq!(
-            labelled.label(),
-            &SettingLabel::Message(LabelKey("setting-rate-boost".to_owned()))
-        );
+        assert_eq!(labelled.label(), &SettingLabel::Message);
         assert_eq!(labelled.label_text(), "Rate boos&t");
         for key in ["", "no-such-message"] {
             let unlabelled = toggle(key);

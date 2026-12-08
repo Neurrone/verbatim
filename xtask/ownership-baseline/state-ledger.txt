@@ -1205,18 +1205,18 @@ GuiCore.switching: std::cell::Cell<bool> -- owner
 GuiCore.list_buttons: RefCell<Option<ListDialogButtons>> -- owner
 
 ## crates/verbatim-gui/src/lifecycle.rs
-Lifecycle.menu_open: bool -- known-copy a flag beside Lifecycle.shell_list; the GUI's one lifecycle state value should own whether the menu is open
-Lifecycle.settings_open: bool -- known-copy a flag beside Lifecycle.shell_list; the GUI's one lifecycle state value should own whether the settings dialog is open
-Lifecycle.shell_list: ShellList -- owner
-Lifecycle.message_boxes: u32 -- owner
-Lifecycle.shutting_down: bool -- known-copy a flag beside Lifecycle.shell_list; the GUI's one lifecycle state value should own the shutdown stage
+Stage::Running.menu_open: bool -- owner
+Stage::Running.settings_open: bool -- owner
+Stage::Running.shell_list: ShellList -- owner
+Lifecycle.stage: Stage -- owner
+Lifecycle.boxes: Rc<()> -- owner
 
 ## crates/verbatim-gui/src/list_dialog.rs
 ListDialogButtons.callbacks: Vec<OnActivate> -- owner
 
 ## crates/verbatim-gui/src/settings.rs
 SpeechControls.generation: u32 -- owner
-SpeechControls.descriptors: Vec<SettingDescriptor> -- owner
+SpeechControls.settings: Vec<Setting> -- owner
 SpeechControls.last_change: u64 -- owner
 SpeechControls.outstanding: Vec<(SettingId, u64, SettingValue)> -- request-table
 
@@ -1931,7 +1931,7 @@ Mirror.state: Mutex<Description> -- owner
 Mirror.answered: Mutex<Option<Answered>> -- owner
 Description.synths: Vec<SynthChoice> -- owner
 Description.active: SynthChoice -- owner
-Description.descriptors: Vec<SettingDescriptor> -- owner
+Description.settings: Vec<Setting> -- owner
 Description.values: Vec<(SettingId, SettingValue)> -- owner
 
 ## crates/verbatim-speech/src/manager.rs
@@ -1967,6 +1967,8 @@ SettingDescriptor::Choice.label_key: String -- owner
 SettingDescriptor::Choice.options: Vec<(String, String)> -- configuration
 SettingDescriptor::Toggle.id: SettingId -- owner
 SettingDescriptor::Toggle.label_key: String -- owner
+Setting.descriptor: SettingDescriptor -- owner
+Setting.label: SettingLabel -- owner
 
 ## crates/verbatim-speech/src/theme.rs
 ActiveTheme.theme: Theme -- owner
@@ -2125,7 +2127,6 @@ HostedSynth.exe: PathBuf -- configuration
 HostedSynth.synth: SynthId -- configuration
 HostedSynth.description: HostDescription -- configuration
 HostedSynth.host: Option<Host> -- handle
-HostedSynth.values_changed: bool -- known-copy a flag beside HostedSynth.host: whether the speech manager has been told the new host's values, which the manager's record of the voice's values owns
 Host.commands: EventWriter -- owner
 Host.replies: EventReader -- owner
 Host.read: VecDeque<FromHost> -- owner
