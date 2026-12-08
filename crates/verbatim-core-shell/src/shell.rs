@@ -323,7 +323,7 @@ impl<W: Windows> CoreShell<W> {
                     tracing::warn!(?generation, %error,
                         "a child's exit cannot be awaited; it is ended");
                     if let Err(error) = child.terminate(ENDED_BY_CORE) {
-                        tracing::warn!(?generation, %error, "a child could not be ended");
+                        tracing::error!(target: DEFECT_TARGET, ?generation, %error, "a child could not be ended");
                     }
                     None
                 }
@@ -484,7 +484,7 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
                 match ended {
                     Some(Ok(())) => {}
                     Some(Err(error)) => {
-                        tracing::warn!(?generation, %error, "a child could not be ended");
+                        tracing::error!(target: DEFECT_TARGET, ?generation, %error, "a child could not be ended");
                     }
                     None => tracing::warn!(?generation, "an end of a child no longer held"),
                 }
