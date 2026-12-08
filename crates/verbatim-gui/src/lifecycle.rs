@@ -221,10 +221,7 @@ impl Lifecycle {
 
     /// Records that the modal message box `shown` closed, and says what to
     /// do with the frame.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the box's return consumes it, so it returns once"
-    )]
+    #[must_use]
     pub fn message_box_closed(&self, shown: BoxShown) -> Frame {
         drop(shown);
         self.frame_after_popup()

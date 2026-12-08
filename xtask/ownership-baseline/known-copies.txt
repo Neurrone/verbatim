@@ -14,10 +14,6 @@ crates/verbatim-core/src/state.rs SrState.run_executed
 crates/verbatim-core/src/terminal_model.rs TerminalModel.mark_lines
 crates/verbatim-core/src/terminal_model.rs TerminalModel.pending_mark
 crates/verbatim-core/src/terminal_model.rs TerminalModel.places
-crates/verbatim-gui/src/lifecycle.rs Lifecycle.menu_open
-crates/verbatim-gui/src/lifecycle.rs Lifecycle.settings_open
-crates/verbatim-gui/src/lifecycle.rs Lifecycle.shutting_down
 crates/verbatim-outpost/src/outpost/mod.rs Context.named
-crates/verbatim-synth-hosted/src/lib.rs HostedSynth.values_changed
 crates/verbatim-text/src/terminal_reading.rs TerminalReader.focused
 crates/verbatim-text/src/terminal_reading.rs TerminalReader.settings

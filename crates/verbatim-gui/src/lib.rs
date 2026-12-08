@@ -368,6 +368,10 @@ impl GuiCore {
     /// A native modal box titled `title` is about to show
     /// ([`native_modal_shown`]): the native layer's guard holds what this
     /// returns until the box returns.
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "cxx hands an opaque Rust type to C++ only boxed"
+    )]
     fn native_modal_shown(&self, title: &str) -> Box<BoxShown> {
         Box::new(native_modal_shown(&self.lifecycle.borrow(), title))
     }
@@ -376,8 +380,8 @@ impl GuiCore {
     /// ([`native_modal_returned`]); the frame is hidden when nothing needs
     /// it any more.
     #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the box's return consumes it, so it returns once"
+        clippy::boxed_local,
+        reason = "cxx hands an opaque Rust type back from C++ only boxed"
     )]
     fn native_modal_returned(&self, shown: Box<BoxShown>, title: &str, returned_after_ms: u64) {
         let after =
@@ -1063,7 +1067,7 @@ mod tests {
             *acts.0.borrow(),
             ["focus the message boxes", "BlockedByMessageBox"]
         );
-        lifecycle.message_box_closed(shown);
+        assert_eq!(lifecycle.message_box_closed(shown), Frame::Hide);
         let acts = Acts::default();
         exit_chosen(lifecycle.request_exit(), &acts);
         assert_eq!(*acts.0.borrow(), ["QuitRequested"]);
