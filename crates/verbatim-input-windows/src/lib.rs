@@ -337,7 +337,7 @@ impl InputHook {
                 let _ = join.join();
                 Err(error)
             }
-            Err(_) => {
+            Err(mpsc::RecvError) => {
                 let _ = join.join();
                 Err(io::Error::other(
                     "hook thread exited before reporting readiness",
