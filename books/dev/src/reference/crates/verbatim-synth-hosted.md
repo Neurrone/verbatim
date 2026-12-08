@@ -125,9 +125,8 @@ host had. A value the new host refuses (a voice since uninstalled) is
 logged and replaced by the value the new host described itself with, so
 the values `setting` answers, which the settings dialog shows and OK
 saves, are always those the running host has: the ones it described at
-start, and each it accepted since; when they differ from the last host's,
-`take_values_changed` says so once, and the speech manager reads them into
-its mirror after the utterance. Any other failure while restoring
+start, and each it accepted since; the speech manager reads them after
+each utterance and writes its mirror when they differ from it. Any other failure while restoring
 ends the new host too, so none of its replies can reach a later request,
 and leaves the values as they were, to give the next host. Only the new
 host's values are taken from its description; its settings and

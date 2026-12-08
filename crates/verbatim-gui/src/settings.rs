@@ -7,8 +7,8 @@
 //! index, which [`SpeechControls`] turns into setting values.
 
 use verbatim_speech::{
-    SettingDescriptor, SettingId, SettingValue, SettingsAnswer, SpeechSettingsHost, SynthChoice,
-    SynthId,
+    Setting, SettingDescriptor, SettingId, SettingValue, SettingsAnswer, SpeechSettingsHost,
+    SynthChoice, SynthId,
 };
 
 use crate::bridge::ffi;
@@ -57,14 +57,14 @@ pub(crate) enum ControlChange {
     Toggle(bool),
 }
 
-/// The Speech page's current controls: the descriptors they were built from, so
+/// The Speech page's current controls: the settings they were built from, so
 /// a change reported by index becomes a setting value, and each change
 /// sent and not yet answered by the synth thread
 /// (`books/dev/src/explanation/design/ownership.md`).
 #[derive(Debug, Default)]
 pub(crate) struct SpeechControls {
     generation: u32,
-    descriptors: Vec<SettingDescriptor>,
+    settings: Vec<Setting>,
     /// The number of the last change sent.
     last_change: u64,
     /// Each setting changed and not yet answered: its latest change's
@@ -91,7 +91,7 @@ impl SpeechControls {
     pub(crate) fn rebuild(&mut self, host: &dyn SpeechSettingsHost) -> ffi::SpeechPage {
         self.generation = self.generation.wrapping_add(1);
         self.outstanding.clear();
-        self.descriptors = host.setting_descriptors();
+        self.settings = host.settings();
         let group = verbatim_i18n::t!("speech-synthesizer-group");
         ffi::SpeechPage {
             generation: self.generation,
@@ -100,9 +100,9 @@ impl SpeechControls {
             synthesizer_name: host.active_synthesizer().display_name,
             change: verbatim_i18n::t!("speech-change-synth"),
             controls: self
-                .descriptors
+                .settings
                 .iter()
-                .map(|descriptor| control(descriptor, host.setting(descriptor.id()).as_ref()))
+                .map(|setting| control(setting, host.setting(setting.descriptor().id()).as_ref()))
                 .collect(),
         }
     }
@@ -118,7 +118,7 @@ impl SpeechControls {
         if generation != self.generation {
             return None;
         }
-        let descriptor = self.descriptors.get(index)?;
+        let descriptor = self.settings.get(index)?.descriptor();
         let value = match (descriptor, change) {
             (SettingDescriptor::Numeric { .. }, ControlChange::Number(value)) => {
                 SettingValue::Number(value)
@@ -173,8 +173,9 @@ impl SpeechControls {
                 continue;
             }
             let Some((control, descriptor)) = self
-                .descriptors
+                .settings
                 .iter()
+                .map(Setting::descriptor)
                 .enumerate()
                 .find(|(_, descriptor)| *descriptor.id() == id)
             else {
@@ -209,12 +210,13 @@ fn control_value(descriptor: &SettingDescriptor, value: &SettingValue) -> Option
     }
 }
 
-/// The widget description for `descriptor`, showing the driver's `value`.
+/// The widget description for `setting`, showing the driver's `value`.
 /// A value that does not fit the descriptor is the driver's error: it is
 /// logged and the control shown empty (a slider at its minimum, no option
-/// chosen, unchecked). A label key with no message is logged and the
-/// setting's id shown in its place.
-fn control(descriptor: &SettingDescriptor, value: Option<&SettingValue>) -> ffi::SettingControl {
+/// chosen, unchecked). The label was parsed once, where the speech manager
+/// took the driver's settings: an unlabelled setting is shown by its id.
+fn control(setting: &Setting, value: Option<&SettingValue>) -> ffi::SettingControl {
+    let descriptor = setting.descriptor();
     let shown = value
         .as_ref()
         .and_then(|value| control_value(descriptor, value));
@@ -226,10 +228,7 @@ fn control(descriptor: &SettingDescriptor, value: Option<&SettingValue>) -> ffi:
             "the synthesizer's value does not fit its setting"
         );
     }
-    let label = verbatim_i18n::message(descriptor.label_key()).unwrap_or_else(|| {
-        tracing::error!(target: verbatim_model::DEFECT_TARGET, key = descriptor.label_key(), "a setting's label has no message");
-        descriptor.id().to_string()
-    });
+    let label = setting.label_text();
     let mut control = ffi::SettingControl {
         kind: ffi::ControlKind::Slider,
         name: String::new(),
@@ -380,8 +379,8 @@ mod tests {
             *self.active.lock().unwrap() = id.clone();
             done.answer(Ok(()));
         }
-        fn setting_descriptors(&self) -> Vec<SettingDescriptor> {
-            vec![
+        fn settings(&self) -> Vec<Setting> {
+            [
                 SettingDescriptor::Choice {
                     id: SettingId::new("voice"),
                     label_key: "setting-voice".into(),
@@ -396,6 +395,8 @@ mod tests {
                     label_key: "setting-rate-boost".into(),
                 },
             ]
+            .map(Setting::parse)
+            .to_vec()
         }
         fn setting(&self, id: &SettingId) -> Option<SettingValue> {
             match id.0.as_str() {
@@ -523,12 +524,37 @@ mod tests {
             id: SettingId::new("rate-boost"),
             label_key: "setting-rate-boost".into(),
         };
+        let (rate, voice, boost) = (
+            Setting::parse(rate),
+            Setting::parse(voice),
+            Setting::parse(boost),
+        );
         assert_eq!(control(&rate, Some(&SettingValue::Number(150))).value, 100);
         assert_eq!(control(&rate, None).value, 0);
         assert_eq!(control(&rate, Some(&SettingValue::Toggle(true))).value, 0);
         let gone = SettingValue::Choice("david".into());
         assert_eq!(control(&voice, Some(&gone)).selection, -1);
         assert!(!control(&boost, Some(&SettingValue::Number(1))).checked);
+    }
+
+    /// A driver's setting whose label key is empty or names no message is
+    /// shown labelled by its id; one that names a message, by the message.
+    #[test]
+    fn a_setting_without_a_message_is_labelled_by_its_id() {
+        let toggle = |label_key: &str| SettingDescriptor::Toggle {
+            id: SettingId::new("rate-boost"),
+            label_key: label_key.to_owned(),
+        };
+        let toggle = |label_key: &str| Setting::parse(toggle(label_key));
+        assert_eq!(control(&toggle(""), None).label, "rate-boost");
+        assert_eq!(
+            control(&toggle("no-such-message"), None).label,
+            "rate-boost"
+        );
+        assert_eq!(
+            control(&toggle("setting-rate-boost"), None).label,
+            "Rate boos&t"
+        );
     }
 
     #[test]
@@ -682,23 +708,25 @@ mod tests {
         fn exit(&self, _: &tracing::span::Id) {}
     }
 
-    /// A driver value that does not fit its setting, and a label with no
-    /// message, are Verbatim's own defects, every driver being Verbatim's:
-    /// both are logged where the end-to-end suite fails a run on them.
+    /// A driver value that does not fit its setting is Verbatim's own
+    /// defect, every driver being Verbatim's: it is logged where the
+    /// end-to-end suite fails a run on it. A label with no message was
+    /// parsed and logged where the speech manager took the driver's
+    /// settings, so showing it logs nothing.
     #[test]
-    fn a_value_that_does_not_fit_and_a_missing_label_are_logged_as_defects() {
-        let descriptor = SettingDescriptor::Choice {
+    fn a_value_that_does_not_fit_is_logged_as_a_defect() {
+        let setting = Setting::parse(SettingDescriptor::Choice {
             id: SettingId::new("voice"),
             label_key: "setting-no-such-label".into(),
             options: vec![("hazel".into(), "Microsoft Hazel".into())],
-        };
+        });
         let targets = std::sync::Arc::new(Targets::default());
         tracing::subscriber::with_default(std::sync::Arc::clone(&targets), || {
-            control(&descriptor, Some(&SettingValue::Number(3)));
+            control(&setting, Some(&SettingValue::Number(3)));
         });
         assert_eq!(
             *targets.0.lock().unwrap(),
-            [verbatim_model::DEFECT_TARGET, verbatim_model::DEFECT_TARGET]
+            [verbatim_model::DEFECT_TARGET]
         );
     }
 }

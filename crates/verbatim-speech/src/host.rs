@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::driver::SynthError;
 use crate::inbox::SpeechInbox;
 use crate::manager::QueueEvent;
-use crate::settings::{SettingDescriptor, SettingId, SettingValue, SynthChoice, SynthId};
+use crate::settings::{Setting, SettingDescriptor, SettingId, SettingValue, SynthChoice, SynthId};
 use crate::{SettingsAnswer, SettingsAnswered, SpeechSettingsHost, SwitchDone};
 
 /// The speech section of the settings, owned by the synth thread
@@ -51,12 +51,12 @@ pub(crate) struct Mirror {
 /// Where answers go, shared so it is called outside the mirror's lock.
 type Answered = Arc<dyn Fn(SettingsAnswer) + Send + Sync>;
 
-/// The active synthesizer, among the registered ones, with its settings'
-/// descriptors and values.
+/// The active synthesizer, among the registered ones, with its settings,
+/// their labels parsed, and their values.
 pub(crate) struct Description {
     pub(crate) synths: Vec<SynthChoice>,
     pub(crate) active: SynthChoice,
-    pub(crate) descriptors: Vec<SettingDescriptor>,
+    pub(crate) settings: Vec<Setting>,
     pub(crate) values: Vec<(SettingId, SettingValue)>,
 }
 
@@ -85,6 +85,17 @@ impl Mirror {
     /// The synth thread: the driver's values, as just read from it.
     pub(crate) fn set_values(&self, values: Vec<(SettingId, SettingValue)>) {
         self.write(|state| state.values = values);
+    }
+
+    /// The synth thread: the driver's values, as just read from it after a
+    /// call that can change them by themselves, as a hosted driver's new
+    /// host does when it refuses a value; written only when they differ.
+    pub(crate) fn refresh_values(&self, values: Vec<(SettingId, SettingValue)>) {
+        self.write(|state| {
+            if state.values != values {
+                state.values = values;
+            }
+        });
     }
 
     /// The synth thread: answers change `change` with the driver's
@@ -129,13 +140,13 @@ impl SettingsHost {
 
 /// Validates a value against the descriptor with the given id, returning the
 /// descriptor-appropriate [`SynthError::Setting`] when it does not fit.
-pub(crate) fn validate(
-    descriptors: &[SettingDescriptor],
+pub(crate) fn validate<'a>(
+    descriptors: impl IntoIterator<Item = &'a SettingDescriptor>,
     id: &SettingId,
     value: &SettingValue,
 ) -> Result<(), SynthError> {
     let descriptor = descriptors
-        .iter()
+        .into_iter()
         .find(|descriptor| descriptor.id() == id)
         .ok_or_else(|| SynthError::Setting(format!("unknown setting {id}")))?;
     match (descriptor, value) {
@@ -187,8 +198,8 @@ impl SpeechSettingsHost for SettingsHost {
         }
     }
 
-    fn setting_descriptors(&self) -> Vec<SettingDescriptor> {
-        self.mirror.read(|state| state.descriptors.clone())
+    fn settings(&self) -> Vec<Setting> {
+        self.mirror.read(|state| state.settings.clone())
     }
 
     fn setting(&self, id: &SettingId) -> Option<SettingValue> {
@@ -208,7 +219,7 @@ impl SpeechSettingsHost for SettingsHost {
         change: u64,
     ) -> Result<(), SynthError> {
         self.mirror
-            .read(|state| validate(&state.descriptors, id, &value))?;
+            .read(|state| validate(state.settings.iter().map(Setting::descriptor), id, &value))?;
         self.post(QueueEvent::ApplySetting {
             id: id.clone(),
             value,

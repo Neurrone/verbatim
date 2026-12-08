@@ -43,6 +43,7 @@
 #include <exception>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -178,16 +179,18 @@ LRESULT CALLBACK RecordMessageBox(int code, WPARAM wParam, LPARAM lParam) {
 // tells Rust the box titled `title` is about to show, and, as it goes out
 // of scope, how long it took to return, timed on the steady clock: its
 // modal loop runs inside Windows, so a stall of the GUI thread around it
-// shows only here. Rust counts it in its lifecycle, which refuses the
-// settings dialog and Exit while one is up, as NVDA does for every box it
-// shows modally, and hides the frame on its return when nothing needs it.
+// shows only here. Rust counts it in its lifecycle while the guard holds
+// the BoxShown Rust returned, which it hands back at the box's return: the
+// lifecycle refuses the settings dialog and Exit while one is up, as NVDA
+// does for every box it shows modally, and hides the frame on its return
+// when nothing needs it.
 // Its window is recorded, from its first activation until it returns, for
 // a refusal to raise and focus; a box shown from inside this one's loop
 // has dropped its own window by the time this one returns.
 class NativeModal {
 public:
     explicit NativeModal(const wxString& title)
-        : title_(Utf8(title)), shown_(std::chrono::steady_clock::now()) {
+        : title_(Utf8(title)), since_(std::chrono::steady_clock::now()) {
         if (g_shell == nullptr) {
             return;
         }
@@ -196,29 +199,34 @@ public:
             g_message_box_hook =
                 ::SetWindowsHookExW(WH_CBT, RecordMessageBox, nullptr, ::GetCurrentThreadId());
         }
-        g_shell->core.native_modal_shown(title_);
+        shown_.emplace(g_shell->core.native_modal_shown(title_));
     }
     ~NativeModal() {
         if (g_message_box_hook != nullptr) {
             ::UnhookWindowsHookEx(g_message_box_hook);
             g_message_box_hook = nullptr;
         }
-        if (g_shell == nullptr) {
+        // Without the shell, the BoxShown, if any, is dropped with the
+        // guard, which releases its count.
+        if (g_shell == nullptr || !shown_) {
             return;
         }
         g_shell->message_boxes.resize(boxes_before_);
-        const auto elapsed = std::chrono::steady_clock::now() - shown_;
+        const auto elapsed = std::chrono::steady_clock::now() - since_;
         g_shell->core.native_modal_returned(
-            title_, static_cast<std::uint64_t>(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+            std::move(*shown_), title_,
+            static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
     }
     NativeModal(const NativeModal&) = delete;
     NativeModal& operator=(const NativeModal&) = delete;
 
 private:
     std::string title_;
-    std::chrono::steady_clock::time_point shown_;
+    std::chrono::steady_clock::time_point since_;
     std::size_t boxes_before_ = 0;
+    // What Rust returned as the box showed, handed back at its return.
+    std::optional<rust::Box<BoxShown>> shown_;
 };
 
 // Ends the native modal loops on the GUI thread, which EndModal cannot: the

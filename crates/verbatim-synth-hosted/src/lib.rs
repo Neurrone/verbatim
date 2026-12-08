@@ -108,10 +108,6 @@ pub struct HostedSynth {
     synth: SynthId,
     description: HostDescription,
     host: Option<Host>,
-    /// A new host's values differ from those the last one had, and the
-    /// speech manager has not yet been told
-    /// ([`take_values_changed`](SynthDriver::take_values_changed)).
-    values_changed: bool,
 }
 
 /// One running host process.
@@ -182,7 +178,6 @@ impl HostedSynth {
             synth,
             description,
             host: Some(host),
-            values_changed: false,
         })
     }
 
@@ -238,7 +233,6 @@ impl HostedSynth {
                     Err(error) => return Err(error),
                 }
             }
-            self.values_changed |= values != self.description.values;
             self.description.values = values;
             host
         };
@@ -543,12 +537,6 @@ impl SynthDriver for HostedSynth {
 
     fn places_marks(&self) -> bool {
         self.description.places_marks
-    }
-
-    /// Whether a new host, started since this was last asked, refused a
-    /// value, so its values differ from those the last host had.
-    fn take_values_changed(&mut self) -> bool {
-        std::mem::take(&mut self.values_changed)
     }
 
     fn changes_pitch(&self) -> bool {

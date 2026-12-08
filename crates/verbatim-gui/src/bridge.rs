@@ -27,6 +27,7 @@
 
 use std::marker::PhantomData;
 
+use crate::lifecycle::BoxShown;
 use crate::{GuiCore, next_category, route_settings_key};
 
 /// Proof that the code holding it runs on the GUI thread, and so may call
@@ -649,13 +650,24 @@ pub(crate) mod ffi {
         fn menu_chosen(self: &GuiCore, choice: MenuChoice);
         /// A dialog closed and was destroyed.
         fn dialog_closed(self: &GuiCore, dialog: DialogKind);
+        /// A modal box shown and not yet returned, which the C++ layer's
+        /// `NativeModal` guard holds while its box is up.
+        type BoxShown;
+
         /// A native modal box titled `title` (a message box, a task dialog
         /// or the system's file dialog), shown inside the C++ layer's
-        /// `NativeModal` guard, is about to show: while one is up, the
-        /// settings dialog and Exit are refused, as NVDA refuses them.
-        fn native_modal_shown(self: &GuiCore, title: &str);
-        /// That box returned after `returned_after_ms` milliseconds.
-        fn native_modal_returned(self: &GuiCore, title: &str, returned_after_ms: u64);
+        /// `NativeModal` guard, is about to show: while what this returns
+        /// lives, the settings dialog and Exit are refused, as NVDA
+        /// refuses them.
+        fn native_modal_shown(self: &GuiCore, title: &str) -> Box<BoxShown>;
+        /// That box, `shown`, returned after `returned_after_ms`
+        /// milliseconds.
+        fn native_modal_returned(
+            self: &GuiCore,
+            shown: Box<BoxShown>,
+            title: &str,
+            returned_after_ms: u64,
+        );
 
         /// The Speech page, built afresh from the settings host.
         fn speech_page(self: &GuiCore) -> SpeechPage;

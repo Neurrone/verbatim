@@ -72,7 +72,7 @@ use crate::events::SpeechEvents;
 use crate::host::{Description, Mirror, SpeechSettingsStore};
 use crate::inbox::{self, QueueItem, SpeechInbox, SpeechInboxTaker};
 use crate::registry::SynthRegistry;
-use crate::settings::{SettingId, SettingValue, SynthChoice, SynthId};
+use crate::settings::{Setting, SettingId, SettingValue, SynthChoice, SynthId};
 use crate::theme::{ActiveTheme, ThemeHandle, ThemePresenter};
 use crate::trim::Trimmer;
 use crate::{SettingsHost, SwitchDone};
@@ -1214,11 +1214,11 @@ impl SynthThread {
                     run_job(self.driver.as_mut(), lane, events, &job);
                     // A hosted driver's values change by themselves when a
                     // new host refuses one: the mirror, which the settings
-                    // dialog shows, is written again from the driver.
-                    if self.driver.take_values_changed() {
-                        self.mirror
-                            .set_values(snapshot_values(self.driver.as_ref()));
-                    }
+                    // dialog shows, is compared with the driver's values
+                    // and written when they differ. Every other command
+                    // writes it from the driver already.
+                    self.mirror
+                        .refresh_values(snapshot_values(self.driver.as_ref()));
                     let _ = inbox::post(queue_tx, QueueEvent::SynthFinished);
                 }
                 SynthCommand::SetSetting { id, value, change } => {
@@ -1287,7 +1287,11 @@ fn describe(registry: &SynthRegistry, driver: &dyn SynthDriver) -> Result<Descri
     Ok(Description {
         synths: registry.choices(),
         active: choice_of(registry, driver)?,
-        descriptors: driver.supported_settings(),
+        settings: driver
+            .supported_settings()
+            .into_iter()
+            .map(Setting::parse)
+            .collect(),
         values: snapshot_values(driver),
     })
 }
@@ -1356,7 +1360,7 @@ fn apply_saved_settings(driver: &mut dyn SynthDriver, saved: &[(SettingId, Setti
         let Some((_, value)) = saved.iter().find(|(saved_id, _)| saved_id == id) else {
             continue;
         };
-        let applied = crate::host::validate(std::slice::from_ref(&descriptor), id, value)
+        let applied = crate::host::validate(std::iter::once(&descriptor), id, value)
             .and_then(|()| driver.set_setting(id, value.clone()));
         if let Err(error) = applied {
             warn!(

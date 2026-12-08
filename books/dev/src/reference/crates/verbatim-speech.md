@@ -15,9 +15,8 @@ Public API:
   says `false` never sees a mark (see the mark fallback below).
   `changes_pitch` (default `false`) says whether it speaks a pitch change
   itself; a driver that says `false` never sees one (see "Pitch changes"
-  below). `take_values_changed` (default `false`) says, once, that the
-  driver's values changed by themselves, as a hosted driver's do when a
-  new host refuses a value it is given.
+  below). A driver's values may change by themselves during `speak`, as
+  a hosted driver's do when a new host refuses a value it is given.
 - `SynthSink` — receives the driver's output: `push_pcm(format, samples)`
   takes interleaved 16-bit PCM in whatever format the driver produces and
   returns `ControlFlow::Break` to request cooperative cancellation, and
@@ -64,6 +63,13 @@ Public API:
   pairs, `Toggle`), `SettingId`, `SettingValue`, `SynthId`, `SynthChoice` —
   NVDA's driver-setting model, the source the settings GUI generates its
   controls from. Label fields are Fluent message ids, never display text.
+- `Setting`, `SettingLabel`, `LabelKey` — a driver's setting as the
+  settings dialog shows it: `Setting::parse` takes its descriptor and
+  parses its label key once, where the speech manager takes the driver's
+  settings, into `SettingLabel::Message`, whose `LabelKey` is made only
+  for a key that names a message, or `Unlabelled` for a key that is empty
+  or names none, logged there once as the driver's miss.
+  `Setting::label_text` is the message, or the setting's id.
 - `SynthRegistry`, `SynthFactory` — drivers registered by id, built on
   demand, switchable at runtime.
 - `SpeechManager` — `new(SpeechManagerConfig)`, which starts the mixer
@@ -326,9 +332,9 @@ to the synth thread as commands, in order. The synth thread owns the
 speech section of the settings, the committed values and whether the
 active synthesizer is the user's choice, and alone writes the mirror of
 descriptors and values that `SettingsHost` reads, so GUI reads never hop
-threads. After each utterance, a driver whose values changed by
-themselves (`take_values_changed`) has them read into the mirror, so the
-settings dialog shows what the driver uses. A commit reads every value from the driver and saves them, as
+threads. After each utterance, the driver's values are read and written
+into the mirror when they differ from it, as a hosted driver's do when a
+new host refuses one, so the settings dialog shows what the driver uses. A commit reads every value from the driver and saves them, as
 NVDA saves the driver's own values; a switch that succeeds makes the new
 synthesizer the user's choice, with its values as it started as the
 committed ones. The active synthesizer's name is the registry's, which

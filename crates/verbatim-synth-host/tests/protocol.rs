@@ -360,11 +360,6 @@ fn a_value_a_new_host_refuses_is_answered_as_the_new_hosts_own() {
         "at the new host's own rate"
     );
     assert_eq!(synth.setting(&rate), Some(SettingValue::Number(0)));
-    assert!(
-        synth.take_values_changed(),
-        "the speech manager is told, to write its mirror again"
-    );
-    assert!(!synth.take_values_changed(), "once");
 }
 
 fn sequence(id: u64, text: &str) -> SpeechSequence {

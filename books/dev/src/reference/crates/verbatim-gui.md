@@ -125,13 +125,19 @@ The private modules:
   `native_modal_returned`, the latter with the milliseconds it took on the
   steady clock. Both log the box, so a stall of the GUI thread around one
   can be measured in Verbatim's log; the box is counted in the lifecycle
-  on that one path, so none can be shown uncounted, as NVDA counts every
+  on that one path, as the `BoxShown` that `native_modal_shown` returns
+  and the guard hands back to `native_modal_returned`, so none can be
+  shown uncounted or return twice, as NVDA counts every
   box it shows modally, its file dialog included; and its return hides the
   frame when nothing needs it any more, so the last of nested boxes to
   return hides it. wxWidgets' own dialogs (the Select Synthesizer dialog,
   a name prompt) are not counted.
 - `lifecycle` — the menu's and dialogs' lifecycle as one tested state
-  machine: the menu is popped once at a time; the settings dialog and the
+  machine, one stage value (running, with what is open, or shutting
+  down) beside the count of boxes up, which is the holders of one shared
+  `Rc` beyond the lifecycle's own, each `BoxShown` holding one. The module
+  is public and hidden from the documentation only so its `compile_fail`
+  doctests can name `BoxShown`. The menu is popped once at a time; the settings dialog and the
   shell item list are singletons, a second request focusing the open one;
   a list request during an enumeration is dropped; while a modal message
   box is up (`ShowMessage`'s, or any the C++ layer shows itself, such as
@@ -150,11 +156,10 @@ The private modules:
 - `settings` — the settings dialog's model, pure apart from reading the
   host: the categories (Speech, Theme, then Terminal), the Speech page
   generated
-  from the host's descriptors, each control built from its
-  `SettingDescriptor` and the driver's value (a value that does not fit
-  its setting is logged as the driver's error and the control shown
-  empty; a label key with no message is logged and the setting's id
-  shown), `SpeechControls`, which turns
+  from the host's settings, each control built from its `Setting` and
+  the driver's value (a value that does not fit its setting is logged as
+  the driver's error and the control shown empty; a setting the speech
+  manager parsed as unlabelled is shown by its id), `SpeechControls`, which turns
   a change reported by control index into a setting value (changes from a
   replaced set of controls, identified by a generation number, are
   ignored), the Select Synthesizer choice, which switches only to a

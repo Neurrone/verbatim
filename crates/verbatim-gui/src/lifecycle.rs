@@ -28,6 +28,11 @@
 //!
 //! The widget layer asks this machine what to do and carries the answer
 //! out; it never keeps its own copy of these facts.
+//!
+//! The module is public, and hidden from the documentation, only so that
+//! the doctests on [`BoxShown`] can show what does not compile.
+
+use std::rc::Rc;
 
 /// One of the GUI's modeless dialogs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +79,7 @@ pub(crate) enum OpenShellList {
 
 /// Whether the hidden frame should be hidden now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Frame {
+pub enum Frame {
     /// Hide it: nothing needs it as a visible owner any more.
     Hide,
     /// Keep it shown: a dialog it owns is still open.
@@ -82,106 +87,161 @@ pub(crate) enum Frame {
 }
 
 /// The state of the shell item list.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShellList {
-    #[default]
     Closed,
     Enumerating,
     Open,
 }
 
+/// Whether the GUI is running or shutting down, with what is open while it
+/// runs: shutdown closes everything, and nothing opens after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Running {
+        menu_open: bool,
+        settings_open: bool,
+        shell_list: ShellList,
+    },
+    ShuttingDown,
+}
+
 /// The GUI's menu and dialog lifecycle.
-#[derive(Debug, Default)]
-pub(crate) struct Lifecycle {
-    menu_open: bool,
-    settings_open: bool,
-    shell_list: ShellList,
-    /// The modal message boxes up, counted because one can be shown from
-    /// inside another's modal loop.
-    message_boxes: u32,
-    shutting_down: bool,
+#[derive(Debug)]
+pub struct Lifecycle {
+    stage: Stage,
+    /// Held once here and once by each [`BoxShown`]: the modal message
+    /// boxes up are the holders beyond this one, counted because one can
+    /// be shown from inside another's modal loop.
+    boxes: Rc<()>,
+}
+
+/// A modal message box shown and not yet returned: the C++ layer's
+/// `NativeModal` guard holds it while its box is up and hands it back at
+/// its return, which consumes it, so a box returns once and only after it
+/// was shown. Only [`Lifecycle::message_box_shown`] makes one:
+///
+/// ```compile_fail,E0451
+/// use verbatim_gui::lifecycle::BoxShown;
+///
+/// let _ = BoxShown { held: std::rc::Rc::new(()) };
+/// ```
+///
+/// and a box returns once:
+///
+/// ```compile_fail,E0382
+/// use verbatim_gui::lifecycle::Lifecycle;
+///
+/// let lifecycle = Lifecycle::new();
+/// let shown = lifecycle.message_box_shown();
+/// lifecycle.message_box_closed(shown);
+/// lifecycle.message_box_closed(shown);
+/// ```
+#[derive(Debug)]
+pub struct BoxShown {
+    held: Rc<()>,
 }
 
 impl Lifecycle {
     /// A lifecycle with nothing open.
-    pub(crate) fn new() -> Self {
-        Self::default()
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            stage: Stage::Running {
+                menu_open: false,
+                settings_open: false,
+                shell_list: ShellList::Closed,
+            },
+            boxes: Rc::new(()),
+        }
+    }
+
+    /// Whether a modal message box is up.
+    fn box_up(&self) -> bool {
+        Rc::strong_count(&self.boxes) > 1
     }
 
     /// Decides a request to pop the menu: true when it should be popped,
     /// which records it as up.
     pub(crate) fn request_menu(&mut self) -> bool {
-        if self.menu_open || self.shutting_down {
-            false
-        } else {
-            self.menu_open = true;
-            true
+        match &mut self.stage {
+            Stage::Running { menu_open, .. } if !*menu_open => {
+                *menu_open = true;
+                true
+            }
+            Stage::Running { .. } | Stage::ShuttingDown => false,
         }
     }
 
     /// Records that the menu closed, and says what to do with the frame.
     pub(crate) fn menu_closed(&mut self) -> Frame {
-        self.menu_open = false;
+        if let Stage::Running { menu_open, .. } = &mut self.stage {
+            *menu_open = false;
+        }
         self.frame_after_popup()
     }
 
     /// Decides a request to open the settings dialog. A `Create` answer
     /// records the dialog as open.
     pub(crate) fn request_settings(&mut self) -> OpenSettings {
-        if self.shutting_down {
-            OpenSettings::Ignore
-        } else if self.message_boxes > 0 {
-            OpenSettings::Blocked
-        } else if self.settings_open {
-            OpenSettings::FocusExisting
-        } else {
-            self.settings_open = true;
-            OpenSettings::Create
+        let box_up = self.box_up();
+        match &mut self.stage {
+            Stage::ShuttingDown => OpenSettings::Ignore,
+            Stage::Running { .. } if box_up => OpenSettings::Blocked,
+            Stage::Running {
+                settings_open: true,
+                ..
+            } => OpenSettings::FocusExisting,
+            Stage::Running { settings_open, .. } => {
+                *settings_open = true;
+                OpenSettings::Create
+            }
         }
     }
 
     /// Decides the menu's Exit.
     pub(crate) fn request_exit(&self) -> Exit {
-        if self.message_boxes > 0 {
+        if self.box_up() {
             Exit::Blocked
         } else {
             Exit::Quit
         }
     }
 
-    /// Records that a modal message box is about to be shown.
-    pub(crate) fn message_box_shown(&mut self) {
-        self.message_boxes = self.message_boxes.saturating_add(1);
+    /// Records that a modal message box is about to be shown: it is up
+    /// until the [`BoxShown`] returned is handed to
+    /// [`message_box_closed`](Self::message_box_closed), or dropped.
+    #[must_use]
+    pub fn message_box_shown(&self) -> BoxShown {
+        BoxShown {
+            held: Rc::clone(&self.boxes),
+        }
     }
 
-    /// Records that a modal message box shown through
-    /// [`message_box_shown`](Self::message_box_shown) closed, and says what
-    /// to do with the frame.
-    pub(crate) fn message_box_closed(&mut self) -> Frame {
-        // The native layer's guard pairs each return with its show; a
-        // return with none counted is a defect, logged, and leaves the count
-        // at zero.
-        self.message_boxes = self.message_boxes.checked_sub(1).unwrap_or_else(|| {
-            tracing::error!(
-                target: verbatim_model::DEFECT_TARGET,
-                "a native box returned that was not counted as shown"
-            );
-            0
-        });
+    /// Records that the modal message box `shown` closed, and says what to
+    /// do with the frame.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the box's return consumes it, so it returns once"
+    )]
+    pub fn message_box_closed(&self, shown: BoxShown) -> Frame {
+        drop(shown);
         self.frame_after_popup()
     }
 
     /// Decides a request for the shell item list. An `Enumerate` answer
     /// records the enumeration as in flight.
     pub(crate) fn request_shell_list(&mut self) -> OpenShellList {
-        match self.shell_list {
-            _ if self.shutting_down => OpenShellList::Ignore,
-            ShellList::Open => OpenShellList::FocusExisting,
-            ShellList::Enumerating => OpenShellList::Ignore,
-            ShellList::Closed => {
-                self.shell_list = ShellList::Enumerating;
-                OpenShellList::Enumerate
-            }
+        match &mut self.stage {
+            Stage::ShuttingDown => OpenShellList::Ignore,
+            Stage::Running { shell_list, .. } => match shell_list {
+                ShellList::Open => OpenShellList::FocusExisting,
+                ShellList::Enumerating => OpenShellList::Ignore,
+                ShellList::Closed => {
+                    *shell_list = ShellList::Enumerating;
+                    OpenShellList::Enumerate
+                }
+            },
         }
     }
 
@@ -189,23 +249,31 @@ impl Lifecycle {
     /// produced a list. Returns whether to present it; presenting records
     /// the list as open.
     pub(crate) fn shell_items_arrived(&mut self, found: bool) -> bool {
-        if self.shell_list != ShellList::Enumerating {
-            return false;
-        }
-        if found && !self.shutting_down {
-            self.shell_list = ShellList::Open;
-            true
-        } else {
-            self.shell_list = ShellList::Closed;
-            false
+        match &mut self.stage {
+            Stage::Running { shell_list, .. } if *shell_list == ShellList::Enumerating => {
+                *shell_list = if found {
+                    ShellList::Open
+                } else {
+                    ShellList::Closed
+                };
+                found
+            }
+            Stage::Running { .. } | Stage::ShuttingDown => false,
         }
     }
 
     /// Records that `dialog` closed, and says what to do with the frame.
     pub(crate) fn closed(&mut self, dialog: Dialog) -> Frame {
-        match dialog {
-            Dialog::Settings => self.settings_open = false,
-            Dialog::ShellList => self.shell_list = ShellList::Closed,
+        if let Stage::Running {
+            settings_open,
+            shell_list,
+            ..
+        } = &mut self.stage
+        {
+            match dialog {
+                Dialog::Settings => *settings_open = false,
+                Dialog::ShellList => *shell_list = ShellList::Closed,
+            }
         }
         self.frame_after_popup()
     }
@@ -213,25 +281,32 @@ impl Lifecycle {
     /// What to do with the frame once a popup, the menu or a dialog, is
     /// gone.
     pub(crate) fn frame_after_popup(&self) -> Frame {
-        if self.menu_open
-            || self.settings_open
-            || self.shell_list == ShellList::Open
-            || self.message_boxes > 0
-        {
+        let open = match self.stage {
+            Stage::Running {
+                menu_open,
+                settings_open,
+                shell_list,
+            } => menu_open || settings_open || shell_list == ShellList::Open,
+            Stage::ShuttingDown => false,
+        };
+        if open || self.box_up() {
             Frame::Keep
         } else {
             Frame::Hide
         }
     }
 
-    /// Records that shutdown began: every later request is ignored. A
-    /// message box still up is closed by the shutdown and records its own
-    /// close.
+    /// Records that shutdown began: every later request is ignored, and
+    /// the menu and dialogs are no longer open. A message box still up is
+    /// closed by the shutdown and records its own close.
     pub(crate) fn shut_down(&mut self) {
-        self.shutting_down = true;
-        self.menu_open = false;
-        self.settings_open = false;
-        self.shell_list = ShellList::Closed;
+        self.stage = Stage::ShuttingDown;
+    }
+}
+
+impl Default for Lifecycle {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -345,7 +420,7 @@ mod tests {
     #[test]
     fn a_message_box_blocks_settings_and_exit_but_not_the_menu() {
         let mut lifecycle = Lifecycle::new();
-        lifecycle.message_box_shown();
+        let shown = lifecycle.message_box_shown();
         assert!(lifecycle.request_menu(), "the menu opens over the box");
         assert_eq!(lifecycle.request_settings(), OpenSettings::Blocked);
         assert_eq!(lifecycle.request_exit(), Exit::Blocked);
@@ -354,7 +429,7 @@ mod tests {
             Frame::Keep,
             "the menu closing must not hide the box's owner"
         );
-        assert_eq!(lifecycle.message_box_closed(), Frame::Hide);
+        assert_eq!(lifecycle.message_box_closed(shown), Frame::Hide);
         assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
         assert_eq!(lifecycle.request_exit(), Exit::Quit);
     }
@@ -367,13 +442,37 @@ mod tests {
     fn a_message_box_blocks_focusing_an_open_settings_dialog_until_every_box_closes() {
         let mut lifecycle = Lifecycle::new();
         assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
-        lifecycle.message_box_shown();
-        lifecycle.message_box_shown();
+        let outer = lifecycle.message_box_shown();
+        let inner = lifecycle.message_box_shown();
         assert_eq!(lifecycle.request_settings(), OpenSettings::Blocked);
-        assert_eq!(lifecycle.message_box_closed(), Frame::Keep);
+        assert_eq!(lifecycle.message_box_closed(inner), Frame::Keep);
         assert_eq!(lifecycle.request_exit(), Exit::Blocked);
-        assert_eq!(lifecycle.message_box_closed(), Frame::Keep);
+        assert_eq!(lifecycle.message_box_closed(outer), Frame::Keep);
         assert_eq!(lifecycle.request_settings(), OpenSettings::FocusExisting);
+    }
+
+    /// A box the native layer lets go of without handing it back, as its
+    /// guard does when the GUI has gone, is no longer counted as up.
+    #[test]
+    fn a_box_dropped_unreturned_is_no_longer_up() {
+        let lifecycle = Lifecycle::new();
+        let shown = lifecycle.message_box_shown();
+        assert_eq!(lifecycle.request_exit(), Exit::Blocked);
+        drop(shown);
+        assert_eq!(lifecycle.request_exit(), Exit::Quit);
+    }
+
+    /// A box still up when shutdown begins keeps the frame shown until it
+    /// returns, as it did while running.
+    #[test]
+    fn a_box_up_at_shutdown_keeps_the_frame_until_it_returns() {
+        let mut lifecycle = Lifecycle::new();
+        assert!(lifecycle.request_menu());
+        let shown = lifecycle.message_box_shown();
+        lifecycle.shut_down();
+        assert_eq!(lifecycle.menu_closed(), Frame::Keep);
+        assert_eq!(lifecycle.request_exit(), Exit::Blocked);
+        assert_eq!(lifecycle.message_box_closed(shown), Frame::Hide);
     }
 
     #[test]

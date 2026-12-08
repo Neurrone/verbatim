@@ -1201,8 +1201,6 @@ struct SettingsSynth {
     id: &'static str,
     voice: String,
     rate: i32,
-    /// Its values changed by themselves since last asked.
-    changed: bool,
 }
 
 impl SettingsSynth {
@@ -1212,7 +1210,6 @@ impl SettingsSynth {
                 id,
                 voice: "default".to_owned(),
                 rate: 50,
-                changed: false,
             }) as Box<dyn SynthDriver>)
         })
     }
@@ -1265,13 +1262,8 @@ impl SynthDriver for SettingsSynth {
     ) -> Result<(), SynthError> {
         if sequence.text() == "restart" {
             self.rate = 20;
-            self.changed = true;
         }
         Ok(())
-    }
-
-    fn take_values_changed(&mut self) -> bool {
-        std::mem::take(&mut self.changed)
     }
 }
 

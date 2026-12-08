@@ -50,7 +50,10 @@ pub use host::{SettingsHost, SpeechSettingsStore};
 pub use inbox::{QueueItem, SpeechInbox, SpeechInboxTaker, channel_inbox};
 pub use manager::{EarconHeard, SpeakToken, SpeechControl, SpeechManager, SpeechManagerConfig};
 pub use registry::{SynthFactory, SynthRegistry};
-pub use settings::{SettingDescriptor, SettingId, SettingValue, SynthChoice, SynthId};
+pub use settings::{
+    LabelKey, Setting, SettingDescriptor, SettingId, SettingLabel, SettingValue, SynthChoice,
+    SynthId,
+};
 pub use theme::{ActiveTheme, ThemeHandle, ThemePresenter};
 
 /// Takes the outcome of [`SpeechSettingsHost::switch_synthesizer`]: a
@@ -113,8 +116,9 @@ pub trait SpeechSettingsHost: Send + Sync {
     /// stays active.
     fn switch_synthesizer(&self, id: &SynthId, done: SwitchDone);
 
-    /// Setting descriptors for the active synthesizer, in display order.
-    fn setting_descriptors(&self) -> Vec<SettingDescriptor>;
+    /// The active synthesizer's settings, in display order, each with its
+    /// label parsed once.
+    fn settings(&self) -> Vec<Setting>;
 
     /// The value of one setting of the active synthesizer, as the synth
     /// thread last read it from the driver.

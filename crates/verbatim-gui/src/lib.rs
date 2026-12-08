@@ -48,7 +48,8 @@ mod bridge;
 mod foreground;
 mod hidden_frame;
 mod keys;
-mod lifecycle;
+#[doc(hidden)]
+pub mod lifecycle;
 mod list_dialog;
 mod plan;
 mod settings;
@@ -71,7 +72,7 @@ pub use terminal_panel::{TerminalChange, TerminalHost};
 pub use theme_panel::ThemeHost;
 
 use bridge::{GuiThread, ffi};
-use lifecycle::{Exit, Frame, Lifecycle, OpenSettings, OpenShellList};
+use lifecycle::{BoxShown, Exit, Frame, Lifecycle, OpenSettings, OpenShellList};
 use list_dialog::{ButtonVerdict, ListDialogButtons};
 use settings::{ControlChange, SpeechControls};
 use terminal_panel::TerminalPanel;
@@ -326,20 +327,27 @@ fn log_native_modal(title: &str, phase: ModalPhase) {
 }
 
 /// A native modal box is about to show: logged, and counted in the
-/// lifecycle. Every box the C++ layer shows, a message box, a task dialog
-/// or the system's file dialog, goes through its `NativeModal` guard and so
-/// through here, and blocks what NVDA's counted boxes block.
-fn native_modal_shown(lifecycle: &mut Lifecycle, title: &str) {
+/// lifecycle while the [`BoxShown`] returned lives. Every box the C++
+/// layer shows, a message box, a task dialog or the system's file dialog,
+/// goes through its `NativeModal` guard and so through here, and blocks
+/// what NVDA's counted boxes block.
+fn native_modal_shown(lifecycle: &Lifecycle, title: &str) -> BoxShown {
     log_native_modal(title, ModalPhase::Shown);
-    lifecycle.message_box_shown();
+    lifecycle.message_box_shown()
 }
 
-/// That box returned: logged, its count released, and what to do with the
-/// frame now that it is gone, which the box's return decides whoever showed
-/// the frame for it, since a box shown inside another's loop returns first.
-fn native_modal_returned(lifecycle: &mut Lifecycle, title: &str, after_ms: u64) -> Frame {
+/// That box, `shown`, returned: logged, its count released, and what to
+/// do with the frame now that it is gone, which the box's return decides
+/// whoever showed the frame for it, since a box shown inside another's
+/// loop returns first.
+fn native_modal_returned(
+    lifecycle: &Lifecycle,
+    shown: BoxShown,
+    title: &str,
+    after_ms: u64,
+) -> Frame {
     log_native_modal(title, ModalPhase::Returned { after_ms });
-    lifecycle.message_box_closed()
+    lifecycle.message_box_closed(shown)
 }
 
 impl GuiCore {
@@ -358,17 +366,22 @@ impl GuiCore {
     }
 
     /// A native modal box titled `title` is about to show
-    /// ([`native_modal_shown`]).
-    fn native_modal_shown(&self, title: &str) {
-        native_modal_shown(&mut self.lifecycle.borrow_mut(), title);
+    /// ([`native_modal_shown`]): the native layer's guard holds what this
+    /// returns until the box returns.
+    fn native_modal_shown(&self, title: &str) -> Box<BoxShown> {
+        Box::new(native_modal_shown(&self.lifecycle.borrow(), title))
     }
 
-    /// That box returned after `returned_after_ms` milliseconds
+    /// That box, `shown`, returned after `returned_after_ms` milliseconds
     /// ([`native_modal_returned`]); the frame is hidden when nothing needs
     /// it any more.
-    fn native_modal_returned(&self, title: &str, returned_after_ms: u64) {
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the box's return consumes it, so it returns once"
+    )]
+    fn native_modal_returned(&self, shown: Box<BoxShown>, title: &str, returned_after_ms: u64) {
         let after =
-            native_modal_returned(&mut self.lifecycle.borrow_mut(), title, returned_after_ms);
+            native_modal_returned(&self.lifecycle.borrow(), *shown, title, returned_after_ms);
         self.post_popup(after);
     }
 
@@ -1042,15 +1055,15 @@ mod tests {
     /// cut it.
     #[test]
     fn exit_refused_under_a_message_box_focuses_the_box_before_saying_why() {
-        let mut lifecycle = Lifecycle::new();
-        lifecycle.message_box_shown();
+        let lifecycle = Lifecycle::new();
+        let shown = lifecycle.message_box_shown();
         let acts = Acts::default();
         exit_chosen(lifecycle.request_exit(), &acts);
         assert_eq!(
             *acts.0.borrow(),
             ["focus the message boxes", "BlockedByMessageBox"]
         );
-        lifecycle.message_box_closed();
+        lifecycle.message_box_closed(shown);
         let acts = Acts::default();
         exit_chosen(lifecycle.request_exit(), &acts);
         assert_eq!(*acts.0.borrow(), ["QuitRequested"]);
@@ -1065,11 +1078,11 @@ mod tests {
     fn a_native_message_box_blocks_exit_and_settings_while_it_is_up() {
         let mut lifecycle = Lifecycle::new();
         assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
-        native_modal_shown(&mut lifecycle, "Synthesizer Error");
+        let shown = native_modal_shown(&lifecycle, "Synthesizer Error");
         assert_eq!(lifecycle.request_exit(), Exit::Blocked);
         assert_eq!(lifecycle.request_settings(), OpenSettings::Blocked);
         assert_eq!(
-            native_modal_returned(&mut lifecycle, "Synthesizer Error", 1_200),
+            native_modal_returned(&lifecycle, shown, "Synthesizer Error", 1_200),
             Frame::Keep,
             "the settings dialog still needs the frame"
         );
@@ -1085,9 +1098,9 @@ mod tests {
     fn exit_is_refused_behind_the_import_file_dialog() {
         let mut lifecycle = Lifecycle::new();
         assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
-        native_modal_shown(&mut lifecycle, "Import a Theme");
+        let shown = native_modal_shown(&lifecycle, "Import a Theme");
         assert_eq!(lifecycle.request_exit(), Exit::Blocked);
-        native_modal_returned(&mut lifecycle, "Import a Theme", 3_000);
+        native_modal_returned(&lifecycle, shown, "Import a Theme", 3_000);
         assert_eq!(lifecycle.request_exit(), Exit::Quit);
     }
 
@@ -1098,15 +1111,15 @@ mod tests {
     /// it.
     #[test]
     fn the_last_box_to_return_over_the_bare_frame_hides_it() {
-        let mut lifecycle = Lifecycle::new();
-        native_modal_shown(&mut lifecycle, "Synthesizer Error");
-        native_modal_shown(&mut lifecycle, "Configuration File Error");
+        let lifecycle = Lifecycle::new();
+        let outer = native_modal_shown(&lifecycle, "Synthesizer Error");
+        let inner = native_modal_shown(&lifecycle, "Configuration File Error");
         assert_eq!(
-            native_modal_returned(&mut lifecycle, "Configuration File Error", 800),
+            native_modal_returned(&lifecycle, inner, "Configuration File Error", 800),
             Frame::Keep
         );
         assert_eq!(
-            native_modal_returned(&mut lifecycle, "Synthesizer Error", 2_000),
+            native_modal_returned(&lifecycle, outer, "Synthesizer Error", 2_000),
             Frame::Hide
         );
     }
