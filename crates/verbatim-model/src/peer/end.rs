@@ -85,6 +85,9 @@ pub enum ChildEnd {
     Crashed(u32),
     /// Any other code, such as 1.
     Unknown(u32),
+    /// It exited, but Windows would not give its code, so why is not
+    /// known.
+    Unread,
 }
 
 impl ChildEnd {

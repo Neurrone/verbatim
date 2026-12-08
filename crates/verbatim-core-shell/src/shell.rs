@@ -396,27 +396,10 @@ impl<W: Windows> CoreShell<W> {
     /// Takes a closing child's exit: its code read on the handle held, and
     /// parsed once.
     fn exited(&mut self, generation: PeerGeneration) -> Vec<Input> {
-        match self
+        let read = self
             .table
-            .exited(generation, verbatim_process::Kept::exit_code)
-        {
-            Some(Ok(code)) => {
-                let end = ChildEnd::parse(code);
-                crate::log::child_end(generation, end);
-                vec![Input::Exited(generation, end)]
-            }
-            Some(Err(error)) => {
-                // The driver drops the child at its own bound.
-                tracing::error!(target: DEFECT_TARGET, ?generation, %error,
-                    "a child's exit code could not be read");
-                Vec::new()
-            }
-            None => {
-                tracing::error!(target: DEFECT_TARGET, ?generation,
-                    "an exit for no closing child");
-                Vec::new()
-            }
-        }
+            .exited(generation, verbatim_process::Kept::exit_code);
+        exit_input(generation, read)
     }
 
     /// Takes a write's completion.
@@ -437,6 +420,28 @@ impl<W: Windows> CoreShell<W> {
             *slot = Writer::Broken;
         }
         self.table.settle(generation);
+    }
+}
+
+/// The input of a closing child's exit, given what was read of its code:
+/// `None` when no child of the generation awaited its exit.
+fn exit_input(generation: PeerGeneration, read: Option<std::io::Result<u32>>) -> Vec<Input> {
+    match read {
+        Some(Ok(code)) => {
+            let end = ChildEnd::parse(code);
+            crate::log::child_end(generation, end);
+            vec![Input::Exited(generation, end)]
+        }
+        Some(Err(error)) => {
+            tracing::error!(target: DEFECT_TARGET, ?generation, %error,
+                    "a child's exit code could not be read");
+            vec![Input::Exited(generation, ChildEnd::Unread)]
+        }
+        None => {
+            tracing::error!(target: DEFECT_TARGET, ?generation,
+                    "an exit for no closing child");
+            Vec::new()
+        }
     }
 }
 
@@ -596,6 +601,19 @@ mod tests {
                 self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
         }
+    }
+
+    /// An exit whose code cannot be read is stepped at once as an end that
+    /// names the miss, not left to the driver's bound.
+    #[test]
+    fn an_unreadable_exit_code_is_an_end_naming_the_miss() {
+        let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
+        let read = Some(Err(std::io::Error::other("refused")));
+        let inputs = super::exit_input(generation, read);
+        assert_eq!(
+            format!("{inputs:?}"),
+            format!("[Exited({generation:?}, Unread)]")
+        );
     }
 
     /// A child's pipe that breaks: the first write fails, and every later

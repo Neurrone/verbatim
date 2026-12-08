@@ -128,7 +128,9 @@ reaches Core's port, and the exit's post and that completion come by
 different paths in either order; the entry leaves when both have come. A
 write's completion finds its writer through `PipeWriter::owns`. An exit's
 post carries only the generation: the shell reads the exit code on the
-handle it holds and parses it once (`ChildEnd::parse`), and an end that is
+handle it holds and parses it once (`ChildEnd::parse`); a code Windows
+will not give is logged on the defect target and stepped as
+`ChildEnd::Unread`, so the driver is never left to its own bound; and an end that is
 a defect of Verbatim's own (`Malformed`, `Defect`, `Panicked`, a crash or a
 code no reader's end has) is written on the defect target; the driver's
 `Decision::Exited` writes every end at info.
