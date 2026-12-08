@@ -429,7 +429,8 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   deliberate end is a `ReaderEnd` with a fixed code, and `ChildEnd::parse`
   reads any exit code once as a `Deliberate` end, `EndedByCore` (the code
   Core's shell ends a child's job with, `ENDED_BY_CORE`), `Crashed` (an
-  exception's `NTSTATUS`) or `Unknown`.
+  exception's `NTSTATUS`) or `Unknown`; `Unread` is the end of a child
+  whose code Windows would not give.
 
 ## The real-API matrix
 
