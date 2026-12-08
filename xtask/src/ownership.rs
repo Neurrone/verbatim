@@ -376,7 +376,7 @@ pub fn check(root: &Path) -> Result<(), String> {
             fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         let relative = file
             .strip_prefix(root)
-            .unwrap_or(&file)
+            .map_err(|error| format!("{}: {error}", file.display()))?
             .to_string_lossy()
             .replace('\\', "/");
         if is_hook_module(&relative) {
