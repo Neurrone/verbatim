@@ -35,6 +35,24 @@
 //!   and a registration made for the new focus: a name change raised just
 //!   after the focus event, and one raised after the registration returns.
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -496,7 +514,6 @@ fn backlog_end(log: &[Entry], released_us: u64) -> Option<u64> {
     unbroken.then(|| after[advise].end)
 }
 
-#[expect(clippy::too_many_lines, reason = "e57's claims, read in turn")]
 fn e57(report: &mut Report) {
     let mut outcomes = Vec::new();
     let mut times = Vec::new();

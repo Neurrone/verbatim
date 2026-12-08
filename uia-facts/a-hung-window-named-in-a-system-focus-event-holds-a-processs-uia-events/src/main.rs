@@ -8,6 +8,27 @@
 //! and the dropped focus
 //! `uia-facts/a-focus-change-in-a-window-busy-past-both-of-uias-waits-is-dropped/`'s.
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+// Its sleeps pace its probes and stand-in stalls, or poll a state that
+// no event reports.
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::time::Duration;
 
 use uia_facts_support::args::{Args, trials};
@@ -797,10 +818,6 @@ fn shown_scene(
     Some((scene, d, vb))
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "three trials, as h7 ran three, then their claims"
-)]
 fn shown(args: &Args, report: &mut Report) {
     if let Err(reason) = precondition::unlocked_desktop() {
         report.unmet("shown: the holds, the marking and Alt+Tab", &reason);

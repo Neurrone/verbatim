@@ -24,6 +24,25 @@
 //! - [`note`]: the wait lines, the evidence printed under a claim that
 //!   does not pass, and `--verbose`'s trace.
 
+// The fact programs' shared code, never shipped, which may panic as test code
+// does and calls Windows directly (`docs/design/lints-and-unsafe.md`, section
+// 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 pub mod apps;
 pub mod args;
 pub mod console;

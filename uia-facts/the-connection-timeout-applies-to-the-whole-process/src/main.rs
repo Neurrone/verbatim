@@ -9,6 +9,23 @@
 //! (`ElementFromHandle`, then `CurrentName`) of the busy window. Then the
 //! reverse, A at 1,000 ms and B at 500 ms.
 
+// A fact program, never shipped, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use uia_facts_support::args::{Args, trials};
 use uia_facts_support::note;
 use uia_facts_support::provider::Provider;

@@ -28,6 +28,23 @@
 //!   removal, a focus event every 100 ms until the handler is freed or one
 //!   is heard, up to 3 s; once freed, one more event, listened for 0.5 s.
 
+// A fact program, never shipped, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

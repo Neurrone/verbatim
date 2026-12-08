@@ -120,7 +120,7 @@ pub(crate) fn get_object(
             // live object of the interface named.
             Some(unsafe { LresultFromObject(&IAccessible::IID, wparam, &accessible) })
         }
-        _ => None,
+        Kind::Uia | Kind::Msaa | Kind::Plain => None,
     }
 }
 
@@ -170,7 +170,9 @@ pub(crate) fn raise(
                     )
                 )
             }
-            _ => "err only focus is raised on a window without a UIA provider".to_owned(),
+            Event::Name | Event::Notification | Event::Structure | Event::Text => {
+                "err only focus is raised on a window without a UIA provider".to_owned()
+            }
         };
     }
     let provider = node(window, index);

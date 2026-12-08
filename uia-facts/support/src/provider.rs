@@ -273,6 +273,10 @@ impl Provider {
     /// Reads the log until an entry satisfies `found`, or until `bound`
     /// has passed: the evidence awaited, or its absence over the bound.
     /// Answers every entry read and whether one was found.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the provider process answers its log only when asked, so it is polled"
+    )]
     pub fn log_until(
         &mut self,
         bound: Duration,

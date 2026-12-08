@@ -17,6 +17,24 @@
 //!   process, each thread to a plain window on a UI thread of its own;
 //!   the rate against one thread's.
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 

@@ -475,6 +475,10 @@ pub fn as_interface<T: Interface>(client: &IUIAutomation6) -> T {
 /// timed stall or a pause, as each README states. A wait of a second or
 /// more is named first by `why` ([`crate::note::waiting`]), so that a long
 /// run does not look hung.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the pause is the fact's own timed stall, not a wait for evidence"
+)]
 pub fn pause(length: Duration, why: &str) {
     if length >= Duration::from_secs(1) {
         crate::note::waiting(&format!("{:.1} s, {why}", length.as_secs_f64()));

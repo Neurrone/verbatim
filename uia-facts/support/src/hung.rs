@@ -280,7 +280,7 @@ pub fn stand_in(args: &Args, label: &str, outpost: bool) -> (Vec<Line>, [u64; 6]
 pub fn read_end(lines: &[Line]) -> Option<u64> {
     lines.iter().find_map(|l| match l {
         Line::Read { outcome, end, .. } if outcome == "ok" => Some(*end),
-        _ => None,
+        Line::Heard { .. } | Line::Hook { .. } | Line::Read { .. } | Line::Cpu(_) => None,
     })
 }
 
@@ -293,7 +293,7 @@ pub fn hooked(lines: &[Line], event: u32, hwnd: isize) -> Option<u64> {
             hwnd: h,
             at,
         } if *e == event && *h == hwnd => Some(*at),
-        _ => None,
+        Line::Heard { .. } | Line::Hook { .. } | Line::Read { .. } | Line::Cpu(_) => None,
     })
 }
 

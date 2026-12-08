@@ -9,6 +9,24 @@
 //!   on a desktop of the program's own, probed once its window answers a
 //!   message, so that it has pumped.
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::time::Duration;
 
 use uia_facts_support::args::{Args, trials};
@@ -44,7 +62,11 @@ fn probes(hwnd: isize) -> String {
     let raw = match verbatim_uia::raw_probe(hwnd) {
         verbatim_uia::RawProbe::Provider => "0x10000".to_owned(),
         verbatim_uia::RawProbe::Answered(answer) => format!("{answer:#x}"),
-        other => format!("{other:?}"),
+        other @ (verbatim_uia::RawProbe::TimedOut
+        | verbatim_uia::RawProbe::AccessDenied
+        | verbatim_uia::RawProbe::Gone
+        | verbatim_uia::RawProbe::Failed(_)
+        | verbatim_uia::RawProbe::Abandoned) => format!("{other:?}"),
     };
     format!("raw {raw}, UIA {}", uia::has_server_side_provider(hwnd))
 }

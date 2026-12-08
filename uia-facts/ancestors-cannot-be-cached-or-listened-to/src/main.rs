@@ -11,6 +11,27 @@
 //! button, whose name changes each minute: a registration on its first
 //! child, ancestors scope, and the control on the button itself.
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+// Its sleeps pace its probes and stand-in stalls, or poll a state that
+// no event reports.
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -294,10 +315,6 @@ fn tree(args: &Args, report: &mut Report) {
 /// The minutes `taskbar` watches.
 const MINUTES: usize = 2;
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "a minute a trial with four registrations, then their claims"
-)]
 fn taskbar(report: &mut Report) {
     let client = uia::client();
     // SAFETY: a live client.

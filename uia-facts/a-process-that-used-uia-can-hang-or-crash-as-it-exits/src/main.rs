@@ -15,6 +15,24 @@
 //! the threads connecting one at a time, and `providers-alive` it with the
 //! providers running through the exit.
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::time::Duration;
 
 use uia_facts_support::args::Args;
@@ -167,10 +185,6 @@ fn against_dirty(report: &mut Report, label: &str, setup: Setup, prevents: bool)
 /// about 0.05).
 const CANDIDATE_CHILDREN: usize = 230;
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the candidates listed, then one run each"
-)]
 fn candidates(report: &mut Report) {
     let base = FIRST;
     let read_only = Setup {

@@ -12,6 +12,23 @@
 //!   `busy` (UI thread 0 busy, nothing queued, window 0) and `held` (a name
 //!   read held in window 0's provider, window 1).
 
+// A fact program, never shipped, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::sync::mpsc;
 use std::time::Duration;
 

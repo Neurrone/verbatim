@@ -49,6 +49,8 @@ fn as_windows(error: Error) -> windows::core::Error {
     match error {
         Error::Unavailable(e) | Error::Import(e) | Error::Execute(e) | Error::Uia(e) => e,
         Error::Failed(failure) => windows::core::Error::from_hresult(failure.extended_error),
-        other => windows::core::Error::new(E_FAIL, other.to_string()),
+        other @ (Error::Unsupported(_) | Error::MissingResult(_) | Error::ResultType { .. }) => {
+            windows::core::Error::new(E_FAIL, other.to_string())
+        }
     }
 }

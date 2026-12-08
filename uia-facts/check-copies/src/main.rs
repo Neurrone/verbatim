@@ -17,6 +17,23 @@
 //!
 //! Run from `uia-facts/` by `build.ps1`.
 
+// A developer tool, never shipped, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;

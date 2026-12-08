@@ -39,6 +39,24 @@
 //! - `getfocus`, on the unlocked desktop: B's `GetFocusedElement` with
 //!   window 0 shown and in front, during the queued operation.
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::time::Duration;
 
 use uia_facts_support::args::{Args, trials};
@@ -439,10 +457,6 @@ fn walk_up(client: &IUIAutomation6, child: &IUIAutomationElement) -> String {
     uia::served_by(&unsafe { walker.GetParentElementBuildCache(child, &request) })
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one trial per spared call, read in turn"
-)]
 fn spared(report: &mut Report) {
     let mut held = Vec::new();
     let mut own = Vec::new();

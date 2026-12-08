@@ -239,7 +239,7 @@ pub fn heard_at(lines: &[Line], kind: &str, name: &str) -> Option<u64> {
             at,
             ..
         } if k == kind && n == name => Some(*at),
-        _ => None,
+        Line::Heard { .. } | Line::Hook { .. } | Line::Read { .. } | Line::Cpu(_) => None,
     })
 }
 
@@ -535,10 +535,6 @@ fn new_client(map: Map) -> IUIAutomation {
 /// # Panics
 ///
 /// When a registration fails.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one registration a spec word, read as a list"
-)]
 pub fn run(spec: &[String]) -> ! {
     let has = |word: &str| spec.iter().any(|w| w == word);
     let map = if has("clearmap") {

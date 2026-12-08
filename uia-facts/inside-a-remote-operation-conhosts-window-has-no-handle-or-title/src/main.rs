@@ -8,6 +8,24 @@
 //!   inside a remote operation, navigating to it there, and through the
 //!   client side's raw view walker.
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use uia_facts_support::args::{Args, trials};
 use uia_facts_support::console::Console;
 use uia_facts_support::report::{Report, deterministic, runs};

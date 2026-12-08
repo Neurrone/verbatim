@@ -8,6 +8,23 @@
 //! `WinEvent`, then a name-change `WinEvent` naming M heard by its MSAA
 //! hook, and a name read of B on another thread.
 
+// A fact program, never shipped, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use uia_facts_support::args::{Args, trials};
 use uia_facts_support::hung::{NOT_HELD_MS, delay, hooked, not_held, read_end, stand_in};
 use uia_facts_support::listen::{self, heard_at};

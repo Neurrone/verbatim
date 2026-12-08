@@ -34,6 +34,24 @@
 //!   is the requests guide, in git at commit e29c8f3a
 //!   (<https://github.com/Neurrone/verbatim/blob/e29c8f3a/uia-facts/requests-per-client-operation/readme.md>).
 
+// A fact program, never shipped, which may panic as test code does and calls
+// Windows directly (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -148,7 +166,6 @@ fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
     verbatim_uia::runtime_id(element).expect("the element's runtime id")
 }
 
-#[expect(clippy::too_many_lines, reason = "one block per call, read in turn")]
 fn no_call(report: &mut Report) {
     let mut cached = Vec::new();
     let mut second_id = Vec::new();
@@ -705,10 +722,6 @@ fn mark(text: &str) {
 /// One operation of "What one request is".
 type Operation = Box<dyn Fn(&Window) -> windows::core::Result<()>>;
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one entry per operation, read as a table"
-)]
 fn operations(args: &Args, report: &mut Report) {
     // Under --pause, the first pause comes before the first connection, so
     // a debugger sees the channel made.

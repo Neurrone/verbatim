@@ -20,6 +20,23 @@
 //!   `UseComThreading`, the reads going to window 0's own node 1, on the
 //!   busy thread, served on UIA's I/O thread.
 
+// A fact program, never shipped, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::time::Duration;
 
 use uia_facts_support::args::{Args, trials};
@@ -131,7 +148,6 @@ fn since(start: u64, t: u64) -> f64 {
     uia_facts_support::stats::us_to_ms(t.saturating_sub(start))
 }
 
-#[expect(clippy::too_many_lines, reason = "one trial, read in order")]
 fn case(report: &mut Report, threading: &str, window: usize, connected: bool) {
     let held_from = f64::from(CONNECTION_MS) - TICK_MS;
     let free_until = f64::from(CONNECTION_MS) / 2.0;

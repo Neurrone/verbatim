@@ -9,6 +9,26 @@
 //! client on one client object, so each trial's clients start with no
 //! backlog and a stopped client is ended with the trial.
 
+// A fact program, never shipped, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+// Its sleeps pace its probes and stand-in stalls, or poll a state that
+// no event reports.
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::time::Duration;
 
 use uia_facts_support::args::{Args, trials};
@@ -102,7 +122,6 @@ fn heard_after(lines: &[Line], from: u64) -> usize {
         .count()
 }
 
-#[expect(clippy::too_many_lines, reason = "one long trial, its claims in turn")]
 fn stops(args: &Args, report: &mut Report) {
     let desk = Some(DESKTOP);
     let mut name_stopped = Vec::new();
@@ -271,10 +290,6 @@ fn stops(args: &Args, report: &mut Report) {
     );
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one trial a rate, its claims in turn"
-)]
 fn rates(args: &Args, report: &mut Report, rate: usize) {
     {
         let mut lost_any = Vec::new();
@@ -345,7 +360,9 @@ fn rates(args: &Args, report: &mut Report, rate: usize) {
                 .iter()
                 .filter_map(|l| match l {
                     Line::Heard { name, at, .. } if name == "First" => Some(*at),
-                    _ => None,
+                    Line::Heard { .. } | Line::Hook { .. } | Line::Read { .. } | Line::Cpu(_) => {
+                        None
+                    }
                 })
                 .max();
             let probes = probes_heard(&lines);

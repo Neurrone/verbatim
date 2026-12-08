@@ -8,6 +8,23 @@
 //! 1 s and 250 ms, each in a trial of its own, listens 3 s from the stall's
 //! start.
 
+// A fact program, never shipped, which may panic as test code does
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use uia_facts_support::args::{Args, trials};
 use uia_facts_support::hung::{DESKTOP, NOT_HELD_MS, Scene, as_ms, delay, spec};
 use uia_facts_support::listen::{self, Listener, heard_at};
