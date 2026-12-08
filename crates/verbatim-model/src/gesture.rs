@@ -53,6 +53,15 @@ impl GestureId {
             .map_or("", |(source, _)| source)
     }
 
+    /// The parts after the source, such as `v` and `verbatim`, in their
+    /// normalized order.
+    pub fn parts(&self) -> impl Iterator<Item = &str> {
+        self.normalized
+            .split_once(':')
+            .into_iter()
+            .flat_map(|(_, parts)| parts.split('+'))
+    }
+
     /// The full normalized identifier.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -124,6 +133,12 @@ mod tests {
     fn source_is_preserved() {
         let gesture = GestureId::parse("kb:tab").expect("parses");
         assert_eq!(gesture.source(), "kb");
+    }
+
+    #[test]
+    fn parts_are_those_after_the_source_of_any_source() {
+        let gesture = GestureId::parse("br(freedomScientific):Shift+dot1").expect("parses");
+        assert_eq!(gesture.parts().collect::<Vec<_>>(), ["dot1", "shift"]);
     }
 
     #[test]

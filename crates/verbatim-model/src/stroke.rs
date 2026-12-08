@@ -73,10 +73,8 @@ impl HeldStroke {
 
 /// The Shift, Control and Alt a gesture names, in that order.
 fn modifiers_of(gesture: &GestureId) -> Vec<Modifier> {
-    let name = gesture.as_str();
-    let name = name.strip_prefix("kb:").unwrap_or(name);
-    let mut modifiers: Vec<Modifier> = name
-        .split('+')
+    let mut modifiers: Vec<Modifier> = gesture
+        .parts()
         .filter_map(|part| match part {
             "shift" => Some(Modifier::Shift),
             "control" => Some(Modifier::Control),
