@@ -63,10 +63,10 @@ Inner.waker: Waker -- handle
 Outcome::Failed.retry_at: Option<Instant> -- owner
 
 ## crates/verbatim-audio/src/silent.rs
+Silent::Playing.since: Instant -- owner
 SilentDevice.queued: f64 -- owner
-SilentDevice.running_since: Option<Instant> -- owner
+SilentDevice.state: Silent -- owner
 SilentDevice.wake: SilentWake -- handle
-SilentDevice.refused: bool -- known-copy a flag beside the device's open state (SilentDevice.running_since); the device's one lifecycle value should own whether its format was refused
 SilentWake.0: Arc<(Mutex<bool>, Condvar)> -- handle
 
 ## crates/verbatim-core-rewrite/src/core.rs

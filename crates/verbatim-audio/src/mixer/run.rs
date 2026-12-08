@@ -400,9 +400,9 @@ impl AudioLoop {
         let rate = f64::from(self.format.sample_rate.max(1));
         let clock = self.clock_base.saturating_add(reading.frames);
         for (index, run) in self.sources.iter_mut().enumerate() {
-            self.sent |= run
-                .store
-                .heard_by_clock(index, clock, rate, reading.age, at, &mut self.out);
+            self.sent |=
+                run.store
+                    .heard_by_clock(index, clock, rate, reading.age, at, &mut self.out);
         }
     }
 
@@ -460,8 +460,7 @@ impl AudioLoop {
     /// it was part-way through is about to play, publishes the count, and
     /// sends it for the delivery thread to report while the ring has room.
     fn note_underrun(&mut self) {
-        if self.queue.device.ran_dry() && self.sources.iter().any(|run| run.store.mid_utterance())
-        {
+        if self.queue.device.ran_dry() && self.sources.iter().any(|run| run.store.mid_utterance()) {
             self.shared.underruns.fetch_add(1, Ordering::AcqRel);
         }
         let underruns = self.shared.underruns.load(Ordering::Acquire);

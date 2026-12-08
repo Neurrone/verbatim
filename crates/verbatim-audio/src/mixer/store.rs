@@ -259,12 +259,7 @@ impl SourceState {
     /// old format for an utterance still being written fail it: it was
     /// registered after the device changed format, its audio converted
     /// before, and none of it can play.
-    pub(crate) fn frames(
-        &mut self,
-        utterance: UtteranceId,
-        block: &Block,
-        current: bool,
-    ) {
+    pub(crate) fn frames(&mut self, utterance: UtteranceId, block: &Block, current: bool) {
         let frames = block.frames();
         if !current {
             self.release_count(frames);

@@ -821,10 +821,7 @@ impl SpeechLane {
             // The published format is parsed here, where a lane first meets
             // it: before the device opens it has no channels.
             let Some(framing) = Framing::of(device.channels) else {
-                let reason = format!(
-                    "no device format to write to: {} channels",
-                    device.channels
-                );
+                let reason = format!("no device format to write to: {} channels", device.channels);
                 self.fail(utterance, reason);
                 return ControlFlow::Break(());
             };

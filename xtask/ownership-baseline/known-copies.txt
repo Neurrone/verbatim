@@ -5,7 +5,6 @@
 # on a known copy it does not list and on an entry here that is no longer
 # a known copy. Never add an entry; read the fact from its owner instead.
 crates/verbatim-audio/src/notices.rs Inner.property_changed
-crates/verbatim-audio/src/silent.rs SilentDevice.refused
 crates/verbatim-core/src/event_queue/driver.rs Queue.readers
 crates/verbatim-core/src/focus/follow.rs Follows.named
 crates/verbatim-core/src/focus/versions.rs Kept.foreground
