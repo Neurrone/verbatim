@@ -120,7 +120,7 @@ The procedure catches as [the guardian](guardian.md), section 2.2, describes: it
 
 Windows removes a low-level keyboard hook whose procedure runs past its timeout, at most 1 second from Windows 10 version 1709, and "There is no way for the application to know whether the hook is removed" ([`LowLevelKeyboardProc`](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc)). The procedure never waits (section 3.2), so a removal needs the hook thread to go unscheduled for more than a second, or to be suspended. NVDA reinstalls no hook (`nvda/source/winInputHook.py`). So Verbatim builds no watcher and no reinstall now; it counts (Dickson, 2026-12-08):
 
-- **The count.** The hook procedure's calls are counted, and so are the keyboard key transitions raw input reports to a message-only window, registered with `RIDEV_INPUTSINK`, which "enables the caller to receive the input even when the caller is not in the foreground. Note that hwndTarget must be specified", and without `RIDEV_NOLEGACY`, which would stop the legacy keyboard messages ([`RAWINPUTDEVICE`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputdevice)). "Only one window per raw input device class may be registered to receive raw input within a process" ([`RegisterRawInputDevices`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)), so no other part of Core registers for the keyboard. Which thread holds the window is Dickson's (section "Open"); on the hook thread, as recommended, both counts are that thread's own, compared in order with no value shared with another thread. Microsoft's pages do not say whether a message-only window receives `WM_INPUT`, so the build's first test is that it does.
+- **The count.** The hook procedure's calls are counted, and so are the keyboard key transitions raw input reports to a message-only window, registered with `RIDEV_INPUTSINK`, which "enables the caller to receive the input even when the caller is not in the foreground. Note that hwndTarget must be specified", and without `RIDEV_NOLEGACY`, which would stop the legacy keyboard messages ([`RAWINPUTDEVICE`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputdevice)). "Only one window per raw input device class may be registered to receive raw input within a process" ([`RegisterRawInputDevices`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)), so no other part of Core registers for the keyboard. The hook thread holds the window (Dickson, 2026-12-08), so both counts are that thread's own, compared in order with no value shared with another thread. Microsoft's pages do not say whether a message-only window receives `WM_INPUT`, so the build's first test is that it does.
 - **The log.** When raw input's count leads the hook's by more than 10 transitions, which keys in flight between the two cannot explain (Claude, 2026-12-08), the thread that holds the counts logs once at warning that the hook appears removed, with both counts, and logs both when its thread ends. Nothing is reinstalled and nothing is spoken. On the hook thread the count falls under section 3.2's never-block rule.
 - **What would bring a watcher back.** Only a removal shown in real use. A watcher, if one is built, keeps these points: the evidence is raw input seeing a key the hook was not called for, never a periodic probe, whose injected keys reach applications; a window of higher or unreadable integrity in front, and the quiet after a suspend, lock or desktop switch, give no evidence; the hook thread alone decides and reinstalls, unhooking before it installs so no key is seen twice; and at a reinstall the hook's machine keeps the keys in Core's line and reads the rest from `GetAsyncKeyState`, outside the procedure, since inside it "the asynchronous state of the key cannot be determined" (the same page).
 
@@ -192,7 +192,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | The keyboard hook's handle | the hook thread, which made it; not `Send` | never | the hook thread, at `WM_QUIT` or a restart, after which nothing is hooked |
 | `HookState`, its machine and `KeyPorts` | the hook thread | never | the hook thread |
 | `StampReader` of `reducer_busy` | the hook thread | never | the hook thread |
-| The hook's counts, and the raw-input window | the thread that holds the count (section "Open") | never | that thread |
+| The hook's counts, and the raw-input window | the hook thread | never | the hook thread |
 | A worker's arena and lent elements | the worker, a `MayBlock` thread | its calls | the worker, after a panic as at its end |
 | An `UnopenedElement` unwound on a main thread | none | none | the registration thread, a `MayBlock` thread, through `Platform::stray` |
 | A callback's platform, a `CacheReads` | its callback thread | never | its callback thread |
@@ -226,7 +226,7 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | A process's panic policy | its `main`, once, in the hook's capture | the panic hook |
 | Core's turn as the hook sees it, `CoreTurn` | no stored fact: read per key from `reducer_busy` | the decision machine, for that key |
 | The machine's line, `keys_down` and modifiers | the hook thread's machine, as built; Core's `Line` also holds the line's transitions to send, as before this design | the hook thread |
-| The hook's call count and raw input's count | the thread that holds both (section "Open") | that thread, which logs them |
+| The hook's call count and raw input's count | the hook thread | the hook thread, which logs them |
 | `Vitals { abandoned }` | the reader's root, in the `Ping`'s answer | Core's reducer |
 | Whether each of Core's ids is backed by a worker, `Ids`' `Backing` | the reader's root; `lose_worker` at each retirement | the root, routing each batch |
 | Whether the thread is the keyboard hook's | the hook thread, once, by `KeyHookThread` | the panic hook on that thread |
@@ -286,12 +286,9 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 - Core loads third-party native code through its GUI thread and its message-pumping threads (section 2).
 - The containment scan reads syntax.
 
-## Open
-
-- **Which thread holds the hook's count** (which thread does which work). Recommended: the hook thread, whose message loop already runs, so both counts are one thread's and compared in order, at one more message and one non-blocking `GetRawInputData` per key transition. The other choice is a thread of its own, as the dropped witness was, which costs a thread and a wake-up per transition and compares a count another thread writes.
-
 ## Decided
 
+- The hook thread holds the hook's count: its message-only window takes raw input, so both counts are that thread's own and compared in order (Dickson, 2026-12-08).
 - No hook watcher and no reinstall are built now; the hook's removal is counted against raw input and logged, and a watcher is built only if Windows is shown to remove the hook in real use (Dickson, 2026-12-08).
 - No thread of a reader carries a busy stamp and the answer to `Ping` carries no stall report: a callback cannot call into an application by its platform's type, `CacheReads`. This reverses the ruling of 2026-12-04 that the answer carries a stall report (Dickson, 2026-12-08).
 - Core's shell I/O thread carries no busy stamp (Dickson, 2026-12-08).
