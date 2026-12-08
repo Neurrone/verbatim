@@ -125,7 +125,8 @@ event's sender that is not its focus object
 judged by"). `Hooks`
 starts the hook thread, `verbatim-ia2`'s event thread at its high priority,
 under the refusing gate (`Refusing`, a call gate whose charge is always
-dead), with the listener's `WinEvent` kinds over the desktop. An outpost
+dead, installed by `refuse_calls`, which also marks the thread as one
+that releases no element, so that a release there ends a debug build), with the listener's `WinEvent` kinds over the desktop. An outpost
 has no hook and no hook thread: the listener alone watches a window's
 destruction (`docs/design/protocol.md`, change 8).
 

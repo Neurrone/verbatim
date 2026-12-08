@@ -36,6 +36,10 @@ Public API:
   window by its handle; `take()` returns the thread's `CallCounts` since
   the last take and resets them, and `peek()` returns them without
   resetting. An outpost's worker takes them once around each entry.
+  `forbid_com()` marks the calling thread, for its life, as one that
+  must stay responsive and so releases no COM object of an
+  application's; `com_forbidden()` reads the mark, which
+  `verbatim-uia`'s `InMta` checks as it is dropped.
 - `held_locks` — the debug-build lock check: `hold(location)` records in
   the calling thread's eight slots that it holds a lock taken there,
   returning a `Held` whose drop empties that slot, so the record is right

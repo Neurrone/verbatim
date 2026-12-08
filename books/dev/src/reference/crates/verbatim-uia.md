@@ -68,7 +68,11 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   thread's `&Mta`, so an element passes between the threads of the
   apartment as it is: a reader's root, workers and UIA's callback threads.
   It rests on the setup's hold, so `release_mta_usage` comes only once no
-  `InMta` is left.
+  `InMta` is left. Its drop, in debug builds, ends the process on a
+  thread marked by `verbatim_win32::calls::forbid_com` (a reader's main
+  and hook threads) unless it holds a client (`Uia`), UI Automation's own
+  object in this process: the last release of an application's object can
+  call into the application and wait for it.
 
 ## Fetching elements
 

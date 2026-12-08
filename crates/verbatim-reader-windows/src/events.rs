@@ -128,9 +128,12 @@ impl Charge for Refusing {
     }
 }
 
-/// Installs the refusing gate ([`Refusing`]) on this thread.
+/// Installs the refusing gate ([`Refusing`]) on this thread, and marks it
+/// as one that releases no COM object of an application's
+/// (`calls::forbid_com`).
 pub fn refuse_calls() {
     calls::install(Arc::new(Refusing));
+    calls::forbid_com();
 }
 
 /// Whom a UI Automation handler's events are about, which names what its
@@ -564,7 +567,60 @@ fn heard_win(platform: &mut WinPlatform<CallsOnly>, event: &WinEvent) -> Option<
 mod tests {
     use verbatim_ia2::{LISTENER_SUBSCRIPTIONS, WinEvent, tell_kind};
 
-    use super::{FOLLOWED, LISTENER_KINDS};
+    use super::{FOLLOWED, LISTENER_KINDS, refuse_calls};
+    use crate::platform::Element;
+
+    /// The environment variable that makes the test below its own child.
+    const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
+
+    /// An element released on a thread under the refusing gate, as a
+    /// reader's main thread is, ends the process in a debug build, with
+    /// why on standard error; the same release on a thread without the
+    /// gate, before it is installed, does not. The test runs itself as its
+    /// child, which makes the release.
+    #[test]
+    fn an_element_released_on_a_refusing_thread_ends_the_process() {
+        if std::env::var_os(RELEASING).is_some() {
+            let mta = verbatim_uia::Mta::join().expect("the apartment");
+            let uia = verbatim_uia::Uia::new().expect("a client");
+            let root = uia.root_element().expect("the desktop's root");
+            let first = Element::new(&mta, verbatim_uia::ById::delivered(root, &[]));
+            let second = first.clone();
+            drop(first);
+            refuse_calls();
+            drop(second);
+            println!("the release was let through");
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+            .args([
+                "--exact",
+                "events::tests::an_element_released_on_a_refusing_thread_ends_the_process",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(RELEASING, "1")
+            .output()
+            .expect("the child ran");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if cfg!(debug_assertions) {
+            // `std::process::abort` ends the process by a fast fail.
+            assert_eq!(
+                output.status.code(),
+                Some(0xC000_0409_u32.cast_signed()),
+                "{stdout}{stderr}"
+            );
+            assert!(
+                stderr.lines().any(|line| line
+                    == "a COM object was released on the thread \"events::tests::an_element_released_on_a_refusing_thread_ends_the_process\", which must stay responsive"),
+                "{stderr}"
+            );
+            assert!(!stdout.contains("the release was let through"), "{stdout}");
+        } else {
+            assert!(output.status.success(), "{stdout}{stderr}");
+        }
+    }
 
     /// The outpost follows the focus's properties UI Automation's own list
     /// names, in its order.

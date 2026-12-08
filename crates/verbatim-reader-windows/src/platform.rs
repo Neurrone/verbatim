@@ -92,7 +92,7 @@ impl Element {
     }
 
     /// The element, to call on this thread, in the apartment.
-    pub(crate) const fn of(&self, mta: &Mta) -> &ById {
+    pub(crate) fn of(&self, mta: &Mta) -> &ById {
         self.0.get(mta)
     }
 }
