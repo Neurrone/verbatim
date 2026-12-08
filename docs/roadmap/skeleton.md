@@ -40,7 +40,9 @@ Decisions waiting for Dickson:
 
 ### Shells first
 
-The shells come before the rest of the skeleton's work, which builds on a live focus (Dickson, 2026-12-06).
+The shells come before the rest of the skeleton's work, which builds on a live focus (Dickson, 2026-12-06). The order is (Dickson, 2026-12-08): the compile-time hardening ("Lints and unsafe", below); the protocol changes live focus needs; the keyboard hook and speech wired in, with live focus in Notepad; logging and latency; and the control plane's requests.
+
+Of the protocol's unbuilt changes, live focus needs change 9 alone, since the live focus item below runs the slice's scenarios live and its outpost-ending scenario reads the outposts' status and waits on `OutpostEnded` (`crates/verbatim-e2e/src/scenarios/crash_recovery.rs`), which change 9 reads from Core's records ([the protocol's design](../design/protocol.md), section 2's sixth missing item and change 9). The rest wait (Claude, 2026-12-08): change 11, since the interim shells speak through today's `verbatim-speech` (the item below), and change 18, which acts only at a dead Core's exit, each until Dickson's walkthrough of the speech messages and the guardian (Dickson, 2026-12-08); change 14, the rule for the product phase's GUI rewiring; change 16's rest, under which what is spoken does not change; and change 20, built with logging and latency.
 
 - [x] Transport: first in, first out pipes with no merge, priority or drop; the listener's coalescing under Core's filters and a window over the held view's `handled`, moved by every message Core sends and by a bare `Ack`, every message obeying the window (Claude, 2026-12-04); liveness judged by any message from the peer, a silent peer probed by a `Ping` with a due (Dickson, 2026-12-04); a peer's end at its pipe's end of file, after every message before it (Claude, 2026-12-04).
 - [x] The Windows `Platform` over the new `Segment`, its text adapter modelled on the outpost's `crates/verbatim-outpost/src/text/fused.rs`, which turns a run of text steps into one remote program.
@@ -80,12 +82,12 @@ The shells come before the rest of the skeleton's work, which builds on a live f
 
 ### The slice's foundation
 
-What the slice's focus and caret key build on, in the Core lane's row from 2026-12-08 unless an item says otherwise ([the roadmap](../roadmap.md), "Plan").
+What the slice's focus and caret key build on, in the Core lane's row from 2026-12-14 unless an item says otherwise ([the roadmap](../roadmap.md), "Plan").
 
 - [ ] The foreground record, `Foreground` as [the state plan](../porting/state.md) shapes it, with the slice's intake: a foreground event on a window with no focus pending inside it taken as a focus on the window's object (`nvda/source/IAccessibleHandler/__init__.py:816` to 860); the focus commit's foreground steps when the difference level is at most 1, `objectInForeground`, `setForegroundObject` and `event_foreground` (`nvda/source/eventHandler.py:402` to 413), so the focus inside a window brought to the front meets the window in its line and enters only what lies below it; and the cull keeping the foreground object's speech (`isForegroundObject`). Reading the foreground needs no new batch step: `WindowOf::Foreground` exists (`crates/verbatim-model/src/batch.rs`).
 - [ ] The last queued focus, `LastQueuedFocus` as the state plan shapes it, the driver's arrival bookkeeping written as each focus tell arrives, as NVDA writes `lastQueuedFocusObject` at queueing (`nvda/source/IAccessibleHandler/__init__.py:773`, 843 and 1025; `nvda/source/UIAHandler/__init__.py:902` and 1499): the repeat test, the foreground drop and the event limiter's exemption judge it, apart from the committed focus.
 - [ ] Focus speech itself, NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py:2013`), with the properties each reason allows (`_objectSpeech_calculateAllowedProps`, 937 to 1022), so that the announcement speaks what it now only remembers.
-- [ ] Classic edit text through window messages, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`), for the caret, the selection and the line (`EM_GETSEL`, `EM_LINEFROMCHAR` and the calls beside them), ahead of the rest of text, in the Core lane's rows from 2026-12-08 and 2026-12-10 (Dickson, 2026-12-06): the switching-windows recording presses a caret key in Notepad's classic text box, and review in a text box reads it. Formatting and RichEdit stay in the product phase.
+- [ ] Classic edit text through window messages, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`), for the caret, the selection and the line (`EM_GETSEL`, `EM_LINEFROMCHAR` and the calls beside them), ahead of the rest of text, in the Core lane's rows from 2026-12-14 and 2026-12-16 (Dickson, 2026-12-06): the switching-windows recording presses a caret key in Notepad's classic text box, and review in a text box reads it. Formatting and RichEdit stay in the product phase.
 
 ### Checks from the first commit
 
@@ -109,7 +111,23 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 - [ ] After a Core restart the new Core starts only once the guardian has ended the old generation and waited out its processes, and a first focus read waiting for its outpost then ends with its stated outcome rather than silently.
 - Lints and unsafe ([design](../design/lints-and-unsafe.md)):
   - [x] The panic-free lints workspace-wide in `[workspace.lints.clippy]`, every kept crate's violations fixed, and `unsafe_code` denied outside the wrapper crates (Dickson, 2026-12-07, done at once).
-  - [ ] No fallback that could only be a logic bug: the `proven` module of `verbatim-text` and the audio mixer's fallbacks removed.
+  - [ ] The compile-time hardening, first in the order above (Dickson, 2026-12-08): bug-only paths, ordering rules and thread confinement made to fail to compile, without awkward types: no generic associated types, no emulated higher-kinded types and no hard-to-read type machinery. Run-time checks stay only for values from another process, the system or a file.
+    - [x] Per-reader result types: each reader its own job, outcome and asks, and each reader's own part typed by a plain `Role`.
+    - [x] `UnopenedElement`, opened only with its thread's `MayBlock`, which `Contained::kill` requires too.
+    - [x] The `Kept` token: keeping an element gives a token that only sending its message ends.
+    - [x] Core's and the shell's typestates: Core's asks, launches and jobs typed so their misuse does not compile; a pipe writer not `Send`, its slot given only to the states that write.
+    - [x] The simulator retired, its checks moved into Core's rig and scenario replay.
+    - [x] The handle wrappers holding their handles as `OwnedHandle`.
+    - [x] An overlapped operation in flight its own type, `InFlight`.
+    - [x] A debug build aborting at a COM release on a thread with no COM, a reader's main or hook thread.
+    - [x] Checked locks, `CheckedLock`, counted as shared state.
+    - [ ] Being built: the hook's concrete callback type, the audio device made on its thread, the launch token dropped, and two small thread markers.
+    - [ ] Every existing bug-only path removed, the `proven` module of `verbatim-text` and the audio mixer's fallbacks among them.
+    - [ ] Clippy's `wildcard_enum_match_arm` denied.
+    - [ ] The self-check prompting on a new defect log, a silent early return, a hand-written `unsafe impl Send` or `Sync`, and an allowed panic lint.
+    - [ ] Every rewrite crate under the state ledger and the sealing check, a new crate by default.
+    - [ ] Core's rig written in domain terms, with an address type of its own for an outpost with a program, so that a follow sent anywhere else does not compile.
+    - [ ] The renames: `Driver` to `Reducer`, and `Effect::Cull` to `DropStaleSpeech`.
   - [ ] The shared safe wrappers, which take the Windows calls `verbatim-app`, `verbatim-gui`, `verbatim-capture`, `verbatim-synth-host` and `verbatim-inspect` still make under a crate-level allow, and the safety held by convention made a type or an `unsafe fn` (design, section 5).
   - [ ] Bounds on walks, lists and strings applications control (U2 to U4). Test: the hostile mockapp mode passes within its stated bounds.
   - [ ] Terminal alignment in less than quadratic time. Test: the wide-row terminal test passes within its stated bounds.
