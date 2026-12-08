@@ -414,7 +414,7 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     let mut plan = Plan::new();
     let first = plan.add(step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node());
     let parent = plan.add(step::Related::<Named> {
-        subject: plan.result(&first),
+        subject: plan.result(&first).unwrap(),
         relation: Relation::Parent,
         set: std::marker::PhantomData,
     });
@@ -472,9 +472,9 @@ fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
             negated: false,
         };
         let first = plan.add(ask());
-        let holds = found(plan.place(&first));
+        let holds = found(plan.place(&first).unwrap());
         let then = plan.add_if(ask(), holds);
-        let holds = found(plan.place(&then));
+        let holds = found(plan.place(&then).unwrap());
         let last = plan.add_if(ask(), holds);
         let steps = outcomes.into_iter().collect();
         let results = Outcome::Result(batch::Results { steps });
@@ -495,14 +495,29 @@ fn a_step_with_no_condition_is_never_taken_for_a_false_one() {
     assert_eq!(got.get(read).unwrap_err(), StepFailed::NotThere);
 }
 
+/// A step past the last place a step can have is named by no later step.
+#[test]
+fn a_step_past_the_last_place_names_nothing() {
+    let mut plan = Plan::new();
+    let ask = || step::Read::<Named>::of(&sent::<Node>(7, 1));
+    let handles: Vec<_> = (0..=256).map(|_| plan.add(ask())).collect();
+    assert_eq!(plan.place(&handles[255]), Ok(StepPlace(255)));
+    assert_eq!(plan.place(&handles[256]), Err(NoPlace::PastLast));
+}
+
 #[test]
 fn a_handle_of_another_plan_names_and_reads_nothing() {
     let mut mine = Plan::new();
     let ask = || step::Read::<Named>::of(&sent::<Node>(7, 1));
     let own = mine.add(ask());
     let other = Plan::new().add(ask());
-    assert_eq!(mine.place(&own), StepPlace(0));
-    assert_eq!(mine.place(&other), StepPlace(u8::MAX));
+    assert_eq!(mine.place(&own), Ok(StepPlace(0)));
+    assert_eq!(mine.place(&other), Err(NoPlace::OtherPlan));
+    assert_eq!(mine.result(&other).err(), Some(NoPlace::OtherPlan));
+    assert_eq!(
+        mine.point(&other, PointOf::Caret).err(),
+        Some(NoPlace::OtherPlan)
+    );
     let answer = result(request(3), read());
     let (misread, misreads) = std::sync::mpsc::channel();
     let misread = Box::new(move || misread.send(()).unwrap());
@@ -877,8 +892,8 @@ fn a_question_after_a_key_begins_with_its_watch_about_the_subject_given() {
         adopt: None,
         char_offset: false,
     });
-    assert_eq!(question.place(&watch), StepPlace(0));
-    assert_eq!(question.place(&caret), StepPlace(1));
+    assert_eq!(question.place(&watch), Ok(StepPlace(0)));
+    assert_eq!(question.place(&caret), Ok(StepPlace(1)));
     let prepared = question.prepare((&node).into());
     let kinds: Vec<_> = prepared.steps.iter().map(batch::Op::kind).collect();
     assert_eq!(format!("{kinds:?}"), "[WaitForCaret, Caret]");

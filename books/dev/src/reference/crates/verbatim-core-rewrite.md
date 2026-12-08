@@ -126,7 +126,10 @@ naming a request that is no follow, is logged as malformed and dropped, as is
 an event whose payload is not its kind's (`Event::agrees`). Core keeps one
 plan of asks: its send turns each into the pair's message by the child's state,
 and an ask the child does not take is answered `Refused` unsent and logged as
-`Defect::Plan`. Each event becomes an
+`Defect::Plan` (`PlanFault::Unsent`). A step cannot name another plan's
+step, or one past the last place: `place`, `result` and `point` answer
+`NoPlace`, which a job passes up with `?`, and Core logs the job's giving up
+as `Defect::Plan` (`PlanFault::NoPlace`). Each event becomes an
 `Event` as it is queued (`machinery/event.rs`): a UI Automation or MSAA focus
 the focus job's, any other an event job's ("Handling an event"). A focus that
 NVDA drops before its queue is queued as no focus, so it ends no caret watch

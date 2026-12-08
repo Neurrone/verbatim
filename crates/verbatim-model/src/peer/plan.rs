@@ -29,6 +29,16 @@ type ParseStep = fn(StepOutcome, Option<StepFailed>) -> Result<Parsed, Malformed
 /// What tells one plan from another.
 type PlanMark = Arc<()>;
 
+/// Why a handle names no step of a plan, so that a step naming it cannot be
+/// written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPlace {
+    /// The handle is another plan's.
+    OtherPlan,
+    /// Its step is past the last place a step can have.
+    PastLast,
+}
+
 /// A batch being written.
 #[derive(Debug, Default)]
 pub struct Plan {
@@ -67,26 +77,36 @@ impl Plan {
         Self::default()
     }
 
-    /// How a later step names the step of `handle`. Another plan's handle
-    /// names no step, as one past the longest plan does, so that the plan is
-    /// refused whole when it is sent ([`Batch::new`](super::batch::Batch::new)).
-    #[must_use]
-    pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
-        let own = Arc::ptr_eq(&self.mark, &handle.mark);
-        let place = u8::try_from(handle.place).ok().filter(|_place| own);
-        StepPlace(place.unwrap_or(u8::MAX))
+    /// How a later step names the step of `handle`.
+    ///
+    /// # Errors
+    ///
+    /// [`NoPlace`] for another plan's handle, or one past the last place a
+    /// step can have (`docs/design/protocol.md`, change 16).
+    pub fn place<S>(&self, handle: &Handle<S>) -> Result<StepPlace, NoPlace> {
+        if !Arc::ptr_eq(&self.mark, &handle.mark) {
+            return Err(NoPlace::OtherPlan);
+        }
+        let place = u8::try_from(handle.place).map_err(|_past| NoPlace::PastLast)?;
+        Ok(StepPlace(place))
     }
 
     /// What the step of `handle` answers, as a later step's subject.
-    #[must_use]
-    pub fn result<S>(&self, handle: &Handle<S>) -> Subject {
-        Subject::Result(self.place(handle))
+    ///
+    /// # Errors
+    ///
+    /// As [`place`](Self::place).
+    pub fn result<S>(&self, handle: &Handle<S>) -> Result<Subject, NoPlace> {
+        self.place(handle).map(Subject::Result)
     }
 
     /// A point of what the step of `handle` answers.
-    #[must_use]
-    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Point {
-        Point::Of(self.place(handle), of)
+    ///
+    /// # Errors
+    ///
+    /// As [`place`](Self::place).
+    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Result<Point, NoPlace> {
+        self.place(handle).map(|place| Point::Of(place, of))
     }
 
     /// Adds `step`.
@@ -151,20 +171,29 @@ impl AfterKey {
     }
 
     /// How a later step names the step of `handle`.
-    #[must_use]
-    pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
+    ///
+    /// # Errors
+    ///
+    /// As [`Plan::place`].
+    pub fn place<S>(&self, handle: &Handle<S>) -> Result<StepPlace, NoPlace> {
         self.plan.place(handle)
     }
 
     /// What the step of `handle` answers, as a later step's subject.
-    #[must_use]
-    pub fn result<S>(&self, handle: &Handle<S>) -> Subject {
+    ///
+    /// # Errors
+    ///
+    /// As [`Plan::place`].
+    pub fn result<S>(&self, handle: &Handle<S>) -> Result<Subject, NoPlace> {
         self.plan.result(handle)
     }
 
     /// A point of what the step of `handle` answers.
-    #[must_use]
-    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Point {
+    ///
+    /// # Errors
+    ///
+    /// As [`Plan::place`].
+    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Result<Point, NoPlace> {
         self.plan.point(handle, of)
     }
 
@@ -466,8 +495,9 @@ pub fn of_msaa_event<S: PropertySet>(
         redirect: Redirect::ListChild,
     };
     let object = plan.add(Read::<S>::of(subject).with_node());
+    // The object's read is the plan's first step.
     let line = plan.add(Ancestors::<S> {
-        subject: plan.result(&object),
+        subject: Subject::Result(StepPlace(0)),
         until,
         depth,
         include_subject: false,

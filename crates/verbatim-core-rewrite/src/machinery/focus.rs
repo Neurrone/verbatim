@@ -24,7 +24,7 @@ use verbatim_model::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
 use verbatim_model::peer::step::CaretWatch;
 use verbatim_model::peer::step::{Ancestors, Found, Read as ReadStep, Step};
 use verbatim_model::peer::{
-    AfterKey, Answers, Asks, Checked, Handle, IdRef, Identity, Node, NotRead, Object,
+    AfterKey, Answers, Asks, Checked, Handle, IdRef, Identity, NoPlace, Node, NotRead, Object,
     PeerGeneration, Plan, Token, Unanswered,
 };
 use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun, ProgramOf};
@@ -1326,20 +1326,30 @@ macro_rules! about_focus {
             }
 
             /// How a later step names the step of `handle`.
-            #[must_use]
-            pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
+            ///
+            /// # Errors
+            ///
+            /// [`NoPlace`] when `handle` names no step of this plan, which a
+            /// job passes up as a defect.
+            pub fn place<S>(&self, handle: &Handle<S>) -> Result<StepPlace, NoPlace> {
                 self.$plan.place(handle)
             }
 
             /// What the step of `handle` answers, as a later step's subject.
-            #[must_use]
-            pub fn result<S>(&self, handle: &Handle<S>) -> Subject {
+            ///
+            /// # Errors
+            ///
+            /// As `place`.
+            pub fn result<S>(&self, handle: &Handle<S>) -> Result<Subject, NoPlace> {
                 self.$plan.result(handle)
             }
 
             /// A point of what the step of `handle` answers.
-            #[must_use]
-            pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Point {
+            ///
+            /// # Errors
+            ///
+            /// As `place`.
+            pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Result<Point, NoPlace> {
                 self.$plan.point(handle, of)
             }
 
@@ -1389,14 +1399,20 @@ impl KeptPlan {
     }
 
     /// How a later step names the step of `handle`.
-    #[must_use]
-    pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
+    ///
+    /// # Errors
+    ///
+    /// [`NoPlace`] when `handle` names no step of this plan.
+    pub fn place<S>(&self, handle: &Handle<S>) -> Result<StepPlace, NoPlace> {
         self.plan.place(handle)
     }
 
     /// A point of what the step of `handle` answers.
-    #[must_use]
-    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Point {
+    ///
+    /// # Errors
+    ///
+    /// As [`place`](Self::place).
+    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Result<Point, NoPlace> {
         self.plan.point(handle, of)
     }
 

@@ -10,7 +10,7 @@ use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{AbortedBy, Answers, CancelReason, RequestNumber, Time, Unanswered};
 
-use super::{Decision, Defect, Driver, Effect, Shared};
+use super::{Decision, Defect, Driver, Effect, PlanFault, Shared};
 #[cfg(feature = "sim")]
 use crate::features;
 use crate::features::Job;
@@ -163,6 +163,9 @@ impl Shared {
 
     /// The front job gave up, for this reason.
     pub(in crate::machinery) fn gave_up(&mut self, why: GaveUp) {
+        if let Some(no_place) = why.no_place() {
+            self.log(Decision::Defect(Defect::Plan(PlanFault::NoPlace(no_place))));
+        }
         if let Some(front) = self.core.queue.front() {
             self.log(Decision::GaveUp(front.job, front.point(), why));
         }

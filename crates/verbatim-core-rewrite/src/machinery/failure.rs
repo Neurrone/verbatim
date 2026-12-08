@@ -4,7 +4,7 @@
 //! (`docs/design/rewrite/design.md`, "Parsing at the boundary"). The
 //! request's and the step's own types are the model's.
 
-use verbatim_model::peer::{AbortedBy, NotRead, StepFailed, Unanswered};
+use verbatim_model::peer::{AbortedBy, NoPlace, NotRead, StepFailed, Unanswered};
 
 /// Why [`Cx::send_key`](crate::Cx::send_key) failed: the key will never reach
 /// the program.
@@ -57,12 +57,28 @@ enum Why {
     Key(KeyEffect),
     Work(WorkFailed),
     TooDeep,
+    NoPlace(NoPlace),
 }
 
 impl GaveUp {
     /// A handler ran an event more deeply nested than any but a loop could
     /// (`machinery/events.rs`).
     pub(crate) const TOO_DEEP: Self = Self(Why::TooDeep);
+
+    /// Why its plan named no step, when that is why it gave up: Core's own
+    /// defect, logged as one.
+    pub(crate) const fn no_place(self) -> Option<NoPlace> {
+        match self.0 {
+            Why::NoPlace(why) => Some(why),
+            _ => None,
+        }
+    }
+}
+
+impl From<NoPlace> for GaveUp {
+    fn from(why: NoPlace) -> Self {
+        Self(Why::NoPlace(why))
+    }
 }
 
 impl From<Unanswered> for GaveUp {

@@ -120,7 +120,7 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     let Job { on, unit, press } = job;
     let mut start = on.plan();
     let from = start.about(caret_of);
-    let at = start.point(&from, PointOf::Caret);
+    let at = start.point(&from, PointOf::Caret)?;
     let line = start.about(|subject| read(subject, at, TextUnit::Line));
     // A caret that cannot be read: the key goes as the job ends (182 to 185).
     let mut got = cx.ask_focus(start).await?;
@@ -147,7 +147,7 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     };
     let (mut question, _watched) = on.after_key(wait);
     let now = question.about(caret_of);
-    let at = Point::Of(question.place(&now), PointOf::Caret);
+    let at = Point::Of(question.place(&now)?, PointOf::Caret);
     let text = question.about(|subject| read(subject, at, unit));
     let mut got = cx.send_key_then_ask(question).await?;
     got.get(now)?;

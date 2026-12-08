@@ -27,7 +27,7 @@ use super::{
 use crate::machinery::driver::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
 use crate::machinery::tickets::after;
 use crate::probe::{self, Nothing};
-use crate::{Decision, Defect, Desktop, Effect, Input, Peer, WatchEnd};
+use crate::{Decision, Defect, Desktop, Effect, Input, Peer, PlanFault, WatchEnd};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
@@ -1047,7 +1047,7 @@ fn a_follow_asked_of_the_listener_is_refused_unsent() {
     let last = rig.read(crate::Core::mint);
     // The read is the next request, its follow the one after.
     let follow = after_requests(last, 2);
-    rig.defects = vec![Defect::Plan(follow)];
+    rig.defects = vec![Defect::Plan(PlanFault::Unsent(follow))];
     let asked = rig.probe(|mut cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
         let found = cx.ask(Desktop, read.with_node()).await?;

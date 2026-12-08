@@ -393,7 +393,9 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   the focus, and is read only through `Kept::of`.
 - A batch is written as a `Plan` of typed steps. Adding a step gives a
   `Handle`, which reads that step's answer, of that step's type, once, and by
-  which a later step names it. The
+  which a later step names it (`Plan::place`, `result` and `point`), or
+  answers `NoPlace` for another plan's handle or one past the last place a
+  step can have, so no step naming either is written. The
   list of steps in `batch.rs` generates the step, the kind and the answer
   together, so a step and its answer cannot disagree. It also gives each step
   the kind of condition it takes (`Conditioned::Condition`), so a batch step,

@@ -10,7 +10,7 @@ use verbatim_model::peer::batch::{
     Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
-    AbortedBy, Checked, Id, IdRef, Keeper, NotRead, Outcome, Plan, RequestNumber,
+    AbortedBy, Checked, Id, IdRef, Keeper, NoPlace, NotRead, Outcome, Plan, RequestNumber,
     ToAssignedOutpost, Unanswered, WINDOW, fixtures, step,
 };
 use verbatim_model::property::PropertyValues;
@@ -26,7 +26,7 @@ use super::{
 use crate::machinery::driver::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{
-    Clipboard, Core, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, Speech,
+    Clipboard, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, PlanFault, Speech,
     SpeechProgress, ToChild, WatchEnd, WorkDone,
 };
 use verbatim_model::peer::fixtures::Of;
@@ -902,26 +902,25 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
     );
 }
 
+/// A step naming another plan's step cannot be written: its job gives up
+/// before it asks, and Core logs the defect (`docs/design/protocol.md`,
+/// change 16).
 #[test]
 fn a_step_naming_another_plans_is_never_sent() {
     let mut rig = Rig::new();
     rig.up(APP);
-    let last = rig.read(Core::mint);
-    let next = RequestNumber(last.0.saturating_add(1));
-    rig.defects = vec![Defect::Plan(next)];
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let (_, other) = plan();
-            let (mut plan, _) = plan();
-            plan.add(step::Activate {
-                subject: plan.result(&other),
-            });
-            let got = cx.ask(&at(APP, 1), plan).await;
-            cx.say(format!("{:?}", got.map(|_answers| ())));
-            Ok(())
-        }),
-        ["say Err(Malformed)"]
-    );
+    rig.defects = vec![Defect::Plan(PlanFault::NoPlace(NoPlace::OtherPlan))];
+    rig.probe(|mut cx: Cx| async move {
+        let (_, other) = plan();
+        let (mut plan, _) = plan();
+        plan.add(step::Activate {
+            subject: plan.result(&other)?,
+        });
+        let got = cx.ask(&at(APP, 1), plan).await;
+        cx.say(format!("{:?}", got.map(|_answers| ())));
+        Ok(())
+    })
+    .nothing();
     assert_eq!(rig.defects, []);
 }
 

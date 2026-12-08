@@ -15,7 +15,7 @@ use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled,
-    HeldView, IdRef, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey, ProcessRun,
+    HeldView, IdRef, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey, ProcessRun,
     RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
@@ -291,6 +291,16 @@ pub enum WatchEnd {
     Unanswered(Unanswered),
 }
 
+/// How a plan broke a rule of the protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanFault {
+    /// Its batch was refused, so this request was never sent.
+    Unsent(RequestNumber),
+    /// A step named a handle that names none of its steps, so its job gave
+    /// up before it asked (`docs/design/protocol.md`, change 16).
+    NoPlace(NoPlace),
+}
+
 /// A defect of Core's own, on which the simulator fails a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Defect {
@@ -298,8 +308,8 @@ pub enum Defect {
     StrayWait,
     /// The front entry had no job to go on with; it was ended.
     LostJob,
-    /// A plan broke a rule of the protocol, so this request was never sent.
-    Plan(RequestNumber),
+    /// A plan broke a rule of the protocol.
+    Plan(PlanFault),
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
     /// This child found a message of Core's malformed.
@@ -1229,7 +1239,8 @@ impl Shared {
             }
             Err(why) => {
                 if why == Unanswered::Malformed {
-                    self.log(Decision::Defect(Defect::Plan(posed.number)));
+                    let unsent = PlanFault::Unsent(posed.number);
+                    self.log(Decision::Defect(Defect::Plan(unsent)));
                 }
                 self.deliver(out, posed.number, None, Err(why.into()));
             }
@@ -1298,7 +1309,7 @@ impl Shared {
             return;
         };
         let Ok(paired) = pair.ask(ask) else {
-            self.log(Decision::Defect(Defect::Plan(number)));
+            self.log(Decision::Defect(Defect::Plan(PlanFault::Unsent(number))));
             self.deliver(out, number, None, Err(Halt::Refused));
             return;
         };

@@ -32,7 +32,7 @@ pub use message::{
     Handled, HeldView, ListenerAsk, ListenerResult, Outcome, OutpostAsk, OutpostResult,
     RequestNumber, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
 };
-pub use plan::{AfterKey, Answers, Asks, Handle, Misread, Plan};
+pub use plan::{AfterKey, Answers, Asks, Handle, Misread, NoPlace, Plan};
 pub use position::{Counted, Position, WINDOW};
 pub use program::{
     AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf,

@@ -368,7 +368,7 @@
 //!     let Some(node) = handle.node() else { return Ok(Verdict::Pass) };
 //!     let mut t = node.plan();
 //!     let caret = t.about(|subject| Caret { subject, adopt: None, char_offset: false });
-//!     let at = t.point(&caret, PointOf::Caret);
+//!     let at = t.point(&caret, PointOf::Caret)?;
 //!     let line = t.about(|subject| ReadText {
 //!         subject,
 //!         at,
@@ -603,7 +603,7 @@
 //! async fn arrow(mut cx: Cx, on: FocusNode, unit: TextUnit) -> Result<(), GaveUp> {
 //!     let mut start = on.plan();
 //!     let from = start.about(caret);
-//!     let at = start.point(&from, PointOf::Caret);
+//!     let at = start.point(&from, PointOf::Caret)?;
 //!     let line = start.about(|subject| read(subject, at, TextUnit::Line));
 //!     let mut got = cx.ask_focus(start).await?;
 //!     let (from, mut lines) = (got.get(from)?, got.get(line)?);
@@ -620,7 +620,7 @@
 //!     };
 //!     let (mut question, _) = on.after_key(wait);
 //!     let now = question.about(caret);
-//!     let at = Point::Of(question.place(&now), PointOf::Caret);
+//!     let at = Point::Of(question.place(&now)?, PointOf::Caret);
 //!     let text = question.about(|subject| read(subject, at, unit));
 //!     let mut got = cx.send_key_then_ask(question).await?;
 //!     got.get(now)?;
@@ -756,7 +756,8 @@ pub use features::probe;
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::driver::{
-    Decision, Defect, Driver, Dump, Effect, InUse, Input, NotKept, SpeechProgress, WatchEnd,
+    Decision, Defect, Driver, Dump, Effect, InUse, Input, NotKept, PlanFault, SpeechProgress,
+    WatchEnd,
 };
 pub use machinery::event::{Event, EventElement, EventObject};
 pub use machinery::events::{

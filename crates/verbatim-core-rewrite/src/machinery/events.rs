@@ -11,7 +11,7 @@ use std::pin::Pin;
 use verbatim_model::peer::{IdRef, Node};
 
 use super::cx::Cx;
-use super::driver::{Decision, Defect};
+use super::driver::{Decision, Defect, PlanFault};
 use super::event::Event;
 use super::failure::GaveUp;
 use super::queue::{Entry as Queued, Running};
@@ -624,7 +624,13 @@ pub(crate) async fn run_list<E: Carried>(
             };
             let logged = match &outcome {
                 Ok(verdict) => Outcome::Verdict(verdict.clone()),
-                Err(Ended::GaveUp(why)) => Outcome::GaveUp(*why),
+                Err(Ended::GaveUp(why)) => {
+                    if let Some(no_place) = why.no_place() {
+                        let fault = PlanFault::NoPlace(no_place);
+                        cx.log(Decision::Defect(Defect::Plan(fault)));
+                    }
+                    Outcome::GaveUp(*why)
+                }
                 Err(Ended::Refocused(_)) => Outcome::Refocused,
             };
             cx.log(Decision::Entry {
