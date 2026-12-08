@@ -699,10 +699,6 @@ fn units_both(
 /// after a movement, read ahead, and from a position some text after a held
 /// one; the text between two points, selecting it, and selecting it with
 /// the selection's change reported; and a point's place on the screen.
-#[expect(
-    clippy::too_many_lines,
-    reason = "each read checked in turn against one running mockapp"
-)]
 fn remote_and_classic_text_reads_agree() {
     common::init_com();
     let title = common::unique_title("mockapp-text-reads");

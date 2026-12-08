@@ -470,7 +470,6 @@ impl RunRegisters {
 /// element's children end there; at the run's end
 /// every element of the queue is read alive, by its name, and one gone is
 /// given back as none.
-#[expect(clippy::too_many_lines, reason = "one run, top to bottom as it runs")]
 pub(super) fn emit_run(
     b: &mut Builder,
     walk: &Descend<'_>,

@@ -934,7 +934,6 @@ impl<'p, 'a> Planner<'p, '_, 'a> {
 
     /// The step at `index` lowered, with its gate inside the program and
     /// what it was given; its outcome when the program does not run it.
-    #[expect(clippy::too_many_lines, reason = "one arm per operation")]
     fn lower(&mut self, index: usize) -> Result<(Low, Gate, Given<'a>), Ran> {
         let state: &'p State<'_, 'a> = self.state;
         let step = state.step(index);
@@ -2871,7 +2870,6 @@ impl<'a> State<'_, 'a> {
     /// A done step's result, read from the run's answer; a walk down the
     /// tree goes on in later runs. `Err` when the answer is missing what
     /// the step's registers name.
-    #[expect(clippy::too_many_lines, reason = "one arm per operation")]
     fn found(
         &self,
         index: usize,

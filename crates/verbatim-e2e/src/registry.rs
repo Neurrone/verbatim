@@ -745,10 +745,6 @@ enum Mode {
 /// problem it meets is a failure of the run, reported together with the
 /// body's own. In compare mode none of the checks on Verbatim runs, so it
 /// passes unless the harness itself fails, never on what was said.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one run in order, each step's problems collected, so a failure's place in the order is plain"
-)]
 fn run(def: &ScenarioDef, mode: Mode) {
     if mode == Mode::Compare
         && let Compare::Refused(why) = def.compare

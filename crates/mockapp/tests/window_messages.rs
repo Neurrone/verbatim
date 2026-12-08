@@ -185,7 +185,13 @@ fn a_slow_edit_control_answers_its_selection() {
         verbatim_model::batch::StepOutcome::Done(verbatim_model::batch::Done::Caret(caret)) => {
             assert!(caret.selection.is_some(), "the selection read again");
         }
-        other => panic!("the outpost answered {other:?}, not the caret"),
+        other @ (verbatim_model::batch::StepOutcome::Done(_)
+        | verbatim_model::batch::StepOutcome::Refused(_)
+        | verbatim_model::batch::StepOutcome::NotThere(_)
+        | verbatim_model::batch::StepOutcome::Failed
+        | verbatim_model::batch::StepOutcome::Skipped) => {
+            panic!("the outpost answered {other:?}, not the caret")
+        }
     }
     app.stall_ended(stall);
     assert_eq!(sent(&sends), [(None, None)], "sent with no time limit");

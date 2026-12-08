@@ -139,3 +139,7 @@ disallowed-methods = [
     { path = "f64::cbrt", reason = "the platform's library: results may differ between platforms and versions" },
     { path = "f64::hypot", reason = "the platform's library: results may differ between platforms and versions" },
 ]
+
+# Naming every enum variant, which `wildcard_enum_match_arm` requires,
+# lengthens matches (Claude, 2026-12-08).
+too-many-lines-threshold = 172

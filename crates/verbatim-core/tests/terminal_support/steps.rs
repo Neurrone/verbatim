@@ -277,10 +277,6 @@ impl Outpost {
     }
 
     /// One step, `op`, after the outcomes `earlier`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one arm per operation, in the list's order"
-    )]
     fn step(&mut self, op: &Op, earlier: &[StepOutcome]) -> Found<Done> {
         let failed = |_| StepOutcome::Failed;
         match op {

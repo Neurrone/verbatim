@@ -341,7 +341,6 @@ impl<P: Platform> Uia<'_, P> {
             .and_then(|count| u32::try_from(count).ok())
     }
 
-    #[expect(clippy::too_many_lines, reason = "an arm for each conversion")]
     fn read(&mut self, id: PropertyId) -> Call<Option<PropertyValue>> {
         let Some(entry) = id.entry().uia else {
             return Ok(None);

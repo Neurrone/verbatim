@@ -1185,7 +1185,6 @@ fn an_edit_controls_delete_over_a_selection_says_its_unit_then_the_selection_rem
 }
 
 /// Runs each test on a desktop of its own (`common/harness.rs`).
-#[expect(clippy::too_many_lines, reason = "one entry per test")]
 fn main() {
     harness::run_isolated(&[
         (

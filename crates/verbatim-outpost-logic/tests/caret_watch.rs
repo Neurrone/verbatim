@@ -402,10 +402,6 @@ fn focus_at(at_ms: i64) -> FocusMove {
 /// A rule: what it says, its script, and what is heard.
 type Rule = (&'static str, Script, Vec<(Us, Heard)>);
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one list of the rules, each a few lines, read in order"
-)]
 fn rules() -> Vec<Rule> {
     // Heard `us` microseconds after the first key.
     let at = |us: Us, heard: Heard| (FIRST + us, heard);

@@ -285,7 +285,6 @@ pub(crate) struct UnitsRegisters {
 /// Emits a unit read from `from` in the text of `element`: after
 /// `movement`, `count` units of `unit`, reading on while the text read is
 /// shorter than `max_total`, with their language when `culture`.
-#[expect(clippy::too_many_lines, reason = "one read, top to bottom as it runs")]
 pub(crate) fn emit_units(
     b: &mut Builder,
     c: &Constants,

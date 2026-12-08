@@ -1257,10 +1257,6 @@ impl Routed {
 /// the speech side's reports and Core's timers, the input each stands
 /// for, handled at once ([`Routed::AtOnce`]). A tell of a kind whose entry
 /// a later step of the build adds is not taken.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one arm per queue input, with no wildcard"
-)]
 pub(crate) fn route(
     state: &mut SrState,
     runtime: &mut Runtime,

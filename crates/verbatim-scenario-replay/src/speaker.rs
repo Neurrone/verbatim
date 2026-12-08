@@ -264,7 +264,7 @@ impl Speaker {
     }
 
     /// A key cancels speech. What it ends was all said before it, so has an
-    /// older latest_key.
+    /// older `latest_key`.
     pub(crate) fn cancel(&mut self, key: KeySeq) -> Vec<UtteranceId> {
         self.cancelled = key;
         self.stop_all_speech()
@@ -666,8 +666,8 @@ mod tests {
         assert_eq!(heard, whole(200_000, 5));
     }
 
-    /// Unlike a key, a cut is no latest_key: what comes after it is said, whatever
-    /// its latest_key.
+    /// Unlike a key, stopping all speech sets no `latest_key`: what comes after it is said,
+    /// whatever its `latest_key`.
     #[test]
     fn a_cut_ends_what_is_due_and_nothing_after() {
         let mut speaker = speaker();

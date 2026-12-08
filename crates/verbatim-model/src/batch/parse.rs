@@ -345,7 +345,6 @@ impl Checking<'_> {
     }
 
     /// The operation's own inputs: its points, bounds and matchers.
-    #[expect(clippy::too_many_lines, reason = "one arm per operation")]
     fn op(&self, op: &Op) -> Result<(), Malformed> {
         let on_node = matches!(op.subject(), Some(Subject::Node(_)));
         let anchor = |named: bool| {

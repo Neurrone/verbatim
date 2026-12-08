@@ -987,10 +987,6 @@ pub enum Walked {
 /// # Errors
 ///
 /// [`AcquireError::Gone`] when `node` is no longer reachable.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the tree view, simple-child, parent, and group box hops read best side by side"
-)]
 pub fn ancestor_chain_until(
     node: NodeId,
     registry: &dyn Interning,
@@ -1379,10 +1375,6 @@ pub fn read_node(node: NodeId, registry: &dyn Interning) -> Result<NodeSnapshot,
 /// neighbor in that direction (a root's parent, a last child's next
 /// sibling, a leaf's first child). The two are never conflated, so callers
 /// can distinguish "this node vanished" from "this is the end of the tree".
-#[expect(
-    clippy::too_many_lines,
-    reason = "the window-root, tree-view, simple-child, and accNavigate cases read best side by side"
-)]
 pub fn navigate(
     node: NodeId,
     registry: &dyn Interning,

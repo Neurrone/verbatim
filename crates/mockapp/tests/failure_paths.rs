@@ -329,7 +329,11 @@ fn a_failed_controller_for_read_is_a_failed_step() {
         Outcome::Result(Reply::Steps(steps)) if steps.len() == 1 => {
             steps.into_iter().next().expect("one step")
         }
-        other => panic!("one step's outcome, not {other:?}"),
+        other @ (Outcome::Result(_)
+        | Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => panic!("one step's outcome, not {other:?}"),
     };
     for remote_operations in [true, false] {
         let outpost = OutpostUnderTest::with_options(&app, OutpostOptions { remote_operations });
@@ -354,7 +358,11 @@ fn a_failed_controller_for_read_is_a_failed_step() {
                 .outcome,
         ) {
             StepOutcome::Done(Done::FocusRead(read)) => read.focus.read.node.expect("a node"),
-            other => panic!("the focus read: {other:?}"),
+            other @ (StepOutcome::Done(_)
+            | StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped) => panic!("the focus read: {other:?}"),
         };
         let related = || {
             only(
@@ -378,7 +386,13 @@ fn a_failed_controller_for_read_is_a_failed_step() {
                 1,
                 "remote {remote_operations}: the search box controls one element"
             ),
-            other => panic!("remote {remote_operations}: the relation read, not {other:?}"),
+            other @ (StepOutcome::Done(_)
+            | StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped) => {
+                panic!("remote {remote_operations}: the relation read, not {other:?}")
+            }
         }
         let program = remote_operations
             .then(|| verbatim_faults::arm(Fault::ProgramStepFails, |place: &u8| *place == 0, 1));
@@ -428,7 +442,11 @@ fn an_activation_whose_invoke_fetch_timed_out_fails_and_tries_nothing_else() {
         Outcome::Result(Reply::Steps(steps)) if steps.len() == 1 => {
             steps.into_iter().next().expect("one step")
         }
-        other => panic!("one step's outcome, not {other:?}"),
+        other @ (Outcome::Result(_)
+        | Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => panic!("one step's outcome, not {other:?}"),
     };
     let node = match only(
         outpost
@@ -453,7 +471,11 @@ fn an_activation_whose_invoke_fetch_timed_out_fails_and_tries_nothing_else() {
             .outcome,
     ) {
         StepOutcome::Done(Done::FocusRead(read)) => read.focus.read.node.expect("a node"),
-        other => panic!("the focus read: {other:?}"),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed
+        | StepOutcome::Skipped) => panic!("the focus read: {other:?}"),
     };
     let activation_calls = || {
         common::read_hits(hwnd)

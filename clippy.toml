@@ -12,3 +12,7 @@ allow-indexing-slicing-in-tests = true
 disallowed-methods = [
     { path = "std::thread::sleep", reason = "a fixed sleep guesses at time: wait for evidence, a due or a timer; code that paces work on purpose says why in an `#[expect]`" },
 ]
+
+# Naming every enum variant, which `wildcard_enum_match_arm` requires,
+# lengthens matches (Claude, 2026-12-08).
+too-many-lines-threshold = 172

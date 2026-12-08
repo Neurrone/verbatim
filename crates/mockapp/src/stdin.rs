@@ -607,7 +607,6 @@ fn runtime_id_from(rest: &str, command: fn(String, String) -> Command) -> Option
 /// Parses one stdin line into a [`Command`]. Blank lines and unrecognized
 /// verbs yield `None` (a stray blank line is ignored; the caller hands an
 /// unknown verb on as [`Command::Unrecognized`], to be rejected).
-#[expect(clippy::too_many_lines, reason = "one arm per stdin command")]
 pub(crate) fn parse_command(line: &str) -> Option<Command> {
     let line = line.trim();
     if line.is_empty() {

@@ -1307,7 +1307,6 @@ mod tests {
     /// Each raw event the listener hooks is told as its own kind: the
     /// kinds one normalized kind stands for are told apart by the raw id.
     #[test]
-    #[expect(clippy::too_many_lines, reason = "one table, a row per kind")]
     fn each_hooked_event_is_told_as_its_own_kind() {
         use verbatim_model::event_kind::EventKind;
         let told = |kind, event| tell_kind(&delivered(kind, event));

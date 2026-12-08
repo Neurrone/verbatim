@@ -454,10 +454,6 @@ enum Programmed {
 /// nearest window, and one cut at its depth by plain windows from that
 /// nearest window. `parent_automation_id` and `table` are given the
 /// element's raw-view parent's automation id and the table of a cell.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the program, its fallback, and the chain's completion, in the order they run"
-)]
 fn program_enrichment(
     (uia, request): (&Uia, &Request<Ancestor>),
     element: &Cached<Node>,

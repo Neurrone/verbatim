@@ -950,10 +950,6 @@ fn tell(before_call: Option<&dyn Fn(&'static str)>, call: &'static str) {
 /// ancestors unknown ([`Ancestry::failed_hop`]). A selected child whose
 /// read timed out or found an element gone ([`Uia::selected`]) is left
 /// out, and the walk goes on.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one walk, read top to bottom as it runs, as the program is"
-)]
 pub fn focus_ancestry_classic(uia: &Uia, query: &FocusQuery<'_>) -> Result<FocusAncestry, Error> {
     let input = query.element.read();
     let live = query.element.live();

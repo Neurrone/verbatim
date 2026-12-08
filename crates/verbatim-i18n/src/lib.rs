@@ -1509,7 +1509,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::too_many_lines, reason = "every wording listed in full")]
     fn every_new_format_is_worded() {
         use verbatim_model::{BulletStyle, LineStyle, TextFormat};
         let grey = || "light grey".to_owned();

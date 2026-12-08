@@ -101,10 +101,6 @@ pub(crate) fn body(scenario: &mut Scenario, _state: &mut ScenarioState) {
 /// The walk up to the Remove Theme confirmation, which is left open, its
 /// question and focused button asserted: from opening the settings dialog
 /// to pressing Remove on the theme the walk made.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one walk of the page, in order, so a failure's line says which step"
-)]
 pub(crate) fn to_the_remove_confirmation(scenario: &mut Scenario) {
     super::open_speech_settings(scenario);
 

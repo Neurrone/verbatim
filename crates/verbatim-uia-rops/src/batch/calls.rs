@@ -70,7 +70,6 @@ pub(super) fn run(state: &State<'_, '_>, index: usize) -> Ran {
 }
 
 /// The step at `index`'s result by calls, or its outcome.
-#[expect(clippy::too_many_lines, reason = "one arm per operation")]
 fn found(state: &State<'_, '_>, index: usize) -> Result<Found, Ran> {
     let uia = state.segment.uia;
     let resolver = state.segment.resolver;

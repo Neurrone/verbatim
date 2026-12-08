@@ -230,10 +230,6 @@ fn measure_msaa_focus(
     (step.spoken(), cost)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "every focus change, each with what Core said and its calls"
-)]
 fn msaa_focus_changes_cost_exactly() {
     common::init_com();
     let title = common::unique_title("mockapp-counts-msaa-focus");
@@ -1481,10 +1477,6 @@ fn the_listener_makes_no_connection() {
 /// window's element too, so the parent receives the same message from
 /// them, which the parent's `WM_GETOBJECT`s, split by kind, show
 /// (decision 13).
-#[expect(
-    clippy::too_many_lines,
-    reason = "each read's calls and the parent's, pinned in full for both placements and paths"
-)]
 fn uia_focus_chains_stop_below_the_process_boundary() {
     for (owned, remote) in [(false, true), (false, false), (true, true), (true, false)] {
         let path = match (owned, remote) {
@@ -2488,7 +2480,6 @@ fn a_node_whose_route_does_not_lead_to_it_is_gone_by_its_route_alone() {
 /// outpost's children walk made eight for its three. Each runs alone,
 /// from a focus on the list's first item, `One`, completed from the
 /// listener's read.
-#[expect(clippy::too_many_lines, reason = "one step per operation")]
 fn uia_object_steps_cost_exactly() {
     use verbatim_model::batch::{Done, Op, Relation, StepOutcome, Subject};
     use verbatim_model::matcher::Matcher;
@@ -3557,10 +3548,6 @@ fn caret_tell_reads_cost_exactly() {
 /// line's, then the unit's, each found from its line's messages, a line
 /// read as NVDA's `_getLineOffsets` reads it (its index, its length, and
 /// whether its end lies on it): 8, and 29 with a unit before the caret.
-#[expect(
-    clippy::too_many_lines,
-    reason = "each text's cases, then the edit control's"
-)]
 fn starting_reads_cost_exactly() {
     common::init_com();
     let mut ratchet = Ratchet::default();
@@ -3801,10 +3788,6 @@ fn starting_batch_calls(
 /// program too); classically each step's calls: 14 for a check alone, 30
 /// with the caret and the line's formatting read after it (the watch's
 /// classic check made 13, and 8 more for the line's formatting).
-#[expect(
-    clippy::too_many_lines,
-    reason = "the wait's batch, then each poll's case"
-)]
 fn watch_checks_cost_exactly() {
     use verbatim_model::batch::{Check, Condition, Op, Place, Point, PointOf, Step, Subject};
     common::init_com();
@@ -4624,7 +4607,6 @@ fn a_focus_now_walk_stops_at_an_ancestor_core_knows() {
 
 /// Runs this file's tests through the UIA test runner, which explains why
 /// these binaries do not exit normally (`common/harness.rs`).
-#[expect(clippy::too_many_lines, reason = "one entry per test")]
 fn main() {
     harness::run_isolated(&[
         (

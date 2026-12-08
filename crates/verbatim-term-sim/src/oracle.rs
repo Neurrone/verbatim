@@ -1148,10 +1148,6 @@ fn block_fits_twice(reads: &[Observation], index: usize) -> bool {
 }
 
 /// Checks read `index`.
-#[expect(
-    clippy::too_many_lines,
-    reason = "a read on the main screen, then on the alternate screen, then the mapping"
-)]
 fn check_read(check: &mut Check, index: usize) {
     let reads = check.reads;
     let read = &reads[index];
@@ -1473,10 +1469,6 @@ fn line_number(check: &Check, index: usize, row: usize) -> Option<usize> {
 }
 
 /// Checks one report of read `index`.
-#[expect(
-    clippy::too_many_lines,
-    reason = "each kind of report's check, in turn"
-)]
 fn check_spoken(check: &mut Check, index: usize, spoken: &Spoken, state: &mut ReadState) {
     let rows = &check.reads[index].rows;
     let (row, text) = match spoken {

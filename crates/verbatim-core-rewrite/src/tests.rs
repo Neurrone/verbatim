@@ -142,7 +142,7 @@ struct Rig {
     work: Option<RequestNumber>,
     /// Whether the shell answers no check by itself.
     stalled: bool,
-    /// The last utterance's latest_key.
+    /// The last utterance's `latest_key`.
     latest_key: KeySeq,
     /// What is in use.
     front: Option<InUse>,

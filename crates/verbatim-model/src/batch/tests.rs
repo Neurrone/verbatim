@@ -555,7 +555,6 @@ fn refused(steps: Vec<Step>, reader: ReaderKind, refusal: Malformed) {
 }
 
 #[test]
-#[expect(clippy::too_many_lines, reason = "one case per bound")]
 fn a_batch_breaking_a_bound_is_refused_whole() {
     let outpost = ReaderKind::Outpost;
     let bound = |step, bound| Malformed::Bound {
@@ -689,7 +688,6 @@ fn a_batch_breaking_a_bound_is_refused_whole() {
 }
 
 #[test]
-#[expect(clippy::too_many_lines, reason = "one case per kind of reference")]
 fn a_reference_names_an_earlier_step_of_a_kind_it_can_take() {
     let outpost = ReaderKind::Outpost;
     let node12 = || Subject::Node(node(12));

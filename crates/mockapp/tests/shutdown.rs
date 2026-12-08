@@ -142,7 +142,10 @@ fn line_of(answer: Answer) -> (i32, String) {
             ] => (read.moved, read.chunks[0].text.clone()),
             other => panic!("the outpost answered {other:?}, not the read's line"),
         },
-        other => panic!("the outpost answered {other:?}, not the read's line"),
+        other @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => panic!("the outpost answered {other:?}, not the read's line"),
     }
 }
 
@@ -327,7 +330,15 @@ fn a_ping_is_answered_while_the_worker_is_held_in_a_call() {
         OutpostToCore::Pong {
             parked_count: 0, ..
         } => {}
-        other => panic!("the outpost said {other:?}, not the pong"),
+        other @ (OutpostToCore::Ready { .. }
+        | OutpostToCore::Pong { .. }
+        | OutpostToCore::Fault { .. }
+        | OutpostToCore::TargetExited
+        | OutpostToCore::SpareReady { .. }
+        | OutpostToCore::IdleAnswer { .. }
+        | OutpostToCore::Tell(_)
+        | OutpostToCore::Answer(_)
+        | OutpostToCore::Hung(_)) => panic!("the outpost said {other:?}, not the pong"),
     }
     app.release();
     assert_eq!(

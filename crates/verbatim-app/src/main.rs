@@ -1032,10 +1032,6 @@ impl ReducerThread<'_> {
     /// answers and the owner thread's process facts go to Core's event
     /// queue in the order they arrived, Core judging which generation is
     /// current.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one arm per message the supervisor sends, with no wildcard"
-    )]
     fn on_outpost_message(&mut self, message: OutpostMessage) {
         match message {
             OutpostMessage::Started {

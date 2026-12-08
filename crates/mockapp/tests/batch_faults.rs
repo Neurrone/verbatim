@@ -266,7 +266,7 @@ fn read_colours(
     drop(armed);
     let rows = answer.steps.into_iter().last().and_then(|ran| match ran {
         Ran::Done(Found::Colours(rows)) => Some(rows),
-        _ => None,
+        Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed => None,
     });
     let logged = targets.0.lock().expect("the log").clone();
     (programs, rows, logged)
