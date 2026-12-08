@@ -236,7 +236,7 @@ fn a_key_that_collapses_a_selection_has_had_its_effect() {
         shape(&rest),
         [
             "Gave(0, Open(20))",
-            "Gave(1, Register(20))",
+            "Registers(20)",
             "Gave(0, Look(3))",
             "Gave(0, Look(3))"
         ]
@@ -261,7 +261,7 @@ fn a_watchs_bound_is_counted_from_its_start() {
         shape(&rest),
         [
             "Gave(0, Open(20))",
-            "Gave(1, Register(20))",
+            "Registers(20)",
             "Gave(0, Look(3))",
             "Gave(0, Look(3))",
             "Gave(0, Look(3))"
@@ -278,7 +278,7 @@ fn a_watchs_bound_is_counted_from_its_start() {
 /// "References and held views").
 #[test]
 fn an_abandoned_workers_elements_are_lost_to_a_wait_at_the_root() {
-    const NEXT: u64 = 2;
+    const NEXT: u64 = 1;
     let mut served = Served::new(0);
     let first = || Subject::Result(StepPlace(0));
     let mut done = served.ask(1, vec![focus(), caret(first())]);
@@ -334,7 +334,7 @@ fn an_abandoned_workers_elements_are_lost_to_a_wait_at_the_root() {
     assert_eq!(
         shape(&rest),
         [
-            "Gave(2, Look(2))",
+            "Gave(1, Look(2))",
             "Ended(0)",
             "Logged(\"an abandoned worker's answer\")"
         ]
@@ -369,7 +369,7 @@ fn an_abandoned_workers_elements_are_lost_to_a_wait_at_the_root() {
     );
     served.work();
     let (sent, rest) = served.bench.sent_and();
-    assert_eq!(shape(&rest), ["Gave(2, Steps(4))"]);
+    assert_eq!(shape(&rest), ["Gave(1, Steps(4))"]);
     let missing = [StepOutcome::NotThere(Missing::Id)];
     let [
         FromOutpost::Answer(Answer {
@@ -435,7 +435,7 @@ fn a_watch_that_finds_no_caret_goes_on_looking() {
         shape(&rest),
         [
             "Gave(0, Open(20))",
-            "Gave(1, Register(20))",
+            "Registers(20)",
             "Gave(0, Look(3))",
             "Gave(0, Look(3))"
         ]
@@ -455,10 +455,10 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
         shape(&served.bench.did()),
         [
             "Gave(0, Open(20))",
-            "Gave(1, Register(20))",
+            "Registers(20)",
             "Gave(0, Look(3))",
             "sent 20 item",
-            "Gave(1, Release(0, 1))"
+            "Gave(0, Release(0, 1))"
         ]
     );
     served.heard(20, EventKind::UiaTextChanged);
@@ -466,7 +466,7 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
     let (done, rest) = served.bench.result_and(3);
     assert_eq!(
         shape(&rest),
-        ["sent 20 item", "Gave(0, Look(3))", "Gave(1, Release(0, 1))"]
+        ["sent 20 item", "Gave(0, Release(0, 1))", "Gave(0, Look(3))"]
     );
     assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Effect)]));
     assert_eq!(served.outpost.next_due(), None);
@@ -485,7 +485,7 @@ fn an_event_of_another_followed_node_brings_no_look_forward() {
         panic!("{done:?}");
     };
     served.follow(21, &parent[0].node);
-    let opened = ["Gave(0, Open(21))", "Gave(1, Register(21))"];
+    let opened = ["Gave(0, Open(21))", "Registers(21)"];
     assert_eq!(shape(&served.bench.did()), opened);
     watching(&mut served, 100_000, Some("one "), 1);
     served.now = 101_000;
@@ -498,13 +498,13 @@ fn an_event_of_another_followed_node_brings_no_look_forward() {
     // again; what each look read is released.
     let looked = [
         "Gave(0, Open(20))",
-        "Gave(1, Register(20))",
+        "Registers(20)",
         "Gave(0, Look(3))",
         "sent 21 item",
-        "Gave(1, Release(0, 1))",
+        "Gave(0, Release(0, 1))",
         "sent 20 item",
+        "Gave(0, Release(0, 1))",
         "Gave(0, Look(3))",
-        "Gave(1, Release(0, 1))",
     ];
     assert_eq!(shape(&served.bench.did()), looked);
 }
@@ -519,7 +519,7 @@ fn a_watched_node_that_is_read_again_still_brings_its_looks_forward() {
         shape(&rest),
         [
             "Gave(0, Open(20))",
-            "Gave(1, Register(20))",
+            "Registers(20)",
             "Gave(0, Look(3))",
             "Gave(0, Steps(4))"
         ]
@@ -578,11 +578,7 @@ fn a_barrier_waits_for_a_caret_watch() {
     watching(&mut served, 100_000, Some("no word of the line"), 1);
     assert_eq!(
         shape(&served.bench.did()),
-        [
-            "Gave(0, Open(20))",
-            "Gave(1, Register(20))",
-            "Gave(0, Look(3))"
-        ]
+        ["Gave(0, Open(20))", "Registers(20)", "Gave(0, Look(3))"]
     );
     served.ask_for(4, OutpostAsk::Barrier);
     assert_eq!(served.bench.did(), []);
@@ -592,7 +588,7 @@ fn a_barrier_waits_for_a_caret_watch() {
     let (sent, rest) = served.bench.sent_and();
     let numbers: Vec<_> = sent.iter().map(served::number_of).collect();
     assert_eq!(numbers, [20, 3, 4].map(request));
-    assert_eq!(shape(&rest), ["Gave(0, Look(3))", "Gave(1, Release(0, 1))"]);
+    assert_eq!(shape(&rest), ["Gave(0, Release(0, 1))", "Gave(0, Look(3))"]);
 }
 
 #[test]
@@ -1148,7 +1144,7 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
     };
     let screen = &screen[0].node;
     served.follow(20, screen);
-    let opened = ["Gave(0, Open(20))", "Gave(1, Register(20))"];
+    let opened = ["Gave(0, Open(20))", "Registers(20)"];
     assert_eq!(shape(&served.bench.did()), opened);
     let visible = || {
         Op::Visible(BatchStep::boxed(Visible {
@@ -1170,7 +1166,7 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
     let own = own.expect("a walk").expect("the terminal");
     served.heard_of(20, EventKind::TerminalChanged, own, None);
     let (mut told, rest) = served.bench.sent_and();
-    assert_eq!(shape(&rest), ["Gave(1, Release(0, 1))"]);
+    assert_eq!(shape(&rest), ["Gave(0, Release(0, 1))"]);
     assert_eq!(told.len(), 1, "{told:?}");
     let told = told.remove(0);
     let FromOutpost::Event { follow, tell } = told else {

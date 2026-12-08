@@ -40,11 +40,16 @@ checks.
 - A foreground event whose window is not in front yet holds the MSAA events
   after it until the window is, for 20 ms at most (`Pending`). Each is then told
   with what is in front as it is released. UI Automation events are not held.
-- It listens from its start: `Listener::new` registers the desktop's events
-  and takes the processes it ignores, from its launch line. A `SetFilters` is
-  answered `FiltersSet` once that registration is made, and changes which
-  events it tells; programs, exits and destructions are told whatever the
-  filters. A failed registration ends it `StartFailed`.
+- It listens from its start: `Listener::new` asks the registration thread
+  for the desktop's registration (`Effect::Register`), and takes the
+  processes it ignores, from its launch line. A `SetFilters` is answered
+  `FiltersSet` once that registration is made, and changes which events it
+  tells; programs, exits and destructions are told whatever the filters. A
+  failed registration ends it `StartFailed`, and a follow's registration
+  answer, which it never asks for, is a defect. An event's element it does
+  not check is released on its application's check worker, or, when the
+  application has none, on the registration thread
+  (`Effect::ReleaseOnRegistration`).
 - A `Ping` is answered `Pong` at once. A `Barrier` is answered `Idle` once no
   event is held and no worker has anything left to do but release.
 

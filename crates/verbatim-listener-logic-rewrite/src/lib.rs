@@ -43,6 +43,7 @@ use verbatim_reader_rules_rewrite::event::{
 };
 use verbatim_reader_rules_rewrite::platform::{CallError, Transit};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
+use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
@@ -60,6 +61,8 @@ pub enum Input<E> {
     Core(ToListener),
     /// What a worker's job gave.
     Completed(WorkerId, Outcome<E>),
+    /// Whether a registration was made.
+    Registered(Registered),
     /// An event.
     Heard(Heard<E>),
     /// A watched run exited, or was gone as its watch opened.
@@ -74,8 +77,9 @@ pub enum Input<E> {
 /// (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
 enum Desktop {
-    /// It is being made: the `SetFilters` asks that wait for it, in the
-    /// order they came, each with the filters it applies as it is answered.
+    /// The registration thread makes it: the `SetFilters` asks that wait for
+    /// it, in the order they came, each with the filters it applies as it is
+    /// answered. A `Barrier` waits for it as for any work left.
     Registering(Vec<(RequestNumber, Filters)>),
     /// It is made: a `SetFilters` is applied and answered at once.
     Registered,
@@ -112,12 +116,20 @@ struct ListenedApp {
 /// An MSAA event that waits for its foreground, with the program it names.
 type HeldEvent = (About, ProcessKey, MsaaIds, TellWindow);
 
+/// A batch on its way: one no worker has run yet, which holds nothing, or
+/// one a worker has run part of, which that worker's slot releases what it
+/// kept for.
+#[derive(Debug)]
+enum Batch {
+    Unrun(Run),
+    Ran(Slot, Run),
+}
+
 /// The listener's root: always listening, from its start to its end
 /// (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
 pub struct Listener<E> {
     reader: Reader<E, FromListener>,
-    registering: Slot,
     /// The processes whose events and programs are never told, from the
     /// launch line, the same for the whole run (change 5).
     ignored: BTreeSet<Pid>,
@@ -199,17 +211,16 @@ const fn hang_tested(kind: EventKind) -> bool {
 
 impl<E: Clone> Listener<E> {
     /// A listener that never tells of the processes `ignored`, its launch
-    /// line's `--ignore-pids`, with what it does at its start: it registers
-    /// its desktop handlers before it answers anything
-    /// (`docs/design/protocol.md`, change 4).
+    /// line's `--ignore-pids`, with what it does at its start: it has its
+    /// desktop handlers registered before it answers anything, the
+    /// registration thread's first command (`docs/design/protocol.md`,
+    /// changes 4 and 10).
     #[must_use]
     pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
         let mut reader = Reader::default();
         reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
-        let registering = reader.crew.open();
-        reader.crew.give(registering, Job::RegisterDesktop);
+        reader.effect(Effect::Register(Registering::Desktop));
         let mut listener = Self {
-            registering,
             reader,
             ignored,
             desktop: Desktop::Registering(Vec::new()),
@@ -239,8 +250,17 @@ impl<E: Clone> Listener<E> {
             Input::Core(message) => self.message(message),
             Input::Completed(worker, outcome) => {
                 if let Some((slot, outcome)) = self.reader.crew.completed(worker, outcome) {
-                    self.completed(slot, outcome, now)?;
+                    self.completed(slot, outcome, now);
                 }
+            }
+            Input::Registered(Registered::Desktop(Ok(()))) => self.registered(),
+            Input::Registered(Registered::Desktop(Err(
+                CallError::Gone | CallError::Failed | CallError::Refused,
+            ))) => return Err(StartFailed),
+            // An outpost's: the listener registers no follow.
+            Input::Registered(Registered::Follow(..)) => {
+                let outposts = "a follow's registration";
+                self.reader.effect(Effect::Defect(outposts));
             }
             Input::Heard(heard) => self.heard(heard, now),
             Input::Exited(process) => self.exited(process),
@@ -278,8 +298,7 @@ impl<E: Clone> Listener<E> {
                 match ask {
                     ListenerAsk::Steps(batch) => {
                         let run = Run::reading_owners(number, deadline, batch.into_batch());
-                        // Nothing is kept for a batch no worker has run.
-                        self.advance(self.registering, run);
+                        self.advance(Batch::Unrun(run));
                     }
                     ListenerAsk::SetFilters(filters) => match &mut self.desktop {
                         Desktop::Registering(waiting) => waiting.push((number, filters)),
@@ -329,9 +348,11 @@ impl<E: Clone> Listener<E> {
         self.answer(number, ListenerResult::FiltersSet);
     }
 
-    /// Answers each `Barrier`, while no work is left.
+    /// Answers each `Barrier`, while no work is left: no event held, no
+    /// worker's job but a release, and the desktop registered.
     fn go_on(&mut self) {
-        let works = self.pending.until().is_some() || self.reader.crew.unfinished();
+        let registering = matches!(self.desktop, Desktop::Registering(_));
+        let works = registering || self.pending.until().is_some() || self.reader.crew.unfinished();
         if works {
             return;
         }
@@ -340,11 +361,14 @@ impl<E: Clone> Listener<E> {
         }
     }
 
-    /// Takes a batch on, which `slot` has run so far: every step the
-    /// listener takes is a worker's, so it gives the batch to the worker
-    /// that reads for the application that has what it names, or answers it
-    /// once every step has its outcome.
-    fn advance(&mut self, slot: Slot, mut run: Run) {
+    /// Takes a batch on: every step the listener takes is a worker's, so it
+    /// gives the batch to the worker that reads for the application that has
+    /// what it names, or answers it once every step has its outcome.
+    fn advance(&mut self, batch: Batch) {
+        let (ran, mut run) = match batch {
+            Batch::Unrun(run) => (None, run),
+            Batch::Ran(slot, run) => (Some(slot), run),
+        };
         if run.next().is_some() {
             if let Some(slot) = self.reader.ids.slot(run.ids()) {
                 return self.reader.crew.give(slot, Job::Steps(run));
@@ -356,11 +380,22 @@ impl<E: Clone> Listener<E> {
                 Ending::NotThere
             };
             self.reader.end(run.number, ending);
-            return self.reader.crew.discard(slot, run);
+            // One no worker has run keeps nothing.
+            if let Some(slot) = ran {
+                self.reader.crew.discard(slot, run);
+            }
+            return;
         }
-        let programs = run.take_programs();
-        self.know_programs(programs);
-        self.reader.answer(slot, run);
+        if let Some(slot) = ran {
+            let programs = run.take_programs();
+            self.know_programs(programs);
+            self.reader.answer(slot, run);
+        } else {
+            // A batch's steps are a worker's, so one no worker has run has
+            // a step left.
+            self.reader.effect(Effect::Defect("a batch with no step"));
+            self.reader.end(run.number, Ending::Refused);
+        }
     }
 
     /// The desktop registration is made: applies and answers the
@@ -379,22 +414,29 @@ impl<E: Clone> Listener<E> {
         }
     }
 
-    fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) -> Result<(), StartFailed> {
+    fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) {
         match outcome {
-            Outcome::Ran(run) => self.advance(slot, run),
+            Outcome::Ran(run) => self.advance(Batch::Ran(slot, run)),
             Outcome::Checked(checked) => self.checked(slot, *checked, now),
-            Outcome::DesktopRegistered(Ok(())) => self.registered(),
-            Outcome::DesktopRegistered(Err(
-                CallError::Gone | CallError::Failed | CallError::Refused,
-            )) => return Err(StartFailed),
-            // An outpost's: the listener gives no job that answers them.
-            Outcome::Registered(..) | Outcome::Opened(..) => {
+            // An outpost's: the listener gives no job that answers it.
+            Outcome::Opened(..) => {
                 let outposts = "an outpost's outcome";
                 self.reader.effect(Effect::Defect(outposts));
             }
             Outcome::Done => {}
         }
-        Ok(())
+    }
+
+    /// Releases an element of an event not checked: on its application's
+    /// check worker, or on the registration thread when it has none.
+    fn release(&mut self, process: Pid, element: Transit<E>) {
+        let workers = self.apps.get(&process).and_then(|app| app.workers.as_ref());
+        if let Some(workers) = workers {
+            self.reader.crew.release(workers.check, vec![element]);
+        } else {
+            let unkept = Effect::ReleaseOnRegistration(vec![element]);
+            self.reader.effect(unkept);
+        }
     }
 
     /// Whether an event is told: never one of an ignored process; a
@@ -486,7 +528,7 @@ impl<E: Clone> Listener<E> {
                     self.tell(hang);
                 }
                 if let Object::Uia { element, .. } = object {
-                    self.reader.crew.release(self.registering, vec![element]);
+                    self.release(about.process, element);
                 }
             }
         }
@@ -496,7 +538,8 @@ impl<E: Clone> Listener<E> {
     fn check(&mut self, about: About, element: Transit<E>, runtime_id: RuntimeId) {
         let crew = &mut self.reader.crew;
         let Some(app) = self.apps.get_mut(&about.process) else {
-            return crew.release(self.registering, vec![element]);
+            let unkept = Effect::ReleaseOnRegistration(vec![element]);
+            return self.reader.effect(unkept);
         };
         let workers = app.workers.get_or_insert_with(|| Workers {
             check: crew.open(),

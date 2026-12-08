@@ -120,9 +120,10 @@ pub use shape::{
 #[cfg(feature = "faults")]
 pub use subscribe::kept_for_tests;
 pub use subscribe::{
-    ActiveTextPositionCallback, ElementCallback, EventCallback, FOCUS_PROPERTIES, Group,
+    ActiveTextPositionCallback, ElementCallback, EventCallback, FOCUS_PROPERTIES, Group, Keyed,
     LISTENER_EVENTS, NotificationCallback, Part, PropertyCallback, PropertyValueCallback,
-    Registration, Scope, StructureCallback, Subscription, registering_thread_runs,
+    Registration, Reply, Scope, StructureCallback, Subscription, registering_thread_runs,
+    start_registering_thread,
 };
 pub use verbatim_model::UIA_TRANSACTION_TIMEOUT;
 

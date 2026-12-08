@@ -24,8 +24,7 @@ fn desktop_client() -> MsaaIds {
 fn on_a_platform(test: impl FnOnce(&mut WinPlatform<CallsOnly>) + Send + 'static) {
     std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
-        let hearing = Hearing::new(&mta, Arc::new(|_| {})).expect("a shared client");
-        let mut platform = WinPlatform::new(mta, CallsOnly, hearing).expect("a client");
+        let mut platform = WinPlatform::new(mta, CallsOnly).expect("a client");
         test(&mut platform);
         platform.end().leave();
     })
@@ -166,7 +165,7 @@ fn measure_a_followed_events_local_calls() {
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
         let hearing = Hearing::new(&mta, Arc::new(|_| {})).expect("a shared client");
-        let mut platform = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
+        let mut platform = WinPlatform::shared(mta, &hearing, CallsOnly);
         let front = verbatim_win32::window::gui_thread(0)
             .and_then(|thread| thread.focus)
             .unwrap_or_else(verbatim_win32::window::foreground_window_handle);
@@ -180,7 +179,7 @@ fn measure_a_followed_events_local_calls() {
         );
         let made = mean(|| {
             let mta = Mta::join().expect("the apartment");
-            let made = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
+            let made = WinPlatform::shared(mta, &hearing, CallsOnly);
             black_box(&made);
             made.end().leave();
         });

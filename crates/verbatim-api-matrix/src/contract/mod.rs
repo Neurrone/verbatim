@@ -30,7 +30,6 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
-use verbatim_reader_windows::events::Hearing;
 use verbatim_reader_windows::platform::{Programs, WinPlatform};
 use verbatim_reader_windows::programs::{self, Next, Ran, RemoteCache};
 use verbatim_uia::Mta;
@@ -251,10 +250,9 @@ struct Reader {
 impl Reader {
     fn new() -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
-        let hearing = Hearing::new(&mta, Arc::new(|_| {})).expect("a shared client");
         let seen = Arc::new(Mutex::new(Seen::default()));
         let programs = Contract(Arc::clone(&seen));
-        let platform = WinPlatform::new(mta, programs, hearing).expect("a platform");
+        let platform = WinPlatform::new(mta, programs).expect("a platform");
         Self {
             worker: Some(Worker::new(WorkerId::mint(1), platform)),
             seen,

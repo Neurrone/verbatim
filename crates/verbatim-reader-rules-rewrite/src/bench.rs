@@ -30,7 +30,9 @@ use verbatim_world::{LoadError, Server, SimTime, World};
 use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::outbox::Outgoing;
+use crate::platform::{Call, Transit};
 use crate::reader::Effect;
+use crate::registration::{Registered, Registering};
 use crate::worker::{Job, Outcome, Worker};
 use crate::world::{Element, WorldPlatform};
 
@@ -158,6 +160,14 @@ pub enum Did<M> {
     Abandoned(u64),
     /// This process's exit is awaited.
     Awaits(ProcessRun),
+    /// The desktop's registration was asked for.
+    RegistersDesktop,
+    /// This follow's registration was asked for.
+    Registers(u64),
+    /// This follow's registration was asked to end.
+    Unregisters(u64),
+    /// This many elements were given to the registration thread to release.
+    ReleasesOnRegistration(usize),
     /// This was logged.
     Logged(&'static str),
     /// This defect was logged.
@@ -175,12 +185,6 @@ pub enum Given {
     Check,
     /// The opening of this follow.
     Open(u64),
-    /// The desktop's registration.
-    RegisterDesktop,
-    /// The registration of this follow.
-    Register(u64),
-    /// Its end.
-    Unregister(u64),
     /// The release of this many objects the worker keeps, and of this many
     /// elements the root kept.
     Release(usize, usize),
@@ -199,16 +203,25 @@ impl Given {
             Job::Look(run, _) => Self::Look(run.number.0.get()),
             Job::Check(_) => Self::Check,
             Job::Open(opening) => Self::Open(opening.number.0.get()),
-            Job::RegisterDesktop => Self::RegisterDesktop,
-            Job::Register(number, ..) => Self::Register(number.0.get()),
-            Job::Unregister(number) => Self::Unregister(number.0.get()),
             Job::Release(ids, elements) => Self::Release(ids.len(), elements.len()),
         }
     }
 }
 
-/// A reader's workers, and what its root asked for, which writes Core
-/// messages `M`.
+/// What the registration thread is asked, in order.
+#[derive(Debug)]
+enum Registry {
+    Register(Registering<Element>),
+    Unregister(RequestNumber),
+    Release(Vec<Transit<Element>>),
+}
+
+/// An element's registration: the element, its nearest window and its
+/// group.
+pub type RegisteredOn = (ElementId, WindowHandle, FollowGroup);
+
+/// A reader's workers and its registration thread, and what its root asked
+/// for, which writes Core messages `M`.
 #[derive(Debug)]
 pub struct Bench<M> {
     /// The world.
@@ -223,6 +236,13 @@ pub struct Bench<M> {
     connections: Rc<Cell<u32>>,
     workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
     jobs: VecDeque<(WorkerId, Job<Element>, Names<Element>)>,
+    /// What the registration thread is asked and has not made.
+    registry: VecDeque<Registry>,
+    /// The follows' registrations made: each element's, with its nearest
+    /// window and group.
+    registered: BTreeMap<RequestNumber, Vec<RegisteredOn>>,
+    /// Whether the desktop's registration is made, the listener's.
+    pub desktop: bool,
     did: Vec<Did<M>>,
 }
 
@@ -250,6 +270,9 @@ impl<M: Pair> Bench<M> {
             connections: Rc::new(Cell::new(0)),
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
+            registry: VecDeque::new(),
+            registered: BTreeMap::new(),
+            desktop: false,
             did: Vec::new(),
         }
     }
@@ -293,6 +316,23 @@ impl<M: Pair> Bench<M> {
                 }
                 Effect::Abandon(id) => Did::Abandoned(id.get()),
                 Effect::Await(process) => Did::Awaits(process),
+                Effect::Register(registering) => {
+                    let did = match &registering {
+                        Registering::Desktop => Did::RegistersDesktop,
+                        Registering::Follow { number, .. } => Did::Registers(number.0.get()),
+                    };
+                    self.registry.push_back(Registry::Register(registering));
+                    did
+                }
+                Effect::Unregister(number) => {
+                    self.registry.push_back(Registry::Unregister(number));
+                    Did::Unregisters(number.0.get())
+                }
+                Effect::ReleaseOnRegistration(elements) => {
+                    let count = elements.len();
+                    self.registry.push_back(Registry::Release(elements));
+                    Did::ReleasesOnRegistration(count)
+                }
                 Effect::Log(what) => Did::Logged(what),
                 Effect::Defect(what) => Did::Defect(what),
             });
@@ -321,14 +361,52 @@ impl<M: Pair> Bench<M> {
         Some((id, worker.run(job, names)))
     }
 
-    /// Each element its workers are registered on, with its watch, its
-    /// nearest window and its group.
+    /// Has the registration thread make what it was asked, in order, at
+    /// `now`, until it makes a registration, whose answer it says; `None`
+    /// once it was asked nothing more. A registration on an element is a
+    /// call to it, and one that fails stops the registration there, as the
+    /// registration thread stops at an element's failure.
+    pub fn register(&mut self, now: u64) -> Option<Registered> {
+        while let Some(asked) = self.registry.pop_front() {
+            match asked {
+                Registry::Register(registering) => {
+                    let made = self.make(&registering, now);
+                    return Some(registering.answered(made));
+                }
+                Registry::Unregister(number) => {
+                    self.registered.remove(&number);
+                }
+                Registry::Release(elements) => drop(elements),
+            }
+        }
+        None
+    }
+
+    fn make(&mut self, registering: &Registering<Element>, now: u64) -> Call<()> {
+        let Registering::Follow {
+            number,
+            elements,
+            group,
+        } = registering
+        else {
+            self.desktop = true;
+            return Ok(());
+        };
+        let platform = self.platform(now);
+        for followed in elements {
+            let element = followed.element.clone().arrive();
+            let on = (platform.registers_on(&element)?, followed.window, *group);
+            self.registered.entry(*number).or_default().push(on);
+        }
+        Ok(())
+    }
+
+    /// Each element the registration thread is registered on, with its
+    /// watch, its nearest window and its group.
     pub fn registered(
         &self,
     ) -> impl Iterator<Item = (&ElementId, RequestNumber, WindowHandle, FollowGroup)> {
-        let workers = self.workers.values();
-        let watches = workers.flat_map(|worker| &worker.platform.registered);
-        watches.flat_map(|(watch, on)| {
+        self.registered.iter().flat_map(|(watch, on)| {
             let elements = on.iter();
             elements.map(|(element, window, group)| (element, *watch, *window, *group))
         })

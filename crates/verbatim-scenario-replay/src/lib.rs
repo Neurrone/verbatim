@@ -46,6 +46,7 @@ use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform};
+use verbatim_reader_rules_rewrite::registration::Registered;
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform};
 use verbatim_world::format::{EventKind as Recorded, ReaderEvent};
@@ -86,6 +87,8 @@ enum Coming {
     Message(PeerGeneration, ToChild),
     /// What the calls of a reader's worker gave.
     Completed(PeerGeneration, WorkerId, Outcome<Element>),
+    /// Whether a reader's registration thread made a registration.
+    Registered(PeerGeneration, Registered),
 }
 
 /// What comes next. Of those due together, the first here does.
@@ -259,6 +262,9 @@ impl Replay {
                     match coming {
                         Coming::Core(input) => self.core(input),
                         Coming::Message(to, message) => self.reader(to, Given::Message(message)),
+                        Coming::Registered(of, registered) => {
+                            self.reader(of, Given::Registered(registered));
+                        }
                         Coming::Completed(of, worker, outcome) => {
                             self.reader(of, Given::Completed(worker, outcome));
                         }
@@ -441,6 +447,11 @@ impl Replay {
             };
             let at = SimTime(now.0.saturating_add(calls));
             self.send(at, Coming::Completed(id, worker, outcome));
+        }
+        // A registration is a call into the application, as a job's is.
+        let at = SimTime(now.0.saturating_add(CALLS));
+        for registered in done.registered {
+            self.send(at, Coming::Registered(id, registered));
         }
     }
 

@@ -74,6 +74,7 @@ impl Root for ListenerRoot {
     ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
         let input = match input {
             ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
+            ShellInput::Registered(registered) => Input::Registered(registered),
             ShellInput::Delivered(Delivered::Desktop(heard)) => Input::Heard(heard),
             ShellInput::Delivered(other) => {
                 tracing::error!(target: DEFECT_TARGET, ?other,

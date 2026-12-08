@@ -35,13 +35,6 @@ nothing.
 - `provider` is the raw probe, parsed by `RawProbe::answer`: a provider,
   none, a timeout or a failed message, each its own `ProviderAnswer`; a
   window gone fails the call, and a probe the gate refused is refused.
-- `register` opens a registration of `verbatim-uia`'s keyed by the follow's
-  request number, made on its registering thread, so no handle lives on a
-  worker: the desktop's for the listener (the focus handler, then the global
-  group's automation events, in NVDA's order), or an element's for an
-  outpost (the followed properties' changes, the caret's, and the text's,
-  which only the extended groups hold), its group by the follow's.
-  `unregister` closes it by its number.
 
 `Programs` is how a platform answers the steps a program may run as one,
 with `Cache`, what it keeps to run them, made on the platform's own thread.
@@ -128,6 +121,22 @@ under the refusing gate (`Refusing`, a call gate whose charge is always
 dead), with the listener's `WinEvent` kinds over the desktop or an outpost's
 windows' destruction on its application.
 
+`events::register` asks `verbatim-uia`'s registration thread for a root's
+`Register` effect without waiting (`docs/design/protocol.md`, change 10):
+the desktop's registration for the listener, under its key 0 (the focus
+handler, then the global group's automation events, in NVDA's order), or a
+follow's for an outpost, under the follow's number, one registration per
+element (the followed properties' changes, the caret's, and the text's,
+which only the extended groups hold), its group by the follow's. The
+thread takes each followed element, makes its agile reference there and
+releases it, so the main thread makes no UI Automation call and releases
+no object. Its one answer is posted to the inbox (`Item::Registered`); a
+registration never sent, or the thread's end, answers that it failed.
+`unregister` and `release` ask the thread to close a follow's registration
+by its number, or to release elements, after everything asked before. The
+shell starts the thread before the root runs, so the first registration
+waits for no start; one that cannot start fails the reader's start.
+
 The shell opens each run (`ProcessRun`) the root awaits and waits on its
 handle on Windows' thread pool (`verbatim-win32`'s `ExitWait`), whose
 callback only posts the exit to the main thread's inbox; one that has
@@ -153,8 +162,8 @@ worker is abandoned is the crew's alone, and a job names only a worker the
 crew posts (reader-rules' `Posted`). At
 the end of Core's pipe, an undecodable frame or a failed write it ends
 cleanly: every worker sent its end and joined, abandoned ones included;
-then every keyed registration closed, so that a `Register` job a worker
-still held opens none after the close; the hooks removed; the exit waits
+then every keyed registration closed, after every registration asked
+before, which the registration thread makes in order; the hooks removed; the exit waits
 cancelled; and the process ended without detach code, which releases nothing
 the root holds. A panic on one of its own threads ends the process
 through `install_panic_hook`, before any unwinding.

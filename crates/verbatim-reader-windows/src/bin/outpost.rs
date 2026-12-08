@@ -122,6 +122,7 @@ impl Root for OutpostRoot {
     ) -> Result<Vec<Effect<Element, FromOutpost>>, ReaderEnd> {
         let input = match input {
             ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
+            ShellInput::Registered(registered) => Input::Registered(registered),
             ShellInput::Delivered(Delivered::Element(number, window, heard)) => {
                 Input::Heard(number, window, heard)
             }

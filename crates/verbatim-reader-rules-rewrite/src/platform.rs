@@ -5,9 +5,9 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::{RequestNumber, ThreadId, Time};
+use verbatim_model::peer::{ThreadId, Time};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::execute::Segment;
@@ -316,20 +316,6 @@ pub trait Platform: Sized {
     /// `SELFLAG_TAKEFOCUS`.
     fn take_focus(&mut self, object: &Self::Object) -> Call<()>;
 
-    /// Registers the listener's events of the whole desktop.
-    fn register_desktop(&mut self) -> Call<()>;
-    /// Registers for an element's events under a follow's number, with its
-    /// nearest window, which its events are judged by.
-    fn register(
-        &mut self,
-        number: RequestNumber,
-        element: &Self::Element,
-        window: WindowHandle,
-        group: FollowGroup,
-    ) -> Call<()>;
-    /// Removes a registration.
-    fn unregister(&mut self, number: RequestNumber);
-
     /// A window's facts, `None` for one that does not exist.
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts>;
     /// A process as a message names it, its key and name read together;
@@ -380,8 +366,10 @@ pub trait Platform: Sized {
     fn object_child(&mut self, object: &Self::Object, child: i32) -> Self::Object;
 }
 
-/// An element on its way from one of a reader's threads to the worker that
-/// takes it into its arena. The root passes it on and cannot open it.
+/// An element on its way from one of a reader's threads to the thread that
+/// makes its calls: the worker that takes it into its arena, or the
+/// registration thread that registers on it or releases it. A root is
+/// generic over its elements, so it passes one on and makes no call on it.
 #[derive(Clone, Debug)]
 pub struct Transit<E>(E);
 
@@ -391,7 +379,8 @@ impl<E> Transit<E> {
         Self(element)
     }
 
-    pub(crate) fn arrive(self) -> E {
+    /// The element, on the thread that makes its calls.
+    pub fn arrive(self) -> E {
         self.0
     }
 }

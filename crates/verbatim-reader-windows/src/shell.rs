@@ -1,7 +1,9 @@
 //! A reader's shell: the main thread that reads Core's command pipe, steps
 //! the root once per input in the order the inputs came, and makes its
 //! effects, in order: writing to Core, starting, feeding, abandoning and
-//! ending workers, and waiting for processes (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
+//! ending workers, asking the registration thread for registrations, their
+//! ends and releases, without waiting, and waiting for processes
+//! (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
 //! "The shell and the executables"). At the end of Core's pipe, an
 //! undecodable frame or a failed write it stops stepping and ends cleanly:
 //! every registration closed, every
@@ -31,11 +33,12 @@ use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{Parts, PortReader, Reading};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::reader::Effect;
+use verbatim_reader_rules_rewrite::registration::Registered;
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_uia::{Mta, Registration};
 use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
 
-use crate::events::{Delivered, Hearing, Hooked, Hooks, refuse_calls};
+use crate::events::{self, Delivered, Hearing, Hooked, Hooks, refuse_calls};
 use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
 use crate::worker::{self, Done, Lease, ToWorker};
 
@@ -44,6 +47,8 @@ use crate::worker::{self, Done, Lease, ToWorker};
 pub enum ShellInput {
     /// What a worker's job gave.
     Completed(WorkerId, Outcome<Element>),
+    /// Whether a registration was made.
+    Registered(Registered),
     /// What a callback heard.
     Delivered(Delivered),
     /// A process exited.
@@ -115,6 +120,8 @@ enum Item {
     Completed(WorkerId, Outcome<Element>),
     /// A worker that could not start, with why.
     Unstarted(WorkerId, String),
+    /// The registration thread's answer to a registration.
+    Registered(Registered),
     Delivered(Delivered),
     /// A process's exit, told by its wait, or by the main thread itself for
     /// one that had exited.
@@ -247,11 +254,14 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             let _ = delivering.send(Item::Delivered(delivered));
         });
         let hearing = Hearing::new(&mta, deliver).map_err(std::io::Error::other)?;
+        // Running before the root, so that its first registration waits
+        // for no start (`docs/design/protocol.md`, change 10).
+        verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;
         let reader = PortReader::new(port.associate(commands)?);
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
         let writer = PipeWriter::new(port.associate(messages)?);
-        let platform = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
+        let platform = WinPlatform::shared(mta, &hearing, CallsOnly);
         Ok(Self {
             port,
             inbox,
@@ -310,6 +320,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                             self.left.extend(items);
                             return Err(Ending::WorkerUnstarted(worker, error));
                         }
+                        Item::Registered(registered) => ShellInput::Registered(registered),
                         Item::Delivered(delivered) => ShellInput::Delivered(delivered),
                         Item::Exited(key) => {
                             // Its wait has called back, so its drop waits on
@@ -455,6 +466,16 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 None => defect("the abandonment of a worker the shell has no channel for"),
             },
             Effect::Await(run) => self.await_exit(run),
+            Effect::Register(registering) => {
+                let inbox = self.inbox.clone();
+                events::register(&self.hearing, registering, move |registered| {
+                    // The main thread may have ended, which steps nothing
+                    // more.
+                    let _ = inbox.send(Item::Registered(registered));
+                });
+            }
+            Effect::Unregister(number) => events::unregister(number),
+            Effect::ReleaseOnRegistration(elements) => events::release(elements),
             Effect::Log(what) => tracing::debug!(what, "the root dropped something"),
             Effect::Defect(what) => {
                 tracing::error!(target: DEFECT_TARGET, what, "the root dropped a defect");
@@ -529,7 +550,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 Done::Unstarted(error) => Item::Unstarted(worker, error),
             });
         };
-        let platform = ((self.programs)(), self.hearing.clone());
+        let platform = (self.programs)();
         match worker::spawn(id, platform, leased, taken, done) {
             Ok(join) => {
                 let lease = Leased::Held(lease);
@@ -544,11 +565,11 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
 
     /// The clean end: every worker sent its end and waited for,
     /// abandoned ones included, so that no call is cut off; then every
-    /// registration closed, which waits for running callbacks, after the
-    /// workers so that a `Register` job they still held opens none after
-    /// the close; the hooks removed; the exit waits cancelled; and the process ended
-    /// without detach code, which releases nothing the root holds, nor the
-    /// inbox's items left.
+    /// registration closed, which waits for running callbacks, after every
+    /// registration asked before, which the registration thread makes in
+    /// order; the hooks removed; the exit waits cancelled; and the process
+    /// ended without detach code, which releases nothing the root holds, nor
+    /// the inbox's items left.
     fn end(mut self, ending: &Ending, hooks: Option<Hooks>) -> ! {
         let code = exit_code(ending).code();
         for live in std::mem::take(&mut self.workers).into_values() {
@@ -654,7 +675,9 @@ mod tests {
             self.stepped.push(match input {
                 ShellInput::Due => "due",
                 ShellInput::Exited(_) => "exited",
-                ShellInput::Completed(..) | ShellInput::Delivered(_) => "other",
+                ShellInput::Completed(..)
+                | ShellInput::Registered(_)
+                | ShellInput::Delivered(_) => "other",
             });
             Ok(Vec::new())
         }

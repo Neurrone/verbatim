@@ -39,6 +39,7 @@ use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{Heard, Object};
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
+use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{Job, Opening, Outcome};
 
@@ -50,6 +51,8 @@ use self::watch::Watch;
 pub enum Input<E> {
     /// What a worker's job gave.
     Completed(WorkerId, Outcome<E>),
+    /// Whether a registration was made.
+    Registered(Registered),
     /// An event of a follow, with the facts of its window.
     Heard(RequestNumber, TellWindow, Heard<E>),
     /// A window of the application was destroyed.
@@ -79,9 +82,12 @@ enum Follow {
     /// The job that finds what it registers on runs: nothing is
     /// registered.
     Opening,
-    /// Its registration is given to the worker, so its end owes an
-    /// `Unregister`, which the worker takes after it: even one that failed
-    /// may have registered some of its elements.
+    /// The registration thread makes its registration, which a `Barrier`
+    /// waits for. Its end owes an `Unregister`, which the thread takes after
+    /// the registration.
+    Registering,
+    /// Its registration is made, so its end owes an `Unregister`: even one
+    /// that failed may have registered some of its elements.
     Registered,
     /// It follows an MSAA object, whose events the listener hears: nothing
     /// is registered.
@@ -108,7 +114,6 @@ pub struct Untaken(pub Stage);
 pub struct Outpost<E> {
     reader: Reader<E, FromOutpost>,
     reading: Slot,
-    registering: Slot,
     stage: Stage,
     /// The requests Core awaits that are more than a job, none while it is
     /// unassigned, which is asked none.
@@ -120,7 +125,6 @@ impl<E: Clone> Default for Outpost<E> {
         let mut reader = Reader::default();
         Self {
             reading: reader.crew.open(),
-            registering: reader.crew.open(),
             reader,
             stage: Stage::Unassigned,
             requests: BTreeMap::new(),
@@ -137,6 +141,7 @@ impl<E: Clone> Outpost<E> {
                     self.completed(outcome, now);
                 }
             }
+            Input::Registered(registered) => self.registered(registered),
             Input::Heard(follow, window, heard) => self.heard(follow, window, heard),
             Input::Destroyed(window) => self.destroyed(window),
             Input::Stalled(stalled) => self.reader.stalled = stalled,
@@ -299,9 +304,13 @@ impl<E: Clone> Outpost<E> {
             // An MSAA object has none: the listener hears its events.
             Ok(Opened { elements, .. }) if elements.is_empty() => *follow = Follow::Unheard,
             Ok(Opened { elements, group }) => {
-                *follow = Follow::Registered;
-                let job = Job::Register(number, elements, group);
-                self.reader.crew.give(self.registering, job);
+                *follow = Follow::Registering;
+                let registering = Registering::Follow {
+                    number,
+                    elements,
+                    group,
+                };
+                self.reader.effect(Effect::Register(registering));
             }
             Err(outcome) => {
                 self.requests.remove(&number);
@@ -315,10 +324,16 @@ impl<E: Clone> Outpost<E> {
         }
     }
 
-    /// Answers each `Barrier`, while no work is left.
+    /// Answers each `Barrier`, while no work is left: no watch waiting, no
+    /// registration being made, and no worker's job but a release.
     fn go_on(&mut self) {
         let mut requests = self.requests.values();
-        let watched = requests.any(|request| matches!(request, Request::Waiting(..)));
+        let watched = requests.any(|request| {
+            matches!(
+                request,
+                Request::Waiting(..) | Request::Following(_, Follow::Registering)
+            )
+        });
         if watched || self.reader.crew.unfinished() {
             return;
         }
@@ -360,16 +375,32 @@ impl<E: Clone> Outpost<E> {
                 }
                 _ => self.advance(run, now),
             },
-            Outcome::Registered(number, Err(_)) => {
-                if matches!(self.requests.get(&number), Some(Request::Following(..))) {
-                    self.end_follow(number);
-                }
-            }
-            Outcome::Registered(_, Ok(())) | Outcome::Done => {}
-            // The listener's: the outpost gives no job that answers them.
-            Outcome::DesktopRegistered(_) | Outcome::Checked(_) => {
+            Outcome::Done => {}
+            // The listener's: the outpost gives no job that answers it.
+            Outcome::Checked(_) => {
                 let listeners = "the listener's outcome";
                 self.reader.effect(Effect::Defect(listeners));
+            }
+        }
+    }
+
+    /// A follow's registration is made, or failed, which ends the follow;
+    /// one that has ended since owes its `Unregister` already.
+    fn registered(&mut self, registered: Registered) {
+        let Registered::Follow(number, made) = registered else {
+            let listeners = "the desktop's registration";
+            return self.reader.effect(Effect::Defect(listeners));
+        };
+        let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
+            return;
+        };
+        match (*follow, made) {
+            (Follow::Registering, Ok(())) => *follow = Follow::Registered,
+            (Follow::Registering, Err(_)) => self.end_follow(number),
+            // One answer per registration, given while it is made.
+            (Follow::Opening | Follow::Registered | Follow::Unheard, _) => {
+                let twice = "a registration's answer for no registration";
+                self.reader.effect(Effect::Defect(twice));
             }
         }
     }
@@ -382,12 +413,10 @@ impl<E: Clone> Outpost<E> {
 
     fn unfollow(&mut self, number: RequestNumber) {
         if let Some(Request::Following(_, follow)) = self.requests.get(&number) {
-            let owed = *follow == Follow::Registered;
+            let owed = matches!(follow, Follow::Registering | Follow::Registered);
             self.requests.remove(&number);
             if owed {
-                self.reader
-                    .crew
-                    .give(self.registering, Job::Unregister(number));
+                self.reader.effect(Effect::Unregister(number));
             }
         }
     }
@@ -429,7 +458,7 @@ impl<E: Clone> Outpost<E> {
         let program = about.program.as_ref().map(|program| program.key);
         let (Some(node), Some(program)) = (node, program) else {
             if let Object::Uia { element, .. } = object {
-                self.reader.crew.release(self.registering, vec![element]);
+                self.reader.crew.release(self.reading, vec![element]);
             }
             let dropped = if program.is_some() {
                 "an event of a follow that has ended"
@@ -455,13 +484,14 @@ impl<E: Clone> Outpost<E> {
             } => {
                 let caret = about.kind == EventKind::UiaTextSelectionChanged;
                 if let Some(window) = self.reader.ids.window(node.id()).filter(|_| caret) {
-                    // Core may read the caret in the element that told it.
+                    // Core may read the caret in the element that told it,
+                    // which the reading worker releases.
                     let element = Lent { element, window };
-                    let slot = self.registering;
+                    let slot = self.reading;
                     let token = self.reader.ids.keep(slot, element, runtime_id.clone());
                     Told::Element { token, runtime_id }
                 } else {
-                    self.reader.crew.release(self.registering, vec![element]);
+                    self.reader.crew.release(self.reading, vec![element]);
                     Told::Followed { runtime_id }
                 }
             }

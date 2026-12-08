@@ -33,11 +33,14 @@ use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
     Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
 };
-use verbatim_reader_rules_rewrite::platform::Value;
-use verbatim_uia::{ById, Group, InMta, Mta, Part, Scope, Subscription, Uia};
+use verbatim_reader_rules_rewrite::platform::{Transit, Value};
+use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
+use verbatim_uia::{
+    ById, Group, InMta, Keyed, Mta, Part, Registration, Reply, Scope, Subscription, Uia,
+};
 use verbatim_win32::calls::{self, Charge};
 
-use crate::platform::{CallsOnly, Element, WinPlatform};
+use crate::platform::{CallsOnly, Element, WinPlatform, uia};
 
 /// What a callback hands the root.
 #[derive(Debug)]
@@ -188,7 +191,7 @@ fn heard_uia(
             return;
         }
     };
-    let mut platform = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
+    let mut platform = WinPlatform::shared(mta, hearing, CallsOnly);
     let sender = platform.element(ById::delivered(raw.clone(), ids));
     let delivered = match of {
         Of::Desktop => {
@@ -321,27 +324,79 @@ const fn group(group: FollowGroup) -> Group {
     }
 }
 
-/// Opens the desktop's registration, the listener's, as `number`.
-pub(crate) fn register_desktop(hearing: &Hearing) -> windows::core::Result<()> {
-    let parts = desktop_parts(hearing);
-    verbatim_uia::Registration::open(DESKTOP_KEY, parts, Scope::Desktop, Group::Base)
-}
-
 /// The key of the listener's one desktop registration, made at its start:
 /// no follow's, whose request numbers are never 0.
 const DESKTOP_KEY: u64 = 0;
 
-/// Opens an outpost's follow of `element`, in nearest window `window`, as
-/// `number`.
-pub(crate) fn register_follow(
+/// Has the process's registration thread make `registering`, after
+/// everything asked of it before, without waiting, and gives its one
+/// answer to `answer` (`docs/design/protocol.md`, change 10): the desktop's
+/// registration, the listener's, by its key, or an outpost's follow by its
+/// number, each element with its nearest window. The registration thread
+/// takes each followed element, makes its agile reference and releases it,
+/// so the calling thread makes no UI Automation call and releases no
+/// object.
+pub fn register(
     hearing: &Hearing,
-    number: RequestNumber,
-    (element, window): (&IUIAutomationElement, WindowHandle),
-    followed: FollowGroup,
-) -> windows::core::Result<()> {
-    let parts = follow_parts(hearing, number, window);
-    let scope = Scope::Elements(vec![AgileReference::new(element)?]);
-    verbatim_uia::Registration::open(number.0.get(), parts, scope, group(followed))
+    registering: Registering<Element>,
+    answer: impl FnOnce(Registered) + Send + 'static,
+) {
+    let hearing = hearing.clone();
+    match registering {
+        Registering::Desktop => {
+            let reply = Reply::new(move |made: windows::core::Result<()>| {
+                answer(Registered::Desktop(made.map_err(|error| uia(&error))));
+            });
+            let prepare = move |_: &Mta| {
+                let parts = desktop_parts(&hearing);
+                let (scope, group) = (Scope::Desktop, Group::Base);
+                Ok(vec![Keyed {
+                    parts,
+                    scope,
+                    group,
+                }])
+            };
+            Registration::open_answering(DESKTOP_KEY, prepare, reply);
+        }
+        Registering::Follow {
+            number,
+            elements,
+            group: followed,
+        } => {
+            let reply = Reply::new(move |made: windows::core::Result<()>| {
+                answer(Registered::Follow(
+                    number,
+                    made.map_err(|error| uia(&error)),
+                ));
+            });
+            let prepare = move |mta: &Mta| {
+                let each = elements.into_iter().map(|element| {
+                    let window = element.window;
+                    let element = element.element.arrive();
+                    let agile = AgileReference::new(element.of(mta).element())?;
+                    Ok(Keyed {
+                        parts: follow_parts(&hearing, number, window),
+                        scope: Scope::Elements(vec![agile]),
+                        group: group(followed),
+                    })
+                });
+                each.collect()
+            };
+            Registration::open_answering(number.0.get(), prepare, reply);
+        }
+    }
+}
+
+/// Has the registration thread remove the follow `number`'s registration,
+/// after everything asked of it before, without waiting.
+pub fn unregister(number: RequestNumber) {
+    Registration::close_key_queued(number.0.get());
+}
+
+/// Has the registration thread release `elements`, which no worker keeps,
+/// after everything asked of it before, without waiting.
+pub fn release(elements: Vec<Transit<Element>>) {
+    Registration::release_queued(Box::new(elements));
 }
 
 /// The `WinEvent` kinds the listener hooks: every kind it tells Core of
@@ -413,8 +468,7 @@ impl Hooks {
         let hearing = hearing.clone();
         let make = Arc::new(move || {
             let hearing = hearing.clone();
-            let platform =
-                Mta::join().map(|mta| WinPlatform::shared(mta, hearing.clone(), CallsOnly));
+            let platform = Mta::join().map(|mta| WinPlatform::shared(mta, &hearing, CallsOnly));
             let platform = match platform {
                 Ok(platform) => Some(std::cell::RefCell::new(platform)),
                 Err(error) => {

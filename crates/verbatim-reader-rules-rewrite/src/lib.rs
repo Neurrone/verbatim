@@ -33,6 +33,7 @@ mod node;
 pub mod outbox;
 pub mod platform;
 pub mod reader;
+pub mod registration;
 pub mod run;
 mod text;
 pub mod values;

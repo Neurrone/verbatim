@@ -3,14 +3,13 @@
 
 use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
 use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
-use verbatim_model::request::FollowGroup;
 
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::event::{CheckedEvent, EventCheck};
 use crate::execute::{self, Segment, Unanswered, of_worker};
-use crate::platform::{Call, Platform, Transit};
-use crate::run::{FollowedElement, Found, Opened, Run};
+use crate::platform::{Platform, Transit};
+use crate::run::{Found, Opened, Run};
 
 /// A job.
 #[derive(Debug)]
@@ -22,15 +21,9 @@ pub enum Job<E> {
     Look(Run, Look),
     /// Make the calls an event's handler makes at its delivery.
     Check(Box<EventCheck<E>>),
-    /// Find what a follow registers on.
+    /// Find what a follow registers on, which the registration thread
+    /// registers ([`crate::registration`]).
     Open(Opening),
-    /// Register the listener's events of the whole desktop, at its start.
-    RegisterDesktop,
-    /// Register for events of elements, each with its nearest window, for a
-    /// group, under a follow's number.
-    Register(RequestNumber, Vec<FollowedElement<E>>, FollowGroup),
-    /// Remove a follow's registration.
-    Unregister(RequestNumber),
     /// Release the worker's objects, and elements no worker keeps.
     Release(Vec<Id>, Vec<Transit<E>>),
 }
@@ -85,10 +78,6 @@ pub enum Outcome<E> {
     Checked(Box<CheckedEvent<E>>),
     /// What a follow found to register on, or how it ended.
     Opened(RequestNumber, Result<Opened<E>, Unanswered>),
-    /// Whether the desktop's registration was made.
-    DesktopRegistered(Call<()>),
-    /// Whether a follow's registration was made.
-    Registered(RequestNumber, Call<()>),
     /// Nothing to tell.
     Done,
 }
@@ -156,19 +145,6 @@ impl<P: Platform> Worker<P> {
                 let opened =
                     execute::open(&mut self.platform, &self.arena, &names, &opening.follow);
                 Outcome::Opened(opening.number, opened)
-            }
-            Job::RegisterDesktop => Outcome::DesktopRegistered(self.platform.register_desktop()),
-            Job::Register(number, elements, group) => {
-                let made = elements.into_iter().try_for_each(|followed| {
-                    let element = followed.element.arrive();
-                    self.platform
-                        .register(number, &element, followed.window, group)
-                });
-                Outcome::Registered(number, made)
-            }
-            Job::Unregister(number) => {
-                self.platform.unregister(number);
-                Outcome::Done
             }
             Job::Release(ids, elements) => {
                 self.arena.release(&ids);

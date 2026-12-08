@@ -36,12 +36,11 @@ use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given};
 use verbatim_reader_rules_rewrite::event::acceptance;
 use verbatim_reader_rules_rewrite::platform::{CallError, Platform};
-use verbatim_reader_rules_rewrite::worker::Outcome as Worked;
+use verbatim_reader_rules_rewrite::registration::Registered;
 
-/// The reading worker, the registering one, and the first to replace one.
+/// The reading worker, and the first to replace it.
 const READING: u64 = 0;
-const REGISTERING: u64 = 1;
-const NEXT: u64 = 2;
+const NEXT: u64 = 1;
 
 fn read(node: &IdRef) -> Op {
     Op::Read(BatchStep::boxed(Read {
@@ -93,7 +92,7 @@ fn following() -> (Served, Id) {
     served.follow(20, &node);
     assert_eq!(
         shape(&served.bench.did()),
-        ["Gave(0, Open(20))", "Gave(1, Register(20))"]
+        ["Gave(0, Open(20))", "Registers(20)"]
     );
     (served, node.id())
 }
@@ -106,12 +105,9 @@ fn a_follow_registers_its_element_with_the_window_its_read_found() {
     let mut served = Served::new(0);
     let node = served.focus(1);
     served.follow(20, &node);
-    // The reading worker finds its element, and the registering one
+    // The reading worker finds its element, and the registration thread
     // registers it.
-    let opened = [
-        Did::Gave(READING, Given::Open(20)),
-        Did::Gave(REGISTERING, Given::Register(20)),
-    ];
+    let opened = [Did::Gave(READING, Given::Open(20)), Did::Registers(20)];
     assert_eq!(served.bench.did(), opened);
     // The document's own window, its nearest.
     let window = WindowHandle(31);
@@ -155,12 +151,9 @@ fn a_follow_of_an_element_with_no_window_registers_its_nearest() {
         panic!("{reached:?}");
     };
     served.follow(20, &save.node);
-    // The reading worker finds its element, and the registering one
+    // The reading worker finds its element, and the registration thread
     // registers it.
-    let opened = [
-        Did::Gave(READING, Given::Open(20)),
-        Did::Gave(REGISTERING, Given::Register(20)),
-    ];
+    let opened = [Did::Gave(READING, Given::Open(20)), Did::Registers(20)];
     assert_eq!(served.bench.did(), opened);
     let registered: Vec<_> = served
         .bench
@@ -333,7 +326,7 @@ fn a_hung_window_is_reported_and_its_event_told() {
     let mut told: Vec<_> = told.flatten().collect();
     told.pop();
     assert_eq!(text(&first), text(&told));
-    assert_eq!(rest, ["Gave(1, Release(0, 1))"]);
+    assert_eq!(rest, ["Gave(0, Release(0, 1))"]);
     let ack = served.bench.hold(64, &[node]);
     served.core(ack);
     let (then, rest) = reports(&mut served);
@@ -349,18 +342,11 @@ fn a_follow_tells_its_events_until_its_window_goes() {
     served.follow(20, &node);
     assert_eq!(
         served.bench.did(),
-        [
-            Did::Gave(READING, Given::Open(20)),
-            Did::Gave(REGISTERING, Given::Register(20)),
-        ]
+        [Did::Gave(READING, Given::Open(20)), Did::Registers(20),]
     );
     served.heard(20, EventKind::UiaTextChanged);
     let did = served.bench.did();
-    let [
-        Did::Sent(told),
-        Did::Gave(REGISTERING, Given::Release(0, 1)),
-    ] = did.as_slice()
-    else {
+    let [Did::Sent(told), Did::Gave(READING, Given::Release(0, 1))] = did.as_slice() else {
         panic!("{did:?}");
     };
     let FromOutpost::Event { follow, tell } = told else {
@@ -378,9 +364,9 @@ fn a_follow_tells_its_events_until_its_window_goes() {
     assert_eq!(
         served.bench.did(),
         [
+            Did::Unregisters(20),
             ending(20, over),
             Did::Gave(READING, Given::Release(1, 0)),
-            Did::Gave(REGISTERING, Given::Unregister(20)),
         ]
     );
     served.heard(20, EventKind::UiaTextChanged);
@@ -395,14 +381,15 @@ fn a_cancelled_follow_tells_no_more() {
     let (mut served, _) = following();
     let cancel = served.bench.cancel(20, CancelReason::Withdrawn);
     served.core(cancel);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(REGISTERING, Given::Unregister(20))]
-    );
+    assert_eq!(served.bench.did(), [Did::Unregisters(20)]);
     served.heard(20, EventKind::UiaTextChanged);
+    // Its element is released on the reading worker.
     assert_eq!(
         served.bench.did(),
-        [Did::Logged("an event of a follow that has ended")]
+        [
+            Did::Logged("an event of a follow that has ended"),
+            Did::Gave(READING, Given::Release(0, 1))
+        ]
     );
 }
 
@@ -443,20 +430,16 @@ fn come_to(stage: Stage) -> Served {
         Stage::Waits => vec![reads(Given::Steps(2))],
         Stage::Finds => vec![reads(Given::Open(20))],
         Stage::Registers | Stage::Open => {
-            vec![reads(Given::Open(20)), registers(Given::Register(20))]
+            vec![reads(Given::Open(20)), Did::Registers(20)]
         }
     };
     assert_eq!(served.bench.did(), given, "{stage:?}");
     served
 }
 
-/// A job given to the reading worker, or to the registering one.
+/// A job given to the reading worker.
 const fn reads(job: Given) -> Did<FromOutpost> {
     Did::Gave(READING, job)
-}
-
-const fn registers(job: Given) -> Did<FromOutpost> {
-    Did::Gave(REGISTERING, job)
 }
 
 #[test]
@@ -464,11 +447,11 @@ fn a_follow_goes_on_from_each_stage_until_it_is_open() {
     let stages = [
         vec![
             reads(Given::Open(20)),
+            Did::Registers(20),
             // What the call for no one had read.
             reads(Given::Release(1, 0)),
-            registers(Given::Register(20)),
         ],
-        vec![registers(Given::Register(20))],
+        vec![Did::Registers(20)],
         vec![],
         vec![],
     ];
@@ -479,7 +462,7 @@ fn a_follow_goes_on_from_each_stage_until_it_is_open() {
         served.heard(20, EventKind::UiaTextChanged);
         assert_eq!(
             shape(&served.bench.did()),
-            ["sent 20 item", "Gave(1, Release(0, 1))"],
+            ["sent 20 item", "Gave(0, Release(0, 1))"],
             "{stage:?}"
         );
     }
@@ -491,13 +474,15 @@ type LetGo = (Vec<Did<FromOutpost>>, Vec<Did<FromOutpost>>);
 
 #[test]
 fn a_dropped_follow_sends_nothing_at_any_stage() {
-    let unregister = || registers(Given::Unregister(20));
-    // A follow not yet registered owes no `Unregister`.
+    let unregister = || Did::Unregisters(20);
+    // A follow not yet registered owes no `Unregister`; one being
+    // registered owes it at once, which the registration thread makes after
+    // the registration.
     let dropped = |finding: LetGo| -> [LetGo; 4] {
         [
             (vec![], vec![reads(Given::Release(1, 0))]),
             finding,
-            (vec![], vec![unregister()]),
+            (vec![unregister()], vec![]),
             (vec![unregister()], vec![]),
         ]
     };
@@ -528,7 +513,7 @@ fn a_follow_ends_once_as_its_window_goes_at_any_stage() {
         let over = Outcome::Ended;
         ending(20, over)
     };
-    let unregister = || registers(Given::Unregister(20));
+    let unregister = || Did::Unregisters(20);
     let node = || reads(Given::Release(1, 0));
     let found = || reads(Given::Release(0, 1));
     // A follow not yet registered owes no `Unregister`.
@@ -539,8 +524,8 @@ fn a_follow_ends_once_as_its_window_goes_at_any_stage() {
             vec![reads(Given::Open(20)), node(), node(), found()],
         ),
         (vec![over()], vec![node(), found()]),
-        (vec![over(), node()], vec![unregister()]),
-        (vec![over(), node(), unregister()], vec![]),
+        (vec![unregister(), over(), node()], vec![]),
+        (vec![unregister(), over(), node()], vec![]),
     ];
     for (stage, (at_once, then)) in STAGES.into_iter().zip(stages) {
         let mut served = come_to(stage);
@@ -578,28 +563,42 @@ fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
     assert_eq!(served.bench.did(), []);
 }
 
-/// The listener's outcome, which no job of the outpost's answers, is a
-/// defect, logged and dropped, and the registration it stood in for stays
-/// owed.
+/// The desktop's registration answer, which the outpost never asks for, is
+/// a defect, logged and dropped, and the follow's registration stays owed.
 #[test]
-fn the_listeners_outcome_is_a_defect() {
+fn the_desktops_registration_is_a_defect() {
     let mut served = come_to(Stage::Registers);
-    let (worker, _) = served.bench.run(0).expect("a registration");
-    served.input(Input::Completed(worker, Worked::DesktopRegistered(Ok(()))));
-    assert_eq!(served.bench.did(), [Did::Defect("the listener's outcome")]);
+    served.input(Input::Registered(Registered::Desktop(Ok(()))));
+    assert_eq!(
+        served.bench.did(),
+        [Did::Defect("the desktop's registration")]
+    );
+    served.work();
+    assert_eq!(served.bench.did(), []);
+    served.heard(20, EventKind::UiaTextChanged);
+    let told = ["sent 20 item", "Gave(0, Release(0, 1))"];
+    assert_eq!(shape(&served.bench.did()), told);
+}
+
+/// A registration's answer is given once, while it is made: a second, for
+/// a follow open already, is a defect, logged and dropped.
+#[test]
+fn a_second_answer_to_a_registration_is_a_defect() {
+    let mut served = come_to(Stage::Open);
+    served.input(Input::Registered(Registered::Follow(request(20), Ok(()))));
+    let twice = "a registration's answer for no registration";
+    assert_eq!(served.bench.did(), [Did::Defect(twice)]);
 }
 
 #[test]
 fn a_follow_that_cannot_be_registered_ends() {
     let mut served = come_to(Stage::Registers);
-    let (worker, _) = served.bench.run(0).expect("a registration");
-    let failed = Worked::Registered(request(20), Err(CallError::Failed));
-    served.input(Input::Completed(worker, failed));
+    let made = served.bench.register(0);
+    assert_eq!(made, Some(Registered::Follow(request(20), Ok(()))));
+    let failed = Registered::Follow(request(20), Err(CallError::Failed));
+    served.input(Input::Registered(failed));
     let over = Outcome::Ended;
-    assert_eq!(
-        served.bench.did(),
-        [ending(20, over), registers(Given::Unregister(20))]
-    );
+    assert_eq!(served.bench.did(), [Did::Unregisters(20), ending(20, over)]);
 }
 
 #[test]
@@ -626,7 +625,7 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
     }
     let did = [
         &["sent 20 item"][..],
-        &["Gave(1, Release(0, 1))"][..],
+        &["Gave(0, Release(0, 1))"][..],
         &["sent 20 item"; 62][..],
     ]
     .concat();
@@ -668,9 +667,9 @@ fn an_event_replaces_none_from_before_a_barriers_answer() {
     served.heard(20, EventKind::UiaTextChanged);
     let did = [
         &["sent 20 item"][..],
-        &["Gave(1, Release(0, 1))"][..],
+        &["Gave(0, Release(0, 1))"][..],
         &["sent 20 item"; 62][..],
-        &["Gave(1, Release(0, 1))"; 64][..],
+        &["Gave(0, Release(0, 1))"; 64][..],
     ]
     .concat();
     assert_eq!(shape(&served.bench.did()), did);
@@ -692,10 +691,7 @@ fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     assert_eq!(served.bench.did(), [pong(3, 0)]);
     let (worker, read) = served.bench.run(0).expect("a read");
     served.input(Input::Completed(worker, read));
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(REGISTERING, Given::Register(20))]
-    );
+    assert_eq!(served.bench.did(), [Did::Registers(20)]);
     served.work();
     assert_eq!(served.bench.did(), [idle(2)]);
 }

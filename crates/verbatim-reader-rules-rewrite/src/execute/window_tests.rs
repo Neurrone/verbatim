@@ -535,21 +535,6 @@ impl Platform for Faulty {
     fn take_focus(&mut self, object: &Object) -> Call<()> {
         self.world.take_focus(object)
     }
-    fn register_desktop(&mut self) -> Call<()> {
-        self.world.register_desktop()
-    }
-    fn register(
-        &mut self,
-        number: verbatim_model::peer::RequestNumber,
-        element: &Element,
-        window: WindowHandle,
-        group: verbatim_model::request::FollowGroup,
-    ) -> Call<()> {
-        self.world.register(number, element, window, group)
-    }
-    fn unregister(&mut self, number: verbatim_model::peer::RequestNumber) {
-        self.world.unregister(number);
-    }
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
         let mut facts = self.world.window(window)?;
         if window == TREE && self.faults.reused.get() {

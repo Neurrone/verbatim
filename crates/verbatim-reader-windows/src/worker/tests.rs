@@ -11,15 +11,7 @@ use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
 use super::{Done, Lease, ToWorker, spawn};
-use crate::events::Hearing;
 use crate::platform::CallsOnly;
-
-/// A shared client whose callbacks hand their events to no one: these
-/// tests register nothing.
-fn hearing() -> Hearing {
-    let mta = verbatim_uia::Mta::join().expect("the apartment");
-    Hearing::new(&mta, std::sync::Arc::new(|_| {})).expect("a shared client")
-}
 
 /// Two reads of the desktop window's client object's name.
 fn reads() -> Job<crate::platform::Element> {
@@ -49,14 +41,7 @@ fn ran(held: bool) -> Vec<StepOutcome> {
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let send = move |id: WorkerId, outcome| answers.send((id, outcome)).expect("the test waits");
-    let thread = spawn(
-        WorkerId::mint(7),
-        (CallsOnly, hearing()),
-        leased,
-        jobs,
-        send,
-    )
-    .expect("a thread");
+    let thread = spawn(WorkerId::mint(7), CallsOnly, leased, jobs, send).expect("a thread");
     let lease = held.then_some(lease);
     to.send(ToWorker::Job(reads(), Names::new()))
         .expect("the worker waits");

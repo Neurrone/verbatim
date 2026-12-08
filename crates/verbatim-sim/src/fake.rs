@@ -603,8 +603,7 @@ impl Fake {
                 self.ran(number, &asked, false);
             }
             // The listener's filters are answered once its start's
-            // registrations are made, which the registering worker stands
-            // for.
+            // registrations are made, which this place stands for.
             Asked::Follow(_) | Asked::Filters(_) => {
                 self.begin(Place::Registering, Job::Ask(number, asked));
             }

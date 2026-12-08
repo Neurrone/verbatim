@@ -12,6 +12,7 @@ use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::Front;
+use verbatim_reader_rules_rewrite::registration::Registered;
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
 use verbatim_world::format::{Event, EventKind};
@@ -26,6 +27,8 @@ pub(crate) enum Given {
     Message(ToChild),
     /// What a worker's calls gave.
     Completed(WorkerId, Outcome<Element>),
+    /// Whether the registration thread made a registration.
+    Registered(Registered),
     /// What was due is.
     Due,
 }
@@ -59,6 +62,8 @@ pub(crate) struct Done {
     pub(crate) did: Vec<String>,
     /// What its workers' calls gave.
     pub(crate) completed: Vec<(WorkerId, Outcome<Element>)>,
+    /// What its registration thread made.
+    pub(crate) registered: Vec<Registered>,
 }
 
 /// Why a reader cannot go on as it would live.
@@ -124,6 +129,7 @@ impl Reader {
                     Given::Completed(worker, outcome) => {
                         listener::Input::Completed(worker, outcome)
                     }
+                    Given::Registered(registered) => listener::Input::Registered(registered),
                     Given::Due => listener::Input::Due(Front::read(&mut bench.platform(now.0))),
                 };
                 let effects = stepping(|| root.step(input, at));
@@ -142,6 +148,10 @@ impl Reader {
                     }
                     Given::Completed(worker, outcome) => {
                         let input = outpost::Input::Completed(worker, outcome);
+                        Ok(stepping(|| root.step(input, at)))
+                    }
+                    Given::Registered(registered) => {
+                        let input = outpost::Input::Registered(registered);
                         Ok(stepping(|| root.step(input, at)))
                     }
                     Given::Due => Ok(stepping(|| root.step(outpost::Input::Due, at))),
@@ -204,6 +214,7 @@ fn done<M: verbatim_reader_rules_rewrite::bench::Pair>(
     input: impl Fn(M) -> Input,
 ) -> Done {
     let completed: Vec<_> = std::iter::from_fn(|| bench.run(now.0)).collect();
+    let registered: Vec<_> = std::iter::from_fn(|| bench.register(now.0)).collect();
     let mut sent = Vec::new();
     let mut did = Vec::new();
     for each in bench.did() {
@@ -216,5 +227,6 @@ fn done<M: verbatim_reader_rules_rewrite::bench::Pair>(
         sent,
         did,
         completed,
+        registered,
     }
 }

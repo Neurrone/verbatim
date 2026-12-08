@@ -7,8 +7,10 @@ when that one is deleted. Its parts are
 
 `Outpost::step` takes one `Input` and returns `Effect`s; `next_due` says when
 it is next to be stepped with no input, and `dump` gives what a simulation
-checks. It has two workers: one reads, the other registers follows, so a
-registration never holds up a read.
+checks. It has one worker, which reads; a follow is registered by the
+process's registration thread (`Effect::Register`), so a registration never
+holds up a read, and the elements of the events it tells are released on the
+reading worker, which also keeps the caret's element.
 
 A batch that waits its turn or runs is the crew's. Any other request has one
 state, `Request`:
@@ -27,11 +29,16 @@ state, `Request`:
   for its elements. It lasts until it is withdrawn, its window is destroyed, its
   node is not found, or its registration fails. A worker's result for a follow
   that has no record is released.
-- A follow's record holds its stage: its `Open` job runs (`Opening`), its elements
-  are given to the registering worker (`Registered`), or it follows an MSAA
-  object, whose events the listener hears (`Unheard`). Only a registered
-  follow owes an `Unregister` at its end, even one whose registration failed,
-  which may have registered some of its elements.
+- A follow's record holds its stage: its `Open` job runs (`Opening`), its
+  elements are being registered (`Registering`), they are registered
+  (`Registered`), or it follows an MSAA object, whose events the listener
+  hears (`Unheard`). A `Barrier` waits for a registration being made. Only a
+  follow being registered or registered owes an `Unregister` at its end,
+  given at once, which the registration thread makes after the
+  registration, even one that failed, which may have registered some of its
+  elements. A registration's answer for a follow that has ended is dropped;
+  one for a stage that makes no registration, or the desktop's, is a
+  defect.
 
 A batch Core withdrew while it ran is released and not answered. A withdrawal
 because the foreground left its window abandons the worker, even for a batch

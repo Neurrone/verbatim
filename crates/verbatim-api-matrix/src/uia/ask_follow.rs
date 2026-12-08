@@ -1,6 +1,7 @@
 //! `ask Follow` through UI Automation: the follow of a node of mockapp's
 //! fixture, its registration made by the follow's number on the
-//! registering thread, and what its callbacks hand the root.
+//! registration thread, as the shell asks for it, and what its callbacks
+//! hand the root.
 
 use std::sync::{Arc, mpsc};
 
@@ -8,12 +9,10 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::property::PropertyId;
 use verbatim_model::tell::{Payload, TellWindow};
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
-use verbatim_reader_windows::events::Delivered;
+use verbatim_reader_rules_rewrite::registration::Registered;
+use verbatim_reader_windows::events::{self, Delivered};
 
-use crate::common::{
-    Api, Child, FOLLOW, MockApp, Reader, WAIT, abandoned, follow, node_of, reached, register,
-};
+use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, node_of, reached};
 
 /// The follow's registration is made, and a change of the node's name
 /// reaches the root as the follow's, with its window's facts;
@@ -29,12 +28,9 @@ fn value() {
     }));
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
     let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
-    let job = register(reader.run(follow(&node)));
-    let registered = reader.run(job);
-    assert!(
-        matches!(&registered, Outcome::Registered(number, Ok(())) if *number == request(FOLLOW)),
-        "{registered:?}"
-    );
+    let opened = reader.run(follow(&node));
+    let registered = reader.register(opened);
+    assert_eq!(registered, Registered::Follow(request(FOLLOW), Ok(())));
     app.apply("set-name notes Renamed");
     let delivered = heard
         .recv_timeout(WAIT)
@@ -57,8 +53,7 @@ fn value() {
             value: None,
         }
     );
-    let closed = reader.run(Job::Unregister(request(FOLLOW)));
-    assert!(matches!(closed, Outcome::Done), "{closed:?}");
+    verbatim_uia::Registration::close_key(request(FOLLOW).0.get());
     reader.release_all(&mut [&mut kept]);
 }
 
@@ -72,31 +67,34 @@ fn gone() {
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
     let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
     app.apply("disconnect notes");
-    let job = register(reader.run(follow(&node)));
-    let registered = reader.run(job);
-    reader.run(Job::Unregister(request(FOLLOW)));
+    let opened = reader.run(follow(&node));
+    let registered = reader.register(opened);
+    events::unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
-    assert!(
-        matches!(registered, Outcome::Registered(_, Ok(()))),
-        "{registered:?}"
-    );
+    assert_eq!(registered, Registered::Follow(request(FOLLOW), Ok(())));
 }
 
-/// The follow's registration is made on the registering thread, which no
-/// lease gates: a worker abandoned while the application holds the
-/// registration's call answers that it was made once the call returns.
+/// The follow's registration is made on the registration thread, so the
+/// thread that asked for it waits on no call: while mockapp holds the
+/// registration's call it has no answer, and its one answer comes once the
+/// call returns.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn hang() {
     let mut app = MockApp::start(Api::Uia);
-    let (held, outcome) = abandoned(&mut app, Child::Notes, |run, subject| {
-        let (node, _) = node_of(&mut |_| unreachable!("a node is reached"), &subject);
-        register(run(follow(&node)))
-    });
+    let mut reader = Reader::new();
+    let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
+    let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
+    let opened = reader.run(follow(&node));
+    app.hold();
+    let answer = reader.registers(opened);
+    let held = app.held();
+    let unanswered = answer.try_recv();
+    app.release();
+    let registered = answer.recv_timeout(WAIT).expect("the registration answers");
     verbatim_uia::Registration::close_key(request(FOLLOW).0.get());
+    reader.release_all(&mut [&mut kept]);
     assert_eq!(held, "FragmentRoot");
-    assert!(
-        matches!(outcome, Outcome::Registered(_, Ok(()))),
-        "{outcome:?}"
-    );
+    assert_eq!(unanswered, Err(mpsc::TryRecvError::Empty));
+    assert_eq!(registered, Registered::Follow(request(FOLLOW), Ok(())));
 }

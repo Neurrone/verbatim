@@ -10,6 +10,8 @@ use crate::arena::Names;
 use crate::crew::{Crew, Posted, Slot, WorkerId};
 use crate::ids::Ids;
 use crate::outbox::{Outbox, Outgoing};
+use crate::platform::Transit;
+use crate::registration::Registering;
 use crate::run::Run;
 use crate::worker::{Job, Outcome};
 
@@ -31,6 +33,17 @@ pub enum Effect<E, M> {
     /// Report when a process exits: at once for one that has, even when its
     /// id is another's now.
     Await(ProcessRun),
+    /// Have the registration thread register for events, after everything
+    /// asked of it before, and answer once it has, with the registration's
+    /// one answer.
+    Register(Registering<E>),
+    /// Have the registration thread remove a follow's registration, after
+    /// everything asked of it before, with no answer.
+    Unregister(RequestNumber),
+    /// Have the registration thread release elements that no worker keeps
+    /// and no worker of their application can take: it may block, and is
+    /// never abandoned.
+    ReleaseOnRegistration(Vec<Transit<E>>),
     /// Log something that was dropped.
     Log(&'static str),
     /// Log a defect: something only a bug in the reader brings about, which
@@ -148,7 +161,7 @@ impl<E: Clone, M: Outgoing> Reader<E, M> {
             Job::Steps(run) | Job::Look(run, _) => ids.lent(run.ids()),
             Job::Open(opening) => ids.lent(opening.ids()),
             Job::Check(check) => ids.kept(&check.runtime_id),
-            _ => Names::new(),
+            Job::Release(..) => Names::new(),
         });
         std::mem::take(&mut self.crew.effects)
     }

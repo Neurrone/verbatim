@@ -43,9 +43,14 @@ kept for it. As it finishes, those its answer does not name are released. A work
 hands the run back at the one step the root answers, `WaitForCaret`. It also
 hands it back before a step that acts on the application, so that a `Cancel`
 is seen before the act. A follow's `Open` job finds what it registers on
-(`execute::open`), and its `Register` job registers it; the listener's
-`RegisterDesktop` job registers the desktop's events once, at its start. An
-act past its
+(`execute::open`). No worker registers: a root asks the process's registration
+thread with an effect, `Register` with a `registration::Registering` (the
+listener's desktop, once at its start, or an outpost's follow and its
+elements), `Unregister` by a follow's number, or `ReleaseOnRegistration`
+for elements no worker keeps, and is answered once with a
+`registration::Registered` (`docs/design/protocol.md`, change 10). The
+bench makes them in order, on its own queue beside the jobs
+(`Bench::register`). An act past its
 request's `deadline` fails with the steps after it. A step is `Skipped` only for its
 condition, so one that names the answer of a step not run is "not there".
 A step the root answers takes no condition but `WaitForCaret`'s, which tests

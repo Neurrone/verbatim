@@ -41,19 +41,20 @@ use verbatim_reader_rules_rewrite::bench::Given;
 use verbatim_reader_rules_rewrite::event::{
     About, Front, Heard, Msaa, Object, acceptance, named_window,
 };
+use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
+use verbatim_reader_rules_rewrite::registration::Registered;
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_reader_rules_rewrite::worker::Outcome as Worked;
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
 
 const WORLD: &str = include_str!("../../verbatim-reader-rules-rewrite/tests/worlds/readers.jsonl");
 
-/// The worker that registers, then the first application's.
-const REGISTERING: u64 = 0;
-const CHECK: u64 = 1;
-const READING: u64 = 2;
+/// The first application's workers.
+const CHECK: u64 = 0;
+const READING: u64 = 1;
 /// The first to replace one.
-const NEXT: u64 = 3;
+const NEXT: u64 = 2;
 
 const NOTEPAD: WindowHandle = WindowHandle(30);
 const TERMINAL: WindowHandle = WindowHandle(40);
@@ -139,13 +140,7 @@ impl Served {
             process: (PROCESS, Some(running(1))),
         };
         served.bench.take(started);
-        assert_eq!(
-            served.bench.did(),
-            [
-                Did::Started(REGISTERING),
-                Did::Gave(REGISTERING, Given::RegisterDesktop)
-            ]
-        );
+        assert_eq!(served.bench.did(), [Did::RegistersDesktop]);
         served
     }
 
@@ -188,9 +183,17 @@ impl Served {
         self.ask(number, ListenerAsk::Barrier);
     }
 
+    /// Runs every job, and has the registration thread make every
+    /// registration, until neither is left.
     fn work(&mut self) {
-        while let Some((worker, outcome)) = self.bench.run(self.now) {
-            self.input(Input::Completed(worker, outcome));
+        loop {
+            if let Some((worker, outcome)) = self.bench.run(self.now) {
+                self.input(Input::Completed(worker, outcome));
+            } else if let Some(registered) = self.bench.register(self.now) {
+                self.input(Input::Registered(registered));
+            } else {
+                break;
+            }
         }
     }
 
@@ -315,10 +318,10 @@ impl Served {
 /// application's two workers start, the process is told, and the event's
 /// calls are given. Its exit is awaited only once Core has it watched.
 const FIRST_EVENT: [&str; 4] = [
+    "Started(0)",
     "Started(1)",
-    "Started(2)",
     "process 8120 created 1",
-    "Gave(1, Check)",
+    "Gave(0, Check)",
 ];
 
 /// Each effect: an answer by its request's number, an event by its kind
@@ -425,6 +428,16 @@ fn filters_are_set_once_the_desktop_is_registered() {
     );
 }
 
+/// A `Barrier` waits for the start's registration, as for any work left.
+#[test]
+fn a_barrier_waits_for_the_desktop_registration() {
+    let mut served = Served::new(&[]);
+    served.barrier(2);
+    assert_eq!(served.bench.did(), []);
+    served.work();
+    assert_eq!(served.bench.did(), [idle(2)]);
+}
+
 /// Filters waiting for the registration are applied in the order they came,
 /// each answered, and one Core cancelled is neither applied nor answered.
 #[test]
@@ -448,14 +461,13 @@ fn a_cancelled_set_filters_is_not_applied() {
 fn a_failed_desktop_registration_fails_the_start() {
     let mut served = Served::new(&[]);
     served.set_filters(2, KINDS);
-    let (worker, _) = served.bench.run(0).expect("the registration");
+    let made = served.bench.register(0);
+    assert_eq!(made, Some(Registered::Desktop(Ok(()))));
     assert_eq!(served.bench.did(), []);
     let failed = Err(verbatim_reader_rules_rewrite::platform::CallError::Failed);
-    let outcome = Worked::DesktopRegistered(failed);
     let step = stepping(|| {
-        served
-            .listener
-            .step(Input::Completed(worker, outcome), Time(0))
+        let registered = Input::Registered(Registered::Desktop(failed));
+        served.listener.step(registered, Time(0))
     });
     assert_eq!(step.err(), Some(StartFailed));
 }
@@ -464,13 +476,23 @@ fn a_failed_desktop_registration_fails_the_start() {
 /// defect, logged and dropped.
 #[test]
 fn an_outposts_outcome_is_a_defect() {
-    let mut served = Served::new(&[]);
-    let (worker, _) = served.bench.run(0).expect("the registration");
-    served.input(Input::Completed(
-        worker,
-        Worked::Registered(request(9), Ok(())),
-    ));
+    let mut served = Served::listening(&[]);
+    served.uia(EventKind::UiaFocus);
+    assert_eq!(shape(&served.bench.did()), FIRST_EVENT);
+    let (worker, _) = served.bench.run(0).expect("the check");
+    let opened = Worked::Opened(request(9), Err(Unanswered::Failed));
+    served.input(Input::Completed(worker, opened));
     assert_eq!(served.bench.did(), [Did::Defect("an outpost's outcome")]);
+}
+
+/// A follow's registration answer, which the listener never asks for, is
+/// a defect, logged and dropped.
+#[test]
+fn a_follows_registration_is_a_defect() {
+    let mut served = Served::listening(&[]);
+    let follow = Registered::Follow(request(9), Ok(()));
+    served.input(Input::Registered(follow));
+    assert_eq!(served.bench.did(), [Did::Defect("a follow's registration")]);
 }
 
 /// Before the first `SetFilters` no event is told but a window's
@@ -502,10 +524,7 @@ fn an_ignored_process_is_never_told() {
     assert_eq!(served.bench.did(), []);
     // Its element is released on a worker.
     served.uia(EventKind::UiaFocus);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(REGISTERING, Given::Release(0, 1))]
-    );
+    assert_eq!(served.bench.did(), [Did::ReleasesOnRegistration(1)]);
 }
 
 /// An event of a process not ignored, in a window whose top-level window is
@@ -536,7 +555,7 @@ fn a_process_is_told_before_its_first_event() {
     assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
     served.input(Input::Exited(RUN));
     // The reading worker, whose application it was, ends with it.
-    assert_eq!(summary(served.bench.did()), ["exited 8120", "Ended(2)"]);
+    assert_eq!(summary(served.bench.did()), ["exited 8120", "Ended(1)"]);
 }
 
 /// What was done, with each process and event told named by its pid or kind.
@@ -630,10 +649,10 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
     served.uia(EventKind::UiaFocus);
     served.work();
     let told = served.tell(&[
+        "Started(0)",
         "Started(1)",
-        "Started(2)",
         "process 9000 created 1",
-        "Gave(1, Check)",
+        "Gave(0, Check)",
         "process 8120 created 1",
     ]);
     served.watch(&[RUN]);
@@ -721,7 +740,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
     served.now = 500_000;
     served.uia(EventKind::UiaFocus);
     served.work();
-    let next = served.tell(&["Gave(1, Check)"]);
+    let next = served.tell(&["Gave(0, Check)"]);
     let checked = next.checked.expect("its calls");
     assert_eq!(checked.probe, Some(probe));
     assert_eq!(checked.kept.of(&first), Some(Answered::Answered(true)));
@@ -748,11 +767,11 @@ fn a_probe_of_one_window_decides_no_others() {
     assert_eq!(
         rest,
         [
+            "Started(0)",
             "Started(1)",
-            "Started(2)",
             "process 8120 created 1",
-            "Gave(1, Check)",
-            "Gave(1, Check)"
+            "Gave(0, Check)",
+            "Gave(0, Check)"
         ]
     );
     let probed = told.into_iter().map(|tell| {
@@ -776,18 +795,18 @@ fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
     assert_eq!(
         shape(&served.bench.did()),
         [
+            "Started(0)",
             "Started(1)",
-            "Started(2)",
             "process 8120 created 1",
-            "Gave(1, Check)",
+            "Gave(0, Check)",
+            "Started(2)",
             "Started(3)",
-            "Started(4)",
             "process 8120 created 2",
-            "Ended(2)",
-            "Gave(3, Check)",
-            "Gave(1, Release(0, 1))",
+            "Ended(1)",
+            "Gave(2, Check)",
+            "Gave(0, Release(0, 1))",
             "event UiaFocus at 100",
-            "Ended(1)"
+            "Ended(0)"
         ]
     );
 }
@@ -806,12 +825,12 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     assert_eq!(
         rest,
         [
+            "Started(0)",
             "Started(1)",
-            "Started(2)",
             "process 8120 created 1",
-            "Gave(1, Check)",
-            "Gave(1, Check)",
-            "Gave(1, Check)"
+            "Gave(0, Check)",
+            "Gave(0, Check)",
+            "Gave(0, Check)"
         ]
     );
     let [focused, selected, last] = told.as_slice() else {
@@ -894,7 +913,7 @@ fn a_request_ends_when_its_process_does() {
         text(&did[0]),
         text(&Did::Sent(ended(request(2), Outcome::NotThere)))
     );
-    assert_eq!(summary(did), ["answered 2", "exited 8120", "Ended(1)"]);
+    assert_eq!(summary(did), ["answered 2", "exited 8120", "Ended(0)"]);
     served.input(Input::Completed(late.0, late.1));
     served.work();
     assert_eq!(
@@ -1107,11 +1126,11 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
     assert_eq!(
         rest,
         [
+            "Started(0)",
             "Started(1)",
-            "Started(2)",
             "process 8120 created 1",
-            "Gave(1, Check)",
-            "Gave(1, Check)"
+            "Gave(0, Check)",
+            "Gave(0, Check)"
         ]
     );
     let [first, second] = told.as_slice() else {
@@ -1148,7 +1167,7 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
     served.send(3, vec![read(&other), read(&own)]);
     served.work();
     let (mut sent, rest) = served.bench.sent_and();
-    assert_eq!(shape(&rest), ["Gave(2, Steps(3))"]);
+    assert_eq!(shape(&rest), ["Gave(1, Steps(3))"]);
     assert_eq!(sent.len(), 1, "{sent:?}");
     let sent = sent.remove(0);
     let FromListener::Answer(Answer {
@@ -1200,7 +1219,7 @@ fn nothing_of_a_process_is_told_after_its_exit() {
     served.input(Input::Exited(RUN));
     let (items, rest) = items(&mut served);
     assert_eq!(text(&items), text(&[gone()]));
-    assert_eq!(rest, ["Ended(2)"]);
+    assert_eq!(rest, ["Ended(1)"]);
     // Its check was running, and its element is released where it ran.
     served.now = FOREGROUND_HOLD_US;
     served.work();
@@ -1212,10 +1231,7 @@ fn nothing_of_a_process_is_told_after_its_exit() {
     served.process.1 = None;
     served.uia(EventKind::UiaFocus);
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(REGISTERING, Given::Release(0, 1))]
-    );
+    assert_eq!(served.bench.did(), [Did::ReleasesOnRegistration(1)]);
 }
 
 #[test]
@@ -1234,10 +1250,10 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&[
+        "Started(0)",
         "Started(1)",
-        "Started(2)",
         "process 7000 created 1",
-        "Gave(1, Check)",
+        "Gave(0, Check)",
         "process 8120 created 1",
     ]));
     served.send(2, vec![read(&token)]);
@@ -1419,11 +1435,11 @@ fn an_event_replaces_one_whose_calls_wait() {
     assert_eq!(
         rest,
         [
-            "Gave(1, Release(0, 1))",
-            "Gave(1, Release(0, 1))",
-            "Gave(1, Check)",
-            "Gave(1, Check)",
-            "Gave(1, Check)"
+            "Gave(0, Release(0, 1))",
+            "Gave(0, Release(0, 1))",
+            "Gave(0, Check)",
+            "Gave(0, Check)",
+            "Gave(0, Check)"
         ]
     );
     let kinds: Vec<_> = told.into_iter().map(|tell| tell.kind).collect();
@@ -1452,8 +1468,8 @@ fn a_hung_windows_event_is_dropped_and_reported() {
     };
     served.input(Input::Heard(heard));
     let did = served.bench.did();
-    let last = Did::Gave(REGISTERING, Given::Release(0, 1));
-    assert_eq!(did.last(), Some(&last));
+    let released = Did::ReleasesOnRegistration(1);
+    assert_eq!(did.first(), Some(&released));
     let told = did.into_iter().filter_map(|did| match did {
         Did::Sent(answer) => event(answer),
         _ => None,

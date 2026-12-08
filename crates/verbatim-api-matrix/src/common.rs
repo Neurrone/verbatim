@@ -22,9 +22,10 @@ use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{Job, Look, Opening, Outcome, Worker};
-use verbatim_reader_windows::events::{Deliver, Hearing};
+use verbatim_reader_windows::events::{self, Deliver, Hearing};
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_uia::Mta;
@@ -203,9 +204,12 @@ fn mockapp_exe() -> PathBuf {
 
 /// A worker on the test's thread, in the multithreaded apartment, which
 /// runs each batch as one job and then releases everything its answer
-/// named, so that each test ends with the worker's arena empty.
+/// named, so that each test ends with the worker's arena empty; and the
+/// process's registration thread, whose registrations' callbacks share
+/// its hearing.
 pub struct Reader {
     worker: Option<Worker<WinPlatform<CallsOnly>>>,
+    hearing: Hearing,
 }
 
 impl Reader {
@@ -223,10 +227,29 @@ impl Reader {
     fn hearing(hearing: impl FnOnce(&Mta) -> Hearing) -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
         let hearing = hearing(&mta);
-        let platform = WinPlatform::new(mta, CallsOnly, hearing).expect("a platform");
+        let platform = WinPlatform::new(mta, CallsOnly).expect("a platform");
         Self {
             worker: Some(Worker::new(WorkerId::mint(1), platform)),
+            hearing,
         }
+    }
+
+    /// Has the registration thread register what a follow's job found, as
+    /// the shell does, and gives the way its one answer comes.
+    pub fn registers(&self, opened: Outcome<Element>) -> mpsc::Receiver<Registered> {
+        let (answered, answer) = mpsc::channel();
+        events::register(&self.hearing, registering(opened), move |registered| {
+            let _ = answered.send(registered);
+        });
+        answer
+    }
+
+    /// The same, waiting for its answer.
+    pub fn register(&self, opened: Outcome<Element>) -> Registered {
+        let answer = self.registers(opened);
+        answer
+            .recv_timeout(WAIT)
+            .expect("the registration thread answers")
     }
 
     /// Runs `job` on the worker.
@@ -535,9 +558,7 @@ pub fn abandoned(
         Done::Ran(outcome) => answers.send(outcome).expect("the test waits"),
         Done::Unstarted(error) => panic!("the worker did not start: {error}"),
     };
-    let hearing = quiet(&Mta::join().expect("the apartment"));
-    let platform = (CallsOnly, hearing);
-    let thread = spawn(WorkerId::mint(2), platform, leased, jobs, send).expect("a worker thread");
+    let thread = spawn(WorkerId::mint(2), CallsOnly, leased, jobs, send).expect("a worker thread");
     let run = |job: Job<Element>| {
         to.send(ToWorker::Job(job, Names::new()))
             .expect("the worker waits");
@@ -784,10 +805,14 @@ pub fn follow(node: &IdRef<Node>) -> Job<Element> {
     Job::Open(Opening::new(request(FOLLOW), follow))
 }
 
-/// The job that registers what a follow's job found.
-pub fn register(outcome: Outcome<Element>) -> Job<Element> {
+/// The registration of what a follow's job found.
+pub fn registering(outcome: Outcome<Element>) -> Registering<Element> {
     let Outcome::Opened(number, Ok(Opened { elements, group })) = outcome else {
         panic!("the follow's job gave {outcome:?}");
     };
-    Job::Register(number, elements, group)
+    Registering::Follow {
+        number,
+        elements,
+        group,
+    }
 }

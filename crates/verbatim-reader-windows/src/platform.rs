@@ -17,11 +17,9 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
-use verbatim_model::peer::{
-    AppName, ProcessKey, ProcessRun, Program, RequestNumber, ThreadId, Time,
-};
+use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId, Time};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds, ProgramOf, ProviderAnswer};
+use verbatim_model::request::{HeldIds, MsaaIds, ProgramOf, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
@@ -33,7 +31,7 @@ use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Mta, Step, Uia,
 use verbatim_win32::process::ProcessRead;
 use verbatim_win32::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
 
-use crate::events::{self, Hearing};
+use crate::events::Hearing;
 
 /// UI Automation's runtime id property, which a world answers from the
 /// element and Windows from `GetRuntimeId`, cached or not.
@@ -92,6 +90,11 @@ impl Element {
     pub const fn new(mta: &Mta, element: ById) -> Self {
         Self(InMta::new(mta, element))
     }
+
+    /// The element, to call on this thread, in the apartment.
+    pub(crate) const fn of(&self, mta: &Mta) -> &ById {
+        self.0.get(mta)
+    }
 }
 
 /// An MSAA object, with the event ids it was made by, if any.
@@ -115,8 +118,6 @@ pub struct WinPlatform<M: Programs> {
     programs: M,
     /// What it keeps to run its programs.
     cache: M::Cache,
-    /// What its registrations' callbacks share.
-    hearing: Hearing,
 }
 
 impl<M: Programs> std::fmt::Debug for WinPlatform<M> {
@@ -130,26 +131,25 @@ impl<M: Programs> std::fmt::Debug for WinPlatform<M> {
 
 impl<M: Programs> WinPlatform<M> {
     /// A platform on this thread, which `mta` says is in the apartment,
-    /// with a client of its own, as a worker's is, its registrations'
-    /// callbacks sharing `hearing`.
+    /// with a client of its own, as a worker's is.
     ///
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
-    pub fn new(mta: Mta, programs: M, hearing: Hearing) -> windows::core::Result<Self> {
-        Ok(Self::with_client(mta, Uia::new()?, programs, hearing))
+    pub fn new(mta: Mta, programs: M) -> windows::core::Result<Self> {
+        Ok(Self::with_client(mta, Uia::new()?, programs))
     }
 
     /// A platform on this thread, which `mta` says is in the apartment,
     /// on the process's shared client, with empty call caches, as a
     /// callback's and the root's are, so that no client is made per event.
     #[must_use]
-    pub fn shared(mta: Mta, hearing: Hearing, programs: M) -> Self {
+    pub fn shared(mta: Mta, hearing: &Hearing, programs: M) -> Self {
         let uia = hearing.client(&mta);
-        Self::with_client(mta, uia, programs, hearing)
+        Self::with_client(mta, uia, programs)
     }
 
-    fn with_client(mta: Mta, uia: Uia, programs: M, hearing: Hearing) -> Self {
+    fn with_client(mta: Mta, uia: Uia, programs: M) -> Self {
         Self {
             mta,
             uia,
@@ -158,7 +158,6 @@ impl<M: Programs> WinPlatform<M> {
             control: None,
             programs,
             cache: M::Cache::default(),
-            hearing,
         }
     }
 
@@ -488,26 +487,6 @@ impl<M: Programs> Platform for WinPlatform<M> {
         object.accessible.take_focus().map_err(|error| msaa(&error))
     }
 
-    fn register_desktop(&mut self) -> Call<()> {
-        events::register_desktop(&self.hearing).map_err(|error| uia(&error))
-    }
-
-    fn register(
-        &mut self,
-        number: RequestNumber,
-        element: &Element,
-        window: WindowHandle,
-        group: FollowGroup,
-    ) -> Call<()> {
-        let element = self.open(element).element();
-        let registered = events::register_follow(&self.hearing, number, (element, window), group);
-        registered.map_err(|error| uia(&error))
-    }
-
-    fn unregister(&mut self, number: RequestNumber) {
-        verbatim_uia::Registration::close_key(number.0.get());
-    }
-
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
         let handle = isize::from(window);
         if !verbatim_win32::window::window_exists(handle) {
@@ -726,7 +705,7 @@ fn handle(window: isize) -> Option<WindowHandle> {
 }
 
 /// What a failed UI Automation call says.
-fn uia(error: &windows::core::Error) -> CallError {
+pub(crate) fn uia(error: &windows::core::Error) -> CallError {
     if verbatim_win32::calls::is_abandoned(error) {
         CallError::Refused
     } else if verbatim_uia::element_is_gone(error) {

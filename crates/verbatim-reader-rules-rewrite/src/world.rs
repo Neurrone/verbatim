@@ -4,12 +4,12 @@
 use verbatim_model::request::ProviderAnswer;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use verbatim_model::peer::{RequestNumber, ThreadId, Time};
+use verbatim_model::peer::{ThreadId, Time};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
+use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_world::format::{
     Action, ElementId, Hwnd, ObjectId, ProcessEvent, Subject, Unit, Value as Recorded,
@@ -150,21 +150,12 @@ const fn reached(id: ObjectId) -> Object {
     Object { id, event: false }
 }
 
-/// An element's registration: the element, its nearest window and its
-/// group.
-pub type Registered = (ElementId, WindowHandle, FollowGroup);
-
 /// One worker's platform.
 #[derive(Clone, Debug)]
 pub struct WorldPlatform {
     server: Rc<RefCell<Server>>,
     /// When its calls are made.
     pub now: SimTime,
-    /// The registrations made, by their follow: each element's, with its
-    /// nearest window and group.
-    pub registered: BTreeMap<RequestNumber, Vec<Registered>>,
-    /// Whether the desktop's registration is made, the listener's.
-    pub desktop: bool,
     /// The windows whose provider probe times out, which a probe answers as
     /// having none, as NVDA's cancelled `UiaHasServerSideProvider` does
     /// (`docs/parity/backends.md`). A recording holds no probe's time, so a
@@ -300,11 +291,17 @@ impl WorldPlatform {
         Self {
             server,
             now: SimTime(0),
-            registered: BTreeMap::new(),
-            desktop: false,
             busy: BTreeSet::new(),
             connections: Rc::new(Cell::new(0)),
         }
+    }
+
+    /// The registration thread's registration on `element`, which is a call
+    /// to it, with the element it is made on.
+    pub(crate) fn registers_on(&self, element: &Element) -> Call<ElementId> {
+        let id = element.id.clone();
+        self.read(|server, now| server.runtime_id(now, id))?;
+        Ok(element.id.clone())
     }
 
     /// Makes one read of the world.
@@ -521,30 +518,6 @@ impl Platform for WorldPlatform {
         let deed = Deed::Act(Action::SetFocus(Subject::Object(object.id)));
         let done = self.server.borrow_mut().did(self.now, deed);
         deed_answer(done)
-    }
-
-    fn register_desktop(&mut self) -> Call<()> {
-        self.desktop = true;
-        Ok(())
-    }
-
-    fn register(
-        &mut self,
-        number: RequestNumber,
-        element: &Element,
-        window: WindowHandle,
-        group: FollowGroup,
-    ) -> Call<()> {
-        let id = element.id.clone();
-        // A registration is a call to the element.
-        self.read(|server, now| server.runtime_id(now, id))?;
-        let on = (element.id.clone(), window, group);
-        self.registered.entry(number).or_default().push(on);
-        Ok(())
-    }
-
-    fn unregister(&mut self, number: RequestNumber) {
-        self.registered.remove(&number);
     }
 
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {

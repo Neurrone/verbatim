@@ -13,7 +13,6 @@ use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_uia::Mta;
 use verbatim_win32::calls::{self, Charge};
 
-use crate::events::Hearing;
 use crate::platform::{Element, Programs, WinPlatform};
 
 /// The root's hold on a worker: while the root keeps it, the worker's calls
@@ -64,24 +63,24 @@ pub enum ToWorker {
     End(Outcome<Element>),
 }
 
-/// Starts worker `id`'s thread, which runs each job it is sent and gives
-/// its outcome to `done`, until its end, its registrations' callbacks
-/// sharing `hearing`; one that cannot start gives `done` that alone. It makes its calls only while `leased`'s lease is
-/// held.
+/// Starts worker `id`'s thread, which runs each job it is sent, with its
+/// `programs`, and gives its outcome to `done`, until its end; one that
+/// cannot start gives `done` that alone. It makes its calls only while
+/// `leased`'s lease is held.
 ///
 /// # Errors
 ///
 /// When the thread cannot be started.
 pub fn spawn<M: Programs + Send + 'static>(
     id: WorkerId,
-    (programs, hearing): (M, Hearing),
+    programs: M,
     leased: Leased,
     jobs: Receiver<ToWorker>,
     done: impl Fn(WorkerId, Done) + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name(format!("verbatim-worker-{}", id.get()))
-        .spawn(move || run(id, (programs, hearing), leased, &jobs, &done))
+        .spawn(move || run(id, programs, leased, &jobs, &done))
 }
 
 /// The worker's thread. One that cannot join UI Automation tells the root
@@ -89,12 +88,12 @@ pub fn spawn<M: Programs + Send + 'static>(
 /// (`docs/design/protocol.md`, change 6).
 fn run<M: Programs>(
     id: WorkerId,
-    (programs, hearing): (M, Hearing),
+    programs: M,
     leased: Leased,
     jobs: &Receiver<ToWorker>,
     done: &impl Fn(WorkerId, Done),
 ) {
-    let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs, hearing));
+    let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => {

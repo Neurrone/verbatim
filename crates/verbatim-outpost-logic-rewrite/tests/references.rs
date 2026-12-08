@@ -45,9 +45,8 @@ use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given};
 
-/// The reading worker, the registering one, and the first to replace one.
+/// The reading worker.
 const READING: u64 = 0;
-const REGISTERING: u64 = 1;
 
 fn read(subject: impl Into<Subject>) -> Op {
     Op::Read(BatchStep::boxed(Read {
@@ -162,11 +161,11 @@ fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
     served.work();
     let did = [
         &["Gave(0, Open(20))"][..],
-        &["Gave(1, Register(20))"][..],
+        &["Registers(20)"][..],
         &["sent 20 item"][..],
-        &["Gave(1, Release(0, 1))"][..],
+        &["Gave(0, Release(0, 1))"][..],
         &["sent 20 item"; 62][..],
-        &["Gave(1, Release(0, 1))"; 62][..],
+        &["Gave(0, Release(0, 1))"; 62][..],
         &["Gave(0, Steps(3))"][..],
     ]
     .concat();
@@ -189,11 +188,11 @@ fn an_event_merged_into_a_newer_one_releases_its_element() {
     served.work();
     let did = [
         &["Gave(0, Open(20))"][..],
-        &["Gave(1, Register(20))"][..],
+        &["Registers(20)"][..],
         &["sent 20 item"][..],
-        &["Gave(1, Release(0, 1))"][..],
+        &["Gave(0, Release(0, 1))"][..],
         &["sent 20 item"; 62][..],
-        &["Gave(1, Release(0, 1))"; 62][..],
+        &["Gave(0, Release(0, 1))"; 62][..],
     ]
     .concat();
     assert_eq!(shape(&served.bench.did()), did);
@@ -201,7 +200,7 @@ fn an_event_merged_into_a_newer_one_releases_its_element() {
     served.heard(20, caret);
     assert_eq!(served.bench.did(), []);
     served.heard(20, caret);
-    let released = [Did::Gave(REGISTERING, Given::Release(0, 1))];
+    let released = [Did::Gave(READING, Given::Release(0, 1))];
     assert_eq!(served.bench.did(), released);
     let ack = served.bench.hold(1, &[node.id()]);
     served.core(ack);
@@ -291,7 +290,7 @@ fn no_two_objects_ever_share_an_id() {
     let mut served = Served::new(0);
     let node = served.focus(1);
     served.follow(20, &node);
-    let opened = ["Gave(0, Open(20))", "Gave(1, Register(20))"];
+    let opened = ["Gave(0, Open(20))", "Registers(20)"];
     assert_eq!(shape(&served.bench.did()), opened);
     let done = served.ask(2, vec![options(), options()]);
     let found = done.iter().map(|done| match done {
@@ -309,7 +308,7 @@ fn no_two_objects_ever_share_an_id() {
     assert_eq!(ids, [0, 1].map(|number| Id::mint(Keeper::Root, number)));
     // The reading worker, its successor, and the successor's own; the
     // worker abandoned before ends as its late answer comes.
-    let turns = [(3, 0, 2, None), (5, 2, 3, Some(0)), (7, 3, 4, Some(2))];
+    let turns = [(3, 0, 1, None), (5, 1, 2, Some(0)), (7, 2, 3, Some(1))];
     for (number, reading, next, abandoned) in turns {
         let (done, rest) = served.ask_and(number, vec![options(), options()]);
         let mut given = vec![Did::Gave(reading, Given::Steps(number))];

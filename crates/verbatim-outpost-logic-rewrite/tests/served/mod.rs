@@ -126,7 +126,7 @@ impl Served {
             now,
         };
         served.input(Input::Due);
-        assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
+        assert_eq!(shape(&served.bench.did()), ["Started(0)"]);
         let assign = ToUnassignedOutpost::Assign(Assignment { program: PROGRAM });
         let effects = served.outpost.unassigned(&assign, Time(now));
         assert_eq!(text(&effects.expect("it takes its program")), "[]");
@@ -145,14 +145,18 @@ impl Served {
         self.bench.take(effects);
     }
 
-    /// Runs the jobs given until none is. One that always gives another, as
-    /// a watch that never ends does, fails its test.
+    /// Runs the jobs given, and has the registration thread make the
+    /// registrations asked, until neither is left. One that always gives
+    /// another, as a watch that never ends does, fails its test.
     pub fn work(&mut self) {
         for _ in 0..MOST_JOBS {
-            let Some((worker, outcome)) = self.bench.run(self.now) else {
+            if let Some((worker, outcome)) = self.bench.run(self.now) {
+                self.input(Input::Completed(worker, outcome));
+            } else if let Some(registered) = self.bench.register(self.now) {
+                self.input(Input::Registered(registered));
+            } else {
                 return;
-            };
-            self.input(Input::Completed(worker, outcome));
+            }
         }
         panic!("still working after {MOST_JOBS} jobs");
     }
