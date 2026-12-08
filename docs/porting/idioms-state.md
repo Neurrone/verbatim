@@ -43,7 +43,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Global map keyed by an owner, or state per application
 
 - NVDA: a global dictionary keyed by a window, process or virtual machine id, never pruned, or state on the app module. `IAccessibleHandler/internalWinEventHandler.py:273`; `JABHandler.py:546`; `browseMode.py:1839`; `globalCommands.py:283` (sleep mode on the app module).
-- Verbatim: a field of the owner's record (`ListenedApp`, `Application`, the outpost's root), dropped with the owner.
+- Verbatim: a field of the owner's record (`ListenedApp`, `Application`, the outpost's reducer), dropped with the owner.
 - Trap: a global map outlives its owner, and its stale key matches a reused id.
 
 ### Global written by one module and read by another
@@ -55,7 +55,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Process-wide mode flag or guard repeated at every site
 
 - NVDA: reads `globalVars.appArgs.secure` or checks `objectBelowLockScreenAndWindowsIsLocked` at each use, about 30 and 60 sites. `utils/security.py:155`; `addonHandler/packaging.py:49`.
-- Verbatim: the instance's mode is parsed once at start into a type that decides which roots, commands and menu entries exist, held by an allowlist test; the lock-screen guard is one filter at Core's send and arrival boundary, with a record test.
+- Verbatim: the instance's mode is parsed once at start into a type that decides which reducers, commands and menu entries exist, held by an allowlist test; the lock-screen guard is one filter at Core's send and arrival boundary, with a record test.
 - Trap: a flag read in every process is a copy per process, and a guard missed at one of sixty sites leaks content.
 
 ```rust
@@ -118,14 +118,14 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 ### Reference count with a lock and an event wait
 
 - NVDA: counts ducking holders under a lock and waits on events. `audioDucking.py:64`, 115 and 141.
-- Verbatim: one state value in the audio root naming its holders; delays as `Due`s; no blocked thread.
+- Verbatim: one state value in the audio reducer naming its holders; delays as `Due`s; no blocked thread.
 - Trap: a count across processes loses a decrement when a holder ends without releasing.
 
 ### Speech priority queues and priority chosen by event data
 
 - NVDA: queues per priority with preempt and resume; the priority chosen from a notification's processing or a live region's politeness. `speech/manager.py:115`; `NVDAObjects/UIA/__init__.py:2544`; `NVDAObjects/__init__.py:1244`.
-- Verbatim: the speech root's one `Output` value with `preempted` resume points; the job chooses the `Say`'s priority from a parsed enum.
-- Trap: Core tracking which priority is preempted copies the speech root's state.
+- Verbatim: the speech reducer's one `Output` value with `preempted` resume points; the job chooses the `Say`'s priority from a parsed enum.
+- Trap: Core tracking which priority is preempted copies the speech reducer's state.
 
 ## Lifecycles bound to an owner
 
@@ -190,7 +190,7 @@ let count = cx.read(Core::press_count);   // NVDA's getLastScriptRepeatCount: 0 
 ### Enter and exit pairs for profiles
 
 - NVDA: enters and exits profile triggers by hand, with a suspended list; say-all exits its trigger in its final callback. `config/__init__.py:514`, 822 and 883; `speech/sayAll.py:246` and 394 to 415.
-- Verbatim: the stack is derived at each read from the facts that decide it, never stored, and a commit that changes it emits it to the speech root in order with speech; nothing is paired (Claude, 2026-12-03). Its order and its write rule are in [the crate guide](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings).
+- Verbatim: the stack is derived at each read from the facts that decide it, never stored, and a commit that changes it emits it to the speech reducer in order with speech; nothing is paired (Claude, 2026-12-03). Its order and its write rule are in [the crate guide](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings).
 - Trap: an exit missed on an error leaves a profile active; a switch in Core while old speech plays changes its voice.
 
 ```rust

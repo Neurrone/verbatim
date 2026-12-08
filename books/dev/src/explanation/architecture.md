@@ -66,7 +66,7 @@ read only when Core asks ([ADR 0003](../reference/adr/0003-readers-tell-core-ask
 The rewrite keeps the readers in processes of their own, launched and held
 by Core with no supervisor process, and runs speech in Core's process
 (Dickson, 2026-12-07; ADR 0007, "The processes"). It gives each process
-one root, a reducer whose calls are its effects
+one reducer, whose calls are its effects
 ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
 "Records, per process"):
 
@@ -85,7 +85,7 @@ one root, a reducer whose calls are its effects
    ready (ADR 0001, "Spare outposts"), and judges each child's liveness
    and its replacement
    ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md)).
-   The speech root runs on its own thread in Core's process, with no shared
+   The speech reducer runs on its own thread in Core's process, with no shared
    locks, and owns the speech settings and the one current utterance
    (Dickson, 2026-12-03), with its own audio thread for the mixer (D17).
    Today Core is the reducer thread of `verbatim.exe`, with the speech

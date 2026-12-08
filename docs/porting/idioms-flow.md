@@ -102,7 +102,7 @@ cx.ask(window, [/* probe: step undecided */]).await?;
 ### Fallback chain tried in order
 
 - NVDA: tries one method or driver and, on failure, the next. `NVDAObjects/UIA/wordDocument.py:1100` (remote operations, then the object model, then the key passed on); `synthDriverHandler.py:504` and 562 (`findAndSetNextSynth`).
-- Verbatim: by the chain rule (Claude, 2026-12-03, since the audits differed only by the chain's life): the chain is one job's stages when every step after the first is caused only by the previous answer and no other input reads or ends its intermediate state; otherwise it is a record's variants, as the speech root's `Synth::Starting { trying, left }`. A chain whose steps all stay inside one application, needing no fact of Core's between them, is one reader step.
+- Verbatim: by the chain rule (Claude, 2026-12-03, since the audits differed only by the chain's life): the chain is one job's stages when every step after the first is caused only by the previous answer and no other input reads or ends its intermediate state; otherwise it is a record's variants, as the speech reducer's `Synth::Starting { trying, left }`. A chain whose steps all stay inside one application, needing no fact of Core's between them, is one reader step.
 - Trap: a recursive chain across processes leaves the remaining candidates on the stack of whoever started it; if that caller is cancelled, no one owns the rest.
 
 ```rust
@@ -216,11 +216,11 @@ enum DesktopName { Idle, Pending { name: String, due: Ticket } }
 ### Foreign-thread callback calling straight into an object
 
 - NVDA: a hook or RPC callback calls an object's event method on its own thread. `winConsoleHandler.py:173`; `displayModel.py:319`; `NVDAHelper/__init__.py:442`.
-- Verbatim: the callback records a fact and posts a tell in an `UnopenedElement`; the reader's root orders it and Core judges it in order. A callback makes no decision and keeps no record.
+- Verbatim: the callback records a fact and posts a tell in an `UnopenedElement`; the reader's reducer orders it and Core judges it in order. A callback makes no decision and keeps no record.
 - Trap: a callback that judges or speaks on its own thread is a second writer.
 
 ```rust
-// the reader's root, not the callback
+// the reader's reducer, not the callback
 fn step(&mut self, input: Input) -> Effects { /* Callback(transit) -> coalesce, then send within the window */ }
 ```
 
@@ -260,7 +260,7 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 ### Job for a dedicated COM thread with a live re-check
 
 - NVDA: queues a registration to the multithreaded apartment's thread, which re-checks that the element is still the focus. `UIAHandler/__init__.py:697` and 701 to 711.
-- Verbatim: a `Register` effect of the outpost's root, carried out by its registration thread; the re-check is replaced by Core's order: the follow is opened only by the commit's transition, so never for a focus already replaced.
+- Verbatim: a `Register` effect of the outpost's reducer, carried out by its registration thread; the re-check is replaced by Core's order: the follow is opened only by the commit's transition, so never for a focus already replaced.
 - Trap: the worker's "still the focus" check needs Core's focus copied to it.
 - Example: ["Registration or monitor bound to the focus"](idioms-state.md#registration-or-monitor-bound-to-the-focus).
 

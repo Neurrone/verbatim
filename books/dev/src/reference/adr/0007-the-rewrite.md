@@ -58,7 +58,7 @@ The readers stay in processes of their own, under the constraints of [ADR 0002](
 Two layouts were weighed for the rest:
 
 - A supervisor process that launches, contains and ends every child, and a speech and audio process of its own, beside Core. Rejected (Dickson, 2026-12-07). Every outpost start crossed from Core to the supervisor and back, and the supervisor kept records of the children that Core also kept, so a child's state had two holders. Every utterance and speech mark crossed a pipe, and the end of the speech process restarted Core anyway, so its separation bought no recovery Core did not already make.
-- Core's process launches, holds and ends its children, and speech runs in it. Taken (Dickson, 2026-12-07). The processes are the guardian, Core, the listener, one outpost per application and the extension hosts. Core's shell creates each child's pipes and job, starts it and learns of its exit, so the one record of a child is Core's. Speech is a root on its own thread in Core's process, with its own audio thread and no shared locks, and synthesizers are extensions in hosts Core launches. The GUI stays in Core's process, and talks to every other root by posted messages of plain serializable types. The listener is the one watcher of programs and windows, and watches only the programs Core tells it to.
+- Core's process launches, holds and ends its children, and speech runs in it. Taken (Dickson, 2026-12-07). The processes are the guardian, Core, the listener, one outpost per application and the extension hosts. Core's shell creates each child's pipes and job, starts it and learns of its exit, so the one record of a child is Core's. Speech is a reducer on its own thread in Core's process, with its own audio thread and no shared locks, and synthesizers are extensions in hosts Core launches. The GUI stays in Core's process, and talks to every other reducer by posted messages of plain serializable types. The listener is the one watcher of programs and windows, and watches only the programs Core tells it to.
 
 The cost: a fault in speech or in an audio driver lands in Core's process, and restarts Core.
 
@@ -124,9 +124,9 @@ Facts about the focused control:
 
 Invalid states are unrepresentable across every record. About 43 of the roughly 65 records inventoried change shape for it (Claude, 2026-12-03). They include:
 
-- one output value in the speech root;
+- one output value in the speech reducer;
 - a single front of the queue;
-- lifecycle enums for the outpost root and for each of Core's children;
+- lifecycle enums for the outpost reducer and for each of Core's children;
 - the valid-looking values that stood for "missing" at the readers' boundary, each of which gets a named variant.
 
 The cost is more types and nested enums for a reader to learn. Variants multiply fastest in the committed focus, the browse document, `Application` and the speech settings, and each is contained by enums nested inside one feature's module, as each behaviour's facts are. Some invariants that span records stay checked at run time: each is kept by an owner's end, an id checked on arrival, or a whole-run check, never by a lookup that can silently miss.
@@ -202,10 +202,10 @@ Decided:
 
 Goals served: extensions and size, with the hot path kept in Core for performance.
 
-## The speech root
+## The speech reducer
 
-- Keep the speech manager's shared locks (its cancel state, utterance counter, waiters and theme lock), listed so that their count only falls, and make it one root in a later build. Rejected: each lock is a hand-off between threads, which ADR 0006 allows only where it cannot be removed. The per-priority lane states also let two lanes be speaking at once.
-- One root, with no shared locks. Taken. It holds the speech settings ring and the per-profile speech values, so each speech value has one owner. Its output is one value that names the one current utterance.
+- Keep the speech manager's shared locks (its cancel state, utterance counter, waiters and theme lock), listed so that their count only falls, and make it one reducer in a later build. Rejected: each lock is a hand-off between threads, which ADR 0006 allows only where it cannot be removed. The per-priority lane states also let two lanes be speaking at once.
+- One reducer, with no shared locks. Taken. It holds the speech settings ring and the per-profile speech values, so each speech value has one owner. Its output is one value that names the one current utterance.
 
 ADR 0006's rules for the audio thread are unchanged.
 

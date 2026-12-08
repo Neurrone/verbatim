@@ -16,7 +16,7 @@ Terms used below:
 
 Rulings applied:
 
-- The process layout (Dickson, 2026-12-07): no supervisor process, Core's shell launches, holds and ends its children; the control plane's outpost status read from Core's records with no copy; a stated priority for the thread reading the children's pipes; the speech root on its own thread in Core's process, with its own audio thread; synthesizers are extensions in hosts Core launches; the GUI stays in Core with posted messages of plain serializable types; the listener is the one watcher of programs and windows.
+- The process layout (Dickson, 2026-12-07): no supervisor process, Core's shell launches, holds and ends its children; the control plane's outpost status read from Core's records with no copy; a stated priority for the thread reading the children's pipes; the speech reducer on its own thread in Core's process, with its own audio thread; synthesizers are extensions in hosts Core launches; the GUI stays in Core with posted messages of plain serializable types; the listener is the one watcher of programs and windows.
 - The protocol walkthrough (Dickson, 2026-12-07): the outpost's states as types; the listener always listening; `deadline: Option<Time>`; exit codes as the one end report; no step request invalid from the request alone; a round-trip test.
 - Earlier the same day: `Assign` is ported; the launcher keeps the ignored processes and reads the foreground's integrity level; the listener's `--generation` is dropped; File Explorer's reused-runtime-id remainder is dropped.
 - A refused "still there" check is answered `Failed`, not as gone, since a refusal is no fact about the application (Claude, 2026-12-07).
@@ -63,7 +63,7 @@ Each row says what the item becomes.
 | `Outcome { Result, Refused, NotThere, NotResponding, Ended }` | the same five (ADR 0003), with no reason in `Refused` (Core reads none, `reducer.rs` 1469) or `Ended` |
 | `Refusal { NotFocused, ReadThroughUia, ReadThroughMsaa, Unsupported, Malformed }` | removed |
 | old `batch::Op` (21 kinds) | the rewrite's step list, narrowed (change 7) |
-| `tell::Event.trace_id`, `EventTiming`, `hop_us`, `protocol::Urgent` | nothing: each root traces its own inputs; pipes are first in, first out |
+| `tell::Event.trace_id`, `EventTiming`, `hop_us`, `protocol::Urgent` | nothing: each reducer traces its own inputs; pipes are first in, first out |
 | `tell::Event.application` | `FromListener::Process { pid, running }` |
 | `tell::EventObject` | `Told { Element, Msaa, Followed, Node }` |
 | `UiaSnapshotFact`, `DumpedTree` | the event's cached values and kept token; the control plane's `DumpTree` |
@@ -88,7 +88,7 @@ Every item is mapped in the process layout study, section 11 (`process-layout.md
 | the guardian's `old_outposts_gone`, `old_listener_gone` | removed: the guardian ends a dead Core's generation before it starts a new Core (change 18) |
 | the supervisor's and the speech process's launch inputs | nothing: neither process exists |
 
-Out of scope: `VERBATIM_TEST_AUDIO`, `VERBATIM_RECORD_AUDIO` (read by the speech root), `VERBATIM_READY_EVENT`.
+Out of scope: `VERBATIM_TEST_AUDIO`, `VERBATIM_RECORD_AUDIO` (read by the speech reducer), `VERBATIM_READY_EVENT`.
 
 ## 2. The missing items
 
@@ -109,7 +109,7 @@ Effects and inputs of Core's shell, which are not Core's protocol.
 
 - Effects: `Launch(LaunchTicket, ChildKind)` with `ChildKind { Listener, Outpost }`, the ticket made only by the reducer for a generation it has just minted; `Open(generation, ProcessRun)`; `ClosePipe(Open)`, which takes the child's open pipe and also waits for the child's exit; `EndChild(generation)`.
 - Inputs: `Launched(Open, Pid)`, the launch's ticket become its open pipe, `LaunchFailed(LaunchTicket)`, the ticket given back, so each launch is answered once, `Opened(generation, ProcessRun, Integrity)` with `Integrity { Level(u32), Unreadable }`, `Unopened(generation)`, `Exited(generation, ChildEnd)` (change 6).
-- `Launch` runs on a short-lived thread per launch, so a launch stuck in `CreateProcess` holds no other: it creates the child's pipe pair just before the call, its job (memory cap, no kill-on-close, nested in the generation job, guardian.md section 5), its trace ring section and its standard error log file, starts it with `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` and `PROC_THREAD_ATTRIBUTE_JOB_LIST`, giving an outpost `--classic-uia` from `uia.remote_operations` and the listener `--ignore-pids`, and posts `Launched` (with the resources) or `LaunchFailed`. Core's shell thread is the one writer of the resource table, keyed by asker (Core's reducer or the speech root) and number: it inserts a launch's resources as it takes the completion, associating Core's pipe ends with Core's completion port, and releases them on one path, at `Exited` or `LaunchFailed`.
+- `Launch` runs on a short-lived thread per launch, so a launch stuck in `CreateProcess` holds no other: it creates the child's pipe pair just before the call, its job (memory cap, no kill-on-close, nested in the generation job, guardian.md section 5), its trace ring section and its standard error log file, starts it with `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` and `PROC_THREAD_ATTRIBUTE_JOB_LIST`, giving an outpost `--classic-uia` from `uia.remote_operations` and the listener `--ignore-pids`, and posts `Launched` (with the resources) or `LaunchFailed`. Core's shell thread is the one writer of the resource table, keyed by asker (Core's reducer or the speech reducer) and number: it inserts a launch's resources as it takes the completion, associating Core's pipe ends with Core's completion port, and releases them on one path, at `Exited` or `LaunchFailed`.
 - `Open` is an inline check of a `ProcessRun` (change 19): the shell opens the process by id with `PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE`, reads its creation time, compares it with the key's, checks it has not exited (a wait of zero on the handle, since an exited process whose handles are still open opens and keeps its creation time), reads its token's integrity level, closes it, and steps `Opened` with the key read; an unreadable token gives `Integrity::Unreadable` (`docs/porting/state.md` 188), never `Unopened`. A process gone, unopenable, of another creation time, or ignored (change 5) steps `Unopened`.
 - `ClosePipe` closes Core's ends and sets a wait on the child's process handle on Windows' thread pool (change 17), whose callback posts the exit to the shell's completion port; the shell thread then reads the exit code with `GetExitCodeProcess` on the handle it holds and steps `Exited`. The wait starts only here, so `Exited` is never stepped before the pipe's end of a live link. A wait that cannot start is ended by `EndChild` and stepped as `Exited(EndedByCore)`.
 - `EndChild` is `TerminateJobObject` with the code `ENDED_BY_CORE`.
@@ -194,13 +194,13 @@ struct Follow { node: IdRef<Node>, group: FollowGroup, extra: Option<IdRef<Node>
 - The step list is declared once (`steps!`, `peer/batch.rs`), each step marked with the pairs that take it, and the macro makes `ListenerStep` and `OutpostStep` and their answers. Both take the 20 reading steps; only an outpost takes `WaitForCaret`.
 - Core keeps one `Plan`; its send turns a batch into the pair's type by the child's typestate, the one place, and a batch with a step the peer does not take is answered `Refused` unsent, as the reader answers it today (`listener-logic-rewrite/src/lib.rs` 228 to 233, `outpost-logic-rewrite/src/lib.rs` 124 to 137).
 - Removed from the wire: `ToPeer`, `Asked`, `Role`, `Item` (its `Started` and `Ready` by change 2, `Mark` and `Ended` by change 11), `Part` and `ItemSeq` (no reader in Core, `reducer.rs` 688), `Refusal` (Core reads no reason, `reducer.rs` 1469), `EndReason` and `AbortedBy` (a reader ends only a follow, whose answer is its end; `PeerEnded` and `ProcessExited` were the supervisor's and `Aborted` only a retired simulator's fault; Core keeps its `Halt`s), `Followed`, `Bound`, `Filters.ignored`.
-- Core and an extension host (extensions phase): `ToHost { Ask(Ask<HostAsk>), Cancel, HeldView }` and `FromHost { Answer, Effect, Wants }` after the same rule (design.md 1060 to 1062), with an unassigned state if a host is launched before its extension is known; the synthesizer host's pipe, the speech root's, is typed by that phase.
+- Core and an extension host (extensions phase): `ToHost { Ask(Ask<HostAsk>), Cancel, HeldView }` and `FromHost { Answer, Effect, Wants }` after the same rule (design.md 1060 to 1062), with an unassigned state if a host is launched before its extension is known; the synthesizer host's pipe, the speech reducer's, is typed by that phase.
 
 ### Change 4: the listener is always listening
 
 The listener has no first request and no desktop follow. It is always listening, from its start to its end, so it has one state and no state value.
 
-- At start, before its root answers anything, it installs its WinEvent hooks and registers its desktop UI Automation handlers, as the desktop follow's opening did (`events.rs` 313 to 316, `Registering::Desktop`). It waits on no process until Core tells it to.
+- At start, before its reducer answers anything, it installs its WinEvent hooks and registers its desktop UI Automation handlers, as the desktop follow's opening did (`events.rs` 313 to 316, `Registering::Desktop`). It waits on no process until Core tells it to.
 - Always told, whatever the filters: `Process` before the first message naming a process; `ProcessExited` for every program Core has it watch; and `Destroy` events.
 - The listener watches only the programs Core holds records for. `Watch(NonEmpty<ProcessRun>)` is written in turn, from Core's program records (change 19): by the `Started` job that makes a program's record, and by a job queued at a listener's `Launched`, which writes `Watch` of every `Run` record Core holds after the first `Ping`; on a cold start that is Core's own process alone. A job's `Watch` goes to the listener's pipe if it has one (`Starting { Launched }` or `Up`), and is dropped otherwise, since the next listener's `Launched` job writes the whole list. Reason: a job at a `Launched` runs after every `Started` and `Exited` queued before it, so the list holds every program told by an earlier listener and still running, the one told just before that listener ended included. An `Unopenable` program is never watched: no one can open it to wait on it.
 - The listener's record of an id changes only to a run created later, on every path, and the listener tells an exit only from a wait or a `Watch`'s open, never from a read (Claude, 2026-12-07). A read on the event path is older than the record it is judged against, since callbacks read on their own threads and post to the main thread (`event.rs` 320 to 341): an event whose read names a run older than the record's is dropped, since that run has exited; an event whose read failed (`Unopenable`) while the record holds an opened run of its id is named by that run, which a failed read cannot show to have exited; a read of a later run replaces the record without telling the held run exited, whose own wait, or the next listener's open of the `Watch` list, tells it. `know` keeps its `newer` guard of `know_programs` (`listener-logic-rewrite/src/lib.rs` 402 to 423) on every path.
@@ -309,7 +309,7 @@ The subscription frame `OutpostEnded { target_pid, reason }` (`verbatim-control/
 
 The reader's registering worker exists to wait: `Registration::open` blocks until the registration thread answers (`subscribe.rs` 806 to 830), as does `close_key`.
 
-- The root's effects gain `Register(number, Registering)` and `Unregister(number)`, and its inputs `Registered(number, Call<()>)`. The shell sends each to the registration thread without waiting: `verbatim-uia` gains a form of `Registration::open` taking a reply token, which the thread fulfils by posting to the main thread's port, and whose drop posts the failure, so a registration has one answer path. The shell starts the registration thread before the root runs; the listener's start registrations (change 4) are its first commands.
+- The reducer's effects gain `Register(number, Registering)` and `Unregister(number)`, and its inputs `Registered(number, Call<()>)`. The shell sends each to the registration thread without waiting: `verbatim-uia` gains a form of `Registration::open` taking a reply token, which the thread fulfils by posting to the main thread's port, and whose drop posts the failure, so a registration has one answer path. The shell starts the registration thread before the reducer runs; the listener's start registrations (change 4) are its first commands.
 - The follow's element travels in the `UnopenedElement` from the reading worker that opened the follow to the registration thread, which makes the agile reference. The main thread makes no UI Automation call and releases no COM object.
 - Releases: `Backing::Lent` keeps its slot, the routing fact by which the listener sends a batch naming a token to its program's worker (`listener-logic-rewrite/src/lib.rs` 265, 515, 572). The outpost keeps the caret event's element at its `reading` slot instead of the registering one (`outpost-logic-rewrite/src/lib.rs` 344 to 348). An element no one keeps is released on its program's worker: the outpost's `reading`, the listener's program's check worker (lib.rs 518), and, for an event of a program the listener has no worker for, the registration thread (Dickson, 2026-12-07), which may block and is never abandoned. The listener's batches waiting on its start registrations hold `Unrun(Run) | Ran(Slot, Run)`.
 - Microsoft's rules (`https://learn.microsoft.com/windows/win32/winauto/uiauto-threading`) hold: "A UI Automation client should not use multiple threads to add or remove event handlers": every add, move and remove is the registration thread's; it is "a non-UI thread (which should also be an MTA thread)" and handlers are removed "on the same thread"; elements made on MTA workers are used in the same apartment.
@@ -317,10 +317,10 @@ The reader's registering worker exists to wait: `Registration::open` blocks unti
 
 ### Change 11: speech in Core's process
 
-- The speech root is a root on its own thread in Core's process, with no shared locks (Dickson, 2026-12-03), and its own audio thread. Core's shell posts it `Say`, `Profiles`, `StopAllSpeech` and `DropStaleSpeech`; it posts Core `SpeechProgress { Mark { utterance, mark }, Ended { utterance } }`, inputs of Core's reducer.
+- The speech reducer runs on its own thread in Core's process, with no shared locks (Dickson, 2026-12-03), and its own audio thread. Core's shell posts it `Say`, `Profiles`, `StopAllSpeech` and `DropStaleSpeech`; it posts Core `SpeechProgress { Mark { utterance, mark }, Ended { utterance } }`, inputs of Core's reducer.
 - The profile stack last told is one reducer field, `told_stack: Stack`, set to Core's starting stack.
-- The speech root carries no busy stamp; the build measures how often an audio driver's call stalls on the audio thread, the one that calls the driver, and a watch on that thread is designed only if it shows stalls (Dickson, 2026-12-08; [the guardian](guardian.md), section 6). A panic on it or the audio thread is a panic in Core, which restarts Core. At `Synth::Failed` the speech root posts Core, which exits with `CoreEnd::NoSpeech` (guardian.md section 8).
-- Synthesizers are extensions in hosts launched by Core's shell for the speech root: it posts `Launch`, `ClosePipe` and `EndChild` for its own numbers to Core's shell thread, which posts back `Launched`, `LaunchFailed` and `Exited`, and the shell I/O thread posts the host's frames to the speech root. The speech root holds each host's link, `Starting | Up | Ending`, and judges its end. Until the extensions phase, today's `verbatim-synth-host` is launched this way.
+- The speech reducer carries no busy stamp; the build measures how often an audio driver's call stalls on the audio thread, the one that calls the driver, and a watch on that thread is designed only if it shows stalls (Dickson, 2026-12-08; [the guardian](guardian.md), section 6). A panic on it or the audio thread is a panic in Core, which restarts Core. At `Synth::Failed` the speech reducer posts Core, which exits with `CoreEnd::NoSpeech` (guardian.md section 8).
+- Synthesizers are extensions in hosts launched by Core's shell for the speech reducer: it posts `Launch`, `ClosePipe` and `EndChild` for its own numbers to Core's shell thread, which posts back `Launched`, `LaunchFailed` and `Exited`, and the shell I/O thread posts the host's frames to the speech reducer. The speech reducer holds each host's link, `Starting | Up | Ending`, and judges its end. Until the extensions phase, today's `verbatim-synth-host` is launched this way.
 
 ### Change 12: deadlines
 
@@ -338,7 +338,7 @@ The reader's registering worker exists to wait: `Registration::open` blocks unti
 
 ### Change 14: the GUI's interface, as a rule
 
-The GUI's interface to every other root is posted messages of plain serializable types, with no `Arc` view of another root's state and no synchronous call into another root; a dialog shows the values read as it opens. It is the rule for the product phase's GUI rewiring ([the product phase](../roadmap/product.md), line 51), which rewires the operations, settings read and written by id, so the 32 operations of today's interface (process layout study, section 12) are not named here.
+The GUI's interface to every other reducer is posted messages of plain serializable types, with no `Arc` view of another reducer's state and no synchronous call into another reducer; a dialog shows the values read as it opens. It is the rule for the product phase's GUI rewiring ([the product phase](../roadmap/product.md), line 51), which rewires the operations, settings read and written by id, so the 32 operations of today's interface (process layout study, section 12) are not named here.
 
 ### Change 15: no route subject
 
@@ -384,7 +384,7 @@ Every wait on a process or an event, in the readers and in Core's shell, is a th
 
 - Why `CreateThreadpoolWait` rather than `RegisterWaitForSingleObject`: its cancel, `SetThreadpoolWait(wait, NULL, NULL)` then `WaitForThreadpoolWaitCallbacks(wait, TRUE)` then `CloseThreadpoolWait`, guarantees that no callback runs after it returns, so the wait's owner can be dropped with one answer path; `RegisterWaitForSingleObject` needs `UnregisterWaitEx` with a completion event for the same, and its one-shot form is a flag rather than the default.
 - The waiter design's stated reason: the shells' design review found that a thread-pool wait's context is a raw pointer read on another thread, against the rule on raw pointers in posted messages, safe only if the drop waits for a running callback (`shells-design-review.md`, M8), and kept the waiter worker as a decision of record unless that wrapper rule was adopted (design.md 392). The cancel order above is that fix: the context, a boxed clone of the inbox's sender, is freed only after `WaitForThreadpoolWaitCallbacks` returns. The wrapper and its unsafe calls live in `verbatim-win32`, since `verbatim-reader-windows` forbids unsafe code; design.md 392 and the crate guide (`verbatim-reader-windows.md` 126 to 129) change with it. `WaitForMultipleObjects`' 64-handle limit (`verbatim-win32/src/process.rs` 189 to 191) the pool handles itself.
-- Each wait is a token held in its owner's record, whose drop cancels as above, so a wait ends with its owner: Core's shell's resource entry, and in a reader the shell's table of waits keyed by the run (`exits` in `verbatim-reader-windows`), beside the root's set of watched runs, which decides what is waited on (Claude, 2026-12-08). Reason: the listener's `ListenedApp` is keyed by the process id and holds only its latest run, a watched run may have no record at all, since Core can have the listener watch a run it never heard from, and a later run's record replaces the earlier while that run is still watched; and the root's crate has no Windows code. The wait leaves the table when its exit is told. The callback holds only a clone of the inbox's sender.
+- Each wait is a token held in its owner's record, whose drop cancels as above, so a wait ends with its owner: Core's shell's resource entry, and in a reader the shell's table of waits keyed by the run (`exits` in `verbatim-reader-windows`), beside the reducer's set of watched runs, which decides what is waited on (Claude, 2026-12-08). Reason: the listener's `ListenedApp` is keyed by the process id and holds only its latest run, a watched run may have no record at all, since Core can have the listener watch a run it never heard from, and a later run's record replaces the earlier while that run is still watched; and the reducer's crate has no Windows code. The wait leaves the table when its exit is told. The callback holds only a clone of the inbox's sender.
 - The callback runs on a pool thread, in the process's implicit MTA, and makes no COM call and no call into an application, as the readers' rule for callbacks states (`verbatim-reader-windows.md` 109 to 110, "A callback makes no call into an application"). It cannot panic but for a bug in a channel send, and a panic in an `extern "system"` callback aborts the process, as the panic hook ends one of the reader's own threads now (`shell.rs` 129 to 141). Nothing blocks in it: the send is to an unbounded channel or a completion port post (containment.md 85, "No synchronous wait across threads").
 - Removed: `verbatim-reader-windows/src/waiter.rs` (168 lines) and its threads; `verbatim-win32`'s `Wake`, `Waited`, `wait_any` and `MOST_WAITED` (about 75 lines; `waiter.rs` is their only user, by grep) and the test `a_wait_ends_at_its_wake_or_a_process_exit`, whose `open_to_wait` half moves to the new wait's test; the shell's `Item::Exited` place index and `Waiters::exited` counting.
 
@@ -442,7 +442,7 @@ struct Checked { probe: Option<Probe>, spent: Spent }
 struct FocusChecked { probe: Option<Probe>, kept: Kept, keyboard_focus: KeyboardFocus, spent: Spent }
 ```
 
-- The reader's root folds each worker job's times into its record of the request and the answer carries the sum; Core's parse refuses a `Worker` with `ended < began` or `working` more than `ended - began`, a malformed message (change 6). No message is added and nothing else on a pipe changes: `Tell.at` already exists.
+- The reader's reducer folds each worker job's times into its record of the request and the answer carries the sum; Core's parse refuses a `Worker` with `ended < began` or `working` more than `ended - began`, a malformed message (change 6). No message is added and nothing else on a pipe changes: `Tell.at` already exists.
 
 In Core's process:
 
@@ -456,7 +456,7 @@ struct Front { /* as now */ cause: Cause, joined: Time, ran: Time, asks: Asks }
 struct Out { /* as now */ asked: Time }
 enum Effect { .., Say(UtteranceId, KeySeq, Speech, Unsaid), .., Log(Traced, Decision), .. }
 enum Traced { Of(TraceId), OutOfTurn }
-struct Say { utterance: UtteranceId, latest_key: KeySeq, speech: Speech, path: Path }   // the speech root's input
+struct Say { utterance: UtteranceId, latest_key: KeySeq, speech: Speech, path: Path }   // the speech reducer's input
 enum SpeechProgress { Mark { utterance: UtteranceId, mark: SpeechMark, reached: Time }, Ended { utterance: UtteranceId } }
 ```
 
@@ -465,7 +465,7 @@ enum SpeechProgress { Mark { utterance: UtteranceId, mark: SpeechMark, reached: 
 
 ## 4. Tests
 
-- The round trip: a real Core child record (the reducer with its typestates) and a real outpost root loop over an in-memory pipe, both through their encoders and decoders. It runs an outpost through `Ping` while unassigned, `Assign`, requests, a follow and its events, cancels, held views, each deliberate end and the close, and checks that every message each side writes decodes on the other side in the state it arrives in, including a `Ping` answer written before `Assign` and read after it. The listener the same, through `Watch`, `SetFilters` and its events.
+- The round trip: a real Core child record (the reducer with its typestates) and a real outpost reducer loop over an in-memory pipe, both through their encoders and decoders. It runs an outpost through `Ping` while unassigned, `Assign`, requests, a follow and its events, cancels, held views, each deliberate end and the close, and checks that every message each side writes decodes on the other side in the state it arrives in, including a `Ping` answer written before `Assign` and read after it. The listener the same, through `Watch`, `SetFilters` and its events.
 - A thread-pool wait: a child's exit posts once; a wait dropped before its process exits posts nothing after the drop returns.
 - Every check is shown to fail once on a broken case: a request written before `Assign`, a second `Assign`, a `Barrier` while unassigned.
 - Core's unit tests of change 1 and 2: a peer's end is queued at its child's `Exited`, and its re-run starts at an empty address; a late `Exited` of a dropped generation releases only its resources (sequence 20); a frame of an `Ending` child is dropped (sequence 21); a late `Launched` is ended; a stuck launch's deadline; an unassigned outpost taken writes `Assign` before the waiting requests; `Unopened` takes the `Gone` path; `Watch` written at a listener's start and at a program's first record, and an exit told for a watched program already gone missing a known program ends it; the status read of change 9; each `ChildEnd`'s log.
@@ -484,7 +484,7 @@ enum SpeechProgress { Mark { utterance: UtteranceId, mark: SpeechMark, reached: 
 | A child's launch resources (pipe ends, job, process handle, trace section) | Core's shell thread, keyed by asker and number | the launch thread creates them and hands them over in `Launched`; the shell thread alone inserts and releases | the shell I/O thread, the waiters |
 | A child's lifecycle, pid, key and integrity level | Core's reducer, the child and its typestate | the reducer, from `Launched`, `Opened`, the first `Ping`'s answer, the pipe's end, `Exited` | the reducer, the hook view, the status |
 | `Assign` written | Core's reducer (`AssignedOutpost`) | `UnassignedOutpost::assign` | the reducer |
-| `Assign` taken | the outpost's root | its decoder | the outpost |
+| `Assign` taken | the outpost's reducer | its decoder | the outpost |
 | Why a child ended | the child, as its exit code | the child; `TerminateJobObject` | Core's shell thread, parsed once into `ChildEnd` |
 | The unassigned outposts | Core's reducer: children of peer `UnassignedOutpost`, and `Peers.unassigned: Serving` | the reducer | the reducer; readiness |
 | The ignored processes | Core's shell | its start | `Open`; the listener, from its launch line |
@@ -493,9 +493,9 @@ enum SpeechProgress { Mark { utterance: UtteranceId, mark: SpeechMark, reached: 
 | A program's key and name as a message names it | the reader that read it: the listener's record of the process, or an outpost's held handle of its program and its read of another window's owner | the reader, once per record, or per answer for another process's window | Core's jobs, from the message their input came in |
 | A program's `Application`, its verdicts and every per-application fact | Core, `Applications.by_key` | the `applications` job, `Started` and `Exited` in turn; `write_probes` at its job's turn | jobs in turn, by the key their input carried; the `Watch` jobs |
 | The filters | Core's reducer | the reducer, sent by `SetFilters` | the listener, from the answering step |
-| What speech reached | the speech root | it, posting `SpeechProgress` | Core's reducer |
+| What speech reached | the speech reducer | it, posting `SpeechProgress` | Core's reducer |
 | The profile stack last told | Core's reducer, `told_stack` | `tell_stack` | `tell_stack` |
-| Event registrations | the registration thread; the reader's root for which follows are registering | the root's effects; the thread's replies | the root |
+| Event registrations | the registration thread; the reader's reducer for which follows are registering | the reducer's effects; the thread's replies | the reducer |
 
 No fact is held twice, checked by grep: `Filters.ignored` (`peer/batch.rs` 310) is Core's only copy of the ignored list, and goes; `InFront::App.integrity` goes; `Generation.stack` moves (`links.rs` 312); the old supervisor's records and the app's `outposts` status map (`verbatim-app/src/main.rs` 322) have no counterpart.
 
@@ -510,7 +510,7 @@ No fact is held twice, checked by grep: `Filters.ignored` (`peer/batch.rs` 310) 
 | The clean wait is over, and the 2-second bound | the guardian | the generation job's processes, which it waits on by handle | yes |
 | Decode by state | the outpost | its own state | yes |
 | Why it ended | each child | its own end | yes |
-| A synthesizer host's start, end and fallback | the speech root | `Launched`, `Exited`, the host's frames, posted to its inbox | yes, in the order the shell posts them |
+| A synthesizer host's start, end and fallback | the speech reducer | `Launched`, `Exited`, the host's frames, posted to its inbox | yes, in the order the shell posts them |
 | Core's thread is hung | the guardian | Core's busy stamp, read only under `Judging::On` | yes |
 
 ### Mechanisms added for speed
@@ -520,7 +520,7 @@ None. An unassigned outpost given a program skips its process start, which ADR 0
 ### Lifecycle states added and removed
 
 - Moved from the supervisor: `Child::Ending`, `Starting.launch`, the unassigned outposts under `Serving`. Removed with the guardian's change: the hold for an old generation's children (`OldChildren`, `OldGone`).
-- Added: Core's outpost typestate `Unassigned | Assigned` beside the listener, which has none, replacing `Peer::role`; the outpost root's decoder state `Unassigned | Assigned`, replacing `OutpostTarget`; the listener's waiting batch `Unrun | Ran`; the outpost's `Follow::Registering`, its elements with the registration thread, which keeps a `Barrier` waiting as for any work left (change 10).
+- Added: Core's outpost typestate `Unassigned | Assigned` beside the listener, which has none, replacing `Peer::role`; the outpost reducer's decoder state `Unassigned | Assigned`, replacing `OutpostTarget`; the listener's waiting batch `Unrun | Ran`; the outpost's `Follow::Registering`, its elements with the registration thread, which keeps a `Barrier` waiting as for any work left (change 10).
 - Removed: `Peer::Supervisor`, `Peer::Speech` and their links; the listener's desktop follow and its `Desktop` record (`listener-logic-rewrite/src/lib.rs` 299 to 305); the speech link's `Listen`; the registering worker slot in each reader; the outpost's hook thread; `InFront::App.integrity`.
 - Removed with the end queued at the exit: the owed `Replacement` and its `Next`.
 - Timers: `Starting.deadline` (armed at `Launch`), `Ending.deadline` and its second deadline; the guardian's clean wait, `SHUTDOWN_LIMIT` (21 seconds in the skeleton, 1 second from the product phase), and its 2-second bound after `TerminateJobObject`, both constants in `verbatim_model::peer` that Core and the guardian read; the guardian's `io_beat` deadline goes.
@@ -557,14 +557,14 @@ None. An unassigned outpost given a program skips its process start, which ADR 0
 | | Before (the rewrite's plan) | After |
 |---|---|---|
 | Processes | guardian, Core, supervisor, speech and audio, listener, outposts, hosts | guardian, Core, listener, outposts, hosts |
-| Threads in Core's process | Core's thread, shell I/O, hook, GUI, blocking-work workers | the same, plus the speech root, the audio thread and its device-events thread, one short-lived launch thread per launch in flight, no waiter threads: child exits are thread-pool waits |
-| Threads removed elsewhere | | the supervisor's root and workers; the speech process's root, pipe I/O and workers |
+| Threads in Core's process | Core's thread, shell I/O, hook, GUI, blocking-work workers | the same, plus the speech reducer, the audio thread and its device-events thread, one short-lived launch thread per launch in flight, no waiter threads: child exits are thread-pool waits |
+| Threads removed elsewhere | | the supervisor's reducer and workers; the speech process's reducer, pipe I/O and workers |
 | Threads per outpost | main, reading worker, registering worker, destroy-hook thread, registration thread | main, reading worker, registration thread |
 | Threads in the listener | main, per-program workers, registering worker, WinEvent thread, registration thread, waiters | the same less the registering worker and the waiters; Windows' thread pool runs the waits |
 | Message types between Core and the readers | 21 types, 41 variants: `ToPeer` 3, `Ask`, `Bound` 2, `Asked` 3, `Role` 2, `Cancel`, `CancelReason` 2, `HeldView`, `Handled` 2, `Answer`, `Part` 2, `ItemSeq`, `Outcome` 5, `Refusal` 2, `EndReason` 4, `AbortedBy` 2, `ProcessKey`, `Running` 2, `Item` 7, `Followed` 3, `Filters` | 22 types, 42 variants (with `NonEmpty`; the tell's `ListenerTell` 3, `Checked`, `FocusChecked`, `KeyboardFocus` 3 and `Cached` besides), every one of them valid in the state it is written in: shared `Ask`, `Answer`, `Outcome` 5, `Cancel`, `CancelReason` 2, `HeldView`, `Handled` 2, `ProcessKey` 2, `ProcessRun`, `Program`, `ServedBy` 2, `Filters`, `Follow`, `Assignment`; the listener's `ToListener` 4, `ListenerAsk` 4, `ListenerResult` 4, `FromListener` 4, `NonEmpty`; the outpost's `ToUnassignedOutpost` 3, `ToAssignedOutpost` 3, `OutpostAsk` 4, `OutpostResult` 3, `FromOutpost` 2 |
 | Step kinds on the wire | 24, one list; `Follow`, `Ping`, `Barrier` among them | 21 for an outpost, 20 for the listener; `Follow`, `Ping`, `Barrier` and `SetFilters` are asks |
 | Step field types narrowed | | `Condition`, `StepHolds`, `TextCondition`; `IsOneOf.candidates: Candidates`; the peer's `WindowOf` without `ClassPath` |
-| Run-time refusals a request alone caused | root steps in batches or with conditions, `NotAfter` on non-text steps, `ClassPath`, an empty `IsOneOf`; and 6 steps not built yet | the 6 steps not built yet, each until its executor |
+| Run-time refusals a request alone caused | reducer steps in batches or with conditions, `NotAfter` on non-text steps, `ClassPath`, an empty `IsOneOf`; and 6 steps not built yet | the 6 steps not built yet, each until its executor |
 | Batch rules checked at run time by the readers | `follows`, `watch()`, the root-step conditions | none; `Batch::new` keeps its count, bound and naming rules |
 | Reader end reports | exit codes 0, 1, 2, 4 and the defect code, unread | `ReaderEnd`'s 7, read and parsed once by Core |
 | New kinds of request | | none (`Assign` approved; `Ping`, `Barrier`, `Follow` were steps; `SetFilters` was a `Follow` of filters) |
@@ -592,7 +592,7 @@ NVDA's lines for this behaviour: none to compare; NVDA runs in one process with 
 - `Process` and `ProcessExited` can come twice for one run, as after a listener's restart: a second `Started` of a held key and a second `Exited` or `Gone` of a dropped one change nothing.
 - A program Core knows that exits while no listener runs, and is running again under the same id with the same creation time, cannot occur; one with another creation time is told exited by the new listener's open by key.
 - Events of kinds the filters allow are not told between a listener's start and its first `SetFilters`, as none were before the desktop follow opened.
-- The speech root's faults, WASAPI's and an audio driver's included, land in Core's process; the speech process's end already restarted Core.
+- The speech reducer's faults, WASAPI's and an audio driver's included, land in Core's process; the speech process's end already restarted Core.
 - A launched host must be given a lesser token than Core's UIAccess one (security model 6.9); how is the installation phase's measurement.
 
 ## 8. What this design replaces
@@ -604,7 +604,7 @@ Rulings it reverses, all by Dickson's rulings of 2026-12-07:
 | The process split with the supervisor and the speech and audio process (Dickson, 2026-11-28) | ADR 0007 line 52; design.md 47 | guardian, Core, listener, outposts, hosts |
 | Spares are kept by the supervisor (Dickson, 2026-11-28) | design.md 428 | Core's unassigned outposts |
 | The guardian launches the supervisor and the speech process (Dickson, 2026-12-04) | guardian.md 212 | it launches Core alone |
-| Core judges the supervisor's and speech process's liveness (Dickson, 2026-12-04) | guardian.md 213; design.md 207 | the speech root judged by no stamp; its audio thread's driver stalls measured (Dickson, 2026-12-08) |
+| Core judges the supervisor's and speech process's liveness (Dickson, 2026-12-04) | guardian.md 213; design.md 207 | the speech reducer judged by no stamp; its audio thread's driver stalls measured (Dickson, 2026-12-08) |
 | The supervisor ends an outpost as its program exits (Dickson, 2026-12-04) | design.md 183 | Core's `Gone` path |
 | The supervisor keeps the ignored processes and reads the integrity level (Dickson, 2026-12-07) | skeleton.md 50; product.md | Core's shell |
 | The listener's desktop subscription is a `Follow` opened when the listener is ready (Claude, 2026-12-05); the filters changed in place by a `Follow` of `Filters` (Dickson, 2026-12-04 and 2026-11-28) | design.md 189, 190 | the listener's start registrations and `SetFilters` (change 4) |
@@ -620,11 +620,11 @@ Design text, by document (each line found by grep for "supervisor", "speech proc
 | `docs/design/rewrite/design.md` 426, `docs/porting/state.md` 281, `docs/roadmap/skeleton.md` 94 and 96 (roadmap wording, Dickson's to agree), `docs/design/containment.md` 77 and 175, `books/dev/src/explanation/architecture.md` 120 to 127, `docs/design/guardian.md` 17 | | the `Held` stage and the hold for old children go; "a Core restart kills no reader" becomes its opposite; the clean shutdown's reason is kept for clean exits (change 18) |
 | `docs/design/containment.md` | 28, 53, 62, 67 to 72, 74 to 79, 164, 166, 174, 207 | 1.5 and 1.6 lose the supervisor and speech process; 1.3 loses the registering worker and the worker's start panic; the exit codes of change 6 |
 | `docs/design/rewrite/facts.md` | 32, 76, 80, 81, 91, 101, 105, 109 to 111, 143, 152, 153 | section 5's table |
-| `docs/porting/state.md` | 102, 187, 255, 278 to 282 | the child, typestate and unassigned records; `InFront::App` without `integrity`; "The speech root" |
+| `docs/porting/state.md` | 102, 187, 255, 278 to 282 | the child, typestate and unassigned records; `InFront::App` without `integrity`; "The speech reducer" |
 | ADR 0007 | 52, 120, 122, 157, 159, 162, 198 | the process list; `HeldView`; asks; a peer's end |
 | `books/dev/src/explanation/architecture.md` | 38, 84, 85, 90 | the process list |
-| `docs/roadmap/skeleton.md` | 8, 50, 51, 52, 95, 162, 178, 192, 197 | the launcher, the after-restart hold, the speech root |
-| `docs/roadmap/product.md` | 8, 10, 22, 23, 34, 46, 49, 50, 367 to 374, 597, 607, 612, 639 | the speech root in Core's process |
+| `docs/roadmap/skeleton.md` | 8, 50, 51, 52, 95, 162, 178, 192, 197 | the launcher, the after-restart hold, the speech reducer |
+| `docs/roadmap/product.md` | 8, 10, 22, 23, 34, 46, 49, 50, 367 to 374, 597, 607, 612, 639 | the speech reducer in Core's process |
 | `docs/design/rewrite/extensions-design.md` | 23, 42, 154, 217, 617 | hosts launched by Core's shell; `ToHost` |
 | `docs/roadmap.md` 29, 155, 177; `docs/roadmap/extensions.md` 5, 43; `installation.md` 18; `braille.md` 18; `security-model.md` 151, 244, 252 | | Core launches; scope unchanged |
 | ADR 0006 41; glossary 308; `docs/porting/regressions/readme.md` 3, 15, 16; `test-coverage.md` 183 to 185; `ownership.md` 10, 24; `lints-and-unsafe.md` 34, 70; `rust-concurrency.md` 29, 47, 127; `performance.md` 260; crate guides `verbatim-core-rewrite.md` 345, 350, 396, 556, `verbatim-model.md` 347, 470, 472, `verbatim-uia.md` 409, `verbatim-reader-windows.md` | | the same rewording; the old crates' guides go with their crates |

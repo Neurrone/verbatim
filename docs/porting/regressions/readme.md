@@ -14,7 +14,7 @@ The rows of Core's queue, requests, held ids and peers that its machinery alone 
 - "Records as the state plan shapes them": the focus rules, the caret and review keys, say-all, terminals, announcements and text, in Core's `focus/`, `keys/`, `terminal/` and `terminal_model/` and its other test files not named below. So are the probe verdicts and the reads of a plain node in `event_queue/tests.rs`, and the held ids of a committed focus in `tests/held_tokens.rs`.
 - "Transport": `event_queue/limiter_tests.rs`, `tests/merge.rs`, and the supervisor crate's `relay.rs` and `writer.rs`.
 - "Core's shell launches, holds and ends its children": the spares in `supervisor/policy.rs`, the rows of `event_queue/outposts_tests.rs` where the foreground or Verbatim's own window starts an outpost, and the supervisor crate's `lib.rs`.
-- "Reader roots and workers": the listener's, the outposts' and the reader rules' crates, and mockapp's tests ruled `record-test` or `simulator`.
+- "Reader reducers and workers": the listener's, the outposts' and the reader rules' crates, and mockapp's tests ruled `record-test` or `simulator`.
 - "The real-API matrix with its build check": mockapp's tests ruled `matrix` or `kept`.
 - "A dump replays across all processes in scenario replay": `dump.rs`, `flight_recorder.rs`, `recorder.rs`, the checkpoint rows of `event_queue/tests.rs`, `tests/replay_fixture.rs`, `tests/replay_validity.rs` and the replay crate.
 - "The real shells": `tests/shell.rs`, and the keys named at exit in `keys/strokes.rs`.

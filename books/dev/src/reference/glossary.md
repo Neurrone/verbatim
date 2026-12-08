@@ -240,6 +240,11 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   under: the newest key given to the reading rules whose window holds
   the read, so a later key's cut treats that speech as the key's.
   [verbatim-core](crates/verbatim-core.md), "Core's terminal model".
+- **Speech reducer** — the reducer that owns everything said from
+  Core's `Say` to the audio thread, and the speech settings, on its own
+  thread in Core's process; each process of the rewrite has one reducer,
+  and a reader's is its reader's reducer.
+  [The speech reducer](https://github.com/Neurrone/verbatim/blob/main/docs/design/speech-reducer.md).
 - **Starting point** — the text anchor a caret key's starting batch
   mints, held by the outpost, with the key's unit, word, line and
   selection read beside it, which the key's watch compares the caret with.

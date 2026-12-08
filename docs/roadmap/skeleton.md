@@ -5,7 +5,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
-- [The state plan](../porting/state.md): the planned records this phase builds (Core's peers, `Application`, the committed focus and the readers' last focus, the queue, Core's children, and the roots of the listener and the outposts); a record the plan lacks is shaped there first.
+- [The state plan](../porting/state.md): the planned records this phase builds (Core's peers, `Application`, the committed focus and the readers' last focus, the queue, Core's children, and the reducers of the listener and the outposts); a record the plan lacks is shaped there first.
 - [The rewrite's design](../design/rewrite/design.md): every section.
 - [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where the work happens", "The processes", "How a feature's control flow is written", "Values that go stale across a wait", "Where state lives", "Input handled out of turn", "How Core asks the readers", "How the source is organized" and "Verification".
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md): Core stays the one judge of keys and focus.
@@ -19,7 +19,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 - The scenario format, designed in [scenarios.md](../design/rewrite/scenarios.md): the scenario file's format, the recording's markers (the body's first step and each step's end), named fixtures, the files a scenario produces, how the scenario runner walks feature folders, and how today's scenarios convert.
 - The translation guide: GPL-tier feature code mirrors NVDA's names, order and control flow; the "don't translate" list names the NVDA mechanisms replaced rather than ported (Python's dynamic overlay classes, `wx` helpers, the event pump, ctypes structures read across processes, the add-on loader); the `TODO(port)` and `PERF(port)` markers and their CI count.
 - The real-API matrix's file and its build check, designed in [scenarios.md](../design/rewrite/scenarios.md) ("The real-API matrix"): one cell per batch step, read, event and action by UI Automation (plain and remote), MSAA, window messages, IAccessible2, the Java bridge and Office's object models, each supported, planned or not applicable.
-- Containment and the guardian are designed over the new roots ([containment](../design/containment.md), [the guardian](../design/guardian.md)), with their open points for Dickson in each one's "Open"; [lints and unsafe](../design/lints-and-unsafe.md) is checked against the new roots before it is built, since it was written for today's threads.
+- Containment and the guardian are designed over the new reducers ([containment](../design/containment.md), [the guardian](../design/guardian.md)), with their open points for Dickson in each one's "Open"; [lints and unsafe](../design/lints-and-unsafe.md) is checked against the new reducers before it is built, since it was written for today's threads.
 
 Decided:
 
@@ -46,7 +46,7 @@ Of the protocol's unbuilt changes, live focus needs change 9 alone, since the li
 
 - [x] Transport: first in, first out pipes with no merge, priority or drop; the listener's coalescing under Core's filters and a window over the held view's `handled`, moved by every message Core sends and by a bare `Ack`, every message obeying the window (Claude, 2026-12-04); liveness judged by any message from the peer, a silent peer probed by a `Ping` with a due (Dickson, 2026-12-04); a peer's end at its pipe's end of file, after every message before it (Claude, 2026-12-04).
 - [x] The Windows `Platform` over the new `Segment`, its text adapter modelled on the outpost's `crates/verbatim-outpost/src/text/fused.rs`, which turns a run of text steps into one remote program.
-- [x] Reader roots and workers: threads hold no state, a worker's arena holds its COM objects, a completion carries its worker generation; executors generic over `Platform` so scenario replay runs them.
+- [x] Reader reducers and workers: threads hold no state, a worker's arena holds its COM objects, a completion carries its worker generation; executors generic over `Platform` so scenario replay runs them.
 - [x] The listener walks a kept element's ancestors by plain calls, never by a remote program.
 - [ ] Event acceptance as NVDA: which events Core drops before acting on them, NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599), in place of the port marker in `crates/verbatim-core-rewrite/src/machinery/focus.rs`, with the facts it judges held as types that name a missing window or class rather than 0 or an empty string (Dickson, 2026-12-07).
 - [ ] A followed element's events judged by the window NVDA uses: the focus object's own stored window, and the nearest window found again for every other sender, read off the event callback (Dickson, 2026-12-07; `docs/parity/backends.md`, "The window a followed element's events are judged by").
@@ -54,14 +54,14 @@ Of the protocol's unbuilt changes, live focus needs change 9 alone, since the li
   - [x] Built: every program named by its run (change 19); exit codes as the one end report (change 6); no step request invalid from the request alone (change 7); deadlines (change 12); the names (change 13); no route subject (change 15); waits on Windows' thread pool (change 17); and part of parsing at the boundary (change 16): a reader's chunks never empty, a walk's tree and a window's thread parsed, a worker's id minted only by the reader's crew, and a tell whose found window names thread 0 refused; and the reducer's half of change 1: Core's children opened, launched, held and ended by effects for its shell, which nothing executes yet, each end in two halves, at the pipe's end and at the exit, and a detached focus attached again at its program's new outpost; and change 1's shell half, Core's shell (`verbatim-core-shell`, building `verbatim-core-rewrite.exe`): Core's thread stepping the reducer and applying its effects, a launch thread per launch, the resource table, the shell I/O thread, `Open`, `ClosePipe`, `EndChild` and the hang refusal, with the readers' new launch lines. Its Core page stamp and the generation job are the guardian's, and each child's trace ring section the trace's. And the outpost's states as types, with readiness (change 2); one message set per pair and state, with `Ping`, `Barrier` and `Follow` asks of their own and each child's frames decoded once, as its pair's, where Core's shell I/O thread reads them (change 3); and the listener always listening, its filters sent as `SetFilters` and the runs it watches as `Watch` (change 4). The registering worker removed, each root asking the process's registration thread by effects with one answer per registration (change 10); one watcher of programs and windows, the outpost with no hook (change 8); the ignored processes and the integrity level read by Core's shell (change 5, but for the hook view's integrity part, since the rewrite's Core has no hook view yet); and plan handles that name no step answered `NoPlace` (change 16).
   - [ ] The rest of change 16, by the design's names: Cached, which needs a parse of a tell's cached values with its own defect path, and a way for the parsed property-change payload to say its one value was left out; ListenerTell; and SpeechMark.
   - [ ] Change 5's hook view integrity part, once the rewrite's Core has a hook view and a foreground record: the hook view's integrity, `InFront::App` without `integrity`, and applying a foreground asking for its owner's outpost; changes 9, 11, 14, 18 and 20.
-- [ ] The keyboard hook and today's `verbatim-speech` wired into the shells: the interim shells run today's `verbatim-speech` until the speech root replaces it in the product phase (Dickson, 2026-12-06).
+- [ ] The keyboard hook and today's `verbatim-speech` wired into the shells: the interim shells run today's `verbatim-speech` until the speech reducer replaces it in the product phase (Dickson, 2026-12-06).
 - [ ] The start and exit sounds played by the new shell, as the old app plays them; the guardian's restart relies on the start sound ([the guardian](../design/guardian.md)) (Dickson, 2026-12-08).
 - [ ] Live focus spoken: the real shells with pipes, Core's shell launching the listener and the outposts, and the slice's scenarios live. The interface language, the `locale` setting, is read at start and its strings loaded from the `locale` folder beside the executable, as the old app reads it (Dickson, 2026-12-07).
 - [ ] The control plane's requests into the new Core: `AwaitIdle` with the agent's numbered key, `InputHandled`, `OpenMenu`, `SendKeys`, `Quit` and `DumpFocus`, carried by Core's inputs and its key record from the hook's report of the number, built with the hook's wiring (Dickson, 2026-12-07).
 - [ ] `DumpTree` served by the new Core, in control protocol version 5's form, so that `verbatim-inspect dump-tree` runs against the rewrite (Dickson, 2026-12-08).
 - [ ] The test harness's environment variables in the new shells: `VERBATIM_READY_EVENT`, `VERBATIM_TEST_AUDIO` and `VERBATIM_RECORD_AUDIO`, the ready event's setter decided with the guardian's build (Dickson, 2026-12-07).
 - [ ] Who writes `settings.toml` in the rewrite, a short ownership design before its build, saving every change as the guardian design relies on (Dickson, 2026-12-07).
-- [ ] The old app's thread priorities matched in the rewrite (Dickson, 2026-12-07): `Highest` for Core's thread (Dickson, 2026-11-14), the keyboard hook's thread, the threads that move messages between processes (Core's shell I/O and each reader's pipe I/O) and the IAccessible2 event thread, and MMCSS "Pro Audio" for the audio render thread, each set through `verbatim_process::scheduling::prioritize_role` as the readers' root already is. Built for Core's thread and Core's shell I/O thread (`verbatim-core-shell`); the rest is open.
+- [ ] The old app's thread priorities matched in the rewrite (Dickson, 2026-12-07): `Highest` for Core's thread (Dickson, 2026-11-14), the keyboard hook's thread, the threads that move messages between processes (Core's shell I/O and each reader's pipe I/O) and the IAccessible2 event thread, and MMCSS "Pro Audio" for the audio render thread, each set through `verbatim_process::scheduling::prioritize_role` as the readers' reducer already is. Built for Core's thread and Core's shell I/O thread (`verbatim-core-shell`); the rest is open.
 - [ ] The tray icon and its menu kept when the rewrite's shell takes over `verbatim-gui`, named here so the GUI's rewiring does not drop it (Dickson, 2026-12-07).
 
 ### Placement and machinery
@@ -91,7 +91,7 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 
 ### Checks from the first commit
 
-- [ ] The ledger (`xtask/src/ledger.rs`) over every root, following field types into other workspace crates, with no known copy for new roots.
+- [ ] The ledger (`xtask/src/ledger.rs`) over every reducer, following field types into other workspace crates, with no known copy for new reducers.
 - [ ] The shared-state ratchet (`xtask/src/shared_state.rs`) at zero for the logic crates and Core.
 - [x] Sealing: private fields, data-carrying enums private to their module, one fixture per record module, no struct literal of a ledger type outside its module.
 - [x] The `!Send` rule for Core's fact types, with a `compile_fail` doctest holding a fact across a wait.
@@ -101,10 +101,10 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 
 ### Containment, the guardian, lints and unsafe
 
-- [ ] Containment ([design](../design/containment.md)) on the new roots: every thread and callback edge contained, a panic in a child ending only what it must, a native-exception handler in every child ending it with the exception's code, with no dump, its trace window written by a short-lived `MayBlock` thread of Core's shell, and Windows Error Reporting never run (L5; Dickson, 2026-12-08), a GUI that cannot start never stopping Verbatim's start, the GUI thread's rules, UI Automation callbacks given a cache-only platform (`CacheReads`) so they cannot call into an application, the stall report removed from the `Ping` answer (`Vitals.stalled`, `Reader::stalled`, `Input::Stalled`), a panicked worker retired by the crew's one transition with abandonment, uncounted, the containment scan in `cargo xtask ci` (Dickson, 2026-12-08).
+- [ ] Containment ([design](../design/containment.md)) on the new reducers: every thread and callback edge contained, a panic in a child ending only what it must, a native-exception handler in every child ending it with the exception's code, with no dump, its trace window written by a short-lived `MayBlock` thread of Core's shell, and Windows Error Reporting never run (L5; Dickson, 2026-12-08), a GUI that cannot start never stopping Verbatim's start, the GUI thread's rules, UI Automation callbacks given a cache-only platform (`CacheReads`) so they cannot call into an application, the stall report removed from the `Ping` answer (`Vitals.stalled`, `Reader::stalled`, `Input::Stalled`), a panicked worker retired by the crew's one transition with abandonment, uncounted, the containment scan in `cargo xtask ci` (Dickson, 2026-12-08).
 - [ ] One limit on Core's step, 1 second, judged from the busy stamp by the hook's bypass and the guardian alike, the guardian alone deciding a restart (containment, section 3; guardian, section 6); a legitimate step measured over it reported as a budget overrun (Dickson, 2026-12-04); the readers' shutdown limit and the terminated bound shared by Core and the guardian from `verbatim_model::peer` (Dickson, 2026-12-08).
 - [ ] Measure the hook's removal in real use: the hook's calls counted against the key transitions raw input reports, a lead past the margin logged ([containment](../design/containment.md), section 4); a watcher is built only if a removal is shown (Dickson, 2026-12-08).
-- [ ] Measure audio-driver stalls on the speech root's audio thread, the one that calls the driver: each call into the audio client and each wait for the device's buffer event timed, a long one logged ([the guardian](../design/guardian.md), section 6); a watch on that thread is designed only if stalls are shown (Dickson, 2026-12-08).
+- [ ] Measure audio-driver stalls on the speech reducer's audio thread, the one that calls the driver: each call into the audio client and each wait for the device's buffer event timed, a long one logged ([the guardian](../design/guardian.md), section 6); a watch on that thread is designed only if stalls are shown (Dickson, 2026-12-08).
 - [ ] The guardian refuses a non-interactive session before replacing a running instance, as the old startup does (Dickson, 2026-12-07).
 - [ ] The build's commit recorded in every trace dump, set in the dump format before it exists (Dickson, 2026-12-07).
 - [ ] The end-to-end harness collects Core's dumps from where the guardian writes them and each crashed child's trace window from where Core's shell writes it, since Verbatim stops using Windows Error Reporting's folder (Dickson, 2026-12-07 and 2026-12-08).
@@ -138,8 +138,8 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 ### Recorder, trace and whole-run checks
 
 - [ ] Logging and latency, designed before the protocol build so its messages carry what they need (Dickson, 2026-12-07): one logging setup for every process, with its files, levels and the defect channel that fails an end-to-end run, and Core's shell writing the reducer's decisions; each announcement carrying its cause's time and one trace id from the key's hook or the event's report through Core and the outpost's reads (with their calls and time) to speech queued and the first audio frame, as the old app's latency ledger does, so that `cargo xtask measure` and `verbatim-inspect latency` run against the rewrite and compare builds stage by stage; each fact recorded once between the logs, the latency record and the trace.
-- [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's root, world capture when wanted (design.md, "World capture", "The trace").
-- [ ] The trace's ring bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19); a dump never blocks a root.
+- [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's reducer, world capture when wanted (design.md, "World capture", "The trace").
+- [ ] The trace's ring bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19); a dump never blocks a reducer.
 - [ ] A dump replays across all processes in scenario replay, and becomes a permanent replay test at once.
 - [ ] World capture: the snapshot policy, JSON Lines with a versioned header, raw calls and raw variants written with the parse applied only at replay.
 - [x] The test corpus kept current by a one-way converter per format change and a CI load check; ad-hoc dumps carry no compatibility.
@@ -169,7 +169,7 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 - [ ] A fresh GitHub runner's first start speaking the Start button rather than the desktop list: the trigger found or a warm-up start chosen.
 - [ ] The agent gains a mouse request, so a double-click inside a word has a scenario.
 - [ ] `cargo xtask trace scenario` and `cargo xtask measure` honour `CARGO_TARGET_DIR`.
-- [ ] The trace tool's symbol lookup for ARM64X images, testable on the ARM64 runner; the ARM64 failure of `the_codeview_record_read_is_the_one_dbghelp_reports` (`verbatim-trace-waits`) root-caused from GitHub's logs.
+- [ ] The trace tool's symbol lookup for ARM64X images, testable on the ARM64 runner; the ARM64 failure of `the_codeview_record_read_is_the_one_dbghelp_reports` (`verbatim-trace-waits`) reducer-caused from GitHub's logs.
 
 ### Porting tooling
 
@@ -188,7 +188,7 @@ The prototype is the model's real test. A third change to the design of the queu
 - [x] The model's messages and their parse, with fixtures.
 - [x] Core's reducer, queue, `Out` records and held views against scripted fake peers.
 - [x] Core's whole-run checks: the rig's scripted peers, and scenario replay's leak and run-twice checks, which replaced the simulator over Core with fake peers.
-- [ ] The world server and `Platform`, the listener's and outpost's roots and executors under scenario replay, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
+- [ ] The world server and `Platform`, the listener's and outpost's reducers and executors under scenario replay, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
 - [ ] Headless NVDA on the same world, compared step by step.
 - [ ] World capture of mockapp's UI Automation dialog and the Explorer steps, checked against live NVDA captures.
 - [ ] The two worked examples built and their lines and outside touches measured against the 2-times target.
@@ -199,10 +199,10 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 
 - [ ] `crates/verbatim-core` (today's Core, its event queue and its flight recorder): replaced by Core's `machinery/` and `features/<area>/`, the flight recorder by the trace; deleted in the deletion's order, after its tests' regression cases are carried.
 - [ ] `crates/verbatim-replay` and `cargo xtask replay` (a Core-only flight dump through the reducer): replaced by a trace dump replayed across every process in scenario replay; deleted with Core.
-- [ ] `crates/verbatim-outpost` and `crates/verbatim-outpost-logic`: replaced by the outpost's root, workers and executor generic over `Platform`; deleted in the deletion's order.
-- [ ] `crates/verbatim-listener` and `crates/verbatim-listener-logic`: replaced by the listener's root and executor; deleted in the deletion's order.
+- [ ] `crates/verbatim-outpost` and `crates/verbatim-outpost-logic`: replaced by the outpost's reducer, workers and executor generic over `Platform`; deleted in the deletion's order.
+- [ ] `crates/verbatim-listener` and `crates/verbatim-listener-logic`: replaced by the listener's reducer and executor; deleted in the deletion's order.
 - [ ] `crates/verbatim-supervisor`: replaced by Core's shell launching, holding and ending its children; deleted in the deletion's order.
-- [ ] `crates/verbatim-app`'s idle query (`crates/verbatim-app/src/idle.rs`), flight dump (`crates/verbatim-app/src/flight_dump.rs`) and the decisions in `main.rs`: replaced by the `Barrier` step, the trace's dump and the shells over the new roots; rewritten with the shells.
+- [ ] `crates/verbatim-app`'s idle query (`crates/verbatim-app/src/idle.rs`), flight dump (`crates/verbatim-app/src/flight_dump.rs`) and the decisions in `main.rs`: replaced by the `Barrier` step, the trace's dump and the shells over the new reducers; rewritten with the shells.
 - [ ] `crates/verbatim-event-record`: its hooks and writer move into the readers' one recorder, and its command line becomes the recorder's recording-only process, which runs beside NVDA (Dickson, 2026-12-03); the crate is deleted once that process records the prototype's worlds.
 - [ ] The flight recorder (`crates/verbatim-core/src/flight_recorder.rs`): replaced by the trace; deleted with Core.
 - [ ] `cargo xtask nvda compare`: superseded by recording each scenario with live NVDA; deleted once the scenario format records NVDA.
@@ -217,8 +217,8 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] `verbatim_model::protocol::Responder`, which `verbatim-gui` and `verbatim-speech` use: moved before the old `protocol/` module is deleted (Dickson, 2026-12-06).
 - [ ] Hand-maintained message ids and `.ftl` strings in `crates/verbatim-i18n`: replaced by `msg!` phrases with a generated English file; converted feature by feature.
 - [ ] Terminal reading in `crates/verbatim-text`: moves into Core's `features/terminal/` in the product phase; segmentation stays in `verbatim-text`.
-- [ ] `crates/verbatim-speech`'s priority lanes and shared locks: replaced by the speech root in the product phase.
-- [ ] `crates/verbatim-reader-rules` (NVDA's class verdict and thread limit, shared by both readers): rewritten into the readers' logic; deleted when the readers' roots carry its rules (Claude, 2026-12-03).
+- [ ] `crates/verbatim-speech`'s priority lanes and shared locks: replaced by the speech reducer in the product phase.
+- [ ] `crates/verbatim-reader-rules` (NVDA's class verdict and thread limit, shared by both readers): rewritten into the readers' logic; deleted when the readers' reducers carry its rules (Claude, 2026-12-03).
 - [ ] `crates/verbatim-term-sim` and the terminal conformance commands (`cargo xtask regenerate-terminal-conformance-expectations`, `conformance-player`, `record-terminal-streams`): kept until terminal recordings cover their cases, then deleted (Claude, 2026-12-03).
 - [ ] The ownership check's pure-owner rule (`xtask/src/ownership.rs`): its scanner is dropped in favour of the determinism `clippy.toml` on the logic crates and the tier rules; the hook and audio thread rules stay (Claude, 2026-12-03).
 - [ ] `cargo xtask nvda capture` and the NVDA transcript add-on: replaced by recording each scenario with live NVDA; deleted once the scenario format records NVDA (Claude, 2026-12-03).
@@ -229,14 +229,14 @@ The documents that describe today's code, each deleted or rewritten when the cod
 
 - [ ] `books/dev/src/reference/crates/verbatim-core.md`: deleted with `crates/verbatim-core`; Core's new guide describes `machinery/` and the features.
 - [ ] `books/dev/src/reference/crates/verbatim-replay.md`: deleted with `crates/verbatim-replay`.
-- [ ] `books/dev/src/reference/crates/verbatim-outpost.md` and `verbatim-outpost-logic.md`: deleted with their crates; the outpost's new root gets its own guide.
-- [ ] `books/dev/src/reference/crates/verbatim-listener.md` and `verbatim-listener-logic.md`: deleted with their crates; the listener's new root gets its own guide.
+- [ ] `books/dev/src/reference/crates/verbatim-outpost.md` and `verbatim-outpost-logic.md`: deleted with their crates; the outpost's new reducer gets its own guide.
+- [ ] `books/dev/src/reference/crates/verbatim-listener.md` and `verbatim-listener-logic.md`: deleted with their crates; the listener's new reducer gets its own guide.
 - [ ] `books/dev/src/reference/crates/verbatim-supervisor.md`: deleted with `crates/verbatim-supervisor`.
 - [ ] `books/dev/src/reference/crates/verbatim-reader-rules.md`: deleted with `crates/verbatim-reader-rules`.
 - [ ] `books/dev/src/reference/crates/verbatim-event-record.md`: replaced by the recording-only process's guide when the crate is deleted.
-- [ ] `books/dev/src/reference/crates/verbatim-app.md`: rewritten with the shells over the new roots.
+- [ ] `books/dev/src/reference/crates/verbatim-app.md`: rewritten with the shells over the new reducers.
 - [ ] `books/dev/src/reference/crates/verbatim-model.md`: rewritten with the shared step list and its typed answers.
-- [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech root replaces the priority lanes and shared locks.
+- [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech reducer replaces the priority lanes and shared locks.
 - [ ] `books/dev/src/reference/crates/verbatim-text.md`: its terminal reading moves to Core's terminal feature with the code.
 - [ ] `books/dev/src/reference/crates/verbatim-uia.md`: its read shapes removed with `crates/verbatim-uia/src/shape/`.
 - [ ] `books/dev/src/reference/crates/verbatim-i18n.md`: rewritten when `msg!` phrases replace the hand-maintained message ids.
@@ -248,8 +248,8 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/dev/src/explanation/architecture.md`: each section rewritten as the skeleton and product phases replace the mechanism it describes; its decisions of record stand until a decision record replaces them.
 - [ ] `books/dev/src/explanation/design/focus.md` and `focus-validity.md`: rewritten when the product phase ports focus and announcements onto the committed focus.
 - [ ] `books/dev/src/explanation/design/key-holding.md`: rewritten over the key line as the reducer's record and the caret key's two requests when the product phase ports the keys; its mechanism, one sender of every key with the 150 ms release, stays (Dickson, 2026-12-04).
-- [ ] `books/dev/src/explanation/design/listener-without-connections.md`: rewritten over the listener's new root.
-- [ ] `books/dev/src/explanation/design/ownership.md`: rewritten over the new roots and their records.
+- [ ] `books/dev/src/explanation/design/listener-without-connections.md`: rewritten over the listener's new reducer.
+- [ ] `books/dev/src/explanation/design/ownership.md`: rewritten over the new reducers and their records.
 - [ ] `books/dev/src/explanation/design/terminal-model.md`: rewritten when terminal reading moves into Core's terminal feature.
 - [ ] `books/dev/src/explanation/design/uia-shapes.md`: deleted with the read shapes.
 - [ ] `books/dev/src/explanation/design/wake-ups.md`: rewritten over the skeleton's shells and transport.

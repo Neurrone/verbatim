@@ -13,7 +13,7 @@ every unsafe call is in the wrapper crates, [verbatim-uia](verbatim-uia.md),
 `WinPlatform<M: Programs>` makes each of the trait's calls as one call of UI
 Automation, MSAA or Windows, on the thread that made it, which its `Mta`
 proves is in the multithreaded apartment. A worker's has a UI Automation
-client of its own (`WinPlatform::new`); a callback's and the root's share the
+client of its own (`WinPlatform::new`); a callback's and the reducer's share the
 process's client (`WinPlatform::shared`, an `AddRef` of the client
 `events::Hearing` holds). It keeps the cache requests it builds by the
 property ids they ask, and the raw and control view walkers; it judges
@@ -38,7 +38,7 @@ nothing.
 
 `Programs` is how a platform answers the steps a program may run as one,
 with `Cache`, what it keeps to run them, made on the platform's own thread.
-`CallsOnly`, the listener's and every callback's and root's, runs each by
+`CallsOnly`, the listener's and every callback's and reducer's, runs each by
 calls and its cache is `()`, so the listener cannot build a program. It logs
 a defect at each new connection (`window_element`), and still makes it,
 since only an application's outpost connects to it anew.
@@ -98,10 +98,10 @@ UI Automation core and compares the program's `Raw` with the calls'.
 
 ## Callbacks and hooks
 
-The `events` module holds what Windows' callbacks give a root, each
+The `events` module holds what Windows' callbacks give a reducer, each
 reader's own kind (`shell::Served::Heard`): the listener's an event of the
 desktop, and an outpost's an event of a followed element with its nearest
-window's facts (`FollowHeard`). The shell is typed by the root's role
+window's facts (`FollowHeard`). The shell is typed by the reducer's role
 (`Served`), which makes what only that reader asks the process: the
 listener's desktop registration and exit waits, and an outpost's follow
 registrations. The main thread drops no element: at an effect that ends the
@@ -110,7 +110,7 @@ until the process ends; a job or an end that cannot reach its worker ends
 the process at a defect with it held. Each UI Automation
 handler builds what it heard with the shared builder
 (`verbatim_reader_rules_rewrite::event`) on its callback thread, with a
-platform made for the call from the shared client, and hands it to the root;
+platform made for the call from the shared client, and hands it to the reducer;
 the registration's handler catches a panic and drops the event. A callback
 makes no call into an application: the sender's properties come from the
 event's cache, and a follow's window is the one its registration was given,
@@ -130,7 +130,7 @@ that releases no element, so that a release there ends a debug build), with the 
 has no hook and no hook thread: the listener alone watches a window's
 destruction (`docs/design/protocol.md`, change 8).
 
-`events::register` asks `verbatim-uia`'s registration thread for a root's
+`events::register` asks `verbatim-uia`'s registration thread for a reducer's
 `Register` effect without waiting (`docs/design/protocol.md`, change 10):
 the desktop's registration for the listener, under its key 0 (the focus
 handler, then the global group's automation events, in NVDA's order), or a
@@ -143,16 +143,16 @@ no object. Its one answer is posted to the inbox (`Item::Registered`); a
 registration never sent, or the thread's end, answers that it failed.
 `unregister` and `release` ask the thread to close a follow's registration
 by its number, or to release elements, after everything asked before. The
-shell starts the thread before the root runs, so the first registration
+shell starts the thread before the reducer runs, so the first registration
 waits for no start; one that cannot start fails the reader's start.
 
-The shell opens each run (`ProcessRun`) the root awaits and waits on its
+The shell opens each run (`ProcessRun`) the reducer awaits and waits on its
 handle on Windows' thread pool (`verbatim-win32`'s `ExitWait`), whose
 callback only posts the exit to the main thread's inbox; one that has
 exited already, or whose id names a later process, is told at once. The
 shell holds each wait in its table, keyed by the run, until the exit is
 told (`docs/design/protocol.md`, change 17, for why there and not in the
-root's record); the root awaits each run once, while it is watched, so
+reducer's record); the reducer awaits each run once, while it is watched, so
 each exit is told once, and a second wait on one run is logged as a defect.
 
 ## The shell and the executables
@@ -160,12 +160,12 @@ each exit is told once, and a second wait on one run is logged as a defect.
 `shell::run` serves a `Root`, the executable's adapter of its role's
 reducer, and `shell::run_listener` serves one with the listener's hooks
 installed first, on the main thread at high priority under the refusing gate. It
-makes the root's `start` effects, then
+makes the reducer's `start` effects, then
 waits on one completion port for Core's frames, its writes' completions,
 the inbox's items (workers' outcomes, callbacks' events, exits) and the
-root's due time; steps the root once per input in order, decoding each of
-Core's frames by the root's state as its turn comes (`Root::message`), with `Due` first
-whenever the root's due has passed, so that no stream of other input holds
+reducer's due time; steps the reducer once per input in order, decoding each of
+Core's frames by the reducer's state as its turn comes (`Root::message`), with `Due` first
+whenever the reducer's due has passed, so that no stream of other input holds
 it back; and makes its effects in order. A job, end or abandonment of a
 worker it has no channel for is a defect that ends the process; whether a
 worker is abandoned is the crew's alone, and a job names only a worker the
@@ -175,32 +175,32 @@ cleanly: every worker sent its end and joined, abandoned ones included;
 then every keyed registration closed, after every registration asked
 before, which the registration thread makes in order; the hooks removed; the exit waits
 cancelled; and the process ended without detach code, which releases nothing
-the root holds. A panic on one of its own threads ends the process
+the reducer holds. A panic on one of its own threads ends the process
 through `install_panic_hook`, before any unwinding.
 
 Every end's exit code is a `ReaderEnd`'s (`verbatim_model::peer::end`), the
 reader's one end report, which Core parses once into a `ChildEnd`
 ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 6): `PipeClosed`, 0, at the end of
 Core's pipe between frames; `PipeBroke` at a failed read or write;
-`Malformed` at a frame that does not decode, or that the root's state cannot
+`Malformed` at a frame that does not decode, or that the reducer's state cannot
 take; `StartFailed` when the shell, its hooks or a worker cannot start, the
-listener's desktop registration fails (the root's own end, `Stop::Ends`), or
+listener's desktop registration fails (the reducer's own end, `Stop::Ends`), or
 the command line or pipes cannot be read (`shell::start_failed`); `Panicked` at a panic; and `Defect` at a
 defect, a failed wait on the main thread's port among them.
 
 The crate's two executables, `verbatim-listener-rewrite` and
 `verbatim-outpost-rewrite`, parse the launch lines Core's shell writes
 (`verbatim_process::arguments::rewrite`), take their inherited pipes and run
-the shell with their role's root. An outpost starts with no program and
+the shell with their role's reducer. An outpost starts with no program and
 hooks nothing. At its `Assign` its executable holds its program's run with
 `verbatim_win32::process::hold_run` for the outpost's life, so that the id
-names no other process, before the root takes the message: a run that is
+names no other process, before the reducer takes the message: a run that is
 another or has exited ends it `ProgramGone`, and one it cannot open ends it
-`StartFailed` (`docs/design/protocol.md`, change 6). A root's
+`StartFailed` (`docs/design/protocol.md`, change 6). A reducer's
 `Effect::Defect`, something only a bug in the reader brings about, is
 logged to the defect target. The outposts' workers run `Remote`, or `CallsOnly`
 when the outpost is started with `--classic-uia` (`uia.remote_operations`
-off); the listener's, the roots and the callbacks run `CallsOnly`.
+off); the listener's, the reducers and the callbacks run `CallsOnly`.
 
 ## Workers
 
@@ -215,7 +215,7 @@ logged, until `ToWorker::End`. One that cannot join UI Automation gives
 UI Automation's objects of the thread and leaves the apartment.
 
 `Lease` is the root's hold on a worker; the worker's gate holds a `Leased`,
-which says the worker is abandoned once the root drops its lease. From then
+which says the worker is abandoned once the reducer drops its lease. From then
 on, each call the worker would make into an application fails with
 `Refused` and is not made, so an abandoned job makes no further call once its
 stuck call returns.

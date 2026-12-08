@@ -7,11 +7,11 @@ their reasons are in
 [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
 "Reader reducers and workers", and the messages are ADR 0003's.
 
-A reader is a root, which is a pure reducer, and workers, which make calls.
-The root answers `step(input, now)` with effects, gives each worker one job
+A reader is a pure reducer and workers, which make calls.
+The reducer answers `step(input, now)` with effects, gives each worker one job
 at a time, and is stepped with what the job gave.
 
-## The parts of a root
+## The parts of a reducer
 
 `Reader` holds what both roots are made of, and `Reader::finish` ends each
 step: it sends what there is room for, releases what is let go, and gives
@@ -29,7 +29,7 @@ each idle worker its next job.
   answer is logged and the worker ended.
 - `Ids` is the objects Core has references to. A worker keeps the objects its
   steps read, each by an id of its own; abandoning it loses them. An
-  event's element is kept by the root and lent to whichever worker reads it,
+  event's element is kept by the reducer and lent to whichever worker reads it,
   so no worker's end loses it (Claude, 2026-12-04). Keeping it gives a
   `Kept<E>`, which holds the element and its minted id; only sending the
   message that tells it (`Reader::send_kept`) records it among the ids, so
@@ -46,10 +46,10 @@ each idle worker its next job.
 
 `Run` is one batch on its way: the steps' outcomes so far, and the objects
 kept for it. As it finishes, those its answer does not name are released. A worker's `Segment` runs the steps that read an application, and
-hands the run back at the one step the root answers, `WaitForCaret`. It also
+hands the run back at the one step the reducer answers, `WaitForCaret`. It also
 hands it back before a step that acts on the application, so that a `Cancel`
 is seen before the act. A follow's `Open` job finds what it registers on
-(`execute::open`). No worker registers: a root asks the process's registration
+(`execute::open`). No worker registers: a reducer asks the process's registration
 thread with an effect, its own kind's (`Effect::Own`): the listener's
 desktop registration, once at its start, or an outpost's follow and its
 elements (`registration::Following`) and, by a follow's number, its end.
@@ -63,11 +63,11 @@ Core (`role::Role`, for `FromListener` and `FromOutpost`): a worker's job of
 its own (`Job::Own`), its outcome (`Outcome::Own`) and what it asks the
 process (`Effect::Own`). The listener's own job is an event's check; the
 outpost's, a look for a caret key's effect and a follow's opening. So no
-root is handed another reader's outcome or answer, and none has an arm for
+reducer is handed another reader's outcome or answer, and none has an arm for
 one. An act past its
 request's `deadline` fails with the steps after it. A step is `Skipped` only for its
 condition, so one that names the answer of a step not run is "not there".
-A step the root answers takes no condition but `WaitForCaret`'s, which tests
+A step the reducer answers takes no condition but `WaitForCaret`'s, which tests
 an earlier step alone (`Run::unless`). A kept id whose check finds its object
 gone is "not there". `by_id` would fail the step on a check that failed or
 was refused, as it learnt nothing, but no check can end that way yet: a
@@ -160,21 +160,21 @@ it finds the kind and the sender.
 ## The platform
 
 `Platform` is the calls themselves, as UI Automation, MSAA and the window
-functions make them. Workers hold elements; a root holds an `UnopenedElement`, which
-only a worker can open, so a root can make no call. An `UnopenedElement` leaves only
+functions make them. Workers hold elements; a reducer holds an `UnopenedElement`, which
+only a worker can open, so a reducer can make no call. An `UnopenedElement` leaves only
 by `open`, on the thread that makes its calls, a worker's or the
 registration thread's, which takes the thread's proof that it may block,
 the platform's `MayBlock` (an `Opens` of its elements): a `Worker` is made
 with one, and the Windows platform's is `verbatim_win32::threads::MayBlock`,
-which only such a thread has, so a root or a callback cannot open one. The
+which only such a thread has, so a reducer or a callback cannot open one. The
 world's `WorldMayBlock` opens only the world's elements. One dropped on its way strays (`Platform::stray`):
 the Windows platform logs a defect and has the registration thread release
-the element, never the dropping thread; the world's counts it, and a root's
+the element, never the dropping thread; the world's counts it, and a reducer's
 step and the bench's workers and registration thread fail a test that
 dropped one (`world::unstrayed`).
 
 With the feature `world`, `WorldPlatform` answers the same calls from
-[verbatim-world](verbatim-world.md), and `Bench` runs a root's workers for a
+[verbatim-world](verbatim-world.md), and `Bench` runs a reducer's workers for a
 test, lists every effect, and counts the new connections its platforms make
 (`Bench::connections`, calls of `window_element`). Every way a test takes
 effects must be used and drops none: `Bench::did` hands it all of them;
@@ -183,7 +183,7 @@ batch's answer, failing on any other effect or a second answer; and
 `Bench::sent_and` and `Bench::result_and` the same with every other effect
 for the test to assert. `Bench::untaken` names the effects not yet taken,
 which each rig's end checks is none. `tests/conformance.rs` holds `WorldPlatform` to a
-recorded world. An element of the world released while its root steps
+recorded world. An element of the world released while its reducer steps
 (`world::stepping`) panics, as does a recorded process neither refused nor
 given its creation time (`world::program`), a broken record.
 

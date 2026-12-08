@@ -76,7 +76,7 @@ changed crate's own guide leaves those claims stale.
   numbering of their messages, and the text protocol's reader side.
 - [verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md) — what
   the rewrite's readers share: the calls they make, the step executor, and the
-  objects and messages of a root.
+  objects and messages of a reducer.
 - [verbatim-outpost-logic-rewrite](verbatim-outpost-logic-rewrite.md) — the
   rewrite's reader of one application.
 - [verbatim-listener-logic-rewrite](verbatim-listener-logic-rewrite.md) — the

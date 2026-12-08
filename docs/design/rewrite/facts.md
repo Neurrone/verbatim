@@ -29,7 +29,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | The program names in force: each focus-line entry's program name, as of the commit | its line entry in `core.focus` | the focus commit, from each answer's `Program` | the derived profile stack | "Core", `Settings` |
 | Settings values, the profiles with their triggers, the user's choice, and the hold of the program names while the focus is in Verbatim's own program | `core.settings` (`machinery/settings.rs`) | `Cx::set_setting` for values; the focus commit alone for the hold; the choice and the profiles by the settings dialog and file once they hold profiles | `Core::setting`; the background-setting stamp (reducer, at arrival); the listener's filters, sent | "Core", `Settings` |
 | The profile stack | none: derived at each read from the choice, say-all, the hold or the committed line's program names, and the base | | `Core::setting`; `Shared::tell_stack`, at the end of every acting `Cx::with` and before each `Say`, which emits it to speech when it differs from the stack told | "Core", `Settings` |
-| The profile stack the speech root was last told | the reducer, `told_stack`, set to Core's starting stack | `Shared::tell_stack` | `Shared::tell_stack` | "Core", `Settings`; the protocol's design, change 11 |
+| The profile stack the speech reducer was last told | the reducer, `told_stack`, set to Core's starting stack | `Shared::tell_stack` | `Shared::tell_stack` | "Core", `Settings`; the protocol's design, change 11 |
 | The review position: `Unset`, or a range of the focus's text | the committed focus's record, `Reach::Watched.review`; the navigator is the committed focus, held by no record | the commit, which starts it `Unset`; `Cx::review_to`, in turn, for the commit held; the reader's end drops it | review jobs, through `Core::focus().review()` at their turn | the state plan, "Core: feature records" |
 | Each feature's state (say-all with its `KeptNode`, reader position and `spoken`, start marker, menus, typed word, elements list, the shell list's walk and items, extensions' lifecycle) | its record in `Features` | its jobs; say-all's `stop`, from a key's cut job and `Shared::cut`, in turn; the shell list's chosen row told by the GUI as an input | jobs; `say_all_reads` (the settings' stack and hold, a press's stamp, the key line's carry at a modifier's arrival) | the state plan, "Core: feature records"; "Who owns a request" |
 | The last focus accepted: the listener's token for a UI Automation focus, or the identity read of an MSAA one; its writing rules are [the focus idioms](../../porting/idioms-focus.md#last-queued-focus-against-the-focus-executed)' | `LastAccepted` in the committed focus's record, `core.focus` (Claude, 2026-12-05) | the focus job's commit, whole; the planned foreground entry for a window unrelated to the committed focus empties it | both tests for a repeated focus; the focus job's choice of the ancestors it knows; the held view | the state plan, "Core: the focus" |
@@ -64,7 +64,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | An extension instance's lifecycle, lane with the ids a non-holding call's reads returned, due calls, `held` and dialog | the instance's monitor, in its `Application` or its extension's `Active` state | its handler, which judges nothing of Core's: calls due and results told by jobs; `held` from `Holding` items alone | jobs; the held view | extensions-design, "Records in Core", "Held views and generations" |
 | The objects a holding call's reads returned | its job | the answers of `cx.ask` | the held view | "References and held views" |
 
-### Core's process: other roots and threads
+### Core's process: other reducers and threads
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
@@ -75,37 +75,37 @@ Every decision is made on facts its decider sees, in order, except where its row
 | The update check | `Updater` | its jobs | Core | the state plan |
 | A blocking work's `not_after` | the work, set by Core | Core | the shell's worker before acting | "Core's queue", `cx.blocking` |
 
-### The speech root and the audio thread, in Core's process
+### The speech reducer and the audio thread, in Core's process
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| Queued utterances, the one current utterance, the preempted ones | `SpeechRoot` | its root, from Core's `Say`, `StopAllSpeech` and `DropStaleSpeech`, posted by Core's shell | its root | the state plan, "The speech root" |
-| Each utterance's ending, once | the speech root | its root, posted as `SpeechProgress::Ended` | the reducer, for the jobs of its marks | the protocol's design, change 11 |
-| Speech settings wanted per profile, and the values the reducer applied, two versions | `SpeechRoot.settings` | its root | its root | the state plan |
-| The synthesizer's start and failures, each synthesizer host's link (`Starting`, `Up`, `Ending`); ducking | `Synth`; `Ducking` | its root, from the `Launched`, `Exited` and frames Core's shell posts it | its root | the state plan; the protocol's design, change 11 |
+| Queued utterances, the one current utterance, the preempted ones | `SpeechRoot` | the speech reducer, from Core's `Say`, `StopAllSpeech` and `DropStaleSpeech`, posted by Core's shell | the speech reducer | the state plan, "The speech reducer" |
+| Each utterance's ending, once | the speech reducer | the speech reducer, posted as `SpeechProgress::Ended` | Core's reducer, for the jobs of its marks | the protocol's design, change 11 |
+| Speech settings wanted per profile, and the values the speech reducer applied, two versions | `SpeechRoot.settings` | the speech reducer | the speech reducer | the state plan |
+| The synthesizer's start and failures, each synthesizer host's link (`Starting`, `Up`, `Ending`); ducking | `Synth`; `Ducking` | the speech reducer, from the `Launched`, `Exited` and frames Core's shell posts it | the speech reducer | the state plan; the protocol's design, change 11 |
 | The audio device and buffers | the audio thread | the audio thread | the audio thread | ADR 0006 |
 
 ### The listener
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| The filters | the listener's root | each `SetFilters`, applied in the step that answers it | the listener's root | the protocol's design, change 4 |
-| Event registrations | the registration thread; the root for which follows are registering | the root's effects; the thread's replies | the root | the protocol's design, change 10 |
-| The pending-foreground hold | `Pending` (`foreground.rs`) | the root, from what is in front as the callback or the hold's timer reads it | the root | "The listener" |
-| Per program: its key and name, worker slots, the probes begun in the last half second | `ListenedApp` | the root, made at its `Process`; a watched run's exit ends it | the root | "The listener"; the protocol's design, change 4 |
-| Which runs the listener waits on, and the wait on each | the root's set of watched runs decides; the shell's table of waits, keyed by the run, holds each thread-pool wait | the root, at `Watch`; the shell, at the root's `Await`, removed when its exit is told | the root; the shell | the protocol's design, change 17 |
+| The filters | the listener's reducer | each `SetFilters`, applied in the step that answers it | the listener's reducer | the protocol's design, change 4 |
+| Event registrations | the registration thread; the reducer for which follows are registering | the reducer's effects; the thread's replies | the reducer | the protocol's design, change 10 |
+| The pending-foreground hold | `Pending` (`foreground.rs`) | the reducer, from what is in front as the callback or the hold's timer reads it | the reducer | "The listener" |
+| Per program: its key and name, worker slots, the probes begun in the last half second | `ListenedApp` | the reducer, made at its `Process`; a watched run's exit ends it | the reducer | "The listener"; the protocol's design, change 4 |
+| Which runs the listener waits on, and the wait on each | the reducer's set of watched runs decides; the shell's table of waits, keyed by the run, holds each thread-pool wait | the reducer, at `Watch`; the shell, at the reducer's `Await`, removed when its exit is told | the reducer; the shell | the protocol's design, change 17 |
 | A program's start, exit and its windows' destruction | the listener | its thread-pool waits on the runs Core has it `Watch`, and its hooks | Core, in order on one pipe | the protocol's design, change 8 |
-| An event's hang state at arrival | the event's `UnopenedElement` | the callback | the root, for that event only | "The listener" |
+| An event's hang state at arrival | the event's `UnopenedElement` | the callback | the reducer, for that event only | "The listener" |
 
 ### An outpost
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| The root's life | `Life` | the root | the root | the state plan |
-| Elements: backing, window, sent position, text objects, `Lost` | `elements` | the root, from completions, held views and abandoned workers | the root; workers by arena id | "An outpost"; "What each ask means" |
-| Requests and their lifecycles, follow registrations, watches | `requests` | the root, from `Ask`, `Cancel` and completions | the root | "An outpost" |
-| Worker slots and their generations | `workers` | the root | the root; completions by stamp | "An outpost" |
-| Its state, `Unassigned` or `Assigned`, and its program's run and handle | its root's decoder state | its decoder, at `Assign` | the root | the protocol's design, change 2 |
+| The reducer's life | `Life` | the reducer | the reducer | the state plan |
+| Elements: backing, window, sent position, text objects, `Lost` | `elements` | the reducer, from completions, held views and abandoned workers | the reducer; workers by arena id | "An outpost"; "What each ask means" |
+| Requests and their lifecycles, follow registrations, watches | `requests` | the reducer, from `Ask`, `Cancel` and completions | the reducer | "An outpost" |
+| Worker slots and their generations | `workers` | the reducer | the reducer; completions by stamp | "An outpost" |
+| Its state, `Unassigned` or `Assigned`, and its program's run and handle | its reducer's decoder state | its decoder, at `Assign` | the reducer | the protocol's design, change 2 |
 
 ### The guardian and the hosts
 
@@ -113,7 +113,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|---|
 | The instance mutex, the restart breaker's history, the session-ending mark, the watched fields' last values | the guardian | the guardian | the guardian | the guardian, sections 3, 6 and 8 |
 | A dead Core's generation being waited out: its process handles, the clean wait's deadline and the 2-second bound | the guardian | the guardian | the guardian | the guardian, section 7 |
-| A host's lanes: instance store, call state | `HostRoot` | the host's root | the root; the lane's worker by arena | extensions-design, "The host's root" |
+| A host's lanes: instance store, call state | `HostRoot` | the host's reducer | the reducer; the lane's worker by arena | extensions-design, "The host's reducer" |
 | What an instance holds | the host's lane, reported whole by `Holding` | the guest | Core's `held`, written by the reports alone | extensions-design, "Held views and generations" |
 
 ## 2. Decisions outside Core's running job
@@ -143,8 +143,8 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Refuse a send to a hung window | Core's shell | the window's live hang state; the request's window | yes: a live read at the moment it acts |
 | Hold a key, or defer one behind a held key | the hook | the published hold permit and its window, checked against the window in front; its own line of places | the permit by the listed exception; its line yes: it sees each key it swallows and each stroke that comes back |
 | Pass keys while Core is stale | the hook | the busy stamp, against Core's one step limit; its own line of places | yes: it defers only behind a key it holds and reads no view of Core's; the guardian alone decides a restart |
-| Drop an utterance by `StopAllSpeech`, `DropStaleSpeech` or its `latest_key` | speech root | `StopAllSpeech` and `DropStaleSpeech` from Core; each utterance's `latest_key` | yes: Core's shell posts them in order |
-| A synthesizer host's start, end and fallback | speech root | `Launched`, `Exited`, the host's frames, posted to its inbox | yes, in the order the shell posts them |
+| Drop an utterance by `StopAllSpeech`, `DropStaleSpeech` or its `latest_key` | speech reducer | `StopAllSpeech` and `DropStaleSpeech` from Core; each utterance's `latest_key` | yes: Core's shell posts them in order |
+| A synthesizer host's start, end and fallback | speech reducer | `Launched`, `Exited`, the host's frames, posted to its inbox | yes, in the order the shell posts them |
 | Filter an event, coalesce it, hold it for the window | listener | Core's filters and `handled`, from Core's pipe; the model's table of what merges; the event's own stamps | yes: by the pipe's order |
 | Answer a `Barrier` | listener; outpost | its workers' jobs; its watches; the events it holds | yes, but for an event still inside a Windows callback |
 | Hold MSAA tells behind a pending foreground, and say what is in front of each | listener | what is in front as the callback or the hold's timer reads it | yes: its own reads |
@@ -176,7 +176,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Coalescing by the model's table, the window over `handled` | time and memory under a flood | parity with NVDA's limiter (ruled 2026-11-19) and a bound, not speed |
 | A bare `Ack` only once a reader's whole window is stepped | none: the simplest rule that leaves no reader waiting; an earlier ack waits for a measurement | not needed |
 | Held views riding on messages already sent | release messages | the release rule itself (ADR 0006); no separate speed claim |
-| The listener's event posted through its root, one more hop | none: the simpler design, kept until the backlog measurement says otherwise | the measurement comes first ("Reader reducers and workers") |
+| The listener's event posted through its reducer, one more hop | none: the simpler design, kept until the backlog measurement says otherwise | the measurement comes first ("Reader reducers and workers") |
 | World capture's reads by remote programs | capture time per event | to be measured at the worst case before it stays on ("World capture") |
 
 Not speed mechanisms, so not in this table: one pipe write per guest run, which keeps a run's output whole as it reaches Core (Dickson, 2026-12-04), and the hang check's place in Core's shell, which is ADR 0003's ruling.

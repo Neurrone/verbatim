@@ -11,7 +11,7 @@ This revision takes in the adversarial review ([`review-extensions-fable.md` at 
 ## Assessment first
 
 - The model fits the rewrite with little added machinery. An extension is a set of modules compiled to Wasm components and run in a host process of its own. The host is a peer that Core asks, like a reader. Core calls every hook and routes every read, so every decision that changes speech is made in Core, which sees each fact it depends on in order. Rules and declarations are data that Core and the listener apply with no crossing. Every call, read and instance is a request with exactly one ending, so the host's crash, an application's exit, a reload and a cancellation all go down paths the skeleton already has.
-- What it adds to `design.md`: the host step kinds `Call` and `Resume` and the `Wants` item, all already approved; one new standing step, `Instance`, whose life is exactly one instance's life, with a `Holding` item; the instance record as an owner of requests, which holds and orders every call of its instance, so the host keeps no queue Core cannot see [review M1]; an `Extensions` record; and an instance record per claiming module in each `Application`. The speech-text stage is a step of the speech root's pipeline, not a queue in Core [review M6]. Each of these is listed with its states below.
+- What it adds to `design.md`: the host step kinds `Call` and `Resume` and the `Wants` item, all already approved; one new standing step, `Instance`, whose life is exactly one instance's life, with a `Holding` item; the instance record as an owner of requests, which holds and orders every call of its instance, so the host keeps no queue Core cannot see [review M1]; an `Extensions` record; and an instance record per claiming module in each `Application`. The speech-text stage is a step of the speech reducer's pipeline, not a queue in Core [review M6]. Each of these is listed with its states below.
 - Cost, by estimate: an event no extension registered for costs one table lookup in Core and no crossing, so it keeps the 10 ms budget (D15). A handled event costs one crossing to the host and back, plus two crossings for each read. On today's one measured crossing (Core to an outpost and back, 1.0 to 1.5 ms in a debug build) that is about 1 to 1.5 ms per hook and 2 to 3 ms per read, plus the guest's own time. The context sent with each call and reads batched into one request keep most hooks at zero or one read. The first build measures the real figures before any built-in with a hook is ported.
 - What is weakest:
   - With no fixed time bound on handlers, something must still give speech back when a speech-text stage never answers. The options are in "Open questions".
@@ -27,7 +27,7 @@ Decisions for Dickson, grouped (each set out in "Open questions" with options an
 1. Who calls hooks: Core (recommended), the outpost, or Core with direct reads by the host.
 2. The trust model (item 2): one contained process per extension with capabilities derived from imports (recommended), or the alternatives; the lock-screen rule over every read, context, call and effect; the context limited to the module's scope; a capability for commands bound to unmodified keys; and how far Report title and Report focus may read.
 3. The API as a public contract (item 1): the context argument, typed reads and text, the sixteen event kinds, following hooks, per-registration abort causes and cancelled outcomes, spelling, the clipboard, settings, and the version policy, approved as one set or interface by interface.
-4. The protocol (item 4): the `Instance` standing step with its `Holding` item, the instance record as an owner of requests, the clipboard's answer, and the speech root asking stage hosts (also item 3).
+4. The protocol (item 4): the `Instance` standing step with its `Holding` item, the instance record as an owner of requests, the clipboard's answer, and the speech reducer asking stage hosts (also item 3).
 5. Long-running handlers: the three behaviours and which hook takes which, how a holding call meets a running command of the same instance, one read outstanding per instance rather than per extension, and what gives speech back from a stage that never answers.
 6. Scope (item 5): which of the extension interface's second set come with the extensions phase rather than the office phase: the speech-text stage, network imports, the data folder and timers.
 7. WASI under `wasm32-wasip2` (items 1 and 6): which WASI interfaces the host serves and how each shows in the install dialog.
@@ -84,7 +84,7 @@ The test (from `extensions-first.md`, section 1, with Dickson's rulings): a beha
 
 The hot path is the five steps `extensions-first.md` defines ("The hot path, defined"). An extension changes it only by data: rules and declarations that Core and the listener apply as table lookups. A hook on a hot-path event is allowed where it is registered narrowly, and its cost is measured and charged to the events it handles (ruling above).
 
-The synthesizer is an output driver on step 5 and stays an extension kind (Dickson, 2026-11-09). Its host's asker is the speech root, not Core (`design.md`, "The extensions phase: the synthesizer host").
+The synthesizer is an output driver on step 5 and stays an extension kind (Dickson, 2026-11-09). Its host's asker is the speech reducer, not Core (`design.md`, "The extensions phase: the synthesizer host").
 
 The built-in modules are listed in full in section 20.
 
@@ -94,8 +94,8 @@ The built-in modules are listed in full in section 20.
 |---|---|---|---|---|
 | App module | Changes how one or more applications are read and adds commands while the focus is in them. NVDA's `AppModule`. | One per process of a claimed application | Core | The rewrite's extensions build |
 | Global module | Adds commands that work everywhere, and may read the applications its manifest names. NVDA's `GlobalPlugin`. | One | Core | The same |
-| Synthesizer | Speaks: receives speech sequences, returns audio and marks. A native module behind the C interface `verbatim_synth_v1` (Dickson, 2026-11-09). eSpeak NG and OneCore are built-ins, each in a host of its own. | One per voice in use | The speech root | The extensions phase |
-| Speech-text stage | Takes each utterance's text and language tags and returns new ones, for translation, language detection and rewriting. NVDA's `filter_speechSequence`. | One | The speech root, in a host of the stage's own that only the speech pipeline asks (section 9) (Dickson, 2026-11-28) | The extensions phase, on question 6's default |
+| Synthesizer | Speaks: receives speech sequences, returns audio and marks. A native module behind the C interface `verbatim_synth_v1` (Dickson, 2026-11-09). eSpeak NG and OneCore are built-ins, each in a host of its own. | One per voice in use | The speech reducer | The extensions phase |
+| Speech-text stage | Takes each utterance's text and language tags and returns new ones, for translation, language detection and rewriting. NVDA's `filter_speechSequence`. | One | The speech reducer, in a host of the stage's own that only the speech pipeline asks (section 9) (Dickson, 2026-11-28) | The extensions phase, on question 6's default |
 | Recogniser | Receives an image Verbatim captured and returns text, word boxes or a description (the OCR phase). | One | Core | The OCR phase |
 | Braille driver | Drives a braille display through devices Core opens for it (the braille phase). Display gestures are items of a standing request Core opens on the driver's host (`design.md`, "The braille phase"). | One per display | Core | The braille phase |
 
@@ -151,9 +151,9 @@ Limits: Verbatim does not keep content from an extension the user installed, and
 
 ### Processes
 
-- Every host is launched, held and ended by Core's shell, as a reader is ([the protocol's design](../protocol.md), change 1), and speaks `ToHost { Ask, Cancel, HeldView }` and `FromHost { Answer, Effect, Wants }` (change 3), with an unassigned state if it is launched before its extension is known. Its readiness is the answer to its first `Ping`; its end is its exit code (change 6); its liveness is probed by `Ping` as every peer's is (`design.md`, "Liveness"). Its life is its child's life, and its generation is the child's. A synthesizer's host is the speech root's: Core's shell launches it for the speech root, which holds its link (change 11).
+- Every host is launched, held and ended by Core's shell, as a reader is ([the protocol's design](../protocol.md), change 1), and speaks `ToHost { Ask, Cancel, HeldView }` and `FromHost { Answer, Effect, Wants }` (change 3), with an unassigned state if it is launched before its extension is known. Its readiness is the answer to its first `Ping`; its end is its exit code (change 6); its liveness is probed by `Ping` as every peer's is (`design.md`, "Liveness"). Its life is its child's life, and its generation is the child's. A synthesizer's host is the speech reducer's: Core's shell launches it for the speech reducer, which holds its link (change 11).
 - The built-in host is started with Verbatim and always runs, since global modules and the first focus need it (Dickson, 2026-11-09). An installed extension's host is started when the extension is first needed: an instance due, or a compile at load. It is ended when no instance remains open and no compile is running (Claude, 2026-11-28, from security model X4).
-- Host and lane are the reader shape (`design.md`, "Reader reducers and workers"): the host's root reducer holds a `Lane` per open instance. Each lane is a worker whose arena holds the Wasm store, so no store crosses threads.
+- Host and lane are the reader shape (`design.md`, "Reader reducers and workers"): the host's reducer holds a `Lane` per open instance. Each lane is a worker whose arena holds the Wasm store, so no store crosses threads.
 - Core runs no module code and links no Wasm runtime; neither do the listener and the outposts. Only the host program and scenario replay link Wasmtime.
 
 ### The messages
@@ -204,7 +204,7 @@ A front entry waiting on a `Resume` when its instance ends has its call's ticket
 
 Lifecycle states this adds to Core: the instance record's four variants, the lane's two, the call's two, the dialog's three (carried over), and the breaker's failure times per module or extension in `Active` [review S7]. Removed against the 2026-11-09 design: the outpost's hook state (`NoHook`, `AwaitingHost`, `AwaitingHook`), the host pipe's `Waiting` and `Ready`, the liveness alarm `stalled_at`, the host-side deadline clock, and the host's own call queue.
 
-### The host's root
+### The host's reducer
 
 - `HostRoot { serve, lanes: BTreeMap<RequestNumber, Lane> }`, one lane per open `Instance` request.
 - `Lane { module, version, worker: WorkerSlot, running: Running }`, where `Running` is `Idle`, `Computing { call }`, `Suspended { call, wants }` or `Importing { call }`.
@@ -306,7 +306,7 @@ The hooks:
 | `status-bar(ctx)` | when the user asks for the status bar | a node, or none | holding the command | app |
 | `on-command(ctx, command, trigger)` | one of the module's gestures | nothing | section 10 | app, global |
 | `on-list-dialog(ctx, dialog, answer)` | the user answers the module's list dialog | nothing | following | app, global |
-| `transform(ctx, utterance)` | each utterance the stage takes | the new utterance, or its failure indication | holding that utterance in the speech root | speech-text stage |
+| `transform(ctx, utterance)` | each utterance the stage takes | the new utterance, or its failure indication | holding that utterance in the speech reducer | speech-text stage |
 
 Rules for speech:
 
@@ -325,15 +325,15 @@ Rules for speech:
 
 ### The speech-text stage
 
-The stage is a step of the speech root's pipeline, not a queue in Core [review M6]:
+The stage is a step of the speech reducer's pipeline, not a queue in Core [review M6]:
 
-- Core composes an utterance and emits `Say` as it does with no stage. The speech root, which owns speech order, interruption and cancellation, sends each utterance a stage takes to the stage's host and passes the answer on to the synthesizer. A stage runs in a host of its own whose only asker is the speech pipeline, so no host has two askers, and its context is the speech pipeline's own (the utterance and its marks), not Core's; Core's queue never waits on a translation (Dickson, 2026-11-28). Reason: interruption and cancellation are the speech root's facts, so judging a stage's pending utterances in Core would judge them in two places.
+- Core composes an utterance and emits `Say` as it does with no stage. The speech reducer, which owns speech order, interruption and cancellation, sends each utterance a stage takes to the stage's host and passes the answer on to the synthesizer. A stage runs in a host of its own whose only asker is the speech pipeline, so no host has two askers, and its context is the speech pipeline's own (the utterance and its marks), not Core's; Core's queue never waits on a translation (Dickson, 2026-11-28). Reason: interruption and cancellation are the speech reducer's facts, so judging a stage's pending utterances in Core would judge them in two places.
 - A stage's registration names the utterance kinds it takes (announcements, messages, text read, and so on), so a translator can leave typed characters and spelling alone (Claude, 2026-11-28).
 - An utterance of a kind the stage does not take bypasses it and is not held behind it. Limit: an untaken utterance, such as a toast or terminal output, can then be spoken before an earlier taken one that is still being transformed. NVDA keeps the order only because its filter blocks every speech call.
-- Never sent through a stage, whatever it takes: Verbatim's own interface speech (its dialogs, menus, settings and the Extensions dialog), its messages about extensions (failures and the breaker), and a stage's own failure indication. Core marks each utterance's source as it composes it, and the speech root routes by the mark. Reason: the speech the user needs to turn a stage off never depends on that stage.
+- Never sent through a stage, whatever it takes: Verbatim's own interface speech (its dialogs, menus, settings and the Extensions dialog), its messages about extensions (failures and the breaker), and a stage's own failure indication. Core marks each utterance's source as it composes it, and the speech reducer routes by the mark. Reason: the speech the user needs to turn a stage off never depends on that stage.
 - Taken utterances keep their order among themselves: one waiting for its stage holds the taken utterances after it, and nothing else. It holds no key and no event.
-- A pending transform shares its utterance's fate in the speech root: whatever cuts the utterance (the key fence, cancel speech, a newer utterance that interrupts) cancels the call. So typing interrupts a slow translation as it interrupts speech, and the typed echo, which the stage does not take, is spoken at once.
-- Each transform is a request owned by the speech root's record of that utterance, with one ending: the stage's answer, the cut, the host's end, or the instance's end, the last two giving the failure indication.
+- A pending transform shares its utterance's fate in the speech reducer: whatever cuts the utterance (the key fence, cancel speech, a newer utterance that interrupts) cancels the call. So typing interrupts a slow translation as it interrupts speech, and the typed echo, which the stage does not take, is spoken at once.
+- Each transform is a request owned by the speech reducer's record of that utterance, with one ending: the stage's answer, the cut, the host's end, or the instance's end, the last two giving the failure indication.
 - The original text is never spoken; a stage that fails gives the failure indication it declares, such as "Translation failed" (Dickson, 2026-11-02).
 - What gives speech back from a stage that never answers is open (question 5).
 
@@ -380,11 +380,11 @@ Recommended behaviour per hook (question 5):
 | `on-event` with `follow = true`, `on-list-dialog` | Do not hold; speech shares the fate of what it follows | none |
 | `on-command` | Do not hold; speech judged by the key fence | none |
 | `status-bar` | Hold ended by causes | `later-key`, and the command says nothing |
-| `transform` | Holds only its taken utterances, in the speech root | cancelled with its utterance |
+| `transform` | Holds only its taken utterances, in the speech reducer | cancelled with its utterance |
 
 ### Cancellation
 
-- Core cancels a call by `Cancel` on the call's standing request: for a declared abort cause, the entry's end, the instance's end, the order rule of section 6, or, for a transform, the speech root's cut. The owner's ticket is resolved at once; anything the call sends after that is dropped as late, except the instance's `Holding` item.
+- Core cancels a call by `Cancel` on the call's standing request: for a declared abort cause, the entry's end, the instance's end, the order rule of section 6, or, for a transform, the speech reducer's cut. The owner's ticket is resolved at once; anything the call sends after that is dropped as late, except the instance's `Holding` item.
 - At the host the cancellation is cooperative everywhere [review S2]. A guest suspended in a read, waiting in an import, or computing gets `cancelled` from that import or from its next one, and its code after it runs only to return. Its state is kept, so a key landing while a translator parses a response or while Calculator's hook computes loses nothing. Its computation until then counts against the compute bound. Reason: no forced re-creation, so state is never lost by timing, and replay need not model epoch ticks for a cancellation; Core's ticket is already resolved, so letting the guest finish costs only the lane.
 - A lane that reaches no cancellation point within the grace is abandoned (section 6).
 
@@ -489,7 +489,7 @@ The extension API is Dickson's (item 1).
 
 ## 17. Verification
 
-- Scenario replay: a host is a peer under the seeded scheduler like any other, its root reducer and lanes run as they do in the product, and the guest runs for real in Wasmtime, deterministic given its imports, with time, randomness and the network served by scenario replay. Its reads are answered through Core from the world, so a different path through the module still gets answers. Faults: slow answers, a trap, a lane stuck in native code, the host's end at any step, the breaker. Invariants, besides the skeleton's: an instance holds no id beyond what Core's records name, and at quiet Core's `held` equals the host's last `Holding` report; every call, read and instance has one ending, and an instance's end resolves every call due or running on it; no effect is applied after its call's ticket resolved; a holding call never waits behind a non-holding one beyond that call's computation to its next import; no `on-node` call is owed for a `Wants` or record-owned read; nothing below the lock screen reaches a guest while Windows is locked; an unhandled event has no extension stage; and a lane runs one call at a time. Cancellation is cooperative, so the replay needs no model of epoch timing for it [review S2].
+- Scenario replay: a host is a peer under the seeded scheduler like any other, its reducer and lanes run as they do in the product, and the guest runs for real in Wasmtime, deterministic given its imports, with time, randomness and the network served by scenario replay. Its reads are answered through Core from the world, so a different path through the module still gets answers. Faults: slow answers, a trap, a lane stuck in native code, the host's end at any step, the breaker. Invariants, besides the skeleton's: an instance holds no id beyond what Core's records name, and at quiet Core's `held` equals the host's last `Holding` report; every call, read and instance has one ending, and an instance's end resolves every call due or running on it; no effect is applied after its call's ticket resolved; a holding call never waits behind a non-holding one beyond that call's computation to its next import; no `on-node` call is owed for a `Wants` or record-owned read; nothing below the lock screen reaches a guest while Windows is locked; an unhandled event has no extension stage; and a lane runs one call at a time. Cancellation is cooperative, so the replay needs no model of epoch timing for it [review S2].
 - The oracle, for built-ins: a built-in that ports NVDA behaviour joins the comparison corpus with NVDA's own app module as its oracle, loaded in the headless harness by executable name through the replaced `getAppNameFromProcessID` (`appModuleHandler.py` 145; `design.md`, "The extensions phase: extensions"). A built-in global module that ports a `globalCommands` script (the time and date at 486, Report focus at 2956, Report title at 3210) is compared with that script. The tray and taskbar lists port an add-on outside the pinned source, so they have the add-on run headless on the same world, optionally, or transcripts Dickson approved.
 - Third-party extensions: replayed in scenario replay and verified by the contract checks, the invariants and approved transcripts; where an extension ports an NVDA add-on, the add-on can run headless on the same world as an optional comparison (Dickson, 2026-11-28).
 - Contract tests: a test component per import and export round-tripping every type; refusal of each import outside the world, a WASI interface outside the mapping included, with the exact message; capability derivation (every import maps to a row or to nothing, as a generated test); the matcher grammar and the rules' layering as generated tests; the package reader against paths that escape.
@@ -559,7 +559,7 @@ A third-party speech-text stage that translates what Verbatim says through an on
 
 - Manifest: `kind = "speech-text-stage"`, taking announcements, messages and text read and leaving typed characters and spelling; settings for the target language and the service's address; the network host in the manifest; a failure indication "Translation failed".
 - Code: `transform(ctx, utterance)` sends the text segments to the service through the network import and returns the translated segments with their language tags, or the failure indication on an error.
-- Behaviour: the speech root holds each taken utterance for its translation, and later taken utterances behind it; untaken utterances, Verbatim's own dialogs and its messages about extensions bypass the stage, and keys and events never wait. A key press cuts the pending utterances and cancels their calls, and a cancelled call keeps the module's cache.
+- Behaviour: the speech reducer holds each taken utterance for its translation, and later taken utterances behind it; untaken utterances, Verbatim's own dialogs and its messages about extensions bypass the stage, and keys and events never wait. A key press cuts the pending utterances and cancels their calls, and a cancelled call keeps the module's cache.
 - Install dialog: "Changes what Verbatim says before it is spoken", and the warning "Can send the text Verbatim speaks to <host>".
 - Cost: the service's own time per taken utterance, plus one crossing (estimate 1 to 1.5 ms). Such an event exceeds the 10 ms budget by that cost, as ruled. Replayed in scenario replay with the network served by the world; not compared with NVDA.
 - Needs: the speech-text stage kind and the network import, both in the extensions phase on question 6's default, and an answer to what gives speech back from a service that never answers (question 5).
@@ -610,9 +610,9 @@ Core, not modules: sleep mode's list (seeded from manifests), the review cursor,
 | Part | Lines |
 |---|---|
 | API crate: WIT, manifest types and validation, matcher parser, rule types | 2,500 |
-| Host program: root, lanes, Wasmtime embedding, virtual WASI with the `wasi:http` host allowlist, the imports' host side, store limits, the abandoned lane | 3,300 |
+| Host program: reducer, lanes, Wasmtime embedding, virtual WASI with the `wasi:http` host allowlist, the imports' host side, store limits, the abandoned lane | 3,300 |
 | Core: `Extensions`, the loader, the registration index and cache-request growth, the instance records and their order rule, effect judging, the breaker, settings pages, the install and Extensions dialogs | 4,000 |
-| The speech root's stage step | 300 |
+| The speech reducer's stage step | 300 |
 | Guest SDK: bindings, `Properties` derive, `matcher!`, request builders, test helper | 2,000 |
 | The package installer with its staging and path checks, the compiled-code cache, Core's shell's container and caps for hosts, the secure-screen allowlist (the installation phase) | 1,400 |
 | Product machinery total | about 13,500 |
@@ -631,7 +631,7 @@ NVDA's counterparts, counted with `wc -l`: `appModuleHandler.py` 952, `globalPlu
 - Who owns a request: the instance record, for its non-holding calls and their reads and effects.
 - Queue: the stages `ext.call` and `ext.read`, with each registration's declared abort causes and cancelled outcome; the context sent with each call, filtered by scope.
 - Rules: the listener's part in the listener's filters, which also carry each kind's cache request grown by registrations; every other rule and every hook registration matched in Core.
-- The speech root: a stage step in its pipeline, and the speech root as an asker of stage hosts, beside the synthesizer's (Dickson's, items 3 and 4).
+- The speech reducer: a stage step in its pipeline, and the speech reducer as an asker of stage hosts, beside the synthesizer's (Dickson's, items 3 and 4).
 - design.md's "The extensions phase: extensions" section: Core matching registrations; the costs of section 18; one read outstanding per instance, pending Dickson; the guide's "Where hooks run" and its single host clock replaced by section 11; the lock-screen rule at every send and arrival.
 - Tiers: built-in guests in a GPL guest tier, free to port NVDA's app modules, outside the product's tier check; the SDK and API crate original (ruling).
 - Verification, "Extensions": built-ins compared with NVDA; third-party extensions replayed only; Wasmtime linked into scenario replay; the invariants of section 17.
