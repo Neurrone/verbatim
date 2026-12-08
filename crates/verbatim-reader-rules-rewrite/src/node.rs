@@ -813,7 +813,7 @@ mod api_tests {
     use super::{Api, Crossing, Finder};
     use crate::arena::{Arena, Names};
     use crate::crew::WorkerId;
-    use crate::world::WorldPlatform;
+    use crate::world::{WorldMayBlock, WorldPlatform};
 
     const SWITCHING_WINDOWS: &str = include_str!(
         "../../verbatim-core-rewrite/src/features/focus/scenarios/switching_windows/world-1.jsonl"
@@ -835,7 +835,7 @@ mod api_tests {
         let world = World::load(SWITCHING_WINDOWS).expect("the recording loads");
         let mut platform = WorldPlatform::new(Rc::new(RefCell::new(Server::new(world))));
         platform.now = SimTime(now);
-        let (arena, names) = (Arena::new(WorkerId::mint(1)), Names::new());
+        let (arena, names) = (Arena::new(WorkerId::mint(1), WorldMayBlock), Names::new());
         let mut finder = Finder {
             platform: &mut platform,
             reads: &mut super::AnswerPrograms::default(),

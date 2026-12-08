@@ -23,13 +23,13 @@ use verbatim_model::request::{HeldIds, MsaaIds, ProgramOf, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, TextLength,
-    ThreadWindows, Value, Walk, WindowFacts,
+    Access, Ancestor, Call, CallError, Condition, End, Field, Opens, Platform, RangeUnit,
+    TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Step, Uia, Variant};
 use verbatim_win32::process::ProcessRead;
-use verbatim_win32::threads::Mta;
+use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_win32::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
 
 use crate::events::Hearing;
@@ -82,6 +82,21 @@ impl Programs for CallsOnly {
 
 /// A UI Automation element, which crosses between the threads of the
 /// apartment.
+///
+/// One on its way to a worker or the registration thread is an
+/// `UnopenedElement`, which only a thread where blocking is allowed opens,
+/// with its `MayBlock`, since the element's last release can wait on its
+/// application. A reader's main or hook thread, or a callback thread, has
+/// none, so it cannot open one, with nothing or any other value:
+///
+/// ```compile_fail
+/// use verbatim_reader_rules_rewrite::platform::UnopenedElement;
+/// use verbatim_reader_windows::platform::Element;
+///
+/// fn on_the_main_thread(element: UnopenedElement<Element>) -> Element {
+///     element.open(&())
+/// }
+/// ```
 #[derive(Clone, Debug)]
 pub struct Element(InMta<ById>);
 
@@ -277,10 +292,14 @@ impl<M: Programs> WinPlatform<M> {
     }
 }
 
+// A worker's or the registration thread's proof opens an element there.
+impl Opens<Element> for MayBlock {}
+
 impl<M: Programs> Platform for WinPlatform<M> {
     type Element = Element;
     type Range = IUIAutomationTextRange;
     type Object = Object;
+    type MayBlock = MayBlock;
 
     /// Logs the defect, and has the registration thread release the
     /// element, which may block, after everything asked of it before: the
@@ -290,7 +309,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
         tracing::error!(target: DEFECT_TARGET,
             thread = ?std::thread::current().name(),
             "an unopened element was dropped on its way; the registration thread releases it");
-        verbatim_uia::Registration::release_queued(Box::new(element));
+        verbatim_uia::Registration::release_queued(Box::new(move |_: &MayBlock| drop(element)));
     }
 
     fn now(&mut self) -> Time {

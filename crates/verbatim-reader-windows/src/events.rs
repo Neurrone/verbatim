@@ -40,7 +40,7 @@ use verbatim_uia::{
     ById, Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia,
 };
 use verbatim_win32::calls::{self, Charge};
-use verbatim_win32::threads::Mta;
+use verbatim_win32::threads::{MayBlock, Mta};
 
 use crate::platform::{CallsOnly, Element, WinPlatform, uia};
 
@@ -399,7 +399,7 @@ pub fn register_desktop(
     let reply = Reply::new(move |made: windows::core::Result<()>| {
         answer(made.map_err(|error| uia(&error)));
     });
-    let prepare = move |_: &Mta| {
+    let prepare = move |_: &Mta, _: &MayBlock| {
         let parts = desktop_parts(&hearing);
         let (scope, group) = (Scope::Desktop, Group::Base);
         Ok(vec![Keyed {
@@ -435,10 +435,10 @@ pub fn register_follow(
             made: made.map_err(|error| uia(&error)),
         });
     });
-    let prepare = move |mta: &Mta| {
+    let prepare = move |mta: &Mta, may_block: &MayBlock| {
         let arrived: Vec<_> = elements
             .into_iter()
-            .map(|followed| (followed.window, followed.element.open()))
+            .map(|followed| (followed.window, followed.element.open(may_block)))
             .collect();
         let each = arrived.into_iter().map(|(window, element)| {
             let agile = AgileReference::new(element.of(mta).element())?;
@@ -462,8 +462,11 @@ pub fn unregister(number: RequestNumber) {
 /// Has the registration thread release `elements`, which no worker keeps,
 /// after everything asked of it before, without waiting.
 pub fn release(elements: Vec<UnopenedElement<Element>>) {
-    let elements: Vec<Element> = elements.into_iter().map(UnopenedElement::open).collect();
-    Registration::release_queued(Box::new(elements));
+    Registration::release_queued(Box::new(move |may_block: &MayBlock| {
+        for element in elements {
+            drop(element.open(may_block));
+        }
+    }));
 }
 
 /// The `WinEvent` kinds the listener hooks: every kind it tells Core of

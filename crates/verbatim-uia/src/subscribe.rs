@@ -80,7 +80,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::E_FAIL;
@@ -105,6 +105,7 @@ use windows_core::Interface;
 use crate::client::Uia;
 use crate::focus::{FocusCallback, FocusHandler};
 use crate::shape::{Cached, Ungated, delivered};
+use verbatim_win32::threads::{MayBlock, Mta};
 
 /// Invoked on a UIA callback thread for a property change, with the cached
 /// element and the changed property id.
@@ -547,10 +548,10 @@ fn running_registrar(
         _ => {
             let (commands, received) = mpsc::channel::<Command>();
             let (ready_tx, ready) = mpsc::channel::<windows::core::Result<()>>();
-            let join = thread::Builder::new()
-                .name("verbatim-uia-registrations".to_owned())
-                .spawn(move || serve(&ready_tx, &received))
-                .map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+            let join = MayBlock::spawn("verbatim-uia-registrations", move |may_block| {
+                serve(&ready_tx, &received, may_block);
+            })
+            .map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
             match ready.recv() {
                 Ok(Ok(())) => {
                     *registrar = Some(Registrar {
@@ -847,7 +848,7 @@ impl Registration {
             scope,
             group,
         };
-        Self::open_answering(key, move |_| Ok(vec![keyed]), reply);
+        Self::open_answering(key, move |_, _| Ok(vec![keyed]), reply);
         // The reply answers once, even unmade.
         ready.recv().unwrap_or_else(|mpsc::RecvError| Err(ended()))
     }
@@ -873,9 +874,7 @@ impl Registration {
     /// or released, since its objects may not be released on this thread.
     pub fn open_answering(
         key: u64,
-        prepare: impl FnOnce(&verbatim_win32::threads::Mta) -> windows::core::Result<Vec<Keyed>>
-        + Send
-        + 'static,
+        prepare: impl FnOnce(&Mta, &MayBlock) -> windows::core::Result<Vec<Keyed>> + Send + 'static,
         reply: Reply,
     ) {
         let command = Command::Open {
@@ -938,14 +937,14 @@ impl Registration {
         }
     }
 
-    /// Has the registering thread release `objects`, after everything
-    /// asked of it before, without waiting: for objects of the apartment
-    /// that a thread which must stay responsive holds, since a release can
-    /// call into a slow application, and the registering thread may block.
-    /// When the thread does not run and cannot be started, they are kept
-    /// unreleased.
-    pub fn release_queued(objects: Box<dyn Send>) {
-        if let Err((error, command)) = send_to_registrar(Command::Release(objects)) {
+    /// Has the registering thread run `release`, which releases objects,
+    /// after everything asked of it before, without waiting: for objects of
+    /// the apartment that a thread which must stay responsive holds, since
+    /// a release can call into a slow application, and the registering
+    /// thread may block. When the thread does not run and cannot be
+    /// started, they are kept unreleased.
+    pub fn release_queued(release: Release) {
+        if let Err((error, command)) = send_to_registrar(Command::Release(release)) {
             tracing::warn!(%error,
                 "objects to release were not sent to the UIA registering thread; they are kept");
             std::mem::forget(command);
@@ -1030,7 +1029,7 @@ enum Command {
         done: Option<mpsc::Sender<()>>,
     },
     /// Release these objects on this thread.
-    Release(Box<dyn Send>),
+    Release(Release),
     /// End the thread ([`end_registering_thread`]).
     End,
 }
@@ -1289,7 +1288,11 @@ struct Follower {
 /// could, then makes what it is asked, in order, until it is ended
 /// ([`end_registering_thread`]). It waits on its commands and wakes for
 /// nothing else.
-fn serve(ready: &mpsc::Sender<windows::core::Result<()>>, received: &mpsc::Receiver<Command>) {
+fn serve(
+    ready: &mpsc::Sender<windows::core::Result<()>>,
+    received: &mpsc::Receiver<Command>,
+    may_block: &MayBlock,
+) {
     let (client, mta) = match joined() {
         Ok(joined) => joined,
         Err(error) => {
@@ -1360,11 +1363,11 @@ fn serve(ready: &mpsc::Sender<windows::core::Result<()>>, received: &mpsc::Recei
                     reply.answer(open_prepared(
                         &client,
                         &mut keys,
-                        (key, prepare, &mta),
+                        (key, prepare, &mta, may_block),
                         held,
                     ));
                 }
-                Command::Release(objects) => drop(objects),
+                Command::Release(release) => release(may_block),
                 Command::CloseKeyed { key, done } => {
                     let ids: Vec<u64> = match key {
                         Some(key) => keys.remove(&key).unwrap_or_default(),
@@ -1495,11 +1498,11 @@ fn start(
 
 /// The registering thread's client, and its proof of the apartment the
 /// client joined it to, which a keyed open's objects are of.
-fn joined() -> windows::core::Result<(Client, verbatim_win32::threads::Mta)> {
+fn joined() -> windows::core::Result<(Client, Mta)> {
     let uia = Uia::new()?;
     let client = uia.client().cast()?;
     let client = Client { uia, client };
-    match verbatim_win32::threads::Mta::join() {
+    match Mta::join() {
         Ok(mta) => Ok((client, mta)),
         Err(error) => {
             drop(client);
@@ -1510,19 +1513,21 @@ fn joined() -> windows::core::Result<(Client, verbatim_win32::threads::Mta)> {
 }
 
 /// What a keyed open registers, made on the registering thread.
-type Prepare =
-    Box<dyn FnOnce(&verbatim_win32::threads::Mta) -> windows::core::Result<Vec<Keyed>> + Send>;
+type Prepare = Box<dyn FnOnce(&Mta, &MayBlock) -> windows::core::Result<Vec<Keyed>> + Send>;
+
+/// What releases objects on the registering thread, which may block.
+pub type Release = Box<dyn FnOnce(&MayBlock) + Send>;
 
 /// Opens each registration `prepare` gives, run here, under the caller's
 /// `key`, until one fails.
 fn open_prepared(
     client: &Client,
     keys: &mut BTreeMap<u64, Vec<u64>>,
-    (key, prepare, mta): (u64, Prepare, &verbatim_win32::threads::Mta),
+    (key, prepare, mta, may_block): (u64, Prepare, &Mta, &MayBlock),
     (followers, unremoved): (&mut Vec<Follower>, &mut Vec<Follower>),
 ) -> windows::core::Result<()> {
     let started = Instant::now();
-    let opened = prepare(mta).and_then(|keyed| {
+    let opened = prepare(mta, may_block).and_then(|keyed| {
         keyed.into_iter().try_for_each(|keyed| {
             let held = (&mut *followers, &mut *unremoved);
             open(client, keys, key, keyed, held)
@@ -2187,6 +2192,7 @@ mod handlers {
 #[cfg(test)]
 mod tests {
     use super::{Command, Group, Holders, Scope, Target, plan_keep, superseded};
+    use verbatim_win32::threads::MayBlock;
 
     /// Each group holds the parts it should, as (extended only, text
     /// events): the group without text events holds the base parts and the
@@ -2380,7 +2386,7 @@ mod tests {
         });
         Registration::open_answering(
             KEY,
-            move |_| {
+            move |_, _| {
                 drop(held);
                 let parts = Vec::new();
                 let (scope, group) = (Scope::Nothing, Group::Base);
@@ -2395,7 +2401,8 @@ mod tests {
         assert_eq!(answers.recv(), Ok(true));
         assert_eq!(answers.recv().ok(), None, "answered once");
         Registration::close_key_queued(KEY);
-        Registration::release_queued(Box::new(Named(named)));
+        let named = Named(named);
+        Registration::release_queued(Box::new(move |_: &MayBlock| drop(named)));
         let threads: Vec<String> = dropped.iter().take(2).collect();
         assert_eq!(
             threads,

@@ -204,7 +204,9 @@ off); the listener's, the roots and the callbacks run `CallsOnly`.
 
 ## Workers
 
-`worker::spawn` starts a worker's thread: it joins the apartment, makes its
+`worker::spawn` starts a worker's thread through
+`verbatim_win32::threads::MayBlock::spawn`, whose token its `Worker` keeps
+to open the elements it is lent and let go: it joins the apartment, makes its
 platform, installs its call gate, and runs each `ToWorker::Job` it is sent,
 giving the outcome to its caller (`Done::Ran`) with the thread's call count
 logged, until `ToWorker::End`. One that cannot join UI Automation gives

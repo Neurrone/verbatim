@@ -10,7 +10,7 @@ use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::execute::{self, Segment, Unanswered, of_worker};
-use crate::platform::{Platform, UnopenedElement};
+use crate::platform::{Opens, Platform, UnopenedElement};
 use crate::role::Role;
 use crate::run::{Found, Opened, Run};
 
@@ -91,10 +91,10 @@ pub enum Outcome<E: Debug, M: Role<E>> {
 impl<E: Debug, M: Role<E>> Outcome<E, M> {
     /// Lets go of what it holds, on its worker's thread, as an abandoned
     /// worker's outcome is let go at its end.
-    pub fn let_go(self) {
+    pub fn let_go(self, may_block: &impl Opens<E>) {
         match self {
             Self::Ran(_) | Self::Done => {}
-            Self::Own(done) => M::let_go(done),
+            Self::Own(done) => M::let_go(done, may_block),
         }
     }
 }
@@ -118,13 +118,18 @@ pub struct Worker<P: Platform> {
 }
 
 impl<P: Platform> Worker<P> {
-    /// A worker that keeps nothing yet.
+    /// A worker that keeps nothing yet, on a thread that may block.
     #[must_use]
-    pub const fn new(id: WorkerId, platform: P) -> Self {
+    pub const fn new(id: WorkerId, platform: P, may_block: P::MayBlock) -> Self {
         Self {
             platform,
-            arena: Arena::new(id),
+            arena: Arena::new(id, may_block),
         }
+    }
+
+    /// Its thread's proof that it may block.
+    pub(crate) const fn may_block(&self) -> &P::MayBlock {
+        self.arena.may_block()
     }
 
     /// Ends the worker: lets go of every object it keeps, here, and gives
@@ -156,13 +161,13 @@ impl<P: Platform> Worker<P> {
             Job::Release(ids, elements) => {
                 self.arena.release(&ids);
                 for element in elements {
-                    drop(element.open());
+                    drop(element.open(self.may_block()));
                 }
                 Outcome::Done
             }
         };
         for lent in names.into_values() {
-            drop(lent.element.open());
+            drop(lent.element.open(self.may_block()));
         }
         outcome
     }

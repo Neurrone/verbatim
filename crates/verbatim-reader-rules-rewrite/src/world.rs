@@ -20,8 +20,8 @@ use verbatim_world::{
 };
 
 use crate::platform::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, TextLength,
-    ThreadWindows, Value, Walk, WindowFacts,
+    Access, Ancestor, Call, CallError, Condition, End, Field, Opens, Platform, RangeUnit,
+    TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::values::uia;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program};
@@ -359,10 +359,19 @@ impl WorldPlatform {
     }
 }
 
+/// The world's proof that a thread may block, which opens only the world's
+/// elements: the world's threads are a test's, none of which must stay
+/// responsive.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WorldMayBlock;
+
+impl Opens<Element> for WorldMayBlock {}
+
 impl Platform for WorldPlatform {
     type Element = Element;
     type Range = Range;
     type Object = Object;
+    type MayBlock = WorldMayBlock;
 
     /// Counts the stray for [`unstrayed`], and keeps its reference, as the
     /// world has no registration thread to release it on.

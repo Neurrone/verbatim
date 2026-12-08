@@ -19,7 +19,7 @@ use verbatim_model::{Pid, Role, WindowHandle};
 use crate::arena::Names;
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
 use crate::platform::{
-    Access, Ancestor, CallError, Condition, Platform, UnopenedElement, Value, Walk,
+    Access, Ancestor, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
 };
 use crate::values::{self, Unread, uia};
 
@@ -395,6 +395,7 @@ impl<E: Clone> EventCheck<E> {
         self,
         platform: &mut P,
         kept: &Names<E>,
+        may_block: &impl Opens<E>,
     ) -> CheckedEvent<E> {
         let Self {
             about,
@@ -403,7 +404,7 @@ impl<E: Clone> EventCheck<E> {
             probes,
         } = self;
         // It is opened on the worker, which hands a copy back to its root.
-        let element = element.open();
+        let element = element.open(may_block);
         let notification = about.kind == EventKind::UiaNotification;
         let focus = matches!(about.kind, EventKind::UiaFocus | EventKind::UiaMenuOpened);
         let mut found = CheckedEvent {
@@ -432,8 +433,10 @@ impl<E: Clone> EventCheck<E> {
         }
         if focus {
             let kept = kept.iter();
-            let kept =
-                kept.map(|(id, kept)| (*id, has_focus(platform, &kept.element.clone().open())));
+            let kept = kept.map(|(id, kept)| {
+                let element = kept.element.clone().open(may_block);
+                (*id, has_focus(platform, &element))
+            });
             found.kept = kept.collect();
         }
         found.window = acceptance(platform, window);

@@ -35,7 +35,7 @@ use crate::reader::Effect;
 use crate::registration::Following;
 use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
 use crate::worker::{Job, Outcome, OutpostJob, Worker};
-use crate::world::{Element, WorldPlatform, unstrayed};
+use crate::world::{Element, WorldMayBlock, WorldPlatform, unstrayed};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
@@ -112,7 +112,7 @@ impl Pair for FromOutpost {
         // Each is opened here, the registration thread, before any call.
         let elements: Vec<_> = elements
             .into_iter()
-            .map(|followed| (followed.element.open(), followed.window))
+            .map(|followed| (followed.element.open(&WorldMayBlock), followed.window))
             .collect();
         let platform = bench.platform(now);
         let mut made = Ok(());
@@ -392,7 +392,7 @@ impl<M: Pair> Bench<M> {
             let did = match effect {
                 Effect::Send(answer) => Did::Sent(answer),
                 Effect::Start(id) => {
-                    let worker = Worker::new(id, self.platform(0));
+                    let worker = Worker::new(id, self.platform(0), WorldMayBlock);
                     self.workers.insert(id, worker);
                     Did::Started(id.get())
                 }
@@ -404,7 +404,7 @@ impl<M: Pair> Bench<M> {
                 }
                 Effect::End(id, outcome) => {
                     // The worker lets go of it, then of all it keeps.
-                    outcome.let_go();
+                    outcome.let_go(&WorldMayBlock);
                     self.workers.remove(&id);
                     Did::Ended(id.get())
                 }
@@ -467,7 +467,7 @@ impl<M: Pair> Bench<M> {
                     }
                     Registry::Release(elements) => {
                         for element in elements {
-                            drop(element.open());
+                            drop(element.open(&WorldMayBlock));
                         }
                     }
                 }

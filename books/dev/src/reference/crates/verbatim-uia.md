@@ -406,10 +406,13 @@ subscriptions".
   `EventCallback`, `NotificationCallback`, `ActiveTextPositionCallback`,
   and `FocusCallback`.
 - `Registration::open_answering(key, prepare, reply)`,
-  `close_key_queued(key)` and `release_queued(objects)`: what the
+  `close_key_queued(key)` and `release_queued(release)`: what the
   rewrite's readers ask of the registering thread without waiting, so that
   their main thread makes no UI Automation call and releases no COM object
-  (`docs/design/protocol.md`, change 10). The thread runs `prepare` on
+  (`docs/design/protocol.md`, change 10). The thread is started through
+  `verbatim_win32::threads::MayBlock::spawn`, and hands its `&MayBlock` to
+  what it runs for a caller: `prepare` and a `Release`, which open and
+  release a caller's objects there. The thread runs `prepare` on
   itself, after everything asked before, to make the registrations' parts
   and agile references from the objects it holds, which it releases there;
   registers each `Keyed` under the caller's key, held by the thread rather

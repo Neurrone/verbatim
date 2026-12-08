@@ -163,7 +163,11 @@ it finds the kind and the sender.
 functions make them. Workers hold elements; a root holds an `UnopenedElement`, which
 only a worker can open, so a root can make no call. An `UnopenedElement` leaves only
 by `open`, on the thread that makes its calls, a worker's or the
-registration thread's. One dropped on its way strays (`Platform::stray`):
+registration thread's, which takes the thread's proof that it may block,
+the platform's `MayBlock` (an `Opens` of its elements): a `Worker` is made
+with one, and the Windows platform's is `verbatim_win32::threads::MayBlock`,
+which only such a thread has, so a root or a callback cannot open one. The
+world's `WorldMayBlock` opens only the world's elements. One dropped on its way strays (`Platform::stray`):
 the Windows platform logs a defect and has the registration thread release
 the element, never the dropping thread; the world's counts it, and a root's
 step and the bench's workers and registration thread fail a test that

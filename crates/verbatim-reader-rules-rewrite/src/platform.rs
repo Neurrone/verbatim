@@ -234,6 +234,10 @@ pub trait Platform: Sized {
     type Range: Clone + Debug;
     /// An MSAA object.
     type Object: Clone + Debug;
+    /// Proof that the thread may block, which opening an element takes
+    /// ([`UnopenedElement::open`]): only a thread whose work may wait on an
+    /// application has one, a worker's or the registration thread's.
+    type MayBlock: Opens<Self::Element> + Clone + Debug;
 
     /// Takes an element dropped unopened rather than opened
     /// ([`UnopenedElement`]): a defect, which it reports, and it releases the
@@ -371,6 +375,10 @@ pub trait Platform: Sized {
     fn object_child(&mut self, object: &Self::Object, child: i32) -> Self::Object;
 }
 
+/// A proof that the thread may block, which opens an element of `E`: its
+/// platform's [`Platform::MayBlock`].
+pub trait Opens<E> {}
+
 /// An element on its way from one of a reader's threads to the thread that
 /// makes its calls: the worker that takes it into its arena, or the
 /// registration thread that registers on it or releases it. A root is
@@ -409,7 +417,8 @@ impl<E> UnopenedElement<E> {
         }
     }
 
-    /// The element, on the thread that makes its calls.
+    /// The element, on the thread that makes its calls, which may block,
+    /// since the element's last release can wait on its application.
     ///
     /// # Panics
     ///
@@ -419,7 +428,7 @@ impl<E> UnopenedElement<E> {
         clippy::expect_used,
         reason = "only this and the drop take the element, and each ends the wrapper"
     )]
-    pub fn open(mut self) -> E {
+    pub fn open(mut self, _: &impl Opens<E>) -> E {
         self.element.take().expect("an unopened element")
     }
 }
@@ -455,7 +464,12 @@ impl<E: Debug> Debug for UnopenedElement<E> {
 mod unopened_tests {
     use std::cell::RefCell;
 
-    use super::UnopenedElement;
+    use super::{Opens, UnopenedElement};
+
+    /// A test thread's proof that it may block.
+    struct MayBlock;
+
+    impl Opens<String> for MayBlock {}
 
     thread_local! {
         static STRAYED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -469,10 +483,10 @@ mod unopened_tests {
     /// dropped beside the one opened, strays to its platform's way.
     #[test]
     fn only_an_unopened_element_dropped_on_its_way_strays() {
-        let opened = UnopenedElement::straying("opened".to_owned(), stray).open();
+        let opened = UnopenedElement::straying("opened".to_owned(), stray).open(&MayBlock);
         assert_eq!(opened, "opened");
         let copied = UnopenedElement::straying("copied".to_owned(), stray);
-        assert_eq!(copied.clone().open(), "copied");
+        assert_eq!(copied.clone().open(&MayBlock), "copied");
         drop(copied);
         drop(UnopenedElement::straying("dropped".to_owned(), stray));
         let strayed = STRAYED.with_borrow_mut(std::mem::take);
