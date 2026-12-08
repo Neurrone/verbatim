@@ -308,7 +308,11 @@ pub(crate) fn switch_outcome(
             error: String::new(),
             error_title: String::new(),
         },
-        Err(_) => ffi::SynthesizerSwitch {
+        Err(
+            verbatim_speech::SynthError::Unavailable(_)
+            | verbatim_speech::SynthError::Setting(_)
+            | verbatim_speech::SynthError::Synthesis(_),
+        ) => ffi::SynthesizerSwitch {
             switched: false,
             error: verbatim_i18n::t!("synth-error", name = name),
             error_title: verbatim_i18n::t!("synth-error-title"),
