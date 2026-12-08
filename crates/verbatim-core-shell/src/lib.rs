@@ -42,11 +42,19 @@ use verbatim_model::peer::Time;
 pub trait Steps {
     /// Takes `input` at `now`, and says what to do, in order.
     fn step(&mut self, input: Input, now: Time) -> Vec<Effect>;
+
+    /// When it is next to step `Input::Time`: the one record of its wake,
+    /// read after each step, never copied.
+    fn next_due(&self) -> Option<Time>;
 }
 
 impl Steps for Driver {
     fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
         Self::step(self, input, now)
+    }
+
+    fn next_due(&self) -> Option<Time> {
+        Self::next_due(self)
     }
 }
 
@@ -62,27 +70,24 @@ pub trait Shell {
     /// input on `inline`, to be stepped after the rest of its list.
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>);
 
-    /// Waits until something comes, or the last wake asked for is due.
+    /// Waits until something comes, or `due`, the driver's next wake, has
+    /// come.
     ///
     /// # Errors
     ///
     /// The error of a wait that failed, which ends Core.
-    fn wait(&mut self) -> std::io::Result<Vec<Self::Woken>>;
+    fn wait(&mut self, due: Option<Time>) -> std::io::Result<Vec<Self::Woken>>;
 
     /// What a thing a wait brought comes to for the driver, taken just
     /// before it is stepped, so that the shell's records move with the
     /// driver's.
     fn take(&mut self, woken: Self::Woken) -> Vec<Input>;
-
-    /// `Input::Time` when the last wake asked for is due, the wake then
-    /// spent, as the driver's is when it steps `Time`.
-    fn time(&mut self) -> Option<Input>;
 }
 
 /// Runs Core's loop on this thread: first `Input::Time` at the start, which
 /// brings out the effects `Driver::new` queued, the listener's launch
 /// among them; then, for each thing a wait brings, `Input::Time` first when
-/// the wake asked for is due, then what it brought. Returns only when a
+/// the driver's next wake is due, then what it brought. Returns only when a
 /// wait fails.
 ///
 /// # Errors
@@ -91,9 +96,9 @@ pub trait Shell {
 pub fn serve<D: Steps, S: Shell>(driver: &mut D, shell: &mut S) -> std::io::Result<Infallible> {
     steps(driver, shell, vec![Input::Time]);
     loop {
-        for woken in shell.wait()? {
-            if let Some(time) = shell.time() {
-                steps(driver, shell, vec![time]);
+        for woken in shell.wait(driver.next_due())? {
+            if driver.next_due().is_some_and(|due| due <= shell.now()) {
+                steps(driver, shell, vec![Input::Time]);
             }
             let inputs = shell.take(woken);
             steps(driver, shell, inputs);

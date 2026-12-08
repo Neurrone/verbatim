@@ -61,6 +61,14 @@ impl Sim {
                 }
                 inputs.extend(self.effect(effect));
             }
+            // The shell's wait reads Core's next wake after each step, as a
+            // wrong shell misreads it.
+            self.wake_at = match (self.profile.wrong, self.core.next_due()) {
+                (Some(Wrong::NeverWakes), _) => None,
+                (Some(Wrong::WakesEarly), Some(Time(at))) => Some(Time(at.saturating_sub(1))),
+                (Some(Wrong::WakesLate), Some(at)) => Some(after(at, 1_000)),
+                (_, at) => at,
+            };
             if idle(&self.core.dump()) {
                 self.idle_at = self.told.len();
             }
@@ -91,14 +99,6 @@ impl Sim {
             }
             Effect::Check(windows) => self.answer_check(windows),
             Effect::Work(number, work, not_after) => self.work(number, &work, not_after),
-            Effect::WakeAt(at) => {
-                self.wake_at = match (self.profile.wrong, at) {
-                    (Some(Wrong::NeverWakes), _) => None,
-                    (Some(Wrong::WakesEarly), Some(Time(at))) => Some(Time(at.saturating_sub(1))),
-                    (Some(Wrong::WakesLate), Some(at)) => Some(after(at, 1_000)),
-                    _ => at,
-                }
-            }
             Effect::Log(Decision::Defect(defect @ Defect::Carried(..))) => {
                 self.broke(Rule::Carried, format!("{defect:?}"));
             }

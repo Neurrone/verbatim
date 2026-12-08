@@ -52,8 +52,9 @@ effects `Driver::new` queued, given Core's own process as `main` read it,
 the listener's launch and Core's own outpost among them, so that
 Core does not wait before its first child is launched. Then, for each
 thing a wait of its port brings, it steps `Input::Time` first when the
-wake the driver asked for (`Effect::WakeAt`) is due, spending the wake as
-the driver does, then what was brought. Each thing is turned into inputs
+driver's next wake (`Driver::next_due`) is due, then what was brought. The
+wait ends at that wake, read from the driver before each wait, so the shell
+holds no copy of it. Each thing is turned into inputs
 (`Shell::take`) just before it is stepped, so the resource table moves
 with the driver: a launch's resources are taken in when its `Launched` is
 stepped, not when the wait brought it.
@@ -101,7 +102,6 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
 - `Check(windows)`: inline: the hung ones, and what is in use (the root
   owner of the window in front, a ghost taken as its hung window, and the
   thread with the keyboard focus), `None` with no window in front.
-- `WakeAt(time)`: the next wait ends then; one at a time.
 - `Log(decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
   section 3.4 (`log::level`).

@@ -186,8 +186,6 @@ pub struct CoreShell<W> {
     launcher: Launcher,
     ignored: IgnoredProcesses,
     windows: W,
-    /// The wake the driver last asked for, spent once it is stepped.
-    wake_at: Option<Time>,
 }
 
 impl<W> std::fmt::Debug for CoreShell<W> {
@@ -195,7 +193,6 @@ impl<W> std::fmt::Debug for CoreShell<W> {
         formatter
             .debug_struct("CoreShell")
             .field("table", &self.table)
-            .field("wake_at", &self.wake_at)
             .finish_non_exhaustive()
     }
 }
@@ -243,7 +240,6 @@ impl<W: Windows> CoreShell<W> {
             launcher,
             ignored,
             windows,
-            wake_at: None,
         })
     }
 
@@ -481,7 +477,6 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
                 let hung = hung.map(|(number, _)| number).collect();
                 inline.push(Input::Checked(hung, self.windows.in_use()));
             }
-            Effect::WakeAt(at) => self.wake_at = at,
             Effect::Log(decision) => crate::log::decision(&decision),
             Effect::Ready => tracing::info!("Core is ready"),
             // The speech item's (`docs/design/protocol.md`, change 11): until
@@ -504,8 +499,8 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
         }
     }
 
-    fn wait(&mut self) -> std::io::Result<Vec<Woken>> {
-        let timeout = self.wake_at.map(|at| {
+    fn wait(&mut self, due: Option<Time>) -> std::io::Result<Vec<Woken>> {
+        let timeout = due.map(|at| {
             let now = verbatim_process::clock::now_us();
             Duration::from_micros(at.0.saturating_sub(now))
         });
@@ -545,15 +540,6 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             // Stepped as `Time`, before it is taken.
             Woken::Due => Vec::new(),
         }
-    }
-
-    fn time(&mut self) -> Option<Input> {
-        let due = self.wake_at?;
-        if due.0 > verbatim_process::clock::now_us() {
-            return None;
-        }
-        self.wake_at = None;
-        Some(Input::Time)
     }
 }
 
@@ -679,7 +665,7 @@ mod tests {
             .inbox
             .send(ToCore::IoFailed(failed))
             .expect("Core's inbox takes it");
-        let error = crate::Shell::wait(&mut shell).expect_err("Core's wait fails");
+        let error = crate::Shell::wait(&mut shell, None).expect_err("Core's wait fails");
         assert_eq!(error.to_string(), "the I/O thread's wait failed");
     }
 

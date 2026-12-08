@@ -124,7 +124,7 @@ pub enum Input {
     Checked(Vec<RequestNumber>, Option<InUse>),
     /// A job's blocking work ended; `None` when it had not started in time.
     Worked(RequestNumber, Option<WorkDone>),
-    /// The time of the last [`Effect::WakeAt`] came.
+    /// The driver's next wake, [`Driver::next_due`], came.
     Time,
     /// What speech reached, posted by the speech root
     /// (`docs/design/protocol.md`, change 11).
@@ -189,8 +189,6 @@ pub enum Effect {
     Work(RequestNumber, ShellWork, Time),
     /// Give up on the worker doing this blocking work.
     AbandonWork(RequestNumber),
-    /// Wake the driver once, at this time, and at no other.
-    WakeAt(Option<Time>),
     /// Core is ready, said once: its keyboard hook is installed, its
     /// listener's first filters are set, its first focus is committed, and
     /// Verbatim's own outpost and two unassigned outposts are up
@@ -356,7 +354,6 @@ pub(super) struct Shared {
     pub(super) core: Core,
     notices: Receiver<Notice>,
     check: check::Next,
-    wake_at: Option<Time>,
     effects: Vec<Effect>,
     /// The profile stack the speech root was last told, which it starts
     /// with Core's own.
@@ -512,7 +509,6 @@ impl Driver {
             core,
             notices,
             check: check::Next::None,
-            wake_at: None,
             effects: Vec::new(),
             told_stack,
             own,
@@ -643,10 +639,6 @@ impl Shared {
             self.calls = 0;
         }
         self.core.now = now;
-        if matches!(input, Input::Time) {
-            // The wake asked for has come, so the next one is asked anew.
-            self.wake_at = None;
-        }
         self.take(input);
         self.take_notices();
         while let Some((timer, timed)) = self.core.timers.fire(now) {
@@ -2038,11 +2030,6 @@ impl Shared {
         }
         self.plan_check();
         self.take_notices();
-        let wake_at = self.core.timers.next();
-        if wake_at != self.wake_at {
-            self.wake_at = wake_at;
-            self.effects.push(Effect::WakeAt(wake_at));
-        }
     }
 }
 

@@ -470,8 +470,8 @@ fn a_second_launch_changes_nothing() {
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
-/// The shell waits once for each time it is told, so a time that has just
-/// come is told again when something else falls due at it, as the
+/// The driver's next wake is read after each step, so a time that has just
+/// come is due again when something else falls due at it, as the
 /// replacement of a peer whose child exits then does.
 #[test]
 fn a_time_that_has_come_is_asked_for_again() {
@@ -482,17 +482,14 @@ fn a_time_that_has_come_is_asked_for_again() {
     assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
     let due = after(rig.now, PROBED_FOR);
     rig.pass(just_under(PROBED_FOR)).nothing();
-    assert_eq!(rig.wake_at, Some(due));
+    assert_eq!(rig.driver.next_due(), Some(due));
     rig.now = due;
     let outpost = rig.generation(APP);
     let step = |rig: &mut Rig, input| -> Vec<String> {
         let effects = rig.driver.step(input, due);
         effects
             .into_iter()
-            .filter_map(|effect| match effect {
-                Effect::WakeAt(at) => Some(format!("wake {at:?}")),
-                effect => rig.effect(effect),
-            })
+            .filter_map(|effect| rig.effect(effect))
             .collect()
     };
     let closed = step(&mut rig, Input::Time);
@@ -500,8 +497,9 @@ fn a_time_that_has_come_is_asked_for_again() {
     // The rig's shell would step the exit next; this test steps it itself.
     rig.shell.clear();
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    let wake = format!("wake {:?}", Some(due));
-    assert_eq!(step(&mut rig, Input::Exited(outpost, closed)), [wake]);
+    assert_eq!(step(&mut rig, Input::Exited(outpost, closed)), [""; 0]);
+    // The replacement's timer falls due at the time that has just come.
+    assert_eq!(rig.driver.next_due(), Some(due));
     assert_eq!(
         rig.decisions,
         [

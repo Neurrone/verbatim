@@ -30,7 +30,6 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::Cull(_)
         | Effect::Check(_)
         | Effect::AbandonWork(_)
-        | Effect::WakeAt(_)
         | Effect::Ready
         | Effect::Log(_) => None,
     }

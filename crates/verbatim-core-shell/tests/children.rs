@@ -105,12 +105,9 @@ fn ping(kind: ChildKind, number: u64) -> ToChild {
     }
 }
 
-/// The shell, with its wake set to the test's bound.
+/// The shell.
 fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell<Hung> {
-    let mut shell = CoreShell::start(launcher, ignored, Hung(hung)).expect("the shell starts");
-    let bound = Time(shell.now().0 + BOUND_US);
-    apply(&mut shell, Effect::WakeAt(Some(bound)));
-    shell
+    CoreShell::start(launcher, ignored, Hung(hung)).expect("the shell starts")
 }
 
 fn launcher(folder: &Path) -> Launcher {
@@ -124,13 +121,15 @@ fn apply(shell: &mut CoreShell<Hung>, effect: Effect) -> Vec<Input> {
     inline
 }
 
-/// Takes what the shell's waits bring until an input `wanted` picks.
+/// Takes what the shell's waits bring until an input `wanted` picks, each
+/// wait woken at the test's bound as the driver's next wake.
 fn until<T>(shell: &mut CoreShell<Hung>, mut wanted: impl FnMut(&Input) -> Option<T>) -> T {
+    let bound = Time(shell.now().0 + BOUND_US);
     let mut passed = Vec::new();
     loop {
-        for woken in shell.wait().expect("the wait") {
+        for woken in shell.wait(Some(bound)).expect("the wait") {
             assert!(
-                shell.time().is_none(),
+                shell.now() < bound,
                 "the bound passed; inputs taken meanwhile: {passed:?}"
             );
             for input in shell.take(woken) {

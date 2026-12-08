@@ -25,7 +25,8 @@ in order. It does four things:
    is left.
 4. It sends the listener its filters if they changed, each peer one `Cancel` for
    the requests Core stopped awaiting, and a `HeldView` where the peer's window is
-   full, and says when Core must be woken.
+   full. When Core must be woken next is its earliest timer, which the
+   shell reads with `Driver::next_due` after each step; no effect copies it.
 
 A job is an async function that holds a `Cx`. Only `Cx::ask`, `Cx::ask_focus`,
 `Cx::read_event`, `Cx::send_key_then_ask`, `Cx::run_pending` and

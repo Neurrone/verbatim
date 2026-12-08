@@ -26,10 +26,8 @@ enum Seen {
 #[derive(Default)]
 struct Recording {
     seen: Vec<Seen>,
-    /// What the next wait brings, and whether the wake asked for is due by
-    /// then.
-    wakes: Vec<(Vec<Input>, bool)>,
-    due: bool,
+    /// What each wait brings, the last first.
+    wakes: Vec<Vec<Input>>,
 }
 
 impl Shell for Recording {
@@ -56,21 +54,15 @@ impl Shell for Recording {
         self.seen.push(Seen::Applied(name));
     }
 
-    fn wait(&mut self) -> std::io::Result<Vec<Input>> {
+    fn wait(&mut self, _due: Option<Time>) -> std::io::Result<Vec<Input>> {
         self.seen.push(Seen::Waited);
-        let Some((inputs, due)) = self.wakes.pop() else {
-            return Err(std::io::Error::other("the test's end"));
-        };
-        self.due = due;
-        Ok(inputs)
+        self.wakes
+            .pop()
+            .ok_or_else(|| std::io::Error::other("the test's end"))
     }
 
     fn take(&mut self, woken: Input) -> Vec<Input> {
         vec![woken]
-    }
-
-    fn time(&mut self) -> Option<Input> {
-        std::mem::take(&mut self.due).then_some(Input::Time)
     }
 }
 
@@ -79,6 +71,8 @@ impl Shell for Recording {
 struct Scripted<F> {
     script: F,
     taken: Vec<String>,
+    /// The driver's next wake.
+    due: Option<Time>,
 }
 
 impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
@@ -86,6 +80,10 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
         let effects = (self.script)(&input);
         self.taken.push(format!("{input:?}"));
         effects
+    }
+
+    fn next_due(&self) -> Option<Time> {
+        self.due
     }
 }
 
@@ -145,6 +143,7 @@ fn an_inline_result_is_stepped_after_its_list() {
             _ => Vec::new(),
         },
         taken: Vec::new(),
+        due: None,
     };
     let mut shell = Recording::default();
     steps(&mut driver, &mut shell, vec![Input::Time]);
@@ -162,9 +161,10 @@ fn time_is_stepped_first_when_due() {
     let mut driver = Scripted {
         script: |_: &Input| Vec::new(),
         taken: Vec::new(),
+        due: Some(Time(1_000)),
     };
     let mut shell = Recording {
-        wakes: vec![(vec![Input::PipeEnded(generation)], true)],
+        wakes: vec![vec![Input::PipeEnded(generation)]],
         ..Recording::default()
     };
     assert!(serve(&mut driver, &mut shell).is_err());

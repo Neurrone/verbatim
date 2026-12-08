@@ -93,8 +93,6 @@ struct Rig {
     peers: BTreeMap<PeerGeneration, Side>,
     /// Every request sent, in order.
     asked: Vec<(PeerGeneration, RequestNumber)>,
-    /// The time Core last asked to be woken.
-    wake_at: Option<Time>,
     /// What the step under way has done so far.
     did: Vec<String>,
     /// The steps whose effects went unasserted, which the rig's end fails.
@@ -186,7 +184,6 @@ impl Rig {
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),
-            wake_at: None,
             did: Vec::new(),
             unasserted: Ledger::default(),
             decisions: Vec::new(),
@@ -273,11 +270,9 @@ impl Rig {
     fn passing(&mut self, time: Duration) {
         let end = after(self.now, time);
         let mut woken = None;
-        while let Some(at) = self.wake_at.filter(|at| *at <= end) {
+        while let Some(at) = self.driver.next_due().filter(|at| *at <= end) {
             assert!(at >= self.now, "a wake in the past");
             self.now = at;
-            // The shell's wait is over, and it waits again only when told.
-            self.wake_at = None;
             let did = self.did.len();
             self.run(Input::Time);
             if woken.replace(at) == Some(at) {
@@ -329,10 +324,6 @@ impl Rig {
             Effect::AbandonWork(number) => {
                 assert_eq!(self.work, Some(number), "the work begun last");
                 "abandon work".to_owned()
-            }
-            Effect::WakeAt(at) => {
-                self.wake_at = at;
-                return None;
             }
             Effect::Log(decision) => {
                 match decision {

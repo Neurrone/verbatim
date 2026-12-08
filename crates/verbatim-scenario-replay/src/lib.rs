@@ -494,6 +494,8 @@ impl Replay {
             self.note(format_args!("Core does {effect:?}"));
             self.effect(effect);
         }
+        // The shell's wait reads Core's next wake after each step.
+        self.wake_at = self.driver.next_due();
     }
 
     fn effect(&mut self, effect: Effect) {
@@ -540,10 +542,6 @@ impl Replay {
                     | ShellWork::MovePointer(_) => self.stop(work),
                 };
                 Input::Worked(number, Some(done))
-            }
-            Effect::WakeAt(at) => {
-                self.wake_at = at;
-                return;
             }
             // The replay's speaker reads no profiles; the trace notes the
             // stack told. The recording's start is its own readiness.
