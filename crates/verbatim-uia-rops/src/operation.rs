@@ -423,7 +423,15 @@ impl Operation {
         let executed = match &result {
             Ok(outcome) => outcome.get(counter).ok(),
             Err(Error::Failed(failure)) => failure.partial.get(counter).ok(),
-            Err(_) => None,
+            Err(
+                Error::Unavailable(_)
+                | Error::Import(_)
+                | Error::Unsupported(_)
+                | Error::Execute(_)
+                | Error::MissingResult(_)
+                | Error::ResultType { .. }
+                | Error::Uia(_),
+            ) => None,
         };
         counting::record(executed.and_then(|count| u32::try_from(count).ok()));
         result
