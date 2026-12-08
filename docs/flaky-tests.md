@@ -195,6 +195,10 @@ These are `.local_only` in the registry, each with its reason; the `e2e` job lea
   - How: "verbatim-e2e-leave-b-… terminal" was said 3 times more than once as the second window opened, where the scenario accepts at most 2.
   - Cause: Windows Terminal raises a second window's terminal focus under more than one runtime id, and both readers announce each repeat (`docs/parity/terminals.md`, "Windows and tabs"); this run raised one repeat more than the allowance, which counts the repeats seen in earlier runs rather than a rule of the application's.
   - Fix: the product phase's terminal reading in Core ([product phase](roadmap/product.md)), which reaches how a terminal's focus is announced; the allowance is not raised.
+- The first window's launch, on GitHub's runner: `windows_terminal_long_lines` (run 47689008984, 2026-12-06), `windows_terminal_commands` (run 47692268048, 2026-12-06) and `windows_terminal_control_flood` (run 47996508876, 2026-12-08, at cfdda2df4).
+  - How: "<title> terminal", "blank", "<title> terminal", "<title> terminal" was said where the launch accepts the repeats only before the first "blank".
+  - Cause: the same. In run 47996508876 the listener told Core of the terminal's UI Automation focus under runtime ids `[42,459512,4,4]` and `[14,3342902,0,0,0,4,4]` within 3 ms, the second three times (`flight-recorder.jsonl`), and the first announcement's line came before the repeats.
+  - Fix: as above.
 
 ## The outpost's hidden-dialog check of a field
 
