@@ -26,7 +26,6 @@ use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId
 
 use super::applications;
 use super::commands::{self, Chord, Emulated, Refused, Resolved};
-use super::cx::Cx;
 use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{GaveUp, NeverSent};
@@ -344,7 +343,8 @@ pub enum Defect {
 
 /// Core's reducer.
 pub struct Reducer {
-    cx: Cx,
+    /// What it and its running job take turns to use.
+    shared: Rc<RefCell<Shared>>,
 }
 
 /// What the reducer and its running job take turns to use.
@@ -520,7 +520,7 @@ impl Reducer {
         shared.queue(recorded.into());
         shared.run_peer(Peer::Outpost(own));
         Self {
-            cx: Cx::new(Rc::new(RefCell::new(shared))),
+            shared: Rc::new(RefCell::new(shared)),
         }
     }
 
@@ -543,7 +543,7 @@ impl Reducer {
         crate::ToChild,
         std::collections::BTreeSet<verbatim_model::peer::Id>,
     )> {
-        let mut shared = self.cx.shared.borrow_mut();
+        let mut shared = self.shared.borrow_mut();
         let pair = shared.core.links.pair(generation)?;
         let held = shared.tell_held(generation);
         let ids = held.ids.clone();
@@ -589,20 +589,21 @@ impl Reducer {
     /// Core's records, let go of before the next step.
     #[must_use]
     pub fn core(&self) -> Ref<'_, Core> {
-        Ref::map(self.cx.shared.borrow(), |shared| &shared.core)
+        Ref::map(self.shared.borrow(), |shared| &shared.core)
     }
 
     /// What a dump shows.
     #[must_use]
     pub fn dump(&self) -> Dump {
         let core = self.core();
+        // Between steps no job is polled, so the front is in the queue.
         let front = core.queue.front();
         let requests = core.links.requests().into_iter();
         Dump {
             front: front.and_then(Front::point),
-            awaited: front.and_then(|front| match front.run.waits {
+            awaited: front.and_then(|front| match front.turn.borrow().run.waits {
                 Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
-                Waits::Nothing { .. } | Waits::Work { .. } => None,
+                Waits::Nothing { .. } | Waits::Work { .. } | Waits::Paused { .. } => None,
             }),
             paused: core.queue.paused(),
             waiting: core.queue.len(),
@@ -621,9 +622,9 @@ impl Reducer {
 
     /// Takes `input` at `now`, and runs what it lets run.
     pub fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
-        self.cx.shared.borrow_mut().begin(input, now);
+        self.shared.borrow_mut().begin(input, now);
         self.run();
-        let mut shared = self.cx.shared.borrow_mut();
+        let mut shared = self.shared.borrow_mut();
         shared.write();
         std::mem::take(&mut shared.effects)
     }
@@ -740,8 +741,11 @@ impl Shared {
     /// The key that ran it, if the hook held it, is consumed and never sent,
     /// as a script NVDA found consumes its gesture (`inputCore.py` 646 to
     /// 648); the chord takes its place in the line.
-    pub(super) fn emulate(&mut self, emulated: &Emulated) -> Result<(), NeverSent> {
-        let key = self.core.queue.key();
+    pub(super) fn emulate(
+        &mut self,
+        key: Option<KeySeq>,
+        emulated: &Emulated,
+    ) -> Result<(), NeverSent> {
         // Its chord goes in the key line, as a job's own key does: after the
         // keys held ahead of it.
         if let Some(key) = key {
@@ -1140,12 +1144,11 @@ impl Shared {
         ending: Ending,
     ) {
         match out.owner {
-            Owner::Front(deliver) => {
+            Owner::Front(deliver, turn) => {
                 self.refused(from, deliver(ending).malformed);
-                if let Some(front) = self.core.queue.front_mut()
-                    && let Some(answered) = front.run.waits.answered()
-                {
-                    front.run.waits = answered;
+                let mut turn = turn.borrow_mut();
+                if let Some(answered) = turn.run.waits.answered() {
+                    turn.run.waits = answered;
                 }
             }
             Owner::Call(deliver) => {
@@ -1222,7 +1225,7 @@ impl Shared {
         reader: Reader,
         posed: Posed<T>,
         due: Option<Time>,
-        owner: fn(T) -> Owner,
+        owner: impl FnOnce(T) -> Owner,
     ) {
         let run = self.run_of(reader);
         let asked = run.and_then(|(to, pair)| {
@@ -1853,22 +1856,21 @@ impl Shared {
     }
     // What jobs do at once.
 
-    /// Speaks for the running job, after telling the speech root the stack
-    /// it is spoken under.
-    pub(super) fn say(&mut self, speech: Speech) -> UtteranceId {
+    /// Speaks for the running job, whose entry arrived when `latest_key` was
+    /// the newest key, after telling the speech root the stack it is spoken
+    /// under.
+    pub(super) fn say(&mut self, latest_key: KeySeq, speech: Speech) -> UtteranceId {
         self.tell_stack();
         let utterance = self.core.utterances.mint();
-        let front = self.core.queue.front();
-        let latest_key = front.map_or(KeySeq::NONE_YET, |front| front.latest_key);
         self.effects
             .push(Effect::Say(utterance, latest_key, speech));
         utterance
     }
 
     /// The same, and awaits the speech's marks.
-    pub(super) fn say_marked(&mut self, speech: Marked) -> Ticket {
+    pub(super) fn say_marked(&mut self, latest_key: KeySeq, speech: Marked) -> Ticket {
         let (speech, marks) = speech.apart();
-        let utterance = self.say(speech);
+        let utterance = self.say(latest_key, speech);
         self.core.utterances.expect(utterance, marks);
         self.ticket(Awaited::Utterance(utterance))
     }
@@ -1877,8 +1879,8 @@ impl Shared {
     /// it is about while `focus` names the commit held, so that a later
     /// commit drops it as stale; otherwise it is plain speech, as NVDA never cancels
     /// speech about an object that never had the focus.
-    pub(super) fn say_about(&mut self, focus: &FocusHandle, speech: Speech) {
-        let utterance = self.say(speech);
+    pub(super) fn say_about(&mut self, latest_key: KeySeq, focus: &FocusHandle, speech: Speech) {
+        let utterance = self.say(latest_key, speech);
         if let Some(subject) = self.core.focus.subject(focus) {
             self.core.utterances.about(utterance, subject);
         }
@@ -1907,25 +1909,26 @@ impl Shared {
         self.ticket(Awaited::Timer(timer))
     }
 
-    /// Sends the running job's key, if the hook holds it, then `chord`.
-    pub(super) fn press(&mut self, chord: Chord) -> Result<(), NeverSent> {
-        self.send_key()?;
+    /// Sends the running job's key `key`, if the hook holds it, then
+    /// `chord`.
+    pub(super) fn press(&mut self, key: Option<KeySeq>, chord: Chord) -> Result<(), NeverSent> {
+        self.send_key(key)?;
         self.effects.push(Effect::Press(chord));
         Ok(())
     }
 
-    /// Sends the running job's key.
-    pub(super) fn send_key(&mut self) -> Result<(), NeverSent> {
-        match self.pass_key() {
+    /// Sends the running job's key `key`, `None` when the hook held none.
+    pub(super) fn send_key(&mut self, key: Option<KeySeq>) -> Result<(), NeverSent> {
+        match self.pass_key(key) {
             Some(KeyState::Dropped) => Err(NeverSent),
             Some(KeyState::Held | KeyState::Sent) | None => Ok(()),
         }
     }
 
-    /// Sends the running job's key if the hook still holds it. What had become
-    /// of it, `None` if the hook never held it.
-    fn pass_key(&mut self) -> Option<KeyState> {
-        let key = self.core.queue.key()?;
+    /// Sends the running job's key `key` if the hook still holds it. What
+    /// had become of it, `None` if the hook never held it.
+    pub(super) fn pass_key(&mut self, key: Option<KeySeq>) -> Option<KeyState> {
+        let key = key?;
         let state = self.core.keys.state(key);
         let sent = self.core.keys.pass(key);
         self.send_keys(sent);

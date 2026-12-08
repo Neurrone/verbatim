@@ -55,29 +55,21 @@ pub(crate) struct EntryId(u64);
 /// A job's future. One that gives up says nothing, and its key goes.
 pub type Running = Pin<Box<dyn Future<Output = Result<(), GaveUp>>>>;
 
-/// A started entry's job, which its entry holds at the front or paused, so
-/// that no entry is there without its job. The reducer polls it through a
-/// second handle, outside Core's records, since the job uses them as it
-/// runs; that handle is the last, so the job goes with the records free.
-#[derive(Clone)]
-pub(crate) struct Task(Rc<RefCell<Running>>);
+/// A started entry's job, which its entry holds at the front, as it is
+/// polled or paused, so that no entry is there without its job. The reducer
+/// polls it with its entry taken out of the queue, outside Core's records,
+/// since the job uses them as it runs.
+pub(crate) struct Task(Running);
 
 impl Task {
     /// The task of `job`'s future.
     pub(super) fn new(running: Running) -> Self {
-        Self(Rc::new(RefCell::new(running)))
+        Self(running)
     }
 
     /// Runs its job to its next wait or its end.
-    pub(super) fn poll(&self, context: &mut Context<'_>) -> Poll<Result<(), GaveUp>> {
-        self.0.borrow_mut().as_mut().poll(context)
-    }
-
-    /// Takes its job out, to be let go of before its entry ends, since what
-    /// the job holds may use its entry; an ended job is left in its place.
-    pub(super) fn end(&self) -> Running {
-        let ended: Running = Box::pin(std::future::ready(Ok(())));
-        std::mem::replace(&mut *self.0.borrow_mut(), ended)
+    pub(super) fn poll(&mut self, context: &mut Context<'_>) -> Poll<Result<(), GaveUp>> {
+        self.0.as_mut().poll(context)
     }
 }
 
@@ -141,6 +133,10 @@ pub(super) enum Waits {
         began: Time,
         deliver: Worked,
     },
+    /// To leave the front, paused, as its poll ends: set by its pause call
+    /// alone, and taken by the reducer as the poll ends, so that a job in
+    /// the queue never holds it.
+    Paused { resume: Resume, runs: Pause },
 }
 
 impl Waits {
@@ -151,15 +147,7 @@ impl Waits {
             Self::Answer { began, .. } | Self::CaretWatch { began, .. } => {
                 Some(Self::Nothing { chain: Some(began) })
             }
-            Self::Nothing { .. } | Self::Work { .. } => None,
-        }
-    }
-
-    /// Ends a polled job's chain, as it pauses: a job pauses only from its
-    /// own poll, so no other wait is touched.
-    pub(super) const fn end_chain(&mut self) {
-        if let Self::Nothing { chain } = self {
-            *chain = None;
+            Self::Nothing { .. } | Self::Work { .. } | Self::Paused { .. } => None,
         }
     }
 }
@@ -170,28 +158,80 @@ impl std::fmt::Debug for Run {
             Waits::Nothing { .. } => "Run",
             Waits::Answer { .. } | Waits::CaretWatch { .. } => "Run(awaits an answer)",
             Waits::Work { .. } => "Run(awaits blocking work)",
+            Waits::Paused { .. } => "Run(pauses)",
         })
     }
 }
 
-/// The entry at the front, or one paused under it.
+/// What a pause runs before its job goes on.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Pause {
+    /// Every entry of the round: `Cx::run_pending`.
+    Round,
+    /// Only the waiting results of this watch: the focus job's pump.
+    Of(super::focus::WatchPump),
+}
+
+/// A started entry's whole state but its job, which the job, through its
+/// context, and the reducer, through the entry or a request the job awaits,
+/// share: so a job's calls act on its own turn, and no lookup of the front
+/// can miss it.
 #[derive(Debug)]
-pub(crate) struct Front {
+pub(crate) struct Turn {
     pub(super) latest_key: KeySeq,
     pub(super) key: Option<HeldKey>,
     pub(super) job: &'static str,
     /// Where it last waited, `None` until it has.
     pub(super) at: Option<&'static Location<'static>>,
     pub(super) run: Run,
+}
+
+impl Turn {
+    /// The number of its press's key, `None` when the hook held none.
+    pub(super) fn key(&self) -> Option<KeySeq> {
+        self.key.as_ref().map(HeldKey::number)
+    }
+
+    /// Where it waits, `None` until it has.
+    pub(super) fn point(&self) -> Option<WaitPoint> {
+        let job = self.job;
+        self.at.map(|at| WaitPoint { job, at })
+    }
+
+    /// Its job pauses at `at` while what `pause` runs runs, and goes on
+    /// when `resume` is told: the entry leaves the front as the job's poll
+    /// ends, which it awaits at once.
+    pub(super) fn pause(
+        &mut self,
+        at: &'static Location<'static>,
+        pause: Pause,
+        resume: Sender<()>,
+    ) {
+        self.at = Some(at);
+        self.run.waits = Waits::Paused {
+            resume: Resume(resume),
+            runs: pause,
+        };
+    }
+}
+
+/// An entry's turn, as its job and the reducer share it. No borrow of it is
+/// held across a call that can reach a job, as with `Shared`.
+pub(crate) type SharedTurn = Rc<RefCell<Turn>>;
+
+/// The entry at the front, polled, or paused under it. Its job is let go of
+/// before its turn, since what the job holds may use it.
+#[derive(Debug)]
+pub(crate) struct Front {
     /// Its job.
     pub(super) task: Task,
+    pub(super) turn: SharedTurn,
 }
 
 impl Front {
     /// Where it waits, `None` until it has.
     pub(super) fn point(&self) -> Option<WaitPoint> {
-        let job = self.job;
-        self.at.map(|at| WaitPoint { job, at })
+        self.turn.borrow().point()
     }
 }
 
@@ -316,14 +356,16 @@ impl Queue {
         Some(next)
     }
 
-    /// Puts an entry at the front.
+    /// Puts an entry at the front: one begun, or one polled that waits.
     pub(super) fn begin(&mut self, front: Front) {
         self.front = Some(front);
     }
 
-    /// Ends the front.
-    pub(super) fn end_front(&mut self) {
-        self.front = None;
+    /// Takes the front out, to be polled, if its job can go on.
+    pub(super) fn take_polled(&mut self) -> Option<Front> {
+        let front = self.front.as_ref()?;
+        let goes = matches!(front.turn.borrow().run.waits, Waits::Nothing { .. });
+        if goes { self.front.take() } else { None }
     }
 
     /// Takes the front and every paused entry out, to be dropped with the
@@ -335,30 +377,27 @@ impl Queue {
         self.front.take().into_iter().chain(paused).collect()
     }
 
-    /// Pauses the front, to run what waits now and nothing that arrives
-    /// later, which is a round.
-    pub(super) fn pause(&mut self, resume: Resume) {
+    /// Pauses `front`, polled, to run what its pause runs: for
+    /// [`Pause::Round`], what waits now and nothing that arrives later,
+    /// which is a round; for [`Pause::Of`], the waiting results of its watch
+    /// that arrived before now, and nothing else, the round widened to reach
+    /// them and set back as the job resumes. Nothing arrives between its
+    /// pause call and the end of its poll, as the job awaits its pause at
+    /// once.
+    pub(super) fn hold(&mut self, front: Front, resume: Resume, pause: Pause) {
+        let runs = match pause {
+            Pause::Round => Runs::Round,
+            Pause::Of(of) => Runs::Of {
+                of: of.of(),
+                before: self.round,
+            },
+        };
         self.round = self.last;
-        self.hold(resume, Runs::Round);
-    }
-
-    /// Pauses the front, to run the waiting results of `of` that arrived
-    /// before now, and nothing else. The round widens to reach them, and is
-    /// set back as the job resumes.
-    pub(super) fn pause_for(&mut self, of: super::focus::WatchPump, resume: Resume) {
-        let of = of.of();
-        let before = self.round;
-        self.round = self.last;
-        self.hold(resume, Runs::Of { of, before });
-    }
-
-    fn hold(&mut self, resume: Resume, runs: Runs) {
-        let paused = self.front.take().map(|front| Paused {
+        self.paused.push(Paused {
             front,
             resume,
             runs,
         });
-        self.paused.extend(paused);
     }
 
     /// Brings the last paused job back to the front once none of what it
@@ -396,18 +435,10 @@ impl Queue {
         self.waiting.len()
     }
 
-    /// The number of the running job's key, if the hook held it.
-    pub(crate) fn key(&self) -> Option<KeySeq> {
-        let front = self.front.as_ref()?;
-        front.key.as_ref().map(HeldKey::number)
-    }
-
+    /// The entry at the front between polls, which waits for something
+    /// outside: what reaches Core from outside may come with none.
     pub(super) const fn front(&self) -> Option<&Front> {
         self.front.as_ref()
-    }
-
-    pub(super) const fn front_mut(&mut self) -> Option<&mut Front> {
-        self.front.as_mut()
     }
 
     /// Where the paused jobs wait, the first to resume first.

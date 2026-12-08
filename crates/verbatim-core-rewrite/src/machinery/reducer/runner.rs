@@ -1,6 +1,7 @@
 //! The step-runner: polls the queue's jobs, one at a time, and judges what
 //! ends the front one's wait.
 
+use std::cell::RefCell;
 use std::panic::Location;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
@@ -17,9 +18,9 @@ use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Deliver, Halt, Owner, Posed};
-use crate::machinery::queue::{Entry, Front, Resume, Run, Task, Waits};
+use crate::machinery::queue::{Entry, Front, Run, SharedTurn, Task, Turn, Waits};
 #[cfg(feature = "sim")]
-use crate::machinery::reads::{Read, Reads};
+use crate::machinery::reads::Reads;
 use crate::machinery::settings::MultiPressTimeout;
 use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::after;
@@ -37,8 +38,9 @@ pub(in crate::machinery) type WaitsFor<F> =
 
 /// What the reducer does next.
 enum Next {
-    /// Goes on with the front entry's job.
-    Poll(Task),
+    /// Goes on with the front entry's job, taken out of the queue for its
+    /// poll.
+    Poll(Front),
     /// Looks again.
     Again,
     /// Nothing, until the next step.
@@ -49,44 +51,37 @@ impl Reducer {
     /// Runs jobs until the front one waits for something outside, or none
     /// is left.
     pub(super) fn run(&mut self) {
-        let shared = Rc::clone(&self.cx.shared);
+        let shared = Rc::clone(&self.shared);
         // A job is run on its first poll, with its front begun.
-        let task = move |job: Job| {
-            let cx = Cx::new(Rc::clone(&shared));
+        let task = move |job: Job, turn: SharedTurn| {
+            let cx = Cx::new(Rc::clone(&shared), turn);
             Task::new(Box::pin(async move { job.run(cx).await }))
         };
         loop {
-            let next = self.cx.shared.borrow_mut().next(&task);
+            let next = self.shared.borrow_mut().next(&task);
             match next {
-                Next::Poll(job) => self.poll(&job),
+                Next::Poll(front) => self.poll(front),
                 Next::Again => {}
                 Next::Idle => return,
             }
         }
     }
 
-    /// Runs the front entry's job to its next wait or its end. One that
-    /// ends goes with the state free and before its entry, since what it
-    /// holds may use its context.
-    fn poll(&mut self, job: &Task) {
+    /// Runs the front entry's job, which the poll holds, to its next wait or
+    /// its end. One that ends goes with the state free, and before its
+    /// turn, since what it holds may use its context.
+    fn poll(&mut self, mut front: Front) {
         #[cfg(feature = "sim")]
-        self.cx.shared.borrow_mut().judge_reads(Reads::resumed);
+        self.shared
+            .borrow_mut()
+            .judge_reads(&front.turn, Reads::resumed);
         let mut context = Context::from_waker(Waker::noop());
-        let over = match job.poll(&mut context) {
-            Poll::Ready(ended) => {
-                if let Err(why) = ended {
-                    self.cx.shared.borrow_mut().gave_up(why);
-                }
-                true
-            }
-            Poll::Pending => self.cx.shared.borrow_mut().strays(),
-        };
-        if over {
-            drop(job.end());
-            self.cx.shared.borrow_mut().core.queue.end_front();
+        let polled = front.task.poll(&mut context);
+        let ended = self.shared.borrow_mut().polled(front, polled);
+        if let Some(Front { task, turn }) = ended {
+            drop(task);
+            drop(turn);
         }
-        #[cfg(feature = "sim")]
-        self.cx.shared.borrow_mut().judge_reads(Reads::stopped);
     }
 }
 
@@ -94,42 +89,29 @@ impl Drop for Reducer {
     /// The started entries hold their jobs, and each job holds Core's
     /// records: they are dropped with the records free.
     fn drop(&mut self) {
-        let started = self.cx.shared.borrow_mut().core.queue.take_started();
+        let started = self.shared.borrow_mut().core.queue.take_started();
         drop(started);
     }
 }
 
 impl Shared {
     /// What the reducer does next; a job begun is made a task by `task`.
-    fn next(&mut self, task: &dyn Fn(Job) -> Task) -> Next {
+    fn next(&mut self, task: &dyn Fn(Job, SharedTurn) -> Task) -> Next {
         self.take_notices();
-        match self
-            .core
-            .queue
-            .front()
-            .map(|front| (&front.run.waits, &front.task))
-        {
-            Some((Waits::Nothing { .. }, job)) => Next::Poll(job.clone()),
-            Some(_) => {
-                if self.aborted() {
-                    Next::Again
-                } else {
-                    Next::Idle
-                }
-            }
-            None => {
-                if self.core.queue.resume() || self.start(task) {
-                    Next::Again
-                } else {
-                    Next::Idle
-                }
-            }
+        if let Some(front) = self.core.queue.take_polled() {
+            return Next::Poll(front);
         }
+        let more = if self.core.queue.front().is_some() {
+            self.aborted()
+        } else {
+            self.core.queue.resume() || self.start(task)
+        };
+        if more { Next::Again } else { Next::Idle }
     }
 
     /// Puts the next entry at the front, its job made a task by `task`;
     /// whether there was one.
-    fn start(&mut self, task: &dyn Fn(Job) -> Task) -> bool {
+    fn start(&mut self, task: &dyn Fn(Job, SharedTurn) -> Task) -> bool {
         let Some(next) = self.core.queue.next() else {
             return false;
         };
@@ -145,54 +127,79 @@ impl Shared {
                 .presses
                 .started(next.job.command(), self.core.now, timeout);
         }
-        let name = next.job.name();
-        self.core.queue.begin(Front {
+        let turn = Rc::new(RefCell::new(Turn {
             latest_key: next.latest_key,
             key: next.key,
-            job: name,
+            job: next.job.name(),
             at: None,
             run: Run {
                 waits: Waits::Nothing { chain: None },
                 #[cfg(feature = "sim")]
                 reads: Reads::default(),
             },
-            task: task(next.job),
-        });
+        }));
+        let task = task(next.job, Rc::clone(&turn));
+        self.core.queue.begin(Front { task, turn });
         true
     }
 
-    /// Whether the job that just stopped waits for nothing of its context's,
-    /// and so can never go on. A paused one has left the front.
-    fn strays(&mut self) -> bool {
-        let front = self.core.queue.front();
-        let strays = front.is_some_and(|front| matches!(front.run.waits, Waits::Nothing { .. }));
-        if strays {
-            self.log(Decision::Defect(Defect::StrayWait));
+    /// Moves the polled `front` on as `polled` says: one paused goes under
+    /// the front, and one that waits goes back to it. One that ended, or
+    /// that waits for nothing of its context's and so can never go on, is
+    /// given back to be let go of.
+    fn polled(&mut self, front: Front, polled: Poll<Result<(), GaveUp>>) -> Option<Front> {
+        if let Poll::Ready(ended) = polled {
+            if let Err(why) = ended {
+                self.gave_up(&front.turn.borrow(), why);
+            }
+            return Some(front);
         }
-        strays
+        // A pause ends the job's chain.
+        let waits = std::mem::replace(
+            &mut front.turn.borrow_mut().run.waits,
+            Waits::Nothing { chain: None },
+        );
+        match waits {
+            Waits::Paused { resume, runs } => {
+                #[cfg(feature = "sim")]
+                self.judge_reads(&front.turn, Reads::stopped);
+                self.core.queue.hold(front, resume, runs);
+                None
+            }
+            Waits::Nothing { .. } => {
+                self.log(Decision::Defect(Defect::StrayWait));
+                Some(front)
+            }
+            waits @ (Waits::Answer { .. } | Waits::CaretWatch { .. } | Waits::Work { .. }) => {
+                front.turn.borrow_mut().run.waits = waits;
+                #[cfg(feature = "sim")]
+                self.judge_reads(&front.turn, Reads::stopped);
+                self.core.queue.begin(front);
+                None
+            }
+        }
     }
 
-    /// The front job gave up, for this reason.
-    pub(in crate::machinery) fn gave_up(&mut self, why: GaveUp) {
+    /// The job of `turn` gave up, for this reason.
+    pub(in crate::machinery) fn gave_up(&mut self, turn: &Turn, why: GaveUp) {
         if let Some(no_place) = why.no_place() {
             self.log(Decision::Defect(Defect::Plan(PlanFault::no_place(
                 no_place,
             ))));
         }
-        if let Some(front) = self.core.queue.front() {
-            self.log(Decision::GaveUp(front.job, front.point(), why));
-        }
+        self.log(Decision::GaveUp(turn.job, turn.point(), why));
     }
 
-    // The front job's waits.
+    // The running job's waits, each written on its own turn.
 
-    /// Asks about `about` for the front job, which waits at `at` for `answer`, as
-    /// `waits` has it.
+    /// Asks about `about` for the job of `turn`, which waits at `at` for
+    /// `answer`, as `waits` has it.
     pub(in crate::machinery) fn ask_front<
         A: Send + 'static,
         F: From<Unanswered> + Send + 'static,
     >(
         &mut self,
+        turn: &SharedTurn,
         at: &'static Location<'static>,
         about: Thing,
         asked: Prepared<A, F>,
@@ -212,93 +219,65 @@ impl Shared {
                 let _ = answer.send(outcome);
             },
         );
-        let Some(front) = self.core.queue.front_mut() else {
-            return;
+        let began = {
+            let mut turn = turn.borrow_mut();
+            turn.at = Some(at);
+            let began = match turn.run.waits {
+                Waits::Nothing { chain: Some(began) } => began,
+                Waits::Nothing { .. }
+                | Waits::Answer { .. }
+                | Waits::CaretWatch { .. }
+                | Waits::Work { .. }
+                | Waits::Paused { .. } => self.core.now,
+            };
+            turn.run.waits = waits(number, began);
+            began
         };
-        front.at = Some(at);
-        let began = match front.run.waits {
-            Waits::Nothing { chain: Some(began) } => began,
-            Waits::Nothing { .. }
-            | Waits::Answer { .. }
-            | Waits::CaretWatch { .. }
-            | Waits::Work { .. } => self.core.now,
-        };
-        front.run.waits = waits(number, began);
-        self.ask_at(about.reader, posed, after(began, HANDLING_DEADLINE));
+        self.ask_at(turn, about.reader, posed, after(began, HANDLING_DEADLINE));
     }
 
-    /// Sends the front job's key, and asks `question` about `about`, unless
-    /// the program had the key already or never will.
+    /// Sends the key of the job of `turn`, and asks `question` about
+    /// `about`, unless the program had the key already or never will.
     pub(in crate::machinery) fn send_key_then_ask(
         &mut self,
+        turn: &SharedTurn,
         at: &'static Location<'static>,
         about: Thing,
         question: Prepared<Answers>,
         answer: Sender<Result<Answers, KeyEffect>>,
     ) {
-        let why = match self.pass_key() {
+        let key = turn.borrow().key();
+        let why = match self.pass_key(key) {
             Some(KeyState::Held) => {
                 let question = question.map_failure::<KeyEffect>();
                 let waits: WaitsFor<KeyEffect> = (
                     |number, began| Waits::CaretWatch { number, began },
                     |by| Some(KeyEffect::Ended(by)),
                 );
-                return self.ask_front(at, about, question, answer, waits);
+                return self.ask_front(turn, at, about, question, answer, waits);
             }
             Some(KeyState::Sent) | None => KeyEffect::KeySent,
             Some(KeyState::Dropped) => KeyEffect::NeverSent,
         };
-        if let Some(front) = self.core.queue.front_mut() {
-            front.at = Some(at);
-        }
+        turn.borrow_mut().at = Some(at);
         let _ = answer.send(Err(why));
     }
 
-    /// Pauses the front job, which waits at `at`, while what is pending runs.
-    pub(in crate::machinery) fn pause_front(
-        &mut self,
-        at: &'static Location<'static>,
-        resume: Sender<()>,
-    ) {
-        if let Some(front) = self.core.queue.front_mut() {
-            front.at = Some(at);
-            front.run.waits.end_chain();
-        }
-        #[cfg(feature = "sim")]
-        self.before_pause();
-        self.core.queue.pause(Resume(resume));
-    }
-
-    /// Pauses the front job, which waits at `at`, while the waiting results
-    /// of `of` run.
-    pub(in crate::machinery) fn pause_front_for(
-        &mut self,
-        at: &'static Location<'static>,
-        of: crate::machinery::focus::WatchPump,
-        resume: Sender<()>,
-    ) {
-        if let Some(front) = self.core.queue.front_mut() {
-            front.at = Some(at);
-            front.run.waits.end_chain();
-        }
-        #[cfg(feature = "sim")]
-        self.judge_reads(Reads::stopped);
-        self.core.queue.pause_for(of, Resume(resume));
-    }
-
-    /// Begins `work` for the front job, which waits at `at` for what
+    /// Begins `work` for the job of `turn`, which waits at `at` for what
     /// `deliver` hands it.
     pub(in crate::machinery) fn begin_work(
         &mut self,
+        turn: &SharedTurn,
         at: &'static Location<'static>,
         work: ShellWork,
         deliver: Worked,
     ) {
         let number = self.core.mint();
         let now = self.core.now;
-        if let Some(front) = self.core.queue.front_mut() {
-            front.at = Some(at);
-            front.run.waits = Waits::Work {
+        {
+            let mut turn = turn.borrow_mut();
+            turn.at = Some(at);
+            turn.run.waits = Waits::Work {
                 number,
                 began: now,
                 deliver,
@@ -308,38 +287,44 @@ impl Shared {
         self.effects.push(Effect::Work(number, work, not_after));
     }
 
-    /// Asks for the front entry, unless its chain's due time has passed or
-    /// something that ends its caret watch waits already.
-    fn ask_at(&mut self, reader: Reader, posed: Posed<Deliver<()>>, due: Time) {
-        let why = if let Some((number, by)) = self.ends_watch() {
+    /// Asks for the job of `turn`, unless its chain's due time has passed
+    /// or something that ends its caret watch waits already.
+    fn ask_at(&mut self, turn: &SharedTurn, reader: Reader, posed: Posed<Deliver<()>>, due: Time) {
+        let ends = self.ends_watch(&turn.borrow().run.waits);
+        let why = if let Some((number, by)) = ends {
             self.log(Decision::Aborted(number, by));
             Halt::Aborted(by)
         } else if due <= self.core.now {
             Unanswered::NotResponding.into()
         } else {
-            self.ask(reader, posed, Some(due), Owner::Front);
+            let turn = Rc::clone(turn);
+            self.ask(reader, posed, Some(due), move |deliver| {
+                Owner::Front(deliver, turn)
+            });
             return;
         };
         (posed.deliver)(Err(why));
-        if let Some(front) = self.core.queue.front_mut()
-            && let Some(answered) = front.run.waits.answered()
-        {
-            front.run.waits = answered;
+        let mut turn = turn.borrow_mut();
+        if let Some(answered) = turn.run.waits.answered() {
+            turn.run.waits = answered;
         }
     }
 
-    /// The caret watch the front entry waits for, with what ends it.
-    fn ends_watch(&self) -> Option<(RequestNumber, AbortedBy)> {
-        let Waits::CaretWatch { number, .. } = self.core.queue.front()?.run.waits else {
+    /// The caret watch a job whose wait is `waits` waits for, with what
+    /// ends it.
+    fn ends_watch(&self, waits: &Waits) -> Option<(RequestNumber, AbortedBy)> {
+        let Waits::CaretWatch { number, .. } = *waits else {
             return None;
         };
         Some((number, self.core.queue.ends_watch()?))
     }
 
     /// Ends the front entry's caret watch if something that waits ends it;
-    /// whether it did.
+    /// whether it did. It runs between polls.
     fn aborted(&mut self) -> bool {
-        let Some((number, by)) = self.ends_watch() else {
+        let front = self.core.queue.front();
+        let ends = front.and_then(|front| self.ends_watch(&front.turn.borrow().run.waits));
+        let Some((number, by)) = ends else {
             return false;
         };
         self.log(Decision::Aborted(number, by));
@@ -347,24 +332,37 @@ impl Shared {
         true
     }
 
+    /// Blocking work `number` ended. It is an input, taken between polls,
+    /// which can come with no job running or with another awaiting: that is
+    /// logged as late.
     pub(super) fn worked(&mut self, number: RequestNumber, done: Option<WorkDone>) {
         let front = self.core.queue.front();
-        match front.map(|front| &front.run.waits) {
-            Some(Waits::Work {
-                number: awaited, ..
-            }) if *awaited == number => {
-                self.work_ended(done.ok_or(WorkFailed::NotStarted));
-            }
-            _ => self.log(Decision::Late(number)),
+        let awaits = front.is_some_and(|front| {
+            matches!(
+                front.turn.borrow().run.waits,
+                Waits::Work { number: awaited, .. } if awaited == number
+            )
+        });
+        if awaits {
+            self.work_ended(done.ok_or(WorkFailed::NotStarted));
+        } else {
+            self.log(Decision::Late(number));
         }
     }
 
+    /// Hands the front entry's blocking work its ending, if it awaits one.
+    /// It runs between polls, from an input or the check's answer, which can
+    /// come with no job running.
     pub(super) fn work_ended(&mut self, ending: Result<WorkDone, WorkFailed>) {
-        if let Some(front) = self.core.queue.front_mut()
-            && matches!(front.run.waits, Waits::Work { .. })
+        let Some(front) = self.core.queue.front() else {
+            return;
+        };
+        let mut turn = front.turn.borrow_mut();
+        if matches!(turn.run.waits, Waits::Work { .. })
             && let Waits::Work { deliver, .. } =
-                std::mem::replace(&mut front.run.waits, Waits::Nothing { chain: None })
+                std::mem::replace(&mut turn.run.waits, Waits::Nothing { chain: None })
         {
+            drop(turn);
             deliver(ending);
         }
     }
@@ -373,24 +371,15 @@ impl Shared {
 /// The world-change check.
 #[cfg(feature = "sim")]
 impl Shared {
-    /// Has the front job's reads judged by Core, without its waiting line:
-    /// what a job reads of that says what to do next, as whether to pump.
-    fn judge_reads(&mut self, judge: impl FnOnce(&mut Reads, &crate::Core)) {
-        let Some(front) = self.core.queue.front_mut() else {
-            return;
-        };
-        let mut reads = std::mem::take(&mut front.run.reads);
+    /// Has the reads of the job of `turn` judged by Core, without its
+    /// waiting line: what a job reads of that says what to do next, as
+    /// whether to pump.
+    fn judge_reads(&mut self, turn: &SharedTurn, judge: impl FnOnce(&mut Reads, &crate::Core)) {
+        let mut reads = std::mem::take(&mut turn.borrow_mut().run.reads);
         let line = std::mem::take(self.core.queue.line());
         judge(&mut reads, &self.core);
         *self.core.queue.line() = line;
-        if let Some(front) = self.core.queue.front_mut() {
-            front.run.reads = reads;
-        }
-    }
-
-    /// The front job is about to pump.
-    fn before_pause(&mut self) {
-        self.judge_reads(Reads::stopped);
+        turn.borrow_mut().run.reads = reads;
     }
 
     /// Counts a job's call, to fail a step that never ends.
@@ -400,37 +389,24 @@ impl Shared {
         assert_ne!(self.calls, MOST_CALLS, "a step never ends");
     }
 
-    /// Keeps the front job's read `read`.
-    pub(in crate::machinery) fn keep_read(&mut self, read: Read) {
-        if let Some(front) = self.core.queue.front_mut() {
-            front.run.reads.made(read);
-        }
-    }
-
-    /// Logs a decision the front job made at `at` after a wait, which is no
-    /// first turn's ([`Cx::decide`]).
-    #[cfg(feature = "sim")]
+    /// Logs a decision the job of `turn` made at `at` after a wait, which
+    /// is no first turn's ([`Cx::decide`]).
     pub(in crate::machinery) fn check_decided(
         &mut self,
+        turn: &Turn,
         at: &'static std::panic::Location<'static>,
     ) {
-        let point = self
-            .core
-            .queue
-            .front()
-            .and_then(super::super::queue::Front::point);
+        let point = turn.point();
         if point.is_some() {
             self.log(Decision::Defect(Defect::DecidedLate(at, point)));
         }
     }
 
-    /// Logs what the front job, which acts, carried across its last wait.
-    pub(in crate::machinery) fn log_carried(&mut self) {
-        let Some(front) = self.core.queue.front_mut() else {
-            return;
-        };
-        let (carried, point) = (front.run.reads.carried(), front.point());
-        for at in carried {
+    /// Logs what the job of `turn`, which acts, carried across its last
+    /// wait.
+    pub(in crate::machinery) fn log_carried(&mut self, turn: &mut Turn) {
+        let point = turn.point();
+        for at in turn.run.reads.carried() {
             self.log(Decision::Defect(Defect::Carried(at, point)));
         }
     }

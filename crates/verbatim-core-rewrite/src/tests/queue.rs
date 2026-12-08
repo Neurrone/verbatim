@@ -202,6 +202,42 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     );
 }
 
+/// A job that resumes from a pump and then asks waits on its own turn: at
+/// its ask, for its own request, and no longer paused.
+#[test]
+fn a_job_that_asks_after_its_pump_waits_at_its_ask() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    assert_eq!(
+        rig.probe(|mut cx| async move {
+            cx.queue(holding());
+            cx.run_pending(&Pressed::fixture()).await;
+            ask(cx, APP, 2).await
+        }),
+        ["ask 40 Activate"]
+    );
+    let first = rig.last(APP);
+    assert_eq!(rig.reducer.dump().awaited(), Some(first));
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    let second = rig.last(APP);
+    assert_ne!(first, second);
+    let dump = rig.reducer.dump();
+    let front = dump.front().expect("a job runs");
+    assert_eq!(front.job(), "probe");
+    assert_eq!(
+        front.at().file(),
+        super::RIG_FILE,
+        "it waits in `ask`: {front:?}"
+    );
+    assert_eq!(dump.paused(), []);
+    assert_eq!(dump.awaited(), Some(second));
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    assert_eq!(rig.reducer.dump().front(), None);
+}
+
 #[test]
 fn a_job_waiting_on_anything_but_its_context_is_ended() {
     let mut rig = Rig::new();

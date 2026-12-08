@@ -39,14 +39,23 @@ The reducer's state is `Shared`, which the reducer and each job's `Cx` hold
 together. They are on one thread and take turns, and `Cx::with`, through which
 every call goes, borrows it for that call alone. No code that has a `Cx` runs
 meanwhile: a closure given to `change` is `Send`, which a `Cx` is not, and a
-function given to `read` captures nothing. A job's future is its entry's
-`Task`, held by the entry at the front or paused, so no entry is there without
-its job; the reducer polls it through a second handle, outside `Shared`, so a
-job may use its `Cx` from its first line until it has let go of all it holds,
-and an ended job is let go of before its entry ends. The started entries are
-dropped as the reducer goes, with `Shared` free.
+function given to `read` captures nothing. A started entry is a `Front`: its
+job's future, its `Task`, and its `Turn`, everything else of the entry (its
+job's name, its `latest_key`, its held key, where it last waited and what it
+waits for). The job's `Cx` and the entry share the turn, and so does a
+request the job awaits (`Owner::Front`), so each of the job's calls, and an
+answer, acts on the job's own turn, with no lookup of the front that could
+miss. The reducer takes the front out of the queue to poll it, outside
+`Shared`, so a job may use its `Cx` from its first line until it has let go
+of all it holds, and an ended job is let go of before its turn. As the poll
+ends, the reducer moves the entry by value: an ended one goes, a paused one
+goes under the front (`Queue::hold`), and one that waits goes back to the
+front. The started entries are dropped as the reducer goes, with `Shared`
+free. What reaches Core from outside between polls (a work result, the
+hung-window check's answer, an abort) reads the front in the queue, where no
+job may be running.
 
-A wait leaves the function pending and says in the queue what it waits for. A
+A wait leaves the function pending and says in its turn what it waits for. A
 job that is pending and waits for nothing there is ended as a defect.
 
 Each call that can fail has its own failure type, holding only what that call

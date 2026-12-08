@@ -19,6 +19,7 @@ use verbatim_model::peer::{
     ToListener, ToUnassignedOutpost, Unanswered,
 };
 
+use super::queue::SharedTurn;
 use super::reducer::Effect;
 use super::tickets::{Due, Notice, Ticket, after};
 use crate::core::NotSend;
@@ -598,8 +599,8 @@ pub(super) fn batch(
 
 /// Who awaits a request.
 pub(crate) enum Owner {
-    /// The front entry.
-    Front(Deliver<()>),
+    /// The running job, whose turn its answer ends.
+    Front(Deliver<()>, SharedTurn),
     /// The record with its ticket.
     Call(Deliver<Job>),
     /// The same, of a watch.
@@ -650,7 +651,7 @@ impl Out {
 impl fmt::Debug for Out {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self.owner {
-            Owner::Front(_) => "Out(front)",
+            Owner::Front(..) => "Out(front)",
             Owner::Call(_) => "Out(call)",
             Owner::Watch(_) => "Out(watch)",
             Owner::Ping(_) => "Out(ping)",

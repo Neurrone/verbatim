@@ -127,15 +127,7 @@ impl Core {
         &self.peers
     }
 
-    /// What became of the running job's key, `None` if the hook held none. Only
-    /// a test or a replay asks: a job learns it as it sends the key.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub fn key_state(&self) -> Option<crate::KeyState> {
-        Some(self.keys.state(self.queue.key()?))
-    }
-
-    /// The keys not yet sent to the program, as [`Core::key_state`].
+    /// The keys not yet sent to the program, as [`crate::Cx::key_state`].
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
     pub const fn keys(&self) -> &KeyLine {

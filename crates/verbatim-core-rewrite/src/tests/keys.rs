@@ -14,7 +14,7 @@ use verbatim_model::{GestureId, KeySeq};
 use super::Did;
 use super::{APP, OTHER, Rig, activated, ask, at, says};
 use crate::probe::{self, Job};
-use crate::{Core, Cx, Defect, Input, KeySpeech, KeyState, Peer, Press};
+use crate::{Cx, Defect, Input, KeySpeech, KeyState, Peer, Press};
 
 fn stroke(vk: u16) -> Stroke {
     Stroke {
@@ -59,7 +59,7 @@ pub(super) fn press(rig: &mut Rig, key: u16, job: Job) -> Did {
 fn caret() -> Job {
     Job::new("caret", |mut cx: Cx| async move {
         let _ = cx.ask(&at(APP, 1), super::plan().0).await;
-        let state = cx.read(Core::key_state);
+        let state = cx.key_state();
         let state = state.expect("it is held");
         let _ = cx.send_key();
         cx.call(&at(OTHER, 1), super::plan().0, probe::answered)
@@ -167,7 +167,7 @@ fn a_job_that_ends_sends_no_key_held_before_its_own() {
     let mut rig = busy();
     let pumps = Job::new("pumps", |mut cx: Cx| async move {
         cx.run_pending(&Pressed::fixture()).await;
-        let state = cx.read(Core::key_state);
+        let state = cx.key_state();
         cx.say(format!("{state:?}"));
         Ok(())
     });
@@ -459,7 +459,7 @@ fn an_emulated_chord_never_overtakes_a_key_held_ahead_of_it() {
     let mut rig = busy();
     let pumps = Job::new("pumps", |mut cx: Cx| async move {
         cx.run_pending(&Pressed::fixture()).await;
-        let state = cx.read(Core::key_state);
+        let state = cx.key_state();
         cx.say(format!("{state:?}"));
         Ok(())
     });

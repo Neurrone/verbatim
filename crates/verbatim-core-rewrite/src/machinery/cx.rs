@@ -26,7 +26,7 @@ use super::failure::{KeyEffect, NeverSent, WorkFailed};
 use super::focus::{FocusAfterKey, FocusGeneration, FocusHandle, FocusPlan};
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
-use super::queue::Waits;
+use super::queue::{Pause, SharedTurn, Waits};
 use super::reducer::Shared;
 use super::reducer::runner::WaitsFor;
 use super::speech::{Marked, Speech};
@@ -53,11 +53,13 @@ pub trait Readable: fmt::Debug + Send + 'static {}
 #[cfg(feature = "sim")]
 impl<T: fmt::Debug + Send + 'static> Readable for T {}
 
-/// A job's context, and the reducer's own. They are on one thread and take
+/// A job's context. The job and the reducer are on one thread and take
 /// turns, and no code that has a context runs while the state is borrowed:
 /// what is run then is `Send` or captures nothing, and a context is neither.
 pub struct Cx {
     pub(super) shared: Rc<RefCell<Shared>>,
+    /// The job's own turn, on which its calls act.
+    turn: SharedTurn,
     /// The events the job runs, nested in one another.
     pub(super) nesting: Nesting,
 }
@@ -146,10 +148,11 @@ const fn captures_nothing<F>() {
 }
 
 impl Cx {
-    /// A job's context on `shared`.
-    pub(super) fn new(shared: Rc<RefCell<Shared>>) -> Self {
+    /// A job's context on `shared`, its turn `turn`.
+    pub(super) fn new(shared: Rc<RefCell<Shared>>, turn: SharedTurn) -> Self {
         Self {
             shared,
+            turn,
             nesting: Nesting::default(),
         }
     }
@@ -158,15 +161,25 @@ impl Cx {
     /// let go of ended, and then has the speech process told the profile
     /// stack if what it did changed it.
     pub(super) fn with<T>(&self, acts: bool, run: impl FnOnce(&mut Shared) -> T) -> T {
+        self.with_turn(acts, |shared, _turn| run(shared))
+    }
+
+    /// Runs `run` on the reducer's state and the job's own turn, as
+    /// [`Cx::with`] does.
+    pub(super) fn with_turn<T>(
+        &self,
+        acts: bool,
+        run: impl FnOnce(&mut Shared, &SharedTurn) -> T,
+    ) -> T {
         let mut shared = self.shared.borrow_mut();
         #[cfg(feature = "sim")]
         shared.count_call();
         if acts {
             shared.take_notices();
             #[cfg(feature = "sim")]
-            shared.log_carried();
+            shared.log_carried(&mut self.turn.borrow_mut());
         }
-        let done = run(&mut shared);
+        let done = run(&mut shared, &self.turn);
         if acts {
             shared.tell_stack();
         }
@@ -174,9 +187,13 @@ impl Cx {
     }
 
     /// Waits for what `begin` has the reducer send.
-    async fn wait<T>(&mut self, acts: bool, begin: impl FnOnce(&mut Shared, Sender<T>)) -> T {
+    async fn wait<T>(
+        &mut self,
+        acts: bool,
+        begin: impl FnOnce(&mut Shared, &SharedTurn, Sender<T>),
+    ) -> T {
         let (answer, answered) = channel();
-        self.with(acts, |shared| begin(shared, answer));
+        self.with_turn(acts, |shared, turn| begin(shared, turn, answer));
         Reply(answered).await
     }
 
@@ -208,10 +225,15 @@ impl Cx {
         const { captures_nothing::<F>() }
         #[cfg(feature = "sim")]
         let at = Location::caller();
-        self.with(false, |shared| {
+        self.with_turn(false, |shared, turn| {
             let found = read(&shared.core, &of);
             #[cfg(feature = "sim")]
-            shared.keep_read(super::reads::Read::new(at, read, of));
+            turn.borrow_mut()
+                .run
+                .reads
+                .made(super::reads::Read::new(at, read, of));
+            #[cfg(not(feature = "sim"))]
+            let _ = turn;
             found
         })
     }
@@ -230,10 +252,22 @@ impl Cx {
         const { captures_nothing::<F>() }
         #[cfg(feature = "sim")]
         let at = Location::caller();
-        self.with(false, |shared| {
+        self.with_turn(false, |shared, turn| {
             #[cfg(feature = "sim")]
-            shared.check_decided(at);
+            shared.check_decided(&turn.borrow(), at);
+            #[cfg(not(feature = "sim"))]
+            let _ = turn;
             read(&shared.core, of)
+        })
+    }
+
+    /// What became of the job's key, `None` if the hook held none. Only a
+    /// test or a replay asks: a job learns it as it sends the key.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn key_state(&self) -> Option<crate::KeyState> {
+        self.with_turn(false, |shared, turn| {
+            Some(shared.core.keys().state(turn.borrow().key()?))
         })
     }
 
@@ -245,9 +279,9 @@ impl Cx {
     /// Speaks, unless there is nothing to say.
     pub fn say(&mut self, speech: impl Into<Speech>) {
         let speech = speech.into();
-        self.with(true, |shared| {
+        self.with_turn(true, |shared, turn| {
             if !speech.is_empty() {
-                shared.say(speech);
+                shared.say(turn.borrow().latest_key, speech);
             }
         });
     }
@@ -259,9 +293,9 @@ impl Cx {
     /// Speech about a commit no longer held is plain.
     pub fn say_about(&mut self, focus: &FocusHandle, speech: impl Into<Speech>) {
         let speech = speech.into();
-        self.with(true, |shared| {
+        self.with_turn(true, |shared, turn| {
             if !speech.is_empty() {
-                shared.say_about(focus, speech);
+                shared.say_about(turn.borrow().latest_key, focus, speech);
             }
         });
     }
@@ -275,15 +309,17 @@ impl Cx {
         speech: impl Into<Speech>,
     ) {
         let speech = speech.into();
-        self.with(true, |shared| {
+        self.with_turn(true, |shared, turn| {
             change(&mut shared.core);
-            shared.say(speech);
+            shared.say(turn.borrow().latest_key, speech);
         });
     }
 
     /// Speaks, and queues the job of each mark once speech reaches it.
     pub fn say_marked(&mut self, speech: Marked) -> Unkept<'_> {
-        let ticket = self.with(true, |shared| shared.say_marked(speech));
+        let ticket = self.with_turn(true, |shared, turn| {
+            shared.say_marked(turn.borrow().latest_key, speech)
+        });
         let cx = Lent(self);
         Unkept { cx, ticket }
     }
@@ -303,7 +339,7 @@ impl Cx {
     /// Only when the key will never reach the program. One already sent, late
     /// or by this job, and one never held are no failure.
     pub fn send_key(&mut self) -> Result<(), NeverSent> {
-        self.with(true, Shared::send_key)
+        self.with_turn(true, |shared, turn| shared.send_key(turn.borrow().key()))
     }
 
     /// Has the program sent `chord`, as NVDA's `gesture.send()` of a gesture
@@ -318,7 +354,9 @@ impl Cx {
     // TODO(port): also when the input desktop is not the user's, once Core
     // is told of the secure desktop.
     pub fn press(&mut self, chord: Chord) -> Result<(), NeverSent> {
-        self.with(true, |shared| shared.press(chord))
+        self.with_turn(true, |shared, turn| {
+            shared.press(turn.borrow().key(), chord)
+        })
     }
 
     /// Runs a user's map entry's emulation: what its gesture resolves to now
@@ -329,7 +367,9 @@ impl Cx {
     ///
     /// As [`Cx::press`], when the chord is sent.
     pub(in crate::machinery) fn emulate(&mut self, emulated: &Emulated) -> Result<(), NeverSent> {
-        self.with(true, |shared| shared.emulate(emulated))
+        self.with_turn(true, |shared, turn| {
+            shared.emulate(turn.borrow().key(), emulated)
+        })
     }
 
     /// Sends the job's key as [`Cx::send_key`] does, and asks `question` of
@@ -346,8 +386,8 @@ impl Cx {
     ) -> impl Future<Output = Result<Answers, KeyEffect>> {
         let at = Location::caller();
         let (about, question) = question.prepare();
-        self.wait(true, move |shared, answer| {
-            shared.send_key_then_ask(at, about, question, answer);
+        self.wait(true, move |shared, turn, answer| {
+            shared.send_key_then_ask(turn, at, about, question, answer);
         })
     }
 
@@ -463,9 +503,9 @@ impl Cx {
         about: Thing,
         asked: Prepared<A, F>,
     ) -> impl Future<Output = Result<A, F>> {
-        self.wait(true, move |shared, answer| {
+        self.wait(true, move |shared, turn, answer| {
             let waits: WaitsFor<F> = (|number, began| Waits::Answer { number, began }, |_by| None);
-            shared.ask_front(at, about, asked, answer, waits);
+            shared.ask_front(turn, at, about, asked, answer, waits);
         })
     }
 
@@ -488,7 +528,9 @@ impl Cx {
     #[track_caller]
     pub fn run_pending(&mut self, _command: &Pressed) -> impl Future<Output = ()> {
         let at = Location::caller();
-        self.wait(false, move |shared, answer| shared.pause_front(at, answer))
+        self.wait(false, move |_shared, turn, answer| {
+            turn.borrow_mut().pause(at, Pause::Round, answer);
+        })
     }
 
     /// Runs the waiting items of the watch `of` that were queued before this
@@ -501,8 +543,8 @@ impl Cx {
         of: super::focus::WatchPump,
     ) -> impl Future<Output = ()> {
         let at = Location::caller();
-        self.wait(false, move |shared, answer| {
-            shared.pause_front_for(at, of, answer);
+        self.wait(false, move |_shared, turn, answer| {
+            turn.borrow_mut().pause(at, Pause::Of(of), answer);
         })
     }
 
@@ -516,7 +558,7 @@ impl Cx {
     ) -> impl Future<Output = Result<W::Done, WorkFailed>> {
         let at = Location::caller();
         let work = work.work();
-        self.wait(true, move |shared, answer| {
+        self.wait(true, move |shared, turn, answer| {
             let deliver: Worked = Box::new(move |outcome| {
                 let outcome = outcome.and_then(|done| match done {
                     WorkDone::Failed => Err(WorkFailed::Failed),
@@ -530,7 +572,7 @@ impl Cx {
                 });
                 let _ = answer.send(outcome);
             });
-            shared.begin_work(at, work, deliver);
+            shared.begin_work(turn, at, work, deliver);
         })
     }
 }
