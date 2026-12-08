@@ -209,6 +209,27 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
 }
 
 #[test]
+fn a_choice_replaces_the_one_before_and_a_trigger_moves_to_its_new_profile() {
+    let mut settings = Settings::new(&ReaderSettings::default());
+    let line = [told("notepad")];
+    let read = |settings: &Settings| settings.stack(false, line.iter());
+    settings.add(name("first"), words(TypingEcho::Off), vec![app("notepad")]);
+    settings.add(name("second"), words(TypingEcho::Always), vec![]);
+    settings.choose(Some(&name("first"))).expect("a profile");
+    settings.choose(Some(&name("second"))).expect("a profile");
+    assert_eq!(read(&settings), stack(&["second", "first"]));
+    // The program's trigger, given to another profile, leaves the first.
+    settings.add(name("other"), Profile::default(), vec![app("notepad")]);
+    assert_eq!(read(&settings), stack(&["second", "other"]));
+    // A profile added again keeps the choice and its triggers.
+    settings.add(name("second"), words(TypingEcho::Off), vec![]);
+    settings.add(name("other"), Profile::default(), vec![app("notepad")]);
+    assert_eq!(read(&settings), stack(&["second", "other"]));
+    settings.choose(None).expect("none");
+    assert_eq!(read(&settings), stack(&["other"]));
+}
+
+#[test]
 fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
     let mut rig = with_programs(&[
         ("notepad", words(TypingEcho::Always)),

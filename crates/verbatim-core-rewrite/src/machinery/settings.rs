@@ -212,27 +212,25 @@ pub(crate) enum Hold {
 pub struct Settings {
     /// The settings file's values, under every profile.
     base: Profile,
-    /// Every profile, by name, with what enters it, so that no name kept
-    /// elsewhere has to be looked up again.
-    profiles: BTreeMap<ProfileName, Entered>,
+    /// Every profile, with its name, at the place its [`Key`] names.
+    profiles: Vec<(ProfileName, Profile)>,
+    /// Each program name's profile, one per name, as NVDA's one profile
+    /// per trigger.
+    apps: BTreeMap<Executable, Key>,
+    /// Say-all's profile.
+    say_all: Option<Key>,
+    /// The profile the user chose.
+    chosen: Option<Key>,
     /// Whether the application names are held.
     hold: Hold,
     _not_send: NotSend,
 }
 
-/// A profile's values and what enters it: each trigger, held by one
-/// profile at most, as NVDA's one profile per trigger, and the user's
-/// choice, held by one at most.
-#[derive(Debug)]
-struct Entered {
-    values: Profile,
-    /// The program names that enter it.
-    apps: Vec<Executable>,
-    /// Whether say-all enters it.
-    say_all: bool,
-    /// Whether the user chose it.
-    chosen: bool,
-}
+/// A profile's place in [`Settings::profiles`]. One is made only from a
+/// place a profile was pushed at or found at, and none is removed, so a
+/// key always indexes its profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Key(usize);
 
 /// What enters a layer of the stack.
 #[derive(Clone, Copy, Debug)]
@@ -243,17 +241,6 @@ enum Enters<'a> {
     SayAll,
     /// A program's name.
     App(&'a Executable),
-}
-
-impl Enters<'_> {
-    /// Whether it enters `entered`.
-    fn enters(self, entered: &Entered) -> bool {
-        match self {
-            Self::Chosen => entered.chosen,
-            Self::SayAll => entered.say_all,
-            Self::App(app) => entered.apps.contains(app),
-        }
-    }
 }
 
 /// A trigger for a profile, as the test or the future settings file gives
@@ -277,7 +264,10 @@ impl Settings {
     pub(crate) fn new(file: &ReaderSettings) -> Self {
         Self {
             base: Profile::base(file),
-            profiles: BTreeMap::new(),
+            profiles: Vec::new(),
+            apps: BTreeMap::new(),
+            say_all: None,
+            chosen: None,
             hold: Hold::FromLine,
             _not_send: NotSend::default(),
         }
@@ -288,46 +278,40 @@ impl Settings {
     /// NVDA's one profile per trigger.
     #[cfg(test)]
     pub(crate) fn add(&mut self, name: ProfileName, values: Profile, triggers: Vec<Trigger>) {
-        // A profile added again keeps its triggers and its choice.
-        let mut entered = match self.profiles.remove(&name) {
-            Some(held) => Entered { values, ..held },
-            None => Entered {
-                values,
-                apps: Vec::new(),
-                say_all: false,
-                chosen: false,
-            },
+        // A profile added again keeps its place, so its triggers and the
+        // choice.
+        let held = self.profiles.iter().position(|(held, _)| *held == name);
+        let key = if let Some(at) = held {
+            *self.profile_mut(Key(at)) = values;
+            Key(at)
+        } else {
+            self.profiles.push((name, values));
+            Key(self.profiles.len() - 1)
         };
         for trigger in triggers {
-            for other in self.profiles.values_mut() {
-                match &trigger {
-                    Trigger::App(app) => other.apps.retain(|held| held != app),
-                    Trigger::SayAll => other.say_all = false,
-                }
-            }
             match trigger {
-                Trigger::App(app) => entered.apps.push(app),
-                Trigger::SayAll => entered.say_all = true,
+                Trigger::App(app) => {
+                    self.apps.insert(app, key);
+                }
+                Trigger::SayAll => self.say_all = Some(key),
             }
         }
-        self.profiles.insert(name, entered);
     }
 
-    /// The user chooses `name`, or none.
+    /// The user chooses `name`, or none, in place of any choice before.
     ///
     /// # Errors
     ///
     /// If no profile has the name; the choice is then left.
     #[cfg(test)]
     pub(crate) fn choose(&mut self, name: Option<&ProfileName>) -> Result<(), NoProfile> {
-        if let Some(name) = name
-            && !self.profiles.contains_key(name)
-        {
-            return Err(NoProfile(name.clone()));
-        }
-        for (held, entered) in &mut self.profiles {
-            entered.chosen = name == Some(held);
-        }
+        self.chosen = match name {
+            None => None,
+            Some(name) => {
+                let at = self.profiles.iter().position(|(held, _)| held == name);
+                Some(Key(at.ok_or_else(|| NoProfile(name.clone()))?))
+            }
+        };
         Ok(())
     }
 
@@ -351,18 +335,54 @@ impl Settings {
         std::iter::once(Enters::Chosen).chain(said).chain(apps)
     }
 
-    /// The layers over the base, newest first, with repeats, in
+    /// The profile `enters` enters, if any.
+    fn key(&self, enters: Enters<'_>) -> Option<Key> {
+        match enters {
+            Enters::Chosen => self.chosen,
+            Enters::SayAll => self.say_all,
+            Enters::App(app) => self.apps.get(app).copied(),
+        }
+    }
+
+    /// The layers' keys over the base, newest first, with repeats, in
     /// [`order`](Self::order).
+    fn keys<'a>(
+        &'a self,
+        say_all: bool,
+        line: impl Iterator<Item = &'a AppName> + 'a,
+    ) -> impl Iterator<Item = Key> + 'a {
+        Self::order(&self.hold, say_all, line).filter_map(|enters| self.key(enters))
+    }
+
+    /// The layers over the base, newest first, with repeats.
     fn layers<'a>(
         &'a self,
         say_all: bool,
         line: impl Iterator<Item = &'a AppName> + 'a,
     ) -> impl Iterator<Item = (&'a ProfileName, &'a Profile)> + 'a {
-        let profiles = &self.profiles;
-        Self::order(&self.hold, say_all, line).filter_map(move |enters| {
-            let found = profiles.iter().find(|(_, entered)| enters.enters(entered));
-            found.map(|(name, entered)| (name, &entered.values))
+        let keys = self.keys(say_all, line);
+        keys.map(|key| {
+            let (name, values) = self.profile(key);
+            (name, values)
         })
+    }
+
+    /// The profile `key` names, which it always does (see [`Key`]).
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a key is made only from a profile's place, and none is removed"
+    )]
+    fn profile(&self, Key(at): Key) -> &(ProfileName, Profile) {
+        &self.profiles[at]
+    }
+
+    /// [`profile`](Self::profile), to write.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a key is made only from a profile's place, and none is removed"
+    )]
+    fn profile_mut(&mut self, Key(at): Key) -> &mut Profile {
+        &mut self.profiles[at].1
     }
 
     /// The stack's names, newest first, each once.
@@ -395,24 +415,19 @@ impl Settings {
     /// Writes `value` into the stack's newest layer, or the base when there
     /// is none.
     pub(crate) fn write<'a, S: Setting>(
-        &'a mut self,
+        &mut self,
         say_all: bool,
-        line: impl Iterator<Item = &'a AppName> + 'a,
+        line: impl Iterator<Item = &'a AppName>,
         value: S::Value,
     ) {
-        let Self {
-            base,
-            profiles,
-            hold,
-            ..
-        } = self;
-        let order: Vec<Enters<'_>> = Self::order(hold, say_all, line).collect();
-        // Each profile's place in the stack: the first layer it enters.
-        let place = |entered: &Entered| order.iter().position(|enters| enters.enters(entered));
-        let placed = profiles.values_mut();
-        let placed = placed.filter_map(|entered| place(entered).map(|at| (at, entered)));
-        let top = placed.min_by_key(|(at, _)| *at);
-        let profile = top.map_or(base, |(_, entered)| &mut entered.values);
+        // The names as borrowed for this read only, not for `'a`, so that the
+        // profiles can be written after it.
+        #[expect(clippy::map_identity, reason = "the map shortens the borrow")]
+        let top = self.keys(say_all, line.map(|name| name)).next();
+        let profile = match top {
+            Some(key) => self.profile_mut(key),
+            None => &mut self.base,
+        };
         *S::slot(profile) = Some(value);
     }
 
@@ -447,8 +462,7 @@ impl Settings {
     /// The base and every profile, for a test.
     #[cfg(test)]
     pub(crate) fn values(&self) -> (&Profile, BTreeMap<ProfileName, Profile>) {
-        let profiles = self.profiles.iter();
-        let profiles = profiles.map(|(name, entered)| (name.clone(), entered.values.clone()));
+        let profiles = self.profiles.iter().cloned();
         (&self.base, profiles.collect())
     }
 }
