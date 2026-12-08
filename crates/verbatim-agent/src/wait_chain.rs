@@ -132,7 +132,6 @@ pub fn wait_chains(windows: &[u64], pids: &[u32]) -> Vec<WaitChain> {
     }
     let mut seen = HashSet::new();
     // A subject with no thread is kept for its reason.
-    // A subject with no thread is kept for its reason.
     subjects.retain(|(_, _, thread)| {
         thread
             .as_ref()
