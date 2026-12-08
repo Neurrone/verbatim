@@ -14,13 +14,18 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 /// Proof that work that may block is allowed on this thread: a thread
 /// [`MayBlock::spawn`] started, which no one waits on to stay responsive.
 ///
-/// Work that can wait on something outside the process for as long as it
-/// takes asks for one: the last release of an application's COM object,
-/// which can call into the application and wait for it, a registration's
-/// close that waits for UI Automation's callbacks, or a kill that waits for
-/// a process to end. A thread that must stay responsive, such as a reader's
-/// main or hook thread, or a callback thread of UI Automation's, is never
-/// given one, so such work does not compile there.
+/// A thread that must stay responsive, such as a reader's main or hook
+/// thread, or a callback thread of UI Automation's, is never given one.
+/// Two kinds of work that may block ask for one, so they do not compile
+/// there: opening a reader's element on its way to a worker
+/// (`verbatim_reader_rules_rewrite::platform::UnopenedElement::open`),
+/// whose last release can call into its application, and
+/// `verbatim_process::Contained::kill`, which waits for a process to end.
+/// Two others do not ask for one: a UI Automation registration's close,
+/// which waits for its callbacks, and the drop of an application's COM
+/// object held some other way, which only a debug build catches, by ending
+/// the process on a thread marked as one that must stay responsive
+/// (`crate::calls::forbid_com`).
 ///
 /// Not `Send`, and made only inside the thread `spawn` starts, so no other
 /// thread can hold one:
@@ -41,6 +46,18 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 ///     let kept = may_block.clone();
 ///     // A token does not leave its thread.
 ///     std::thread::spawn(move || drop(kept));
+/// });
+/// ```
+///
+/// Nor `Sync`, so no other thread borrows one:
+///
+/// ```compile_fail
+/// use verbatim_win32::threads::MayBlock;
+///
+/// let handle = MayBlock::spawn("worker", |may_block| {
+///     std::thread::scope(|scope| {
+///         scope.spawn(|| drop(may_block));
+///     });
 /// });
 /// ```
 ///

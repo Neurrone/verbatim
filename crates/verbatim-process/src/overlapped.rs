@@ -409,8 +409,18 @@ impl Completions {
     }
 }
 
-/// One completion or wake-up taken from a [`Port`].
-#[derive(Clone, Copy, Debug)]
+/// One completion or wake-up taken from a [`Port`]. Neither `Copy` nor
+/// `Clone`, so no copy of one is kept past its turn to name a later
+/// operation on the same slot:
+///
+/// ```compile_fail
+/// use verbatim_process::overlapped::Completion;
+///
+/// fn kept(completion: Completion) -> (Completion, Completion) {
+///     (completion, completion)
+/// }
+/// ```
+#[derive(Debug)]
 pub struct Completion {
     /// The key the file was associated with, or the wake-up was posted
     /// with.
@@ -823,6 +833,29 @@ impl<F, W: Way> InFlight<F, W> {
             operation: self.operation,
         }
     }
+
+    /// Whether the operation on `file` has ended, as the kernel says with a
+    /// zero wait: itself while it runs, whatever told the caller it ended;
+    /// the slot back once it has, with how many bytes it moved, or its
+    /// error.
+    fn asked(self, file: HANDLE) -> Result<Ended, Self> {
+        let mut moved = 0u32;
+        // SAFETY: the operation was started on `file` with this
+        // OVERLAPPED; the call only asks whether it has finished, and
+        // reads what the kernel finished writing if it has.
+        let overlapped = unsafe { &raw const (*self.operation.as_ptr()).overlapped };
+        // SAFETY: as above; `bwait` is false, so nothing waits.
+        let result = unsafe { GetOverlappedResult(file, overlapped, &raw mut moved, false) };
+        match result {
+            Err(error) if error.code() == ERROR_IO_INCOMPLETE.to_hresult() => Err(self),
+            result => {
+                // SAFETY: finished, well or not: the kernel is done with
+                // the slot's memory.
+                let moved = unsafe { finished::<W>(self.operation, result.map(|()| moved)) };
+                Ok((self.ended(), moved))
+            }
+        }
+    }
 }
 
 impl<F: OverlappedFile> InFlight<F, Reads> {
@@ -848,15 +881,14 @@ impl<W: Way> InFlight<PortFile, W> {
     /// # Errors
     ///
     /// Gives itself back, still in flight, when `completion` is not its
-    /// ([`owns`](Self::owns)).
+    /// ([`owns`](Self::owns)), or when the kernel says the operation still
+    /// runs, as for a stale completion of an earlier operation on the same
+    /// slot, which names the same `OVERLAPPED`.
     pub fn complete(self, file: &PortFile, completion: &Completion) -> Result<Ended, Self> {
         if !self.owns(completion) {
             return Err(self);
         }
-        // SAFETY: its completion came through the port: the kernel is done
-        // with the slot's memory.
-        let moved = unsafe { outcome::<W>(self.operation, OverlappedFile::raw(file)) };
-        Ok((self.ended(), moved))
+        self.asked(OverlappedFile::raw(file))
     }
 }
 
@@ -870,22 +902,7 @@ impl<W: Way> InFlight<EventFile, W> {
     ///
     /// Gives itself back while the operation runs.
     pub fn poll(self, file: &EventFile) -> Result<Ended, Self> {
-        let mut moved = 0u32;
-        // SAFETY: the operation was started on `file` with this
-        // OVERLAPPED; the call only asks whether it has finished, and
-        // reads what the kernel finished writing if it has.
-        let overlapped = unsafe { &raw const (*self.operation.as_ptr()).overlapped };
-        // SAFETY: as above; `bwait` is false, so nothing waits.
-        let result = unsafe { GetOverlappedResult(file.raw(), overlapped, &raw mut moved, false) };
-        match result {
-            Err(error) if error.code() == ERROR_IO_INCOMPLETE.to_hresult() => Err(self),
-            result => {
-                // SAFETY: finished, well or not: the kernel is done with
-                // the slot's memory.
-                let moved = unsafe { finished::<W>(self.operation, result.map(|()| moved)) };
-                Ok((self.ended(), moved))
-            }
-        }
+        self.asked(file.raw())
     }
 
     /// Waits for the operation to end, and gives the slot back with how
@@ -1075,6 +1092,44 @@ mod tests {
         assert_eq!(completion.key, 9);
         assert!(reading.owns(&completion));
         let (slot, read) = reading.complete(&ours, &completion).expect("its own");
+        assert_eq!(read.expect("read"), 4);
+        assert_eq!(slot.data().expect("finished"), b"two\n");
+    }
+
+    /// A completion of an earlier operation on the same slot, which names
+    /// its `OVERLAPPED` too, does not end a later operation still in
+    /// flight: the slot stays in flight until the kernel is done with it.
+    #[test]
+    fn a_stale_completion_does_not_end_the_slots_next_operation() {
+        let port = Port::new().expect("a port");
+        let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
+        let ours = port.associate(ours, 9).expect("associated");
+        let mut theirs = File::from(theirs);
+        let Started::Pending(reading) = PipeIo::new(64).read(&ours) else {
+            panic!("the read waits");
+        };
+        theirs.write_all(b"one\n").expect("written");
+        let mut completions = Completions::with_capacity(4);
+        assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
+        let first = completions.iter().next().expect("one completion");
+        // What a kept copy of the first completion would be.
+        let stale = Completion {
+            key: first.key,
+            overlapped: first.overlapped,
+        };
+        let (slot, read) = reading.complete(&ours, &first).expect("its own");
+        assert_eq!(read.expect("read"), 4);
+        let Started::Pending(reading) = slot.read(&ours) else {
+            panic!("the second read waits");
+        };
+        assert!(reading.owns(&stale), "the same slot, so the same address");
+        let Err(reading) = reading.complete(&ours, &stale) else {
+            panic!("a stale completion ended a read still in flight");
+        };
+        theirs.write_all(b"two\n").expect("written");
+        assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
+        let second = completions.iter().next().expect("one completion");
+        let (slot, read) = reading.complete(&ours, &second).expect("its own");
         assert_eq!(read.expect("read"), 4);
         assert_eq!(slot.data().expect("finished"), b"two\n");
     }

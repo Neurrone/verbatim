@@ -2215,19 +2215,15 @@ mod tests {
 
     /// While the registering thread ends, which waits for any callback in
     /// progress without the slot's lock, a registration asked for is not
-    /// sent and starts no second thread, and returns at once.
+    /// sent and starts no second thread. A slot of the test's own, so no
+    /// other test's registering thread is touched.
     #[test]
-    fn nothing_waits_on_or_starts_a_registering_thread_while_one_ends() {
-        use super::{REGISTRAR, Slot, start_registering_thread};
+    fn nothing_starts_a_registering_thread_while_one_ends() {
+        use super::{Slot, running_registrar};
 
-        *REGISTRAR.lock() = Slot::Ending;
-        let (started, answered) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = started.send(start_registering_thread().is_ok());
-        });
-        let answer = answered.recv_timeout(std::time::Duration::from_secs(5));
-        *REGISTRAR.lock() = Slot::Idle;
-        assert_eq!(answer, Ok(false), "refused at once, no thread started");
+        let mut slot = Slot::Ending;
+        assert!(running_registrar(&mut slot).is_err(), "refused");
+        assert!(matches!(slot, Slot::Ending), "no thread started");
     }
 
     /// Each group holds the parts it should, as (extended only, text
