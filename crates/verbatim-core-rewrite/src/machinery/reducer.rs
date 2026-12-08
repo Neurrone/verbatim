@@ -42,7 +42,7 @@ use super::peers::{self, Became};
 use super::queue::{Front, WaitPoint, Waits};
 use super::settings::Stack;
 use super::speech::{Marked, Speech};
-use super::status::{self, Status};
+use super::status::Status;
 use super::thing::{Reader, Thing};
 use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after};
 use super::what::On;
@@ -590,10 +590,8 @@ impl Reducer {
     #[must_use]
     pub fn status(&self) -> Status {
         let shared = self.shared.borrow();
-        Status {
-            outposts: status::outposts(&shared.core.links, &shared.core.peers),
-            ready: shared.readiness == Readiness::Said,
-        }
+        let ready = shared.readiness == Readiness::Said;
+        Status::read(&shared.core.links, &shared.core.peers, ready)
     }
 
     /// How many of Core's children are starting or ending, which the
