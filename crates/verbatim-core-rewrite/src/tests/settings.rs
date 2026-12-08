@@ -195,7 +195,7 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
     );
     assert_eq!(read(&settings, true), said);
     // The choice over all, and a profile that is in the stack twice once.
-    settings.choose(Some(name("explorer"))).expect("a profile");
+    settings.choose(Some(&name("explorer"))).expect("a profile");
     let chosen = (
         stack(&["explorer", "reading", "notepad"]),
         TypingEcho::Off,
@@ -203,7 +203,7 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
     );
     assert_eq!(read(&settings, true), chosen);
     // A choice of no profile is refused and leaves the choice.
-    let missing = settings.choose(Some(name("gone")));
+    let missing = settings.choose(Some(&name("gone")));
     assert_eq!(missing.map_err(|it| it.0), Err(name("gone")));
     assert_eq!(read(&settings, true), chosen);
 }
@@ -217,7 +217,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
     assert_eq!(
         rig.change(|core| {
             core.add_profile(name("mine"), Profile::default(), Vec::new());
-            core.choose_profile(Some(name("mine"))).expect("a profile");
+            core.choose_profile(Some(&name("mine"))).expect("a profile");
         }),
         ["profiles mine"]
     );
@@ -241,11 +241,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
     let values = |rig: &mut Rig| {
         rig.read(|core| {
             let (base, profiles) = core.settings.values();
-            (
-                base.clone(),
-                profiles.clone(),
-                core.setting::<SpeakTypedWords>(),
-            )
+            (base.clone(), profiles, core.setting::<SpeakTypedWords>())
         })
     };
     let base = Settings::new(&ReaderSettings::default()).values().0.clone();
@@ -711,7 +707,8 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
             rig.change(move |core| {
                 let skims = Profile::default().with::<AllowSkimReadingInSayAll>(skim);
                 core.add_profile(name("skims"), skims, Vec::new());
-                core.choose_profile(Some(name("skims"))).expect("a profile");
+                core.choose_profile(Some(&name("skims")))
+                    .expect("a profile");
             }),
             ["profiles skims"]
         );

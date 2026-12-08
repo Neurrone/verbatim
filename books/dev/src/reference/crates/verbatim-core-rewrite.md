@@ -601,8 +601,11 @@ say-all's trigger's while say-all reads, then each application profile, the
 focus's program first, then each ancestor's, nearest first, each name once;
 then the base, which is the settings file's `ReaderSettings` passed to
 `Driver::new`; then the key's default. The stack is derived at each read
-from those inputs and is held by no record. A feature reads a setting where
-it uses it and never keeps it.
+from those inputs and is held by no record. Each profile holds what enters
+it, its program names, say-all and the user's choice, each held by one
+profile at most, so the stack and a write to its top find profiles by what
+enters them, never by a name looked up again. A feature reads a setting
+where it uses it and never keeps it.
 
 A program's name is an `AppName`: `Read` with its executable's name
 lower-cased, or `NotRead` for one Windows lets no one open, an empty name,
