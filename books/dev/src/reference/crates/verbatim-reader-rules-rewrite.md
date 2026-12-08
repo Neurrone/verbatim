@@ -40,11 +40,12 @@ each idle worker its next job.
 
 `Run` is one batch on its way: the steps' outcomes so far, and the objects
 kept for it. As it finishes, those its answer does not name are released. A worker's `Segment` runs the steps that read an application, and
-hands the run back at a step the root answers, which are `WaitForCaret`,
-`Ping`, `Barrier` and a change of the desktop's filters. It also hands it back
-before a step that acts on the application, so that a `Cancel` is seen before
-the act. A follow is a batch's only step, and leaves what it found to register
-on in `Run::opened`. An act past its
+hands the run back at the one step the root answers, `WaitForCaret`. It also
+hands it back before a step that acts on the application, so that a `Cancel`
+is seen before the act. A follow's `Open` job finds what it registers on
+(`execute::open`), and its `Register` job registers it; the listener's
+`RegisterDesktop` job registers the desktop's events once, at its start. An
+act past its
 request's `deadline` fails with the steps after it. A step is `Skipped` only for its
 condition, so one that names the answer of a step not run is "not there".
 A step the root answers takes no condition but `WaitForCaret`'s, which tests

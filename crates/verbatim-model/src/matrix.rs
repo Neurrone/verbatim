@@ -1,16 +1,16 @@
 //! The real-API matrix's file, `matrix.txt` beside this crate
 //! (`docs/design/rewrite/scenarios.md`, "The real-API matrix"): a row per
-//! batch step, read, event and act, each with one cell per interface.
+//! batch step, ask, read, event and act, each with one cell per interface.
 //!
 //! [`parse`] turns the file into [`Row`]s once; [`check`] holds them to the
-//! four lists they mirror ([`members`]) and to the phase files a planned
+//! five lists they mirror ([`members`]) and to the phase files a planned
 //! cell names. The unit test below runs it on the file itself, and
 //! `cargo xtask ci` reads the parsed rows for the test modules and the live
 //! quirks they name.
 //!
 //! The format, one row a block:
 //!
-//! - A heading line, at the start of a line: the row's kind (`step`,
+//! - A heading line, at the start of a line: the row's kind (`step`, `ask`,
 //!   `read`, `event` or `act`) and its name as the build names it.
 //! - Seven lines indented by two spaces, one per column in [`COLUMNS`]'
 //!   order, `<column>: <cell>`.
@@ -42,6 +42,9 @@ pub const CONTRACT_COLUMN: &str = "uia-remote";
 pub enum RowKind {
     /// A batch step, by its [`OpKind`].
     Step,
+    /// An ask of a pair beside the batch that calls into an application,
+    /// by its name in [`ASKS`].
+    Ask,
     /// A property, by its id in the property table.
     Read,
     /// An event kind.
@@ -56,6 +59,7 @@ impl RowKind {
     pub const fn word(self) -> &'static str {
         match self {
             Self::Step => "step",
+            Self::Ask => "ask",
             Self::Read => "read",
             Self::Event => "event",
             Self::Act => "act",
@@ -63,7 +67,7 @@ impl RowKind {
     }
 
     fn parse(word: &str) -> Option<Self> {
-        [Self::Step, Self::Read, Self::Event, Self::Act]
+        [Self::Step, Self::Ask, Self::Read, Self::Event, Self::Act]
             .into_iter()
             .find(|kind| kind.word() == word)
     }
@@ -76,7 +80,7 @@ impl RowKind {
     pub const fn outcomes(self) -> &'static [&'static str] {
         match self {
             Self::Read => &["value", "missing", "gone"],
-            Self::Step => &["value", "gone", "hang"],
+            Self::Step | Self::Ask => &["value", "gone", "hang"],
             Self::Event => &["delivered", "order"],
             Self::Act => &["effect", "gone"],
         }
@@ -189,13 +193,20 @@ impl Row {
     }
 }
 
-/// The four lists' members, in the order the file holds them: the steps,
-/// the property table, the event kinds and the acts.
+/// The asks of a pair beside the batch that call into an application: an
+/// outpost's `Follow`, which registers for its node's events. A `Ping`, a
+/// `Barrier` and the listener's `SetFilters` make no call
+/// (`docs/design/protocol.md`, change 3).
+pub const ASKS: &[&str] = &["Follow"];
+
+/// The five lists' members, in the order the file holds them: the steps,
+/// the asks, the property table, the event kinds and the acts.
 #[must_use]
 pub fn members() -> Vec<(RowKind, String)> {
     let steps = OpKind::ALL
         .iter()
         .map(|kind| (RowKind::Step, format!("{kind:?}")));
+    let asks = ASKS.iter().map(|ask| (RowKind::Ask, (*ask).to_owned()));
     let reads = PROPERTIES
         .iter()
         .map(|entry| (RowKind::Read, format!("{:?}", entry.id)));
@@ -205,7 +216,12 @@ pub fn members() -> Vec<(RowKind, String)> {
     let acts = Act::ALL
         .iter()
         .map(|act| (RowKind::Act, format!("{act:?}")));
-    steps.chain(reads).chain(events).chain(acts).collect()
+    steps
+        .chain(asks)
+        .chain(reads)
+        .chain(events)
+        .chain(acts)
+        .collect()
 }
 
 /// A row being read: its heading, and the lines of its block so far.
@@ -264,7 +280,7 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
     });
     let Some((kind, name)) = heading else {
         return Err(vec![format!(
-            "matrix.txt:{at}: a row's heading is `step`, `read`, `event` or `act` and a name, not `{}`",
+            "matrix.txt:{at}: a row's heading is `step`, `ask`, `read`, `event` or `act` and a name, not `{}`",
             block.heading
         )]);
     };

@@ -5,10 +5,9 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
-use verbatim_core_rewrite::{ChildKind, Decision, Driver, Effect, Input};
+use verbatim_core_rewrite::{ChildKind, Decision, Driver, Effect, Input, ToChild};
 use verbatim_model::Pid;
-use verbatim_model::peer::batch::Batch;
-use verbatim_model::peer::message::{Ask, Asked, Handled, HeldView, ToPeer};
+use verbatim_model::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{ReaderSettings, WindowHandle};
 
@@ -42,8 +41,9 @@ impl Shell for Recording {
 
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) {
         let name = match &effect {
-            Effect::Send(_, ToPeer::Ask(ask), Some(_)) => {
-                inline.push(Input::RefusedHung(ask.number));
+            Effect::Send(_, message, Some(_)) if message.asks().is_some() => {
+                let number = message.asks().expect("an ask");
+                inline.push(Input::RefusedHung(number));
                 "Send".to_owned()
             }
             Effect::Launch(_, ChildKind::Listener) => "Launch(Listener)".to_owned(),
@@ -93,16 +93,16 @@ fn number(number: u64) -> RequestNumber {
     RequestNumber(NonZeroU64::new(number).expect("not zero"))
 }
 
-fn ping(number: RequestNumber) -> ToPeer {
-    ToPeer::Ask(Ask {
+fn ping(number: RequestNumber) -> ToChild {
+    ToChild::Listener(ToListener::Ask(Ask {
         number,
         deadline: None,
         held: HeldView {
             handled: Handled::NoneYet,
             ids: BTreeSet::new(),
         },
-        ask: Asked::Batch(Batch::ping()),
-    })
+        ask: ListenerAsk::Ping,
+    }))
 }
 
 /// Core's loop steps `Time` before its first wait, so the listener's

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use verbatim_model::peer::{
-    Item, NodeWindow, ProcessKey, ProcessRun, RequestNumber, ServedBy, fixtures,
+    FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures,
 };
 use verbatim_model::request::{Probe, ProviderAnswer};
 use verbatim_model::{Pid, TypingEcho, WindowHandle};
@@ -27,10 +27,10 @@ fn run(created: u64) -> ProcessRun {
 /// The listener tells of process 40's run `created`, and Core has it
 /// watched, whoever listens.
 #[track_caller]
-fn told_run(rig: &mut Rig, watch: RequestNumber, created: u64) {
-    let item = Item::Process(ProcessKey::Run(run(created)));
+fn told_run(rig: &mut Rig, created: u64) {
+    let item = FromListener::Process(ProcessKey::Run(run(created)));
     assert_eq!(
-        rig.item(Peer::Listener, watch, item),
+        rig.tells(item),
         [format!("watch Listener 40 created {created}")]
     );
 }
@@ -45,8 +45,8 @@ fn records(rig: &mut Rig) -> Vec<String> {
 #[test]
 fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
     let mut rig = Rig::new();
-    let watch = rig.listening();
-    told_run(&mut rig, watch, 2);
+    rig.listening();
+    told_run(&mut rig, 2);
     rig.up(Peer::Outpost(run(2)));
     // The job names run 1, by the key its input carried.
     assert_eq!(
@@ -61,8 +61,8 @@ fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
 #[test]
 fn a_job_about_a_run_whose_id_was_reused_writes_no_verdict_into_the_new_runs_record() {
     let mut rig = Rig::new();
-    let watch = rig.listening();
-    told_run(&mut rig, watch, 2);
+    rig.listening();
+    told_run(&mut rig, 2);
     let probe = Probe {
         window: WindowHandle(3),
         thread: 41,
@@ -89,23 +89,22 @@ fn a_job_about_a_run_whose_id_was_reused_writes_no_verdict_into_the_new_runs_rec
 fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new_one() {
     for exited_first in [true, false] {
         let mut rig = Rig::new();
-        let watch = rig.listening();
-        told_run(&mut rig, watch, 1);
+        rig.listening();
+        told_run(&mut rig, 1);
         assert_eq!(
             rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
             ["close gone"]
         );
         assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
         assert_eq!(starts(&mut rig), opening(first(), &[run(1)]));
-        let watch = rig.asked[rig.asked.len() - 2].1;
         let exits = |rig: &mut Rig| {
-            rig.item(Peer::Listener, watch, Item::ProcessExited(run(1)))
+            rig.tells(FromListener::ProcessExited(run(1)))
                 .nothing();
         };
         if exited_first {
             exits(&mut rig);
         }
-        told_run(&mut rig, watch, 2);
+        told_run(&mut rig, 2);
         if !exited_first {
             exits(&mut rig);
         }
@@ -122,10 +121,10 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
 /// record, and so named none.
 #[test]
 fn the_first_focus_of_a_new_program_names_it_from_the_answer() {
-    let (mut rig, follow) = with_programs(&[("notepad", words(TypingEcho::Always))]);
+    let mut rig = with_programs(&[("notepad", words(TypingEcho::Always))]);
     // Program 60 was never told of by a `Process`.
     assert_eq!(
-        commit(&mut rig, follow, 1, &[(60, NOTEPAD.1)]),
+        commit(&mut rig, 1, &[(60, NOTEPAD.1)]),
         committed(Some("profiles notepad"), false)
     );
 }
@@ -135,12 +134,12 @@ fn the_first_focus_of_a_new_program_names_it_from_the_answer() {
 #[test]
 fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
     let mut rig = Rig::new();
-    let watch = rig.listening();
-    let unopenable = Item::Process(ProcessKey::Unopenable(Pid(40)));
+    rig.listening();
+    let unopenable = FromListener::Process(ProcessKey::Unopenable(Pid(40)));
     // It is never watched.
-    rig.item(Peer::Listener, watch, unopenable).nothing();
+    rig.tells(unopenable).nothing();
     assert_eq!(records(&mut rig), ["7 created 1", "40 unopenable"]);
-    told_run(&mut rig, watch, 2);
+    told_run(&mut rig, 2);
     assert_eq!(records(&mut rig), ["7 created 1", "40 created 2"]);
 }
 

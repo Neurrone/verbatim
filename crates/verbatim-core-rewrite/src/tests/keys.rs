@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
-use verbatim_model::peer::{Item, Time, fixtures, step};
+use verbatim_model::peer::{Time, fixtures, step};
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{GestureId, KeySeq};
@@ -330,10 +330,10 @@ fn a_key_goes_once_however_its_job_ends() {
 #[test]
 fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     rig.up(OTHER);
-    rig.tell(follow, EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::Selection, 7).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     let named = Job::new("caret", |mut cx: Cx| async move {
         let token = cx.read(|core| core.features.probe.elements().to_vec());
@@ -434,14 +434,14 @@ fn a_reset_drops_the_held_keys_and_those_behind_them() {
 fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
     for open in [true, false] {
         let mut rig = Rig::new();
-        let follow = rig.listening();
+        rig.listening();
         rig.up(APP);
         assert_eq!(press(&mut rig, 1, caret()), ["ask 40 Activate"]);
         let mut switch = fixtures::tell(EventKind::DesktopSwitch, 1);
         switch.payload = Payload::DesktopSwitch {
             input_desktop_open: open,
         };
-        rig.item(Peer::Listener, follow, Item::Event(Box::new(switch)))
+        rig.heard(switch)
             .nothing();
         let dropped = if open {
             KeyState::Held

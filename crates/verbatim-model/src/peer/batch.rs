@@ -25,9 +25,9 @@ pub use crate::batch::{
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
 use crate::property::{PropertyId, PropertyValues, RuntimeId};
-use crate::request::{FollowGroup, MsaaIds, Probe};
+use crate::request::{MsaaIds, Probe};
 use crate::{
-    ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES, Pid,
+    ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
     SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,
 };
 
@@ -281,37 +281,11 @@ pub enum Before {
     SelectionOf(StepPlace),
 }
 
-/// What a [`Follow`] follows.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub enum Followed {
-    /// A node's changes. It is followed as the reader keeps it, so the
-    /// follow's events and a caret watch name one node by one reference.
-    Object {
-        /// The node.
-        node: IdRef<Node>,
-        /// Its event group.
-        group: FollowGroup,
-        /// Another object whose value changes are followed with it: the
-        /// parent of a slider's thumb.
-        extra: Option<IdRef<Node>>,
-    },
-    /// Every event of the desktop, of the listener alone.
-    Desktop {
-        /// What it tells.
-        filters: Filters,
-    },
-    /// Nothing more: changes the filters of the open follow of the desktop,
-    /// and is answered once its events are registered.
-    Filters(Filters),
-}
-
 /// What the listener tells Core of.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filters {
     /// The kinds of event.
     pub kinds: BTreeSet<EventKind>,
-    /// The processes whose events are left out.
-    pub ignored: BTreeSet<Pid>,
 }
 
 /// Declares the steps: each one's fields and its answer.
@@ -455,12 +429,6 @@ steps! {
     TakeFocus [Condition] {
         /// The object.
         subject: Subject,
-    } => (),
-    /// Follow something, or change what is followed: the one step of its
-    /// batch.
-    Follow [Unconditioned] {
-        /// What it follows.
-        of: Followed,
     } => (),
     /// The caret and the selection.
     Caret [TextCondition] {
@@ -607,10 +575,6 @@ steps! {
         /// The other.
         than: Point,
     } => Order,
-    /// Answer at once how the peer is.
-    Ping [Unconditioned] {} => Vitals,
-    /// Answer once the peer has no work left.
-    Barrier [Unconditioned] {} => (),
 }
 
 /// The nodes an [`IsOneOf`] names, at least one, so that it cannot ask about
@@ -975,17 +939,6 @@ impl From<Condition> for TextCondition {
     }
 }
 
-/// The condition of a step that takes none: [`Follow`], [`Ping`] and
-/// [`Barrier`], which stand alone. It has no value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Unconditioned {}
-
-impl NamesIds for Unconditioned {
-    fn names_ids(&mut self, _seen: &mut SeenRef<'_>) {
-        match *self {}
-    }
-}
-
 /// When a step runs, as its kind's condition says.
 #[derive(Clone, Copy, Debug)]
 pub enum When<'a> {
@@ -997,8 +950,8 @@ pub enum When<'a> {
     Text(&'a TextCondition),
 }
 
-/// The kinds of condition: [`Condition`], [`TextCondition`] and
-/// [`Unconditioned`]. Only they are.
+/// The kinds of condition: [`Condition`] and [`TextCondition`]. Only they
+/// are.
 pub trait Guard:
     Clone + fmt::Debug + Serialize + DeserializeOwned + NamesIds + guard::Sealed
 {
@@ -1016,7 +969,6 @@ mod guard {
 
 impl guard::Sealed for Condition {}
 impl guard::Sealed for TextCondition {}
-impl guard::Sealed for Unconditioned {}
 
 impl Guard for Condition {
     fn view(when: Option<&Self>) -> When<'_> {
@@ -1038,19 +990,6 @@ impl Guard for TextCondition {
             Holds::Step(holds) => Some(holds.on),
             Holds::NotAfter { .. } => None,
         }
-    }
-}
-
-impl Guard for Unconditioned {
-    fn view(when: Option<&Self>) -> When<'_> {
-        match when {
-            Some(never) => match *never {},
-            None => When::Always,
-        }
-    }
-
-    fn tested(&self) -> Option<StepPlace> {
-        match *self {}
     }
 }
 
@@ -1077,15 +1016,6 @@ pub trait Conditioned: Sized {
 ///     let step = Read { subject: Subject::Node(node.clone()), set: Vec::new() };
 ///     BatchStep { step, when: Some(when) }
 /// }
-/// ```
-///
-/// and a step that stands alone takes no condition:
-///
-/// ```compile_fail,E0308
-/// use verbatim_model::peer::batch::{BatchStep, Check, Condition, Ping, StepHolds, StepPlace};
-///
-/// let test = StepHolds { on: StepPlace(0), check: Check::Found };
-/// let _ = BatchStep { step: Ping {}, when: Some(Condition { test, negated: false }) };
 /// ```
 ///
 /// A text step compares points:
@@ -1209,13 +1139,10 @@ impl Batch {
     ///
     /// # Errors
     ///
-    /// When it has no steps or too many, a [`Follow`] is not its only step, a
-    /// step is out of its bounds, or one names a later step or a kind of answer an earlier one does not
-    /// give.
+    /// When it has no steps or too many, a step is out of its bounds, or one
+    /// names a later step or a kind of answer an earlier one does not give.
     pub fn new(steps: Vec<Op>) -> Result<Self, Malformed> {
-        let follows = steps.iter().any(|step| matches!(step, Op::Follow(_)));
-        let most = if follows { 1 } else { MAX_STEPS };
-        if steps.is_empty() || steps.len() > most {
+        if steps.is_empty() || steps.len() > MAX_STEPS {
             return Err(Malformed::StepCount);
         }
         for (place, step) in steps.iter().enumerate() {
@@ -1229,60 +1156,72 @@ impl Batch {
         Ok(Self { steps })
     }
 
-    /// The batch that asks a peer how it is.
-    #[must_use]
-    pub fn ping() -> Self {
-        Self::lone(Ping {})
-    }
-
-    /// The batch that opens the desktop's follow.
-    #[must_use]
-    pub fn desktop(filters: Filters) -> Self {
-        let of = Followed::Desktop { filters };
-        Self::lone(Follow { of })
-    }
-
-    /// The batch that changes its filters.
-    #[must_use]
-    pub fn filters(filters: Filters) -> Self {
-        let of = Followed::Filters(filters);
-        Self::lone(Follow { of })
-    }
-
-    /// The batch that watches `node` for the events of `group`.
-    #[must_use]
-    pub fn watching(node: &IdRef<Node>, group: FollowGroup) -> Self {
-        let of = Followed::Object {
-            node: node.clone(),
-            group,
-            extra: None,
-        };
-        Self::lone(Follow { of })
-    }
-
-    fn lone(step: impl Into<Op>) -> Self {
-        Self {
-            steps: vec![step.into()],
-        }
-    }
-
     /// The steps.
     #[must_use]
     pub fn steps(&self) -> &[Op] {
         &self.steps
     }
 
-    /// What it follows, if it opens a follow: its events are then its items,
-    /// and its one ending comes as the follow ends or cannot be opened.
-    #[must_use]
-    pub fn watch(&self) -> Option<&Followed> {
-        match self.steps.first() {
-            Some(Op::Follow(step)) => match &step.of {
-                of @ (Followed::Object { .. } | Followed::Desktop { .. }) => Some(of),
-                Followed::Filters(_) => None,
-            },
-            _ => None,
+    /// Whether the listener takes every step: it takes all but
+    /// [`WaitForCaret`], the outpost's alone (`docs/design/protocol.md`,
+    /// change 3).
+    fn listener_takes(&self) -> bool {
+        !self
+            .steps
+            .iter()
+            .any(|step| matches!(step, Op::WaitForCaret(_)))
+    }
+}
+
+/// A batch the listener takes: one with no step only an outpost takes, so
+/// that the listener is never sent a step it does not take
+/// (`docs/design/protocol.md`, change 3). One that has such a step does not
+/// decode.
+#[derive(Debug, Deserialize, NamesIds)]
+#[serde(try_from = "Batch")]
+pub struct ListenerBatch {
+    batch: Batch,
+}
+
+impl Serialize for ListenerBatch {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.batch.serialize(serializer)
+    }
+}
+
+impl TryFrom<Batch> for ListenerBatch {
+    type Error = OutpostsAlone;
+
+    fn try_from(batch: Batch) -> Result<Self, OutpostsAlone> {
+        if batch.listener_takes() {
+            Ok(Self { batch })
+        } else {
+            Err(OutpostsAlone(batch))
         }
+    }
+}
+
+impl ListenerBatch {
+    /// The batch.
+    #[must_use]
+    pub fn into_batch(self) -> Batch {
+        self.batch
+    }
+
+    /// The steps.
+    #[must_use]
+    pub fn steps(&self) -> &[Op] {
+        self.batch.steps()
+    }
+}
+
+/// A batch with a step only an outpost takes, given back.
+#[derive(Debug)]
+pub struct OutpostsAlone(pub Batch);
+
+impl std::fmt::Display for OutpostsAlone {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a batch has a step only an outpost takes")
     }
 }
 
@@ -1338,7 +1277,6 @@ impl Op {
             Self::FindText(step) => &step.subject,
             Self::ReadColours(step) => &step.subject,
             Self::ComparePoints(step) => &step.subject,
-            Self::Follow(_) | Self::Ping(_) | Self::Barrier(_) => return None,
         })
     }
 

@@ -26,17 +26,19 @@ use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    Ancestors, Barrier, BatchStep, Candidates, Caret, CaretWait, Check, Chunks, Condition as When,
+    Ancestors, BatchStep, Candidates, Caret, CaretWait, Check, Chunks, Condition as When,
     Done, Holds, IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Redirect, Related,
     Relation, Select, StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, TextCondition,
     Verdict, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
-use verbatim_model::peer::{CancelReason, Item, NonEmpty, Outcome, Part, Time, ToPeer, Told};
+use verbatim_model::peer::{
+    Answer, Ask, CancelReason, FromOutpost, NonEmpty, Outcome, OutpostAsk, OutpostResult, Time,
+    ToAssignedOutpost, Told,
+};
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSummary};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
-use verbatim_outpost_logic_rewrite::{Input, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
 use verbatim_world::format::{Action, ElementId, Span};
@@ -232,7 +234,7 @@ fn a_key_that_collapses_a_selection_has_had_its_effect() {
     assert_eq!(
         shape(&rest),
         [
-            "Gave(0, Steps(20))",
+            "Gave(0, Open(20))",
             "Gave(1, Register(20))",
             "Gave(0, Look(3))",
             "Gave(0, Look(3))"
@@ -257,7 +259,7 @@ fn a_watchs_bound_is_counted_from_its_start() {
     assert_eq!(
         shape(&rest),
         [
-            "Gave(0, Steps(20))",
+            "Gave(0, Open(20))",
             "Gave(1, Register(20))",
             "Gave(0, Look(3))",
             "Gave(0, Look(3))",
@@ -277,7 +279,7 @@ fn a_text_with_no_selection_has_no_caret() {
     served.send(1, vec![caret(Subject::Focus(Sealed::fixture()))]);
     served.work();
     let sent = served.answer(1);
-    let Part::Final(Outcome::Result(results)) = sent.part else {
+    let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
         panic!("{sent:?}");
     };
     let [StepOutcome::NotThere(Missing::Object)] = results.steps.as_slice() else {
@@ -314,7 +316,7 @@ fn a_watch_that_finds_no_caret_goes_on_looking() {
     assert_eq!(
         shape(&rest),
         [
-            "Gave(0, Steps(20))",
+            "Gave(0, Open(20))",
             "Gave(1, Register(20))",
             "Gave(0, Look(3))",
             "Gave(0, Look(3))"
@@ -334,7 +336,7 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
     assert_eq!(
         shape(&served.bench.did()),
         [
-            "Gave(0, Steps(20))",
+            "Gave(0, Open(20))",
             "Gave(1, Register(20))",
             "Gave(0, Look(3))",
             "sent 20 item",
@@ -365,7 +367,7 @@ fn an_event_of_another_followed_node_brings_no_look_forward() {
         panic!("{done:?}");
     };
     served.follow(21, &parent[0].node);
-    let opened = ["Gave(0, Steps(21))", "Gave(1, Register(21))"];
+    let opened = ["Gave(0, Open(21))", "Gave(1, Register(21))"];
     assert_eq!(shape(&served.bench.did()), opened);
     watching(&mut served, 100_000, Some("one "), 1);
     served.now = 101_000;
@@ -377,7 +379,7 @@ fn an_event_of_another_followed_node_brings_no_look_forward() {
     // The watch's follow opens; each event is told and its look given
     // again; what each look read is released.
     let looked = [
-        "Gave(0, Steps(20))",
+        "Gave(0, Open(20))",
         "Gave(1, Register(20))",
         "Gave(0, Look(3))",
         "sent 21 item",
@@ -398,7 +400,7 @@ fn a_watched_node_that_is_read_again_still_brings_its_looks_forward() {
     assert_eq!(
         shape(&rest),
         [
-            "Gave(0, Steps(20))",
+            "Gave(0, Open(20))",
             "Gave(1, Register(20))",
             "Gave(0, Look(3))",
             "Gave(0, Steps(4))"
@@ -446,7 +448,7 @@ fn a_watch_cancelled_between_two_looks_releases_what_its_batch_kept() {
     assert_eq!(served.outpost.next_due(), Some(Time(10_000)));
     assert_eq!(served.bench.kept(0), held + 1);
     let cancel = served.bench.cancel(2, CancelReason::Withdrawn);
-    served.input(Input::Core(cancel));
+    served.core(cancel);
     served.work();
     assert_eq!(served.bench.did(), [Did::Gave(0, Given::Release(1, 0))]);
     assert_eq!(served.bench.kept(0), held);
@@ -459,18 +461,18 @@ fn a_barrier_waits_for_a_caret_watch() {
     assert_eq!(
         shape(&served.bench.did()),
         [
-            "Gave(0, Steps(20))",
+            "Gave(0, Open(20))",
             "Gave(1, Register(20))",
             "Gave(0, Look(3))"
         ]
     );
-    served.send(4, vec![Barrier {}.into()]);
+    served.ask_for(4, OutpostAsk::Barrier);
     assert_eq!(served.bench.did(), []);
     served.now = 101_000;
     served.heard(20, EventKind::UiaTextChanged);
     served.work();
     let (sent, rest) = served.bench.sent_and();
-    let numbers: Vec<_> = sent.into_iter().map(|answer| answer.number).collect();
+    let numbers: Vec<_> = sent.iter().map(served::number_of).collect();
     assert_eq!(numbers, [20, 3, 4].map(request));
     assert_eq!(shape(&rest), ["Gave(0, Look(3))", "Gave(1, Release(0, 1))"]);
 }
@@ -489,13 +491,13 @@ fn an_act_past_its_due_time_fails() {
     for (number, late) in [(1, true), (2, false)] {
         let steps = vec![select(), focus()];
         let mut batch = served.bench.batch(number, steps);
-        if let ToPeer::Ask(ask) = &mut batch {
-            ask.deadline = Some(Time(3_100_000 - u64::from(late)));
+        if let ToAssignedOutpost::Ask(Ask { deadline, .. }) = &mut batch {
+            *deadline = Some(Time(3_100_000 - u64::from(late)));
         }
-        served.input(Input::Core(batch));
+        served.core(batch);
         served.work();
         let sent = served.answer(number);
-        let Part::Final(Outcome::Result(results)) = sent.part else {
+        let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
             panic!("{sent:?}");
         };
         // The recording has no selection of its text's end.
@@ -596,7 +598,7 @@ fn a_step_is_skipped_for_its_condition_alone() {
     served.send(2, steps);
     served.work();
     let sent = served.answer(2);
-    let Part::Final(Outcome::Result(results)) = sent.part else {
+    let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
         panic!("{sent:?}");
     };
     assert_eq!(kinds(&results.steps), expected);
@@ -691,13 +693,7 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
 /// waits for this.
 #[test]
 fn an_edit_controls_text_is_not_built_yet() {
-    let mut served = Served {
-        outpost: Outpost::default(),
-        bench: Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-        now: 55_000_000,
-    };
-    served.input(Input::Due);
-    assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
+    let mut served = Served::on(Bench::new(SWITCHING_WINDOWS).expect("the recording loads"), 55_000_000);
     let edit = Subject::Msaa {
         ids: MsaaIds {
             window: WindowHandle(54_068_670),
@@ -709,7 +705,7 @@ fn an_edit_controls_text_is_not_built_yet() {
     served.send(1, vec![caret(edit)]);
     served.work();
     let sent = served.answer(1);
-    let Part::Final(Outcome::Result(results)) = sent.part else {
+    let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
         panic!("{sent:?}");
     };
     let refused = StepOutcome::Refused(StepRefusal::NoText);
@@ -733,13 +729,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
         child: 0,
     };
     let read = |redirect| {
-        let mut served = Served {
-            outpost: Outpost::default(),
-            bench: Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-            now: 260_000,
-        };
-        served.input(Input::Due);
-        assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
+        let mut served = Served::on(Bench::new(SWITCHING_WINDOWS).expect("the recording loads"), 260_000);
         let done = served.ask(
             1,
             vec![Op::Read(BatchStep::boxed(Read {
@@ -780,14 +770,9 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
 #[test]
 fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
     let edit = WindowHandle(67_699_124);
-    let mut served = Served {
-        outpost: Outpost::default(),
-        bench: Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-        now: 98_520_000,
-    };
-    served.bench.busy.insert(edit);
-    served.input(Input::Due);
-    assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
+    let mut bench = Bench::new(SWITCHING_WINDOWS).expect("the recording loads");
+    bench.busy.insert(edit);
+    let mut served = Served::on(bench, 98_520_000);
     let done = served.ask(
         1,
         vec![Op::Read(BatchStep::boxed(Read {
@@ -816,13 +801,7 @@ fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
 fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
     let form = WindowHandle(57_935_424);
     let walk = |verdicts: Vec<Verdict>| {
-        let mut served = Served {
-            outpost: Outpost::default(),
-            bench: Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-            now: 55_000_000,
-        };
-        served.input(Input::Due);
-        assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
+        let mut served = Served::on(Bench::new(SWITCHING_WINDOWS).expect("the recording loads"), 55_000_000);
         let edit = Subject::Msaa {
             ids: MsaaIds {
                 window: WindowHandle(54_068_670),
@@ -884,13 +863,7 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
 #[test]
 fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
     let (edit, form) = (WindowHandle(54_068_670), WindowHandle(57_935_424));
-    let mut served = Served {
-        outpost: Outpost::default(),
-        bench: Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-        now: 55_000_000,
-    };
-    served.input(Input::Due);
-    assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
+    let mut served = Served::on(Bench::new(SWITCHING_WINDOWS).expect("the recording loads"), 55_000_000);
     let ids = |window, object| MsaaIds {
         window,
         object,
@@ -1033,7 +1006,7 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
     };
     let screen = &screen[0].node;
     served.follow(20, screen);
-    let opened = ["Gave(0, Steps(20))", "Gave(1, Register(20))"];
+    let opened = ["Gave(0, Open(20))", "Gave(1, Register(20))"];
     assert_eq!(shape(&served.bench.did()), opened);
     let visible = || {
         Op::Visible(BatchStep::boxed(Visible {
@@ -1058,14 +1031,10 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
     assert_eq!(shape(&rest), ["Gave(1, Release(0, 1))"]);
     assert_eq!(told.len(), 1, "{told:?}");
     let told = told.remove(0);
-    let Part::Item {
-        item: Item::Event(tell),
-        ..
-    } = told.part
-    else {
+    let FromOutpost::Event { follow, tell } = told else {
         panic!("{told:?}");
     };
-    assert_eq!(told.number, request(20));
+    assert_eq!(follow, request(20));
     assert!(
         matches!(&tell.object, Told::Node(node) if node.id() == screen.id()),
         "{tell:?}"
@@ -1141,7 +1110,7 @@ fn a_window_that_is_not_there_is_no_object() {
     served.send(1, vec![read_of(msaa_window(99), Vec::new())]);
     served.work();
     let sent = served.answer(1);
-    let Part::Final(Outcome::Result(results)) = sent.part else {
+    let FromOutpost::Answer(Answer { outcome: Outcome::Result(OutpostResult::Steps(results)), .. }) = sent else {
         panic!("{sent:?}");
     };
     let [StepOutcome::NotThere(Missing::Object)] = results.steps.as_slice() else {

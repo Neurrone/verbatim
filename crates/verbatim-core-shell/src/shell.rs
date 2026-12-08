@@ -13,9 +13,9 @@ use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 
-use verbatim_core_rewrite::{Driver, Effect, Input, Integrity, WorkDone};
+use verbatim_core_rewrite::{ChildKind, Driver, Effect, Input, Integrity, ToChild, WorkDone};
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
-use verbatim_model::peer::{Answer, PeerGeneration, ProcessRun, Time, ToPeer};
+use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
 use verbatim_process::Kept;
 use verbatim_process::held::IgnoredProcesses;
@@ -35,11 +35,22 @@ use crate::windows::Windows;
 /// and 2026-11-14).
 pub const PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
+/// A launched child: its process and job, and which pair its messages are
+/// of, fixed at its launch.
+#[derive(Debug)]
+pub struct Child {
+    /// Its process and job.
+    pub kept: Kept,
+    /// Which pair its messages are of.
+    pub kind: ChildKind,
+}
+
 /// What other threads send Core's thread.
 #[derive(Debug)]
 pub enum Item {
-    /// What the I/O thread read from a child.
-    Arrived(Arrived<Answer>),
+    /// What the I/O thread read from a child, decoded as its pair's on
+    /// Core's thread, which knows the child's kind.
+    Arrived(Arrived<serde_json::Value>),
     /// A launch's child started, with its resources.
     Launched(PeerGeneration, Resources),
     /// A launch's child could not be started.
@@ -66,8 +77,8 @@ impl From<Item> for ToCore {
     }
 }
 
-impl From<Arrived<Answer>> for ToCore {
-    fn from(arrived: Arrived<Answer>) -> Self {
+impl From<Arrived<serde_json::Value>> for ToCore {
+    fn from(arrived: Arrived<serde_json::Value>) -> Self {
         Self::Item(Item::Arrived(arrived))
     }
 }
@@ -129,7 +140,7 @@ pub struct CoreShell<W> {
     inbox: Inbox<ToCore>,
     /// The I/O thread's inbox.
     io: Inbox<ReadControl>,
-    table: Table<Writer, Kept, ExitWait>,
+    table: Table<Writer, Child, ExitWait>,
     launcher: Launcher,
     ignored: IgnoredProcesses,
     windows: W,
@@ -204,17 +215,22 @@ impl<W: Windows> CoreShell<W> {
     fn send(
         &mut self,
         generation: PeerGeneration,
-        message: &ToPeer,
+        message: &ToChild,
         window: Option<verbatim_model::WindowHandle>,
         inline: &mut Vec<Input>,
     ) {
-        if let (ToPeer::Ask(ask), Some(window)) = (message, window)
+        if let (Some(number), Some(window)) = (message.asks(), window)
             && self.windows.hung(window)
         {
-            inline.push(Input::RefusedHung(ask.number));
+            inline.push(Input::RefusedHung(number));
             return;
         }
-        let frame = match encode(message) {
+        let encoded = match message {
+            ToChild::Listener(message) => encode(message),
+            ToChild::Unassigned(message) => encode(message),
+            ToChild::Assigned(message) => encode(message),
+        };
+        let frame = match encoded {
             Ok(frame) => frame,
             Err(error) => {
                 tracing::error!(target: DEFECT_TARGET, ?generation, %error,
@@ -244,7 +260,7 @@ impl<W: Windows> CoreShell<W> {
     fn close_pipe(&mut self, generation: PeerGeneration, inline: &mut Vec<Input>) {
         let inbox = self.inbox.clone();
         let closed = self.table.close(generation, |child| {
-            let waited = child.process.try_clone().and_then(|process| {
+            let waited = child.kept.process.try_clone().and_then(|process| {
                 ExitWait::start(Exiting::new(process), move || {
                     let _ = inbox.send(Item::Exited(generation).into());
                 })
@@ -254,7 +270,7 @@ impl<W: Windows> CoreShell<W> {
                 Err(error) => {
                     tracing::warn!(?generation, %error,
                         "a child's exit cannot be awaited; it is ended");
-                    if let Err(error) = child.terminate(ENDED_BY_CORE) {
+                    if let Err(error) = child.kept.terminate(ENDED_BY_CORE) {
                         tracing::warn!(?generation, %error, "a child could not be ended");
                     }
                     None
@@ -308,8 +324,10 @@ impl<W: Windows> CoreShell<W> {
             commands,
             messages,
             child,
+            kind,
         } = resources;
         let pid = Pid(child.pid);
+        let child = Child { kept: child, kind };
         let writer = match self.port.associate(commands) {
             Ok(file) => Writer::Pipe(PipeWriter::new(file)),
             Err(error) => {
@@ -342,7 +360,7 @@ impl<W: Windows> CoreShell<W> {
     /// Takes a closing child's exit: its code read on the handle held, and
     /// parsed once.
     fn exited(&mut self, generation: PeerGeneration) -> Vec<Input> {
-        match self.table.exited(generation, Kept::exit_code) {
+        match self.table.exited(generation, |child| child.kept.exit_code()) {
             Some(Ok(code)) => {
                 let end = ChildEnd::parse(code);
                 crate::log::child_end(generation, end);
@@ -360,6 +378,24 @@ impl<W: Windows> CoreShell<W> {
                 Vec::new()
             }
         }
+    }
+
+    /// A child's message, decoded as its pair's: the listener's or an
+    /// outpost's, by the kind it was launched as. A frame of a child the
+    /// shell no longer holds is undecoded, which the driver drops as it
+    /// would the child's message.
+    fn decode(&self, generation: PeerGeneration, frame: serde_json::Value) -> Input {
+        let decoded = match self.table.child(generation).map(|child| child.kind) {
+            Some(ChildKind::Listener) => serde_json::from_value::<FromListener>(frame)
+                .map(|message| Input::Listener(generation, message)),
+            Some(ChildKind::Outpost) => serde_json::from_value::<FromOutpost>(frame)
+                .map(|message| Input::Outpost(generation, message)),
+            None => return Input::Undecoded(generation),
+        };
+        decoded.unwrap_or_else(|error| {
+            tracing::debug!(?generation, %error, "a child's message did not decode as its pair's");
+            Input::Undecoded(generation)
+        })
     }
 
     /// Takes a write's completion.
@@ -401,7 +437,7 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
                 let ended = self
                     .table
                     .child(generation)
-                    .map(|child| child.terminate(ENDED_BY_CORE));
+                    .map(|child| child.kept.terminate(ENDED_BY_CORE));
                 match ended {
                     Some(Ok(())) => {}
                     Some(Err(error)) => {
@@ -459,8 +495,8 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
 
     fn take(&mut self, woken: Woken) -> Vec<Input> {
         match woken {
-            Woken::Item(Item::Arrived(Arrived::Message(generation, answer))) => {
-                vec![Input::Answer(generation, answer)]
+            Woken::Item(Item::Arrived(Arrived::Message(generation, frame))) => {
+                vec![self.decode(generation, frame)]
             }
             Woken::Item(Item::Arrived(Arrived::Undecoded(generation))) => {
                 vec![Input::Undecoded(generation)]
@@ -510,7 +546,8 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl>> {
             if made.send(Ok(io.inbox())).is_err() {
                 return;
             }
-            if let Err(error) = ReadSet::<Answer, ToCore>::new(core.clone()).serve(&mut io) {
+            let read = ReadSet::<serde_json::Value, ToCore>::new(core.clone());
+            if let Err(error) = read.serve(&mut io) {
                 tracing::error!(target: DEFECT_TARGET, %error, "the shell I/O thread's wait failed");
                 // Core gone too means the process is already ending.
                 let _ = core.send(ToCore::IoFailed(error));

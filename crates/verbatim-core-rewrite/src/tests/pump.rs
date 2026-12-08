@@ -9,7 +9,7 @@ use std::any::Any;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Ancestry, Done, Results, StepOutcome, WalkEnd};
 use verbatim_model::peer::batch::{Sealed, Subject};
-use verbatim_model::peer::{Item, Outcome, RequestNumber, fixtures, step};
+use verbatim_model::peer::{Outcome, RequestNumber, fixtures, step};
 use verbatim_model::property::PropertyValues;
 
 use super::Did;
@@ -25,7 +25,7 @@ use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 #[track_caller]
 pub(super) fn item(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
     let tell = fixtures::tell(kind, 7);
-    rig.item(APP, watch, Item::Event(Box::new(tell)))
+    rig.followed(APP, watch, tell)
 }
 
 /// The kinds of the focus's watch's items run, in order.
@@ -99,20 +99,20 @@ fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) -> Did 
 
 /// The committed focus is control 1, found and watched; the focus on control
 /// 4 inside it waits for its read, and the watch is returned.
-pub(super) fn inside_the_focus(rig: &mut Rig, follow: RequestNumber) -> RequestNumber {
-    first(rig, follow);
+pub(super) fn inside_the_focus(rig: &mut Rig) -> RequestNumber {
+    first(rig);
     let watch = rig.last(APP);
     rig.ran.clear();
-    assert_eq!(focuses(rig, follow, 4, 1), ["ask Listener Read Ancestors"]);
+    assert_eq!(focuses(rig, 4, 1), ["ask Listener Read Ancestors"]);
     watch
 }
 
 #[test]
 fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_items_in_order() {
-    let (mut rig, follow) = rig();
-    let watch = inside_the_focus(&mut rig, follow);
+    let mut rig = rig();
+    let watch = inside_the_focus(&mut rig);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
-    rig.tell(follow, EventKind::Show, 3).nothing();
+    rig.tell(EventKind::Show, 3).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
     // The watch's items ran, in order, and the focus job went on to its
@@ -135,8 +135,8 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
 
 #[test]
 fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waiting() {
-    let (mut rig, follow) = rig();
-    let watch = inside_the_focus(&mut rig, follow);
+    let mut rig = rig();
+    let watch = inside_the_focus(&mut rig);
     probe::script([ASKS]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
@@ -160,8 +160,8 @@ fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waitin
 
 #[test]
 fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
-    let (mut rig, follow) = rig();
-    let watch = inside_the_focus(&mut rig, follow);
+    let mut rig = rig();
+    let watch = inside_the_focus(&mut rig);
     probe::script([ASKS]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
@@ -209,8 +209,8 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
 
 #[test]
 fn a_focus_that_meets_an_ancestor_pumps_nothing() {
-    let (mut rig, follow) = rig();
-    let watch = inside_the_focus(&mut rig, follow);
+    let mut rig = rig();
+    let watch = inside_the_focus(&mut rig);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     assert_eq!(
         hears(&mut rig, 4, 1, &[5], WalkEnd::Met(1)),
@@ -223,8 +223,8 @@ fn a_focus_that_meets_an_ancestor_pumps_nothing() {
 
 #[test]
 fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
-    let (mut rig, follow) = rig();
-    let watch = inside_the_focus(&mut rig, follow);
+    let mut rig = rig();
+    let watch = inside_the_focus(&mut rig);
     probe::script([REFOCUSES]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
@@ -263,8 +263,8 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
 
 #[test]
 fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_after_it() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     let watch = rig.last(APP);
     let command = Job::new("command", |mut cx: Cx| async move {
         let (plan, _) = super::plan();
@@ -274,7 +274,7 @@ fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_aft
         Ok(())
     });
     assert_eq!(unheld(&mut rig, command), ["ask 40 Activate"]);
-    focuses(&mut rig, follow, 4, 1).nothing();
+    focuses(&mut rig, 4, 1).nothing();
     // The command pumps: the focus job, queued before it, reads.
     assert_eq!(
         rig.answer(APP, activated()),
@@ -314,11 +314,11 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
         Ok(Verdict::Pass)
     }
     let runs_hide: EntryScript = |cx, on, data| Box::pin(runs_hide(cx, on, data));
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     rig.ran.clear();
     probe::script([runs_hide, REFOCUSES, PASSES, FAILS]);
-    assert_eq!(rig.tell(follow, EventKind::Show, 3), ["ask 40 Read"]);
+    assert_eq!(rig.tell(EventKind::Show, 3), ["ask 40 Read"]);
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     // Control 4, inside control 5, which is inside control 2 of the line.
     assert_eq!(
@@ -372,10 +372,10 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
 
 #[test]
 fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
-    let (mut rig, follow) = rig();
+    let mut rig = rig();
     probe::script([REFOCUSES]);
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(
@@ -404,7 +404,7 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
 /// with whatever ancestors it holds (`api.py` 98 to 147).
 #[test]
 fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
-    let (mut rig, follow) = rig();
+    let mut rig = rig();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
@@ -424,7 +424,7 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
     assert_eq!(held(&mut rig), live_said(1, Some(4), &[4, 5], &[4], None));
     reacted(&mut rig);
     assert_eq!(
-        focuses(&mut rig, follow, 6, 1),
+        focuses(&mut rig, 6, 1),
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(rig.until, Some(super::focus::stops_at(&[4, 5])));

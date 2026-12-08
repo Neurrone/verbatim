@@ -1,8 +1,9 @@
 # The real-API matrix (docs/design/rewrite/scenarios.md, "The real-API matrix").
 #
-# One row per batch step, read, event and act, in the order of their lists in
-# verbatim-model: the steps (OpKind::ALL), the property table (PROPERTIES), the
-# event kinds (EVENT_KINDS) and the acts outside the batch (Act::ALL). A row is
+# One row per batch step, ask, read, event and act, in the order of their lists
+# in verbatim-model: the steps (OpKind::ALL), the asks beside the batch that
+# call into an application (matrix::ASKS), the property table (PROPERTIES),
+# the event kinds (EVENT_KINDS) and the acts outside the batch (Act::ALL). A row is
 # its kind and its name, then its seven cells in the fixed column order, then
 # a line "live: <heading>" for each quirk of its call in
 # books/dev/src/reference/uia-bugs.md that only live runs can produce.
@@ -80,15 +81,6 @@ step TakeFocus
   uia: planned product
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: planned product
-  messages: not applicable, a step on the accessibility tree, which no window message walks
-  ia2: planned browse
-  java: planned java
-  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
-
-step Follow
-  uia: supported uia::step_follow
-  uia-remote: not applicable, an event registration, which no remote operation makes
-  msaa: not applicable, the listener hears an MSAA object's events by its hook
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
@@ -211,23 +203,14 @@ step ComparePoints
   java: planned java
   office: planned office
 
-step Ping
-  uia: not applicable, answered by the reader itself with no call into an application
-  uia-remote: not applicable, answered by the reader itself with no call into an application
-  msaa: not applicable, answered by the reader itself with no call into an application
-  messages: not applicable, answered by the reader itself with no call into an application
-  ia2: not applicable, answered by the reader itself with no call into an application
-  java: not applicable, answered by the reader itself with no call into an application
-  office: not applicable, answered by the reader itself with no call into an application
-
-step Barrier
-  uia: not applicable, answered by the reader itself with no call into an application
-  uia-remote: not applicable, answered by the reader itself with no call into an application
-  msaa: not applicable, answered by the reader itself with no call into an application
-  messages: not applicable, answered by the reader itself with no call into an application
-  ia2: not applicable, answered by the reader itself with no call into an application
-  java: not applicable, answered by the reader itself with no call into an application
-  office: not applicable, answered by the reader itself with no call into an application
+ask Follow
+  uia: supported uia::ask_follow
+  uia-remote: not applicable, an event registration, which no remote operation makes
+  msaa: not applicable, the listener hears an MSAA object's events by its hook
+  messages: not applicable, a step on the accessibility tree, which no window message walks
+  ia2: planned browse
+  java: planned java
+  office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 read Name
   uia: supported uia::read_name

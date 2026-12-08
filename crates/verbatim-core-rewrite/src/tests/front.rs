@@ -8,7 +8,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    EndReason, Item, NotRead, Outcome, Plan, ProcessKey, ProcessRun, RequestNumber, Tell, Told,
+    FromListener, NotRead, Outcome, Plan, ProcessKey, ProcessRun, RequestNumber, Tell, Told,
     Unanswered, fixtures, step,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
@@ -61,9 +61,9 @@ fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Did {
     assert_eq!(asked, [format!("ask {} Read", run.pid.0)]);
     let read = fixtures::node_read(1, window, PropertyValues::default());
     let done = verbatim_model::peer::batch::Done::Read(read);
-    let number = rig.last(peer);
     let step = verbatim_model::peer::batch::StepOutcome::Done(done);
-    rig.send(rig.generation(peer), fixtures::result(number, step))
+    let steps = verbatim_model::peer::batch::Results { steps: vec![step] };
+    rig.answer(peer, Outcome::Result(steps))
 }
 
 /// The same, read by the application's outpost.
@@ -317,9 +317,8 @@ fn a_read_goes_on_under_a_pop_up_its_window_owns() {
 #[test]
 fn a_read_is_sent_whatever_window_an_event_says_is_in_front() {
     let mut rig = in_window(1);
-    let follow = rig.listening();
-    let front = Item::Event(Box::new(fixtures::foreground(3)));
-    rig.item(Peer::Listener, follow, front).nothing();
+    rig.listening();
+    rig.heard(fixtures::foreground(3)).nothing();
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     rig.pass(CHECK * 2).nothing();
 }
@@ -693,7 +692,7 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 }
 
 /// The listener tells of an element of `program` in window `window`.
-fn hears(rig: &mut Rig, follow: RequestNumber, program: u32, window: u64) {
+fn hears(rig: &mut Rig, program: u32, window: u64) {
     let tell = Tell {
         process: ProcessKey::Run(ProcessRun {
             pid: Pid(program),
@@ -705,7 +704,7 @@ fn hears(rig: &mut Rig, follow: RequestNumber, program: u32, window: u64) {
         },
         ..fixtures::tell(EventKind::Selection, window)
     };
-    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
+    rig.heard(tell)
         .nothing();
 }
 
@@ -743,9 +742,9 @@ fn calls_of(rig: &mut Rig) {
 fn the_listener_is_freed_by_program_and_not_by_window() {
     for (newer, stops) in [(60, true), (70, false)] {
         let mut rig = in_window(3);
-        let follow = rig.listening();
-        hears(&mut rig, follow, 60, 1);
-        hears(&mut rig, follow, newer, 3);
+        rig.listening();
+        hears(&mut rig, 60, 1);
+        hears(&mut rig, newer, 3);
         calls_of(&mut rig);
         asks_of(&mut rig, 1);
         let stopped: &[&str] = if stops {
@@ -762,23 +761,23 @@ fn the_listener_is_freed_by_program_and_not_by_window() {
 fn the_listener_forgets_a_withdrawn_request_by_program() {
     for exits in [false, true] {
         let mut rig = in_window(3);
-        let follow = rig.listening();
-        hears(&mut rig, follow, 60, 1);
-        hears(&mut rig, follow, 60, 3);
+        rig.listening();
+        hears(&mut rig, 60, 1);
+        hears(&mut rig, 60, 3);
         calls_of(&mut rig);
         assert_eq!(
             rig.change(|core| core.features.probe.keep_call(None)),
             ["cancel Listener Withdrawn"]
         );
-        hears(&mut rig, follow, 70, 5);
+        hears(&mut rig, 70, 5);
         asks_of(&mut rig, 1);
         rig.answer(Peer::Listener, activated()).nothing();
         if exits {
-            let gone = Item::ProcessExited(ProcessRun {
+            let gone = FromListener::ProcessExited(ProcessRun {
                 pid: Pid(60),
                 created: 1,
             });
-            rig.item(Peer::Listener, follow, gone).nothing();
+            rig.tells(gone).nothing();
         }
         asks_of(&mut rig, 0);
         let stopped: &[&str] = if exits {
@@ -798,8 +797,8 @@ fn an_older_result_forgets_no_newer_withdrawn_request() {
     let older = rig.last(APP);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
-    rig.send(rig.generation(APP), fixtures::ended(older, activated()))
-        .nothing();
+    let answer = fixtures::outpost(fixtures::ended(older, activated()));
+    rig.send(rig.generation(APP), answer).nothing();
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 ForegroundStop"]);
 }
@@ -825,7 +824,7 @@ fn a_watch_has_no_due_time_and_no_window_to_refuse_it_for() {
 fn an_outpost_that_ends_a_watch_is_kept() {
     let mut rig = in_window(1);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    rig.answer(APP, Outcome::Ended(EndReason::FollowEnded))
+    rig.answer(APP, Outcome::Ended)
         .nothing();
     let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
     assert_eq!(rig.decisions, [ended]);

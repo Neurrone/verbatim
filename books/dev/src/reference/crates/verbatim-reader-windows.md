@@ -140,10 +140,12 @@ each exit is told once, and a second wait on one run is logged as a defect.
 ## The shell and the executables
 
 `shell::run` serves a `Root`, the executable's adapter of its role's
-reducer, on the main thread at high priority under the refusing gate: it
+reducer, on the main thread at high priority under the refusing gate. It
+makes the root's `start` effects, then
 waits on one completion port for Core's frames, its writes' completions,
 the inbox's items (workers' outcomes, callbacks' events, exits) and the
-root's due time; steps the root once per input in order, with `Due` first
+root's due time; steps the root once per input in order, decoding each of
+Core's frames by the root's state as its turn comes (`Root::message`), with `Due` first
 whenever the root's due has passed, so that no stream of other input holds
 it back; and makes its effects in order. A job, end or abandonment of a
 worker it has no channel for is a defect that ends the process; whether a
@@ -161,9 +163,10 @@ Every end's exit code is a `ReaderEnd`'s (`verbatim_model::peer::end`), the
 reader's one end report, which Core parses once into a `ChildEnd`
 ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 6): `PipeClosed`, 0, at the end of
 Core's pipe between frames; `PipeBroke` at a failed read or write;
-`Malformed` at a frame that does not decode; `StartFailed` when the shell,
-its hooks or a worker cannot start, or the command line or pipes cannot be
-read (`shell::start_failed`); `Panicked` at a panic; and `Defect` at a
+`Malformed` at a frame that does not decode, or that the root's state cannot
+take; `StartFailed` when the shell, its hooks or a worker cannot start, the
+listener's desktop registration fails (the root's own end, `Stop::Ends`), or
+the command line or pipes cannot be read (`shell::start_failed`); `Panicked` at a panic; and `Defect` at a
 defect, a failed wait on the main thread's port among them.
 
 The crate's two executables, `verbatim-listener-rewrite` and

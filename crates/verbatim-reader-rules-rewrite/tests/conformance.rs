@@ -35,7 +35,7 @@ const WORLD: &str = include_str!("worlds/readers.jsonl");
 const DOCUMENT: WindowHandle = WindowHandle(31);
 
 fn platform(now: u64) -> WorldPlatform {
-    Bench::new(WORLD).expect("the world loads").platform(now)
+    Bench::<verbatim_model::peer::FromOutpost>::new(WORLD).expect("the world loads").platform(now)
 }
 
 fn text(text: &str) -> Value {

@@ -6,7 +6,7 @@ use super::batch::{
     self, Ancestry, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, Sealed,
     StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
 };
-use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
+use super::fixtures::{ended, node_read, request, result, sent, tell, window};
 use super::plan::{Asks, Plan};
 use super::set::{PropertySet, property_set, props};
 use super::step::NodePlace;
@@ -43,7 +43,7 @@ fn encoded(message: &impl serde::Serialize) -> String {
 /// A request's answer, as its parse gives it.
 fn answer_to<A: Asks>(
     asked: A,
-    answer: Answer,
+    answer: Answer<batch::Results>,
 ) -> Result<Result<A::Answer, A::Failure>, Malformed> {
     answer_telling(asked, answer, Box::new(|| panic!("a misread")))
 }
@@ -51,16 +51,19 @@ fn answer_to<A: Asks>(
 /// The same, which tells `misread` of one.
 fn answer_telling<A: Asks>(
     asked: A,
-    answer: Answer,
+    answer: Answer<batch::Results>,
     misread: Misread,
 ) -> Result<Result<A::Answer, A::Failure>, Malformed> {
     let prepared = asked.prepare();
-    let Part::Final(Outcome::Result(results)) = answer.part else {
+    let Outcome::Result(results) = answer.outcome else {
         panic!("a result");
     };
     (prepared.parse)(results, misread)
 }
 
+/// Each message Core writes, to the listener and to an outpost in each of
+/// its states, travels and returns the same (`docs/design/protocol.md`,
+/// change 3).
 #[test]
 fn each_message_core_sends_travels_and_returns_the_same() {
     let held = HeldView {
@@ -69,25 +72,106 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     };
     let number = request(3);
     let node = sent::<Node>(7, 1);
-    let steps = step::Read::<Named>::of(&node).prepare().steps;
-    let messages = [
-        ToPeer::Ask(Ask {
-            number,
-            deadline: Some(Time(9)),
-            held: held.clone(),
-            ask: Asked::Batch(batch::Batch::new(steps).unwrap()),
-        }),
-        ToPeer::Cancel(Cancel {
-            cancelled: vec![(number, CancelReason::ForegroundStop)],
-            held: held.clone(),
-        }),
-        ToPeer::HeldView(held),
+    let steps = || step::Read::<Named>::of(&node).prepare().steps;
+    let ask = |ask| Ask {
+        number,
+        deadline: Some(Time(9)),
+        held: held.clone(),
+        ask,
+    };
+    let asked = |ask| Ask {
+        number,
+        deadline: Some(Time(9)),
+        held: held.clone(),
+        ask,
+    };
+    let cancel = || Cancel {
+        cancelled: vec![(number, CancelReason::ForegroundStop)],
+        held: held.clone(),
+    };
+    let listener = [
+        ToListener::Ask(ask(ListenerAsk::Steps(
+            batch::Batch::new(steps()).unwrap().try_into().unwrap(),
+        ))),
+        ToListener::Ask(ask(ListenerAsk::SetFilters(batch::Filters::default()))),
+        ToListener::Ask(ask(ListenerAsk::Ping)),
+        ToListener::Ask(ask(ListenerAsk::Barrier)),
+        ToListener::Cancel(cancel()),
+        ToListener::HeldView(held.clone()),
     ];
-    for message in messages {
+    for message in listener {
         let text = encoded(&message);
-        let back: ToPeer = serde_json::from_str(&text).unwrap();
+        let back: ToListener = serde_json::from_str(&text).unwrap();
         assert_eq!(encoded(&back), text);
     }
+    let assigned = [
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Steps(batch::Batch::new(steps()).unwrap()))),
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Follow(Follow::of(&node, FollowGroup::Base)))),
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Ping)),
+        ToAssignedOutpost::Ask(asked(OutpostAsk::Barrier)),
+        ToAssignedOutpost::Cancel(cancel()),
+        ToAssignedOutpost::HeldView(held.clone()),
+    ];
+    for message in assigned {
+        let text = encoded(&message);
+        let back: ToAssignedOutpost = serde_json::from_str(&text).unwrap();
+        assert_eq!(encoded(&back), text);
+    }
+    let unassigned = [
+        ToUnassignedOutpost::Assign(Assignment {
+            program: fixtures::RUN,
+        }),
+        ToUnassignedOutpost::Ping {
+            number,
+            deadline: None,
+            handled: held.handled,
+        },
+        ToUnassignedOutpost::Handled(held.handled),
+    ];
+    for message in unassigned {
+        let text = encoded(&message);
+        let back: ToUnassignedOutpost = serde_json::from_str(&text).unwrap();
+        assert_eq!(encoded(&back), text);
+    }
+}
+
+/// A message an outpost's state cannot take does not decode in it: a
+/// request or a held view before its program, a second program, and a
+/// barrier while it has none (`docs/design/protocol.md`, change 3).
+#[test]
+fn a_message_an_outposts_state_cannot_take_does_not_decode() {
+    let held = HeldView {
+        handled: Handled::NoneYet,
+        ids: BTreeSet::new(),
+    };
+    let asked = |ask| {
+        encoded(&ToAssignedOutpost::Ask(Ask {
+            number: request(3),
+            deadline: None,
+            held: held.clone(),
+            ask,
+        }))
+    };
+    let before = [
+        asked(OutpostAsk::Steps(
+            batch::Batch::new(step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).prepare().steps)
+                .unwrap(),
+        )),
+        asked(OutpostAsk::Barrier),
+        asked(OutpostAsk::Ping),
+        encoded(&ToAssignedOutpost::HeldView(held.clone())),
+    ];
+    for text in before {
+        let unassigned = serde_json::from_str::<ToUnassignedOutpost>(&text);
+        assert!(unassigned.is_err(), "{text}: {unassigned:?}");
+        let assigned = serde_json::from_str::<ToAssignedOutpost>(&text);
+        assert!(assigned.is_ok(), "{text}: {assigned:?}");
+    }
+    let assign = encoded(&ToUnassignedOutpost::Assign(Assignment {
+        program: fixtures::RUN,
+    }));
+    let again = serde_json::from_str::<ToAssignedOutpost>(&assign);
+    assert!(again.is_err(), "{assign}: {again:?}");
 }
 
 /// The completion of a walk the listener ended at an MSAA window, and the
@@ -147,7 +231,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     };
     let answer = result(request(3), StepOutcome::Done(Done::Ancestors(walked)));
     let text = encoded(&answer);
-    let back: Answer = serde_json::from_str(&text).unwrap();
+    let back: Answer<batch::Results> = serde_json::from_str(&text).unwrap();
     assert_eq!(encoded(&back), text);
     let ask = step::Ancestors::<Named> {
         subject: Subject::Focus(Sealed::fixture()),
@@ -164,33 +248,53 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
 #[test]
 fn each_outcome_and_a_tell_travel_and_return_the_same() {
     let number = request(3);
-    let event = Item::Event(Box::new(tell(EventKind::UiaFocus, 5)));
-    let answers = [
-        result(number, read()),
-        ended(number, Outcome::Refused(Refusal::Unsupported)),
-        ended(number, Outcome::NotThere),
-        ended(number, Outcome::NotResponding),
-        ended(number, Outcome::Ended(EndReason::ProcessExited)),
-        item(number, 1, event),
-    ];
-    for answer in answers {
-        let text = encoded(&answer);
-        let back: Answer = serde_json::from_str(&text).unwrap();
+    let event = || Box::new(tell(EventKind::UiaFocus, 5));
+    let answers = || {
+        [
+            result(number, read()),
+            ended(number, Outcome::Refused),
+            ended(number, Outcome::NotThere),
+            ended(number, Outcome::NotResponding),
+            ended(number, Outcome::Ended),
+        ]
+    };
+    for answer in answers() {
+        let text = encoded(&fixtures::outpost(answer));
+        let back: FromOutpost = serde_json::from_str(&text).unwrap();
         assert_eq!(encoded(&back), text);
     }
+    for answer in answers() {
+        let text = encoded(&fixtures::listener(answer));
+        let back: FromListener = serde_json::from_str(&text).unwrap();
+        assert_eq!(encoded(&back), text);
+    }
+    let told = [
+        encoded(&FromListener::Event(event())),
+        encoded(&FromListener::Process(ProcessKey::Run(fixtures::RUN))),
+        encoded(&FromListener::ProcessExited(fixtures::RUN)),
+        encoded(&FromListener::Answer(Answer {
+            number,
+            outcome: Outcome::Result(ListenerResult::FiltersSet),
+        })),
+    ];
+    for text in told {
+        let back: FromListener = serde_json::from_str(&text).unwrap();
+        assert_eq!(encoded(&back), text);
+    }
+    let text = encoded(&FromOutpost::Event {
+        follow: number,
+        tell: event(),
+    });
+    let back: FromOutpost = serde_json::from_str(&text).unwrap();
+    assert_eq!(encoded(&back), text);
 }
 
 #[test]
 fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let reader = PeerGeneration(request(2));
     let mut brought = Vec::new();
-    let event = Item::Event(Box::new(tell(EventKind::UiaFocus, 5)));
-    let told = item(request(3), 1, event).parse(reader, None, &mut brought);
-    let Part::Item {
-        item: Item::Event(event),
-        ..
-    } = told.part
-    else {
+    let event = FromListener::Event(Box::new(tell(EventKind::UiaFocus, 5)));
+    let FromListener::Event(event) = event.parse(reader, None, &mut brought) else {
         panic!("an event");
     };
     let Told::Element { token, .. } = &event.object else {
@@ -236,17 +340,32 @@ fn an_object_is_of_the_program_it_was_read_from() {
             process: ProcessKey::Run(run(process)),
             ..tell(EventKind::UiaFocus, 5)
         };
-        let told = item(request(3), 1, Item::Event(Box::new(told)));
-        let read = result(request(3), read());
         let mut brought = Vec::new();
         let reader = PeerGeneration(request(2));
-        let kept = [told, read].map(|answer| answer.parse(reader, about, &mut brought));
+        // The listener's event says its own; what a follow is about says
+        // it for an outpost's.
+        let kept: Box<dyn std::fmt::Debug> = match about {
+            None => Box::new(FromListener::Event(Box::new(told)).parse(
+                reader,
+                about,
+                &mut brought,
+            )),
+            Some(_) => Box::new(
+                FromOutpost::Event {
+                    follow: request(3),
+                    tell: Box::new(told),
+                }
+                .parse(reader, about, &mut brought),
+            ),
+        };
+        let read = fixtures::outpost(result(request(3), read()));
+        let read = read.parse(reader, about, &mut brought);
         let of: Vec<_> = brought
             .iter()
             .filter_map(std::sync::Weak::upgrade)
             .collect();
         let of: Vec<_> = of.iter().map(|object| object.program()).collect();
-        assert_eq!(of, [program, about], "{kept:?}");
+        assert_eq!(of, [program, about], "{kept:?} {read:?}");
     }
 }
 
@@ -395,7 +514,7 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
     let ask = || step::Read::<Named>::of(Subject::Focus(Sealed::fixture()));
     let malformed = |answer| answer_to(ask(), answer).unwrap_err();
     // Of another kind of step.
-    let other = StepOutcome::Done(Done::Follow(()));
+    let other = StepOutcome::Done(Done::TakeFocus(()));
     assert_eq!(malformed(result(number, other)), Malformed::Kind);
     // With other properties than the set's.
     let without = node_read(7, 1, PropertyValues::default());
@@ -406,44 +525,18 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
     assert_eq!(malformed(ended(number, none)), Malformed::StepCount);
 }
 
-#[test]
-fn a_change_of_filters_is_answered_and_opens_no_follow() {
-    let filters = batch::Filters::default;
-    assert!(batch::Batch::filters(filters()).watch().is_none());
-    let opens = batch::Batch::desktop(filters());
-    assert!(opens.watch().is_some());
-}
-
-#[test]
-fn a_follow_is_alone_in_its_batch() {
-    let follows: [fn() -> batch::Followed; 3] = [
-        || batch::Followed::Object {
-            node: sent(7, 1),
-            group: FollowGroup::Base,
-            extra: None,
-        },
-        || batch::Followed::Desktop {
-            filters: batch::Filters::default(),
-        },
-        || batch::Followed::Filters(batch::Filters::default()),
-    ];
-    for of in follows {
-        let follow = || batch::Op::from(batch::Follow { of: of() });
-        let ping = || batch::Op::from(batch::Ping {});
-        assert!(batch::Batch::new(vec![follow()]).is_ok());
-        for both in [vec![follow(), ping()], vec![ping(), follow()]] {
-            assert_eq!(refused(both), Malformed::StepCount);
-        }
-    }
-}
-
 fn refused(steps: Vec<batch::Op>) -> Malformed {
     batch::Batch::new(steps).unwrap_err()
 }
 
 #[test]
 fn a_batch_that_breaks_a_rule_is_never_made() {
-    let barrier = || batch::Op::from(batch::Barrier {});
+    // A step that gives no nodes and answers no test.
+    let barrier = || {
+        batch::Op::from(batch::TakeFocus {
+            subject: Subject::Focus(Sealed::fixture()),
+        })
+    };
     assert_eq!(refused(Vec::new()), Malformed::StepCount);
     assert_eq!(
         refused((0..17).map(|_| barrier()).collect()),
@@ -517,11 +610,6 @@ fn a_condition_its_step_does_not_take_does_not_decode() {
     for (op, step_text, when) in [
         ("Read", read, not_after),
         ("Read", read, found),
-        (
-            "Barrier",
-            "{}",
-            r#"{"test":{"on":0,"check":"Found"},"negated":false}"#,
-        ),
     ] {
         let text = step(op, step_text, when);
         assert!(
@@ -802,10 +890,10 @@ fn a_question_after_a_key_begins_with_its_watch_about_the_subject_given() {
 /// changes 4 and 19).
 #[test]
 fn an_empty_watch_or_name_is_refused_as_it_is_read() {
-    let watch: Result<ToPeer, _> = serde_json::from_str(r#"{"Watch":[]}"#);
+    let watch: Result<ToListener, _> = serde_json::from_str(r#"{"Watch":[]}"#);
     assert!(watch.is_err(), "{watch:?}");
     let run = r#"{"Watch":[{"pid":40,"created":1}]}"#;
-    let watch: ToPeer = serde_json::from_str(run).unwrap();
+    let watch: ToListener = serde_json::from_str(run).unwrap();
     assert_eq!(encoded(&watch), run);
     let name: Result<AppName, _> = serde_json::from_str(r#"{"Read":""}"#);
     assert!(name.is_err(), "{name:?}");

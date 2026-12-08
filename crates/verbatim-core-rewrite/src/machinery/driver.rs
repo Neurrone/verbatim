@@ -10,14 +10,13 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, Results, StepOutcome};
+use verbatim_model::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::message::Assignment;
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, Answer, Ask, Asked, Cancel, CancelReason, Counted, EndReason, Handled, HeldView,
-    IdRef, Item, Node, NonEmpty, Outcome, Part, PeerGeneration, ProcessKey, ProcessRun,
-    RequestNumber, Tell, Time, ToPeer, Unanswered, WINDOW,
+    AbortedBy, Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled,
+    HeldView, IdRef, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey, ProcessRun,
+    RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::FollowGroup;
@@ -33,11 +32,12 @@ use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{GaveUp, NeverSent};
 use super::focus::{self, FocusHandle};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
-use super::kinds::Kind;
+use super::kinds::{Kind, Teller};
 use super::links::{
-    self, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing, Deadline,
-    Delivered, Each, Ending, Generation, Halt, Integrity, Launch, Launched, Life, ListenerTold,
-    MOST_HELD, Names, Out, Owner, Peer, Posed, UnassignedOutpost, Unsent,
+    self, AssignedOutpost, Asking, Bound, Child, ChildFacts, ChildKind, ChildState, Closing,
+    Deadline, Delivered, Each, Ending, Generation, Halt, Integrity, Launch, Launched, Life,
+    ListenerTold, MOST_HELD, Names, Out, Owner, Pair, Peer, Posed, Replied, ToChild,
+    UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, Running, WaitPoint, Waits};
@@ -80,9 +80,11 @@ pub(crate) const CHECK: Duration = Duration::from_millis(500);
 /// What Core's shell hands the driver.
 #[derive(Debug)]
 pub enum Input {
-    /// A peer's message.
-    Answer(PeerGeneration, Answer),
-    /// A peer's message that did not decode.
+    /// The listener's message (`docs/design/protocol.md`, change 3).
+    Listener(PeerGeneration, FromListener),
+    /// An outpost's message, in either of its states.
+    Outpost(PeerGeneration, FromOutpost),
+    /// A child's message that did not decode as its pair's.
     Undecoded(PeerGeneration),
     /// A peer's pipe ended, after every message it wrote.
     PipeEnded(PeerGeneration),
@@ -153,8 +155,9 @@ pub enum SpeechProgress {
 /// What the driver has Core's shell do, in order.
 #[derive(Debug)]
 pub enum Effect {
-    /// Send a peer a message, unless this window of the request is hung.
-    Send(PeerGeneration, ToPeer, Option<WindowHandle>),
+    /// Send a child a message of its pair's, unless this window of the
+    /// request is hung.
+    Send(PeerGeneration, ToChild, Option<WindowHandle>),
     /// Close a child's pipe, and wait for its exit.
     ClosePipe(PeerGeneration),
     /// Start a child of this kind.
@@ -204,10 +207,10 @@ pub enum Decision {
     Late(RequestNumber),
     /// A peer's message broke the protocol.
     Malformed(PeerGeneration, Option<Malformed>),
-    /// An item no feature takes.
+    /// An event of this watch that no feature takes.
     Untaken(RequestNumber),
-    /// A newer event of this watch replaced a waiting one.
-    Replaced(RequestNumber),
+    /// A newer event of this teller's replaced a waiting one.
+    Replaced(Teller),
     /// This watch ended, or could not be opened, in this way.
     WatchEnded(RequestNumber, WatchEnd),
     /// This caret watch was ended, by this.
@@ -280,7 +283,7 @@ pub enum NotKept {
 /// How a watch ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WatchEnd {
-    /// Its peer ended it as a follow: what it watched is gone.
+    /// Its peer ended it: what it watched is gone, or cannot be followed.
     Followed,
     /// Its peer refused it.
     Refused,
@@ -360,27 +363,6 @@ enum Readiness {
     Said,
 }
 
-/// Which kind of request carries an item: what decides which items it may
-/// carry.
-#[derive(Clone, Copy)]
-enum Carrier {
-    /// A watch on an object.
-    Watch,
-    /// The listener's watch on the desktop.
-    Desktop,
-    /// Any other, which carries no item.
-    Other,
-}
-
-impl Carrier {
-    const fn of(owner: &Owner) -> Self {
-        match owner {
-            Owner::Watch(_) => Self::Watch,
-            Owner::Desktop(_) => Self::Desktop,
-            Owner::Front(_) | Owner::Call(_) | Owner::Ping(_) | Owner::Filters(_) => Self::Other,
-        }
-    }
-}
 
 impl Shared {
     /// Tells the speech root the profile stack, in order with speech, if it
@@ -397,15 +379,16 @@ impl Shared {
         self.effects.push(Effect::Profiles(stack));
     }
 
-    /// Has the listener watch `runs`, if it is up. One not up is told every
-    /// run Core holds when it is (`docs/design/protocol.md`, change 4).
+    /// Has the listener watch `runs`, if it has a pipe, from its launch on.
+    /// One with none is told every run Core holds at its launch
+    /// (`docs/design/protocol.md`, change 4).
     pub(super) fn watch_runs(&mut self, runs: NonEmpty<ProcessRun>) {
         let Some(listener) = self.core.links.serving(Peer::Listener) else {
             return;
         };
-        if self.core.links.up(listener).is_some() {
-            self.effects
-                .push(Effect::Send(listener, ToPeer::Watch(runs), None));
+        if self.core.links.linked(listener).is_some() {
+            let watch = ToChild::Listener(ToListener::Watch(runs));
+            self.effects.push(Effect::Send(listener, watch, None));
         }
     }
 }
@@ -655,11 +638,13 @@ impl Shared {
 
     fn take(&mut self, input: Input) {
         // Counted here alone, whatever becomes of it.
-        if let Input::Answer(from, _) | Input::Undecoded(from) = &input {
+        if let Input::Listener(from, _) | Input::Outpost(from, _) | Input::Undecoded(from) = &input
+        {
             self.count(*from);
         }
         match input {
-            Input::Answer(from, answer) => self.answered(from, answer),
+            Input::Listener(from, message) => self.listener_said(from, message),
+            Input::Outpost(from, message) => self.outpost_said(from, message),
             // An ending child's frames are dropped unparsed.
             Input::Undecoded(from) => {
                 let child = self.core.links.child(from);
@@ -795,67 +780,143 @@ impl Shared {
         }
     }
 
-    fn answered(&mut self, from: PeerGeneration, answer: Answer) {
-        let number = answer.number;
-        if let Some((_, child)) = self.core.links.child(from) {
-            // Its frames are dropped unparsed: its requests are answered.
-            if let ChildState::Ending(_) = &child.state {
-                return;
+    /// Takes a message of the listener's: an answer, or what it tells
+    /// whatever it is asked, from its launch on (`docs/design/protocol.md`,
+    /// change 4).
+    fn listener_said(&mut self, from: PeerGeneration, message: FromListener) {
+        let of = match &message {
+            FromListener::Answer(answer) => Some(answer.number),
+            FromListener::Event(_) | FromListener::Process(_) | FromListener::ProcessExited(_) => {
+                None
             }
-        }
-        let Some(up) = self.core.links.linked(from) else {
-            // Its generation was judged dead, and its pipe closed.
-            self.log(Decision::Late(number));
+        };
+        let Ok(about) = self.taken(from, Pair::Listener, of) else {
             return;
         };
-        let Some(out) = up.out.get(&number) else {
-            // A starting child is asked only its first `Ping`, so any other
-            // answer of its is malformed.
-            if self.core.links.up(from).is_none() {
-                return self.log(Decision::Malformed(from, Some(Malformed::Kind)));
-            }
-            self.log(Decision::Late(number));
+        let Some(linked) = self.core.links.linked(from) else {
             return;
         };
-        let answer = answer.parse(from, out.program, &mut up.brought);
-        match answer.part {
-            Part::Item { item, .. } => self.item(from, number, item),
-            Part::Final(outcome) => {
-                self.settle(number, EndedBy::Peer(from), ending(outcome));
+        match message.parse(from, about, &mut linked.brought) {
+            FromListener::Answer(Answer { number, outcome }) => {
+                let ending = ending(outcome.map(Replied::from));
+                self.settle(number, EndedBy::Peer(from), ending);
+            }
+            FromListener::Event(tell) => self.event(from, Teller::Listener(from), tell),
+            FromListener::Process(key) => {
+                let made = applications::Job(applications::Told::Started(key));
+                self.queue(made.into());
+            }
+            FromListener::ProcessExited(run) => {
+                let key = ProcessKey::Run(run);
+                let dropped = applications::Job(applications::Told::Exited(key));
+                self.queue(dropped.into());
+                for (_, up) in self.core.links.all_up() {
+                    up.withdrawn.retain(|(_, about)| about.program != key);
+                }
+                self.program_exited(run);
             }
         }
     }
 
+    /// Takes a message of an outpost's: an answer, or an event of a follow.
+    fn outpost_said(&mut self, from: PeerGeneration, message: FromOutpost) {
+        let of = match &message {
+            FromOutpost::Answer(answer) => answer.number,
+            FromOutpost::Event { follow, .. } => *follow,
+        };
+        let Ok(about) = self.taken(from, Pair::Assigned, Some(of)) else {
+            return;
+        };
+        let Some(linked) = self.core.links.linked(from) else {
+            return;
+        };
+        match message.parse(from, about, &mut linked.brought) {
+            FromOutpost::Answer(Answer { number, outcome }) => {
+                let ending = ending(outcome.map(Replied::from));
+                self.settle(number, EndedBy::Peer(from), ending);
+            }
+            FromOutpost::Event { follow, tell } => {
+                self.event(from, Teller::Follow(follow), tell);
+            }
+        }
+    }
+
+    /// Whether a message of `pair`'s from `from`, of the request `of` if it
+    /// names one, is taken, and the program that request is about. An
+    /// ending child's frames are dropped unparsed, since its requests are
+    /// answered; a message of another pair's than its child's, or naming a
+    /// request a starting child was never sent, is malformed.
+    fn taken(
+        &mut self,
+        from: PeerGeneration,
+        pair: Pair,
+        of: Option<RequestNumber>,
+    ) -> Result<Option<ProcessKey>, Dropped> {
+        let Some((peer, child)) = self.core.links.child(from) else {
+            // Its generation was judged dead, and its pipe closed.
+            if let Some(number) = of {
+                self.log(Decision::Late(number));
+            }
+            return Err(Dropped);
+        };
+        if child.ending() {
+            return Err(Dropped);
+        }
+        // An outpost writes one message set in either of its states.
+        let wrote = match peer {
+            Peer::Listener => Pair::Listener,
+            Peer::Outpost(_) | Peer::UnassignedOutpost => Pair::Assigned,
+        };
+        let Some(linked) = self.core.links.linked(from).filter(|_| wrote == pair) else {
+            // One of another pair's, or of a child with no pipe yet, which
+            // wrote nothing.
+            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+            return Err(Dropped);
+        };
+        let Some(number) = of else {
+            return Ok(None);
+        };
+        if let Some(out) = linked.out.get(&number) {
+            return Ok(out.program);
+        }
+        // A starting child is asked only its first `Ping`, so any other
+        // message about a request of its is malformed.
+        if self.core.links.up(from).is_none() {
+            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+        } else {
+            self.log(Decision::Late(number));
+        }
+        Err(Dropped)
+    }
+
     /// Judges a probed peer by how its `Ping` ended: a healthy answer keeps
     /// it, and brings a starting one up.
-    fn judge(&mut self, probed: PeerGeneration, ending: Ending) {
+    fn judge(&mut self, probed: PeerGeneration, ending: &Ending) {
         let at = after(self.core.now, SILENT_FOR);
         if self.core.links.linked(probed).is_none() {
             // Its end is what ended the probe.
             return;
         }
-        let step = ending.map(|results| results.steps.into_iter().next());
-        match step {
-            Ok(Some(StepOutcome::Done(Done::Ping(vitals))))
-                if !vitals.stalled && vitals.abandoned < MOST_ABANDONED =>
-            {
+        match ending {
+            Ok(Replied::Pong(vitals)) if !vitals.stalled && vitals.abandoned < MOST_ABANDONED => {
                 let heard = self.core.timers.at(at, Timed::Silent(probed));
                 match self.core.links.up(probed) {
                     Some(up) => up.life = Life::Heard(heard),
                     None => self.ready(probed),
                 }
             }
-            Ok(Some(StepOutcome::Done(Done::Ping(_)))) | Err(_) => self.kill(probed),
-            Ok(_) => {
+            Ok(Replied::Pong(_)) | Err(_) => self.kill(probed),
+            Ok(Replied::Steps(_) | Replied::FiltersSet | Replied::Idle) => {
                 self.log(Decision::Malformed(probed, Some(Malformed::Kind)));
                 self.kill(probed);
             }
         }
     }
 
-    /// Ends a listener whose watch on the desktop ended, or did not take a
-    /// change of its filters, since nothing is heard without it.
-    fn watch_failed(&mut self, listener: PeerGeneration, ending: &Ending) {
+    /// Ends a listener that did not take its filters, as an unanswered
+    /// opening of its watch on the desktop did (`docs/design/protocol.md`,
+    /// change 4).
+    fn filters_failed(&mut self, listener: PeerGeneration, ending: &Ending) {
         if self.core.links.up(listener).is_none() {
             // Its end is what ended the request.
             return;
@@ -866,32 +927,6 @@ impl Shared {
         self.kill(listener);
     }
 
-    /// Takes an item of the request `number`, by the request that carries it:
-    /// each kind of item belongs to one kind of request, and any other pair
-    /// is a broken message.
-    fn item(&mut self, from: PeerGeneration, number: RequestNumber, item: Item) {
-        let up = self.core.links.up(from);
-        let carrier = up.and_then(|up| Some(Carrier::of(&up.out.get(&number)?.owner)));
-        match (carrier, item) {
-            (Some(Carrier::Desktop), Item::Process(key)) => {
-                let made = applications::Job(applications::Told::Started(key));
-                self.queue(made.into());
-            }
-            (Some(Carrier::Desktop), Item::ProcessExited(run)) => {
-                let key = ProcessKey::Run(run);
-                let dropped = applications::Job(applications::Told::Exited(key));
-                self.queue(dropped.into());
-                for (_, up) in self.core.links.all_up() {
-                    up.withdrawn.retain(|(_, about)| about.program != key);
-                }
-                self.program_exited(run);
-            }
-            (Some(carrier @ (Carrier::Desktop | Carrier::Watch)), Item::Event(tell)) => {
-                self.event(from, number, carrier, tell);
-            }
-            (_, _) => self.log(Decision::Malformed(from, Some(Malformed::Kind))),
-        }
-    }
 
     /// Takes what speech reached.
     fn speech_progress(&mut self, progress: SpeechProgress) {
@@ -906,14 +941,9 @@ impl Shared {
         }
     }
 
-    /// Queues the job of an event that the follow `number` carries.
-    fn event(
-        &mut self,
-        from: PeerGeneration,
-        number: RequestNumber,
-        carrier: Carrier,
-        tell: Box<Tell>,
-    ) {
+    /// Queues the job of an event that `teller` told: the listener, or a
+    /// follow, which is a watch's.
+    fn event(&mut self, from: PeerGeneration, teller: Teller, tell: Box<Tell>) {
         if let Err(broken) = Event::well_formed(&tell) {
             self.log(Decision::Malformed(from, Some(broken)));
             return;
@@ -926,28 +956,31 @@ impl Shared {
             self.core.keys.reset();
         }
         let dropped = focus::dropped_on_arrival(&tell);
-        let kind = Kind::of_event(number, &tell, dropped);
-        let (job, of) = match carrier {
-            Carrier::Watch => {
+        let kind = Kind::of_event(teller, &tell, dropped);
+        match teller {
+            Teller::Follow(number) => {
                 let up = self.core.links.up(from);
                 let owner = up.and_then(|up| Some(&up.out.get(&number)?.owner));
                 let Some(Owner::Watch(each)) = owner else {
-                    return;
-                };
-                (each(*tell), Some(Awaited::Request(number)))
-            }
-            Carrier::Desktop | Carrier::Other => {
-                let Some(event) = Event::parse(*tell) else {
-                    // The desktop's follow names no node.
+                    // Only a watch is a follow, whose events these are.
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
                     return;
                 };
-                (Some(desktop(&kind, event)), None)
+                match each(*tell) {
+                    Some(job) => self.arrive(kind, job, None, Some(Awaited::Request(number))),
+                    None => self.log(Decision::Untaken(number)),
+                }
             }
-        };
-        match job {
-            Some(job) => self.arrive(kind, job, None, of),
-            None => self.log(Decision::Untaken(number)),
+            Teller::Listener(_) => {
+                let Some(event) = Event::parse(*tell) else {
+                    // The listener's events are of the desktop, and name no
+                    // followed node.
+                    self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+                    return;
+                };
+                let job = desktop(&kind, event);
+                self.arrive(kind, job, None, None);
+            }
         }
     }
 
@@ -961,9 +994,9 @@ impl Shared {
     fn arrive(&mut self, kind: Kind, job: Job, key: Option<HeldKey>, of: Option<Awaited>) {
         let replaced = self.core.queue.replace(&kind);
         match kind {
-            Kind::Event(watch, _) => {
+            Kind::Event(teller, _) => {
                 for _ in 0..replaced {
-                    self.log(Decision::Replaced(watch));
+                    self.log(Decision::Replaced(teller));
                 }
             }
             // It replaces none.
@@ -983,12 +1016,7 @@ impl Shared {
             }
             Timed::Silent(generation) => {
                 let at = after(self.core.now, PROBED_FOR);
-                let ping = self.post_own(
-                    generation,
-                    Asked::Batch(Batch::ping()),
-                    Owner::Ping(generation),
-                    Some(at),
-                );
+                let ping = self.post_own(generation, Asking::Ping, Owner::Ping(generation), Some(at));
                 if let Some(up) = self.core.links.up(generation) {
                     up.life = Life::Probed(ping);
                 }
@@ -1106,7 +1134,7 @@ impl Shared {
             }
             Owner::Watch(_) => {
                 let how = match ending {
-                    Err(Halt::FollowEnded) => WatchEnd::Followed,
+                    Err(Halt::Ended) => WatchEnd::Followed,
                     Err(Halt::Refused) => WatchEnd::Refused,
                     Err(Halt::Unanswered(why)) => WatchEnd::Unanswered(why),
                     Ok(_) | Err(Halt::Aborted(_)) => {
@@ -1116,15 +1144,13 @@ impl Shared {
                 };
                 self.log(Decision::WatchEnded(number, how));
             }
-            Owner::Ping(probed) => self.judge(probed, ending),
-            Owner::Filters(_) if changed(&ending) => {
+            Owner::Ping(probed) => self.judge(probed, &ending),
+            Owner::Filters(_) if matches!(ending, Ok(Replied::FiltersSet)) => {
                 if let Readiness::Waiting { filtered, .. } = &mut self.readiness {
                     *filtered = true;
                 }
             }
-            Owner::Desktop(listener) | Owner::Filters(listener) => {
-                self.watch_failed(listener, &ending);
-            }
+            Owner::Filters(listener) => self.filters_failed(listener, &ending),
         }
     }
 
@@ -1194,7 +1220,7 @@ impl Shared {
                 let unsent = Unsent {
                     number: posed.number,
                     deadline: due,
-                    ask: Asked::Batch(batch),
+                    ask: batch,
                     out,
                 };
                 self.post(generation, unsent);
@@ -1212,7 +1238,7 @@ impl Shared {
     fn post_own(
         &mut self,
         generation: PeerGeneration,
-        ask: Asked,
+        ask: Asking,
         owner: Owner,
         at: Option<Time>,
     ) -> RequestNumber {
@@ -1251,8 +1277,11 @@ impl Shared {
         self.send(generation, unsent);
     }
 
-    /// Sends a request to the linked child `generation`, or ends it as one
-    /// whose reader ended.
+    /// Sends a request to the linked child `generation` as its pair's
+    /// message, the one place an ask becomes one; ends it as one whose
+    /// reader ended when the child has no pipe, and refuses it unsent when
+    /// its pair does not take it, as the reader would
+    /// (`docs/design/protocol.md`, change 3).
     fn send(&mut self, generation: PeerGeneration, unsent: Unsent) {
         let Unsent {
             number,
@@ -1261,6 +1290,16 @@ impl Shared {
             mut out,
         } = unsent;
         out.sent = self.core.now;
+        let Some(pair) = self.core.links.pair(generation) else {
+            let ended = Unanswered::ReaderEnded.into();
+            self.deliver(out, number, None, Err(ended));
+            return;
+        };
+        let Ok(paired) = pair.ask(ask) else {
+            self.log(Decision::Defect(Defect::Plan(number)));
+            self.deliver(out, number, None, Err(Halt::Refused));
+            return;
+        };
         let window = out.judged_by().map(|window| window.handle);
         let held = match window {
             // The shell may refuse to send it, so it tells the peer nothing
@@ -1274,15 +1313,8 @@ impl Shared {
             return;
         };
         linked.out.insert(number, out);
-        let ask = Ask {
-            number,
-            deadline,
-            held,
-            ask,
-        };
-
-        self.effects
-            .push(Effect::Send(generation, ToPeer::Ask(ask), window));
+        let message = paired.message(number, deadline, held);
+        self.effects.push(Effect::Send(generation, message, window));
     }
 
     /// What Core holds of `generation`'s as a message is sent it.
@@ -1577,14 +1609,14 @@ impl Shared {
             link,
         }));
         if let (true, Peer::Outpost(program)) = (assigned, peer) {
-            let assign = ToPeer::Assign(Assignment { program });
+            let assign = ToChild::assignment(program);
             self.effects.push(Effect::Send(generation, assign, None));
         }
         // Its deadline is the start's, whose own timer ends it.
         let ping = Unsent {
             number: probe,
             deadline: Some(deadline),
-            ask: Asked::Batch(Batch::ping()),
+            ask: Asking::Ping,
             out: Out {
                 owner: Owner::Ping(generation),
                 _names: Names::new(),
@@ -1595,6 +1627,13 @@ impl Shared {
             },
         };
         self.send(generation, ping);
+        if peer == Peer::Listener {
+            // It is always listening: it is to watch every run Core holds,
+            // after its first `Ping`, in turn with the jobs that make and
+            // drop their records (`docs/design/protocol.md`, change 4).
+            let watch = applications::Job(applications::Told::Listening);
+            self.queue(watch.into());
+        }
     }
 
     /// The child `generation` answered its first `Ping`: it is up, and sent
@@ -1632,13 +1671,7 @@ impl Shared {
             self.queue(focus::Job::reattach(run).into());
         }
         if peer == Peer::Listener {
-            // Its watch on the desktop opens before the runs it is to watch,
-            // so that each exit it tells is carried. Change 4 queues the
-            // watch at the listener's `Launched`; until then it is queued
-            // here, at its readiness.
             self.tell_filters();
-            let watch = applications::Job(applications::Told::Listening);
-            self.queue(watch.into());
         }
     }
 
@@ -1914,14 +1947,14 @@ impl Shared {
     pub(super) fn watch(&mut self, node: &IdRef<Node>, group: FollowGroup, each: Each) -> Ticket {
         let number = self.core.mint();
         let about = Thing::from(node);
-        let posed = Posed::watch(Batch::watching(node, group), about.window, number, each);
+        let posed = Posed::watch(Follow::of(node, group), about.window, number, each);
         self.ask(about.reader, posed, None, Owner::Watch);
         self.ticket(Awaited::Request(number))
     }
 
-    /// Tells the listener what to tell Core of, if that changed: opens its
-    /// watch on the desktop if it is new. The change behind the opening is
-    /// answered once its events are registered.
+    /// Tells the listener what to tell Core of, once it is up and whenever
+    /// that changed; it answers once its start's registrations are made
+    /// (`docs/design/protocol.md`, change 4).
     fn tell_filters(&mut self) {
         let mut filters = self.core.features.filters();
         // The driver drops the held keys at one.
@@ -1940,12 +1973,9 @@ impl Shared {
         if told.as_ref() == Some(&filters) {
             return;
         }
-        if told.replace(filters.clone()).is_none() {
-            let opening = Asked::Batch(Batch::desktop(filters.clone()));
-            self.post_own(listener, opening, Owner::Desktop(listener), None);
-        }
+        *told = Some(filters.clone());
         let at = after(self.core.now, HANDLING_DEADLINE);
-        let change = Asked::Batch(Batch::filters(filters));
+        let change = Asking::SetFilters(filters);
         self.post_own(listener, change, Owner::Filters(listener), Some(at));
     }
 
@@ -1955,14 +1985,26 @@ impl Shared {
         self.say_ready();
         self.tell_filters();
         for (generation, cancelled) in self.core.links.take_cancels() {
+            let Some(pair) = self.core.links.pair(generation) else {
+                continue;
+            };
+            // An outpost with no program is asked only its `Ping`s, which
+            // end with it, so it is told no cancel.
+            if pair == Pair::Unassigned {
+                continue;
+            }
             let held = self.tell_held(generation);
-            let cancel = ToPeer::Cancel(Cancel { cancelled, held });
-            self.effects.push(Effect::Send(generation, cancel, None));
+            if let Some(cancel) = pair.cancel(Cancel { cancelled, held }) {
+                self.effects.push(Effect::Send(generation, cancel, None));
+            }
         }
         for generation in self.core.links.unacknowledged(WINDOW) {
+            let Some(pair) = self.core.links.pair(generation) else {
+                continue;
+            };
             let held = self.tell_held(generation);
-            self.effects
-                .push(Effect::Send(generation, ToPeer::HeldView(held), None));
+            let view = pair.held_view(held);
+            self.effects.push(Effect::Send(generation, view, None));
         }
         self.plan_check();
         self.take_notices();
@@ -1973,6 +2015,9 @@ impl Shared {
         }
     }
 }
+
+/// A child's message Core does not take.
+struct Dropped;
 
 /// What ended a request.
 #[derive(Clone, Copy)]
@@ -1985,34 +2030,19 @@ enum EndedBy {
     Core(CancelReason),
 }
 
-/// Whether a change of filters ended as it should.
-fn changed(ending: &Ending) -> bool {
-    let right = |results: &Results| {
-        matches!(
-            results.steps.as_slice(),
-            [StepOutcome::Done(Done::Follow(()))]
-        )
-    };
-    ending.as_ref().is_ok_and(right)
-}
-
 /// How a request ended, by its outcome.
-fn ending(outcome: Outcome) -> Ending {
+fn ending(outcome: Outcome<Replied>) -> Ending {
     Err(match outcome {
-        Outcome::Result(results) => return Ok(results),
-        Outcome::Refused(_) => Halt::Refused,
+        Outcome::Result(replied) => return Ok(replied),
+        Outcome::Refused => Halt::Refused,
         Outcome::NotThere => Unanswered::NotThere.into(),
         Outcome::NotResponding => Unanswered::NotResponding.into(),
-        Outcome::Ended(EndReason::PeerEnded | EndReason::ProcessExited) => {
-            Unanswered::ReaderEnded.into()
-        }
-        Outcome::Ended(EndReason::FollowEnded) => Halt::FollowEnded,
-        Outcome::Ended(EndReason::Aborted(by)) => Halt::Aborted(by),
+        Outcome::Ended => Halt::Ended,
     })
 }
 
-/// The job of an event of the desktop's follow: Core's own focus job for a
-/// UI Automation focus, its list's for any other.
+/// The job of an event the listener told: Core's own focus job for a UI
+/// Automation focus, its list's for any other.
 fn desktop(kind: &Kind, event: Event) -> Job {
     match kind {
         Kind::Focus => focus::Job::new(event).into(),

@@ -45,17 +45,17 @@ fn names(rig: &Rig, tokens: &[u64]) -> Vec<Happened> {
 #[test]
 fn a_newer_event_takes_the_last_place() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    rig.tell(follow, EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::NameChange, 1).nothing();
     let between = Job::new("between", |mut cx| async move {
         let told = cx.read(|core| core.features.probe.told().len());
         cx.say(format!("{told} told"));
         Ok(())
     });
     rig.step(Input::Probe(between)).nothing();
-    rig.tell(follow, EventKind::NameChange, 2).nothing();
+    rig.tell(EventKind::NameChange, 2).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say 0 told"]);
     assert_eq!(told(&rig), names(&rig, &[2]));
 }
@@ -64,16 +64,16 @@ fn a_newer_event_takes_the_last_place() {
 #[test]
 fn an_event_of_the_current_round_is_not_replaced() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.step(Input::Probe(holding())).nothing();
-    rig.tell(follow, EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::NameChange, 1).nothing();
     assert_eq!(
         rig.answer(APP, activated()),
         ["say Ok(None)", "ask 40 Activate"]
     );
-    rig.tell(follow, EventKind::NameChange, 2).nothing();
+    rig.tell(EventKind::NameChange, 2).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(told(&rig), names(&rig, &[1, 2]));
 }
@@ -116,17 +116,17 @@ fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
 #[test]
 fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.step(Input::Probe(pumping())).nothing();
     rig.step(Input::Probe(holding())).nothing();
-    rig.tell(follow, EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::NameChange, 1).nothing();
     assert_eq!(
         rig.answer(APP, activated()),
         ["say Ok(None)", "ask 40 Activate"]
     );
-    rig.tell(follow, EventKind::NameChange, 2).nothing();
+    rig.tell(EventKind::NameChange, 2).nothing();
     assert_eq!(
         rig.answer(APP, activated()),
         ["say Ok(None)", "say resumed"]

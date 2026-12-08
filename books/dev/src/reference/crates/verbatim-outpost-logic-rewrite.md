@@ -16,13 +16,18 @@ state, `Request`:
 - A batch at its `WaitForCaret` waits between looks. `Watch` times them: at
   once, then at each interval until the bound has passed. An event of
   the watched text's caret or content brings a look forward.
-- A batch at its `Barrier` is held until no watch waits and no worker has
-  anything left to do but release. A `Ping` is answered at once.
+- It takes Core's messages by its state (`Stage`): before its program only
+  `Ping`, `Handled` and `Assign`, once (`Outpost::unassigned`); after it only
+  requests, cancels and held views (`Outpost::assigned`). Either refuses a
+  message of the other state (`Untaken`), and its executable decodes each
+  frame by the state, so such a frame ends it `Malformed`.
+- A `Barrier` is held until no watch waits and no worker has anything left to
+  do but release, and is answered `Idle`. A `Ping` is answered `Pong` at once.
 - A follow has its record from when it arrives, before the reading worker looks
   for its elements. It lasts until it is withdrawn, its window is destroyed, its
   node is not found, or its registration fails. A worker's result for a follow
   that has no record is released.
-- A follow's record holds its stage: its batch runs (`Opening`), its elements
+- A follow's record holds its stage: its `Open` job runs (`Opening`), its elements
   are given to the registering worker (`Registered`), or it follows an MSAA
   object, whose events the listener hears (`Unheard`). Only a registered
   follow owes an `Unregister` at its end, even one whose registration failed,

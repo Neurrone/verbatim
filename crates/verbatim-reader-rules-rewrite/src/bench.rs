@@ -17,9 +17,11 @@ use std::rc::Rc;
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{Batch, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::{request, text};
+use verbatim_model::peer::batch::Results;
 use verbatim_model::peer::{
-    Answer, Ask, Asked, Cancel, CancelReason, Handled, HeldView, Id, Outcome as Ending, Part,
-    Position, ProcessRun, RequestNumber, ToPeer,
+    Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
+    ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
+    ProcessRun, RequestNumber, ToAssignedOutpost, ToListener,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_world::format::ElementId;
@@ -27,16 +29,122 @@ use verbatim_world::{LoadError, Server, SimTime, World};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
+use crate::outbox::Outgoing;
 use crate::reader::Effect;
-use crate::worker::{Job, Outcome, Registering, Worker};
+use crate::worker::{Job, Outcome, Worker};
 use crate::world::{Element, WorldPlatform};
+
+/// A reader's side of its pair, as a test writes Core's messages to it
+/// and reads its answers.
+pub trait Pair: Outgoing {
+    /// What Core writes the reader.
+    type To: std::fmt::Debug;
+
+    /// A request of steps.
+    fn ask_steps(ask: Ask<Batch>) -> Self::To;
+
+    /// The held view alone.
+    fn held_view(held: HeldView) -> Self::To;
+
+    /// A cancel.
+    fn cancel(cancel: Cancel) -> Self::To;
+
+    /// The request it answers, and how its steps ended; `None` for any
+    /// other message.
+    fn answered(self) -> Result<(RequestNumber, Ending<Results>), Self>
+    where
+        Self: Sized;
+}
+
+impl Pair for FromOutpost {
+    type To = ToAssignedOutpost;
+
+    fn ask_steps(ask: Ask<Batch>) -> Self::To {
+        ToAssignedOutpost::Ask(Ask {
+            number: ask.number,
+            deadline: ask.deadline,
+            held: ask.held,
+            ask: OutpostAsk::Steps(ask.ask),
+        })
+    }
+
+    fn held_view(held: HeldView) -> Self::To {
+        ToAssignedOutpost::HeldView(held)
+    }
+
+    fn cancel(cancel: Cancel) -> Self::To {
+        ToAssignedOutpost::Cancel(cancel)
+    }
+
+    fn answered(self) -> Result<(RequestNumber, Ending<Results>), Self> {
+        match self {
+            Self::Answer(Answer {
+                number,
+                outcome: Ending::Result(OutpostResult::Steps(results)),
+            }) => Ok((number, Ending::Result(results))),
+            Self::Answer(Answer {
+                number,
+                outcome: Ending::Result(other),
+            }) => Err(Self::Answer(Answer {
+                number,
+                outcome: Ending::Result(other),
+            })),
+            Self::Answer(Answer { number, outcome }) => {
+                Ok((number, outcome.map(|_| Results { steps: Vec::new() })))
+            }
+            event @ Self::Event { .. } => Err(event),
+        }
+    }
+}
+
+impl Pair for FromListener {
+    type To = ToListener;
+
+    fn ask_steps(ask: Ask<Batch>) -> Self::To {
+        let batch = ask.ask.try_into().expect("a listener's batch");
+        ToListener::Ask(Ask {
+            number: ask.number,
+            deadline: ask.deadline,
+            held: ask.held,
+            ask: ListenerAsk::Steps(batch),
+        })
+    }
+
+    fn held_view(held: HeldView) -> Self::To {
+        ToListener::HeldView(held)
+    }
+
+    fn cancel(cancel: Cancel) -> Self::To {
+        ToListener::Cancel(cancel)
+    }
+
+    fn answered(self) -> Result<(RequestNumber, Ending<Results>), Self> {
+        match self {
+            Self::Answer(Answer {
+                number,
+                outcome: Ending::Result(ListenerResult::Steps(results)),
+            }) => Ok((number, Ending::Result(results))),
+            Self::Answer(Answer {
+                number,
+                outcome: Ending::Result(other),
+            }) => Err(Self::Answer(Answer {
+                number,
+                outcome: Ending::Result(other),
+            })),
+            Self::Answer(Answer { number, outcome }) => {
+                Ok((number, outcome.map(|_| Results { steps: Vec::new() })))
+            }
+            other => Err(other),
+        }
+    }
+}
 
 /// An effect, which a test compares by its text: a message holds references,
 /// which cannot be compared.
 #[derive(Debug)]
-pub enum Did {
+pub enum Did<M> {
     /// A message went to Core.
-    Sent(Answer),
+    Sent(M),
     /// This worker started.
     Started(u64),
     /// This worker was given a job.
@@ -60,6 +168,10 @@ pub enum Given {
     Look(u64),
     /// The calls for an event.
     Check,
+    /// The opening of this follow.
+    Open(u64),
+    /// The desktop's registration.
+    RegisterDesktop,
     /// The registration of this follow.
     Register(u64),
     /// Its end.
@@ -69,7 +181,7 @@ pub enum Given {
     Release(usize, usize),
 }
 
-impl PartialEq for Did {
+impl<M: std::fmt::Debug> PartialEq for Did<M> {
     fn eq(&self, other: &Self) -> bool {
         text(self) == text(other)
     }
@@ -81,18 +193,19 @@ impl Given {
             Job::Steps(run) => Self::Steps(run.number.0.get()),
             Job::Look(run, _) => Self::Look(run.number.0.get()),
             Job::Check(_) => Self::Check,
-            Job::Register(number, Registering::Desktop | Registering::Elements(..)) => {
-                Self::Register(number.0.get())
-            }
+            Job::Open(opening) => Self::Open(opening.number.0.get()),
+            Job::RegisterDesktop => Self::RegisterDesktop,
+            Job::Register(number, ..) => Self::Register(number.0.get()),
             Job::Unregister(number) => Self::Unregister(number.0.get()),
             Job::Release(ids, elements) => Self::Release(ids.len(), elements.len()),
         }
     }
 }
 
-/// A reader's workers, and what its root asked for.
+/// A reader's workers, and what its root asked for, which writes Core
+/// messages `M`.
 #[derive(Debug)]
-pub struct Bench {
+pub struct Bench<M> {
     /// The world.
     pub server: Rc<RefCell<Server>>,
     /// What the test's next message says Core holds.
@@ -105,10 +218,10 @@ pub struct Bench {
     connections: Rc<Cell<u32>>,
     workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
     jobs: VecDeque<(WorkerId, Job<Element>, Names<Element>)>,
-    did: Vec<Did>,
+    did: Vec<Did<M>>,
 }
 
-impl Bench {
+impl<M: Pair> Bench<M> {
     /// A bench over a recorded world.
     ///
     /// # Errors
@@ -154,7 +267,7 @@ impl Bench {
     }
 
     /// Does what a root asked.
-    pub fn take(&mut self, effects: Vec<Effect<Element>>) {
+    pub fn take(&mut self, effects: Vec<Effect<Element, M>>) {
         for effect in effects {
             self.did.push(match effect {
                 Effect::Send(answer) => Did::Sent(answer),
@@ -182,7 +295,7 @@ impl Bench {
 
     /// Every effect since this was last asked, for a test to assert.
     #[must_use = "a test asserts every effect"]
-    pub fn did(&mut self) -> Vec<Did> {
+    pub fn did(&mut self) -> Vec<Did<M>> {
         std::mem::take(&mut self.did)
     }
 
@@ -190,7 +303,7 @@ impl Bench {
     /// (`books/dev/src/reference/testing.md`, "Reducer tests assert every
     /// effect an input produces").
     #[must_use]
-    pub fn untaken(&self) -> &[Did] {
+    pub fn untaken(&self) -> &[Did<M>] {
         &self.did
     }
 
@@ -210,7 +323,7 @@ impl Bench {
         let workers = self.workers.values();
         let watches = workers.flat_map(|worker| &worker.platform.registered);
         watches.flat_map(|(watch, on)| {
-            let elements = on.iter().flatten();
+            let elements = on.iter();
             elements.map(|(element, window, group)| (element, *watch, *window, *group))
         })
     }
@@ -229,29 +342,29 @@ impl Bench {
     ///
     /// When it is malformed.
     #[must_use]
-    pub fn batch(&self, number: u64, steps: Vec<Op>) -> ToPeer {
-        ToPeer::Ask(Ask {
+    pub fn batch(&self, number: u64, steps: Vec<Op>) -> M::To {
+        M::ask_steps(Ask {
             number: request(number),
             deadline: None,
             held: self.held.clone(),
-            ask: Asked::Batch(Batch::new(steps).expect("a batch")),
+            ask: Batch::new(steps).expect("a batch"),
         })
     }
 
     /// Core has stepped this many messages, and holds these ids.
-    pub fn hold(&mut self, stepped: u64, ids: &[Id]) -> ToPeer {
+    pub fn hold(&mut self, stepped: u64, ids: &[Id]) -> M::To {
         let stepped = NonZeroU64::new(stepped).map(Position);
         self.held = HeldView {
             handled: stepped.map_or(Handled::NoneYet, Handled::Through),
             ids: ids.iter().copied().collect(),
         };
-        ToPeer::HeldView(self.held.clone())
+        M::held_view(self.held.clone())
     }
 
     /// A `Cancel` of one request.
     #[must_use]
-    pub fn cancel(&self, number: u64, reason: CancelReason) -> ToPeer {
-        ToPeer::Cancel(Cancel {
+    pub fn cancel(&self, number: u64, reason: CancelReason) -> M::To {
+        M::cancel(Cancel {
             cancelled: vec![(request(number), reason)],
             held: self.held.clone(),
         })
@@ -264,7 +377,7 @@ impl Bench {
     /// When there was any other effect.
     #[must_use = "a test asserts every effect"]
     #[track_caller]
-    pub fn sent(&mut self) -> Vec<Answer> {
+    pub fn sent(&mut self) -> Vec<M> {
         let sent = self.did().into_iter().map(|did| match did {
             Did::Sent(answer) => answer,
             did => panic!("an effect other than a message: {did:?}"),
@@ -275,7 +388,7 @@ impl Bench {
     /// Takes the messages sent, and every other effect in order, for the
     /// test to assert.
     #[must_use = "a test asserts every effect"]
-    pub fn sent_and(&mut self) -> (Vec<Answer>, Vec<Did>) {
+    pub fn sent_and(&mut self) -> (Vec<M>, Vec<Did<M>>) {
         let mut sent = Vec::new();
         let mut rest = Vec::new();
         for did in self.did() {
@@ -309,12 +422,16 @@ impl Bench {
     /// done.
     #[must_use = "a test asserts every effect"]
     #[track_caller]
-    pub fn result_and(&mut self, number: u64) -> (Vec<Done>, Vec<Did>) {
+    pub fn result_and(&mut self, number: u64) -> (Vec<Done>, Vec<Did<M>>) {
         let mut answers = Vec::new();
         let mut rest = Vec::new();
         for did in self.did() {
             match did {
-                Did::Sent(answer) if answer.number == request(number) => answers.push(answer),
+                Did::Sent(sent) => match sent.answered() {
+                    Ok((of, outcome)) if of == request(number) => answers.push(outcome),
+                    Ok((of, outcome)) => rest.push(Did::Sent(<M as Outgoing>::steps(of, outcome))),
+                    Err(sent) => rest.push(Did::Sent(sent)),
+                },
                 did => rest.push(did),
             }
         }
@@ -324,7 +441,7 @@ impl Bench {
             "request {number} answered not once: {answers:?}"
         );
         let answer = answers.remove(0);
-        let Part::Final(Ending::Result(results)) = answer.part else {
+        let Ending::Result(results) = answer else {
             panic!("{answer:?}");
         };
         let done = results.steps.into_iter().map(|step| match step {
@@ -348,7 +465,6 @@ impl Bench {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use verbatim_model::peer::batch::Results;
 
     /// The bench's own check: a request answered twice fails its result,
     /// since every request has one answer.
@@ -356,11 +472,8 @@ mod tests {
     #[should_panic(expected = "request 1 answered not once")]
     fn a_request_answered_twice_fails_its_result() {
         let world = include_str!("../tests/worlds/readers.jsonl");
-        let mut bench = Bench::new(world).expect("the world loads");
-        let answer = || Answer {
-            number: request(1),
-            part: Part::Final(Ending::Result(Results { steps: Vec::new() })),
-        };
+        let mut bench = Bench::<FromOutpost>::new(world).expect("the world loads");
+        let answer = || FromOutpost::steps(request(1), Ending::Result(Results { steps: Vec::new() }));
         bench.take(vec![Effect::Send(answer()), Effect::Send(answer())]);
         let _ = bench.result(1);
     }

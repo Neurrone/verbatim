@@ -7,6 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+serde.workspace = true
 tracing.workspace = true
 verbatim-ia2.workspace = true
 verbatim-listener-logic-rewrite.workspace = true

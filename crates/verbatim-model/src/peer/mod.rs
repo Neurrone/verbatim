@@ -1,7 +1,7 @@
 //! The messages between Core and its peers, the processes it asks
-//! (`docs/design/rewrite/design.md`, "The protocol"): three kinds Core
-//! sends, one it receives, the steps a batch is made of, and the references
-//! to the objects they name.
+//! (`docs/design/rewrite/design.md`, "The protocol"): one set for each pair
+//! and state (`docs/design/protocol.md`, change 3), the steps a batch is
+//! made of, and the references to the objects they name.
 
 pub mod batch;
 pub mod end;
@@ -28,8 +28,9 @@ pub use ids::{
     SeenRef, Token, WorkerId,
 };
 pub use message::{
-    AbortedBy, Answer, Ask, Asked, Cancel, CancelReason, EndReason, Handled, HeldView, Item,
-    ItemSeq, Outcome, Part, Refusal, RequestNumber, Time, ToPeer,
+    AbortedBy, Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromListener, FromOutpost,
+    Handled, HeldView, ListenerAsk, ListenerResult, Outcome, OutpostAsk, OutpostResult,
+    RequestNumber, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
 };
 pub use plan::{AfterKey, Answers, Asks, Handle, Misread, Plan};
 pub use position::{Counted, Position, WINDOW};

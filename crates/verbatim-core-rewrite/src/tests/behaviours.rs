@@ -62,9 +62,9 @@ fn commits(read: NodeRead) -> (Rig, RequestNumber) {
 
 /// As [`commits`], the walk finding `ancestors`, nearest first.
 pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, RequestNumber) {
-    let (mut rig, follow) = rig();
+    let mut rig = rig();
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
     let steps = vec![
@@ -155,7 +155,7 @@ fn a_focused_edit_field_holds_the_caret_keys() {
     assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::Field);
     let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(false)));
     assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
-    let (rig, _) = super::focus::rig();
+    let rig = super::focus::rig();
     assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
 }
 
@@ -188,9 +188,9 @@ fn addressed(mut read: NodeRead, object: i32, child: i32) -> NodeRead {
 /// made.
 fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let class = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
-    let (mut rig, follow) = super::focus::rig();
+    let mut rig = super::focus::rig();
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
     let read = addressed(control(1, role, class, None), object, child);
@@ -276,7 +276,7 @@ fn a_control_outside_the_line_has_the_behaviours_its_tells_cached_values_choose(
 
 #[test]
 fn a_progress_bar_outside_the_line_runs_its_entries() {
-    let (mut rig, follow) = super::focus::rig();
+    let mut rig = super::focus::rig();
     // A UI Automation progress bar's value, told with what it caches, and
     // an MSAA one's, which caches nothing: each runs every entry but a
     // behaviour's, with no read.
@@ -293,12 +293,7 @@ fn a_progress_bar_outside_the_line_runs_its_entries() {
             .concat(),
         );
         tell.window = window("msctls_progress32");
-        rig.item(
-            Peer::Listener,
-            follow,
-            verbatim_model::peer::Item::Event(Box::new(tell)),
-        )
-        .nothing();
+        rig.heard(tell).nothing();
         let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
         assert_eq!(entries(&mut rig), ran);
     }

@@ -362,7 +362,7 @@ pub enum Woke {
 /// The probe's record.
 #[derive(Debug)]
 pub struct Probe {
-    /// What it wants told, and the processes ignored.
+    /// What it wants told.
     filters: Filters,
     /// The events told, in order.
     told: Vec<Happened>,
@@ -392,7 +392,6 @@ impl Default for Probe {
         Self {
             filters: Filters {
                 kinds: BTreeSet::new(),
-                ignored: BTreeSet::new(),
             },
             told: Vec::new(),
             woke: Vec::new(),
@@ -410,7 +409,7 @@ impl Default for Probe {
 }
 
 impl Probe {
-    /// What it wants told, and the processes ignored.
+    /// What it wants told.
     #[must_use]
     pub const fn filters(&self) -> &Filters {
         &self.filters

@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::WalkEnd;
 use verbatim_model::peer::step::{Activate, Caret};
 use verbatim_model::{KeySeq, UtteranceId};
@@ -52,11 +51,11 @@ pub(super) fn reading(rig: &mut Rig) -> Did {
 }
 
 /// A focus on control 1 with ancestors 2 and 3, found, read by say-all.
-fn read_in_focus() -> (Rig, RequestNumber) {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+fn read_in_focus() -> Rig {
+    let mut rig = rig();
+    first(&mut rig);
     reading(&mut rig).nothing();
-    (rig, follow)
+    rig
 }
 
 /// Whether say-all reads, and how many of its utterances it awaits.
@@ -97,9 +96,9 @@ fn command() -> Resolved {
 
 #[test]
 fn a_commit_leaves_say_all_reading_its_kept_node() {
-    let (mut rig, follow) = read_in_focus();
+    let mut rig = read_in_focus();
     // Another control, inside the same window: no cut.
-    let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
+    let did = gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4);
     assert_eq!(did, JOINED);
     assert_eq!(state(&mut rig), RUNNING);
     // Its node is asked about, the old focus's, not the new one's.
@@ -120,7 +119,7 @@ fn a_commit_leaves_say_all_reading_its_kept_node() {
 
 #[test]
 fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent() {
-    let (mut rig, _follow) = read_in_focus();
+    let mut rig = read_in_focus();
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
         ["close gone"]
@@ -164,7 +163,7 @@ const SECOND: Duration = Duration::from_secs(1);
 
 #[test]
 fn at_its_last_unit_say_all_finishes_while_its_utterances_are_unspoken() {
-    let (mut rig, _follow) = read_in_focus();
+    let mut rig = read_in_focus();
     rig.change(|core| core.features.say_all.finish()).nothing();
     // Still reading, as NVDA's `isRunning`, awaiting its first utterance,
     // and keeping no more.
@@ -172,8 +171,8 @@ fn at_its_last_unit_say_all_finishes_while_its_utterances_are_unspoken() {
     assert!(!takes_another(&mut rig));
     assert_eq!(rig.pass(MINUTE), ["say unspoken"]);
     // With none unspoken, it is done.
-    let (mut rig, follow) = super::focus::rig();
-    first(&mut rig, follow);
+    let mut rig = super::focus::rig();
+    first(&mut rig);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let focus = cx.read(|core| core.focus().node()).expect("a focus");
@@ -203,7 +202,7 @@ fn a_key_that_cuts_stops_say_all_running_or_finishing_and_drops_its_tickets() {
     for finishing in [false, true] {
         let passing = || Resolved::Refused(Refused::Unbound);
         for resolved in [command as fn() -> Resolved, passing] {
-            let (mut rig, _follow) = read_in_focus();
+            let mut rig = read_in_focus();
             if finishing {
                 rig.change(|core| core.features.say_all.finish()).nothing();
                 assert!(!takes_another(&mut rig), "it finishes");
@@ -217,14 +216,14 @@ fn a_key_that_cuts_stops_say_all_running_or_finishing_and_drops_its_tickets() {
         }
     }
     // While it does not read, the cut changes nothing.
-    let (mut rig, _follow) = rig();
+    let mut rig = rig();
     press(&mut rig, 1, CUTS, command()).nothing();
     assert_eq!(state(&mut rig), IDLE);
 }
 
 #[test]
 fn shift_and_a_key_that_leaves_speech_alone_leave_say_all_reading() {
-    let (mut rig, _follow) = read_in_focus();
+    let mut rig = read_in_focus();
     // Shift pauses, as the shell has done, and a volume key passes.
     press(
         &mut rig,
@@ -248,10 +247,10 @@ fn shift_and_a_key_that_leaves_speech_alone_leave_say_all_reading() {
 
 #[test]
 fn the_focus_jobs_cut_stops_say_all() {
-    let (mut rig, follow) = read_in_focus();
+    let mut rig = read_in_focus();
     // A focus that meets nothing of the line cuts speech.
     assert_eq!(
-        gains(&mut rig, follow, 7, (&[], WalkEnd::Top), 7),
+        gains(&mut rig, 7, (&[], WalkEnd::Top), 7),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -294,7 +293,7 @@ fn resolves(rig: &Rig, raw: &str) -> Resolved {
 
 #[test]
 fn a_key_pressed_with_a_modifier_pressed_in_say_all_is_stamped_in_it() {
-    let (mut rig, _follow) = read_in_focus();
+    let mut rig = read_in_focus();
     // Control's own cut stops say-all.
     let control = resolves(&rig, "kb:control");
     press(&mut rig, 1, MODIFIER_CUTS, control).nothing();
@@ -311,7 +310,7 @@ fn a_key_pressed_with_a_modifier_pressed_in_say_all_is_stamped_in_it() {
 
 #[test]
 fn in_share_mode_the_verbatim_modifier_is_a_modifier_that_keeps_the_carry() {
-    let (mut rig, _follow) = read_in_focus();
+    let mut rig = read_in_focus();
     let control = resolves(&rig, "kb:control");
     press(&mut rig, 1, MODIFIER_CUTS, control).nothing();
     // Insert passes in share mode, and the shell finds it no gesture.
@@ -328,7 +327,7 @@ fn in_share_mode_the_verbatim_modifier_is_a_modifier_that_keeps_the_carry() {
 
 #[test]
 fn a_key_is_stamped_by_say_alls_record() {
-    let (mut rig, _follow) = read_in_focus();
+    let mut rig = read_in_focus();
     let down = resolves(&rig, "kb:downarrow");
     // A key that leaves speech alone, so that say-all reads at its turn.
     assert_eq!(
@@ -345,7 +344,7 @@ fn a_key_is_stamped_by_say_alls_record() {
 
 #[test]
 fn tapping_the_verbatim_modifier_alone_stops_say_all_and_fences_off_nothing_after_it() {
-    let (mut rig, _follow) = read_in_focus();
+    let mut rig = read_in_focus();
     // Swallowed with no gesture, it runs nothing.
     press(
         &mut rig,
@@ -371,8 +370,8 @@ fn with_reading_profile(rig: &mut Rig) {
 
 #[test]
 fn say_alls_start_and_a_keys_stop_tell_the_stack_before_any_later_speech() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     with_reading_profile(&mut rig);
     assert_eq!(reading(&mut rig), ["profiles reading"]);
     assert_eq!(press(&mut rig, 1, CUTS, command()), ["profiles "]);
@@ -381,8 +380,8 @@ fn say_alls_start_and_a_keys_stop_tell_the_stack_before_any_later_speech() {
 
 #[test]
 fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     with_reading_profile(&mut rig);
     assert_eq!(reading(&mut rig), ["profiles reading"]);
     assert_eq!(
@@ -418,11 +417,11 @@ fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
 
 #[test]
 fn a_focus_job_that_commits_and_cuts_ends_with_the_stack_told_without_say_all() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     with_reading_profile(&mut rig);
     assert_eq!(reading(&mut rig), ["profiles reading"]);
-    let did = gains(&mut rig, follow, 7, (&[], WalkEnd::Top), 7);
+    let did = gains(&mut rig, 7, (&[], WalkEnd::Top), 7);
     let told = [
         "ask Listener Read Ancestors",
         "ask 40 Read",

@@ -26,12 +26,12 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::NodeRead;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    Barrier, BatchStep, Descendants, Done, Missing, Op, Ping, Point, Read, Results, StepOutcome,
+    BatchStep, Descendants, Done, Missing, Op, Point, Read, Results, StepOutcome,
     StepPlace, Subject, View, Walk, WindowOf,
 };
 use verbatim_model::peer::fixtures::text;
 use verbatim_model::peer::{
-    Answer, AppName, CancelReason, Id, IdRef, Item, Keeper, NodeWindow, Outcome, Part, ProcessKey,
+    Answer, AppName, CancelReason, FromOutpost, Id, IdRef, Keeper, NodeWindow, Outcome, OutpostResult, ProcessKey,
     ProcessRun, Program, ProgramOf, ServedBy, Token, Told,
 };
 
@@ -48,7 +48,6 @@ use verbatim_reader_rules_rewrite::bench::{Did, Given};
 /// The reading worker, the registering one, and the first to replace one.
 const READING: u64 = 0;
 const REGISTERING: u64 = 1;
-const NEXT: u64 = 2;
 
 fn read(subject: impl Into<Subject>) -> Op {
     Op::Read(BatchStep::boxed(Read {
@@ -94,8 +93,15 @@ fn held(served: &Served) -> Vec<Id> {
 #[must_use = "a test asserts every effect"]
 fn outcomes(served: &mut Served) -> (Vec<StepOutcome>, Vec<String>) {
     let (sent, rest) = served.bench.sent_and();
-    match <[Answer; 1]>::try_from(sent).map(|[answer]| answer.part) {
-        Ok(Part::Final(Outcome::Result(Results { steps }))) => (steps, shape(&rest)),
+    match <[FromOutpost; 1]>::try_from(sent) {
+        Ok(
+            [
+                FromOutpost::Answer(Answer {
+                    outcome: Outcome::Result(OutpostResult::Steps(Results { steps })),
+                    ..
+                }),
+            ],
+        ) => (steps, shape(&rest)),
         sent => panic!("{sent:?}"),
     }
 }
@@ -105,12 +111,9 @@ fn outcomes(served: &mut Served) -> (Vec<StepOutcome>, Vec<String>) {
 #[must_use = "a test asserts every effect"]
 fn elements(served: &mut Served) -> (Vec<IdRef<Token>>, Vec<String>) {
     let (sent, rest) = served.bench.sent_and();
-    let told = sent.into_iter().map(|answer| match answer.part {
-        Part::Item {
-            item: Item::Event(tell),
-            ..
-        } => tell.object,
-        part => panic!("{part:?}"),
+    let told = sent.into_iter().map(|sent| match sent {
+        FromOutpost::Event { tell, .. } => tell.object,
+        sent => panic!("{sent:?}"),
     });
     let elements = told.map(|told| match told {
         Told::Element { token, .. } => token,
@@ -129,17 +132,6 @@ fn what_an_answer_does_not_name_is_released_with_it() {
     assert_eq!(shape(&served.bench.did()), did);
     // The node, and where its line starts; not the ends of what was read.
     assert_eq!((held(&served).len(), served.bench.kept(READING)), (2, 2));
-
-    // The root gives it the release when it answers the last step itself.
-    served.send(2, vec![focus(), line(), Ping {}.into()]);
-    served.work();
-    let did = [
-        "Gave(0, Steps(2))",
-        "sent 2 final",
-        "Gave(0, Release(2, 0))",
-    ];
-    assert_eq!(shape(&served.bench.did()), did);
-    assert_eq!((held(&served).len(), served.bench.kept(READING)), (4, 4));
 }
 
 #[test]
@@ -169,7 +161,7 @@ fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
     served.send(3, vec![focus()]);
     served.work();
     let did = [
-        &["Gave(0, Steps(20))"][..],
+        &["Gave(0, Open(20))"][..],
         &["Gave(1, Register(20))"][..],
         &["sent 20 item"][..],
         &["Gave(1, Release(0, 1))"][..],
@@ -180,54 +172,10 @@ fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
     .concat();
     assert_eq!(shape(&served.bench.did()), did);
     let cancel = served.bench.cancel(3, CancelReason::Withdrawn);
-    served.input(Input::Core(cancel));
+    served.core(cancel);
     let released = [Did::Gave(READING, Given::Release(1, 0))];
     assert_eq!(served.bench.did(), released);
     assert_eq!(held(&served), [node.id()]);
-}
-
-#[test]
-fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root() {
-    let mut served = Served::new(0);
-    let earlier = || read(Subject::Result(StepPlace(0)));
-    served.send(1, vec![focus(), Barrier {}.into(), earlier()]);
-    served.send(2, vec![focus()]);
-    let (worker, ran) = served.bench.run(0).expect("a job");
-    served.input(Input::Completed(worker, ran));
-    // It waits at its barrier for the second, which hangs.
-    assert_eq!(
-        shape(&served.bench.did()),
-        ["Gave(0, Steps(1))", "Gave(0, Steps(2))"]
-    );
-    let cancel = served.bench.cancel(2, CancelReason::ForegroundStop);
-    served.input(Input::Core(cancel));
-    let did = [
-        Did::Started(NEXT),
-        Did::Abandoned(READING),
-        Did::Gave(NEXT, Given::Steps(1)),
-    ];
-    assert_eq!(served.bench.did(), did);
-    served.work();
-    let (steps, rest) = outcomes(&mut served);
-    assert_eq!(
-        rest,
-        ["Ended(0)", "Logged(\"an abandoned worker's answer\")"]
-    );
-    let [StepOutcome::Done(Done::Read(node)), barrier, last] = steps.as_slice() else {
-        panic!("{steps:?}");
-    };
-    let expected = (
-        StepOutcome::Done(Done::Barrier(())),
-        StepOutcome::NotThere(Missing::Object),
-    );
-    assert_eq!(text(&(barrier, last)), text(&expected));
-    assert_eq!(served.outpost.dump().ids, [(node.node.id(), true)]);
-    served.send(3, vec![read(&node.node)]);
-    served.work();
-    let missing = [StepOutcome::NotThere(Missing::Id)];
-    let (steps, rest) = outcomes(&mut served);
-    assert_eq!(text(&steps), text(&missing));
-    assert_eq!(rest, ["Gave(2, Steps(3))"]);
 }
 
 #[test]
@@ -240,7 +188,7 @@ fn an_event_merged_into_a_newer_one_releases_its_element() {
     }
     served.work();
     let did = [
-        &["Gave(0, Steps(20))"][..],
+        &["Gave(0, Open(20))"][..],
         &["Gave(1, Register(20))"][..],
         &["sent 20 item"][..],
         &["Gave(1, Release(0, 1))"][..],
@@ -256,7 +204,7 @@ fn an_event_merged_into_a_newer_one_releases_its_element() {
     let released = [Did::Gave(REGISTERING, Given::Release(0, 1))];
     assert_eq!(served.bench.did(), released);
     let ack = served.bench.hold(1, &[node.id()]);
-    served.input(Input::Core(ack));
+    served.core(ack);
     let (elements, rest) = elements(&mut served);
     assert_eq!(rest, [""; 0]);
     let [newer] = elements.try_into().expect("one event");
@@ -293,7 +241,7 @@ fn a_reference_to_what_was_released_or_is_of_the_wrong_sort_is_not_there() {
         assert_eq!(rest, given, "{number}");
         assert_eq!(text(&steps), text(&missing), "{number}");
     }
-    served.input(Input::Core(ack));
+    served.core(ack);
     served.work();
     served.send(4, vec![read(&node.node)]);
     served.work();
@@ -343,7 +291,7 @@ fn no_two_objects_ever_share_an_id() {
     let mut served = Served::new(0);
     let node = served.focus(1);
     served.follow(20, &node);
-    let opened = ["Gave(0, Steps(20))", "Gave(1, Register(20))"];
+    let opened = ["Gave(0, Open(20))", "Gave(1, Register(20))"];
     assert_eq!(shape(&served.bench.did()), opened);
     let done = served.ask(2, vec![options(), options()]);
     let found = done.iter().map(|done| match done {
@@ -381,7 +329,7 @@ fn no_two_objects_ever_share_an_id() {
         let cancel = served
             .bench
             .cancel(number + 1, CancelReason::ForegroundStop);
-        served.input(Input::Core(cancel));
+        served.core(cancel);
         let stopped = [
             Did::Gave(reading, Given::Steps(number + 1)),
             Did::Started(next),

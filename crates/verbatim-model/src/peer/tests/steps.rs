@@ -2,12 +2,12 @@
 //! earlier answers it may name.
 
 use super::super::batch::{
-    Activate, Ancestors, Barrier, Batch, BatchStep, Before, Candidates, Caret, CaretWait, Check,
+    Activate, Ancestors, Batch, BatchStep, Before, Candidates, Caret, CaretWait, Check,
     ComparePoints, CompareSelection, Condition, Descendants, EffectTest, FindText, Holds, IsOneOf,
     Locate, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS,
     MAX_WHOLE_UNITS, MIN_POLL_US, Malformed, Move, MoveBySentence, Op, Point, PointOf, Read,
     ReadColours, ReadRange, ReadText, Related, Sealed, Select, StepHolds, StepPlace, Subject, Test,
-    TextCondition, Through, View, Visible, WaitForCaret, Walk,
+    TakeFocus, TextCondition, Through, View, Visible, WaitForCaret, Walk, ListenerBatch,
 };
 use super::super::fixtures::sent;
 use super::super::{Anchor, Baseline, IdRef};
@@ -122,7 +122,7 @@ fn earlier() -> Vec<Op> {
         Visible { subject: focus() }.into(),
         read_text(focus(), Point::Start, 1, false).into(),
         moved(focus(), Point::Start).into(),
-        Barrier {}.into(),
+        TakeFocus { subject: focus() }.into(),
     ]
 }
 
@@ -433,4 +433,25 @@ fn a_step_past_a_bound_is_refused() {
         let refused = after_them(past).err();
         assert_eq!(refused, Some(Malformed::Bounds), "{label}");
     }
+}
+
+/// A batch with the step only an outpost takes is no listener's: it cannot
+/// be made one, and does not decode as one (`docs/design/protocol.md`,
+/// change 3).
+#[test]
+fn a_batch_with_an_outposts_step_is_no_listeners() {
+    let caret = WaitForCaret {
+        subject: Subject::Focus(Sealed::fixture()),
+        wait: wait(MIN_POLL_US, MAX_BOUND_US),
+    };
+    let batch = Batch::new(vec![caret.into()]).unwrap();
+    let text = serde_json::to_string(&batch).unwrap();
+    assert!(ListenerBatch::try_from(batch).is_err());
+    assert!(serde_json::from_str::<ListenerBatch>(&text).is_err());
+    assert!(serde_json::from_str::<Batch>(&text).is_ok());
+    let read = Batch::new(vec![Visible { subject: Subject::Focus(Sealed::fixture()) }.into()]).unwrap();
+    let text = serde_json::to_string(&read).unwrap();
+    let listener = ListenerBatch::try_from(read).unwrap();
+    assert_eq!(serde_json::to_string(&listener).unwrap(), text);
+    assert!(serde_json::from_str::<ListenerBatch>(&text).is_ok());
 }

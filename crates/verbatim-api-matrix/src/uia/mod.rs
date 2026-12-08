@@ -9,7 +9,7 @@ mod read_value;
 mod read_window_class;
 mod step_ancestors;
 mod step_caret;
-mod step_follow;
+mod ask_follow;
 mod step_read;
 mod step_read_text;
 mod step_wait_for_caret;

@@ -2,7 +2,7 @@
 
 use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{AbortedBy, Outcome, RequestNumber, Tell, Told, fixtures, step};
+use verbatim_model::peer::{AbortedBy, Outcome, PeerGeneration, Tell, Told, fixtures, step};
 use verbatim_model::property::{PropertyId, RuntimeId};
 use verbatim_model::tell::Payload;
 
@@ -11,28 +11,28 @@ use super::{
     APP, Rig, activated, ask, baseline, caret_key, caret_read, caret_watch, says, unheld, watch,
     watches,
 };
-use crate::machinery::kinds::Kind;
+use crate::machinery::kinds::{Kind, Teller};
 use crate::probe::Job;
 use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer};
 
-/// One of each kind, the events of the watch `follow`.
-fn kinds(follow: RequestNumber) -> [Kind; 4] {
+/// One of each kind, the events those `teller` told.
+fn kinds(teller: Teller) -> [Kind; 4] {
     let name = fixtures::tell(EventKind::NameChange, 1);
     [
         Kind::Command,
         Kind::Focus,
-        Kind::of_event(follow, &name, false),
+        Kind::of_event(teller, &name, false),
         Kind::Other,
     ]
 }
 
 /// A job of `kind` arrives as it would from outside.
 #[track_caller]
-fn arrives(rig: &mut Rig, follow: RequestNumber, kind: &Kind) -> Did {
+fn arrives(rig: &mut Rig, kind: &Kind) -> Did {
     match kind {
         Kind::Command => unheld(rig, says("command")),
-        Kind::Focus => rig.tell(follow, EventKind::UiaFocus, 1),
-        Kind::Event(..) => rig.tell(follow, EventKind::NameChange, 1),
+        Kind::Focus => rig.tell(EventKind::UiaFocus, 1),
+        Kind::Event(..) => rig.tell(EventKind::NameChange, 1),
         Kind::Other => rig.step(Input::Probe(says("other"))),
     }
 }
@@ -60,16 +60,17 @@ fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
     for older in 0..4 {
         for newer in 0..4 {
             let mut rig = Rig::new();
-            let follow = rig.listening();
+            rig.listening();
             rig.up(APP);
             assert_eq!(rig.probe(reads), ["ask 40 Activate"]);
-            let (older, newer) = (&kinds(follow)[older], &kinds(follow)[newer]);
-            arrives(&mut rig, follow, older).nothing();
-            arrives(&mut rig, follow, newer).nothing();
+            let listener = Teller::Listener(rig.generation(Peer::Listener));
+            let (older, newer) = (&kinds(listener)[older], &kinds(listener)[newer]);
+            arrives(&mut rig, older).nothing();
+            arrives(&mut rig, newer).nothing();
             let waiting = rig.driver.dump().waiting();
             let logged = std::mem::take(&mut rig.decisions);
             if let (Kind::Event(..), Kind::Event(..)) = (older, newer) {
-                assert_eq!((waiting, logged), (1, vec![Decision::Replaced(follow)]));
+                assert_eq!((waiting, logged), (1, vec![Decision::Replaced(listener)]));
             } else {
                 assert_eq!((waiting, logged), (2, vec![]), "{older:?}, {newer:?}");
             }
@@ -94,18 +95,18 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
     for (name, wait, waited) in waits {
         for kind in 0..4 {
             let mut rig = Rig::new();
-            let follow = rig.listening();
+            rig.listening();
             rig.up(APP);
             rig.focus_app();
             assert_eq!(wait(&mut rig), waited, "{name}");
-            let kind = &kinds(follow)[kind];
+            let kind = &kinds(Teller::Listener(rig.generation(Peer::Listener)))[kind];
             let by = match kind {
                 Kind::Command => Some(AbortedBy::Command),
                 Kind::Focus => Some(AbortedBy::Focus),
                 Kind::Event(..) | Kind::Other => None,
             };
             let before = rig.driver.dump();
-            let arrived = arrives(&mut rig, follow, kind);
+            let arrived = arrives(&mut rig, kind);
             let after = rig.driver.dump();
             if let Some(by) = by.filter(|_| name == "caret watch") {
                 let ended = before.awaited().expect("it awaits the watch");
@@ -172,12 +173,12 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
 #[test]
 fn a_command_is_named_before_a_focus() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     rig.focus_app();
     assert_eq!(caret_key(&mut rig, watches), ["ask 40 Caret"]);
-    arrives(&mut rig, follow, &Kind::Focus).nothing();
-    arrives(&mut rig, follow, &Kind::Command).nothing();
+    arrives(&mut rig, &Kind::Focus).nothing();
+    arrives(&mut rig, &Kind::Command).nothing();
     let did = [
         "keys held 1",
         "say Ended(Command)",
@@ -225,11 +226,12 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
             ..fixtures::tell(EventKind::UiaPropertyChanged, 1)
         }
     };
-    let watch = fixtures::request(1);
+    let watch = Teller::Follow(fixtures::request(1));
     let name = told(watch, changed(PropertyId::Name));
     assert!(name.replaces(&told(watch, changed(PropertyId::Name))));
     let others = [
-        told(fixtures::request(2), changed(PropertyId::Name)),
+        told(Teller::Follow(fixtures::request(2)), changed(PropertyId::Name)),
+        told(Teller::Listener(PeerGeneration(fixtures::request(1))), changed(PropertyId::Name)),
         told(watch, changed(PropertyId::Value)),
     ];
     assert!(others.iter().all(|other| !name.replaces(other)));
@@ -242,7 +244,7 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
 /// merges nothing (`docs/parity/alerts.md`).
 #[test]
 fn an_event_of_an_element_with_an_empty_runtime_id_replaces_none() {
-    let told = |tell: Tell| Kind::of_event(fixtures::request(1), &tell, false);
+    let told = |tell: Tell| Kind::of_event(Teller::Follow(fixtures::request(1)), &tell, false);
     let nameless = || {
         let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 1);
         tell.payload = Payload::PropertyChanged {

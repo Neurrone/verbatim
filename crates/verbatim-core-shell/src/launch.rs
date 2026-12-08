@@ -34,6 +34,8 @@ pub struct Resources {
     pub messages: OwnedHandle,
     /// The child, its job and its process.
     pub child: Kept,
+    /// Which pair its messages are of.
+    pub kind: ChildKind,
 }
 
 /// What every launch is given: the readers' executables and their lines'
@@ -90,7 +92,7 @@ impl Launcher {
         };
         let spawned = std::thread::Builder::new()
             .name(format!("verbatim-launch-{}", generation.0.0))
-            .spawn(move || match start(&exe, &*line, &log_stem) {
+            .spawn(move || match start(&exe, &*line, &log_stem, kind) {
                 Ok(resources) => reply.launched(resources),
                 Err(error) => {
                     tracing::warn!(?generation, exe = %exe.display(), %error,
@@ -110,6 +112,7 @@ fn start(
     exe: &std::path::Path,
     line: &dyn Fn(Pipes) -> String,
     log_stem: &str,
+    kind: ChildKind,
 ) -> std::io::Result<Resources> {
     let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
@@ -130,6 +133,7 @@ fn start(
         commands,
         messages,
         child,
+        kind,
     })
 }
 

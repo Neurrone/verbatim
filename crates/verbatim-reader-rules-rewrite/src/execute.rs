@@ -17,17 +17,18 @@ use verbatim_model::matcher::Matcher;
 use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::Point;
 use verbatim_model::peer::batch::{
-    Ancestry, Batch, Descendant, Descended, Done, Followed, Holds, Missing, NodeRead, Op, Order,
+    Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order,
     StepOutcome, StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When,
 };
-use verbatim_model::peer::{Id, IdRef, NamesIds};
+use verbatim_model::peer::{Follow, Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
 
 use crate::arena::{Arena, Held, Names, Node, WindowNode};
 use crate::event::named_programs;
-use crate::node::{Crossing, Finder, Reached};
+use crate::node::{AnswerPrograms, Crossing, Finder, Reached};
 use crate::platform::{self, CallError, Platform, Transit};
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
+
 use crate::text::Miss;
 use crate::values::{self, Object, Source, WindowSet, cache_for};
 
@@ -35,8 +36,70 @@ use crate::values::{self, Object, Source, WindowSet, cache_for};
 /// it does a wait, whose checks are jobs of their own.
 #[must_use]
 pub fn of_worker(op: &Op) -> bool {
-    let filters = matches!(op, Op::Follow(step) if matches!(step.of, Followed::Filters(_)));
-    !filters && !matches!(op, Op::Ping(_) | Op::Barrier(_) | Op::WaitForCaret(_))
+    !matches!(op, Op::WaitForCaret(_))
+}
+
+/// What a follow of `follow` finds to register on: its node, and the
+/// object followed with it, each that is a UI Automation element, with its
+/// nearest window. The listener hears the events of an MSAA object, and of
+/// a window's, which is not fetched.
+///
+/// # Errors
+///
+/// What it names is gone, or a check of it failed.
+pub fn open<P: Platform>(
+    platform: &mut P,
+    arena: &Arena<P>,
+    names: &Names<P::Element>,
+    follow: &Follow,
+) -> Result<Opened<P::Element>, StepOutcome> {
+    let mut reads = AnswerPrograms::default();
+    let mut elements = Vec::new();
+    for followed in [Some(&follow.node), follow.extra.as_ref()].into_iter().flatten() {
+        let mut finder = Finder {
+            platform: &mut *platform,
+            reads: &mut reads,
+            arena,
+            names,
+        };
+        let held = finder.arena.get(followed.id(), names);
+        if let Reached::Node(node) = reach(&mut finder, held).map_err(StepOutcome::from)?
+            && let (Object::Uia(element), window) = node.into_object()
+        {
+            elements.push(FollowedElement {
+                element: Transit::of(element),
+                window: window.handle,
+            });
+        }
+    }
+    Ok(Opened {
+        elements,
+        group: follow.group,
+    })
+}
+
+/// What a kept object `held` names now, checked to still be there; a
+/// window's own object is not fetched. A check that found it gone names
+/// nothing now; one that failed or was refused learnt nothing, so the step
+/// fails.
+fn reach<P: Platform>(finder: &mut Finder<'_, P>, held: Option<Held<P>>) -> Answered<Reached<P>> {
+    let kept = |error| match error {
+        CallError::Gone => GONE,
+        CallError::Failed | CallError::Refused => Unanswered::Failed,
+    };
+    Ok(match held {
+        Some(Held::Node(node)) => {
+            finder.still(&node).map_err(kept)?;
+            Reached::Node(node)
+        }
+        Some(Held::Window(window)) => {
+            finder
+                .still_at(&window.window, &window.class)
+                .map_err(kept)?;
+            Reached::Window(window)
+        }
+        _ => return Err(GONE),
+    })
 }
 
 /// Whether this step begins a job of its own, so that a `Cancel` read
@@ -52,7 +115,7 @@ const fn acts(op: &Op) -> bool {
 /// in one call.
 #[derive(Debug)]
 pub struct Segment<'a, P: Platform> {
-    pub(crate) run: &'a mut Run<P::Element>,
+    pub(crate) run: &'a mut Run,
     pub(crate) arena: &'a mut Arena<P>,
     /// What its batch is lent.
     pub(crate) names: &'a Names<P::Element>,
@@ -497,29 +560,6 @@ impl<P: Platform> Segment<'_, P> {
                 Done::IsOneOf(which)
             }
             Op::TakeFocus(step) => Done::TakeFocus(self.take_focus(platform, &step.subject)?),
-            Op::Follow(step) => {
-                let Followed::Object { node, group, extra } = &step.of else {
-                    return Err(UNSUPPORTED);
-                };
-                let mut elements = Vec::new();
-                for followed in [Some(node), extra.as_ref()].into_iter().flatten() {
-                    // The listener hears the events of an MSAA object, and
-                    // of a window's, which is not fetched.
-                    if let Reached::Node(node) = self.by_id(platform, followed)?
-                        && let (Object::Uia(element), window) = node.into_object()
-                    {
-                        elements.push(FollowedElement {
-                            element: Transit::of(element),
-                            window: window.handle,
-                        });
-                    }
-                }
-                self.run.opened = Some(Opened {
-                    elements,
-                    group: *group,
-                });
-                Done::Follow(())
-            }
             op => return self.text_step(platform, op, found),
         })
     }
@@ -641,25 +681,8 @@ impl<P: Platform> Segment<'_, P> {
     /// object is not fetched. A check that found it gone names nothing now;
     /// one that failed or was refused learnt nothing, so the step fails.
     fn by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Reached<P>> {
-        let kept = |error| match error {
-            CallError::Gone => GONE,
-            CallError::Failed | CallError::Refused => Unanswered::Failed,
-        };
-        let reached = match self.held(name.id()) {
-            Some(Held::Node(node)) => {
-                self.finder(platform).still(&node).map_err(kept)?;
-                Reached::Node(node)
-            }
-            Some(Held::Window(window)) => {
-                let still = self
-                    .finder(platform)
-                    .still_at(&window.window, &window.class);
-                still.map_err(kept)?;
-                Reached::Window(window)
-            }
-            _ => return Err(GONE),
-        };
-        Ok(reached)
+        let held = self.held(name.id());
+        reach(&mut self.finder(platform), held)
     }
 
     /// The node a kept id names, a window's own object fetched.

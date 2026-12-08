@@ -27,12 +27,10 @@ mod foreground;
 use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{
-    Done, Filters, Follow, Followed, Missing, Op, StepOutcome, StepRefusal,
-};
+use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::{
-    Ask, Asked, CancelReason, Checked, EndReason, Item, Outcome as Ending, ProcessKey, ProcessRun,
-    Refusal, RequestNumber, Tell, Time, ToPeer, Told,
+    Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
+    Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Tell, Time, ToListener, Told,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
@@ -43,11 +41,10 @@ use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
 };
-use verbatim_reader_rules_rewrite::execute::of_worker;
 use verbatim_reader_rules_rewrite::platform::Transit;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Registering};
+use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
 pub use self::foreground::FOREGROUND_HOLD_US;
 use self::foreground::Pending;
@@ -60,7 +57,7 @@ const MOST_ABANDONED_EACH: usize = 2;
 #[derive(Debug)]
 pub enum Input<E> {
     /// A message from Core.
-    Core(ToPeer),
+    Core(ToListener),
     /// What a worker's job gave.
     Completed(WorkerId, Outcome<E>),
     /// An event.
@@ -73,14 +70,23 @@ pub enum Input<E> {
     Due(Front),
 }
 
-/// The desktop's follow.
+/// The listener's desktop registration, made at its start
+/// (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
-struct Desktop {
-    number: RequestNumber,
-    filters: Filters,
-    /// Whether its registration is made.
-    registered: bool,
+enum Desktop {
+    /// It is being made: the `SetFilters` asks that wait for it, in the
+    /// order they came, each with the filters it applies as it is answered.
+    Registering(Vec<(RequestNumber, Filters)>),
+    /// It is made: a `SetFilters` is applied and answered at once.
+    Registered,
 }
+
+/// The listener's desktop registration failed, so it cannot hear what it
+/// is for: the shell ends the process with `ReaderEnd::StartFailed`, whose
+/// pipe's end answers every request it holds, and steps it no more
+/// (`docs/design/protocol.md`, change 4).
+#[derive(Debug, PartialEq, Eq)]
+pub struct StartFailed;
 
 /// The workers of an application whose elements are heard of.
 #[derive(Debug)]
@@ -106,36 +112,27 @@ struct ListenedApp {
 /// An MSAA event that waits for its foreground, with the program it names.
 type HeldEvent = (About, ProcessKey, MsaaIds, TellWindow);
 
-/// The listener's root.
+/// The listener's root: always listening, from its start to its end
+/// (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
 pub struct Listener<E> {
-    reader: Reader<E>,
+    reader: Reader<E, FromListener>,
     registering: Slot,
-    /// The batches whose next step must wait, each with the slot of what is
-    /// kept for it.
-    waiting: BTreeMap<RequestNumber, (Slot, Run<E>)>,
-    desktop: Option<Desktop>,
+    /// The processes whose events and programs are never told, from the
+    /// launch line, the same for the whole run (change 5).
+    ignored: BTreeSet<Pid>,
+    desktop: Desktop,
+    /// The filters applied, by the last `SetFilters` answered: none until
+    /// the first, so that only what is told whatever the filters is told.
+    /// Those still waiting for the registration are in [`Desktop`].
+    filters: Filters,
+    /// The `Barrier`s, each answered once no work is left.
+    barriers: BTreeSet<RequestNumber>,
     /// By the id Windows names in an event.
     apps: BTreeMap<Pid, ListenedApp>,
     /// The runs Core has it watch, each until it reports the run's exit.
     watched: BTreeSet<ProcessRun>,
     pending: Pending<HeldEvent>,
-}
-
-impl<E: Clone> Default for Listener<E> {
-    fn default() -> Self {
-        let mut reader = Reader::default();
-        reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
-        Self {
-            registering: reader.crew.open(),
-            reader,
-            waiting: BTreeMap::new(),
-            desktop: None,
-            apps: BTreeMap::new(),
-            watched: BTreeSet::new(),
-            pending: Pending::Clear,
-        }
-    }
 }
 
 /// Whether NVDA takes a `WinEvent`, by what came with it
@@ -201,13 +198,48 @@ const fn hang_tested(kind: EventKind) -> bool {
 }
 
 impl<E: Clone> Listener<E> {
+    /// A listener that never tells of the processes `ignored`, its launch
+    /// line's `--ignore-pids`, with what it does at its start: it registers
+    /// its desktop handlers before it answers anything
+    /// (`docs/design/protocol.md`, change 4).
+    #[must_use]
+    pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
+        let mut reader = Reader::default();
+        reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
+        let registering = reader.crew.open();
+        reader.crew.give(registering, Job::RegisterDesktop);
+        let mut listener = Self {
+            registering,
+            reader,
+            ignored,
+            desktop: Desktop::Registering(Vec::new()),
+            filters: Filters {
+                kinds: BTreeSet::new(),
+            },
+            barriers: BTreeSet::new(),
+            apps: BTreeMap::new(),
+            watched: BTreeSet::new(),
+            pending: Pending::Clear,
+        };
+        let started = listener.reader.finish();
+        (listener, started)
+    }
+
     /// Takes an input, and says what to do.
-    pub fn step(&mut self, input: Input<E>, now: Time) -> Vec<Effect<E>> {
+    ///
+    /// # Errors
+    ///
+    /// Its desktop registration failed: the process ends.
+    pub fn step(
+        &mut self,
+        input: Input<E>,
+        now: Time,
+    ) -> Result<Vec<Effect<E, FromListener>>, StartFailed> {
         match input {
             Input::Core(message) => self.message(message),
             Input::Completed(worker, outcome) => {
                 if let Some((slot, outcome)) = self.reader.crew.completed(worker, outcome) {
-                    self.completed(slot, outcome, now);
+                    self.completed(slot, outcome, now)?;
                 }
             }
             Input::Heard(heard) => self.heard(heard, now),
@@ -218,10 +250,8 @@ impl<E: Clone> Listener<E> {
                 self.tell_held(due, front);
             }
         }
-        for (slot, run) in std::mem::take(&mut self.waiting).into_values() {
-            self.advance(slot, run);
-        }
-        self.reader.finish()
+        self.go_on();
+        Ok(self.reader.finish())
     }
 
     /// When it is next to be stepped with no other input.
@@ -236,45 +266,46 @@ impl<E: Clone> Listener<E> {
         self.reader.dump()
     }
 
-    fn message(&mut self, message: ToPeer) {
+    fn message(&mut self, message: ToListener) {
         match message {
-            ToPeer::Ask(Ask {
+            ToListener::Ask(Ask {
                 number,
                 deadline,
                 held,
                 ask,
             }) => {
                 self.reader.held(&held);
-                let Asked::Batch(batch) = ask;
-                match batch.watch() {
-                    Some(Followed::Desktop { filters }) if self.desktop.is_none() => {
-                        self.follow(number, filters.clone());
-                    }
-                    Some(_) => {
-                        self.reader
-                            .end(number, Ending::Refused(Refusal::Unsupported));
-                    }
-                    // Nothing is kept for a batch no worker has run.
-                    None => {
-                        let run = Run::reading_owners(number, deadline, batch);
+                match ask {
+                    ListenerAsk::Steps(batch) => {
+                        let run = Run::reading_owners(number, deadline, batch.into_batch());
+                        // Nothing is kept for a batch no worker has run.
                         self.advance(self.registering, run);
+                    }
+                    ListenerAsk::SetFilters(filters) => match &mut self.desktop {
+                        Desktop::Registering(waiting) => waiting.push((number, filters)),
+                        Desktop::Registered => self.set_filters(number, filters),
+                    },
+                    ListenerAsk::Ping => {
+                        let vitals = self.reader.vitals();
+                        self.answer(number, ListenerResult::Pong(vitals));
+                    }
+                    ListenerAsk::Barrier => {
+                        self.barriers.insert(number);
                     }
                 }
             }
-            // An outpost's alone.
-            ToPeer::Assign(_) => self.reader.effect(Effect::Log("an assignment")),
-            ToPeer::Cancel(cancel) => {
+            ToListener::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
-                    self.unfollow(number);
-                    if let Some((slot, run)) = self.waiting.remove(&number) {
-                        self.reader.crew.discard(slot, run);
+                    self.barriers.remove(&number);
+                    if let Desktop::Registering(waiting) = &mut self.desktop {
+                        waiting.retain(|(waiting, _)| *waiting != number);
                     }
                     self.reader.cancel(number, reason);
                 }
                 self.reader.held(&cancel.held);
             }
-            ToPeer::HeldView(held) => self.reader.held(&held),
-            ToPeer::Watch(runs) => {
+            ToListener::HeldView(held) => self.reader.held(&held),
+            ToListener::Watch(runs) => {
                 for run in runs.iter() {
                     // A second watch of a run does nothing.
                     if self.watched.insert(*run) {
@@ -285,136 +316,116 @@ impl<E: Clone> Listener<E> {
         }
     }
 
-    /// Takes a batch on, which `slot` has run so far: answers the steps that
-    /// are the root's, and gives the others to the worker that reads for the
-    /// application that has what it names.
-    fn advance(&mut self, slot: Slot, mut run: Run<E>) {
-        while let Some(op) = run.next() {
-            if of_worker(op) {
-                if let Some(slot) = self.reader.ids.slot(run.ids()) {
-                    return self.reader.crew.give(slot, Job::Steps(run));
-                }
-                // It reads what it heard, and nothing else.
-                let ending = if run.ids().is_empty() {
-                    Ending::Refused(Refusal::Unsupported)
-                } else {
-                    Ending::NotThere
-                };
-                self.reader.end(run.number, ending);
-                return self.reader.crew.discard(slot, run);
+    /// Answers a request with its result.
+    fn answer(&mut self, number: RequestNumber, result: ListenerResult) {
+        let outcome = Ending::Result(result);
+        self.reader
+            .send(FromListener::Answer(Answer { number, outcome }));
+    }
+
+    /// Applies filters, and answers the `SetFilters` that set them.
+    fn set_filters(&mut self, number: RequestNumber, filters: Filters) {
+        self.filters = filters;
+        self.answer(number, ListenerResult::FiltersSet);
+    }
+
+    /// Answers each `Barrier`, while no work is left.
+    fn go_on(&mut self) {
+        let works = self.pending.until().is_some() || self.reader.crew.unfinished();
+        if works {
+            return;
+        }
+        for number in std::mem::take(&mut self.barriers) {
+            self.answer(number, ListenerResult::Idle);
+        }
+    }
+
+    /// Takes a batch on, which `slot` has run so far: every step the
+    /// listener takes is a worker's, so it gives the batch to the worker
+    /// that reads for the application that has what it names, or answers it
+    /// once every step has its outcome.
+    fn advance(&mut self, slot: Slot, mut run: Run) {
+        if run.next().is_some() {
+            if let Some(slot) = self.reader.ids.slot(run.ids()) {
+                return self.reader.crew.give(slot, Job::Steps(run));
             }
-            let outcome = match op {
-                Op::Follow(step) => self.change(step),
-                Op::Ping(_) => Some(StepOutcome::Done(Done::Ping(self.reader.vitals()))),
-                Op::Barrier(_) => {
-                    let works = self.pending.until().is_some() || self.reader.crew.unfinished();
-                    (!works).then_some(StepOutcome::Done(Done::Barrier(())))
-                }
-                // The caret's watch, which is an outpost's.
-                _ => Some(StepOutcome::Refused(StepRefusal::Unsupported)),
+            // It reads what it heard, and nothing else.
+            let ending = if run.ids().is_empty() {
+                Ending::Refused
+            } else {
+                Ending::NotThere
             };
-            let Some(outcome) = outcome else {
-                self.waiting.insert(run.number, (slot, run));
-                return;
-            };
-            run.answer(outcome);
+            self.reader.end(run.number, ending);
+            return self.reader.crew.discard(slot, run);
         }
         let programs = run.take_programs();
         self.know_programs(programs);
         self.reader.answer(slot, run);
     }
 
-    /// Opens the desktop's follow.
-    fn follow(&mut self, number: RequestNumber, filters: Filters) {
-        let job = Job::Register(number, Registering::Desktop);
-        self.reader.crew.give(self.registering, job);
-        self.desktop = Some(Desktop {
-            number,
-            filters,
-            registered: false,
-        });
-    }
-
-    /// Takes the newer filters of the desktop's follow; `None` while its
-    /// registration is being made.
-    fn change(&mut self, step: &Follow) -> Option<StepOutcome> {
-        let Followed::Filters(filters) = &step.of else {
-            return Some(StepOutcome::Refused(StepRefusal::Unsupported));
-        };
-        Some(match &mut self.desktop {
-            Some(desktop) if !desktop.registered => return None,
-            Some(desktop) => {
-                desktop.filters = filters.clone();
-                StepOutcome::Done(Done::Follow(()))
+    /// The desktop registration is made: applies and answers the
+    /// `SetFilters` that waited for it, in the order they came.
+    fn registered(&mut self) {
+        match std::mem::replace(&mut self.desktop, Desktop::Registered) {
+            Desktop::Registering(waiting) => {
+                for (number, filters) in waiting {
+                    self.set_filters(number, filters);
+                }
             }
-            None => StepOutcome::NotThere(Missing::Object),
-        })
-    }
-
-    /// Ends the desktop's follow, if it has this number; whether it did.
-    fn unfollow(&mut self, number: RequestNumber) -> bool {
-        let follow = self.desktop.take_if(|desktop| desktop.number == number);
-        if follow.is_some() {
-            let job = Job::Unregister(number);
-            self.reader.crew.give(self.registering, job);
+            Desktop::Registered => {
+                let twice = "a second desktop registration";
+                self.reader.effect(Effect::Log(twice));
+            }
         }
-        follow.is_some()
     }
 
-    fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) {
+    fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) -> Result<(), StartFailed> {
         match outcome {
             Outcome::Ran(run) => self.advance(slot, run),
             Outcome::Checked(checked) => self.checked(slot, *checked, now),
-            Outcome::Registered(number, Ok(())) => {
-                let desktop = self.desktop.as_mut();
-                if let Some(desktop) = desktop.filter(|desktop| desktop.number == number) {
-                    desktop.registered = true;
-                }
-            }
-            Outcome::Registered(number, Err(_)) => {
-                if self.unfollow(number) {
-                    let over = Ending::Ended(EndReason::FollowEnded);
-                    self.reader.end(number, over);
-                }
+            Outcome::DesktopRegistered(Ok(())) => self.registered(),
+            Outcome::DesktopRegistered(Err(_)) => return Err(StartFailed),
+            // An outpost's: the listener gives no job that answers them.
+            Outcome::Registered(..) | Outcome::Opened(..) => {
+                let outposts = "an outpost's outcome";
+                self.reader.effect(Effect::Log(outposts));
             }
             Outcome::Done => {}
         }
+        Ok(())
     }
 
-    /// The follow's number, for an event that passes its filters.
-    fn passes(&self, kind: EventKind, process: Pid) -> Option<RequestNumber> {
-        let desktop = self.desktop.as_ref()?;
-        let filters = &desktop.filters;
-        let passes = filters.kinds.contains(&kind) && !filters.ignored.contains(&process);
-        passes.then_some(desktop.number)
+    /// Whether an event is told: never one of an ignored process; a
+    /// window's destruction whatever the filters, and any other kind once
+    /// they allow it (`docs/design/protocol.md`, change 4).
+    fn passes(&self, kind: EventKind, process: Pid) -> bool {
+        let allowed = kind == EventKind::Destroy || self.filters.kinds.contains(&kind);
+        allowed && !self.ignored.contains(&process)
     }
 
     /// The program an event is told of, `None` when Core is not told of it.
     /// Its process is known first, by the run read as it arrived; one that
     /// had ended by then is named by the record of its id.
     fn awaits(&mut self, about: &About) -> Option<ProcessKey> {
-        let number = self.passes(about.kind, about.process)?;
+        if !self.passes(about.kind, about.process) {
+            return None;
+        }
         match &about.program {
-            Some(program) => self.learn(number, program.key),
+            Some(program) => self.learn(program.key),
             None => self.apps.get(&about.process).map(|app| app.key),
         }
     }
 
     /// Knows the programs that windows about to be sent name, as it knows
-    /// an event's: a console window's owner is its client, which may never
-    /// be an event's process.
+    /// an event's, whatever the filters: a console window's owner is its
+    /// client, which may never be an event's process.
     fn know_programs(&mut self, programs: Programs) {
-        let Some(desktop) = &self.desktop else {
-            return;
-        };
-        let number = desktop.number;
-        let ignored = &desktop.filters.ignored;
         let new: Vec<_> = programs
             .into_iter()
-            .filter(|key| !ignored.contains(&key.pid()))
+            .filter(|key| !self.ignored.contains(&key.pid()))
             .collect();
         for key in new {
-            self.learn(number, key);
+            self.learn(key);
         }
     }
 
@@ -424,7 +435,7 @@ impl<E: Clone> Listener<E> {
     /// only to a run created later, or from an unopenable run to an opened
     /// one, and Core is told of the change before what names it. No exit is
     /// told from a read: the replaced run's own wait tells it.
-    fn learn(&mut self, number: RequestNumber, read: ProcessKey) -> Option<ProcessKey> {
+    fn learn(&mut self, read: ProcessKey) -> Option<ProcessKey> {
         let pid = read.pid();
         let held = self.apps.get(&pid).map(|app| app.key);
         match (held, read) {
@@ -439,7 +450,7 @@ impl<E: Clone> Listener<E> {
         }
         let workers = None;
         self.apps.insert(pid, ListenedApp { key: read, workers });
-        self.reader.tell(number, Item::Process(read));
+        self.reader.send(FromListener::Process(read));
         Some(read)
     }
 
@@ -512,7 +523,7 @@ impl<E: Clone> Listener<E> {
             keyboard_focus,
             kept,
         } = checked;
-        let passes = self.passes(about.kind, about.process).is_some();
+        let passes = self.passes(about.kind, about.process);
         let app = self.apps.get_mut(&about.process);
         let app = app.and_then(|app| Some((app.key, app.workers.as_mut()?)));
         // One that has exited since has other workers, or none, as has one
@@ -554,16 +565,23 @@ impl<E: Clone> Listener<E> {
     }
 
     /// Tells Core an event, unless the run it names is no longer the one its
-    /// id is recorded as: it has exited.
+    /// id is recorded as, since it has exited, or its window's top-level
+    /// window is an ignored process's (`docs/design/protocol.md`, change 5).
     fn tell(&mut self, tell: Tell) {
         let pid = tell.process.pid();
-        let number = self.passes(tell.kind, pid);
         let current = self
             .apps
             .get(&pid)
             .is_some_and(|app| app.key == tell.process);
-        if let Some(number) = number.filter(|_| current) {
-            self.reader.tell(number, Item::Event(Box::new(tell)));
+        let root_ignored = match &tell.window {
+            TellWindow::Found(facts) => facts
+                .root
+                .process
+                .is_some_and(|root| self.ignored.contains(&root)),
+            _ => false,
+        };
+        if self.passes(tell.kind, pid) && current && !root_ignored {
+            self.reader.send(FromListener::Event(Box::new(tell)));
         }
     }
 
@@ -591,10 +609,7 @@ impl<E: Clone> Listener<E> {
         {
             self.forget(pid);
         }
-        if let Some(desktop) = &self.desktop {
-            let gone = Item::ProcessExited(run);
-            self.reader.tell(desktop.number, gone);
-        }
+        self.reader.send(FromListener::ProcessExited(run));
     }
 
     /// Drops the record of the id `pid` and all that was of its run.

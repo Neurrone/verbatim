@@ -1,11 +1,10 @@
-//! `step Follow` through UI Automation: the follow of a node of mockapp's
+//! `ask Follow` through UI Automation: the follow of a node of mockapp's
 //! fixture, its registration made by the follow's number on the
 //! registering thread, and what its callbacks hand the root.
 
 use std::sync::{Arc, mpsc};
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, StepOutcome};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::property::PropertyId;
 use verbatim_model::tell::{Payload, TellWindow};
@@ -30,11 +29,7 @@ fn value() {
     }));
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
     let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
-    let (job, mut followed) = register(reader.run(follow(&node)));
-    assert!(
-        matches!(followed[..], [StepOutcome::Done(Done::Follow(()))]),
-        "{followed:?}"
-    );
+    let job = register(reader.run(follow(&node)));
     let registered = reader.run(job);
     assert!(
         matches!(&registered, Outcome::Registered(number, Ok(())) if *number == request(FOLLOW)),
@@ -64,7 +59,7 @@ fn value() {
     );
     let closed = reader.run(Job::Unregister(request(FOLLOW)));
     assert!(matches!(closed, Outcome::Done), "{closed:?}");
-    reader.release_all(&mut [&mut followed, &mut kept]);
+    reader.release_all(&mut [&mut kept]);
 }
 
 /// A node gone where it stands is followed with no call into its
@@ -77,14 +72,10 @@ fn gone() {
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
     let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
     app.apply("disconnect notes");
-    let (job, mut followed) = register(reader.run(follow(&node)));
-    assert!(
-        matches!(followed[..], [StepOutcome::Done(Done::Follow(()))]),
-        "{followed:?}"
-    );
+    let job = register(reader.run(follow(&node)));
     let registered = reader.run(job);
     reader.run(Job::Unregister(request(FOLLOW)));
-    reader.release_all(&mut [&mut followed, &mut kept]);
+    reader.release_all(&mut [&mut kept]);
     assert!(
         matches!(registered, Outcome::Registered(_, Ok(()))),
         "{registered:?}"
@@ -100,12 +91,7 @@ fn hang() {
     let mut app = MockApp::start(Api::Uia);
     let (held, outcome) = abandoned(&mut app, Child::Notes, |run, subject| {
         let (node, _) = node_of(&mut |_| unreachable!("a node is reached"), &subject);
-        let (job, followed) = register(run(follow(&node)));
-        assert!(
-            matches!(followed[..], [StepOutcome::Done(Done::Follow(()))]),
-            "{followed:?}"
-        );
-        job
+        register(run(follow(&node)))
     });
     verbatim_uia::Registration::close_key(request(FOLLOW).0.get());
     assert_eq!(held, "FragmentRoot");

@@ -1,18 +1,20 @@
-//! The messages between Core and its peers: three Core sends and one a peer
-//! sends (`docs/design/rewrite/design.md`, "Messages").
+//! The messages between Core and its children: one set for each pair and,
+//! for an outpost, for each of its states, so that a message a state cannot
+//! take cannot be written to it (`docs/design/protocol.md`, change 3).
 
 use std::collections::BTreeSet;
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU64;
 use std::sync::Weak;
 
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
-use super::batch::{Batch, Results};
-use super::ids::{Id, NamesIds, Object, PeerGeneration, names_no_ids};
+use super::batch::{Batch, Filters, ListenerBatch, Results, Vitals};
+use super::ids::{Id, IdRef, NamesIds, Node, Object, PeerGeneration, SeenRef, names_no_ids};
 use super::position::Position;
 use super::program::{NonEmpty, ProcessKey, ProcessRun};
 use super::tell::Tell;
+use crate::request::FollowGroup;
 
 /// A time on the run's shared clock, in microseconds.
 #[derive(
@@ -24,31 +26,9 @@ pub struct Time(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RequestNumber(pub NonZeroU64);
 
-/// An item's number within its standing request, counted from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ItemSeq(pub NonZeroU32);
-
-/// What Core sends a peer.
+/// A request of the pair's asks.
 #[derive(Debug, Serialize, Deserialize)]
-pub enum ToPeer {
-    /// A request.
-    Ask(Ask),
-    /// Requests Core no longer awaits.
-    Cancel(Cancel),
-    /// The held view alone, once Core has stepped a reader's whole window.
-    HeldView(HeldView),
-    /// Of an outpost Core has given no program: its program, which it takes
-    /// before any request (`docs/design/protocol.md`, change 2).
-    Assign(Assignment),
-    /// Of the listener: watch each of these runs for its exit, which is told
-    /// as `ProcessExited`, at once for one already gone
-    /// (`docs/design/protocol.md`, change 4).
-    Watch(NonEmpty<ProcessRun>),
-}
-
-/// A request.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Ask {
+pub struct Ask<A> {
     /// Its number.
     pub number: RequestNumber,
     /// When Core stops awaiting it, `None` for no deadline: a step that acts
@@ -57,7 +37,211 @@ pub struct Ask {
     /// What Core holds of this peer's as the request is sent.
     pub held: HeldView,
     /// What is asked.
-    pub ask: Asked,
+    pub ask: A,
+}
+
+/// A request's one answer, of the pair's results.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Answer<R> {
+    /// The request it answers.
+    pub number: RequestNumber,
+    /// How it ended.
+    pub outcome: Outcome<R>,
+}
+
+/// How a request ended (ADR 0003).
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Outcome<R> {
+    /// Its result.
+    Result(R),
+    /// The peer does not do what it asks.
+    Refused,
+    /// What it names is gone.
+    NotThere,
+    /// The application did not respond.
+    NotResponding,
+    /// It ended with no answer: a follow whose object is gone or cannot be
+    /// followed, or a request whose job panicked.
+    Ended,
+}
+
+impl<R> Outcome<R> {
+    /// The same ending, its result turned by `turn`.
+    pub fn map<T>(self, turn: impl FnOnce(R) -> T) -> Outcome<T> {
+        match self {
+            Self::Result(result) => Outcome::Result(turn(result)),
+            Self::Refused => Outcome::Refused,
+            Self::NotThere => Outcome::NotThere,
+            Self::NotResponding => Outcome::NotResponding,
+            Self::Ended => Outcome::Ended,
+        }
+    }
+}
+
+impl<R: NamesIds> NamesIds for Answer<R> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        self.outcome.names_ids(seen);
+    }
+}
+
+impl<R: NamesIds> NamesIds for Outcome<R> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        if let Self::Result(result) = self {
+            result.names_ids(seen);
+        }
+    }
+}
+
+/// What Core writes the listener, which has one state: it is always
+/// listening (`docs/design/protocol.md`, change 4).
+#[derive(Debug, Serialize, Deserialize)]
+pub enum ToListener {
+    /// A request.
+    Ask(Ask<ListenerAsk>),
+    /// Requests Core no longer awaits.
+    Cancel(Cancel),
+    /// The held view alone, once Core has stepped a reader's whole window.
+    HeldView(HeldView),
+    /// Watch each of these runs for its exit, which is told as
+    /// `ProcessExited`, at once for one already gone.
+    Watch(NonEmpty<ProcessRun>),
+}
+
+/// What Core asks the listener.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum ListenerAsk {
+    /// Steps from the shared list that the listener takes.
+    Steps(ListenerBatch),
+    /// Tell these kinds of event from now on; answered once the start's
+    /// registrations are made.
+    SetFilters(Filters),
+    /// Answer at once how it is.
+    Ping,
+    /// Answer once it has no work left.
+    Barrier,
+}
+
+/// What the listener answers, by its ask.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+pub enum ListenerResult {
+    /// The steps' outcomes.
+    Steps(Results),
+    /// The filters are applied.
+    FiltersSet,
+    /// How it is.
+    Pong(Vitals),
+    /// It has no work left.
+    Idle,
+}
+
+/// What the listener writes Core.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+pub enum FromListener {
+    /// A request's answer.
+    Answer(Answer<ListenerResult>),
+    /// An event.
+    Event(Box<Tell>),
+    /// A program, before the first message naming it, as the listener's
+    /// record of its process is made or changes to a later run.
+    Process(ProcessKey),
+    /// A watched run exited, told only from its wait or its watch's open.
+    ProcessExited(ProcessRun),
+}
+
+/// What Core writes an outpost with no program, which may only be asked how
+/// it is and given one (`docs/design/protocol.md`, change 2).
+#[derive(Debug, Serialize, Deserialize)]
+pub enum ToUnassignedOutpost {
+    /// Its program, which it takes before any request.
+    Assign(Assignment),
+    /// Answer at once how it is.
+    Ping {
+        /// The request's number.
+        number: RequestNumber,
+        /// When Core stops awaiting it.
+        deadline: Option<Time>,
+        /// How far Core has stepped its messages.
+        handled: Handled,
+    },
+    /// How far Core has stepped its messages, once it has stepped its whole
+    /// window. It holds no ids, so it is told none.
+    Handled(Handled),
+}
+
+/// What Core writes an outpost with its program.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum ToAssignedOutpost {
+    /// A request.
+    Ask(Ask<OutpostAsk>),
+    /// Requests Core no longer awaits.
+    Cancel(Cancel),
+    /// The held view alone, once Core has stepped a reader's whole window.
+    HeldView(HeldView),
+}
+
+/// What Core asks an outpost with its program.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum OutpostAsk {
+    /// Steps from the shared list.
+    Steps(Batch),
+    /// Follow a node: a standing ask, whose events are told naming it and
+    /// whose one answer is its ending.
+    Follow(Follow),
+    /// Answer at once how it is.
+    Ping,
+    /// Answer once it has no work left.
+    Barrier,
+}
+
+/// What an outpost answers, by its ask.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+pub enum OutpostResult {
+    /// The steps' outcomes.
+    Steps(Results),
+    /// How it is.
+    Pong(Vitals),
+    /// It has no work left.
+    Idle,
+}
+
+/// What an outpost writes Core, in either of its states: a `Ping`'s answer
+/// written before its program came decodes once Core has written it.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+pub enum FromOutpost {
+    /// A request's answer; a follow's is its ending.
+    Answer(Answer<OutpostResult>),
+    /// An event of a follow.
+    Event {
+        /// The follow.
+        follow: RequestNumber,
+        /// The event.
+        tell: Box<Tell>,
+    },
+}
+
+/// A node to follow, as the reader keeps it, so that the follow's events and
+/// a caret watch name one node by one reference.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+pub struct Follow {
+    /// The node.
+    pub node: IdRef<Node>,
+    /// Its event group.
+    pub group: FollowGroup,
+    /// Another object whose value changes are followed with it: the parent
+    /// of a slider's thumb.
+    pub extra: Option<IdRef<Node>>,
+}
+
+impl Follow {
+    /// The follow of `node`'s events of `group`.
+    #[must_use]
+    pub fn of(node: &IdRef<Node>, group: FollowGroup) -> Self {
+        Self {
+            node: node.clone(),
+            group,
+            extra: None,
+        }
+    }
 }
 
 /// An outpost's program, the run it reads.
@@ -67,12 +251,6 @@ pub struct Assignment {
     pub program: ProcessRun,
 }
 
-/// What a request asks.
-#[derive(Debug, Serialize, Deserialize)]
-pub enum Asked {
-    /// Steps from the shared list, of any reader.
-    Batch(Batch),
-}
 /// Requests Core no longer awaits, a batch's naming every standing request
 /// opened inside it.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -124,68 +302,8 @@ pub enum Handled {
     Through(Position),
 }
 
-/// What a peer sends Core.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct Answer {
-    /// The request it answers.
-    pub number: RequestNumber,
-    /// Its part.
-    pub part: Part,
-}
-
-/// A part of a request's answer.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub enum Part {
-    /// An item of a standing request.
-    Item {
-        /// Its number.
-        seq: ItemSeq,
-        /// The item.
-        item: Item,
-    },
-    /// The request's one ending.
-    Final(Outcome),
-}
-
-/// How a request ended.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub enum Outcome {
-    /// Its result.
-    Result(Results),
-    /// The peer does not do what it asks.
-    Refused(Refusal),
-    /// What it names is gone.
-    NotThere,
-    /// The application did not respond.
-    NotResponding,
-    /// It ended with no answer.
-    Ended(EndReason),
-}
-
-/// Why a request was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Refusal {
-    /// The peer does not serve such a request.
-    Unsupported,
-    /// A message of the request's did not parse.
-    Malformed,
-}
-
-/// Why a request ended with no answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum EndReason {
-    /// Its peer ended.
-    PeerEnded,
-    /// The process a `Serve` asked for has ended.
-    ProcessExited,
-    /// What a follow follows is gone, or could not be followed.
-    FollowEnded,
-    /// Core aborted the read, for this cause.
-    Aborted(AbortedBy),
-}
-
 /// What ends the running job's caret watch: a waiting job, judged as it asks
-/// and while it waits.
+/// and while it waits. Core's own, never on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum AbortedBy {
     /// A queued command.
@@ -194,25 +312,11 @@ pub enum AbortedBy {
     Focus,
 }
 
-/// An item of a standing request.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub enum Item {
-    /// Of a follow: an event.
-    Event(Box<Tell>),
-    /// Of the desktop's follow: a program, before the first message naming
-    /// it, as the listener's record of its process is made or changes to a
-    /// later run.
-    Process(ProcessKey),
-    /// Of the desktop's follow: a watched run exited, told only from its
-    /// wait or its watch's open.
-    ProcessExited(ProcessRun),
-}
-
-impl Answer {
-    /// This answer, its references turned into Core's own, of objects of the
-    /// reader `of` that sent it, and of the program that the request is about.
-    /// An event under the desktop's follow, which is about none, says its own.
-    /// Adds each one's record to `brought`.
+impl FromListener {
+    /// This message, its references turned into Core's own, of objects of
+    /// the listener `of` that sent it, and of the program that the request
+    /// it answers is about, `about`. An event, which is about none, says its
+    /// own. Adds each one's record to `brought`.
     #[must_use]
     pub fn parse(
         mut self,
@@ -220,11 +324,8 @@ impl Answer {
         about: Option<ProcessKey>,
         brought: &mut Vec<Weak<Object>>,
     ) -> Self {
-        let program = match &self.part {
-            Part::Item {
-                item: Item::Event(tell),
-                ..
-            } => about.or(Some(tell.program())),
+        let program = match &self {
+            Self::Event(tell) => Some(tell.program()),
             _ => about,
         };
         self.names_ids(&mut |reference| brought.push(reference.hold(of, program)));
@@ -232,4 +333,25 @@ impl Answer {
     }
 }
 
-names_no_ids!(EndReason, ItemSeq, ProcessKey, ProcessRun, Refusal);
+impl FromOutpost {
+    /// This message, its references turned into Core's own, of objects of
+    /// the outpost `of` that sent it, and of the program its request is
+    /// about, `about`, or else its event's own. Adds each one's record to
+    /// `brought`.
+    #[must_use]
+    pub fn parse(
+        mut self,
+        of: PeerGeneration,
+        about: Option<ProcessKey>,
+        brought: &mut Vec<Weak<Object>>,
+    ) -> Self {
+        let program = match &self {
+            Self::Event { tell, .. } => about.or(Some(tell.program())),
+            Self::Answer(_) => about,
+        };
+        self.names_ids(&mut |reference| brought.push(reference.hold(of, program)));
+        self
+    }
+}
+
+names_no_ids!(ProcessKey, ProcessRun);

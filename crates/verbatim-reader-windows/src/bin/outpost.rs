@@ -28,8 +28,10 @@
 )]
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::Time;
-use verbatim_outpost_logic_rewrite::{Input, Outpost};
+use verbatim_model::peer::{FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost};
+use verbatim_outpost_logic_rewrite::{Input, Outpost, Stage, Untaken};
+use verbatim_process::link::{Undecoded, decode};
+use verbatim_process::transport::Parts;
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
 use verbatim_process::child::init_tracing;
@@ -38,20 +40,46 @@ use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_windows::events::Delivered;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::programs::Remote;
-use verbatim_reader_windows::shell::{self, Root, ShellInput};
+use verbatim_model::peer::end::ReaderEnd;
+use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 
 /// The outpost's root, as the shell steps it.
 struct OutpostRoot(Outpost<Element>);
 
 impl Root for OutpostRoot {
+    type Sent = FromOutpost;
+
+    /// Decodes a frame by whether the outpost has its program: before it
+    /// only `Ping`, `Handled` and `Assign` decode, after it only requests,
+    /// cancels and held views.
+    fn message(
+        &mut self,
+        parts: Parts<'_>,
+        now: Time,
+        _: &mut WinPlatform<CallsOnly>,
+    ) -> Result<Vec<Effect<Element, FromOutpost>>, Stop> {
+        let taken = match self.0.stage() {
+            Stage::Unassigned => {
+                let message = decode::<ToUnassignedOutpost>(parts)?;
+                self.0.unassigned(message, now)
+            }
+            Stage::Assigned => {
+                let message = decode::<ToAssignedOutpost>(parts)?;
+                self.0.assigned(message, now)
+            }
+        };
+        taken.map_err(|Untaken(stage)| {
+            Stop::Undecoded(Undecoded(format!("a message its {stage:?} state cannot take")))
+        })
+    }
+
     fn step(
         &mut self,
         input: ShellInput,
         now: Time,
         _: &mut WinPlatform<CallsOnly>,
-    ) -> Vec<Effect<Element>> {
+    ) -> Result<Vec<Effect<Element, FromOutpost>>, ReaderEnd> {
         let input = match input {
-            ShellInput::Core(message) => Input::Core(message),
             ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
             ShellInput::Delivered(Delivered::Element(number, window, heard)) => {
                 Input::Heard(number, window, heard)
@@ -63,16 +91,16 @@ impl Root for OutpostRoot {
                 // It may hold an element, which the main thread never
                 // releases: it is kept until the process ends.
                 std::mem::forget(heard);
-                return Vec::new();
+                return Ok(Vec::new());
             }
             ShellInput::Exited(process) => {
                 tracing::error!(target: DEFECT_TARGET, ?process,
                     "an outpost was told of an exit it never asked for");
-                return Vec::new();
+                return Ok(Vec::new());
             }
             ShellInput::Due => Input::Due,
         };
-        self.0.step(input, now)
+        Ok(self.0.step(input, now))
     }
 
     fn next_due(&self) -> Option<Time> {

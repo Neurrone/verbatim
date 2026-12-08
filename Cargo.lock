@@ -2028,6 +2028,7 @@ dependencies = [
 name = "verbatim-core-shell"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tracing",
  "tracing-subscriber",
  "verbatim-config",
@@ -2327,6 +2328,7 @@ dependencies = [
 name = "verbatim-reader-windows"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tracing",
  "verbatim-ia2",
  "verbatim-listener-logic-rewrite",

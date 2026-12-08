@@ -1,135 +1,151 @@
 //! What a reader has to tell Core, in order, within the window over what
 //! Core has stepped (`docs/design/rewrite/design.md`, "Messages").
 
-use std::collections::{BTreeMap, VecDeque};
-use std::num::NonZeroU32;
+use std::collections::VecDeque;
 
+use verbatim_model::peer::batch::Results;
 use verbatim_model::peer::{
-    Answer, Counted, Handled, Id, Item, ItemSeq, MergeKey, NamesIds, Outcome, Part, RequestNumber,
-    WINDOW,
+    Answer, Counted, FromListener, FromOutpost, Handled, ListenerResult, MergeKey, NamesIds,
+    Outcome, OutpostResult, RequestNumber, WINDOW,
 };
 
 use crate::ids::Ids;
 
-/// A message waiting for room.
-#[derive(Debug)]
-enum Content {
-    Item(Item),
-    Final(Outcome),
+/// What request a message is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Of {
+    /// It answers this request: all before it is sent first.
+    Answer(RequestNumber),
+    /// It is an event of this follow, an outpost's.
+    Follow(RequestNumber),
+    /// It is of no request: the listener's events and programs.
+    Nothing,
 }
 
-impl Content {
-    /// Calls `each` for each object it names.
-    fn ids(&mut self, mut each: impl FnMut(Id)) {
-        let content: &mut dyn NamesIds = match self {
-            Self::Item(item) => item,
-            Self::Final(outcome) => outcome,
-        };
-        content.names_ids(&mut |named| each(named.id()));
+/// A message a reader writes Core: the listener's or an outpost's.
+pub trait Outgoing: NamesIds + std::fmt::Debug {
+    /// The answer of `number`, whose steps ended as `outcome`.
+    fn steps(number: RequestNumber, outcome: Outcome<Results>) -> Self;
+
+    /// What request it is of.
+    fn of(&self) -> Of;
+
+    /// What a newer event replaces it by, if it is an event.
+    fn merge_key(&self) -> Option<MergeKey>;
+}
+
+impl Outgoing for FromListener {
+    fn steps(number: RequestNumber, outcome: Outcome<Results>) -> Self {
+        let outcome = outcome.map(ListenerResult::Steps);
+        Self::Answer(Answer { number, outcome })
     }
 
-    /// What a newer event replaces this one by.
-    fn key(&self) -> Option<MergeKey> {
+    fn of(&self) -> Of {
         match self {
-            Self::Item(Item::Event(tell)) => tell.merge_key(),
+            Self::Answer(answer) => Of::Answer(answer.number),
+            Self::Event(_) | Self::Process(_) | Self::ProcessExited(_) => Of::Nothing,
+        }
+    }
+
+    fn merge_key(&self) -> Option<MergeKey> {
+        match self {
+            Self::Event(tell) => tell.merge_key(),
             _ => None,
+        }
+    }
+}
+
+impl Outgoing for FromOutpost {
+    fn steps(number: RequestNumber, outcome: Outcome<Results>) -> Self {
+        let outcome = outcome.map(OutpostResult::Steps);
+        Self::Answer(Answer { number, outcome })
+    }
+
+    fn of(&self) -> Of {
+        match self {
+            Self::Answer(answer) => Of::Answer(answer.number),
+            Self::Event { follow, .. } => Of::Follow(*follow),
+        }
+    }
+
+    fn merge_key(&self) -> Option<MergeKey> {
+        match self {
+            Self::Event { tell, .. } => tell.merge_key(),
+            Self::Answer(_) => None,
         }
     }
 }
 
 /// The messages to Core.
 #[derive(Debug)]
-pub struct Outbox {
+pub struct Outbox<M> {
     counted: Counted,
     handled: Handled,
-    waiting: VecDeque<(RequestNumber, Content)>,
-    /// The last item's number, of each standing request that sent one.
-    items: BTreeMap<RequestNumber, ItemSeq>,
+    waiting: VecDeque<M>,
 }
 
-impl Default for Outbox {
+impl<M> Default for Outbox<M> {
     fn default() -> Self {
         Self {
             counted: Counted::default(),
             handled: Handled::NoneYet,
             waiting: VecDeque::new(),
-            items: BTreeMap::new(),
         }
     }
 }
 
-impl Outbox {
+/// Calls `each` for each object `message` names.
+fn ids(message: &mut impl NamesIds, mut each: impl FnMut(verbatim_model::peer::Id)) {
+    message.names_ids(&mut |named| each(named.id()));
+}
+
+impl<M: Outgoing> Outbox<M> {
     /// Takes how far Core has stepped.
     pub(crate) const fn handled(&mut self, handled: Handled) {
         self.handled = handled;
     }
 
-    /// Adds an item of a standing request, in place of the event it
-    /// supersedes.
-    pub(crate) fn item<E: Clone>(&mut self, number: RequestNumber, item: Item, ids: &mut Ids<E>) {
-        let item = Content::Item(item);
-        if let Some(key) = item.key() {
-            // Never across an ending, which says that all before it is sent.
+    /// Adds a message; an event in place of the one of its request it
+    /// supersedes, never across an answer, which says that all before it is
+    /// sent.
+    pub(crate) fn add<E: Clone>(&mut self, mut message: M, ids_of: &mut Ids<E>) {
+        if let Some(key) = message.merge_key() {
+            let of = message.of();
             let waiting = self.waiting.iter().enumerate().rev();
-            let mut since = waiting.take_while(|(_, (_, held))| !matches!(held, Content::Final(_)));
+            let mut since =
+                waiting.take_while(|(_, held)| !matches!(held.of(), Of::Answer(_)));
             let older =
-                since.find(|(_, (of, held))| *of == number && held.key().as_ref() == Some(&key));
+                since.find(|(_, held)| held.of() == of && held.merge_key().as_ref() == Some(&key));
             let place = older.map(|(place, _)| place);
-            if let Some((_, mut older)) = place.and_then(|place| self.waiting.remove(place)) {
-                older.ids(|id| ids.unpin(id));
+            if let Some(mut older) = place.and_then(|place| self.waiting.remove(place)) {
+                ids(&mut older, |id| ids_of.unpin(id));
             }
         }
-        self.add(number, item, ids);
+        ids(&mut message, |id| ids_of.pin(id));
+        self.waiting.push_back(message);
     }
 
-    /// Adds a request's one ending.
-    pub(crate) fn end<E: Clone>(
-        &mut self,
-        number: RequestNumber,
-        outcome: Outcome,
-        ids: &mut Ids<E>,
-    ) {
-        self.add(number, Content::Final(outcome), ids);
-    }
-
-    fn add<E: Clone>(&mut self, number: RequestNumber, mut content: Content, ids: &mut Ids<E>) {
-        content.ids(|id| ids.pin(id));
-        self.waiting.push_back((number, content));
-    }
-
-    /// Drops what waits of a request Core awaits no more.
-    pub(crate) fn cancel<E: Clone>(&mut self, number: RequestNumber, ids: &mut Ids<E>) {
-        self.waiting.retain_mut(|(of, content)| {
-            if *of == number {
-                content.ids(|id| ids.unpin(id));
+    /// Drops what waits of a request Core awaits no more: its answer, or a
+    /// follow's events.
+    pub(crate) fn cancel<E: Clone>(&mut self, number: RequestNumber, ids_of: &mut Ids<E>) {
+        self.waiting.retain_mut(|message| {
+            let of = matches!(message.of(), Of::Answer(of) | Of::Follow(of) if of == number);
+            if of {
+                ids(message, |id| ids_of.unpin(id));
             }
-            *of != number
+            !of
         });
-        self.items.remove(&number);
     }
 
     /// The next message there is room for, its objects marked sent.
-    pub(crate) fn next<E: Clone>(&mut self, ids: &mut Ids<E>) -> Option<Answer> {
+    pub(crate) fn next<E: Clone>(&mut self, ids_of: &mut Ids<E>) -> Option<M> {
         if self.counted.beyond(self.handled) >= WINDOW {
             return None;
         }
-        let (number, mut content) = self.waiting.pop_front()?;
+        let mut message = self.waiting.pop_front()?;
         let at = self.counted.count();
-        content.ids(|id| ids.sent(id, at));
-        let part = match content {
-            Content::Item(item) => {
-                let last = self.items.get(&number);
-                let seq = last.map_or(NonZeroU32::MIN, |last| last.0.saturating_add(1));
-                let seq = ItemSeq(seq);
-                self.items.insert(number, seq);
-                Part::Item { seq, item }
-            }
-            Content::Final(outcome) => {
-                self.items.remove(&number);
-                Part::Final(outcome)
-            }
-        };
-        Some(Answer { number, part })
+        ids(&mut message, |id| ids_of.sent(id, at));
+        Some(message)
     }
 }
 
@@ -139,9 +155,9 @@ mod tests {
     use std::num::NonZeroU64;
 
     use verbatim_model::event_kind::EventKind;
-    use verbatim_model::peer::fixtures::{ended, item, request, tell, text, window};
+    use verbatim_model::peer::fixtures::{ended, outpost, request, tell, text, window};
     use verbatim_model::peer::{
-        Handled, HeldView, IdRef, Item, Outcome, Position, Token, Told, WINDOW,
+        FromOutpost, Handled, HeldView, IdRef, Outcome, Position, Token, Told, WINDOW,
     };
     use verbatim_model::property::RuntimeId;
 
@@ -151,19 +167,25 @@ mod tests {
     use crate::reader::{Effect, Reader};
     use crate::worker::Job;
 
-    /// An event that is never merged.
-    fn unmerged() -> Item {
-        Item::Event(Box::new(tell(EventKind::MsaaFocus, 1)))
+    /// An event of follow 1 that is never merged.
+    fn unmerged() -> FromOutpost {
+        FromOutpost::Event {
+            follow: request(1),
+            tell: Box::new(tell(EventKind::MsaaFocus, 1)),
+        }
     }
 
     /// A name change of the element with runtime id 42, 1, kept as `token`.
-    fn name_change(token: &IdRef<Token>) -> Item {
+    fn name_change(token: &IdRef<Token>) -> FromOutpost {
         let mut told = tell(EventKind::NameChange, 1);
         told.object = Told::Element {
             token: token.clone(),
             runtime_id: RuntimeId(vec![42, 1]),
         };
-        Item::Event(Box::new(told))
+        FromOutpost::Event {
+            follow: request(1),
+            tell: Box::new(told),
+        }
     }
 
     /// Core has stepped through `position`.
@@ -174,55 +196,53 @@ mod tests {
         }
     }
 
-    fn window_size() -> u32 {
-        u32::try_from(WINDOW).expect("small")
-    }
-
-    /// Items 1 to `count` of request 1, sent.
-    fn items_sent(count: u32) -> Vec<Effect<String>> {
-        let items = (1..=count).map(|seq| Effect::Send(item(request(1), seq, unmerged())));
-        items.collect()
+    /// `count` unmerged events, sent.
+    fn events_sent(count: u64) -> Vec<Effect<String, FromOutpost>> {
+        (0..count).map(|_| Effect::Send(unmerged())).collect()
     }
 
     #[test]
-    fn a_final_waits_beyond_the_window_and_core_stepping_lets_it_go() {
-        let mut reader = Reader::<String>::default();
+    fn an_answer_waits_beyond_the_window_and_core_stepping_lets_it_go() {
+        let mut reader = Reader::<String, FromOutpost>::default();
         for _ in 0..WINDOW {
-            reader.tell(request(1), unmerged());
+            reader.send(unmerged());
         }
         reader.end(request(1), Outcome::NotThere);
-        assert_eq!(text(&reader.finish()), text(&items_sent(window_size())));
+        assert_eq!(text(&reader.finish()), text(&events_sent(WINDOW)));
         assert_eq!(
             text(&reader.finish()),
             "[]",
             "nothing more while the window is full"
         );
         reader.held(&stepped(1));
-        let ending = [Effect::<String>::Send(ended(request(1), Outcome::NotThere))];
+        let ending = [Effect::<String, FromOutpost>::Send(outpost(ended(
+            request(1),
+            Outcome::NotThere,
+        )))];
         assert_eq!(text(&reader.finish()), text(&ending));
     }
 
     #[test]
-    fn a_final_counts_in_the_window() {
-        let mut reader = Reader::<String>::default();
+    fn an_answer_counts_in_the_window() {
+        let mut reader = Reader::<String, FromOutpost>::default();
         for _ in 1..WINDOW {
-            reader.tell(request(1), unmerged());
+            reader.send(unmerged());
         }
         reader.end(request(1), Outcome::NotThere);
-        reader.tell(request(2), unmerged());
-        let mut sent = items_sent(window_size() - 1);
-        sent.push(Effect::Send(ended(request(1), Outcome::NotThere)));
+        reader.send(unmerged());
+        let mut sent = events_sent(WINDOW - 1);
+        sent.push(Effect::Send(outpost(ended(request(1), Outcome::NotThere))));
         assert_eq!(text(&reader.finish()), text(&sent));
         reader.held(&stepped(WINDOW));
-        let rest = [Effect::<String>::Send(item(request(2), 1, unmerged()))];
+        let rest = [Effect::<String, FromOutpost>::Send(unmerged())];
         assert_eq!(text(&reader.finish()), text(&rest));
     }
 
     #[test]
     fn a_merged_event_releases_its_element_to_its_slot() {
-        let mut reader = Reader::<String>::default();
+        let mut reader = Reader::<String, FromOutpost>::default();
         let slot = reader.crew.open();
-        let start = [Effect::<String>::Start(WorkerId::mint(0))];
+        let start = [Effect::<String, FromOutpost>::Start(WorkerId::mint(0))];
         assert_eq!(text(&reader.finish()), text(&start));
         let mut keep = |element: &str| {
             let lent = Lent {
@@ -233,15 +253,45 @@ mod tests {
         };
         let older = keep("older");
         let newer = keep("newer");
-        reader.tell(request(1), name_change(&older));
-        reader.tell(request(1), name_change(&newer));
+        reader.send(name_change(&older));
+        reader.send(name_change(&newer));
         let release = Job::Release(Vec::new(), vec![Transit::of("older".to_owned())]);
         let effects = [
-            Effect::Send(item(request(1), 1, name_change(&newer))),
+            Effect::Send(name_change(&newer)),
             Effect::Job(Posted::at(WorkerId::mint(0)), release, Names::new()),
         ];
         assert_eq!(text(&reader.finish()), text(&effects));
         assert!(reader.ids.reference::<Token>(older.id()).is_none());
         assert!(reader.ids.reference::<Token>(newer.id()).is_some());
+    }
+
+    /// An event of a follow is never merged across an answer, which says
+    /// that all before it is sent, nor with another follow's.
+    #[test]
+    fn an_event_is_merged_only_with_its_follows_since_the_last_answer() {
+        let mut reader = Reader::<String, FromOutpost>::default();
+        let slot = reader.crew.open();
+        drop(reader.finish());
+        let lent = |element: &str| Lent {
+            element: Transit::of(element.to_owned()),
+            window: window(1),
+        };
+        let first = reader.ids.keep(slot, lent("first"), RuntimeId(vec![42, 1]));
+        let second = reader.ids.keep(slot, lent("second"), RuntimeId(vec![42, 1]));
+        let third = reader.ids.keep(slot, lent("third"), RuntimeId(vec![42, 1]));
+        reader.send(name_change(&first));
+        reader.end(request(2), Outcome::NotThere);
+        reader.send(name_change(&second));
+        let FromOutpost::Event { tell, .. } = name_change(&third) else {
+            unreachable!()
+        };
+        let other = FromOutpost::Event {
+            follow: request(3),
+            tell,
+        };
+        reader.send(other);
+        let effects = reader.finish();
+        let sent = effects.iter().filter(|effect| matches!(effect, Effect::Send(_)));
+        assert_eq!(sent.count(), 4, "{}", text(&effects));
     }
 }

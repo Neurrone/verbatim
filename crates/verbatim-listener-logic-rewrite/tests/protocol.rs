@@ -18,28 +18,26 @@
     clippy::unwrap_used
 )]
 
-use verbatim_model::request::ProviderAnswer;
+use std::collections::BTreeSet;
 
-use std::num::NonZeroU32;
-
-use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener};
+use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener, StartFailed};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    Ancestors, Barrier, BatchStep, Done, Filters, Follow, Followed, Missing, NodeRead, Op, Ping,
-    Read, StepOutcome, Subject, Vitals, WalkEnd,
+    Ancestors, BatchStep, Done, Filters, Missing, NodeRead, Op, Read, Results, Sealed,
+    StepOutcome, Subject, Vitals, WalkEnd,
 };
-use verbatim_model::peer::fixtures::{ended, request, result, text};
+use verbatim_model::peer::fixtures::{self, request, text};
 use verbatim_model::peer::{
-    Answer, AppName, CancelReason, EndReason, Id, IdRef, Item, ItemSeq, Keeper, NodeWindow,
-    NonEmpty, Outcome, Part, ProcessKey, ProcessRun, Program, ProgramOf, Refusal, ServedBy, Tell,
-    Time, ToPeer, Token, Told,
+    Answer, AppName, Ask, CancelReason, FromListener, Id, IdRef, Keeper, ListenerAsk,
+    ListenerResult, NodeWindow, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf,
+    RequestNumber, ServedBy, Tell, Time, ToListener, Token, Told,
 };
+use verbatim_model::request::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId};
-use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
+use verbatim_model::request::{MsaaIds, Probe};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
+use verbatim_reader_rules_rewrite::bench::Given;
 use verbatim_reader_rules_rewrite::event::{
     About, Front, Heard, Msaa, Object, acceptance, named_window,
 };
@@ -77,6 +75,13 @@ const KINDS: &[EventKind] = &[
     EventKind::UiaElementSelected,
     EventKind::HungWindow,
 ];
+
+/// The bench, as the listener's pair.
+type Bench = verbatim_reader_rules_rewrite::bench::Bench<FromListener>;
+type Did = verbatim_reader_rules_rewrite::bench::Did<FromListener>;
+
+/// The `SetFilters` that `Served::listening` sends.
+const FILTERS: u64 = 10;
 
 struct Served {
     listener: Listener<Element>,
@@ -122,33 +127,65 @@ const fn front_of(window: WindowHandle) -> Front {
 }
 
 impl Served {
-    fn new() -> Self {
+    /// One just started, which ignores `ignored`: it registers its
+    /// desktop handlers first.
+    fn new(ignored: &[Pid]) -> Self {
+        let ignored: BTreeSet<Pid> = ignored.iter().copied().collect();
+        let (listener, started) = Listener::new(ignored);
         let mut served = Self {
-            listener: Listener::default(),
+            listener,
             bench: Bench::new(WORLD).expect("the world loads"),
             now: 0,
             process: (PROCESS, Some(running(1))),
         };
-        served.input(Input::Due(front_of(NOTEPAD)));
-        assert_eq!(served.bench.did(), [Did::Started(REGISTERING)]);
-        served
-    }
-
-    /// One that follows the desktop as request 10.
-    fn following(ignored: &[Pid]) -> Self {
-        let mut served = Self::new();
-        served.send(10, vec![follow(KINDS, ignored)]);
-        served.work();
+        served.bench.take(started);
         assert_eq!(
             served.bench.did(),
-            [Did::Gave(REGISTERING, Given::Register(10))]
+            [
+                Did::Started(REGISTERING),
+                Did::Gave(REGISTERING, Given::RegisterDesktop)
+            ]
         );
         served
     }
 
+    /// One whose registration is made, and which tells the kinds the tests
+    /// send, set by request `FILTERS`.
+    fn listening(ignored: &[Pid]) -> Self {
+        let mut served = Self::new(ignored);
+        served.work();
+        assert_eq!(served.bench.did(), []);
+        served.set_filters(FILTERS, KINDS);
+        assert_eq!(served.bench.did(), [filters_set(FILTERS)]);
+        served
+    }
+
+    #[track_caller]
     fn input(&mut self, input: Input<Element>) {
         let effects = stepping(|| self.listener.step(input, Time(self.now)));
-        self.bench.take(effects);
+        self.bench.take(effects.expect("its registration was made"));
+    }
+
+    fn ask(&mut self, number: u64, ask: ListenerAsk) {
+        let ask = ToListener::Ask(Ask {
+            number: request(number),
+            deadline: None,
+            held: self.bench.held.clone(),
+            ask,
+        });
+        self.input(Input::Core(ask));
+    }
+
+    fn set_filters(&mut self, number: u64, kinds: &[EventKind]) {
+        self.ask(number, ListenerAsk::SetFilters(filters(kinds)));
+    }
+
+    fn ping(&mut self, number: u64) {
+        self.ask(number, ListenerAsk::Ping);
+    }
+
+    fn barrier(&mut self, number: u64) {
+        self.ask(number, ListenerAsk::Barrier);
     }
 
     fn work(&mut self) {
@@ -165,7 +202,7 @@ impl Served {
     /// Core has it watch `runs`.
     fn watch(&mut self, runs: &[ProcessRun]) {
         let runs = NonEmpty::new(runs.to_vec()).expect("a run");
-        self.input(Input::Core(ToPeer::Watch(runs)));
+        self.input(Input::Core(ToListener::Watch(runs)));
     }
 
     fn cancel(&mut self, number: u64, reason: CancelReason) {
@@ -244,14 +281,7 @@ impl Served {
         let mut rest = Vec::new();
         for did in self.bench.did() {
             match did {
-                Did::Sent(Answer {
-                    part:
-                        Part::Item {
-                            item: Item::Event(tell),
-                            ..
-                        },
-                    ..
-                }) => told.push(*tell),
+                Did::Sent(FromListener::Event(tell)) => told.push(*tell),
                 did => rest.push(did),
             }
         }
@@ -287,33 +317,19 @@ impl Served {
 const FIRST_EVENT: [&str; 4] = [
     "Started(1)",
     "Started(2)",
-    "sent 10 process 8120 created 1",
+    "process 8120 created 1",
     "Gave(1, Check)",
 ];
 
-/// Each effect: a message by its request's number and what it is, an
-/// event by its kind and when it was heard, a process by its id and
-/// creation, and any other effect as its `Debug` text.
+/// Each effect: an answer by its request's number, an event by its kind
+/// and when it was heard, a process by its id and creation, and any other
+/// effect as its `Debug` text.
 fn shape(did: &[Did]) -> Vec<String> {
     let did = did.iter().map(|did| match did {
-        Did::Sent(answer) => {
-            let part = match &answer.part {
-                Part::Item {
-                    item: Item::Event(tell),
-                    ..
-                } => format!("event {:?} at {}", tell.kind, tell.at.0),
-                Part::Item {
-                    item: Item::Process(key),
-                    ..
-                } => format!("process {}", key_text(*key)),
-                Part::Item {
-                    item: Item::ProcessExited(run),
-                    ..
-                } => format!("exited {}", run.pid.0),
-                Part::Final(_) => "final".to_owned(),
-            };
-            format!("sent {} {part}", answer.number.0)
-        }
+        Did::Sent(FromListener::Event(tell)) => format!("event {:?} at {}", tell.kind, tell.at.0),
+        Did::Sent(FromListener::Process(key)) => format!("process {}", key_text(*key)),
+        Did::Sent(FromListener::ProcessExited(run)) => format!("exited {}", run.pid.0),
+        Did::Sent(FromListener::Answer(answer)) => format!("answered {}", answer.number.0),
         did => format!("{did:?}"),
     });
     did.collect()
@@ -327,34 +343,40 @@ fn key_text(key: ProcessKey) -> String {
     }
 }
 
-fn event(answer: Answer) -> Option<Tell> {
-    match answer.part {
-        Part::Item {
-            item: Item::Event(tell),
-            ..
-        } => Some(*tell),
+fn event(message: FromListener) -> Option<Tell> {
+    match message {
+        FromListener::Event(tell) => Some(*tell),
         _ => None,
     }
 }
 
-fn filters(kinds: &[EventKind], ignored: &[Pid]) -> Filters {
+fn filters(kinds: &[EventKind]) -> Filters {
     Filters {
         kinds: kinds.iter().copied().collect(),
-        ignored: ignored.iter().copied().collect(),
     }
 }
 
-fn follow(kinds: &[EventKind], ignored: &[Pid]) -> Op {
-    let of = Followed::Desktop {
-        filters: filters(kinds, ignored),
-    };
-    Op::Follow(BatchStep::boxed(Follow { of }))
+/// A request's ending, as the listener writes it.
+fn ended(number: RequestNumber, outcome: Outcome<Results>) -> FromListener {
+    fixtures::listener(fixtures::ended(number, outcome))
 }
 
-/// Changes the kinds of event followed.
-fn change(kinds: &[EventKind]) -> Op {
-    let of = Followed::Filters(filters(kinds, &[]));
-    Op::Follow(BatchStep::boxed(Follow { of }))
+fn answer(number: u64, result: ListenerResult) -> Did {
+    let outcome = Outcome::Result(result);
+    let number = request(number);
+    Did::Sent(FromListener::Answer(Answer { number, outcome }))
+}
+
+fn filters_set(number: u64) -> Did {
+    answer(number, ListenerResult::FiltersSet)
+}
+
+fn pong(number: u64) -> Did {
+    answer(number, ListenerResult::Pong(VITALS))
+}
+
+fn idle(number: u64) -> Did {
+    answer(number, ListenerResult::Idle)
 }
 
 /// The element an event names.
@@ -372,25 +394,9 @@ fn read(token: &IdRef<Token>) -> Op {
     }))
 }
 
-/// The listener tells its follow of the desktop, as item `seq`, of the
-/// process it watches, created at `created`.
-fn told_process(seq: u32, created: u64) -> Did {
-    Did::Sent(Answer {
-        number: request(10),
-        part: Part::Item {
-            seq: ItemSeq(NonZeroU32::new(seq).expect("not zero")),
-            item: Item::Process(running(created).key),
-        },
-    })
-}
-
-fn answered(number: u64, done: Done) -> Did {
-    Did::Sent(result(request(number), StepOutcome::Done(done)))
-}
-
-/// What a change of filters answers with nothing followed.
-const fn missing() -> StepOutcome {
-    StepOutcome::NotThere(Missing::Object)
+/// The listener tells Core of Notepad's process, created at `created`.
+fn told_process(created: u64) -> Did {
+    Did::Sent(FromListener::Process(running(created).key))
 }
 
 const VITALS: Vitals = Vitals {
@@ -398,95 +404,84 @@ const VITALS: Vitals = Vitals {
     abandoned: 0,
 };
 
+/// A `SetFilters` is answered once the start's registration is made, and
+/// its filters apply from the step that answers it; one after that is
+/// answered at once (`docs/design/protocol.md`, change 4).
 #[test]
-fn the_desktops_follow_is_updated_in_place() {
-    let mut served = Served::new();
-    served.send(10, vec![follow(&[EventKind::UiaFocus], &[])]);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(REGISTERING, Given::Register(10))]
-    );
-    // A change before the registration is made waits for it.
-    served.send(2, vec![change(&[EventKind::Alert])]);
+fn filters_are_set_once_the_desktop_is_registered() {
+    let mut served = Served::new(&[]);
+    served.set_filters(2, &[EventKind::Alert]);
     assert_eq!(served.bench.did(), []);
     served.work();
-    assert_eq!(served.bench.did(), [answered(2, Done::Follow(()))]);
-    served.send(3, vec![change(&[EventKind::SystemCaret])]);
-    assert_eq!(served.bench.did(), [answered(3, Done::Follow(()))]);
+    assert_eq!(served.bench.did(), [filters_set(2)]);
+    served.set_filters(3, &[EventKind::SystemCaret]);
+    assert_eq!(served.bench.did(), [filters_set(3)]);
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     assert_eq!(served.bench.did(), []);
     served.msaa(EventKind::SystemCaret, NOTEPAD, NOTEPAD);
     assert_eq!(
         shape(&served.bench.did()),
-        [
-            "sent 10 process 8120 created 1",
-            "sent 10 event SystemCaret at 0"
-        ]
+        ["process 8120 created 1", "event SystemCaret at 0"]
     );
-    served.cancel(10, CancelReason::Withdrawn);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(REGISTERING, Given::Unregister(10))]
-    );
-    served.msaa(EventKind::SystemCaret, NOTEPAD, NOTEPAD);
-    assert_eq!(served.bench.did(), []);
 }
 
+/// Filters waiting for the registration are applied in the order they came,
+/// each answered, and one Core cancelled is neither applied nor answered.
 #[test]
-fn a_follow_that_cannot_be_registered_ends() {
-    let mut served = Served::new();
-    served.send(10, vec![follow(KINDS, &[])]);
-    let (worker, _) = served.bench.run(0).expect("a registration");
-    served.send(2, vec![change(KINDS)]);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(REGISTERING, Given::Register(10))]
-    );
-    let failed = Err(verbatim_reader_rules_rewrite::platform::CallError::Failed);
-    let outcome = Worked::Registered(request(10), failed);
-    served.input(Input::Completed(worker, outcome));
-    let over = Outcome::Ended(EndReason::FollowEnded);
-    assert_eq!(
-        served.bench.did(),
-        [
-            Did::Sent(ended(request(10), over)),
-            Did::Sent(result(request(2), missing())),
-            Did::Gave(REGISTERING, Given::Unregister(10)),
-        ]
-    );
+fn a_cancelled_set_filters_is_not_applied() {
+    let mut served = Served::new(&[]);
+    served.set_filters(2, &[EventKind::Alert]);
+    served.set_filters(3, &[EventKind::SystemCaret]);
+    served.set_filters(4, &[EventKind::Alert]);
+    served.cancel(4, CancelReason::Withdrawn);
+    assert_eq!(served.bench.did(), []);
     served.work();
+    assert_eq!(served.bench.did(), [filters_set(2), filters_set(3)]);
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     assert_eq!(served.bench.did(), []);
-    // One that comes later registers nothing.
-    served.send(3, vec![change(KINDS)]);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Sent(result(request(3), missing()))]
-    );
 }
 
+/// The start's registration failed: the listener cannot hear, and its step
+/// says so, for the shell to end it `StartFailed`. The `SetFilters` waiting
+/// is answered by the pipe's end alone.
 #[test]
-fn a_second_follow_of_the_desktop_is_refused_and_the_first_goes_on() {
-    let mut served = Served::following(&[]);
-    served.send(11, vec![follow(&[EventKind::Show], &[])]);
-    let refused = Outcome::Refused(Refusal::Unsupported);
-    assert_eq!(served.bench.did(), [Did::Sent(ended(request(11), refused))]);
+fn a_failed_desktop_registration_fails_the_start() {
+    let mut served = Served::new(&[]);
+    served.set_filters(2, KINDS);
+    let (worker, _) = served.bench.run(0).expect("the registration");
+    assert_eq!(served.bench.did(), []);
+    let failed = Err(verbatim_reader_rules_rewrite::platform::CallError::Failed);
+    let outcome = Worked::DesktopRegistered(failed);
+    let step = stepping(|| served.listener.step(Input::Completed(worker, outcome), Time(0)));
+    assert_eq!(step.err(), Some(StartFailed));
+}
+
+/// Before the first `SetFilters` no event is told but a window's
+/// destruction, with the process it names; a watched run's exit is told too
+/// (`docs/design/protocol.md`, change 4).
+#[test]
+fn only_destruction_and_programs_are_told_before_any_filters() {
+    let mut served = Served::new(&[]);
+    served.work();
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
-    let did = served.bench.did();
-    let numbers = did.iter().map(|did| match did {
-        Did::Sent(answer) => Some(answer.number),
-        _ => None,
-    });
+    assert_eq!(served.bench.did(), []);
+    served.object(EventKind::Destroy, (NOTEPAD, 0), NOTEPAD);
     assert_eq!(
-        numbers.collect::<Vec<_>>(),
-        [Some(request(10)), Some(request(10))]
+        shape(&served.bench.did()),
+        ["process 8120 created 1", "event Destroy at 0"]
     );
-    assert_eq!(summary(did), ["told 8120 created 1", "told Alert"]);
+    served.watch(&[RUN]);
+    assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
+    served.input(Input::Exited(RUN));
+    assert_eq!(shape(&served.bench.did()), ["exited 8120"]);
 }
 
 #[test]
 fn an_ignored_process_is_never_told() {
-    let mut served = Served::following(&[PROCESS]);
+    let mut served = Served::listening(&[PROCESS]);
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    assert_eq!(served.bench.did(), []);
+    served.object(EventKind::Destroy, (NOTEPAD, 0), NOTEPAD);
     assert_eq!(served.bench.did(), []);
     // Its element is released on a worker.
     served.uia(EventKind::UiaFocus);
@@ -496,21 +491,27 @@ fn an_ignored_process_is_never_told() {
     );
 }
 
+/// An event of a process not ignored, in a window whose top-level window is
+/// an ignored process's, is not told; its process is
+/// (`docs/design/protocol.md`, change 5).
+#[test]
+fn an_event_in_an_ignored_processs_window_is_not_told() {
+    let mut served = Served::listening(&[PROCESS]);
+    served.process = conhost();
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    assert_eq!(shape(&served.bench.did()), ["process 9000 created 1"]);
+}
+
 #[test]
 fn a_process_is_told_before_its_first_event() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
-    let process = Item::Process(KEY);
     assert_eq!(
         served.bench.did(),
         [
             Did::Started(CHECK),
             Did::Started(READING),
-            Did::Sent(verbatim_model::peer::fixtures::item(
-                request(10),
-                1,
-                process
-            )),
+            Did::Sent(FromListener::Process(KEY)),
             Did::Gave(CHECK, Given::Check),
         ]
     );
@@ -524,21 +525,10 @@ fn a_process_is_told_before_its_first_event() {
 /// What was done, with each process and event told named by its pid or kind.
 fn summary(did: Vec<Did>) -> Vec<String> {
     let did = did.into_iter().map(|did| match did {
-        Did::Sent(answer) => match answer.part {
-            Part::Item {
-                item: Item::Process(key),
-                ..
-            } => format!("told {}", key_text(key)),
-            Part::Item {
-                item: Item::Event(tell),
-                ..
-            } => format!("told {:?}", tell.kind),
-            Part::Item {
-                item: Item::ProcessExited(run),
-                ..
-            } => format!("exited {}", run.pid.0),
-            Part::Final(_) => format!("answered {}", answer.number.0),
-        },
+        Did::Sent(FromListener::Process(key)) => format!("told {}", key_text(key)),
+        Did::Sent(FromListener::Event(tell)) => format!("told {:?}", tell.kind),
+        Did::Sent(FromListener::ProcessExited(run)) => format!("exited {}", run.pid.0),
+        Did::Sent(FromListener::Answer(answer)) => format!("answered {}", answer.number.0),
         did => format!("{did:?}"),
     });
     did.collect()
@@ -595,7 +585,7 @@ const HOST: ProcessKey = ProcessKey::Run(ProcessRun {
 /// names it, though it was never an event's process.
 #[test]
 fn a_windows_owner_is_told_before_the_first_event_that_names_it() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.process = conhost();
     // The focused element's window is owned by the world's notepad.
     served.uia(EventKind::UiaFocus);
@@ -613,22 +603,28 @@ fn a_windows_owner_is_told_before_the_first_event_that_names_it() {
     );
 }
 
-/// The same holds of an answer: an owner left out while Core ignored it is
-/// told before the first answer that names one of its windows.
+/// The same holds of an answer: an owner the listener holds no record of,
+/// here since its record ended at its watch's report, is told before the
+/// first answer that names one of its windows.
 #[test]
 fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
-    let mut served = Served::following(&[PROCESS]);
+    let mut served = Served::listening(&[]);
     served.process = conhost();
     served.uia(EventKind::UiaFocus);
     served.work();
     let told = served.tell(&[
         "Started(1)",
         "Started(2)",
-        "sent 10 process 9000 created 1",
+        "process 9000 created 1",
         "Gave(1, Check)",
+        "process 8120 created 1",
     ]);
-    served.send(2, vec![change(KINDS)]);
-    assert_eq!(served.bench.did(), [answered(2, Done::Follow(()))]);
+    served.watch(&[RUN]);
+    served.input(Input::Exited(RUN));
+    assert_eq!(
+        shape(&served.bench.did()),
+        ["Awaits(ProcessRun { pid: Pid(8120), created: 1 })", "exited 8120"]
+    );
     served.send(3, vec![read(&token(&told))]);
     served.work();
     assert_eq!(
@@ -650,7 +646,7 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
 #[test]
 fn an_owners_read_replaces_only_a_process_known_by_its_id_created_before_it() {
     for (created, replaces) in [(2, false), (0, true)] {
-        let mut served = Served::following(&[]);
+        let mut served = Served::listening(&[]);
         served.process = (PROCESS, Some(running(created)));
         served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
         served.process = conhost();
@@ -680,7 +676,7 @@ fn an_owners_read_replaces_only_a_process_known_by_its_id_created_before_it() {
 
 #[test]
 fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
     let told = served.tell(&FIRST_EVENT);
@@ -721,7 +717,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
 
 #[test]
 fn a_probe_of_one_window_decides_no_others() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     let mut platform = served.bench.platform(0);
     let pane = platform.window_element(WindowHandle(34), &[uia::NATIVE_WINDOW]);
     served.uia_of(EventKind::UiaFocus, pane.expect("a pane"));
@@ -734,7 +730,7 @@ fn a_probe_of_one_window_decides_no_others() {
         [
             "Started(1)",
             "Started(2)",
-            "sent 10 process 8120 created 1",
+            "process 8120 created 1",
             "Gave(1, Check)",
             "Gave(1, Check)"
         ]
@@ -748,7 +744,7 @@ fn a_probe_of_one_window_decides_no_others() {
 
 #[test]
 fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.process.1 = Some(running(2));
     served.now = 100;
@@ -762,15 +758,15 @@ fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
         [
             "Started(1)",
             "Started(2)",
-            "sent 10 process 8120 created 1",
+            "process 8120 created 1",
             "Gave(1, Check)",
             "Started(3)",
             "Started(4)",
-            "sent 10 process 8120 created 2",
+            "process 8120 created 2",
             "Ended(2)",
             "Gave(3, Check)",
             "Gave(1, Release(0, 1))",
-            "sent 10 event UiaFocus at 100",
+            "event UiaFocus at 100",
             "Ended(1)"
         ]
     );
@@ -778,7 +774,7 @@ fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
 
 #[test]
 fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     let mut platform = served.bench.platform(0);
     let pane = platform.window_element(WindowHandle(34), &[uia::NATIVE_WINDOW]);
@@ -792,7 +788,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
         [
             "Started(1)",
             "Started(2)",
-            "sent 10 process 8120 created 1",
+            "process 8120 created 1",
             "Gave(1, Check)",
             "Gave(1, Check)",
             "Gave(1, Check)"
@@ -809,18 +805,18 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
 
 #[test]
 fn elements_are_released_once_core_names_them_no_more() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&FIRST_EVENT));
-    // Its messages were the process and the event.
-    let ack = served.bench.hold(1, &[]);
-    served.input(Input::Core(ack));
-    assert_eq!(served.bench.did(), []);
-    let ack = served.bench.hold(2, &[token.id()]);
-    served.input(Input::Core(ack));
-    assert_eq!(served.bench.did(), []);
+    // Its messages were the filters' answer, the process and the event.
     let ack = served.bench.hold(2, &[]);
+    served.input(Input::Core(ack));
+    assert_eq!(served.bench.did(), []);
+    let ack = served.bench.hold(3, &[token.id()]);
+    served.input(Input::Core(ack));
+    assert_eq!(served.bench.did(), []);
+    let ack = served.bench.hold(3, &[]);
     served.input(Input::Core(ack));
     assert_eq!(
         served.bench.did(),
@@ -830,7 +826,7 @@ fn elements_are_released_once_core_names_them_no_more() {
 
 #[test]
 fn a_foreground_stop_loses_no_element_the_root_keeps() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&FIRST_EVENT));
@@ -859,7 +855,7 @@ fn a_foreground_stop_loses_no_element_the_root_keeps() {
 
 #[test]
 fn a_request_ends_when_its_process_does() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&FIRST_EVENT));
@@ -893,12 +889,12 @@ fn a_request_ends_when_its_process_does() {
 
 #[test]
 fn msaa_events_wait_for_their_foreground() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
-    served.send(2, vec![Barrier {}.into()]);
-    served.send(3, vec![Ping {}.into()]);
-    let process = [told_process(1, 1), answered(3, Done::Ping(VITALS))];
+    served.barrier(2);
+    served.ping(3);
+    let process = [told_process(1), pong(3)];
     assert_eq!(served.bench.did(), process);
     assert_eq!(served.listener.next_due(), Some(Time(FOREGROUND_HOLD_US)));
     served.msaa(EventKind::Alert, TERMINAL, TERMINAL);
@@ -906,12 +902,9 @@ fn msaa_events_wait_for_their_foreground() {
     let [Did::Sent(one), Did::Sent(two), Did::Sent(three), last] = did.as_slice() else {
         panic!("{did:?}");
     };
-    let kinds = [one, two, three].map(|answer| match &answer.part {
-        Part::Item {
-            item: Item::Event(tell),
-            ..
-        } => tell.kind,
-        part => panic!("{part:?}"),
+    let kinds = [one, two, three].map(|message| match message {
+        FromListener::Event(tell) => tell.kind,
+        message => panic!("{message:?}"),
     });
     assert_eq!(
         kinds,
@@ -921,44 +914,41 @@ fn msaa_events_wait_for_their_foreground() {
             EventKind::Alert
         ]
     );
-    assert_eq!(*last, answered(2, Done::Barrier(())));
+    assert_eq!(*last, idle(2));
     assert_eq!(served.listener.next_due(), None);
 }
 
 #[test]
 fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
-    let mut served = Served::new();
-    served.send(10, vec![follow(KINDS, &[])]);
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(REGISTERING, Given::Register(10))]
-    );
+    let mut served = Served::new(&[]);
+    served.set_filters(FILTERS, KINDS);
+    assert_eq!(served.bench.did(), []);
     let both = |served: &mut Served, number| {
-        served.send(number, vec![Barrier {}.into()]);
-        served.send(number + 1, vec![Ping {}.into()]);
-        let ping = answered(number + 1, Done::Ping(VITALS));
+        served.barrier(number);
+        served.ping(number + 1);
+        let ping = pong(number + 1);
         assert_eq!(served.bench.did(), [ping]);
         served.work();
     };
     both(&mut served, 2);
-    assert_eq!(served.bench.did(), [answered(2, Done::Barrier(()))]);
+    assert_eq!(served.bench.did(), [filters_set(FILTERS), idle(2)]);
     served.uia(EventKind::UiaFocus);
     let checks = [
         Did::Started(CHECK),
         Did::Started(READING),
-        told_process(1, 1),
+        told_process(1),
         Did::Gave(CHECK, Given::Check),
     ];
     assert_eq!(served.bench.did(), checks);
     both(&mut served, 4);
     let did = served.bench.did();
-    assert_eq!(did.get(1), Some(&answered(4, Done::Barrier(()))));
+    assert_eq!(did.get(1), Some(&idle(4)));
     assert_eq!(summary(did), ["told UiaFocus", "answered 4"]);
 }
 
 #[test]
 fn a_barrier_waits_for_no_call_core_has_cancelled() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&FIRST_EVENT));
@@ -972,14 +962,14 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
             served.bench.did(),
             [Did::Gave(READING, Given::Steps(number))]
         );
-        served.send(number + 1, vec![Barrier {}.into()]);
+        served.barrier(number + 1);
         assert_eq!(served.bench.did(), []);
         served.cancel(number, reason);
         // A foreground stop also starts the worker that replaces the one
         // stopped, and abandons that one.
         let stopped = [Did::Started(NEXT), Did::Abandoned(READING)];
         let stopped = (reason == CancelReason::ForegroundStop).then_some(stopped);
-        let barrier = answered(number + 1, Done::Barrier(()));
+        let barrier = idle(number + 1);
         let did: Vec<_> = stopped.into_iter().flatten().chain([barrier]).collect();
         assert_eq!(served.bench.did(), did);
         served.input(Input::Completed(worker, late));
@@ -1000,13 +990,13 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
 
 #[test]
 fn a_foreground_that_never_comes_is_told_after_its_wait() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.now = FOREGROUND_HOLD_US - 1;
     served.input(Input::Due(front_of(NOTEPAD)));
     let (kinds, rest) = served.kinds_and();
     assert_eq!(kinds, Vec::new());
-    assert_eq!(rest, ["sent 10 process 8120 created 1"]);
+    assert_eq!(rest, ["process 8120 created 1"]);
     served.now = FOREGROUND_HOLD_US;
     served.input(Input::Due(front_of(NOTEPAD)));
     let (kinds, rest) = served.kinds_and();
@@ -1036,11 +1026,11 @@ fn judged(served: &mut Served, others: &[&str]) -> Vec<(WindowHandle, Relation, 
 fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
     let in_terminal = (TERMINAL, Relation::Equal, Relation::Equal);
     for by_event in [true, false] {
-        let mut served = Served::following(&[]);
+        let mut served = Served::listening(&[]);
         served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
         served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
         // Notepad's process is told as the first event names it.
-        let process = ["sent 10 process 8120 created 1"];
+        let process = ["process 8120 created 1"];
         assert_eq!(judged(&mut served, &process), []);
         if by_event {
             served.msaa(EventKind::Alert, TERMINAL, TERMINAL);
@@ -1056,13 +1046,13 @@ fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
 /// Nothing but an event or the timer says what is in front.
 #[test]
 fn no_other_input_ends_a_hold_by_time() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.now = FOREGROUND_HOLD_US;
-    served.send(2, vec![Ping {}.into()]);
+    served.ping(2);
     let (kinds, rest) = served.kinds_and();
     assert_eq!(kinds, Vec::new());
-    assert_eq!(rest, ["sent 10 process 8120 created 1", "sent 2 final"]);
+    assert_eq!(rest, ["process 8120 created 1", "answered 2"]);
 }
 
 /// The document's root is the window in front, and a pop-up's owner is not
@@ -1089,7 +1079,7 @@ fn a_window_is_under_the_one_in_front_that_is_its_root() {
 /// The first one's check runs as the second arrives.
 #[test]
 fn a_repeated_focus_sees_the_element_of_the_one_before() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.uia(EventKind::UiaFocus);
     served.work();
@@ -1099,7 +1089,7 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
         [
             "Started(1)",
             "Started(2)",
-            "sent 10 process 8120 created 1",
+            "process 8120 created 1",
             "Gave(1, Check)",
             "Gave(1, Check)"
         ]
@@ -1113,13 +1103,13 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
 
 #[test]
 fn it_reads_only_what_it_heard() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     let focus = Op::Read(BatchStep::boxed(Read {
         subject: Subject::Focus(Sealed::fixture()),
         set: Vec::new(),
     }));
     served.send(2, vec![focus]);
-    let refused = Outcome::Refused(Refusal::Unsupported);
+    let refused = Outcome::Refused;
     assert_eq!(served.bench.did(), [Did::Sent(ended(request(2), refused))]);
 }
 
@@ -1127,7 +1117,7 @@ fn it_reads_only_what_it_heard() {
 /// (`an_old_generations_id_is_sent_as_one_that_names_nothing`).
 #[test]
 fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
     let own = token(&served.tell(&FIRST_EVENT));
@@ -1141,10 +1131,14 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
     assert_eq!(shape(&rest), ["Gave(2, Steps(3))"]);
     assert_eq!(sent.len(), 1, "{sent:?}");
     let sent = sent.remove(0);
-    assert_eq!(sent.number, request(3));
-    let Part::Final(Outcome::Result(results)) = sent.part else {
+    let FromListener::Answer(Answer {
+        number,
+        outcome: Outcome::Result(ListenerResult::Steps(results)),
+    }) = sent
+    else {
         panic!("{sent:?}");
     };
+    assert_eq!(number, request(3));
     let expected = [
         StepOutcome::NotThere(Missing::Id),
         StepOutcome::Done(Done::Read(edit_node_read(READING))),
@@ -1152,33 +1146,30 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
     assert_eq!(text(&results.steps), text(&expected));
 }
 
-fn gone() -> Item {
-    Item::ProcessExited(RUN)
+const fn gone() -> FromListener {
+    FromListener::ProcessExited(RUN)
 }
 
-/// The items sent, and no other message.
-/// The items sent, which were every message, and the shape of every other
-/// effect, for the test to assert.
+/// The messages sent, none an answer, and the shape of every other effect,
+/// for the test to assert.
 #[must_use = "a test asserts every effect"]
-fn items(served: &mut Served) -> (Vec<Item>, Vec<String>) {
+fn items(served: &mut Served) -> (Vec<FromListener>, Vec<String>) {
     let (sent, rest) = served.bench.sent_and();
-    let items = sent.into_iter().map(|answer| match answer.part {
-        Part::Item { item, .. } => item,
-        part @ Part::Final(_) => panic!("{part:?}"),
-    });
-    (items.collect(), shape(&rest))
+    let answer = sent.iter().find(|sent| matches!(sent, FromListener::Answer(_)));
+    assert!(answer.is_none(), "{answer:?}");
+    (sent, shape(&rest))
 }
 
 #[test]
 fn nothing_of_a_process_is_told_after_its_exit() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
     let checks = [
         Did::Started(CHECK),
         Did::Started(READING),
-        told_process(1, 1),
+        told_process(1),
         Did::Gave(CHECK, Given::Check),
     ];
     assert_eq!(served.bench.did(), checks);
@@ -1208,7 +1199,7 @@ fn nothing_of_a_process_is_told_after_its_exit() {
 #[test]
 fn an_element_belongs_to_the_process_its_event_came_from() {
     // Its window is another process's, as a web view's host's is.
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     let web = ProcessRun {
         pid: Pid(7000),
         created: 1,
@@ -1223,9 +1214,9 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
     let token = token(&served.tell(&[
         "Started(1)",
         "Started(2)",
-        "sent 10 process 7000 created 1",
+        "process 7000 created 1",
         "Gave(1, Check)",
-        "sent 10 process 8120 created 1",
+        "process 8120 created 1",
     ]));
     served.send(2, vec![read(&token)]);
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(2))]);
@@ -1237,13 +1228,7 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
     served.watch(&[web]);
     assert_eq!(served.bench.did(), [Did::Awaits(web)]);
     served.input(Input::Exited(web));
-    let exited = Answer {
-        number: request(10),
-        part: Part::Item {
-            seq: ItemSeq(NonZeroU32::new(4).expect("not zero")),
-            item: Item::ProcessExited(web),
-        },
-    };
+    let exited = FromListener::ProcessExited(web);
     let ended = [
         Did::Sent(exited),
         Did::Ended(CHECK),
@@ -1259,7 +1244,7 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
 /// nothing.
 #[test]
 fn a_watched_run_that_has_gone_is_told_exited_once() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.watch(&[RUN]);
     assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
     served.watch(&[RUN]);
@@ -1279,7 +1264,7 @@ fn a_watched_run_that_has_gone_is_told_exited_once() {
 /// new run's record and its events.
 #[test]
 fn a_watch_of_a_run_whose_id_is_reused_tells_its_exit_and_keeps_the_new_run() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.process = (PROCESS, Some(running(2)));
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     assert_eq!(
@@ -1300,7 +1285,7 @@ fn a_watch_of_a_run_whose_id_is_reused_tells_its_exit_and_keeps_the_new_run() {
 /// leaves the new record (`docs/design/protocol.md`, change 4).
 #[test]
 fn a_process_with_a_reused_id_replaces_the_one_before_whose_wait_tells_its_exit() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     served.watch(&[RUN]);
     assert_eq!(
@@ -1338,7 +1323,7 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
         key: ProcessKey::Unopenable(PROCESS),
         name: AppName::NotRead,
     };
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.process = (PROCESS, Some(unopenable.clone()));
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     assert_eq!(
@@ -1364,20 +1349,20 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
 
 #[test]
 fn a_popups_end_is_told_once_its_window_has_gone() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     let gone = WindowHandle(999);
     served.msaa(EventKind::PopupEnd, gone, NOTEPAD);
     // Of the desktop, as NVDA takes it.
     let (kinds, rest) = served.kinds_and();
     assert_eq!(kinds, [(EventKind::PopupEnd, 10)]);
-    assert_eq!(rest, ["sent 10 process 8120 created 1"]);
+    assert_eq!(rest, ["process 8120 created 1"]);
     served.msaa(EventKind::Alert, gone, NOTEPAD);
     assert_eq!(served.bench.did(), []);
 }
 
 #[test]
 fn a_windows_own_show_is_told_of_the_one_in_front() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.object(EventKind::Show, (TERMINAL, 0), NOTEPAD);
     assert_eq!(served.bench.did(), []);
     served.object(EventKind::Show, (NOTEPAD, 0), NOTEPAD);
@@ -1386,7 +1371,7 @@ fn a_windows_own_show_is_told_of_the_one_in_front() {
         object: -4,
         child: 0,
     };
-    let told = served.tell(&["sent 10 process 8120 created 1"]);
+    let told = served.tell(&["process 8120 created 1"]);
     assert_eq!(text(&told.object), text(&Told::Msaa(ids)));
     served.object(EventKind::Show, (TERMINAL, -2), NOTEPAD);
     assert_eq!(served.bench.did(), []);
@@ -1394,7 +1379,7 @@ fn a_windows_own_show_is_told_of_the_one_in_front() {
 
 #[test]
 fn an_event_replaces_one_whose_calls_wait() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     for _ in 0..4 {
         served.uia(EventKind::UiaElementSelected);
     }
@@ -1403,7 +1388,7 @@ fn an_event_replaces_one_whose_calls_wait() {
     let checks = [
         Did::Started(CHECK),
         Did::Started(READING),
-        told_process(1, 1),
+        told_process(1),
         Did::Gave(CHECK, Given::Check),
     ];
     assert_eq!(served.bench.did(), checks);
@@ -1427,7 +1412,7 @@ fn an_event_replaces_one_whose_calls_wait() {
 
 #[test]
 fn a_hung_windows_event_is_dropped_and_reported() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     let mut platform = served.bench.platform(0);
     let TellWindow::Found(facts) = acceptance(&mut platform, NOTEPAD) else {
         panic!("the window is there");
@@ -1461,7 +1446,7 @@ fn a_hung_windows_event_is_dropped_and_reported() {
 
 #[test]
 fn two_workers_of_an_application_are_abandoned_at_most() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&FIRST_EVENT));
@@ -1484,41 +1469,13 @@ fn two_workers_of_an_application_are_abandoned_at_most() {
     );
 }
 
-#[test]
-fn it_follows_no_object_and_drops_a_cancelled_barrier() {
-    let mut served = Served::following(&[]);
-    served.uia(EventKind::UiaFocus);
-    served.work();
-    let token = token(&served.tell(&FIRST_EVENT));
-    let object = Op::Follow(BatchStep::boxed(Follow {
-        of: Followed::Object {
-            node: verbatim_model::peer::fixtures::sent(0, 1),
-            group: FollowGroup::Base,
-            extra: None,
-        },
-    }));
-    served.send(2, vec![object]);
-    let refused = Outcome::Refused(Refusal::Unsupported);
-    assert_eq!(served.bench.did(), [Did::Sent(ended(request(2), refused))]);
-    served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
-    served.send(3, vec![read(&token), Barrier {}.into()]);
-    served.work();
-    assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(3))]);
-    served.cancel(3, CancelReason::Withdrawn);
-    // The read made an object of its own.
-    assert_eq!(
-        served.bench.did(),
-        [Did::Gave(READING, Given::Release(1, 0))]
-    );
-}
-
 /// The second half of uia-bugs' "A new connection fails while another
 /// process's remote operation is queued": only an application's outpost
 /// connects to it anew, so the listener's walk up from an element it heard
 /// makes no `ElementFromHandle`.
 #[test]
 fn the_focus_walk_from_a_token_makes_no_new_connection() {
-    let mut served = Served::following(&[]);
+    let mut served = Served::listening(&[]);
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&FIRST_EVENT));
@@ -1547,13 +1504,30 @@ fn the_focus_walk_from_a_token_makes_no_new_connection() {
     assert_eq!(served.bench.connections(), before);
 }
 
+/// A `Barrier` Core cancelled while a read runs is never answered; the read
+/// still is.
+#[test]
+fn a_cancelled_barrier_is_never_answered() {
+    let mut served = Served::listening(&[]);
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let token = token(&served.tell(&FIRST_EVENT));
+    served.send(3, vec![read(&token)]);
+    served.barrier(4);
+    assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(3))]);
+    served.cancel(4, CancelReason::Withdrawn);
+    assert_eq!(served.bench.did(), []);
+    served.work();
+    assert_eq!(shape(&served.bench.did()), ["answered 3"]);
+}
+
 /// The rig's own check: an effect never taken fails the test at its end.
 /// One taken and discarded is refused when the test is built, since the
 /// bench's `did` must be used.
 #[test]
-#[should_panic(expected = "effects never taken: [Gave(0, Register(10))]")]
+#[should_panic(expected = "effects never taken: [Sent(Answer(Answer { number: RequestNumber(10), outcome: Result(FiltersSet) }))]")]
 fn an_effect_never_taken_fails_the_test() {
-    let mut served = Served::new();
-    served.send(10, vec![follow(KINDS, &[])]);
+    let mut served = Served::new(&[]);
+    served.set_filters(FILTERS, KINDS);
     served.work();
 }

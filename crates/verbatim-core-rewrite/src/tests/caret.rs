@@ -5,7 +5,7 @@
 use verbatim_model::TextUnit;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, Waited};
-use verbatim_model::peer::{AbortedBy, Outcome, RequestNumber};
+use verbatim_model::peer::{AbortedBy, Outcome};
 
 use super::Did;
 use super::settings::{caret, line};
@@ -16,9 +16,9 @@ use crate::{Decision, Input};
 
 /// Down pressed in the focused edit field, whose job has asked where the
 /// caret is; the listener's follow.
-fn pressed() -> (Rig, RequestNumber) {
+fn pressed() -> Rig {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     rig.goes_to(&[1]);
     rig.focus_app();
@@ -32,12 +32,12 @@ fn pressed() -> (Rig, RequestNumber) {
         rig.step(Input::Pressed(key, Resolved::Runs(job.into()))),
         ["ask 40 Caret ReadText"]
     );
-    (rig, follow)
+    rig
 }
 
 /// The caret and its line answered: the key goes, and the wait is asked.
-fn waiting() -> (Rig, RequestNumber) {
-    let (mut rig, follow) = pressed();
+fn waiting() -> Rig {
+    let mut rig = pressed();
     let sent = ["keys held 1", "ask 40 WaitForCaret Caret ReadText"];
     assert_eq!(
         rig.answer(
@@ -48,7 +48,7 @@ fn waiting() -> (Rig, RequestNumber) {
         ),
         sent
     );
-    (rig, follow)
+    rig
 }
 
 /// What the driver logged, a job's giving up by the job and why, without
@@ -63,7 +63,7 @@ fn logged(rig: &Rig) -> Vec<String> {
 
 #[test]
 fn a_caret_that_moved_says_the_new_line() {
-    let (mut rig, _) = waiting();
+    let mut rig = waiting();
     let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
     assert_eq!(
         rig.answer(
@@ -82,7 +82,7 @@ fn a_caret_that_moved_says_the_new_line() {
 /// and nothing is said.
 #[test]
 fn a_caret_that_cannot_be_read_sends_the_key_and_says_nothing() {
-    let (mut rig, _) = pressed();
+    let mut rig = pressed();
     // The edit field is gone, so neither its caret nor its line is there.
     let gone = || StepOutcome::NotThere(Missing::Object);
     let steps = vec![gone(), gone()];
@@ -99,23 +99,23 @@ fn a_caret_that_cannot_be_read_sends_the_key_and_says_nothing() {
 /// focus (`editableText.py` 95 to 98), and the key's line is not said.
 #[test]
 fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
-    type Arrives = fn(&mut Rig, RequestNumber) -> Did;
+    type Arrives = fn(&mut Rig) -> Did;
     let arrivals: [(Arrives, AbortedBy, &[&str]); 2] = [
         (
-            |rig, _| unheld(rig, says("command")),
+            |rig| unheld(rig, says("command")),
             AbortedBy::Command,
             &["say command", "cancel 40 Withdrawn"],
         ),
         (
-            |rig, follow| rig.tell(follow, EventKind::UiaFocus, 1),
+            |rig| rig.tell(EventKind::UiaFocus, 1),
             AbortedBy::Focus,
             &["ask Listener Read Ancestors", "cancel 40 Withdrawn"],
         ),
     ];
     for (arrives, by, did) in arrivals {
-        let (mut rig, follow) = waiting();
+        let mut rig = waiting();
         let watch = rig.last(APP);
-        assert_eq!(arrives(&mut rig, follow), did, "{by:?}");
+        assert_eq!(arrives(&mut rig), did, "{by:?}");
         let aborted = format!("{:?}", Decision::Aborted(watch, by));
         let gave_up = format!("caret gave up: GaveUp(Key(Ended({by:?})))");
         assert_eq!(logged(&rig), [aborted, gave_up], "{by:?}");
@@ -125,7 +125,7 @@ fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
 /// A wait the application cannot answer ends the job, the key already sent.
 #[test]
 fn a_wait_the_application_cannot_answer_says_nothing() {
-    let (mut rig, _) = waiting();
+    let mut rig = waiting();
     rig.answer(APP, Outcome::NotThere).nothing();
     let why = "caret gave up: GaveUp(Key(Unanswered(NotThere)))";
     assert_eq!(logged(&rig), [why]);

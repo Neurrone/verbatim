@@ -2154,7 +2154,7 @@ mod tests {
 
     /// A key takes a second registration while open, and opens anew once
     /// closed, alone or with every key. That the close ends what each made
-    /// is the real-API matrix's `step Follow` cells' to show.
+    /// is the real-API matrix's `ask Follow` cells' to show.
     #[test]
     fn a_key_opens_again_while_open_and_once_closed() {
         use super::Registration;

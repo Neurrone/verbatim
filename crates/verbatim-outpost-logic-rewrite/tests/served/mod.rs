@@ -4,11 +4,12 @@
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
-use verbatim_model::peer::batch::{
-    BatchStep, Done, Follow, Followed, Op, Point, Read, ReadText, Subject,
+use verbatim_model::peer::batch::{BatchStep, Done, Op, Point, Read, ReadText, Subject};
+use verbatim_model::peer::fixtures::{request, text};
+use verbatim_model::peer::{
+    Ask, Assignment, Follow, FromOutpost, IdRef, OutpostAsk, ProcessRun, Time, ToAssignedOutpost,
+    ToUnassignedOutpost,
 };
-use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{Answer, IdRef, Part, Time};
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::tell::{AcceptanceFacts, Payload, TellWindow};
@@ -23,26 +24,35 @@ use verbatim_world::{Deed, SimTime};
 pub const WORLD: &str =
     include_str!("../../../verbatim-reader-rules-rewrite/tests/worlds/readers.jsonl");
 
-/// Each effect, an answer sent by its request's number and whether it is an
-/// item or the request's ending, and any other as its `Debug` text.
-pub fn shape(did: &[Did]) -> Vec<String> {
+/// Each effect, an answer sent by its request's number, an event by its
+/// follow's, and any other as its `Debug` text.
+pub fn shape(did: &[Did<FromOutpost>]) -> Vec<String> {
     let did = did.iter().map(|did| match did {
-        Did::Sent(answer) => {
-            let part = match answer.part {
-                Part::Item { .. } => "item",
-                Part::Final(_) => "final",
-            };
-            format!("sent {} {part}", answer.number.0)
-        }
+        Did::Sent(FromOutpost::Answer(answer)) => format!("sent {} final", answer.number.0),
+        Did::Sent(FromOutpost::Event { follow, .. }) => format!("sent {} item", follow.0),
         did => format!("{did:?}"),
     });
     did.collect()
 }
 
+/// The request a message answers, or the follow whose event it tells.
+pub fn number_of(sent: &FromOutpost) -> verbatim_model::peer::RequestNumber {
+    match sent {
+        FromOutpost::Answer(answer) => answer.number,
+        FromOutpost::Event { follow, .. } => *follow,
+    }
+}
+
+/// The program every served outpost is given: the world's.
+pub const PROGRAM: ProcessRun = ProcessRun {
+    pid: Pid(8120),
+    created: 1,
+};
+
 /// Checks that the effects beside request `number`'s answer were the job of
 /// its steps alone, given to whichever worker reads.
 #[track_caller]
-fn its_job(number: u64, rest: &[Did]) {
+fn its_job(number: u64, rest: &[Did<FromOutpost>]) {
     let one_job = matches!(rest, [Did::Gave(_, Given::Steps(steps))] if *steps == number);
     assert!(
         one_job,
@@ -76,19 +86,9 @@ pub fn focus() -> Op {
     }))
 }
 
-pub fn follow(node: &IdRef) -> Op {
-    Op::Follow(BatchStep::boxed(Follow {
-        of: Followed::Object {
-            node: node.clone(),
-            group: FollowGroup::Base,
-            extra: None,
-        },
-    }))
-}
-
 pub struct Served {
     pub outpost: Outpost<Element>,
-    pub bench: Bench,
+    pub bench: Bench<FromOutpost>,
     pub now: u64,
 }
 
@@ -114,14 +114,29 @@ impl Served {
 
     /// One whose world has these lines too.
     pub fn over(more: &str, now: u64) -> Self {
+        let bench = Bench::new(&format!("{WORLD}{more}")).expect("the world loads");
+        Self::on(bench, now)
+    }
+
+    /// One over a bench, given its program.
+    pub fn on(bench: Bench<FromOutpost>, now: u64) -> Self {
         let mut served = Self {
             outpost: Outpost::default(),
-            bench: Bench::new(&format!("{WORLD}{more}")).expect("the world loads"),
+            bench,
             now,
         };
         served.input(Input::Due);
         assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
+        let assign = ToUnassignedOutpost::Assign(Assignment { program: PROGRAM });
+        let effects = served.outpost.unassigned(assign, Time(now));
+        assert_eq!(text(&effects.expect("it takes its program")), "[]");
         served
+    }
+
+    /// Writes the outpost a message of Core's, which it takes.
+    pub fn core(&mut self, message: ToAssignedOutpost) {
+        let effects = stepping(|| self.outpost.assigned(message, Time(self.now)));
+        self.bench.take(effects.expect("an assigned outpost takes it"));
     }
 
     pub fn input(&mut self, input: Input<Element>) {
@@ -148,7 +163,7 @@ impl Served {
 
     pub fn send(&mut self, number: u64, steps: Vec<Op>) {
         let batch = self.bench.batch(number, steps);
-        self.input(Input::Core(batch));
+        self.core(batch);
     }
 
     /// Sends a batch, runs it, and takes its answer: its effects were the
@@ -165,12 +180,15 @@ impl Served {
     /// were the job of its steps and the answer.
     #[must_use = "a test asserts every effect"]
     #[track_caller]
-    pub fn answer(&mut self, number: u64) -> Answer {
+    pub fn answer(&mut self, number: u64) -> FromOutpost {
         let (mut sent, rest) = self.bench.sent_and();
         its_job(number, &rest);
         assert_eq!(sent.len(), 1, "{sent:?}");
         let answer = sent.remove(0);
-        assert_eq!(answer.number, request(number), "{answer:?}");
+        assert!(
+            matches!(&answer, FromOutpost::Answer(answer) if answer.number == request(number)),
+            "{answer:?}"
+        );
         answer
     }
 
@@ -178,7 +196,7 @@ impl Served {
     /// the job of its steps among them, for the test to assert.
     #[must_use = "a test asserts every effect"]
     #[track_caller]
-    pub fn ask_and(&mut self, number: u64, steps: Vec<Op>) -> (Vec<Done>, Vec<Did>) {
+    pub fn ask_and(&mut self, number: u64, steps: Vec<Op>) -> (Vec<Done>, Vec<Did<FromOutpost>>) {
         self.send(number, steps);
         self.work();
         self.bench.result_and(number)
@@ -206,7 +224,7 @@ impl Served {
     /// When it is not read.
     #[must_use = "a test asserts every effect"]
     #[track_caller]
-    pub fn focus_and(&mut self, number: u64) -> (IdRef, Vec<Did>) {
+    pub fn focus_and(&mut self, number: u64) -> (IdRef, Vec<Did<FromOutpost>>) {
         let (mut done, rest) = self.ask_and(number, vec![focus()]);
         match done.pop() {
             Some(Done::Read(read)) if done.is_empty() => (read.node, rest),
@@ -214,10 +232,26 @@ impl Served {
         }
     }
 
+    /// Asks `ask` as request `number`.
+    pub fn ask_for(&mut self, number: u64, ask: OutpostAsk) {
+        self.core(ToAssignedOutpost::Ask(Ask {
+            number: request(number),
+            deadline: None,
+            held: self.bench.held.clone(),
+            ask,
+        }));
+    }
+
     /// Opens the follow `number` of `node`.
     pub fn follow(&mut self, number: u64, node: &IdRef) {
-        self.send(number, vec![follow(node)]);
+        self.follow_unworked(number, node);
         self.work();
+    }
+
+    /// Asks for the follow `number` of `node`, and runs no job.
+    pub fn follow_unworked(&mut self, number: u64, node: &IdRef) {
+        let follow = Follow::of(node, FollowGroup::Base);
+        self.ask_for(number, OutpostAsk::Follow(follow));
     }
 
     /// An event of a follow, on the element focused in the world.

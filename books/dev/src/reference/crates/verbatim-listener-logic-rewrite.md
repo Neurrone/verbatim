@@ -24,7 +24,7 @@ checks.
   one whose read failed while the record holds an opened run is named by that
   run; a read of a later run replaces the record and is told, with no exit.
 - Core has the listener watch each opened run it holds records of
-  (`ToPeer::Watch`): a run not yet watched is awaited, and its exit, or its
+  (`ToListener::Watch`): a run not yet watched is awaited, and its exit, or its
   being gone or its id naming a later process as its watch opens, is told as
   `ProcessExited`, after the endings of the requests it was to answer, and
   ends the record if it still holds that run. Nothing of a run is told after
@@ -40,8 +40,13 @@ checks.
 - A foreground event whose window is not in front yet holds the MSAA events
   after it until the window is, for 20 ms at most (`Pending`). Each is then told
   with what is in front as it is released. UI Automation events are not held.
-- A `Ping` is answered at once. A `Barrier` is answered once no event is held
-  and no worker has anything left to do but release.
+- It listens from its start: `Listener::new` registers the desktop's events
+  and takes the processes it ignores, from its launch line. A `SetFilters` is
+  answered `FiltersSet` once that registration is made, and changes which
+  events it tells; programs, exits and destructions are told whatever the
+  filters. A failed registration ends it `StartFailed`.
+- A `Ping` is answered `Pong` at once. A `Barrier` is answered `Idle` once no
+  event is held and no worker has anything left to do but release.
 
 It reads only elements it was told of: a batch that names none is refused.
 `tests/protocol.rs` has a test for each rule.

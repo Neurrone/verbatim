@@ -28,27 +28,25 @@ use std::collections::BTreeMap;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, StepRefusal};
+use verbatim_model::peer::batch::{Op, StepOutcome};
 use verbatim_model::peer::{
-    Ask, Asked, CancelReason, EndReason, Id, Item, Outcome as Ending, Refusal, RequestNumber, Time,
-    ToPeer, Told,
+    Answer, Ask, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending, OutpostAsk,
+    OutpostResult, RequestNumber, Time, ToAssignedOutpost, ToUnassignedOutpost, Told,
 };
 use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{Heard, Object};
-use verbatim_reader_rules_rewrite::execute::of_worker;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Registering};
+use verbatim_reader_rules_rewrite::worker::{Job, Opening, Outcome};
 
 use self::watch::Watch;
 
-/// What an outpost takes.
+/// What an outpost takes besides Core's messages, which it takes by its
+/// state ([`Outpost::unassigned`], [`Outpost::assigned`]).
 #[derive(Debug)]
 pub enum Input<E> {
-    /// A message from Core.
-    Core(ToPeer),
     /// What a worker's job gave.
     Completed(WorkerId, Outcome<E>),
     /// An event of a follow, with the facts of its window.
@@ -63,13 +61,13 @@ pub enum Input<E> {
 
 /// A request Core awaits that is more than a job.
 #[derive(Debug)]
-enum Request<E> {
+enum Request {
     /// A batch between two looks for a key's effect.
-    Waiting(Watch, Box<Run<E>>),
+    Waiting(Watch, Box<Run>),
     /// A batch whose look is given or running, from the place of its step.
     Looking(Watch, usize),
-    /// A batch at its `Barrier`.
-    Held(Box<Run<E>>),
+    /// A `Barrier`, answered once no work is left.
+    Barrier,
     /// A follow of this node, from when it arrives.
     Following(Id, Follow),
 }
@@ -77,7 +75,8 @@ enum Request<E> {
 /// Where a follow stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Follow {
-    /// The batch that opens it runs: nothing is registered.
+    /// The job that finds what it registers on runs: nothing is
+    /// registered.
     Opening,
     /// Its registration is given to the worker, so its end owes an
     /// `Unregister`, which the worker takes after it: even one that failed
@@ -88,13 +87,31 @@ enum Follow {
     Unheard,
 }
 
+/// Whether an outpost has its program, which decides the messages it takes
+/// (`docs/design/protocol.md`, change 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// It has none: it is asked how it is, and given one.
+    Unassigned,
+    /// It has its program, whose requests it answers.
+    Assigned,
+}
+
+/// A message of Core's that the outpost's state cannot take, after which
+/// it ends `Malformed`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Untaken(pub Stage);
+
 /// An outpost's root.
 #[derive(Debug)]
 pub struct Outpost<E> {
-    reader: Reader<E>,
+    reader: Reader<E, FromOutpost>,
     reading: Slot,
     registering: Slot,
-    requests: BTreeMap<RequestNumber, Request<E>>,
+    stage: Stage,
+    /// The requests Core awaits that are more than a job, none while it is
+    /// unassigned, which is asked none.
+    requests: BTreeMap<RequestNumber, Request>,
 }
 
 impl<E: Clone> Default for Outpost<E> {
@@ -104,6 +121,7 @@ impl<E: Clone> Default for Outpost<E> {
             reading: reader.crew.open(),
             registering: reader.crew.open(),
             reader,
+            stage: Stage::Unassigned,
             requests: BTreeMap::new(),
         }
     }
@@ -111,9 +129,8 @@ impl<E: Clone> Default for Outpost<E> {
 
 impl<E: Clone> Outpost<E> {
     /// Takes an input, and says what to do.
-    pub fn step(&mut self, input: Input<E>, now: Time) -> Vec<Effect<E>> {
+    pub fn step(&mut self, input: Input<E>, now: Time) -> Vec<Effect<E, FromOutpost>> {
         match input {
-            Input::Core(message) => self.message(message, now),
             Input::Completed(worker, outcome) => {
                 if let Some((_, outcome)) = self.reader.crew.completed(worker, outcome) {
                     self.completed(outcome, now);
@@ -124,9 +141,73 @@ impl<E: Clone> Outpost<E> {
             Input::Stalled(stalled) => self.reader.stalled = stalled,
             Input::Due => {}
         }
-        self.go_on(now);
+        self.finish(now)
+    }
+
+    /// Which messages it takes now.
+    #[must_use]
+    pub const fn stage(&self) -> Stage {
+        self.stage
+    }
+
+    /// Takes a message of Core's to an outpost with no program.
+    ///
+    /// # Errors
+    ///
+    /// It has its program, so it takes none.
+    pub fn unassigned(
+        &mut self,
+        message: ToUnassignedOutpost,
+        now: Time,
+    ) -> Result<Vec<Effect<E, FromOutpost>>, Untaken> {
+        if self.stage != Stage::Unassigned {
+            return Err(Untaken(self.stage));
+        }
+        let unheld = |handled| HeldView {
+            handled,
+            ids: std::collections::BTreeSet::new(),
+        };
+        match message {
+            ToUnassignedOutpost::Assign(_) => self.stage = Stage::Assigned,
+            ToUnassignedOutpost::Ping {
+                number, handled, ..
+            } => {
+                self.reader.held(&unheld(handled));
+                self.pong(number);
+            }
+            ToUnassignedOutpost::Handled(handled) => self.reader.held(&unheld(handled)),
+        }
+        Ok(self.finish(now))
+    }
+
+    /// Takes a message of Core's to an outpost with its program.
+    ///
+    /// # Errors
+    ///
+    /// It has no program, so it takes none.
+    pub fn assigned(
+        &mut self,
+        message: ToAssignedOutpost,
+        now: Time,
+    ) -> Result<Vec<Effect<E, FromOutpost>>, Untaken> {
+        if self.stage != Stage::Assigned {
+            return Err(Untaken(self.stage));
+        }
+        self.message(message, now);
+        Ok(self.finish(now))
+    }
+
+    fn finish(&mut self, now: Time) -> Vec<Effect<E, FromOutpost>> {
+        self.go_on();
         self.look(now);
         self.reader.finish()
+    }
+
+    /// Answers how it is, at once.
+    fn pong(&mut self, number: RequestNumber) {
+        let outcome = Ending::Result(OutpostResult::Pong(self.reader.vitals()));
+        self.reader
+            .send(FromOutpost::Answer(Answer { number, outcome }));
     }
 
     /// When it is next to be stepped with no other input.
@@ -146,73 +227,55 @@ impl<E: Clone> Outpost<E> {
         self.reader.dump()
     }
 
-    fn message(&mut self, message: ToPeer, now: Time) {
+    fn message(&mut self, message: ToAssignedOutpost, now: Time) {
         match message {
-            ToPeer::Ask(Ask {
+            ToAssignedOutpost::Ask(Ask {
                 number,
                 deadline,
                 held,
                 ask,
             }) => {
                 self.reader.held(&held);
-                let Asked::Batch(batch) = ask;
-                match batch.watch() {
-                    Some(Followed::Object { node, .. }) => {
+                match ask {
+                    OutpostAsk::Steps(batch) => self.advance(Run::new(number, deadline, batch), now),
+                    OutpostAsk::Follow(follow) => {
                         // Core holds the node as long as the follow lasts.
-                        let following = Request::Following(node.id(), Follow::Opening);
+                        let following = Request::Following(follow.node.id(), Follow::Opening);
                         self.requests.insert(number, following);
+                        let opening = Opening::new(number, follow);
+                        self.reader.crew.give(self.reading, Job::Open(opening));
                     }
-                    // The desktop's, which is the listener's.
-                    Some(_) => {
-                        let refused = Ending::Refused(Refusal::Unsupported);
-                        return self.reader.end(number, refused);
+                    OutpostAsk::Ping => self.pong(number),
+                    OutpostAsk::Barrier => {
+                        self.requests.insert(number, Request::Barrier);
                     }
-                    None => {}
                 }
-                self.advance(Run::new(number, deadline, batch), now);
             }
-            ToPeer::Cancel(cancel) => {
+            ToAssignedOutpost::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
                     self.cancel(number, reason);
                 }
                 self.reader.held(&cancel.held);
             }
-            ToPeer::HeldView(held) => self.reader.held(&held),
-            // The listener's alone.
-            ToPeer::Watch(_) => self.reader.effect(Effect::Log("a watch of programs")),
-            // Its program is given as it is launched until it decodes by its
-            // own state (`docs/design/protocol.md`, change 3).
-            ToPeer::Assign(_) => {}
+            ToAssignedOutpost::HeldView(held) => self.reader.held(&held),
         }
     }
 
     /// Takes a batch on: answers the steps that are the root's, and gives
     /// the next others to the worker.
-    fn advance(&mut self, mut run: Run<E>, now: Time) {
+    fn advance(&mut self, mut run: Run, now: Time) {
         let number = run.number;
         while let Some(op) = run.next() {
-            if of_worker(op) {
+            // A wait is the root's alone; every other step is a worker's.
+            let Op::WaitForCaret(step) = op else {
                 self.reader.crew.give(self.reading, Job::Steps(run));
                 return;
-            }
-            let outcome = match op {
-                Op::WaitForCaret(step) => {
-                    if let Some(outcome) = run.unless(step.when.as_ref()) {
-                        outcome
-                    } else {
-                        let watch = Watch::new(step, now);
-                        let waiting = Request::Waiting(watch, Box::new(run));
-                        self.requests.insert(number, waiting);
-                        return;
-                    }
-                }
-                Op::Ping(_) => StepOutcome::Done(Done::Ping(self.reader.vitals())),
-                Op::Barrier(_) => {
-                    self.requests.insert(number, Request::Held(Box::new(run)));
-                    return;
-                }
-                // A change of the desktop's follow, which is the listener's.
-                _ => StepOutcome::Refused(StepRefusal::Unsupported),
+            };
+            let Some(outcome) = run.unless(step.when.as_ref()) else {
+                let watch = Watch::new(step, now);
+                let waiting = Request::Waiting(watch, Box::new(run));
+                self.requests.insert(number, waiting);
+                return;
             };
             run.answer(outcome);
         }
@@ -221,48 +284,49 @@ impl<E: Clone> Outpost<E> {
 
     /// Registers a follow on what the worker found, or ends it with why it
     /// found nothing.
-    fn opened(&mut self, mut run: Run<E>) {
-        let number = run.number;
+    fn opened(&mut self, number: RequestNumber, opened: Result<Opened<E>, StepOutcome>) {
         let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
-            return self.reader.crew.discard(self.reading, run);
-        };
-        if let Some(Opened { elements, group }) = run.opened.take() {
-            // An MSAA object has none: the listener hears its events.
-            if elements.is_empty() {
-                *follow = Follow::Unheard;
-            } else {
-                *follow = Follow::Registered;
-                let on = Registering::Elements(elements, group);
-                let job = Job::Register(number, on);
-                self.reader.crew.give(self.registering, job);
+            if let Ok(Opened { elements, .. }) = opened {
+                let elements = elements.into_iter().map(|followed| followed.element);
+                self.reader
+                    .crew
+                    .release(self.reading, elements.collect());
             }
             return;
-        }
-        self.requests.remove(&number);
-        let why = match run.finish().pop() {
-            Some(StepOutcome::Refused(_)) => Ending::Refused(Refusal::Unsupported),
-            Some(StepOutcome::NotThere(_)) => Ending::NotThere,
-            _ => Ending::Ended(EndReason::FollowEnded),
         };
-        self.reader.end(number, why);
+        match opened {
+            // An MSAA object has none: the listener hears its events.
+            Ok(Opened { elements, .. }) if elements.is_empty() => *follow = Follow::Unheard,
+            Ok(Opened { elements, group }) => {
+                *follow = Follow::Registered;
+                let job = Job::Register(number, elements, group);
+                self.reader.crew.give(self.registering, job);
+            }
+            Err(outcome) => {
+                self.requests.remove(&number);
+                let why = match outcome {
+                    StepOutcome::Refused(_) => Ending::Refused,
+                    StepOutcome::NotThere(_) => Ending::NotThere,
+                    _ => Ending::Ended,
+                };
+                self.reader.end(number, why);
+            }
+        }
     }
 
-    /// Takes on each batch held at its `Barrier`, while no work is left.
-    fn go_on(&mut self, now: Time) {
-        loop {
-            let mut requests = self.requests.values();
-            let watched = requests.any(|request| matches!(request, Request::Waiting(..)));
-            if watched || self.reader.crew.unfinished() {
-                return;
-            }
-            let held =
-                |_: &RequestNumber, request: &mut Request<E>| matches!(request, Request::Held(_));
-            let Some((_, Request::Held(mut run))) = self.requests.extract_if(.., held).next()
-            else {
-                return;
-            };
-            run.answer(StepOutcome::Done(Done::Barrier(())));
-            self.advance(*run, now);
+    /// Answers each `Barrier`, while no work is left.
+    fn go_on(&mut self) {
+        let mut requests = self.requests.values();
+        let watched = requests.any(|request| matches!(request, Request::Waiting(..)));
+        if watched || self.reader.crew.unfinished() {
+            return;
+        }
+        let held = |_: &RequestNumber, request: &mut Request| matches!(request, Request::Barrier);
+        let barriers: Vec<_> = self.requests.extract_if(.., held).collect();
+        for (number, _) in barriers {
+            let outcome = Ending::Result(OutpostResult::Idle);
+            self.reader
+                .send(FromOutpost::Answer(Answer { number, outcome }));
         }
     }
 
@@ -285,7 +349,7 @@ impl<E: Clone> Outpost<E> {
 
     fn completed(&mut self, outcome: Outcome<E>, now: Time) {
         match outcome {
-            Outcome::Ran(run) if run.watch().is_some() => self.opened(run),
+            Outcome::Opened(number, opened) => self.opened(number, opened),
             Outcome::Ran(run) => match self.requests.remove(&run.number) {
                 // The key has shown no effect yet.
                 Some(Request::Looking(watch, step)) if run.place() == step => {
@@ -300,15 +364,17 @@ impl<E: Clone> Outpost<E> {
                     self.end_follow(number);
                 }
             }
-            Outcome::Registered(_, Ok(())) | Outcome::Checked(_) | Outcome::Done => {}
+            Outcome::Registered(_, Ok(()))
+            | Outcome::DesktopRegistered(_)
+            | Outcome::Checked(_)
+            | Outcome::Done => {}
         }
     }
 
     /// Ends a follow whose object has gone, or cannot be followed.
     fn end_follow(&mut self, number: RequestNumber) {
         self.unfollow(number);
-        self.reader
-            .end(number, Ending::Ended(EndReason::FollowEnded));
+        self.reader.end(number, Ending::Ended);
     }
 
     fn unfollow(&mut self, number: RequestNumber) {
@@ -326,7 +392,7 @@ impl<E: Clone> Outpost<E> {
     fn cancel(&mut self, number: RequestNumber, reason: CancelReason) {
         self.unfollow(number);
         let request = self.requests.remove(&number);
-        if let Some(Request::Waiting(_, run) | Request::Held(run)) = request {
+        if let Some(Request::Waiting(_, run)) = request {
             self.reader.crew.discard(self.reading, *run);
         }
         self.reader.cancel(number, reason);
@@ -371,7 +437,8 @@ impl<E: Clone> Outpost<E> {
             return;
         };
         if let Some(hang) = about.hang(program) {
-            self.reader.tell(follow, Item::Event(Box::new(hang)));
+            let tell = Box::new(hang);
+            self.reader.send(FromOutpost::Event { follow, tell });
         }
         for request in self.requests.values_mut() {
             if let Request::Waiting(watch, _) | Request::Looking(watch, _) = request {
@@ -402,7 +469,7 @@ impl<E: Clone> Outpost<E> {
         } else {
             object
         };
-        let tell = about.tell(program, object, window);
-        self.reader.tell(follow, Item::Event(Box::new(tell)));
+        let tell = Box::new(about.tell(program, object, window));
+        self.reader.send(FromOutpost::Event { follow, tell });
     }
 }

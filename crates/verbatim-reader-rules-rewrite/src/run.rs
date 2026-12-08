@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{
-    Batch, Condition, Followed, Op, PointOf, StepOutcome, StepPlace,
+    Batch, Condition, Op, PointOf, StepOutcome, StepPlace,
 };
 use verbatim_model::peer::{Id, NamesIds, RequestNumber, Time};
 use verbatim_model::request::FollowGroup;
@@ -49,7 +49,7 @@ pub struct Opened<E> {
 
 /// A batch with what it has answered so far.
 #[derive(Debug)]
-pub struct Run<E> {
+pub struct Run {
     /// Its request.
     pub number: RequestNumber,
     pub(crate) batch: Arc<Batch>,
@@ -62,8 +62,6 @@ pub struct Run<E> {
     /// Every object kept for it. As it finishes, those its outcomes name are
     /// Core's, and the others are released ([`Self::unnamed`]).
     pub(crate) kept: Vec<Id>,
-    /// What it found, if it opens a follow.
-    pub opened: Option<Opened<E>>,
     /// The owners of the windows its outcomes name, read only by the
     /// listener, which alone tells Core of programs.
     pub(crate) owners: Owners,
@@ -81,7 +79,7 @@ pub(crate) enum Owners {
     Unread,
 }
 
-impl<E> Run<E> {
+impl Run {
     /// A batch with every step still to run.
     #[must_use]
     pub fn new(number: RequestNumber, deadline: Option<Time>, mut batch: Batch) -> Self {
@@ -94,7 +92,6 @@ impl<E> Run<E> {
             deadline,
             answered: Vec::new(),
             kept: Vec::new(),
-            opened: None,
             owners: Owners::Unread,
             reads: AnswerPrograms::default(),
         }
@@ -125,12 +122,6 @@ impl<E> Run<E> {
     /// (ADR 0003, "A UI Automation focus read").
     pub(crate) const fn stops_at_msaa(&self) -> bool {
         matches!(self.owners, Owners::Read(_))
-    }
-
-    /// What it follows, if it opens a follow.
-    #[must_use]
-    pub fn watch(&self) -> Option<&Followed> {
-        self.batch.watch()
     }
 
     /// The ids its steps name.
@@ -220,12 +211,8 @@ impl<E> Run<E> {
 
     /// Everything it holds, to release when its answer is not to be sent.
     #[must_use]
-    pub fn leavings(self) -> (Vec<Id>, Vec<Transit<E>>) {
-        let follows = self.opened.into_iter().flat_map(|opened| opened.elements);
-        (
-            self.kept,
-            follows.map(|followed| followed.element).collect(),
-        )
+    pub fn leavings(self) -> Vec<Id> {
+        self.kept
     }
 
     /// What it answers.

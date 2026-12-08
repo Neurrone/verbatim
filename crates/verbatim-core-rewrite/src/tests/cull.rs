@@ -10,7 +10,7 @@ use std::any::Any;
 use std::cell::RefCell;
 
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
-use verbatim_model::peer::{Outcome, RequestNumber};
+use verbatim_model::peer::Outcome;
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
@@ -50,11 +50,11 @@ thread_local! {
 
 /// A rig with the listener and the application up, nothing focused, and the
 /// probe's entries announcing what they are lent.
-fn rig() -> (Rig, RequestNumber) {
-    let (rig, follow) = super::focus::rig();
+fn rig() -> Rig {
+    let rig = super::focus::rig();
     let announce: EntryScript = |cx, on, data| Box::pin(announces(cx, on, data));
     probe::script([announce; 32]);
-    (rig, follow)
+    rig
 }
 
 /// The speech root ends `utterance`.
@@ -74,8 +74,8 @@ fn kept(rig: &Rig) -> (usize, usize) {
 /// A focus on control 1 with ancestors 2 and 3: it cuts, then says the
 /// ancestors plain, outermost first, as utterances 1 and 2, and the focus
 /// about itself, as utterance 3.
-fn first(rig: &mut Rig, follow: RequestNumber) {
-    let did = gains(rig, follow, 1, (&[2, 3], WalkEnd::Top), 1);
+fn first(rig: &mut Rig) {
+    let did = gains(rig, 1, (&[2, 3], WalkEnd::Top), 1);
     let said = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -102,10 +102,10 @@ fn joined(cull: Option<&str>, said: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_focus_that_leaves_the_line_culls_the_old_focus_speech_before_its_own() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     // Met at control 2: the line is 4, 5, 2, 3, without control 1.
-    let did = gains(&mut rig, follow, 4, (&[5], WalkEnd::Met(1)), 4);
+    let did = gains(&mut rig, 4, (&[5], WalkEnd::Met(1)), 4);
     assert_eq!(did, joined(Some("cull 3"), &["say c5", "say c4"]));
     // Utterance 3 keeps its subject until its `Ended`; 6 is the new focus's.
     assert_eq!(kept(&rig), (2, 2));
@@ -119,9 +119,9 @@ fn a_focus_that_leaves_the_line_culls_the_old_focus_speech_before_its_own() {
 #[test]
 fn a_focus_inside_the_old_focus_or_the_same_control_again_keeps_its_speech() {
     for (number, met) in [(4, 0), (1, 1)] {
-        let (mut rig, follow) = rig();
-        first(&mut rig, follow);
-        let did = gains(&mut rig, follow, number, (&[], WalkEnd::Met(met)), number);
+        let mut rig = rig();
+        first(&mut rig);
+        let did = gains(&mut rig, number, (&[], WalkEnd::Met(met)), number);
         let said = format!("say c{number}");
         assert_eq!(did, joined(None, &[&said]), "{number}");
         assert_eq!(kept(&rig), (2, 2), "{number}");
@@ -131,9 +131,9 @@ fn a_focus_inside_the_old_focus_or_the_same_control_again_keeps_its_speech() {
 /// A cut has already ended every utterance a cull would name.
 #[test]
 fn a_commit_that_cuts_culls_nothing_and_its_subjects_stay_until_they_end() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
-    let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Top), 4);
+    let mut rig = rig();
+    first(&mut rig);
+    let did = gains(&mut rig, 4, (&[], WalkEnd::Top), 4);
     let said = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -152,10 +152,10 @@ fn a_commit_that_cuts_culls_nothing_and_its_subjects_stay_until_they_end() {
 /// and the speech process ignores it; once ended it is named no more.
 #[test]
 fn an_utterance_culled_is_named_until_its_end_arrives() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     assert_eq!(
-        gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4),
+        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -167,11 +167,11 @@ fn an_utterance_culled_is_named_until_its_end_arrives() {
     );
     // Utterance 3 is c1's, 4 is c4's; the walk from 6 meets control 2,
     // place 1 of the line 4, 2, 3.
-    let did = gains(&mut rig, follow, 6, (&[], WalkEnd::Met(1)), 6);
+    let did = gains(&mut rig, 6, (&[], WalkEnd::Met(1)), 6);
     assert_eq!(did, joined(Some("cull 3 4"), &["say c6"]));
     ends(&mut rig, 3).nothing();
     ends(&mut rig, 4).nothing();
-    let did = gains(&mut rig, follow, 7, (&[], WalkEnd::Met(1)), 7);
+    let did = gains(&mut rig, 7, (&[], WalkEnd::Met(1)), 7);
     assert_eq!(did, joined(Some("cull 5"), &["say c7"]));
     ends(&mut rig, 5).nothing();
     ends(&mut rig, 6).nothing();
@@ -183,14 +183,14 @@ fn an_utterance_culled_is_named_until_its_end_arrives() {
 /// never cancelled.
 #[test]
 fn empty_speech_and_speech_about_an_older_commit_have_no_subject() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     let older = HANDLE
         .with_borrow(Clone::clone)
         .expect("the focus was lent");
     rig.does(move |cx| cx.say_about(&older, "")).nothing();
     assert_eq!(
-        gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4),
+        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -204,7 +204,7 @@ fn empty_speech_and_speech_about_an_older_commit_have_no_subject() {
         .with_borrow(Clone::clone)
         .expect("the focus was lent");
     assert_eq!(
-        gains(&mut rig, follow, 6, (&[], WalkEnd::Met(1)), 6),
+        gains(&mut rig, 6, (&[], WalkEnd::Met(1)), 6),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -254,10 +254,10 @@ fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: Walk
 /// from NVDA, pending).
 #[test]
 fn speech_about_a_focus_with_no_identity_is_culled_at_the_next_commit() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     // Control 8, with no identity, inside control 1.
-    let mut did = focuses(&mut rig, follow, 8, 1);
+    let mut did = focuses(&mut rig, 8, 1);
     did.push(hears_read(
         &mut rig,
         unidentified(8),
@@ -277,7 +277,7 @@ fn speech_about_a_focus_with_no_identity_is_culled_at_the_next_commit() {
     assert_eq!(kept(&rig), (2, 2));
     // Control 1 again: c8's speech, utterance 4, is culled.
     // The unfound focus had no watch to cancel.
-    let did = gains(&mut rig, follow, 1, (&[], WalkEnd::Met(0)), 1);
+    let did = gains(&mut rig, 1, (&[], WalkEnd::Met(0)), 1);
     let [read, find, follow, _] = JOINED;
     assert_eq!(did, [read, find, follow, "cull 4", "say c1"]);
 }
@@ -329,9 +329,9 @@ type Read = (Role, bool);
 /// 2, a popup menu read as `menu`, between them when `under`; then control
 /// 2 focused, read as `menu`: what the second commit did.
 fn item_then(item: Read, under: bool, menu: Read) -> Did {
-    let (mut rig, follow) = rig();
+    let mut rig = rig();
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
     let mut ancestors = vec![control(3, 1)];
@@ -363,7 +363,7 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
     let uia = [!item.1, under && !menu.1];
     let window = uia.into_iter().filter(|it| *it).count();
     let window = u32::try_from(window).expect("a small number");
-    let mut did = focuses(&mut rig, follow, 2, 1);
+    let mut did = focuses(&mut rig, 2, 1);
     let read = menu_control(2, menu.0, menu.1);
     did.push(hears_read(&mut rig, read, Vec::new(), WalkEnd::Met(window)));
     did.push(finds(&mut rig, 2, 1));

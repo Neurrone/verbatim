@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
-use verbatim_model::peer::{Item, Outcome, RequestNumber, fixtures, step};
+use verbatim_model::peer::{Outcome, RequestNumber, fixtures, step};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State, UtteranceId};
 
@@ -31,13 +31,13 @@ const EACH: [Of; 4] = [Of::Call, Of::Watch, Of::Time, Of::Speech];
 const DELAY: Duration = Duration::from_millis(10);
 
 /// Both applications up, and a focus to watch.
-fn rig() -> (Rig, RequestNumber) {
+fn rig() -> Rig {
     let mut rig = Rig::new();
-    let desktop = rig.listening();
+    rig.listening();
     rig.up(APP);
     rig.up(OTHER);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    (rig, desktop)
+    rig
 }
 
 /// Asks for a result of `of`, which becomes the job `then` gives.
@@ -95,7 +95,7 @@ fn ends(rig: &mut Rig, utterance: u64) {
 #[track_caller]
 fn tells(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
     let tell = fixtures::tell(kind, 7);
-    rig.item(APP, watch, Item::Event(Box::new(tell)))
+    rig.followed(APP, watch, tell)
 }
 
 /// The result of `of` comes: of the request `asked`, or of the utterance
@@ -103,7 +103,10 @@ fn tells(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
 #[track_caller]
 fn comes(rig: &mut Rig, of: Of, asked: RequestNumber, utterance: u64) -> Did {
     match of {
-        Of::Call => rig.send(rig.generation(APP), fixtures::ended(asked, activated())),
+        Of::Call => {
+            let answer = fixtures::outpost(fixtures::ended(asked, activated()));
+            rig.send(rig.generation(APP), answer)
+        }
         Of::Watch => tells(rig, asked, EventKind::NameChange),
         Of::Time => rig.pass(DELAY),
         Of::Speech => marks(rig, utterance, 0),
@@ -176,7 +179,7 @@ fn lets_go() -> Job {
 #[test]
 fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
     for of in EACH {
-        let (mut rig, _) = rig();
+        let mut rig = rig();
         let asked = awaits(&mut rig, of, 0, first);
         let cancelled: &[&str] = match of {
             Of::Call | Of::Watch => &["cancel 40 Withdrawn"],
@@ -209,7 +212,7 @@ fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
 #[test]
 fn a_ticket_put_in_anothers_place_cancels_the_older_result() {
     for of in EACH {
-        let (mut rig, _) = rig();
+        let mut rig = rig();
         let older = awaits(&mut rig, of, 0, first);
         holds(&mut rig);
         rig.probe(move |mut cx| async move {
@@ -229,7 +232,7 @@ fn a_ticket_put_in_anothers_place_cancels_the_older_result() {
 #[test]
 fn a_result_that_no_record_keeps_is_cancelled() {
     for of in EACH {
-        let (mut rig, _) = rig();
+        let mut rig = rig();
         let cancelled = matches!(of, Of::Call | Of::Watch).then_some("cancel 40 Withdrawn");
         let did: Vec<_> = asked(of).iter().copied().chain(cancelled).collect();
         let unkept = rig.does(move |cx| drop(unkept(cx, of, first)));
@@ -243,7 +246,7 @@ fn a_result_that_no_record_keeps_is_cancelled() {
 fn dropping_one_ticket_leaves_anothers_job_in_the_line() {
     for (dropped, left) in [(0, "say second"), (1, "say first")] {
         for of in EACH {
-            let (mut rig, _) = rig();
+            let mut rig = rig();
             let older = awaits(&mut rig, of, 0, first);
             let newer = awaits(&mut rig, of, 1, second);
             holds(&mut rig);
@@ -261,14 +264,14 @@ fn dropping_one_ticket_leaves_anothers_job_in_the_line() {
 #[test]
 fn results_keep_their_order_and_survive_newer_jobs() {
     for of in EACH {
-        let (mut rig, desktop) = rig();
+        let mut rig = rig();
         let older = awaits(&mut rig, of, 0, first);
         let newer = awaits(&mut rig, Of::Call, 1, second);
         holds(&mut rig);
         comes(&mut rig, of, older, 1).nothing();
         comes(&mut rig, Of::Call, newer, 2).nothing();
         unheld(&mut rig, says("command")).nothing();
-        rig.tell(desktop, EventKind::UiaFocus, 1).nothing();
+        rig.tell(EventKind::UiaFocus, 1).nothing();
         if of == Of::Watch {
             tells(&mut rig, older, EventKind::ValueChange).nothing();
         }
@@ -287,7 +290,7 @@ fn results_keep_their_order_and_survive_newer_jobs() {
 
 #[test]
 fn a_pump_ends_though_a_dropped_ticket_took_out_what_it_waited_for() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     let asked = awaits(&mut rig, Of::Call, 0, first);
     holds(&mut rig);
     rig.probe(|mut cx| async move {
@@ -306,7 +309,7 @@ fn a_pump_ends_though_a_dropped_ticket_took_out_what_it_waited_for() {
 fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
     for (pressed_first, fence) in [(true, KeySeq::new(9)), (false, KeySeq::NONE_YET)] {
         for of in EACH {
-            let (mut rig, _) = rig();
+            let mut rig = rig();
             let asked = awaits(&mut rig, of, 0, first);
             holds(&mut rig);
             let press = |rig: &mut Rig| {
@@ -349,7 +352,7 @@ fn says_marks(rig: &mut Rig, first: u64) {
 
 #[test]
 fn marks_run_their_jobs_in_order_with_those_the_voice_skipped() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     says_marks(&mut rig, 10);
     for mark in 0..3 {
         marks(&mut rig, 1, mark).nothing();
@@ -364,7 +367,7 @@ fn marks_run_their_jobs_in_order_with_those_the_voice_skipped() {
 
 #[test]
 fn speech_in_parts_comes_after_its_mark() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     let says = Job::new("says", |mut cx: Cx| async move {
         let speech = Speech::at_mark(probe::spoken(5));
         let speech = speech.then([Span::label("Inner"), Span::position(1, Some(4))]);
@@ -410,7 +413,7 @@ fn speech_with_nothing_in_it_is_not_sent() {
 
 #[test]
 fn speech_cut_off_drops_the_marks_it_did_not_reach() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     says_marks(&mut rig, 10);
     marks(&mut rig, 1, 0).nothing();
     ends(&mut rig, 1);
@@ -421,7 +424,7 @@ fn speech_cut_off_drops_the_marks_it_did_not_reach() {
 
 #[test]
 fn a_marks_job_in_the_line_runs_though_its_speech_ends() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     says_marks(&mut rig, 10);
     holds(&mut rig);
     marks(&mut rig, 1, 2).nothing();
@@ -432,7 +435,7 @@ fn a_marks_job_in_the_line_runs_though_its_speech_ends() {
 
 #[test]
 fn a_ticket_dropped_between_two_marks_forgets_the_second() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     assert_eq!(
         rig.does(|cx| {
             let speech = Speech::at_mark(lets_go()).then("one").then_mark(first());
@@ -448,7 +451,7 @@ fn a_ticket_dropped_between_two_marks_forgets_the_second() {
 /// Both jobs wait as the first starts.
 #[test]
 fn a_ticket_dropped_by_one_of_its_jobs_removes_the_others() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     let watch = awaits(&mut rig, Of::Watch, 0, lets_go);
     holds(&mut rig);
     for kind in [
@@ -463,7 +466,7 @@ fn a_ticket_dropped_by_one_of_its_jobs_removes_the_others() {
 
 #[test]
 fn two_utterances_each_get_their_own_marks() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     says_marks(&mut rig, 10);
     says_marks(&mut rig, 20);
     marks(&mut rig, 1, 1).nothing();
@@ -475,7 +478,7 @@ fn two_utterances_each_get_their_own_marks() {
 
 #[test]
 fn another_node_in_the_records_place_ends_the_watch_of_the_last() {
-    let (mut rig, _) = rig();
+    let mut rig = rig();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();

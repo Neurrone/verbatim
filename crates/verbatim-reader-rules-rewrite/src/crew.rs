@@ -62,7 +62,7 @@ struct Post<E> {
 
 /// A reader's workers.
 #[derive(Debug)]
-pub struct Crew<E> {
+pub struct Crew<E, M> {
     /// How many workers of a slot may be abandoned, for a reader of many
     /// applications, which one of them must not end. `None` for a reader
     /// that Core replaces once it has abandoned [`MOST_ABANDONED`].
@@ -72,10 +72,10 @@ pub struct Crew<E> {
     posts: BTreeMap<Slot, Post<E>>,
     /// Those whose calls have not returned, with the slots they were at.
     abandoned: BTreeMap<WorkerId, Slot>,
-    pub(crate) effects: Vec<Effect<E>>,
+    pub(crate) effects: Vec<Effect<E, M>>,
 }
 
-impl<E> Default for Crew<E> {
+impl<E, M> Default for Crew<E, M> {
     fn default() -> Self {
         Self {
             most_abandoned: None,
@@ -90,11 +90,12 @@ impl<E> Default for Crew<E> {
 const fn request<E>(job: &Job<E>) -> Option<RequestNumber> {
     match job {
         Job::Steps(run) | Job::Look(run, _) => Some(run.number),
+        Job::Open(opening) => Some(opening.number),
         _ => None,
     }
 }
 
-impl<E> Crew<E> {
+impl<E, M> Crew<E, M> {
     fn start(&mut self) -> WorkerId {
         let worker = WorkerId::mint(self.next);
         // Each worker's number is unique: a u64 counted once per worker
@@ -176,10 +177,10 @@ impl<E> Crew<E> {
     }
 
     /// Releases all that a batch holds, which is not to be answered.
-    pub fn discard(&mut self, slot: Slot, run: Run<E>) {
-        let (ids, elements) = run.leavings();
-        if !ids.is_empty() || !elements.is_empty() {
-            self.give(slot, Job::Release(ids, elements));
+    pub fn discard(&mut self, slot: Slot, run: Run) {
+        let ids = run.leavings();
+        if !ids.is_empty() {
+            self.give(slot, Job::Release(ids, Vec::new()));
         }
     }
 
@@ -222,7 +223,9 @@ impl<E> Crew<E> {
                 self.discard(slot, run);
                 None
             }
-            _ if reason == CancelReason::ForegroundStop && self.may_abandon(slot) => {
+            // A follow's opening, which holds nothing yet.
+            Some(_) => None,
+            None if reason == CancelReason::ForegroundStop && self.may_abandon(slot) => {
                 let worker = self.start();
                 let post = self.posts.get_mut(&slot)?;
                 post.stage = Stage::Idle;

@@ -61,7 +61,7 @@ fn the_file_holds_each_member_of_the_four_lists_once_each_well_formed() {
     );
     assert_eq!(
         members().len(),
-        OpKind::ALL.len() + PROPERTIES.len() + EVENT_KINDS.len() + Act::ALL.len()
+        OpKind::ALL.len() + ASKS.len() + PROPERTIES.len() + EVENT_KINDS.len() + Act::ALL.len()
     );
 }
 

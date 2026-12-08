@@ -769,7 +769,8 @@ pub use machinery::focus::{
     KeptNode, KeptPlan, Review,
 };
 pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press};
-pub use machinery::links::{ChildKind, Integrity, Peer, Serving};
+pub use machinery::kinds::Teller;
+pub use machinery::links::{ChildKind, Integrity, Peer, Serving, ToChild};
 pub use machinery::queue::{Entry, WaitPoint};
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};

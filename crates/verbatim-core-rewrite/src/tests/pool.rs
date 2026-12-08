@@ -113,6 +113,15 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     rig.step(Input::Hooked).nothing();
     rig.change(commit).nothing();
     assert_eq!(rig.ready(Peer::Listener), [super::WATCHES_OWN, "ready"]);
+    // Its listener is up, but has yet to answer its filters.
+    let mut rig = Rig::pooled();
+    rig.step(Input::Hooked).nothing();
+    rig.change(commit).nothing();
+    assert_eq!(
+        super::peers::starts(&mut rig),
+        super::peers::opening(super::peers::first(), &[])
+    );
+    assert_eq!(rig.answer(Peer::Listener, super::changed()), ["ready"]);
 }
 
 /// With every other fact true, Core is not ready while fewer than two

@@ -28,7 +28,10 @@
 
 use verbatim_listener_logic_rewrite::{Input, Listener};
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::Time;
+use verbatim_model::peer::end::ReaderEnd;
+use verbatim_model::peer::{FromListener, Time, ToListener};
+use verbatim_process::link::decode;
+use verbatim_process::transport::Parts;
 use verbatim_process::arguments::rewrite::ListenerLine;
 use verbatim_process::child::init_tracing;
 use verbatim_process::report_error;
@@ -36,20 +39,40 @@ use verbatim_reader_rules_rewrite::event::Front;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_windows::events::{Delivered, Hooked};
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
-use verbatim_reader_windows::shell::{self, Root, ShellInput};
+use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 
 /// The listener's root, as the shell steps it.
-struct ListenerRoot(Listener<Element>);
+struct ListenerRoot {
+    listener: Listener<Element>,
+    /// What the listener does at its start, until the shell takes it.
+    start: Vec<Effect<Element, FromListener>>,
+}
 
 impl Root for ListenerRoot {
+    type Sent = FromListener;
+
+    fn start(&mut self) -> Vec<Effect<Element, FromListener>> {
+        std::mem::take(&mut self.start)
+    }
+
+    fn message(
+        &mut self,
+        parts: Parts<'_>,
+        now: Time,
+        _: &mut WinPlatform<CallsOnly>,
+    ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
+        let message = decode::<ToListener>(parts)?;
+        let stepped = self.listener.step(Input::Core(message), now);
+        stepped.map_err(|_| Stop::Ends(ReaderEnd::StartFailed))
+    }
+
     fn step(
         &mut self,
         input: ShellInput,
         now: Time,
         platform: &mut WinPlatform<CallsOnly>,
-    ) -> Vec<Effect<Element>> {
+    ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
         let input = match input {
-            ShellInput::Core(message) => Input::Core(message),
             ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
             ShellInput::Delivered(Delivered::Desktop(heard)) => Input::Heard(heard),
             ShellInput::Delivered(other) => {
@@ -58,16 +81,19 @@ impl Root for ListenerRoot {
                 // It may hold an element, which the main thread never
                 // releases: it is kept until the process ends.
                 std::mem::forget(other);
-                return Vec::new();
+                return Ok(Vec::new());
             }
             ShellInput::Exited(process) => Input::Exited(process),
             ShellInput::Due => Input::Due(Front::read(platform)),
         };
-        self.0.step(input, now)
+        // Only the desktop's registration, made at its start, fails it.
+        self.listener
+            .step(input, now)
+            .map_err(|_| ReaderEnd::StartFailed)
     }
 
     fn next_due(&self) -> Option<Time> {
-        self.0.next_due()
+        self.listener.next_due()
     }
 }
 
@@ -79,7 +105,7 @@ fn main() {
         shell::start_failed();
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some((pipes, _line)) = ListenerLine::parse(&args) else {
+    let Some((pipes, line)) = ListenerLine::parse(&args) else {
         report_error!(
             "verbatim-listener-rewrite is started by Verbatim. Usage:\n  \
              verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> [--ignore-pids <pid,pid>]"
@@ -101,6 +127,7 @@ fn main() {
             shell::start_failed();
         }
     };
-    let root = ListenerRoot(Listener::default());
+    let (listener, start) = Listener::new(line.ignored.into_iter().collect());
+    let root = ListenerRoot { listener, start };
     shell::run(root, pipes, Some(Hooked::Listener), || CallsOnly)
 }

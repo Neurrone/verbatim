@@ -23,15 +23,14 @@ use std::time::Duration;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::message::ToPeer;
 use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{
-    Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, decode, encode,
+    Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, encode,
 };
 use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
-use verbatim_process::transport::{PortReader, Reading};
+use verbatim_process::transport::{Parts, PortReader, Reading};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::worker::Outcome;
@@ -42,11 +41,9 @@ use crate::events::{Delivered, Hearing, Hooked, Hooks, refuse_calls};
 use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
 use crate::worker::{self, Done, Lease, ToWorker};
 
-/// What a root takes.
+/// What a root takes besides Core's messages ([`Root::message`]).
 #[derive(Debug)]
 pub enum ShellInput {
-    /// A message from Core.
-    Core(ToPeer),
     /// What a worker's job gave.
     Completed(WorkerId, Outcome<Element>),
     /// What a callback heard.
@@ -59,18 +56,59 @@ pub enum ShellInput {
 
 /// A reader's root, as its executable adapts it.
 pub trait Root {
+    /// What it writes Core.
+    type Sent: serde::Serialize;
+
+    /// What it does at its start, before any input: none by default.
+    fn start(&mut self) -> Vec<Effect<Element, Self::Sent>> {
+        Vec::new()
+    }
+
+    /// Takes a frame of Core's at `now`, decoded by the root's own state
+    /// (`docs/design/protocol.md`, change 3), and says what to do.
+    ///
+    /// # Errors
+    ///
+    /// The frame is no message the root's state takes, which ends the
+    /// reader `Malformed`, or the root ends the reader.
+    fn message(
+        &mut self,
+        parts: Parts<'_>,
+        now: Time,
+        platform: &mut WinPlatform<CallsOnly>,
+    ) -> Result<Vec<Effect<Element, Self::Sent>>, Stop>;
+
     /// Takes an input at `now`, and says what to do; `platform` is the
     /// main thread's, which makes window functions only, such as what is
     /// in front for the listener's due.
+    ///
+    /// # Errors
+    ///
+    /// The root ends the reader, with this end.
     fn step(
         &mut self,
         input: ShellInput,
         now: Time,
         platform: &mut WinPlatform<CallsOnly>,
-    ) -> Vec<Effect<Element>>;
+    ) -> Result<Vec<Effect<Element, Self::Sent>>, ReaderEnd>;
 
     /// When it is next to be stepped with no other input.
     fn next_due(&self) -> Option<Time>;
+}
+
+/// Why a root stops at a frame of Core's.
+#[derive(Debug)]
+pub enum Stop {
+    /// The frame is no message its state takes.
+    Undecoded(Undecoded),
+    /// The root ends the reader, with this end.
+    Ends(ReaderEnd),
+}
+
+impl From<Undecoded> for Stop {
+    fn from(undecoded: Undecoded) -> Self {
+        Self::Undecoded(undecoded)
+    }
 }
 
 /// What other threads send the main thread.
@@ -100,6 +138,8 @@ enum Ending {
     Port(std::io::Error),
     /// A worker could not start.
     WorkerUnstarted(WorkerId, String),
+    /// The root ended the reader.
+    Root(ReaderEnd),
 }
 
 /// A live worker, as the main thread reaches it.
@@ -240,10 +280,14 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         };
-        let ending = loop {
-            if let Err(ending) = self.turn(&mut root) {
-                break ending;
-            }
+        let started = root.start().into_iter().try_for_each(|effect| self.effect(effect));
+        let ending = match started {
+            Err(ending) => ending,
+            Ok(()) => loop {
+                if let Err(ending) = self.turn(&mut root) {
+                    break ending;
+                }
+            },
         };
         self.end(&ending, hooks)
     }
@@ -314,24 +358,25 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 "a completion for no pipe of the reader's");
             return Ok(());
         }
-        let mut messages = Vec::new();
+        // Each frame is decoded as its turn comes, by the root's state
+        // then: a message can change what the next may be.
+        let mut frames = Vec::new();
         let mut undecoded = None;
         let reading = self.reader.take(completion, self.port.port(), |parts| {
-            match decode::<ToPeer>(parts) {
-                Ok(message) => {
-                    messages.push(message);
+            match parts.without_raw() {
+                Ok(body) => {
+                    frames.push(body.to_vec());
                     Ok(())
                 }
-                Err(Undecoded(error)) => {
-                    let refused = std::io::Error::other(error.clone());
-                    undecoded = Some(error);
-                    Err(refused)
+                Err(error) => {
+                    undecoded = Some(error.to_string());
+                    Err(error)
                 }
             }
         });
         // The frames before an undecodable one are Core's, in order.
-        for message in messages {
-            self.step(root, ShellInput::Core(message))?;
+        for body in frames {
+            self.message(root, &body)?;
         }
         if let Some(error) = undecoded {
             return Err(Ending::Undecoded(error));
@@ -343,6 +388,24 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         }
     }
 
+    /// Steps the root with a frame of Core's, after its due if that has
+    /// passed, and makes its effects in order.
+    fn message<R: Root>(&mut self, root: &mut R, body: &[u8]) -> Result<(), Ending> {
+        self.due_if_passed(root)?;
+        let now = Time(verbatim_process::clock::now_us());
+        let parts = Parts { body, raw: None };
+        let effects = root
+            .message(parts, now, &mut self.platform)
+            .map_err(|stop| match stop {
+                Stop::Undecoded(Undecoded(error)) => Ending::Undecoded(error),
+                Stop::Ends(end) => Ending::Root(end),
+            })?;
+        for effect in effects {
+            self.effect(effect)?;
+        }
+        Ok(())
+    }
+
     /// Steps the root with `input`, after its due if that has passed, and
     /// makes its effects in order.
     fn step<R: Root>(&mut self, root: &mut R, input: ShellInput) -> Result<(), Ending> {
@@ -350,14 +413,16 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             self.due_if_passed(root)?;
         }
         let now = Time(verbatim_process::clock::now_us());
-        let effects = root.step(input, now, &mut self.platform);
+        let effects = root
+            .step(input, now, &mut self.platform)
+            .map_err(Ending::Root)?;
         for effect in effects {
             self.effect(effect)?;
         }
         Ok(())
     }
 
-    fn effect(&mut self, effect: Effect<Element>) -> Result<(), Ending> {
+    fn effect<S: serde::Serialize>(&mut self, effect: Effect<Element, S>) -> Result<(), Ending> {
         match effect {
             Effect::Send(answer) => {
                 let frame = encode(&answer).map_err(Ending::WriteFailed)?;
@@ -501,6 +566,10 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
 /// frames.
 fn exit_code(ending: &Ending) -> ReaderEnd {
     match ending {
+        Ending::Root(end) => {
+            tracing::warn!(?end, "the root ended the reader");
+            *end
+        }
         Ending::PipeEnded => {
             tracing::info!("Core's pipe ended; the reader ends");
             ReaderEnd::PipeClosed
@@ -548,7 +617,7 @@ mod tests {
 
     use verbatim_model::peer::end::ReaderEnd;
 
-    use super::{Ending, Item, Root, Shell, ShellInput, exit_code};
+    use super::{Ending, Item, Parts, Root, Shell, ShellInput, Stop, Undecoded, exit_code};
     use crate::platform::{CallsOnly, Element, WinPlatform};
     use verbatim_reader_rules_rewrite::crew::WorkerId;
 
@@ -560,20 +629,30 @@ mod tests {
     }
 
     impl Root for Overdue {
+        type Sent = ();
+
+        fn message(
+            &mut self,
+            _: Parts<'_>,
+            _: Time,
+            _: &mut WinPlatform<CallsOnly>,
+        ) -> Result<Vec<Effect<Element, ()>>, Stop> {
+            self.stepped.push("other");
+            Ok(Vec::new())
+        }
+
         fn step(
             &mut self,
             input: ShellInput,
             _: Time,
             _: &mut WinPlatform<CallsOnly>,
-        ) -> Vec<Effect<Element>> {
+        ) -> Result<Vec<Effect<Element, ()>>, ReaderEnd> {
             self.stepped.push(match input {
                 ShellInput::Due => "due",
                 ShellInput::Exited(_) => "exited",
-                ShellInput::Core(_) | ShellInput::Completed(..) | ShellInput::Delivered(_) => {
-                    "other"
-                }
+                ShellInput::Completed(..) | ShellInput::Delivered(_) => "other",
             });
-            Vec::new()
+            Ok(Vec::new())
         }
 
         fn next_due(&self) -> Option<Time> {
@@ -613,14 +692,30 @@ mod tests {
     }
 
     impl Root for Counting {
+        type Sent = ();
+
+        /// Takes only the frame `ok`.
+        fn message(
+            &mut self,
+            parts: Parts<'_>,
+            _: Time,
+            _: &mut WinPlatform<CallsOnly>,
+        ) -> Result<Vec<Effect<Element, ()>>, Stop> {
+            if parts.body != b"ok" {
+                return Err(Stop::Undecoded(Undecoded("not ok".to_owned())));
+            }
+            self.stepped += 1;
+            Ok(Vec::new())
+        }
+
         fn step(
             &mut self,
             _: ShellInput,
             _: Time,
             _: &mut WinPlatform<CallsOnly>,
-        ) -> Vec<Effect<Element>> {
+        ) -> Result<Vec<Effect<Element, ()>>, ReaderEnd> {
             self.stepped += 1;
-            Vec::new()
+            Ok(Vec::new())
         }
 
         fn next_due(&self) -> Option<Time> {
@@ -630,7 +725,7 @@ mod tests {
 
     /// A frame of Core's that does not decode ends the reader as `Malformed`,
     /// its root never stepped with it: the reader cannot tell which request
-    /// it was.
+    /// it was. The frame before it, read with it, is stepped.
     #[test]
     fn an_undecodable_frame_ends_the_reader() {
         let (ending, stepped) = std::thread::spawn(|| {
@@ -638,11 +733,13 @@ mod tests {
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
             let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
             let mut frame = Vec::new();
-            put_frame(&mut frame, |body| {
-                body.extend_from_slice(b"not a message");
-                Ok(())
-            })
-            .expect("framed");
+            for message in [&b"ok"[..], b"not a message"] {
+                put_frame(&mut frame, |body| {
+                    body.extend_from_slice(message);
+                    Ok(())
+                })
+                .expect("framed");
+            }
             let mut core = BlockingWriter::new(core_writes).expect("a writer");
             core.write_all(&frame).expect("written");
             // Core's end closes, so a shell that read past the frame would
@@ -659,7 +756,7 @@ mod tests {
         .join()
         .expect("the shell's thread");
         assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
-        assert_eq!(stepped, 0);
+        assert_eq!(stepped, 1);
         assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
     }
 

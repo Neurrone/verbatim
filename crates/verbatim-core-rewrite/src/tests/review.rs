@@ -66,8 +66,8 @@ fn holds_anchor(rig: &mut Rig) -> bool {
 
 #[test]
 fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     assert_eq!(review(&mut rig), "unset");
     for number in [1, 4] {
         let focus = focus_node(&mut rig);
@@ -75,7 +75,7 @@ fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() 
         assert_eq!(review(&mut rig), "text");
         assert!(holds_anchor(&mut rig));
         // The same control again, then another.
-        let did = gains(&mut rig, follow, number, (&[], WalkEnd::Met(1)), number);
+        let did = gains(&mut rig, number, (&[], WalkEnd::Met(1)), number);
         assert_eq!(did, JOINED);
         assert_eq!(review(&mut rig), "unset", "control {number}");
         assert!(!holds_anchor(&mut rig), "control {number}");
@@ -92,11 +92,11 @@ fn not_focused(rig: &Rig) -> Vec<&Decision> {
 
 #[test]
 fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     let older = focus_node(&mut rig);
     assert_eq!(
-        gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4),
+        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -122,8 +122,8 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
 /// while it runs, and the record once it ended.
 #[test]
 fn the_end_of_the_focuss_reader_drops_the_review_position() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     let focus = focus_node(&mut rig);
     stores_a_range(&mut rig, focus).nothing();
     assert!(holds_anchor(&mut rig));

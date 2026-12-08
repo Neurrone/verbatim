@@ -15,6 +15,7 @@ use verbatim_model::peer::batch::{
     Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
+use verbatim_model::peer::Follow;
 use verbatim_model::peer::ids::{Baseline, IdRef, NamesIds, Node};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, MsaaIds};
@@ -22,7 +23,7 @@ use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
-use verbatim_reader_rules_rewrite::worker::{Job, Look, Outcome, Registering, Worker};
+use verbatim_reader_rules_rewrite::worker::{Job, Look, Opening, Outcome, Worker};
 use verbatim_reader_windows::events::{Deliver, Hearing};
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
@@ -776,21 +777,17 @@ pub fn node_of(
     (node, outcomes)
 }
 
-/// The job that follows `node` for the base group's events.
+/// The job that finds what a follow of `node` for the base group's events
+/// registers on.
 pub fn follow(node: &IdRef<Node>) -> Job<Element> {
-    let batch = Batch::watching(node, FollowGroup::Base);
-    Job::Steps(Run::new(request(FOLLOW), None, batch))
+    let follow = Follow::of(node, FollowGroup::Base);
+    Job::Open(Opening::new(request(FOLLOW), follow))
 }
 
-/// The job that registers what a follow's job opened, and the follow's
-/// outcomes.
-pub fn register(outcome: Outcome<Element>) -> (Job<Element>, Vec<StepOutcome>) {
-    let Outcome::Ran(mut run) = outcome else {
+/// The job that registers what a follow's job found.
+pub fn register(outcome: Outcome<Element>) -> Job<Element> {
+    let Outcome::Opened(number, Ok(Opened { elements, group })) = outcome else {
         panic!("the follow's job gave {outcome:?}");
     };
-    let Some(Opened { elements, group }) = run.opened.take() else {
-        panic!("the follow opened nothing");
-    };
-    let job = Job::Register(request(FOLLOW), Registering::Elements(elements, group));
-    (job, run.finish())
+    Job::Register(number, elements, group)
 }

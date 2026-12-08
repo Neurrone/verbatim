@@ -20,7 +20,7 @@ use verbatim_world::{
 };
 
 use crate::platform::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit,
     TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::values::uia;
@@ -160,9 +160,11 @@ pub struct WorldPlatform {
     server: Rc<RefCell<Server>>,
     /// When its calls are made.
     pub now: SimTime,
-    /// The registrations made, by their follow: an element's, with its
-    /// nearest window and group, or `None` for the desktop's.
-    pub registered: BTreeMap<RequestNumber, Vec<Option<Registered>>>,
+    /// The registrations made, by their follow: each element's, with its
+    /// nearest window and group.
+    pub registered: BTreeMap<RequestNumber, Vec<Registered>>,
+    /// Whether the desktop's registration is made, the listener's.
+    pub desktop: bool,
     /// The windows whose provider probe times out, which a probe answers as
     /// having none, as NVDA's cancelled `UiaHasServerSideProvider` does
     /// (`docs/parity/backends.md`). A recording holds no probe's time, so a
@@ -299,6 +301,7 @@ impl WorldPlatform {
             server,
             now: SimTime(0),
             registered: BTreeMap::new(),
+            desktop: false,
             busy: BTreeSet::new(),
             connections: Rc::new(Cell::new(0)),
         }
@@ -520,16 +523,22 @@ impl Platform for WorldPlatform {
         deed_answer(done)
     }
 
-    fn register(&mut self, number: RequestNumber, source: Source<'_, Element>) -> Call<()> {
-        let on = match source {
-            Source::Desktop => None,
-            Source::Element(element, window, group) => {
-                let id = element.id.clone();
-                // A registration is a call to the element.
-                self.read(|server, now| server.runtime_id(now, id))?;
-                Some((element.id.clone(), window, group))
-            }
-        };
+    fn register_desktop(&mut self) -> Call<()> {
+        self.desktop = true;
+        Ok(())
+    }
+
+    fn register(
+        &mut self,
+        number: RequestNumber,
+        element: &Element,
+        window: WindowHandle,
+        group: FollowGroup,
+    ) -> Call<()> {
+        let id = element.id.clone();
+        // A registration is a call to the element.
+        self.read(|server, now| server.runtime_id(now, id))?;
+        let on = (element.id.clone(), window, group);
         self.registered.entry(number).or_default().push(on);
         Ok(())
     }

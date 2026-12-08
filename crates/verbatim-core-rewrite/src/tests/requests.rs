@@ -10,8 +10,8 @@ use verbatim_model::peer::batch::{
     Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
-    AbortedBy, Checked, EndReason, Id, IdRef, Item, Keeper, NotRead, Outcome, Plan, Refusal,
-    RequestNumber, ToPeer, Unanswered, WINDOW, fixtures, step,
+    AbortedBy, Checked, Id, IdRef, Keeper, NotRead, Outcome, Plan, RequestNumber,
+    ToAssignedOutpost, Unanswered, WINDOW, fixtures, step,
 };
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::FollowGroup;
@@ -25,9 +25,10 @@ use super::{
 };
 use crate::machinery::driver::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
+use verbatim_model::peer::fixtures::Of;
 use crate::{
     Clipboard, Core, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, Speech,
-    SpeechProgress, WatchEnd, WorkDone,
+    SpeechProgress, ToChild, WatchEnd, WorkDone,
 };
 
 /// The read of `node`.
@@ -37,7 +38,7 @@ fn read(node: u64) -> StepOutcome {
 }
 
 /// The answer of a read of one node, which it brings.
-pub(super) fn found(node: u64) -> Outcome {
+pub(super) fn found(node: u64) -> Outcome<Results> {
     let steps = vec![read(node)];
     Outcome::Result(Results { steps })
 }
@@ -76,8 +77,10 @@ fn every_ending_of_a_request_reaches_the_job_once() {
         (activated(), "say Ok(None)"),
         (Outcome::NotThere, "say NotThere"),
         (Outcome::NotResponding, "say NotResponding"),
-        (Outcome::Refused(Refusal::Unsupported), "say Malformed"),
-        (Outcome::Ended(EndReason::FollowEnded), "say Malformed"),
+        (Outcome::Refused, "say Malformed"),
+        // A request whose work failed in its reader, answered as its
+        // reader's end is.
+        (Outcome::Ended, "say ReaderEnded"),
     ] {
         let mut rig = Rig::new();
         rig.up(APP);
@@ -127,8 +130,9 @@ fn a_message_that_is_late_or_does_not_decode_is_counted() {
             rig.answer(APP, found(1)).nothing();
         } else {
             let from = rig.generation(APP);
-            let mut answer = fixtures::ended(rig.last(APP), found(1));
-            assert!(rig.peers.entry(from).or_default().send(&mut answer));
+            let mut answer = fixtures::outpost(fixtures::ended(rig.last(APP), found(1)));
+            let of = Of::outpost(&answer);
+            assert!(rig.peers.entry(from).or_default().send(&mut answer, of));
             rig.step(Input::Undecoded(from)).nothing();
         }
         rig.kept(APP)
@@ -229,40 +233,40 @@ fn a_question_to_a_reader_that_waits_to_be_run_again_ends_at_once() {
 /// The running job `script` of a held key, which first reads the caret.
 fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
     script: impl FnOnce(Cx) -> F + Send + 'static,
-) -> (Rig, RequestNumber) {
+) -> Rig {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     rig.focus_app();
     assert_eq!(caret_key(&mut rig, script), ["ask 40 Caret"]);
-    (rig, follow)
+    rig
 }
 
 #[test]
 fn a_command_or_focus_ends_a_caret_watch_alone() {
-    type Arrives = fn(&mut Rig, RequestNumber) -> Did;
+    type Arrives = fn(&mut Rig) -> Did;
     let arrivals: [(Arrives, _); 3] = [
         (
-            |rig, _| unheld(rig, says("later")),
+            |rig| unheld(rig, says("later")),
             Some(("Command", "say later")),
         ),
         (
-            |rig, follow| rig.tell(follow, EventKind::UiaFocus, 1),
+            |rig| rig.tell(EventKind::UiaFocus, 1),
             Some(("Focus", "ask Listener Read Ancestors")),
         ),
         (
-            |rig, follow| rig.tell(follow, EventKind::NameChange, 1),
+            |rig| rig.tell(EventKind::NameChange, 1),
             None,
         ),
     ];
     for (arrives, by) in arrivals {
-        let (mut rig, follow) = reading(watches);
-        assert_eq!(arrives(&mut rig, follow), [""; 0], "a read goes on");
+        let mut rig = reading(watches);
+        assert_eq!(arrives(&mut rig), [""; 0], "a read goes on");
 
-        let (mut rig, follow) = reading(watches);
+        let mut rig = reading(watches);
         let did = ["keys held 1", "ask 40 WaitForCaret"];
         assert_eq!(rig.answer(APP, caret_read()), did);
-        let took = arrives(&mut rig, follow);
+        let took = arrives(&mut rig);
         match by {
             Some((by, then)) => {
                 let ended = format!("say Ended({by})");
@@ -279,7 +283,7 @@ fn a_command_or_focus_ends_a_caret_watch_alone() {
 /// (`editableText.py` 97), never counts it: the caret watch goes on.
 #[test]
 fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
-    let (mut rig, follow) = reading(watches);
+    let mut rig = reading(watches);
     let did = ["keys held 1", "ask 40 WaitForCaret"];
     assert_eq!(rig.answer(APP, caret_read()), did);
     let mut tell = fixtures::tell(EventKind::UiaFocus, 1);
@@ -288,24 +292,24 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
         keyboard_focus: Some(Read::Answered(false)),
         kept: std::iter::empty().collect(),
     });
-    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
+    rig.heard(tell)
         .nothing();
 }
 
 #[test]
 fn a_caret_watch_asked_behind_a_command_is_never_sent() {
-    let (mut rig, _) = reading(watches);
+    let mut rig = reading(watches);
     unheld(&mut rig, says("later")).nothing();
     let did = ["keys held 1", "say Ended(Command)", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    let aborted = Decision::Aborted(fixtures::request(12), AbortedBy::Command);
+    let aborted = Decision::Aborted(fixtures::request(11), AbortedBy::Command);
     assert_eq!(rig.decisions, [aborted]);
 }
 
 /// The question is no watch, so the waiting command does not end it.
 #[test]
 fn a_job_may_ask_again_after_its_caret_watch_ended() {
-    let (mut rig, _) = reading(|mut cx| async move {
+    let mut rig = reading(|mut cx| async move {
         let from = baseline(&mut cx).await;
         watch(&mut cx, from).await;
         let _ = cx.blocking(Clipboard::read()).await;
@@ -459,8 +463,8 @@ pub(super) fn watch_node(rig: &mut Rig) -> RequestNumber {
 #[test]
 fn an_event_under_the_desktops_watch_reaches_its_job() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.tell(follow, EventKind::Selection, 7).nothing();
+    rig.listening();
+    rig.tell(EventKind::Selection, 7).nothing();
     assert_eq!(rig.woke(), []);
     let told = rig.read(|core| core.features.probe.told().to_vec());
     assert_eq!(
@@ -475,14 +479,14 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     let mut rig = Rig::new();
     let watch = watch_node(&mut rig);
     let tell = fixtures::tell(EventKind::NameChange, 7);
-    rig.item(APP, watch, Item::Event(Box::new(tell))).nothing();
+    rig.followed(APP, watch, tell).nothing();
     let told = format!("{:?}", rig.driver.core().features.probe.told());
     assert_eq!(
         told,
         r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
     );
     assert_eq!(rig.decisions, []);
-    rig.answer(APP, Outcome::Ended(EndReason::FollowEnded))
+    rig.answer(APP, Outcome::Ended)
         .nothing();
     let ended = Decision::WatchEnded(watch, WatchEnd::Followed);
     assert_eq!(rig.decisions, [ended]);
@@ -497,12 +501,12 @@ fn a_watch_that_cannot_be_opened_ends_and_is_logged() {
             Outcome::NotResponding,
             WatchEnd::Unanswered(Unanswered::NotResponding),
         ),
-        (Outcome::Ended(EndReason::FollowEnded), WatchEnd::Followed),
+        (Outcome::Ended, WatchEnd::Followed),
         (
             Outcome::NotThere,
             WatchEnd::Unanswered(Unanswered::NotThere),
         ),
-        (Outcome::Refused(Refusal::Unsupported), WatchEnd::Refused),
+        (Outcome::Refused, WatchEnd::Refused),
         (activated(), WatchEnd::Unanswered(Unanswered::Malformed)),
     ] {
         let mut rig = Rig::new();
@@ -514,7 +518,7 @@ fn a_watch_that_cannot_be_opened_ends_and_is_logged() {
             logged.insert(0, Decision::Malformed(outpost, Some(Malformed::Kind)));
         }
         assert_eq!(rig.decisions, logged);
-        rig.answer(APP, Outcome::Ended(EndReason::FollowEnded))
+        rig.answer(APP, Outcome::Ended)
             .nothing();
         logged.push(Decision::Late(watch));
         assert_eq!(rig.decisions, logged);
@@ -590,12 +594,12 @@ fn a_reader_keeps_what_core_names_and_nothing_else() {
 #[test]
 fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    rig.tell(follow, EventKind::NameChange, 1).nothing();
+    rig.tell(EventKind::NameChange, 1).nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
-    rig.tell(follow, EventKind::NameChange, 2).nothing();
+    rig.tell(EventKind::NameChange, 2).nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[2]));
 }
 
@@ -705,10 +709,10 @@ fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
 #[test]
 fn one_question_names_the_elements_of_two_events() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
-    rig.tell(follow, EventKind::Selection, 1).nothing();
-    rig.tell(follow, EventKind::Selection, 2).nothing();
+    rig.tell(EventKind::Selection, 1).nothing();
+    rig.tell(EventKind::Selection, 2).nothing();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
@@ -779,9 +783,9 @@ fn a_question_can_mention_another_readers_object() {
 #[test]
 fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
-    rig.tell(follow, EventKind::Selection, 7).nothing();
+    rig.tell(EventKind::Selection, 7).nothing();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let node = node(&mut cx).await;
@@ -970,13 +974,12 @@ fn a_full_window_is_acknowledged() {
     let mut rig = Rig::new();
     // It sends events alone.
     rig.deaf.insert(rig.generation(Peer::Listener));
-    let follow = rig.listening();
-    assert_eq!(rig.watch, Some(follow));
+    rig.listening();
     for number in 1..WINDOW {
-        rig.tell(follow, EventKind::Selection, number).nothing();
+        rig.tell(EventKind::Selection, number).nothing();
     }
     assert_eq!(
-        rig.tell(follow, EventKind::Selection, WINDOW),
+        rig.tell(EventKind::Selection, WINDOW),
         ["held view Listener"]
     );
     let side = &rig.peers[&rig.generation(Peer::Listener)];
@@ -994,10 +997,9 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
     let mut rig = Rig::new();
     // It sends events alone.
     rig.deaf.insert(rig.generation(Peer::Listener));
-    let follow = rig.listening();
-    assert_eq!(rig.watch, Some(follow));
+    rig.listening();
     for number in 1..WINDOW {
-        rig.tell(follow, EventKind::Selection, number).nothing();
+        rig.tell(EventKind::Selection, number).nothing();
     }
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
@@ -1010,7 +1012,7 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
     let refused = rig.last(Peer::Listener);
     rig.step(Input::RefusedHung(refused)).nothing();
     assert_eq!(
-        rig.tell(follow, EventKind::Selection, WINDOW),
+        rig.tell(EventKind::Selection, WINDOW),
         ["held view Listener"]
     );
 }
@@ -1143,11 +1145,13 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         }),
         ["ask 40 Read"]
     );
-    let answer = fixtures::ended(rig.last(APP), found(1));
-    let answer = Input::Answer(rig.generation(APP), answer);
+    let answer = fixtures::outpost(fixtures::ended(rig.last(APP), found(1)));
+    let answer = Input::Outpost(rig.generation(APP), answer);
     let effects = rig.driver.step(answer, rig.now).into_iter();
     let held = effects.filter_map(|effect| match effect {
-        Effect::Send(_, ToPeer::Ask(ask), _) => Some(ask.held.ids.len()),
+        Effect::Send(_, ToChild::Assigned(ToAssignedOutpost::Ask(ask)), _) => {
+            Some(ask.held.ids.len())
+        }
         _ => None,
     });
     assert_eq!(held.collect::<Vec<_>>(), [1, 0]);

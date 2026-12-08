@@ -32,9 +32,12 @@ use verbatim_core_shell::Shell;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::CoreShell;
 use verbatim_core_shell::windows::Windows;
-use verbatim_model::peer::batch::{Batch, Done, StepOutcome};
+use verbatim_core_rewrite::ToChild;
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::message::{Ask, Asked, Handled, HeldView, Part, ToPeer};
+use verbatim_model::peer::message::{
+    Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
+    ToListener, ToUnassignedOutpost,
+};
 use verbatim_model::peer::{Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_process::arguments::OutpostOptions;
@@ -80,16 +83,26 @@ fn request(number: u64) -> RequestNumber {
     RequestNumber(NonZeroU64::new(number).expect("not zero"))
 }
 
-fn ping(number: u64) -> ToPeer {
-    ToPeer::Ask(Ask {
-        number: request(number),
-        deadline: None,
-        held: HeldView {
+/// A ping, as a child of `kind` is first asked one: the listener's, or an
+/// outpost's with no program.
+fn ping(kind: ChildKind, number: u64) -> ToChild {
+    let number = request(number);
+    match kind {
+        ChildKind::Listener => ToChild::Listener(ToListener::Ask(Ask {
+            number,
+            deadline: None,
+            held: HeldView {
+                handled: Handled::NoneYet,
+                ids: BTreeSet::new(),
+            },
+            ask: ListenerAsk::Ping,
+        })),
+        ChildKind::Outpost => ToChild::Unassigned(ToUnassignedOutpost::Ping {
+            number,
+            deadline: None,
             handled: Handled::NoneYet,
-            ids: BTreeSet::new(),
-        },
-        ask: Asked::Batch(Batch::ping()),
-    })
+        }),
+    }
 }
 
 /// The shell, with its wake set to the test's bound.
@@ -130,13 +143,11 @@ fn until<T>(shell: &mut CoreShell<Hung>, mut wanted: impl FnMut(&Input) -> Optio
     }
 }
 
-/// Whether `answer` is the healthy answer of ping `number`.
-fn pinged(answer: &Answer, number: u64) -> bool {
-    let Part::Final(Outcome::Result(results)) = &answer.part else {
-        return false;
-    };
+/// Whether `answer` is the healthy answer of ping `number`, its result a
+/// `Pong` as `pong` judges.
+fn pinged<R>(answer: &Answer<R>, number: u64, pong: impl Fn(&R) -> bool) -> bool {
     answer.number == request(number)
-        && matches!(results.steps.as_slice(), [StepOutcome::Done(Done::Ping(_))])
+        && matches!(&answer.outcome, Outcome::Result(result) if pong(result))
 }
 
 /// Launches a child of `kind` as `generation`, and waits for its
@@ -151,12 +162,31 @@ fn launch(shell: &mut CoreShell<Hung>, generation: PeerGeneration, kind: ChildKi
 }
 
 /// Pings a child, and waits for the answer.
-fn ping_answered(shell: &mut CoreShell<Hung>, generation: PeerGeneration, number: u64) {
-    assert!(apply(shell, Effect::Send(generation, ping(number), None)).is_empty());
-    until(shell, |input| match input {
-        Input::Answer(from, answer) if *from == generation => {
-            assert!(pinged(answer, number), "{answer:?}");
+fn ping_answered(
+    shell: &mut CoreShell<Hung>,
+    generation: PeerGeneration,
+    kind: ChildKind,
+    number: u64,
+) {
+    let ping = ping(kind, number);
+    assert!(apply(shell, Effect::Send(generation, ping, None)).is_empty());
+    until(shell, |input| match (kind, input) {
+        (ChildKind::Listener, Input::Listener(from, FromListener::Answer(answer)))
+            if *from == generation =>
+        {
+            let is_pong = |result: &ListenerResult| matches!(result, ListenerResult::Pong(_));
+            assert!(pinged(answer, number, is_pong), "{answer:?}");
             Some(())
+        }
+        (ChildKind::Outpost, Input::Outpost(from, FromOutpost::Answer(answer)))
+            if *from == generation =>
+        {
+            let is_pong = |result: &OutpostResult| matches!(result, OutpostResult::Pong(_));
+            assert!(pinged(answer, number, is_pong), "{answer:?}");
+            Some(())
+        }
+        (_, Input::Undecoded(from)) if *from == generation => {
+            panic!("{kind:?}'s message did not decode as its pair's")
         }
         _ => None,
     });
@@ -183,7 +213,7 @@ fn a_launched_child_answers_its_ping_and_exits_at_its_pipes_close() {
             matches!(read_process(pid.0), ProcessRead::Running { .. }),
             "{kind:?} runs as {pid:?}"
         );
-        ping_answered(&mut shell, child, number);
+        ping_answered(&mut shell, child, kind, number);
         assert!(apply(&mut shell, Effect::ClosePipe(child)).is_empty());
         assert_eq!(
             exited(&mut shell, child),
@@ -237,13 +267,13 @@ fn a_request_to_a_hung_window_is_refused_unwritten() {
     launch(&mut shell, child, ChildKind::Listener);
     let refused = apply(
         &mut shell,
-        Effect::Send(child, ping(5), Some(WindowHandle(7))),
+        Effect::Send(child, ping(ChildKind::Listener, 5), Some(WindowHandle(7))),
     );
     assert!(
         matches!(refused.as_slice(), [Input::RefusedHung(number)] if *number == request(5)),
         "{refused:?}"
     );
-    ping_answered(&mut shell, child, 6);
+    ping_answered(&mut shell, child, ChildKind::Listener, 6);
     assert!(apply(&mut shell, Effect::ClosePipe(child)).is_empty());
     assert_eq!(
         exited(&mut shell, child),

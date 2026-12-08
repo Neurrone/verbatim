@@ -218,16 +218,6 @@ pub enum Field {
     Location,
 }
 
-/// An event registration.
-#[derive(Debug)]
-pub enum Source<'a, E> {
-    /// The desktop's, of the listener.
-    Desktop,
-    /// An element's, of an outpost, with its nearest window, which its
-    /// events are judged by.
-    Element(&'a E, WindowHandle, FollowGroup),
-}
-
 /// The calls a reader makes. A worker owns one; every answer is read when
 /// its call is made.
 // TODO(port): Uniscribe's `ScriptBreak`, the window messages with buffers
@@ -326,8 +316,17 @@ pub trait Platform: Sized {
     /// `SELFLAG_TAKEFOCUS`.
     fn take_focus(&mut self, object: &Self::Object) -> Call<()>;
 
-    /// Registers for events under a follow's number.
-    fn register(&mut self, number: RequestNumber, source: Source<'_, Self::Element>) -> Call<()>;
+    /// Registers the listener's events of the whole desktop.
+    fn register_desktop(&mut self) -> Call<()>;
+    /// Registers for an element's events under a follow's number, with its
+    /// nearest window, which its events are judged by.
+    fn register(
+        &mut self,
+        number: RequestNumber,
+        element: &Self::Element,
+        window: WindowHandle,
+        group: FollowGroup,
+    ) -> Call<()>;
     /// Removes a registration.
     fn unregister(&mut self, number: RequestNumber);
 

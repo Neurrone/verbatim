@@ -3,22 +3,21 @@
 
 use verbatim_model::peer::batch::{Results, Vitals};
 use verbatim_model::peer::{
-    Answer, CancelReason, HeldView, Id, Item, NamesIds, Outcome as Ending, ProcessRun,
-    RequestNumber,
+    CancelReason, HeldView, Id, NamesIds, Outcome as Ending, ProcessRun, RequestNumber,
 };
 
 use crate::arena::Names;
 use crate::crew::{Crew, Posted, Slot, WorkerId};
 use crate::ids::Ids;
-use crate::outbox::Outbox;
+use crate::outbox::{Outbox, Outgoing};
 use crate::run::Run;
 use crate::worker::{Job, Outcome};
 
-/// What a root asks of its process.
+/// What a root asks of its process, which writes Core messages `M`.
 #[derive(Debug)]
-pub enum Effect<E> {
+pub enum Effect<E, M> {
     /// Send Core a message.
-    Send(Answer),
+    Send(M),
     /// Start a worker.
     Start(WorkerId),
     /// Give an idle worker a job, with the elements the root lends it.
@@ -45,19 +44,19 @@ pub struct Dump {
     pub vitals: Vitals,
 }
 
-/// The parts of a reader's root.
+/// The parts of a reader's root, which writes Core messages `M`.
 #[derive(Debug)]
-pub struct Reader<E> {
+pub struct Reader<E, M> {
     /// The objects Core holds ids of.
     pub ids: Ids<E>,
     /// Whether a thread of the process that must not stall has.
     pub stalled: bool,
     /// Its workers.
-    pub crew: Crew<E>,
-    outbox: Outbox,
+    pub crew: Crew<E, M>,
+    outbox: Outbox<M>,
 }
 
-impl<E> Default for Reader<E> {
+impl<E, M> Default for Reader<E, M> {
     fn default() -> Self {
         Self {
             ids: Ids::default(),
@@ -68,26 +67,26 @@ impl<E> Default for Reader<E> {
     }
 }
 
-impl<E: Clone> Reader<E> {
+impl<E: Clone, M: Outgoing> Reader<E, M> {
     /// Takes what Core holds, as each of its messages says.
     pub fn held(&mut self, view: &HeldView) {
         self.outbox.handled(view.handled);
         self.ids.view(view);
     }
 
-    /// Tells Core an item of a standing request.
-    pub fn tell(&mut self, number: RequestNumber, item: Item) {
-        self.outbox.item(number, item, &mut self.ids);
+    /// Tells Core `message`, in place of the event it supersedes.
+    pub fn send(&mut self, message: M) {
+        self.outbox.add(message, &mut self.ids);
     }
 
-    /// Gives a request its one ending.
-    pub fn end(&mut self, number: RequestNumber, outcome: Ending) {
-        self.outbox.end(number, outcome, &mut self.ids);
+    /// Gives a request of steps its one ending.
+    pub fn end(&mut self, number: RequestNumber, outcome: Ending<Results>) {
+        self.send(M::steps(number, outcome));
     }
 
     /// Answers a batch whose every step has its outcome. Core now has what it
     /// names, and `slot`, whose worker it ran on, releases the rest.
-    pub fn answer(&mut self, slot: Slot, mut run: Run<E>) {
+    pub fn answer(&mut self, slot: Slot, mut run: Run) {
         let number = run.number;
         let unnamed = run.unnamed();
         if !unnamed.is_empty() {
@@ -128,13 +127,13 @@ impl<E: Clone> Reader<E> {
     }
 
     /// Asks something of its process.
-    pub fn effect(&mut self, effect: Effect<E>) {
+    pub fn effect(&mut self, effect: Effect<E, M>) {
         self.crew.effects.push(effect);
     }
 
     /// Ends a step: sends what there is room for, releases what is let go,
     /// and gives each idle worker its next job.
-    pub fn finish(&mut self) -> Vec<Effect<E>> {
+    pub fn finish(&mut self) -> Vec<Effect<E, M>> {
         while let Some(answer) = self.outbox.next(&mut self.ids) {
             self.effect(Effect::Send(answer));
         }
@@ -144,6 +143,7 @@ impl<E: Clone> Reader<E> {
         let ids = &self.ids;
         self.crew.dispatch(|job| match job {
             Job::Steps(run) | Job::Look(run, _) => ids.lent(run.ids()),
+            Job::Open(opening) => ids.lent(opening.ids()),
             Job::Check(check) => ids.kept(&check.runtime_id),
             _ => Names::new(),
         });
@@ -153,9 +153,9 @@ impl<E: Clone> Reader<E> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::peer::CancelReason;
-    use verbatim_model::peer::batch::{Barrier, Batch};
-    use verbatim_model::peer::fixtures::{request, text};
+    use verbatim_model::peer::batch::{Batch, Subject, Visible};
+    use verbatim_model::peer::fixtures::{request, sent, text};
+    use verbatim_model::peer::{CancelReason, FromOutpost};
 
     use super::{Effect, Reader};
     use crate::crew::WorkerId;
@@ -164,11 +164,12 @@ mod tests {
 
     /// A reader whose slot's worker 0 runs request 1, and has request 2
     /// waiting behind it.
-    fn running() -> Reader<String> {
+    fn running() -> Reader<String, FromOutpost> {
         let mut reader = Reader::default();
         let slot = reader.crew.open();
         for number in [1, 2] {
-            let steps = vec![Barrier {}.into()];
+            let subject = Subject::Node(sent(1, 1));
+            let steps = vec![Visible { subject }.into()];
             let batch = Batch::new(steps).expect("a batch");
             let run = Run::new(request(number), None, batch);
             reader.crew.give(slot, Job::Steps(run));

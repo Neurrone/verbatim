@@ -3,7 +3,18 @@
 //! rule 7). The driver gives a job its kind by how it arrived.
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{AbortedBy, MergeKey, RequestNumber, Tell};
+use verbatim_model::peer::{AbortedBy, MergeKey, PeerGeneration, RequestNumber, Tell};
+
+/// Who told an event: the listener, of the desktop, or a watch's follow
+/// (`docs/design/protocol.md`, changes 3 and 4). Only events of one teller
+/// are merged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Teller {
+    /// This generation of the listener.
+    Listener(PeerGeneration),
+    /// This follow.
+    Follow(RequestNumber),
+}
 
 /// What a job is to the jobs around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,21 +23,21 @@ pub(crate) enum Kind {
     Command,
     /// A focus event's.
     Focus,
-    /// Another event's, of this watch, with what it is merged by.
-    Event(RequestNumber, Option<MergeKey>),
+    /// Another event's, of this teller, with what it is merged by.
+    Event(Teller, Option<MergeKey>),
     /// Any other.
     Other,
 }
 
 impl Kind {
-    /// The kind of the job of `tell`, which `watch` told: a UI Automation or
-    /// MSAA focus dropped as it arrives, as `dropped` says, is no focus
+    /// The kind of the job of `tell`, which `teller` told: a UI Automation
+    /// or MSAA focus dropped as it arrives, as `dropped` says, is no focus
     /// waiting, as NVDA never queues it.
-    pub(crate) fn of_event(watch: RequestNumber, tell: &Tell, dropped: bool) -> Self {
+    pub(crate) fn of_event(teller: Teller, tell: &Tell, dropped: bool) -> Self {
         match tell.kind {
             EventKind::UiaFocus | EventKind::MsaaFocus if dropped => Self::Other,
             EventKind::UiaFocus | EventKind::MsaaFocus => Self::Focus,
-            _ => Self::Event(watch, tell.merge_key()),
+            _ => Self::Event(teller, tell.merge_key()),
         }
     }
 

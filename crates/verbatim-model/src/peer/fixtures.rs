@@ -8,7 +8,8 @@ use super::batch::{NodeRead, Results, StepOutcome};
 use super::identity::Identity;
 use super::ids::{Id, IdRef, Keeper, NamesIds};
 use super::message::{
-    Answer, Asked, Handled, HeldView, Item, ItemSeq, Outcome, Part, RequestNumber, Time, ToPeer,
+    Answer, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome, OutpostResult,
+    RequestNumber, Time,
 };
 use super::position::{Counted, Position, WINDOW};
 use super::program::{
@@ -88,29 +89,32 @@ pub fn node_read(number: u64, handle: u64, mut values: PropertyValues) -> NodeRe
 
 /// The result of `number`: one step's outcome.
 #[must_use]
-pub fn result(number: RequestNumber, step: StepOutcome) -> Answer {
+pub fn result(number: RequestNumber, step: StepOutcome) -> Answer<Results> {
     ended(number, Outcome::Result(Results { steps: vec![step] }))
 }
 
 /// The ending of `number`.
 #[must_use]
-pub const fn ended(number: RequestNumber, outcome: Outcome) -> Answer {
-    Answer {
-        number,
-        part: Part::Final(outcome),
-    }
+pub const fn ended(number: RequestNumber, outcome: Outcome<Results>) -> Answer<Results> {
+    Answer { number, outcome }
 }
 
-/// The item numbered `seq` of `number`.
+/// A steps answer, as an outpost writes it.
 #[must_use]
-pub fn item(number: RequestNumber, seq: u32, item: Item) -> Answer {
-    Answer {
-        number,
-        part: Part::Item {
-            seq: ItemSeq(NonZeroU32::new(seq).unwrap_or(NonZeroU32::MIN)),
-            item,
-        },
-    }
+pub fn outpost(answer: Answer<Results>) -> FromOutpost {
+    FromOutpost::Answer(Answer {
+        number: answer.number,
+        outcome: answer.outcome.map(OutpostResult::Steps),
+    })
+}
+
+/// A steps answer, as the listener writes it.
+#[must_use]
+pub fn listener(answer: Answer<Results>) -> FromListener {
+    FromListener::Answer(Answer {
+        number: answer.number,
+        outcome: answer.outcome.map(ListenerResult::Steps),
+    })
 }
 
 /// An event of process 40, on an element the reader keeps as token
@@ -208,68 +212,66 @@ impl Default for Side {
 }
 
 impl Side {
-    /// Takes a message of Core's, releasing what it no longer names.
+    /// Takes a message of Core's: its held view, the request it asks with
+    /// what it names, if it asks one, and the requests it cancels. Releases
+    /// what Core no longer names.
     ///
     /// # Errors
     ///
     /// How the message breaks the protocol.
-    pub fn read(&mut self, message: &mut ToPeer) -> Result<(), String> {
-        let held = match &*message {
-            ToPeer::Ask(ask) => &ask.held,
-            ToPeer::Cancel(cancel) => &cancel.held,
-            ToPeer::HeldView(held) => held,
-            // It names no object.
-            ToPeer::Watch(_) | ToPeer::Assign(_) => return Ok(()),
-        };
+    pub fn read(
+        &mut self,
+        held: &HeldView,
+        asked: Option<(RequestNumber, &mut dyn NamesIds)>,
+        cancelled: &[RequestNumber],
+    ) -> Result<(), String> {
         self.held = held.clone();
         let held = &self.held;
         self.kept.retain(|id, sent| held.keeps(*id, *sent));
         if let Some(id) = held.ids.iter().find(|id| !self.kept.contains_key(id)) {
             return Err(format!("Core names {id:?}, which was released"));
         }
-        match message {
-            ToPeer::Ask(ask) => {
-                if !self.open.insert(ask.number) {
-                    return Err(format!("{:?} was asked twice", ask.number));
-                }
-                let Asked::Batch(batch) = &mut ask.ask;
-                {
-                    let mut wrong = None;
-                    batch.names_ids(&mut |named| {
-                        let id = named.id();
-                        if id.keeper() != Keeper::Elsewhere && !held.ids.contains(&id) {
-                            wrong =
-                                Some(format!("a batch names {named:?}, which Core does not hold"));
-                        }
-                        if named.release().is_some() {
-                            wrong = Some(format!("a batch carries Core's own {named:?}"));
-                        }
-                    });
-                    if let Some(wrong) = wrong {
-                        return Err(wrong);
-                    }
-                }
+        if let Some((number, named)) = asked {
+            if !self.open.insert(number) {
+                return Err(format!("{number:?} was asked twice"));
             }
-            ToPeer::Cancel(cancel) => {
-                for (number, _) in &cancel.cancelled {
-                    self.open.remove(number);
+            let mut wrong = None;
+            named.names_ids(&mut |named| {
+                let id = named.id();
+                if id.keeper() != Keeper::Elsewhere && !held.ids.contains(&id) {
+                    wrong = Some(format!("a batch names {named:?}, which Core does not hold"));
                 }
+                if named.release().is_some() {
+                    wrong = Some(format!("a batch carries Core's own {named:?}"));
+                }
+            });
+            if let Some(wrong) = wrong {
+                return Err(wrong);
             }
-            ToPeer::HeldView(_) | ToPeer::Watch(_) | ToPeer::Assign(_) => {}
+        }
+        for number in cancelled {
+            self.open.remove(number);
         }
         Ok(())
     }
 
-    /// Counts `answer` as sent, keeping the ids it brings; whether its
-    /// request was open.
-    pub fn send(&mut self, answer: &mut Answer) -> bool {
+    /// Takes how far Core has stepped, from a message that names no object.
+    pub const fn handled(&mut self, handled: Handled) {
+        self.held.handled = handled;
+    }
+
+    /// Counts `message` as sent, keeping the ids it brings; whether the
+    /// request it answers, or the follow whose event it is, was open. A
+    /// message of no request counts as open.
+    pub fn send(&mut self, message: &mut impl NamesIds, of: Of) -> bool {
         let sent = self.counted.count();
-        answer.names_ids(&mut |brought| {
+        message.names_ids(&mut |brought| {
             self.kept.insert(brought.id(), sent);
         });
-        match answer.part {
-            Part::Item { .. } => self.open.contains(&answer.number),
-            Part::Final(_) => self.open.remove(&answer.number),
+        match of {
+            Of::Answer(number) => self.open.remove(&number),
+            Of::Follow(number) => self.open.contains(&number),
+            Of::Nothing => true,
         }
     }
 
@@ -277,5 +279,36 @@ impl Side {
     #[must_use]
     pub const fn full(&self) -> bool {
         self.counted.beyond(self.held.handled) >= WINDOW
+    }
+}
+
+/// What request a reader's message is of, for [`Side::send`].
+#[derive(Clone, Copy, Debug)]
+pub enum Of {
+    /// It answers this request.
+    Answer(RequestNumber),
+    /// It is an event of this follow.
+    Follow(RequestNumber),
+    /// It is of no request.
+    Nothing,
+}
+
+impl Of {
+    /// What the listener's `message` is of.
+    #[must_use]
+    pub const fn listener(message: &FromListener) -> Self {
+        match message {
+            FromListener::Answer(answer) => Self::Answer(answer.number),
+            _ => Self::Nothing,
+        }
+    }
+
+    /// What an outpost's `message` is of.
+    #[must_use]
+    pub const fn outpost(message: &FromOutpost) -> Self {
+        match message {
+            FromOutpost::Answer(answer) => Self::Answer(answer.number),
+            FromOutpost::Event { follow, .. } => Self::Follow(*follow),
+        }
     }
 }

@@ -314,9 +314,7 @@ tell, Core asks", which the protocol below carries.
   committed focus and its `FocusCaret`: no text, text not read, or the
   caret read (`FocusCaretRead`), its line with the formatting the
   read's `details` name, and the selection baseline the outpost minted
-  from it, which a focus read becomes silently. A `Follow` step names
-  the committed focus's node to its outpost (`Followed`, with its
-  `FollowGroup` and an extra object), or nothing. Each `Ask` carries its
+  from it, which a focus read becomes silently. Each `Ask` carries its
   window's `WindowVerdict`, "probe first" when Core has none in force,
   and each `Answer` the `Probe`s the request made. A probe's answer
   stands for `PROBE_LIFE_US` (half a second) from its start
@@ -399,16 +397,26 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   list of steps in `batch.rs` generates the step, the kind and the answer
   together, so a step and its answer cannot disagree. It also gives each step
   the kind of condition it takes (`Conditioned::Condition`), so a batch step,
-  `BatchStep<S>`, cannot hold one its step could not run: a step that stands
-  alone (`Follow`, `Ping`, `Barrier`) takes none (`Unconditioned`), a step
+  `BatchStep<S>`, cannot hold one its step could not run: a step
   with no text tests an earlier step (`Condition`), and only a text step may
   also compare two points of its text (`TextCondition`). The `compile_fail`
   examples on `BatchStep`, `IsOneOf`'s `Candidates` (at least one node) and
   the peer's own `WindowOf` (no class path) pin these.
 - `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
-  The follow of the desktop and the changes of its filters are not among them:
-  they are whole batches, `Batch::desktop` and `Batch::filters`, which Core's
-  driver sends.
+- Each pair has its own messages, one set per state, so that a message its
+  peer cannot take is not written (`message.rs`,
+  [the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 3): the listener's
+  `ToListener` (an `Ask` of `ListenerAsk`, `Cancel`, `HeldView`, `Watch`) and
+  `FromListener` (an `Answer` of `ListenerResult`, an `Event`, a `Process`, a
+  `ProcessExited`); an outpost's `ToUnassignedOutpost` (`Assign`, `Ping`,
+  `Handled`) before its program and `ToAssignedOutpost` (an `Ask` of
+  `OutpostAsk`, `Cancel`, `HeldView`) after it, and `FromOutpost` (an
+  `Answer` of `OutpostResult`, a follow's `Event`) in both. A request has one
+  `Answer`, whose `Outcome` is its result, `Refused`, `NotThere`,
+  `NotResponding` or `Ended`. `Ping`, `Barrier`, `SetFilters` and an outpost's
+  `Follow` are asks of their own, not steps: a follow is a standing ask, whose
+  events name it and whose one answer is its ending. A `ListenerBatch` is a
+  batch with no step only an outpost runs (`WaitForCaret`).
 - Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id
   and creation time, or `Unopenable(Pid)` for one Windows lets no one open,
   whose creation time is never guessed. A window names the process that

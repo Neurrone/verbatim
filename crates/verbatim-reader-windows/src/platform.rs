@@ -21,11 +21,11 @@ use verbatim_model::peer::{
     AppName, ProcessKey, ProcessRun, Program, RequestNumber, ThreadId, Time,
 };
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{HeldIds, MsaaIds, ProgramOf, ProviderAnswer};
+use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds, ProgramOf, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit,
     TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
@@ -488,14 +488,19 @@ impl<M: Programs> Platform for WinPlatform<M> {
         object.accessible.take_focus().map_err(|error| msaa(&error))
     }
 
-    fn register(&mut self, number: RequestNumber, source: Source<'_, Element>) -> Call<()> {
-        let registered = match source {
-            Source::Desktop => events::register_desktop(&self.hearing, number),
-            Source::Element(element, window, group) => {
-                let element = self.open(element).element();
-                events::register_follow(&self.hearing, number, (element, window), group)
-            }
-        };
+    fn register_desktop(&mut self) -> Call<()> {
+        events::register_desktop(&self.hearing).map_err(|error| uia(&error))
+    }
+
+    fn register(
+        &mut self,
+        number: RequestNumber,
+        element: &Element,
+        window: WindowHandle,
+        group: FollowGroup,
+    ) -> Call<()> {
+        let element = self.open(element).element();
+        let registered = events::register_follow(&self.hearing, number, (element, window), group);
         registered.map_err(|error| uia(&error))
     }
 

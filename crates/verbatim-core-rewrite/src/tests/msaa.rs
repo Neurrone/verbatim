@@ -11,7 +11,7 @@ use std::time::Duration;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
 use verbatim_model::peer::{
-    Checked, Item, Outcome, ProcessKey, RequestNumber, Tell, Told, fixtures,
+    Checked, FromListener, Outcome, ProcessKey, Tell, Told, fixtures,
 };
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds, Probe};
@@ -87,10 +87,10 @@ const fn client(child: i32) -> MsaaIds {
 /// The listener tells of the application's process, so Core keeps its
 /// verdicts, and has the listener watch it.
 #[track_caller]
-fn told_of(rig: &mut Rig, follow: RequestNumber) {
-    let process = Item::Process(ProcessKey::Run(fixtures::RUN));
+fn told_of(rig: &mut Rig) {
+    let process = FromListener::Process(ProcessKey::Run(fixtures::RUN));
     assert_eq!(
-        rig.item(Peer::Listener, follow, process),
+        rig.tells(process),
         ["watch Listener 40 created 1"]
     );
 }
@@ -113,13 +113,13 @@ fn ancestry(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
 
 /// The listener tells of an MSAA focus on `ids`, in a window of `class`.
 #[track_caller]
-fn msaa_focus(rig: &mut Rig, follow: RequestNumber, ids: MsaaIds, class: &str) -> Did {
+fn msaa_focus(rig: &mut Rig, ids: MsaaIds, class: &str) -> Did {
     let tell = Tell {
         object: Told::Msaa(ids),
         window: fixtures::window_of_class(ids.window.0, class),
         ..fixtures::tell(EventKind::MsaaFocus, 1)
     };
-    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
+    rig.heard(tell)
 }
 
 /// The listener tells of a UI Automation focus on control `number` in
@@ -127,12 +127,11 @@ fn msaa_focus(rig: &mut Rig, follow: RequestNumber, ids: MsaaIds, class: &str) -
 /// and Core does nothing.
 fn uia_focus(
     rig: &mut Rig,
-    follow: RequestNumber,
     number: u64,
     window: TellWindow,
     probe: Option<bool>,
 ) {
-    uia_tell(rig, follow, number, window, probe).nothing();
+    uia_tell(rig, number, window, probe).nothing();
 }
 
 /// The listener tells of a UI Automation focus on control `number` in
@@ -141,7 +140,6 @@ fn uia_focus(
 #[track_caller]
 fn uia_tell(
     rig: &mut Rig,
-    follow: RequestNumber,
     number: u64,
     window: TellWindow,
     probe: Option<bool>,
@@ -170,7 +168,7 @@ fn uia_tell(
         checked: Some(checked),
         ..fixtures::tell(EventKind::UiaFocus, number)
     };
-    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
+    rig.heard(tell)
 }
 
 /// The application answers the provider read of [`WINDOW`] with its probe,
@@ -200,8 +198,8 @@ const COMMITTED: [&str; 2] = ["ask 40 Follow", "cut"];
 
 #[test]
 fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
-    let (mut rig, follow) = rig();
-    let watch = inside_the_focus(&mut rig, follow);
+    let mut rig = rig();
+    let watch = inside_the_focus(&mut rig);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     // The listener's walk ends at an MSAA window: its outpost completes it,
     // before any pump.
@@ -229,8 +227,8 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
 
 /// Commits control 1, its listener's ancestors `listener` (the second with
 /// no runtime id), then the outpost's MSAA ancestors 5 and 6 of window 5.
-fn completed(rig: &mut Rig, follow: RequestNumber) {
-    assert_eq!(focuses(rig, follow, 1, 1), ["ask Listener Read Ancestors"]);
+fn completed(rig: &mut Rig) {
+    assert_eq!(focuses(rig, 1, 1), ["ask Listener Read Ancestors"]);
     let mut unnamed = control(3, 1);
     for answer in &mut unnamed.values.0 {
         if answer.id == PropertyId::RuntimeId {
@@ -263,8 +261,8 @@ fn completed(rig: &mut Rig, follow: RequestNumber) {
 
 #[test]
 fn an_msaa_ancestor_is_known_by_its_node_and_an_element_by_its_runtime_id() {
-    let (mut rig, follow) = rig();
-    completed(&mut rig, follow);
+    let mut rig = rig();
+    completed(&mut rig);
     let kept = rig.read(|core| core.focus().kept_ids());
     assert_eq!(
         kept,
@@ -276,7 +274,7 @@ fn an_msaa_ancestor_is_known_by_its_node_and_an_element_by_its_runtime_id() {
         ]
     );
     assert_eq!(
-        focuses(&mut rig, follow, 4, 1),
+        focuses(&mut rig, 4, 1),
         ["ask Listener Read Ancestors"]
     );
     // The focus and control 2 by their runtime ids; control 3, which the
@@ -291,8 +289,8 @@ fn an_msaa_ancestor_is_known_by_its_node_and_an_element_by_its_runtime_id() {
 
 #[test]
 fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
-    let (mut rig, follow) = rig();
-    completed(&mut rig, follow);
+    let mut rig = rig();
+    completed(&mut rig);
     assert!(!held(&mut rig).detached);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
@@ -326,45 +324,45 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
 
 #[test]
 fn a_ui_automation_focus_whose_windows_class_says_msaa_never_waits_as_a_focus() {
-    let (mut rig, follow) = rig();
+    let mut rig = rig();
     // A focus job waits for its read, so a focus told now would wait.
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
     let edit = fixtures::window_of_class(WINDOW, "Edit");
-    uia_focus(&mut rig, follow, 7, edit, None);
+    uia_focus(&mut rig, 7, edit, None);
     assert!(!rig.driver.core().focus_waits());
 }
 
 #[test]
 fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus() {
-    let (mut rig, follow) = rig();
+    let mut rig = rig();
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
-    msaa_focus(&mut rig, follow, client(0), "RAIL_WINDOW").nothing();
+    msaa_focus(&mut rig, client(0), "RAIL_WINDOW").nothing();
     assert!(!rig.driver.core().focus_waits());
 }
 
 #[test]
 fn a_ui_automation_focus_with_no_window_is_not_native() {
-    let (mut rig, follow) = rig();
-    uia_focus(&mut rig, follow, 7, TellWindow::NoWindow, Some(true));
+    let mut rig = rig();
+    uia_focus(&mut rig, 7, TellWindow::NoWindow, Some(true));
 }
 
 #[test]
 fn a_ui_automation_focus_is_judged_by_its_probe_when_no_verdict_stands_and_the_probe_stands() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     let undecided = || fixtures::window_of_class(WINDOW, UNDECIDED);
     // No provider: not native, and the verdict is written.
-    uia_focus(&mut rig, follow, 7, undecided(), Some(false));
+    uia_focus(&mut rig, 7, undecided(), Some(false));
     // The MSAA focus that follows is read with no provider read of its own,
     // and its walk is sent the verdict.
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read Ancestors"]
     );
     let verdicts = rig.verdicts.clone().expect("a walk");
@@ -376,10 +374,10 @@ fn a_ui_automation_focus_is_judged_by_its_probe_when_no_verdict_stands_and_the_p
 
 #[test]
 fn a_ui_automation_focus_whose_window_has_neither_verdict_nor_probe_is_not_native() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
-    uia_focus(&mut rig, follow, 7, undecided, None);
+    uia_focus(&mut rig, 7, undecided, None);
 }
 
 /// "Versions judged": the MSAA focus's provider read finds no provider, and
@@ -388,15 +386,14 @@ fn a_ui_automation_focus_whose_window_has_neither_verdict_nor_probe_is_not_nativ
 /// other dropped.
 #[test]
 fn both_focuses_of_one_change_are_judged_by_one_verdict() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
     uia_focus(
         &mut rig,
-        follow,
         7,
         fixtures::window_of_class(WINDOW, UNDECIDED),
         Some(true),
@@ -420,15 +417,15 @@ fn both_focuses_of_one_change_are_judged_by_one_verdict() {
 
 #[test]
 fn an_msaa_focus_in_a_ui_automation_window_ends_at_its_provider_read() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
     provider(&mut rig, true, 0).nothing();
     // The verdict stands: the next ends with no read at all.
-    msaa_focus(&mut rig, follow, client(0), UNDECIDED).nothing();
+    msaa_focus(&mut rig, client(0), UNDECIDED).nothing();
 }
 
 /// A verdict stands half a second from its probe's start, as NVDA's stands
@@ -437,10 +434,10 @@ fn an_msaa_focus_in_a_ui_automation_window_ends_at_its_provider_read() {
 /// job, and leaves nothing standing for the next focus, which asks again.
 #[test]
 fn a_verdict_stands_from_its_probes_start() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
     rig.pass(Duration::from_millis(600)).nothing();
@@ -458,7 +455,7 @@ fn a_verdict_stands_from_its_probes_start() {
         COMMITTED
     );
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(4), UNDECIDED),
+        msaa_focus(&mut rig, client(4), UNDECIDED),
         ["ask 40 Read"]
     );
 }
@@ -468,11 +465,11 @@ fn a_verdict_stands_from_its_probes_start() {
 /// the wait, and the focus is committed.
 #[test]
 fn a_verdict_that_ends_while_a_focus_is_read_judged_it_for_the_whole_job() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     // A verdict of UI Automation on the window, standing from 0.
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
     provider(&mut rig, true, 0).nothing();
@@ -480,7 +477,7 @@ fn a_verdict_that_ends_while_a_focus_is_read_judged_it_for_the_whole_job() {
     rig.pass(Duration::from_millis(490)).nothing();
     let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
     assert_eq!(
-        uia_tell(&mut rig, follow, 7, undecided, Some(true)),
+        uia_tell(&mut rig, 7, undecided, Some(true)),
         ["ask Listener Read Ancestors"]
     );
     // The verdict ends while the read waits.
@@ -498,17 +495,17 @@ fn a_verdict_that_ends_while_a_focus_is_read_judged_it_for_the_whole_job() {
 /// focus, after its read.
 #[test]
 fn a_verdict_that_ends_while_the_programs_focus_is_asked_judged_it_for_the_whole_job() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
     provider(&mut rig, true, 0).nothing();
     rig.pass(Duration::from_millis(480)).nothing();
     let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
     assert_eq!(
-        uia_tell(&mut rig, follow, 7, undecided, Some(true)),
+        uia_tell(&mut rig, 7, undecided, Some(true)),
         ["ask Listener Read Ancestors"]
     );
     // The read is answered while the verdict stands, and the find after it
@@ -528,10 +525,10 @@ fn a_verdict_that_ends_while_the_programs_focus_is_asked_judged_it_for_the_whole
 /// writing no verdict, so the next focus asks again.
 #[test]
 fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
     let missing = PropertyAnswer {
@@ -541,7 +538,7 @@ fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict
     let read = fixtures::node_read(50, WINDOW, PropertyValues(vec![missing]));
     answers(&mut rig, vec![Done::Read(read)]).nothing();
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
 }
@@ -564,9 +561,9 @@ fn probed_walk(rig: &Rig, ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
 
 /// An MSAA focus in [`WINDOW`], whose class decides nothing, is read with no
 /// provider read of its own: a verdict on the window stands.
-fn a_verdict_stands(rig: &mut Rig, follow: RequestNumber) {
+fn a_verdict_stands(rig: &mut Rig) {
     assert_eq!(
-        msaa_focus(rig, follow, client(5), UNDECIDED),
+        msaa_focus(rig, client(5), UNDECIDED),
         ["ask 40 Read Ancestors"]
     );
 }
@@ -575,10 +572,10 @@ fn a_verdict_stands(rig: &mut Rig, follow: RequestNumber) {
 /// it as the window's verdict.
 #[test]
 fn the_probe_of_the_listeners_walk_is_written() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
     let walk = probed_walk(&rig, Vec::new(), WalkEnd::Top);
@@ -591,16 +588,16 @@ fn the_probe_of_the_listeners_walk_is_written() {
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
-    a_verdict_stands(&mut rig, follow);
+    a_verdict_stands(&mut rig);
 }
 
 /// The outpost's completion carries a probe of a window it crossed.
 #[test]
 fn the_probe_of_the_outposts_completion_is_written() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(
@@ -612,16 +609,16 @@ fn the_probe_of_the_outposts_completion_is_written() {
         answers(&mut rig, vec![Done::Read(control(8, 1)), walked]),
         ["cut"]
     );
-    a_verdict_stands(&mut rig, follow);
+    a_verdict_stands(&mut rig);
 }
 
 /// An MSAA focus's walk carries a probe of a window it crossed.
 #[test]
 fn the_probe_of_an_msaa_focuss_walk_is_written() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), "Edit"),
+        msaa_focus(&mut rig, client(0), "Edit"),
         ["ask 40 Read Ancestors"]
     );
     let walked = probed_walk(&rig, Vec::new(), WalkEnd::Top);
@@ -632,16 +629,16 @@ fn the_probe_of_an_msaa_focuss_walk_is_written() {
         ),
         COMMITTED
     );
-    a_verdict_stands(&mut rig, follow);
+    a_verdict_stands(&mut rig);
 }
 
 /// An MSAA focus's ancestors are kept by their nodes, as the completion's
 /// are, so a later walk meets them.
 #[test]
 fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
-    let (mut rig, follow) = rig();
+    let mut rig = rig();
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), "Edit"),
+        msaa_focus(&mut rig, client(0), "Edit"),
         ["ask 40 Read Ancestors"]
     );
     let walked = vec![ancestor(5, WINDOW, false)];
@@ -662,11 +659,10 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
 /// A process's exit drops its record, and the verdicts it held with it.
 #[test]
 fn an_applications_exit_drops_its_verdicts() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     uia_focus(
         &mut rig,
-        follow,
         7,
         fixtures::window_of_class(WINDOW, UNDECIDED),
         Some(false),
@@ -681,17 +677,17 @@ fn an_applications_exit_drops_its_verdicts() {
         })
     };
     assert_eq!(standing(&mut rig), Some(verbatim_model::Backend::Msaa));
-    let exited = Item::ProcessExited(fixtures::RUN);
-    assert_eq!(rig.item(Peer::Listener, follow, exited), ["close gone"]);
+    let exited = FromListener::ProcessExited(fixtures::RUN);
+    assert_eq!(rig.tells(exited), ["close gone"]);
     assert_eq!(standing(&mut rig), None);
 }
 
 /// Commits the MSAA focus on `ids`, in a window whose class says MSAA, its
 /// object read as node `number`.
 #[track_caller]
-fn takes(rig: &mut Rig, follow: RequestNumber, ids: MsaaIds, number: u64) -> Did {
+fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
     assert_eq!(
-        msaa_focus(rig, follow, ids, "Edit"),
+        msaa_focus(rig, ids, "Edit"),
         ["ask 40 Read Ancestors"]
     );
     answers(
@@ -705,9 +701,9 @@ fn takes(rig: &mut Rig, follow: RequestNumber, ids: MsaaIds, number: u64) -> Did
 
 #[test]
 fn an_msaa_focus_that_repeats_the_last_one_accepted_is_dropped_after_its_read() {
-    let (mut rig, follow) = rig();
-    assert_eq!(takes(&mut rig, follow, client(0), 20), COMMITTED);
-    assert_eq!(takes(&mut rig, follow, client(0), 21), [""; 0]);
+    let mut rig = rig();
+    assert_eq!(takes(&mut rig, client(0), 20), COMMITTED);
+    assert_eq!(takes(&mut rig, client(0), 21), [""; 0]);
 }
 
 /// The review's list sequence: a list's focus on its item 3 is taken, and
@@ -715,23 +711,23 @@ fn an_msaa_focus_that_repeats_the_last_one_accepted_is_dropped_after_its_read() 
 /// gives a deleted item's child id to the next item.
 #[test]
 fn a_focus_redirected_to_the_child_last_accepted_is_no_repeat() {
-    let (mut rig, follow) = rig();
-    assert_eq!(takes(&mut rig, follow, client(3), 20), COMMITTED);
+    let mut rig = rig();
+    assert_eq!(takes(&mut rig, client(3), 20), COMMITTED);
     let again = [COMMITTED.as_slice(), &["cancel 40 Withdrawn"]].concat();
-    assert_eq!(takes(&mut rig, follow, client(3), 21), again);
+    assert_eq!(takes(&mut rig, client(3), 21), again);
 }
 
 #[test]
 fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
+    let mut rig = rig();
+    first(&mut rig);
     assert_eq!(
-        takes(&mut rig, follow, client(0), 20),
+        takes(&mut rig, client(0), 20),
         ["ask 40 Follow", "cut", "cancel 40 Withdrawn"]
     );
     // Control 1 again, which the listener's check says still has the focus.
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
 }
@@ -741,9 +737,9 @@ fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
 #[test]
 fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focused() {
     for (focused, taken) in [(false, &[][..]), (true, &COMMITTED[..])] {
-        let (mut rig, follow) = rig();
+        let mut rig = rig();
         assert_eq!(
-            msaa_focus(&mut rig, follow, client(0), "Edit"),
+            msaa_focus(&mut rig, client(0), "Edit"),
             ["ask 40 Read Ancestors"]
         );
         let walked = vec![ancestor(5, WINDOW, focused)];
@@ -762,10 +758,10 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
 #[test]
 fn an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live() {
     for still in [false, true] {
-        let (mut rig, follow) = rig();
-        first(&mut rig, follow);
+        let mut rig = rig();
+        first(&mut rig);
         assert_eq!(
-            msaa_focus(&mut rig, follow, client(3), "Edit"),
+            msaa_focus(&mut rig, client(3), "Edit"),
             ["ask 40 Read Ancestors"]
         );
         assert_eq!(
@@ -800,9 +796,9 @@ fn an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live() {
 
 #[test]
 fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
-    let (mut rig, follow) = rig();
+    let mut rig = rig();
     assert_eq!(
-        focuses(&mut rig, follow, 1, 1),
+        focuses(&mut rig, 1, 1),
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(hears(&mut rig, 1, 1, &[2], WalkEnd::Top), ["ask 40 Read"]);
@@ -813,10 +809,10 @@ fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
 /// standing then, is taken though that verdict ends while its walk is read.
 #[test]
 fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_during_its_walk() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read Ancestors"]);
@@ -826,7 +822,7 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     ];
     assert_eq!(answers(&mut rig, taken), COMMITTED);
     rig.pass(Duration::from_millis(490)).nothing();
-    a_verdict_stands(&mut rig, follow);
+    a_verdict_stands(&mut rig);
     rig.pass(Duration::from_millis(20)).nothing();
     let taken = vec![
         Done::Read(object(21, client(5), true)),
@@ -844,17 +840,17 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
 /// judged it ended while the completion waited.
 #[test]
 fn a_ui_automation_focus_whose_completion_fails_keeps_its_first_turns_judgement() {
-    let (mut rig, follow) = rig();
-    told_of(&mut rig, follow);
+    let mut rig = rig();
+    told_of(&mut rig);
     assert_eq!(
-        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        msaa_focus(&mut rig, client(0), UNDECIDED),
         ["ask 40 Read"]
     );
     provider(&mut rig, true, 0).nothing();
     rig.pass(Duration::from_millis(480)).nothing();
     let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
     assert_eq!(
-        uia_tell(&mut rig, follow, 7, undecided, None),
+        uia_tell(&mut rig, 7, undecided, None),
         ["ask Listener Read Ancestors"]
     );
     assert_eq!(

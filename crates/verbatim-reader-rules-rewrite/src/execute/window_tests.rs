@@ -25,7 +25,7 @@ use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::event::{NotHeard, uia_cache, uia_heard};
 use crate::platform::{
-    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit,
     TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::run::Run;
@@ -535,12 +535,17 @@ impl Platform for Faulty {
     fn take_focus(&mut self, object: &Object) -> Call<()> {
         self.world.take_focus(object)
     }
+    fn register_desktop(&mut self) -> Call<()> {
+        self.world.register_desktop()
+    }
     fn register(
         &mut self,
         number: verbatim_model::peer::RequestNumber,
-        source: Source<'_, Element>,
+        element: &Element,
+        window: WindowHandle,
+        group: verbatim_model::request::FollowGroup,
     ) -> Call<()> {
-        self.world.register(number, source)
+        self.world.register(number, element, window, group)
     }
     fn unregister(&mut self, number: verbatim_model::peer::RequestNumber) {
         self.world.unregister(number);

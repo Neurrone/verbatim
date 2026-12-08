@@ -163,7 +163,7 @@ mod sim {
     /// pending, reads with `after` and then acts, as [`carried`] runs it.
     fn defects(before: fn(&Cx), changes: bool, after: fn(&Cx), which: usize) -> Vec<Defect> {
         let mut rig = Rig::new();
-        let follow = rig.listening();
+        rig.listening();
         rig.up(APP);
         assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
         rig.probe(move |mut cx| async move {
@@ -175,10 +175,10 @@ mod sim {
         })
         .nothing();
         if changes {
-            rig.tell(follow, EventKind::NameChange, 1).nothing();
+            rig.tell(EventKind::NameChange, 1).nothing();
         }
-        let answer = fixtures::ended(rig.last(APP), activated());
-        let answer = Input::Answer(rig.generation(APP), answer);
+        let answer = fixtures::outpost(fixtures::ended(rig.last(APP), activated()));
+        let answer = Input::Outpost(rig.generation(APP), answer);
         let effects = rig.driver.step(answer, rig.now).into_iter();
         let found = effects.filter_map(|effect| match effect {
             Effect::Log(Decision::Defect(defect)) => Some(defect),

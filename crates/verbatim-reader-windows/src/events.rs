@@ -322,13 +322,14 @@ const fn group(group: FollowGroup) -> Group {
 }
 
 /// Opens the desktop's registration, the listener's, as `number`.
-pub(crate) fn register_desktop(
-    hearing: &Hearing,
-    number: RequestNumber,
-) -> windows::core::Result<()> {
+pub(crate) fn register_desktop(hearing: &Hearing) -> windows::core::Result<()> {
     let parts = desktop_parts(hearing);
-    verbatim_uia::Registration::open(number.0.get(), parts, Scope::Desktop, Group::Base)
+    verbatim_uia::Registration::open(DESKTOP_KEY, parts, Scope::Desktop, Group::Base)
 }
+
+/// The key of the listener's one desktop registration, made at its start:
+/// no follow's, whose request numbers are never 0.
+const DESKTOP_KEY: u64 = 0;
 
 /// Opens an outpost's follow of `element`, in nearest window `window`, as
 /// `number`.

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::{
-    Id, IdRef, Item, Keeper, Node, NodeWindow, Part, PeerGeneration, ProcessKey, ProcessRun,
+    FromListener, Id, IdRef, Keeper, Node, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
     ProgramOf, ServedBy, Tell, Told, fixtures, step,
 };
 use verbatim_model::property::RuntimeId;
@@ -51,14 +51,10 @@ fn told(reader: PeerGeneration, object: Told) -> Tell {
         created: 1,
     });
     tell.object = object;
-    let item = Item::Event(Box::new(tell));
-    let heard = fixtures::item(fixtures::request(1), 1, item).parse(reader, None, &mut Vec::new());
-    match heard.part {
-        Part::Item {
-            item: Item::Event(tell),
-            ..
-        } => *tell,
-        part => panic!("{part:?}"),
+    let heard = FromListener::Event(Box::new(tell));
+    match heard.parse(reader, None, &mut Vec::new()) {
+        FromListener::Event(tell) => *tell,
+        message => panic!("{message:?}"),
     }
 }
 
@@ -223,14 +219,14 @@ fn closes(told: usize) -> Rig {
         _ => ([closed, &["open 40"], &[]], &[]),
     };
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     rig.unopenable.insert(40);
     rig.lingering.insert(rig.generation(APP));
     for (place, step) in steps.into_iter().enumerate() {
         if place == told {
-            let exited = Item::ProcessExited(fixtures::RUN);
-            assert_eq!(rig.item(Peer::Listener, follow, exited), tells, "{told}");
+            let exited = FromListener::ProcessExited(fixtures::RUN);
+            assert_eq!(rig.tells(exited), tells, "{told}");
         }
         assert_eq!(step(&mut rig), runs[place], "{told} {place}");
     }
@@ -245,14 +241,14 @@ fn closes(told: usize) -> Rig {
 #[test]
 fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
-    let exited = Item::ProcessExited(fixtures::RUN);
+    let exited = FromListener::ProcessExited(fixtures::RUN);
     assert_eq!(
-        rig.item(Peer::Listener, follow, exited),
+        rig.tells(exited),
         ["close gone", "say NotThere"]
     );
     assert_eq!(rig.decisions, [Decision::Ended(APP, outpost)]);
@@ -268,7 +264,7 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
 #[test]
 fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let outpost = rig.generation(APP);
@@ -277,8 +273,8 @@ fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
         rig.step(Input::PipeEnded(outpost)),
         ["close gone", "say ReaderEnded"]
     );
-    let exited = Item::ProcessExited(fixtures::RUN);
-    rig.item(Peer::Listener, follow, exited).nothing();
+    let exited = FromListener::ProcessExited(fixtures::RUN);
+    rig.tells(exited).nothing();
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
@@ -331,7 +327,7 @@ fn a_reader_that_hangs_as_it_starts_is_ended_and_run_again() {
 #[test]
 fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
     let mut rig = Rig::new();
-    let _follow = rig.listening();
+    rig.listening();
     assert_eq!(rig.does(|cx| cx.serve(APP)), RUNS_APP);
     let started = rig.generation(APP);
     rig.silent.insert(started);
@@ -349,7 +345,7 @@ fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
 #[test]
 fn a_ready_reader_told_of_as_launched_is_not_ended() {
     let mut rig = Rig::new();
-    let _follow = rig.listening();
+    rig.listening();
     rig.up(APP);
     let app = rig.generation(APP);
     rig.step(Input::Launched(app, Pid(1))).nothing();

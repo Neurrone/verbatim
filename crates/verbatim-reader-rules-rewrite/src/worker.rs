@@ -2,41 +2,69 @@
 //! platform. It decides nothing.
 
 use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
-use verbatim_model::peer::{Id, RequestNumber};
+use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 use verbatim_model::request::FollowGroup;
 
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::event::{CheckedEvent, EventCheck};
-use crate::execute::{Segment, of_worker};
-use crate::platform::{Call, Platform, Source, Transit};
-use crate::run::{FollowedElement, Found, Run};
+use crate::execute::{self, Segment, of_worker};
+use crate::platform::{Call, Platform, Transit};
+use crate::run::{FollowedElement, Found, Opened, Run};
 
 /// A job.
 #[derive(Debug)]
 pub enum Job<E> {
     /// Run a batch's next steps.
-    Steps(Run<E>),
+    Steps(Run),
     /// Look for a key's effect, which the batch's next step waits for, and
     /// run the steps after it once it shows.
-    Look(Run<E>, Look),
+    Look(Run, Look),
     /// Make the calls an event's handler makes at its delivery.
     Check(Box<EventCheck<E>>),
-    /// Register for events, under a follow's number.
-    Register(RequestNumber, Registering<E>),
+    /// Find what a follow registers on.
+    Open(Opening),
+    /// Register the listener's events of the whole desktop, at its start.
+    RegisterDesktop,
+    /// Register for events of elements, each with its nearest window, for a
+    /// group, under a follow's number.
+    Register(RequestNumber, Vec<FollowedElement<E>>, FollowGroup),
     /// Remove a follow's registration.
     Unregister(RequestNumber),
     /// Release the worker's objects, and elements no worker keeps.
     Release(Vec<Id>, Vec<Transit<E>>),
 }
 
-/// What a registration is on.
+/// A follow to open: what it follows, and the ids it names, which the root
+/// lends the worker.
 #[derive(Debug)]
-pub enum Registering<E> {
-    /// The desktop.
-    Desktop,
-    /// Elements, each with its nearest window, for a group.
-    Elements(Vec<FollowedElement<E>>, FollowGroup),
+pub struct Opening {
+    /// Its request.
+    pub number: RequestNumber,
+    /// What it follows.
+    pub follow: Follow,
+    /// The ids it names.
+    ids: Vec<Id>,
+}
+
+impl Opening {
+    /// The opening of the follow `number`.
+    #[must_use]
+    pub fn new(number: RequestNumber, mut follow: Follow) -> Self {
+        let mut ids = Vec::new();
+        follow.names_ids(&mut |named| ids.push(named.id()));
+        Self {
+            number,
+            follow,
+            ids,
+        }
+    }
+
+    /// The ids it names.
+    #[must_use]
+    pub fn ids(&self) -> &[Id] {
+        &self.ids
+    }
 }
 
 /// How a check for a key's effect looks.
@@ -52,10 +80,14 @@ pub struct Look {
 #[derive(Debug)]
 pub enum Outcome<E> {
     /// A batch, some steps further on.
-    Ran(Run<E>),
+    Ran(Run),
     /// An event's facts.
     Checked(Box<CheckedEvent<E>>),
-    /// Whether a registration was made.
+    /// What a follow found to register on, or how it ended.
+    Opened(RequestNumber, Result<Opened<E>, StepOutcome>),
+    /// Whether the desktop's registration was made.
+    DesktopRegistered(Call<()>),
+    /// Whether a follow's registration was made.
     Registered(RequestNumber, Call<()>),
     /// Nothing to tell.
     Done,
@@ -120,17 +152,17 @@ impl<P: Platform> Worker<P> {
                 Outcome::Ran(run)
             }
             Job::Check(check) => Outcome::Checked(Box::new(check.run(&mut self.platform, &names))),
-            Job::Register(number, on) => {
-                let made = match on {
-                    Registering::Desktop => self.platform.register(number, Source::Desktop),
-                    Registering::Elements(elements, group) => {
-                        elements.into_iter().try_for_each(|followed| {
-                            let element = followed.element.arrive();
-                            let source = Source::Element(&element, followed.window, group);
-                            self.platform.register(number, source)
-                        })
-                    }
-                };
+            Job::Open(opening) => {
+                let opened = execute::open(&mut self.platform, &self.arena, &names, &opening.follow);
+                Outcome::Opened(opening.number, opened)
+            }
+            Job::RegisterDesktop => Outcome::DesktopRegistered(self.platform.register_desktop()),
+            Job::Register(number, elements, group) => {
+                let made = elements.into_iter().try_for_each(|followed| {
+                    let element = followed.element.arrive();
+                    self.platform
+                        .register(number, &element, followed.window, group)
+                });
                 Outcome::Registered(number, made)
             }
             Job::Unregister(number) => {
@@ -145,7 +177,7 @@ impl<P: Platform> Worker<P> {
         }
     }
 
-    fn steps(&mut self, mut run: Run<P::Element>, names: &Names<P::Element>) -> Run<P::Element> {
+    fn steps(&mut self, mut run: Run, names: &Names<P::Element>) -> Run {
         if run.next().is_some_and(of_worker) {
             let arena = &mut self.arena;
             let run = &mut run;
