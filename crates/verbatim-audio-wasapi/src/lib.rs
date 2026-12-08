@@ -41,6 +41,7 @@
 // (`docs/design/lints-and-unsafe.md`, section 5).
 #![allow(unsafe_code)]
 
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -50,7 +51,7 @@ use verbatim_audio::{
     AudioDevice, AudioError, ClockReading, CondvarSignal, DeviceFormat, DeviceNotices, Signal,
     Waker,
 };
-use windows::Win32::Foundation::{CloseHandle, HANDLE, RPC_E_CHANGED_MODE};
+use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE};
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient,
@@ -94,21 +95,23 @@ fn device_error(context: &str, error: &windows::core::Error) -> AudioError {
 }
 
 /// An auto-reset event handle, closed on drop. Waiting and signalling are
-/// thread-safe, which is what lets the waker run on any thread.
-struct Event(HANDLE);
-
-// SAFETY: the handle is a kernel event object, which may be waited on,
-// signalled, and closed from any thread.
-unsafe impl Send for Event {}
-// SAFETY: as above; waiting and signalling are thread-safe operations.
-unsafe impl Sync for Event {}
+/// thread-safe, which is what lets the waker run on any thread: the
+/// standard library's `OwnedHandle` is `Send` and `Sync` for that reason,
+/// so this type is too, with no claim of its own.
+struct Event(OwnedHandle);
 
 impl Event {
     fn new() -> Result<Self, AudioError> {
         // SAFETY: an unnamed auto-reset event with default security.
-        unsafe { CreateEventW(None, false, false, PCWSTR::null()) }
-            .map(Self)
-            .map_err(|error| device_error("create event", &error))
+        let event = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }
+            .map_err(|error| device_error("create event", &error))?;
+        // SAFETY: the handle was just created, and nothing else owns it.
+        Ok(Self(unsafe { OwnedHandle::from_raw_handle(event.0) }))
+    }
+
+    /// The handle, for a call; it stays owned here.
+    fn raw(&self) -> HANDLE {
+        HANDLE(self.0.as_raw_handle())
     }
 }
 
@@ -118,22 +121,13 @@ impl Signal for Event {
     fn set(&self) {
         // SAFETY: signalling an event this object owns.
         unsafe {
-            let _ = SetEvent(self.0);
+            let _ = SetEvent(self.raw());
         }
     }
 
     fn wait(&self) {
         // SAFETY: waiting on an event this object owns.
-        let _ = unsafe { WaitForSingleObject(self.0, INFINITE) };
-    }
-}
-
-impl Drop for Event {
-    fn drop(&mut self) {
-        // SAFETY: the handle is owned and closed once.
-        unsafe {
-            let _ = CloseHandle(self.0);
-        }
+        let _ = unsafe { WaitForSingleObject(self.raw(), INFINITE) };
     }
 }
 
@@ -460,7 +454,7 @@ impl WasapiDevice {
         let event = Event::new()?;
         // SAFETY: as above; the event outlives the client, as `Stream`'s
         // field order ensures.
-        unsafe { client.SetEventHandle(event.0) }
+        unsafe { client.SetEventHandle(event.raw()) }
             .map_err(|error| open_error("set the render event", &error))?;
         // SAFETY: as above.
         let buffer_frames = unsafe { client.GetBufferSize() }
@@ -511,7 +505,7 @@ fn waker(wake: &Arc<Event>) -> Waker {
     Arc::new(move || {
         // SAFETY: signalling an event this closure keeps alive.
         unsafe {
-            let _ = SetEvent(wake.0);
+            let _ = SetEvent(wake.raw());
         }
     })
 }
@@ -695,12 +689,16 @@ impl AudioDevice for WasapiDevice {
             Some(stream) if stream.running => {
                 // SAFETY: as above.
                 let _ = unsafe {
-                    WaitForMultipleObjects(&[stream.event.0, self.wake.0], false, timeout_ms)
+                    WaitForMultipleObjects(
+                        &[stream.event.raw(), self.wake.raw()],
+                        false,
+                        timeout_ms,
+                    )
                 };
             }
             Some(_) | None => {
                 // SAFETY: as above.
-                let _ = unsafe { WaitForSingleObject(self.wake.0, timeout_ms) };
+                let _ = unsafe { WaitForSingleObject(self.wake.raw(), timeout_ms) };
             }
         }
     }

@@ -39,6 +39,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -394,7 +395,7 @@ fn dispatch_request(
 /// direction; the module documentation explains why overlapped I/O, not a
 /// duplicated handle, keeps a pending read from blocking a write.
 struct RawPipe {
-    handle: HANDLE,
+    handle: OwnedHandle,
     /// Dedicated to `ConnectNamedPipe` (issued once, from the accept
     /// thread, before handoff, and waited on beside the server's
     /// [`ShutdownEvent`]) and every subsequent `ReadFile` (issued
@@ -402,26 +403,22 @@ struct RawPipe {
     /// per direction is required: overlapped operations on the same handle
     /// in different directions can be genuinely concurrent, and each needs
     /// its own completion signal.
-    read_event: HANDLE,
+    read_event: OwnedHandle,
     /// Dedicated to every `WriteFile`, issued serially from the
     /// connection's writer thread.
-    write_event: HANDLE,
+    write_event: OwnedHandle,
 }
 
-// SAFETY: `HANDLE` is a plain kernel handle value. `handle` is used from
-// two threads (the connection's reader and writer), but each issues only
-// its own direction of I/O (`ReadFile`/`ConnectNamedPipe` versus
-// `WriteFile`) with its own `OVERLAPPED`/event — Microsoft's documented
+// Each handle is an `OwnedHandle`, which the standard library makes `Send`
+// and `Sync`, so `RawPipe` is too with no claim of its own. `handle` is
+// used from two threads (the connection's reader and writer), each issuing
+// only its own direction of I/O (`ReadFile`/`ConnectNamedPipe` versus
+// `WriteFile`) with its own `OVERLAPPED` and event, Microsoft's documented
 // pattern for one handle shared by threads that each perform a different
-// kind of operation on it. `read_event` and `write_event` are likewise
-// used from exactly one of those threads each. `disconnect`
-// (`DisconnectNamedPipe`) is also called from the writer thread and from
-// `ControlServer`'s drop while a read is pending; that is sound, since the
-// call is thread-safe and the pending operations then complete with an
-// error, each waited for before its stack `OVERLAPPED` goes away.
-unsafe impl Send for RawPipe {}
-// SAFETY: as above.
-unsafe impl Sync for RawPipe {}
+// kind of operation on it. `disconnect` (`DisconnectNamedPipe`) is also
+// called from the writer thread and from `ControlServer`'s drop while a
+// read is pending; the pending operations then complete with an error,
+// each waited for before its stack `OVERLAPPED` goes away.
 
 /// How [`RawPipe::connect`] ended without an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,18 +432,33 @@ enum Connected {
 }
 
 impl RawPipe {
+    /// The pipe instance's handle, for a call; it stays owned here.
+    fn handle(&self) -> HANDLE {
+        HANDLE(self.handle.as_raw_handle())
+    }
+
+    /// The event of `ConnectNamedPipe` and the reads.
+    fn read_event(&self) -> HANDLE {
+        HANDLE(self.read_event.as_raw_handle())
+    }
+
+    /// The event of the writes.
+    fn write_event(&self) -> HANDLE {
+        HANDLE(self.write_event.as_raw_handle())
+    }
+
     /// Connects this instance, blocking the calling thread until a client
     /// attaches or `shutdown` is set. Uses `read_event` since it runs
     /// before handoff to the reader thread, which reuses the same event for
     /// its `ReadFile` calls.
     fn connect(&self, shutdown: &ShutdownEvent) -> windows::core::Result<Connected> {
         let mut overlapped = OVERLAPPED {
-            hEvent: self.read_event,
+            hEvent: self.read_event(),
             ..OVERLAPPED::default()
         };
         // SAFETY: `overlapped` stays valid until the connect has completed:
         // every path below that leaves it pending waits for it first.
-        let result = unsafe { ConnectNamedPipe(self.handle, Some(&raw mut overlapped)) };
+        let result = unsafe { ConnectNamedPipe(self.handle(), Some(&raw mut overlapped)) };
         match result {
             Ok(()) => return Ok(Connected::Client),
             Err(error) if error.code() == HRESULT::from_win32(ERROR_PIPE_CONNECTED.0) => {
@@ -460,15 +472,16 @@ impl RawPipe {
         // the shutdown and drops the client.
         // SAFETY: both handles are valid events: `read_event` is owned by
         // this instance, and `shutdown` is borrowed for the whole call.
-        let woke =
-            unsafe { WaitForMultipleObjects(&[self.read_event, shutdown.0], false, INFINITE) };
+        let woke = unsafe {
+            WaitForMultipleObjects(&[self.read_event(), shutdown.raw()], false, INFINITE)
+        };
         let mut transferred = 0u32;
         if woke == WAIT_OBJECT_0 {
             // SAFETY: `overlapped` is still valid, and the connect has
             // completed, so this does not wait.
             return unsafe {
                 GetOverlappedResult(
-                    self.handle,
+                    self.handle(),
                     &raw const overlapped,
                     &raw mut transferred,
                     false,
@@ -484,12 +497,12 @@ impl RawPipe {
         let wait_error =
             (woke != WAIT_EVENT(WAIT_OBJECT_0.0 + 1)).then(windows::core::Error::from_thread);
         // SAFETY: `overlapped` is the pending operation's own, still valid.
-        let _ = unsafe { CancelIoEx(self.handle, Some(&raw const overlapped)) };
+        let _ = unsafe { CancelIoEx(self.handle(), Some(&raw const overlapped)) };
         // SAFETY: as above; this blocks until the connect has completed or
         // been cancelled.
         let _ = unsafe {
             GetOverlappedResult(
-                self.handle,
+                self.handle(),
                 &raw const overlapped,
                 &raw mut transferred,
                 true,
@@ -500,7 +513,7 @@ impl RawPipe {
 
     fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
         let mut overlapped = OVERLAPPED {
-            hEvent: self.read_event,
+            hEvent: self.read_event(),
             ..OVERLAPPED::default()
         };
         // SAFETY: `buf` and `overlapped` are valid, exclusively-borrowed
@@ -509,7 +522,7 @@ impl RawPipe {
         // on this handle. The count comes from `GetOverlappedResult`, so
         // none is asked for here, as the documentation advises for an
         // overlapped read.
-        let result = unsafe { ReadFile(self.handle, Some(buf), None, Some(&raw mut overlapped)) };
+        let result = unsafe { ReadFile(self.handle(), Some(buf), None, Some(&raw mut overlapped)) };
         if let Err(error) = &result {
             if error.code() == HRESULT::from_win32(ERROR_BROKEN_PIPE.0) {
                 return Ok(0);
@@ -523,7 +536,7 @@ impl RawPipe {
         // may have already completed above) finishes.
         match unsafe {
             GetOverlappedResult(
-                self.handle,
+                self.handle(),
                 &raw const overlapped,
                 &raw mut transferred,
                 true,
@@ -538,7 +551,7 @@ impl RawPipe {
     fn write_all(&self, mut buf: &[u8]) -> io::Result<()> {
         while !buf.is_empty() {
             let mut overlapped = OVERLAPPED {
-                hEvent: self.write_event,
+                hEvent: self.write_event(),
                 ..OVERLAPPED::default()
             };
             // SAFETY: `buf` and `overlapped` are valid for the duration of
@@ -546,7 +559,7 @@ impl RawPipe {
             // is the only one that ever issues `WriteFile` on this handle.
             // The count comes from `GetOverlappedResult`, as for a read.
             let result =
-                unsafe { WriteFile(self.handle, Some(buf), None, Some(&raw mut overlapped)) };
+                unsafe { WriteFile(self.handle(), Some(buf), None, Some(&raw mut overlapped)) };
             if let Err(error) = &result
                 && error.code() != HRESULT::from_win32(ERROR_IO_PENDING.0)
             {
@@ -557,7 +570,7 @@ impl RawPipe {
             // (which may have already completed above) finishes.
             unsafe {
                 GetOverlappedResult(
-                    self.handle,
+                    self.handle(),
                     &raw const overlapped,
                     &raw mut transferred,
                     true,
@@ -577,23 +590,15 @@ impl RawPipe {
     fn disconnect(&self) {
         // SAFETY: `self.handle` is a valid named-pipe server handle.
         unsafe {
-            let _ = DisconnectNamedPipe(self.handle);
+            let _ = DisconnectNamedPipe(self.handle());
         }
     }
 }
 
 impl Drop for RawPipe {
     fn drop(&mut self) {
+        // Disconnected first; its handles then close as its fields drop.
         self.disconnect();
-        // `handle`, `read_event`, and `write_event` are all owned
-        // exclusively by this `RawPipe` and not used again after this
-        // point.
-        // SAFETY: as above.
-        let _ = unsafe { CloseHandle(self.handle) };
-        // SAFETY: as above.
-        let _ = unsafe { CloseHandle(self.read_event) };
-        // SAFETY: as above.
-        let _ = unsafe { CloseHandle(self.write_event) };
     }
 }
 
@@ -775,32 +780,19 @@ fn create_pipe_instance(
             "CreateNamedPipeW failed: {error:?}"
         )));
     }
+    // SAFETY: the handle was just created, and nothing else owns it.
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle.0) };
 
-    let create_event = || -> io::Result<HANDLE> {
+    let create_event = || -> io::Result<OwnedHandle> {
         // SAFETY: manual-reset, initially-unsignaled, unnamed event; no
         // preconditions.
-        unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(io::Error::other)
+        let event =
+            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(io::Error::other)?;
+        // SAFETY: the event was just created, and nothing else owns it.
+        Ok(unsafe { OwnedHandle::from_raw_handle(event.0) })
     };
-    let read_event = match create_event() {
-        Ok(event) => event,
-        Err(error) => {
-            // SAFETY: `handle` is not used again on this path.
-            unsafe {
-                let _ = CloseHandle(handle);
-            }
-            return Err(error);
-        }
-    };
-    let write_event = match create_event() {
-        Ok(event) => event,
-        Err(error) => {
-            // SAFETY: `handle` is not used again on this path.
-            let _ = unsafe { CloseHandle(handle) };
-            // SAFETY: nor is `read_event`.
-            let _ = unsafe { CloseHandle(read_event) };
-            return Err(error);
-        }
-    };
+    let read_event = create_event()?;
+    let write_event = create_event()?;
 
     Ok(RawPipe {
         handle,
@@ -966,42 +958,37 @@ fn accept_loop(
 /// The manual-reset event that stops the accept thread. Once set it stays
 /// set, so a connect issued after it was set ends at once, and one pending
 /// when it is set ends then.
-struct ShutdownEvent(HANDLE);
-
-// SAFETY: `HANDLE` is a plain kernel handle value, and setting, testing,
-// and waiting on an event are thread-safe.
-unsafe impl Send for ShutdownEvent {}
-// SAFETY: as above.
-unsafe impl Sync for ShutdownEvent {}
+/// Setting, testing and waiting on an event are thread-safe, which is why
+/// the standard library's `OwnedHandle` is `Send` and `Sync`.
+struct ShutdownEvent(OwnedHandle);
 
 impl ShutdownEvent {
     fn new() -> io::Result<Self> {
         // SAFETY: manual-reset, initially-unsignaled, unnamed event; no
         // preconditions.
-        unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
-            .map(Self)
-            .map_err(io::Error::other)
+        let event =
+            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(io::Error::other)?;
+        // SAFETY: the event was just created, and nothing else owns it.
+        Ok(Self(unsafe { OwnedHandle::from_raw_handle(event.0) }))
+    }
+
+    /// The event, for a call; it stays owned here.
+    fn raw(&self) -> HANDLE {
+        HANDLE(self.0.as_raw_handle())
     }
 
     fn set(&self) {
-        // SAFETY: `self.0` is a valid event handle owned by `self`.
-        if let Err(error) = unsafe { SetEvent(self.0) } {
+        // SAFETY: the event is valid while `self` owns it.
+        if let Err(error) = unsafe { SetEvent(self.raw()) } {
             warn!(%error, "failed to set the control-plane shutdown event");
         }
     }
 
     fn is_set(&self) -> bool {
-        // SAFETY: `self.0` is a valid event handle; a zero timeout only
-        // tests it.
-        let state = unsafe { WaitForSingleObject(self.0, 0) };
+        // SAFETY: the event is valid while `self` owns it; a zero timeout
+        // only tests it.
+        let state = unsafe { WaitForSingleObject(self.raw(), 0) };
         state == WAIT_OBJECT_0
-    }
-}
-
-impl Drop for ShutdownEvent {
-    fn drop(&mut self) {
-        // SAFETY: `self.0` is owned by `self` and not used again.
-        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 

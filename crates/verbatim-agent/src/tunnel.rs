@@ -21,12 +21,13 @@
 
 use std::io::{self, BufReader, Read, Write as _};
 use std::net::{Shutdown, TcpStream};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::thread;
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED,
-    ERROR_PIPE_NOT_CONNECTED, HANDLE, WAIT_EVENT, WAIT_OBJECT_0,
+    ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, ERROR_PIPE_NOT_CONNECTED, HANDLE,
+    WAIT_EVENT, WAIT_OBJECT_0,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_MODE,
@@ -157,24 +158,20 @@ impl std::fmt::Display for PipeEnd {
 
 /// A client-opened named pipe handle, read and written from two dedicated
 /// threads via overlapped I/O (see this module's doc comment).
+///
+/// Each handle is an `OwnedHandle`, which the standard library makes `Send`
+/// and `Sync`, so the pipe is too with no claim of its own. `handle` is used
+/// from two threads, each issuing only its own direction of I/O (`ReadFile`
+/// versus `WriteFile`) with its own event, as `verbatim_control::server`'s
+/// `RawPipe` does; `stop_event` is only signalled and waited on.
 pub(crate) struct OverlappedPipe {
-    handle: HANDLE,
-    read_event: HANDLE,
-    write_event: HANDLE,
+    handle: OwnedHandle,
+    read_event: OwnedHandle,
+    write_event: OwnedHandle,
     /// Manual-reset and never reset: once [`stop`](Self::stop) signals it,
     /// every read or write in progress or issued later ends promptly.
-    stop_event: HANDLE,
+    stop_event: OwnedHandle,
 }
-
-// SAFETY: `handle` is used from two threads, but each issues only its own
-// direction of I/O (`ReadFile` versus `WriteFile`) with its own event —
-// the same documented-safe pattern `verbatim_control::server`'s `RawPipe`
-// uses. `read_event` and `write_event` are each used from exactly one of
-// those threads; `stop_event` is only signalled and waited on, which any
-// thread may do.
-unsafe impl Send for OverlappedPipe {}
-// SAFETY: as above.
-unsafe impl Sync for OverlappedPipe {}
 
 impl OverlappedPipe {
     fn open(pipe_name: &str) -> io::Result<Self> {
@@ -195,30 +192,14 @@ impl OverlappedPipe {
             )
         }
         .map_err(io::Error::other)?;
-        if let Err(error) = verbatim_control::client::require_same_session(handle, pipe_name) {
-            // SAFETY: `handle` was opened just above and is not used again.
-            unsafe {
-                let _ = windows::Win32::Foundation::CloseHandle(handle);
-            }
-            return Err(error);
-        }
-
-        let mut events = Vec::with_capacity(3);
-        for _ in 0..3 {
-            match create_event() {
-                Ok(event) => events.push(event),
-                Err(error) => {
-                    close(handle);
-                    events.into_iter().for_each(close);
-                    return Err(error);
-                }
-            }
-        }
+        // SAFETY: the handle was just opened, and nothing else owns it.
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle.0) };
+        verbatim_control::client::require_same_session(raw(&handle), pipe_name)?;
         Ok(Self {
             handle,
-            read_event: events[0],
-            write_event: events[1],
-            stop_event: events[2],
+            read_event: create_event()?,
+            write_event: create_event()?,
+            stop_event: create_event()?,
         })
     }
 
@@ -228,14 +209,14 @@ impl OverlappedPipe {
     fn stop(&self) {
         // SAFETY: `stop_event` is a valid event handle owned by `self`.
         unsafe {
-            let _ = SetEvent(self.stop_event);
+            let _ = SetEvent(raw(&self.stop_event));
         }
     }
 
     fn is_stopped(&self) -> bool {
         // SAFETY: `stop_event` is a valid event handle owned by `self`; a
         // zero timeout only polls it.
-        unsafe { WaitForSingleObject(self.stop_event, 0) == WAIT_OBJECT_0 }
+        unsafe { WaitForSingleObject(raw(&self.stop_event), 0) == WAIT_OBJECT_0 }
     }
 
     /// Reads at least one byte. Only the pipe-to-tcp thread calls this.
@@ -244,13 +225,20 @@ impl OverlappedPipe {
             return Err(PipeEnd::Stopped);
         }
         let mut overlapped = OVERLAPPED {
-            hEvent: self.read_event,
+            hEvent: raw(&self.read_event),
             ..OVERLAPPED::default()
         };
         // SAFETY: `buf` and `overlapped` stay valid until `complete` has
         // waited for this operation to finish, cancelled or not; this is
         // the only thread that ever issues `ReadFile` on this handle.
-        let issued = unsafe { ReadFile(self.handle, Some(buf), None, Some(&raw mut overlapped)) };
+        let issued = unsafe {
+            ReadFile(
+                raw(&self.handle),
+                Some(buf),
+                None,
+                Some(&raw mut overlapped),
+            )
+        };
         let transferred = self.complete(issued, &overlapped)?;
         Ok(transferred as usize)
     }
@@ -262,15 +250,21 @@ impl OverlappedPipe {
                 return Err(PipeEnd::Stopped);
             }
             let mut overlapped = OVERLAPPED {
-                hEvent: self.write_event,
+                hEvent: raw(&self.write_event),
                 ..OVERLAPPED::default()
             };
             // SAFETY: `buf` and `overlapped` stay valid until `complete`
             // has waited for this operation to finish, cancelled or not;
             // this is the only thread that ever issues `WriteFile` on this
             // handle.
-            let issued =
-                unsafe { WriteFile(self.handle, Some(buf), None, Some(&raw mut overlapped)) };
+            let issued = unsafe {
+                WriteFile(
+                    raw(&self.handle),
+                    Some(buf),
+                    None,
+                    Some(&raw mut overlapped),
+                )
+            };
             let transferred = self.complete(issued, &overlapped)?;
             buf = &buf[transferred as usize..];
         }
@@ -295,7 +289,7 @@ impl OverlappedPipe {
         }
         // SAFETY: both handles are valid events owned by `self`.
         let woke = unsafe {
-            WaitForMultipleObjects(&[overlapped.hEvent, self.stop_event], false, INFINITE)
+            WaitForMultipleObjects(&[overlapped.hEvent, raw(&self.stop_event)], false, INFINITE)
         };
         let stopped = woke == WAIT_EVENT(WAIT_OBJECT_0.0 + 1);
         if woke != WAIT_OBJECT_0 {
@@ -304,13 +298,15 @@ impl OverlappedPipe {
             // SAFETY: `overlapped` describes an operation issued on this
             // handle by this thread.
             unsafe {
-                let _ = CancelIoEx(self.handle, Some(overlapped));
+                let _ = CancelIoEx(raw(&self.handle), Some(overlapped));
             }
         }
         let mut transferred = 0u32;
         // SAFETY: `overlapped` is still valid; this blocks until the
         // operation has finished, which a cancellation makes prompt.
-        match unsafe { GetOverlappedResult(self.handle, overlapped, &raw mut transferred, true) } {
+        match unsafe {
+            GetOverlappedResult(raw(&self.handle), overlapped, &raw mut transferred, true)
+        } {
             Ok(()) => Ok(transferred),
             Err(error) => Err(classify(error, stopped)),
         }
@@ -332,27 +328,18 @@ fn classify(error: windows::core::Error, stopped: bool) -> PipeEnd {
     }
 }
 
-fn create_event() -> io::Result<HANDLE> {
+fn create_event() -> io::Result<OwnedHandle> {
     // SAFETY: manual-reset, initially unsignaled, unnamed event; no
     // preconditions.
-    unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(io::Error::other)
+    let event =
+        unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(io::Error::other)?;
+    // SAFETY: the event was just created, and nothing else owns it.
+    Ok(unsafe { OwnedHandle::from_raw_handle(event.0) })
 }
 
-fn close(handle: HANDLE) {
-    // SAFETY: `handle` is owned by the caller and not used again after
-    // this point.
-    unsafe {
-        let _ = CloseHandle(handle);
-    }
-}
-
-impl Drop for OverlappedPipe {
-    fn drop(&mut self) {
-        close(self.handle);
-        close(self.read_event);
-        close(self.write_event);
-        close(self.stop_event);
-    }
+/// A handle for a call; it stays owned where it is.
+fn raw(handle: &OwnedHandle) -> HANDLE {
+    HANDLE(handle.as_raw_handle())
 }
 
 #[cfg(test)]
@@ -378,7 +365,8 @@ mod tests {
 
     impl Drop for ServerEnd {
         fn drop(&mut self) {
-            close(self.0);
+            // SAFETY: the test owns the server end and closes it once.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
         }
     }
 
@@ -443,13 +431,18 @@ mod tests {
             thread::spawn(move || {
                 let mut buf = [0u8; 16];
                 let mut overlapped = OVERLAPPED {
-                    hEvent: pipe.read_event,
+                    hEvent: raw(&pipe.read_event),
                     ..OVERLAPPED::default()
                 };
                 // SAFETY: as in `OverlappedPipe::read`: `buf` and
                 // `overlapped` outlive `complete`, which waits for the read.
                 let result = unsafe {
-                    ReadFile(pipe.handle, Some(&mut buf), None, Some(&raw mut overlapped))
+                    ReadFile(
+                        raw(&pipe.handle),
+                        Some(&mut buf),
+                        None,
+                        Some(&raw mut overlapped),
+                    )
                 };
                 assert_eq!(
                     result.as_ref().map_err(windows::core::Error::code),
