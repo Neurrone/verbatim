@@ -1,13 +1,12 @@
 //! A text reader of the declarations the state checks count
-//! (`xtask/src/shared_state.rs`, `xtask/src/ledger.rs`): the fields of each
+//! (`xtask/src/shared_state.rs`, `xtask/src/sealing.rs`): the fields of each
 //! struct and enum variant, and each `static`, of a file's product code.
 //!
 //! It reads text, outside comments and string literals, with every item
 //! marked `#[cfg(test)]` blanked, and finds an item by a line that starts,
 //! after its visibility, with `struct`, `enum` or `union`. A field's type
 //! is its text with runs of white space made one space. Block comments are
-//! not read, nor the fields of a type a macro writes: such an item is
-//! marked, by a `$` in its body, so that a walk that reaches it can say so.
+//! not read.
 
 use std::collections::BTreeMap;
 
@@ -42,9 +41,6 @@ impl Declaration {
 pub(crate) struct Item {
     pub name: String,
     pub fields: Vec<Declaration>,
-    /// Whether a macro writes it: its body names a metavariable, so its
-    /// fields are not read.
-    pub macro_written: bool,
 }
 
 /// `source`'s lines without comments and string contents, each item marked
@@ -244,14 +240,12 @@ pub(crate) fn items(code: &[String]) -> Vec<Item> {
         let mut item = Item {
             name: name.clone(),
             fields: Vec::new(),
-            macro_written: false,
         };
         if let Some((open, bracket)) = open
             && let Some(close) = closing(&joined, open)
         {
             at = open + 1;
             let inner = &joined[at..close];
-            item.macro_written = inner.contains('$');
             if kind == "enum " {
                 item.fields = variants(&name, inner, at, &joined, start + 1);
             } else {
@@ -259,72 +253,6 @@ pub(crate) fn items(code: &[String]) -> Vec<Item> {
             }
         }
         found.push(item);
-    }
-    found
-}
-
-/// The types the brace invocations of macros in `code` ([`product_code`])
-/// write as fields, `name: Type`, each with its white space made single
-/// spaces: what a macro that writes a struct or enum is given to put in
-/// it. A type ends at a `,`, `=` or `;` outside brackets, or at the
-/// bracket that closes around it.
-pub(crate) fn invoked_field_types(code: &[String]) -> Vec<String> {
-    let mut found = Vec::new();
-    for start in 0..code.len() {
-        let Some((name, rest)) = code[start].trim_start().split_once('!') else {
-            continue;
-        };
-        if name.is_empty()
-            || name == "macro_rules"
-            || !name.chars().all(in_word)
-            || !rest.trim_start().starts_with('{')
-        {
-            continue;
-        }
-        let joined = code[start..item_end(code, start)].join("\n");
-        let Some(open) = joined.find('{') else {
-            continue;
-        };
-        let Some(close) = closing(&joined, open) else {
-            continue;
-        };
-        found.extend(named_types(&joined[open + 1..close]));
-    }
-    found
-}
-
-/// The types `body` writes after `name:`, as [`invoked_field_types`]
-/// reads them.
-fn named_types(body: &str) -> Vec<String> {
-    let body: Vec<char> = body.chars().collect();
-    let mut found = Vec::new();
-    let mut at = 0;
-    while at < body.len() {
-        let single =
-            body[at] == ':' && body.get(at + 1) != Some(&':') && (at == 0 || body[at - 1] != ':');
-        let named = body[..at]
-            .iter()
-            .rev()
-            .find(|character| !character.is_whitespace())
-            .is_some_and(|character| in_word(*character));
-        at += 1;
-        if !(single && named) {
-            continue;
-        }
-        let (mut depth, mut previous, mut ty) = (0_i32, ' ', String::new());
-        while let Some(&character) = body.get(at) {
-            match character {
-                ')' | ']' | '}' | ',' | '=' | ';' if depth == 0 => break,
-                '(' | '[' | '{' | '<' => depth += 1,
-                ')' | ']' | '}' => depth -= 1,
-                '>' if previous != '-' => depth -= 1,
-                _ => {}
-            }
-            ty.push(character);
-            previous = character;
-            at += 1;
-        }
-        found.push(normalize(&ty));
     }
     found
 }

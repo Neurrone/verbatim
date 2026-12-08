@@ -91,9 +91,9 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 
 ### Checks from the first commit
 
-- [ ] The ledger (`xtask/src/ledger.rs`) over every reducer, following field types into other workspace crates, with no known copy for new reducers.
+- [x] No state ledger in ci: review judges each piece of state through a design's facts table and `REVIEW.md`'s state tables (Dickson, 2026-12-08).
 - [ ] The shared-state ratchet (`xtask/src/shared_state.rs`) at zero for the logic crates and Core.
-- [x] Sealing: private fields, data-carrying enums private to their module, one fixture per record module, no struct literal of a ledger type outside its module.
+- [x] Sealing: private fields, data-carrying enums private to their module, one fixture per record module, no struct literal of a sealed record outside its module.
 - [x] The `!Send` rule for Core's fact types, with a `compile_fail` doctest holding a fact across a wait.
 - [x] `#[derive(NamesIds)]` on messages, and references made only by readers.
 - [ ] Tiers: the model crate and the world server platform-neutral, Core and the reader logic crates GPL logic with no Windows crate, the NVDA harness test tooling.
@@ -127,7 +127,7 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
     - [ ] Every existing bug-only path removed, the `proven` module of `verbatim-text` and the audio mixer's fallbacks among them.
     - [x] Clippy's `wildcard_enum_match_arm` denied.
     - [x] The self-check prompting on a new defect log, a silent early return, a hand-written `unsafe impl Send` or `Sync`, and an allowed panic lint.
-    - [ ] Every rewrite crate under the state ledger and the sealing check, a new crate by default.
+    - [ ] Every rewrite crate under the sealing check, a new crate by default.
     - [ ] Core's rig written in domain terms, with an address type of its own for an outpost with a program, so that a follow sent anywhere else does not compile.
     - [x] The renames: `Driver` to `Reducer`, `Effect::Cull` to `DropStaleSpeech`, `Effect::Cut` to `StopAllSpeech`, and a `Say`'s fence to `latest_key` (Dickson, 2026-12-08).
   - [ ] The shared safe wrappers, which take the Windows calls `verbatim-app`, `verbatim-gui`, `verbatim-capture`, `verbatim-synth-host` and `verbatim-inspect` still make under a crate-level allow, and the safety held by convention made a type or an `unsafe fn` (design, section 5).
@@ -286,7 +286,7 @@ The crates the rewrite keeps (Dickson, 2026-12-03). Each is checked before the r
 - [ ] `crates/verbatim-faults`.
 - [ ] `crates/mockapp`, without its tests that drive Core.
 
-Also kept, with the same check, with the audit's findings in them: `verbatim-input` (`DecisionMachine.held_modifiers` beside `keys_down`, `repeat_count` beside `last_gesture`), `verbatim-gui` (`g_wake_window` copying `Shell.frame`) and `verbatim-synth-host` (the current, cancelled, ended and clean-end flags in `Commands`); and `verbatim-trace-waits`, `verbatim-inspect`, `verbatim-synth-hosted`, `verbatim-synth-capture`, `workspace-hack`; and `cargo xtask` `ci`, `docs`, `e2e`, `e2e-plan`, `e2e-group`, `e2e-durations`, `coverage`, `park`, `trace`, `measure`, `demo`, `windows-terminal`, `warm-speech` and `ownership`'s ledger and ratchet.
+Also kept, with the same check, with the audit's findings in them: `verbatim-input` (`DecisionMachine.held_modifiers` beside `keys_down`, `repeat_count` beside `last_gesture`), `verbatim-gui` (`g_wake_window` copying `Shell.frame`) and `verbatim-synth-host` (the current, cancelled, ended and clean-end flags in `Commands`); and `verbatim-trace-waits`, `verbatim-inspect`, `verbatim-synth-hosted`, `verbatim-synth-capture`, `workspace-hack`; and `cargo xtask` `ci`, `docs`, `e2e`, `e2e-plan`, `e2e-group`, `e2e-durations`, `coverage`, `park`, `trace`, `measure`, `demo`, `windows-terminal`, `warm-speech` and `ownership`'s ratchet.
 
 ### NVDA items in the prototype slice
 

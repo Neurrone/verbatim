@@ -250,8 +250,8 @@ pub(crate) type SharedTurn = Rc<RefCell<Turn>>;
 pub(crate) struct Front {
     /// Its job.
     pub(super) task: Task,
-    /// Written out, not as `SharedTurn`, so that the ledger of long-lived
-    /// state reaches the turn's fields through the record that owns it.
+    /// Written out, not as `SharedTurn`, so that the shared-state ratchet
+    /// counts it.
     pub(super) turn: Rc<RefCell<Turn>>,
 }
 

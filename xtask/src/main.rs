@@ -12,8 +12,8 @@
 //! (`xtask/src/waits.rs`), that UIA caches are read through shapes alone
 //! (`xtask/src/shapes.rs`), and that the pure owners name nothing impure
 //! (`xtask/src/ownership.rs`), that shared state matches its baseline
-//! (`xtask/src/shared_state.rs`) and long-lived state its ledger
-//! (`xtask/src/ledger.rs`), the count of the port markers per crate
+//! (`xtask/src/shared_state.rs`), that records are sealed
+//! (`xtask/src/sealing.rs`), the count of the port markers per crate
 //! (`xtask/src/markers.rs`), then the check of the scenario files and the
 //! documentation check. On Windows it
 //! then runs the workspace-hack checks, rustfmt, and clippy (warnings
@@ -154,7 +154,6 @@ mod copies;
 mod coverage;
 mod docs;
 mod items;
-mod ledger;
 mod markers;
 mod matrix;
 mod ownership;
@@ -336,7 +335,7 @@ fn usage() {
         "  parity  print each phase's parity with NVDA from its phase file's checklist; --write writes each phase file's parity line (xtask/src/parity.rs)"
     );
     eprintln!(
-        "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt and the long-lived state against its ledger, as ci does; --update-baseline rewrites both from the code"
+        "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt, as ci does; --update-baseline rewrites it from the code"
     );
     eprintln!(
         "  worlds  check that every recorded world loads in the current format, as ci does; --convert first carries the worlds of the format before into it (xtask/src/worlds.rs)"
@@ -503,28 +502,14 @@ fn workspace_root() -> &'static std::path::Path {
         .expect("xtask lives in the workspace root")
 }
 
-/// `cargo xtask ownership`: the shared-state ratchet and the state ledger,
-/// as `ci` runs them (`xtask/src/shared_state.rs`, `xtask/src/ledger.rs`),
-/// or with `--update-baseline`, both rewritten from the code: the counts,
-/// and the ledger's lines with their categories kept, a new field's empty,
-/// and the known copies that are gone deleted.
+/// `cargo xtask ownership`: the shared-state ratchet, as `ci` runs it
+/// (`xtask/src/shared_state.rs`), or with `--update-baseline`, its counts
+/// rewritten from the code.
 fn ownership_command(rest: &[String]) -> ExitCode {
     let root = workspace_root();
     let result = match rest {
-        [] => {
-            let errors: Vec<String> = [shared_state::check(root), ledger::check(root)]
-                .into_iter()
-                .filter_map(Result::err)
-                .collect();
-            if errors.is_empty() {
-                Ok(())
-            } else {
-                Err(errors.join("\n"))
-            }
-        }
-        [flag] if flag == "--update-baseline" => {
-            shared_state::update(root).and_then(|()| ledger::update(root))
-        }
+        [] => shared_state::check(root),
+        [flag] if flag == "--update-baseline" => shared_state::update(root),
         _ => {
             eprintln!("usage: cargo xtask ownership [--update-baseline]");
             return ExitCode::from(2);
@@ -621,7 +606,6 @@ fn repository_checks(
         one("UIA cached reads through shapes", shapes::check),
         one("pure owners' names", ownership::check),
         one("shared state against its baseline", shared_state::check),
-        one("long-lived state against its ledger", ledger::check),
         one("sealed records", sealing::check),
         one("the real-API matrix's test modules", matrix::check),
         one("port markers", markers::check),

@@ -280,7 +280,9 @@ thread of its own:
   file fails it, naming the file's declarations, and so does a fall until
   the baseline is lowered, so the count only tightens. A genuinely new
   handle raises the count in the same commit, with a `# reason` line
-  above the entry.
+  above the entry. `cargo xtask ownership` runs this check alone, and
+  `cargo xtask ownership --update-baseline` rewrites the counts from the
+  code.
 - The programs each package runs (`xtask/src/reach.rs`): every package
   that names another package's program as `<program>.exe` declares it in
   its manifest's `[package.metadata.verbatim] runs`, and declares nothing
@@ -288,26 +290,6 @@ thread of its own:
 - Recorded worlds (`xtask/src/worlds.rs`): every world in the repository
   loads in the current format
   ([verbatim-world](../reference/crates/verbatim-world.md)).
-- Long-lived state against its ledger (`xtask/src/ledger.rs`), which
-  holds the rules of one owner per fact and of a lifecycle as one state
-  value: `xtask/ownership-baseline/state-ledger.txt` names the roots of
-  the state each process keeps (Core's `SrState` and terminal model, the
-  terminal reader and memory, the outpost's `Context` and reducer, the
-  listener, the supervisor's owner, the GUI, the speech manager, the
-  audio device's notices and the hosted synthesizer), and lists every
-  field of every struct and enum each root reaches in its own crate and in the folders its `into` lines name, as
-  `Type.field: type -- category`. A field missing from it, a changed
-  type, a line for a field no longer reached, and a line with no category
-  fail it; the categories are listed in `xtask/src/ledger.rs`. A
-  `known-copy`, a field that copies a fact another record owns, is the
-  debt to remove: each is listed in
-  `xtask/ownership-baseline/known-copies.txt`, which only shrinks, so a
-  new copy fails it.
-
-  `cargo xtask ownership` runs these two alone, and `cargo xtask
-  ownership --update-baseline` rewrites the counts and the ledger from the
-  code, keeping each category, writing a new field's line with none, and
-  deleting the known copies that are gone.
 - Sealed records (`xtask/src/sealing.rs`), which holds the rewrite's Core to
   private fields, to private enums for what carries data, to the marker
   that stops a job keeping a record across a wait, and to no future made

@@ -60,12 +60,12 @@ unless the brief says so.
 
 It names the repository's checks that the change could break, which the
 subagent runs before it commits, beside its crates' tests and Clippy,
-because a change that passed its own tests failed the state ledger in every
+because a change that passed its own tests failed a repository check in every
 run of a trial:
 
-- `cargo xtask ownership` when the change adds, removes or changes a field of
-  long-lived state, and `cargo xtask ownership --update-baseline` to record it,
-  giving a new field its category.
+- `cargo xtask ownership` when the change adds or removes a field or static
+  of shared state (an atomic, a cell, a lock), and `cargo xtask ownership
+  --update-baseline` to record it, with a `# reason` line for a new handle.
 - `cargo xtask docs` when the change edits a document.
 
 ## Commit rule

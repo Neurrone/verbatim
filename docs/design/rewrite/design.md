@@ -29,7 +29,7 @@ Elsewhere, and not repeated here:
 (Dickson, 2026-12-03) Sizes are NVDA's lines for the behaviour.
 
 - Time to build a feature, from starting its item to its change committed with its local checks passing, including writing and recording its scenario and reviewing its snapshot: under 50 lines, 10 minutes; 50 to 300, 30 minutes; 300 to 1,500, 30 minutes to 2.5 hours, scaling with size. Larger behaviours are split along NVDA's module boundaries into parts held to those figures.
-- Outside touches: the files an item edits outside its home, the folder its port-list entry names. Allowed, and listed apart from the limit: the item's line in `features.rs`; a new property's line in the property table, its parse in each backend and its matrix cells; a batch step; an extension import. Not counted at all: the item's own line in the state ledger's baseline, its checkbox in its phase file, and the documents CLAUDE.md requires. Every other outside touch counts against the limit: none for a small feature, at most 1 for a medium one, at most 3 for a large one.
+- Outside touches: the files an item edits outside its home, the folder its port-list entry names. Allowed, and listed apart from the limit: the item's line in `features.rs`; a new property's line in the property table, its parse in each backend and its matrix cells; a batch step; an extension import. Not counted at all: its checkbox in its phase file, and the documents CLAUDE.md requires. Every other outside touch counts against the limit: none for a small feature, at most 1 for a medium one, at most 3 for a large one.
 - Product code within about twice NVDA's lines; tests in proportion.
 - A one-feature change's local checks finish in under 5 minutes.
 - No defect from a copied fact, a race or bookkeeping beside a lifecycle. Defects found after an item is checked off are counted per phase. At most one review round per feature.
@@ -356,7 +356,7 @@ Core's state is one reducer, `Core`, with these records.
 
 Requests outside the queue have no list of their own: each is a ticket in its owner's record.
 
-The shell's own reducers (the speech reducer, the audio thread, the hook thread, the GUI) follow the same rules, each with its own reducer. They are outside Core's protocol, but inside the ledger and the sealing check.
+The shell's own reducers (the speech reducer, the audio thread, the hook thread, the GUI) follow the same rules, each with its own reducer. They are outside Core's protocol; those in Core's shell are inside the sealing check.
 
 - The speech reducer runs on its own thread in Core's process, with its own audio thread and no shared locks (Dickson, 2026-12-03 and 2026-12-07). It holds the speech settings ring and the per-profile speech values (rate, voice, the driver's own settings), and its output is one value naming the one current utterance. It launches synthesizer hosts through Core's shell and judges their ends ([the protocol's design](../protocol.md), change 11).
 - The hook's view of Core's held-key mode stays one lock-free load, a listed exception (`books/dev/src/explanation/design/key-holding.md`, "The hook").
@@ -911,10 +911,9 @@ The trace is the first level of the one recorder (Dickson, 2026-11-28):
 
 ## Checks from the first commit
 
-- The ledger (`xtask/src/ledger.rs`): every reducer (Core, each reader's reducer, each host and each shell thread's reducer, the speech reducer's included) is listed; the walker follows field types into other workspace crates; no `known-copy` is allowed for the new reducers.
 - The ratchet (`xtask/src/shared_state.rs`): the logic crates and Core start at zero atomics, cells, locks or once-values. The shells' few are listed, and counts only fall. The mechanism needs none: an entry's ticket lives in the reducer's own slot for that entry, so when the reducer drops an entry's future it ends the ticket itself, in the same step; a record's ticket, dropped with the variant that held it, sends its number on the reducer's own single-thread channel, and the reducer cancels it at the end of the step; the queue's futures are stored in the reducer beside `Core` and polled with `&mut` access; and Core's context is passed to `cx.read` and `cx.apply` explicitly as `&mut`.
-- Sealing, beside the ledger: every field of a type the ledger reaches is private; an enum that carries data is private to its module, wrapped by a sealed struct; each record module has at most one `fixture`; no struct literal of a ledger type appears outside its module. Message types in the model crate are exempt, since they are parsed into records at the boundary.
-- The `!Send` rule: every ledger type in Core carries the `NotSend` marker, the queue's future bound is `Send`, and a `compile_fail` doctest holds a fact across a wait and must fail to compile.
+- Sealing (`xtask/src/sealing.rs`), over Core and Core's shell: every struct field is private; an enum that carries data is private to its module, wrapped by a sealed struct; each record module has at most one `fixture`; so no struct literal of a record appears outside its module. Message types in the model crate are exempt, since they are parsed into records at the boundary.
+- The `!Send` rule: every record of Core carries the `NotSend` marker, the queue's future bound is `Send`, and a `compile_fail` doctest holds a fact across a wait and must fail to compile.
 - Only the running job and the reducer write Core's records, and each monitor's handler only its own: Core's records are reached out of turn only through the reducer's own fields and each listed monitor's handler, whose argument is that record alone ("Core's state").
 - Wait points: dumps print where every paused job waits.
 - Tiers (`xtask/src/tiers.rs`): the model crate and the world server platform-neutral; Core and the logic crates holding the executors and reader reducers GPL logic, with no Windows crate; the shells Windows GPL; the NVDA harness test tooling, outside the product. No `sim` or `fixtures` feature reaches the product binaries.
@@ -925,7 +924,7 @@ The trace is the first level of the one recorder (Dickson, 2026-11-28):
 
 The classes are the pattern audit's:
 
-- Copies: one record per owner. Later stages hold earlier ones. Fact types are `!Send` and entry types (a parsed tell, a walked route, a property set) are `Send` and not `Clone`; no record keeps a property set but the focus line. The ledger allows no known copy for new roots, no record but a monitor changes under a job waiting on `cx.ask` or `cx.blocking`, and the world-change check catches a value carried across a wait.
+- Copies: one record per owner. Later stages hold earlier ones. Fact types are `!Send` and entry types (a parsed tell, a walked route, a property set) are `Send` and not `Clone`; no record keeps a property set but the focus line. A copy is judged by each design's facts table in review, no record but a monitor changes under a job waiting on `cx.ask` or `cx.blocking`, and the world-change check catches a value carried across a wait.
 - Flag lifecycles: each lifecycle is one private enum in a sealed record (`Serving`, `WorkerSlot`, `Request`, `Following`). The sealing check rejects public fields, through which flags were set from outside.
 - Owner state outside its owner's record: the owner's record holds it, and its end drops it. No clean-up function exists to forget.
 - Per-feature messages: there are three message kinds. A feature adds steps only from the shared list, each approved by Dickson.
