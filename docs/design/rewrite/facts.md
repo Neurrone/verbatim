@@ -70,7 +70,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|---|
 | The hook's held-key mode, hold permit and sleep mode | Core's published view | Core's thread after every input | the hook, one lock-free load (the listed exception) | "Core"; key holding, "The hook" |
 | Keys down, modifiers, sticky and pass-through state, and the line of places it held or deferred and has not seen come back | the hook's decision machine | the hook thread, a place cleared as its sent stroke comes back through the hook | the hook; reported to Core per transition | "Core"; key holding, "Keys behind a held key" |
-| The busy stamp, `io_busy`, the speech root's busy stamp, `startup_progress` | the Core page, one writer each | Core's thread; Core's shell I/O thread; the speech root; Core's main thread at start | the guardian; the hook's bypass, by the one step limit | the guardian, sections 2.1, 4 and 6; containment, section 3 |
+| The busy stamp, `io_busy`, the speech root's busy stamp | the Core page, one writer each | Core's thread; Core's shell I/O thread; the speech root | the guardian; the hook's bypass, by the one step limit | the guardian, sections 2.1, 4 and 6; containment, section 3 |
 | The GUI's open dialogs, menus and boxes, and the shell list dialog's window and chosen row | `Gui` | the GUI thread | the GUI thread; the chosen row told to Core | the state plan |
 | The update check | `Updater` | its jobs | Core | the state plan |
 | A blocking work's `not_after` | the work, set by Core | Core | the shell's worker before acting | "Core's queue", `cx.blocking` |
@@ -160,7 +160,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Decode by state; end with `ProgramGone` when its run is gone at `Assign` | outpost | its own state; its program's process now | yes |
 | Why a child ended | each child, as its exit code | its own end | yes |
 | Readiness | Core, at the end of every step | its keyboard hook installed; the listener's first `SetFilters` answered; its first focus committed; Verbatim's own outpost `Up`; two unassigned outposts `Up` | yes: each is a record of Core's |
-| Restart or stop Core; a hang; the clean wait over, and the 2-second bound | guardian | exit codes; the busy stamp, `io_busy`, the speech root's busy stamp, `startup_progress`; the breaker's history; the generation job's processes, waited on by handle | yes |
+| Restart or stop Core; a hang; the clean wait over, and the 2-second bound | guardian | exit codes; the busy stamp, `io_busy`, the speech root's busy stamp; the `woke` and `started` events; the breaker's history; the generation job's processes, waited on by handle | yes |
 | Abandon a lane past the grace | extension host | its lane's call state and clock | yes |
 
 ## 3. Mechanisms added to save calls, round trips, wake-ups or time

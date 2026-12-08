@@ -7,7 +7,7 @@ Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, w
 - **Containment**: catching a panic at the edge of a thread or a callback, so that one fault does not end more than it must.
 - **Edge**: a function that the operating system, COM, UIA, wxWidgets or a thread's start calls into Rust: an `extern "system"` or `extern "C"` function, a COM `_Impl` method, a cxx `extern "Rust"` function, or a thread's body.
 - **Busy stamp**: one 64-bit value a thread writes when it starts a step of work and sets to 0 when it goes back to waiting; only that thread writes it.
-- **Core's thread**: the thread that runs `Core::step`. It is **stale** while its busy stamp is nonzero and older than Core's step limit, 1 second, the one limit [the guardian](guardian.md) also judges by (section 6).
+- **Core's thread**: the thread that runs `Reducer::step`. It is **stale** while its busy stamp is nonzero and older than Core's step limit, 1 second, the one limit [the guardian](guardian.md) also judges by (section 6).
 - **Reader**: the listener or an outpost, the processes that hold connections to applications.
 - **Pipe I/O threads**: the threads of a process that read its pipes and hand each message to its root as an input, and in a reader also write them. Core's is **Core's shell I/O**, which only reads: Core's thread writes the children's pipes, so they go out in the order of its effects with no hand-off (Dickson, 2026-12-08).
 
@@ -62,7 +62,7 @@ The clean shutdown is section 5's. A reader's exit code is its one end report, a
 ### 1.4 Startup and exit
 
 - **No synthesizer at startup** is the speech root's (section 1.5).
-- **wxWidgets fails to initialize: Verbatim fails to start** (Dickson). Core logs the error and exits with `EXIT_NO_GUI`; the shutdown sequence (the hook, the save, its peers) runs on that path as on every other, since `run_gui`'s error does not leave `run` through `?`. The guardian treats `EXIT_NO_GUI` as a failure to start, ending without a restart, because a toolkit that cannot start will not start on a retry.
+- **wxWidgets fails to initialize: Verbatim fails to start** (Dickson). Core logs the error and exits with `CoreEnd::StartFailed` ([the guardian](guardian.md), section 8); the shutdown sequence (the hook, the save, its peers) runs on that path as on every other, since `run_gui`'s error does not leave `run` through `?`. The guardian treats `CoreEnd::StartFailed` as a failure to start, ending without a restart, because a toolkit that cannot start will not start on a retry.
 - **No `process::exit` outside the exit paths**: every exit of Core goes through the shutdown sequence or `core_exit`.
 - **Loading and applying settings never panics** (Dickson), since the saved settings are read on every start, the guardian's last restart included, and a value that panicked would end Verbatim at each start. `ConfigStore::load` turns unreadable or invalid content into the defaults for that value, and the `Settings` record's transitions and each consumer of a setting clamp or refuse a value it cannot use, with a warning. Generated tests over arbitrary files and values are the configurability phase's.
 
