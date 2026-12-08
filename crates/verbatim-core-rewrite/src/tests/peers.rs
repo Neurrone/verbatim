@@ -27,7 +27,7 @@ use super::{
 use crate::machinery::driver::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
 use crate::machinery::tickets::after;
 use crate::probe::{self, Nothing};
-use crate::{Decision, Defect, Desktop, Effect, Input, Peer, PlanFault, WatchEnd};
+use crate::{Decision, Defect, Desktop, Input, Peer, PlanFault, WatchEnd};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
