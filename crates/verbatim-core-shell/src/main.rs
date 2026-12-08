@@ -32,12 +32,14 @@ use verbatim_config::{ConfigStore, Settings};
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{Start, run_core};
 use verbatim_core_shell::windows::System;
-use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::ProcessRun;
 use verbatim_model::peer::end::ReaderEnd;
+use verbatim_model::{DEFECT_TARGET, Pid};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::report_error;
+use verbatim_win32::process::{ProcessRead, read_process};
 
 fn main() -> ExitCode {
     install_panic_hook();
@@ -76,6 +78,14 @@ fn main() -> ExitCode {
     if let Some(error) = unread {
         tracing::warn!(%error, "the settings file could not be read; the defaults are used");
     }
+    let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
+        report_error!("Verbatim's Core cannot read its own process");
+        return ExitCode::FAILURE;
+    };
+    let own = ProcessRun {
+        pid: Pid(std::process::id()),
+        created,
+    };
     let ignored = IgnoredProcesses::from_env();
     verbatim_process::prepare_launch_logs(&folder);
     let options = OutpostOptions {
@@ -85,6 +95,7 @@ fn main() -> ExitCode {
         settings: settings.reader,
         launcher: Launcher::beside(&folder, options, ignored.pids()),
         ignored,
+        own,
     };
     let core = std::thread::Builder::new()
         .name("verbatim-core".to_owned())

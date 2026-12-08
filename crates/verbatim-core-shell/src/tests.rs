@@ -6,9 +6,10 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 use verbatim_core_rewrite::{ChildKind, Decision, Driver, Effect, Input};
+use verbatim_model::Pid;
 use verbatim_model::peer::batch::Batch;
 use verbatim_model::peer::message::{Ask, Asked, Handled, HeldView, ToPeer};
-use verbatim_model::peer::{PeerGeneration, RequestNumber, Time};
+use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{ReaderSettings, WindowHandle};
 
 use crate::{Shell, Steps, serve, steps};
@@ -109,7 +110,14 @@ fn ping(number: RequestNumber) -> ToPeer {
 /// anything; without it Core would wait for ever.
 #[test]
 fn the_listeners_launch_is_applied_before_the_first_wait() {
-    let mut driver = Driver::new(Time(1_000), &ReaderSettings::default());
+    let mut driver = Driver::new(
+        Time(1_000),
+        &ReaderSettings::default(),
+        ProcessRun {
+            pid: Pid(4),
+            created: 1,
+        },
+    );
     let mut shell = Recording::default();
     assert!(serve(&mut driver, &mut shell).is_err());
     let launch = Seen::Applied("Launch(Listener)".to_owned());

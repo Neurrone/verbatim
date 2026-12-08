@@ -119,6 +119,8 @@ pub struct Start {
     pub launcher: Launcher,
     /// The processes Verbatim ignores, held open.
     pub ignored: IgnoredProcesses,
+    /// Core's own process, whose outpost the driver opens.
+    pub own: ProcessRun,
 }
 
 /// Core's shell, on Core's thread.
@@ -159,9 +161,10 @@ pub fn run_core(start: Start, windows: impl Windows) -> std::io::Result<Infallib
         settings,
         launcher,
         ignored,
+        own,
     } = start;
     let mut shell = CoreShell::start(launcher, ignored, windows)?;
-    let mut driver = Driver::new(crate::Shell::now(&shell), &settings);
+    let mut driver = Driver::new(crate::Shell::now(&shell), &settings, own);
     crate::serve(&mut driver, &mut shell)
 }
 
@@ -415,6 +418,7 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             }
             Effect::WakeAt(at) => self.wake_at = at,
             Effect::Log(decision) => crate::log::decision(&decision),
+            Effect::Ready => tracing::info!("Core is ready"),
             // The speech item's (`docs/design/protocol.md`, change 11): until
             // it, no speech or key is made.
             Effect::Say(..)

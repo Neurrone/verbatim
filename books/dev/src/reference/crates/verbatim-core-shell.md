@@ -44,7 +44,8 @@ restart path of `docs/design/guardian.md`.
 ## Core's loop
 
 `serve` first steps `Input::Time` at the start, which brings out the
-effects `Driver::new` queued, the listener's launch among them, so that
+effects `Driver::new` queued, given Core's own process as `main` read it,
+the listener's launch and Core's own outpost among them, so that
 Core does not wait before its first child is launched. Then, for each
 thing a wait of its port brings, it steps `Input::Time` first when the
 wake the driver asked for (`Effect::WakeAt`) is due, spending the wake as
@@ -98,6 +99,8 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
 - `Log(decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
   section 3.4 (`log::level`).
+- `Ready`: logged at info. It needs `Input::Hooked`, which nothing steps
+  until the keyboard hook is wired in, so no run says it yet.
 - `Say`, `Profiles`, `Cut`, `Cull`, `SendKeys`, `Press`: logged at debug
   and dropped, until the keyboard hook and speech are wired in. A run
   without speech keeps every utterance said in the driver's record, since
