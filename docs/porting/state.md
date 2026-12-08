@@ -271,7 +271,7 @@ enum Ducking { Off, Ducking, Ducked, Releasing { due: Due } }
 ```
 
 - It posts Core's reducer `SpeechProgress`, `Mark { utterance, mark }` and `Ended { utterance }`; Core's shell posts it `Say`, `Profiles`, `StopAllSpeech` and `DropStaleSpeech` ([the protocol's design](../design/protocol.md), change 11). Every utterance Core sent gets exactly one `Ended`, spoken or dropped by `StopAllSpeech`, by `DropStaleSpeech`, or because its `latest_key` is older than the newest key; an ending removes the utterance here, and ended utterances are not kept.
-- Speech settings, two versions named apart: `wanted: BTreeMap<ProfileName, Values>`, what the user set per profile, and the running reducer's applied values, each `enum Applied<T> { Accepted(T), Refused { wanted: T, kept: T }, Unsupported }`. The settings ring's position is `enum Ring { At(SettingId) }`, never "none".
+- Speech settings, two versions named apart: `wanted: BTreeMap<ProfileName, Values>`, what the user set per profile, and the running driver's applied values, each `enum Applied<T> { Accepted(T), Refused { wanted: T, kept: T }, Unsupported }`. The settings ring's position is `enum Ring { At(SettingId) }`, never "none".
 - The last reported language: `LastReported<Lang>`.
 
 ## Core's children

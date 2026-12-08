@@ -646,7 +646,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 ### Settings everyday use needs
 
 - [ ] The settings package (Dickson, 2026-10-08): the settings for behaviour Verbatim has (capital pitch change, OneCore's pause after punctuation, the audio output device, sounds' volume following the voice, handling keys from other applications, the multiple key press timeout, the review cursor following focus, reporting tooltips, reporting notifications, the word segmentation standard, cancelling speech for expired focus events, trimming leading silence); dialog controls for the settings that exist only in `settings.toml`; and three small features (say "cap" before capitals, delayed character descriptions, the spelling-error sound while typing). The review cursor follows focus and the caret by default, each with NVDA's setting to turn it off. Each NVDA setting for a feature not yet built lands with that feature's phase.
-- [ ] After a voice change the other speech controls refresh from the reducer, as NVDA's (`nvda/source/gui/settingsDialogs.py:1601`).
+- [ ] After a voice change the other speech controls refresh from the driver, as NVDA's (`nvda/source/gui/settingsDialogs.py:1601`).
 
 ### Small parity items
 
@@ -683,6 +683,6 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 
 ## Progress
 
-Parity: 1 of 413 NVDA items in scope done, with 14 more ruled not applicable.
+Parity: 1 of 412 NVDA items in scope done, with 14 more ruled not applicable.
 
 Out of scope: 0 rows of this phase fall under the rulings of 2026-12-03 (discontinued applications' modules, the add-on store, usage statistics).
