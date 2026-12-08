@@ -25,7 +25,7 @@ Part of [the porting guide](readme.md). How a ported behaviour composes what is 
 
 ## What the speech root owns
 
-- The speech root runs on its own thread in Core's process, with its own audio thread and no shared locks ([the state plan](state.md#the-speech-root)): the queues per priority, the one current output, the synthesizer's lifecycle, ducking, and the speech settings: the settings ring and the per-profile speech values (rate, voice, the driver's own settings). Core's `Settings` holds none of them.
+- The speech root runs on its own thread in Core's process, with its own audio thread and no shared locks ([the state plan](state.md#the-speech-reducer)): the queues per priority, the one current output, the synthesizer's lifecycle, ducking, and the speech settings: the settings ring and the per-profile speech values (rate, voice, the driver's own settings). Core's `Settings` holds none of them.
 - The active profile stack is derived in Core from the records that decide it and sent to the speech root in order with speech; Core stores no stack and pairs no enter with an exit.
 - The speech-text stage, for translation and rewriting add-ons, is a step of the speech root's pipeline in a host of its own; Core's queue never waits on it.
 - Synthesizers, built-in ones included, are extensions that pass one contract suite.
