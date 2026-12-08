@@ -131,7 +131,7 @@ captures and troubleshooting.
     Dickson has vetted it.
   - [containment.md](design/containment.md) — the skeleton phase: what a panic or a
     native crash ends in each process and thread, the GUI thread's
-    rules, the hook's pass-through and watcher, a reader's stalled threads and
+    rules, the hook's pass-through and the count of its removal, what judges a reader's threads and
     the containment scan.
   - [guardian.md](design/guardian.md) — the skeleton phase: the guardian process that
     restarts Core, Core's one panic path, the single instance, hang

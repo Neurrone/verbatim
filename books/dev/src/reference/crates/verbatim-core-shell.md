@@ -161,9 +161,9 @@ tested without processes.
 ## Limits
 
 - Until the guardian: Core runs as the root of its run, with no Core page,
-  so neither its busy stamp nor the I/O thread's `io_busy` is written; a
-  crash of Core is not restarted; and the children are in no generation
-  job, so a reader stuck in a call outlives Core until its call returns.
+  so its busy stamp is not written; a crash of Core is not restarted; and
+  the children are in no generation job, so a reader stuck in a call
+  outlives Core until its call returns.
 - No child gets a trace ring section yet: the trace's item adds it to the
   launch.
 
