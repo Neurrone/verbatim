@@ -2299,6 +2299,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "verbatim-model",
+ "verbatim-win32",
  "windows",
  "workspace-hack",
 ]

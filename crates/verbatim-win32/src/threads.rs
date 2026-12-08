@@ -1,14 +1,78 @@
 //! Proofs of what a thread is, each a value that only the thread it
-//! describes can hold: [`Mta`], that the thread is in COM's multithreaded
-//! apartment.
+//! describes can hold: [`MayBlock`], that work that may block is allowed
+//! on it, and [`Mta`], that the thread is in COM's multithreaded apartment.
 //!
 //! Each is not `Send`, since it proves something of the thread that made
 //! it, and has no public constructor but the one that makes the thread
 //! what it proves.
 
 use std::marker::PhantomData;
+use std::thread::JoinHandle;
 
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+
+/// Proof that work that may block is allowed on this thread: a thread
+/// [`MayBlock::spawn`] started, which no one waits on to stay responsive.
+///
+/// Work that can wait on something outside the process for as long as it
+/// takes asks for one: the last release of an application's COM object,
+/// which can call into the application and wait for it, a registration's
+/// close that waits for UI Automation's callbacks, or a kill that waits for
+/// a process to end. A thread that must stay responsive, such as a reader's
+/// main or hook thread, or a callback thread of UI Automation's, is never
+/// given one, so such work does not compile there.
+///
+/// Not `Send`, and made only inside the thread `spawn` starts, so no other
+/// thread can hold one:
+///
+/// ```compile_fail
+/// use verbatim_win32::threads::MayBlock;
+///
+/// fn wait(_: &MayBlock) {}
+///
+/// // The calling thread was not started by `MayBlock::spawn`.
+/// wait(&MayBlock { _thread: std::marker::PhantomData });
+/// ```
+///
+/// ```compile_fail
+/// use verbatim_win32::threads::MayBlock;
+///
+/// let handle = MayBlock::spawn("worker", |may_block| {
+///     let kept = may_block.clone();
+///     // A token does not leave its thread.
+///     std::thread::spawn(move || drop(kept));
+/// });
+/// ```
+///
+/// A clone stays on the thread, so it may be kept in a value that lives on
+/// it, such as a worker's.
+#[derive(Clone, Debug)]
+pub struct MayBlock {
+    /// The thread's own.
+    _thread: PhantomData<*const ()>,
+}
+
+impl MayBlock {
+    /// Starts a thread named `name` where work that may block is allowed,
+    /// and runs `body` on it with the thread's token.
+    ///
+    /// # Errors
+    ///
+    /// The error when the thread cannot be started.
+    pub fn spawn<T: Send + 'static>(
+        name: impl Into<String>,
+        body: impl FnOnce(&Self) -> T + Send + 'static,
+    ) -> std::io::Result<JoinHandle<T>> {
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let may_block = Self {
+                    _thread: PhantomData,
+                };
+                body(&may_block)
+            })
+    }
+}
 
 /// Proof that this thread is in the multithreaded apartment. Not `Send`: it
 /// proves something of the thread that made it. The thread stays in the
@@ -52,7 +116,18 @@ impl Mta {
 
 #[cfg(test)]
 mod tests {
-    use super::Mta;
+    use super::{MayBlock, Mta};
+
+    /// A thread `spawn` started runs its body with its token, under its
+    /// name, and hands back what the body returns.
+    #[test]
+    fn a_spawned_thread_runs_its_body_with_its_token() {
+        let name = MayBlock::spawn("may-block-test", |_: &MayBlock| {
+            std::thread::current().name().map(str::to_owned)
+        });
+        let name = name.expect("a thread").join().expect("its body");
+        assert_eq!(name.as_deref(), Some("may-block-test"));
+    }
 
     /// A thread joins the apartment and leaves it, and joins again.
     #[test]

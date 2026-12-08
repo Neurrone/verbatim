@@ -22,7 +22,15 @@ Windows-specific crate and depends on `verbatim-model`,
 Public API:
 
 - `threads` — proofs of what a thread is, each not `Send` and made only by
-  what makes the thread so: `Mta::join()` joins the multithreaded
+  what makes the thread so. `MayBlock` says that work that may block is
+  allowed on the thread: only `MayBlock::spawn(name, body)` makes one,
+  inside the thread it starts, and hands `body` a reference. Work that can
+  wait on something outside the process for as long as it takes asks for
+  one, so it does not compile on a thread that must stay responsive: the
+  last release of an application's COM object, a close of a UI Automation
+  registration that waits for its callbacks, and `verbatim-process`'s
+  `Contained::kill`. A clone stays on its thread, so a worker may keep
+  one. `Mta::join()` joins the multithreaded
   apartment and gives the thread a token, which `Mta::leave` takes back.
   It does not hold the apartment for the process; UI Automation's setup
   does, before any client is made (`verbatim-uia`'s `InMta`).

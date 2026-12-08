@@ -15,8 +15,8 @@
 //! - [`calls`]: the call gate an outpost's worker installs, which refuses
 //!   every counted call once the worker is abandoned and tests a window
 //!   message's window with the outpost's reader.
-//! - [`threads`]: proofs of what a thread is, such as that it is in COM's
-//!   multithreaded apartment.
+//! - [`threads`]: proofs of what a thread is: that work that may block is
+//!   allowed on it, or that it is in COM's multithreaded apartment.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

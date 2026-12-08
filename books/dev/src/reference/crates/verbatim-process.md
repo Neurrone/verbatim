@@ -56,8 +56,10 @@ Public API:
   up to `timeout` for it to and says whether it exited or the time ran
   out (`Waited`), or returns the error when the wait itself fails, and
   `wait_for_exit(timeout)` says only whether it exited; `exit_code()` reads its exit code once
-  it has; and `kill()` ends everything in its job with
-  `KILLED_EXIT_CODE` and returns once the child has ended, so a kill made
+  it has; and `kill(&MayBlock)` ends everything in its job with
+  `KILLED_EXIT_CODE` and returns once the child has ended, however long
+  that takes, so it is made only on a thread where blocking is allowed
+  (`verbatim_win32::threads::MayBlock`); a kill made
   on purpose, the supervisor's fallback when a child does not shut down in
   time, says so in the exit code, apart from a clean exit (0) or a crash
   (an exception code).
