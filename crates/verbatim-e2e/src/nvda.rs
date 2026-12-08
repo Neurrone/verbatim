@@ -404,7 +404,7 @@ impl FrameSource for NvdaFrames {
                         "the NVDA transcript failed: {error}"
                     )));
                 }
-                Err(_) => {
+                Err(mpsc::RecvError) => {
                     return Err(io::Error::new(
                         io::ErrorKind::ConnectionAborted,
                         "the NVDA transcript's reader has stopped",
