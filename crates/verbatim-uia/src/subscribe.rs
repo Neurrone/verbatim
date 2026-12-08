@@ -105,7 +105,7 @@ use windows_core::Interface;
 use crate::client::Uia;
 use crate::focus::{FocusCallback, FocusHandler};
 use crate::shape::{Cached, Ungated, delivered};
-use verbatim_win32::held_locks::Checked;
+use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 
 /// Invoked on a UIA callback thread for a property change, with the cached
@@ -474,7 +474,7 @@ pub struct Registration {
     id: u64,
     /// The way to the registering thread, until [`Registration::close`]
     /// takes it.
-    commands: Checked<Option<mpsc::Sender<Command>>>,
+    commands: CheckedLock<Option<mpsc::Sender<Command>>>,
     /// The failed cached reads its callbacks have made, on UIA's threads
     /// ([`crate::calls`]).
     failed_reads: Arc<AtomicU32>,
@@ -495,7 +495,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// The process's registering thread, from its first use until
 /// [`end_registering_thread`].
-static REGISTRAR: Checked<Slot> = Checked::new(Slot::Idle);
+static REGISTRAR: CheckedLock<Slot> = CheckedLock::new(Slot::Idle);
 
 /// Where the process's registering thread is in its life.
 enum Slot {
@@ -737,7 +737,7 @@ impl Registration {
         }
         result.map(|()| Self {
             id,
-            commands: Checked::new(Some(commands)),
+            commands: CheckedLock::new(Some(commands)),
             failed_reads,
         })
     }
@@ -841,7 +841,9 @@ impl Registration {
         }
     }
 
-    fn lock(&self) -> verbatim_win32::held_locks::CheckedGuard<'_, Option<mpsc::Sender<Command>>> {
+    fn lock(
+        &self,
+    ) -> verbatim_win32::held_locks::CheckedLockGuard<'_, Option<mpsc::Sender<Command>>> {
         self.commands.lock()
     }
 

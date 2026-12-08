@@ -47,9 +47,18 @@ pub(crate) const EXCLUDED: [&str; 11] = [
 
 /// The type names counted as shared state, matched as whole identifiers;
 /// any identifier starting `Atomic` is counted as well. `Lock` is the
-/// outpost's lock (`crates/verbatim-outpost/src/outpost/lock.rs`).
-const SHARED: [&str; 8] = [
-    "Cell", "RefCell", "Mutex", "RwLock", "OnceLock", "OnceCell", "LazyLock", "Lock",
+/// outpost's lock (`crates/verbatim-outpost/src/outpost/lock.rs`), and
+/// `CheckedLock` the checked lock of `verbatim-win32`'s `held_locks`.
+const SHARED: [&str; 9] = [
+    "Cell",
+    "RefCell",
+    "Mutex",
+    "RwLock",
+    "OnceLock",
+    "OnceCell",
+    "LazyLock",
+    "Lock",
+    "CheckedLock",
 ];
 
 /// Whether the type `ty` names shared state.

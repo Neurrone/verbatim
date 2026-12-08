@@ -1053,8 +1053,8 @@ enum Setup {
 
 /// The process's UIA setup; its lock is held while the setup runs, so no
 /// other thread uses UIA until it has finished.
-static SETUP: verbatim_win32::held_locks::Checked<Setup> =
-    verbatim_win32::held_locks::Checked::new(Setup::NotDone);
+static SETUP: verbatim_win32::held_locks::CheckedLock<Setup> =
+    verbatim_win32::held_locks::CheckedLock::new(Setup::NotDone);
 
 /// Gives back the process's hold on COM's multithreaded apartment, which
 /// the first use of UIA took so the apartment, and UIA's setup with it,

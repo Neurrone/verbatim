@@ -40,7 +40,7 @@ use verbatim_uia::{
     ById, Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia,
 };
 use verbatim_win32::calls::{self, Charge};
-use verbatim_win32::held_locks::Checked;
+use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 
 use crate::platform::{CallsOnly, Element, WinPlatform, uia};
@@ -66,7 +66,7 @@ pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
 /// where it hands what it heard, the reader's own kind of delivery.
 pub struct Hearing<D> {
     /// The shared client, locked only to take another hold on it.
-    shared: Arc<Checked<InMta<Uia>>>,
+    shared: Arc<CheckedLock<InMta<Uia>>>,
     deliver: Deliver<D>,
 }
 
@@ -95,7 +95,7 @@ impl<D> Hearing<D> {
     pub fn new(mta: &Mta, deliver: Deliver<D>) -> windows::core::Result<Self> {
         let shared = InMta::new(mta, Uia::new()?);
         Ok(Self {
-            shared: Arc::new(Checked::new(shared)),
+            shared: Arc::new(CheckedLock::new(shared)),
             deliver,
         })
     }
