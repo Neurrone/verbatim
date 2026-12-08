@@ -9,8 +9,9 @@ use verbatim_term_sim::{Flavor, Query, Terminal};
 
 use super::{
     ColourRun, Difference, KEY_WINDOW_MS, Key, KeyKind, KeyTag, Reason, Settings, Speech, Step,
-    TerminalReader, Unit, Withheld,
+    TerminalReader, Unit, Withheld, changed_from,
 };
+use super::{LineState, RowState, Screen};
 use crate::terminal_rows::{Anchor, Lost, Read, ReadStart, ReadText, Text, hash};
 
 /// The start of a read of `snapshot` asked with `query`, as a reader that
@@ -1094,9 +1095,59 @@ fn a_lines_difference_gives_its_shared_ends_and_what_it_gained_or_lost() {
     // a combining accent is not split.
     let accent = Difference::new("cafe\u{301} 1s", "cafe\u{301} 2s");
     assert_eq!(
-        (accent.start, accent.removed(), accent.inserted()),
-        ("cafe\u{301} ".len(), "1", "2")
+        (
+            changed_from("cafe\u{301} 1s", "cafe\u{301} 2s"),
+            accent.start_chars(),
+            accent.removed(),
+            accent.inserted()
+        ),
+        ("2s", 6, "1", "2")
     );
+    assert_eq!(changed_from("cafe\u{301}", "cafe\u{300}"), "e\u{300}");
+    assert_eq!(changed_from("abc", "ab"), "");
+    // The caret moved past more than the typing: what lies between the
+    // typing and the caret is the text gained, and what follows the caret
+    // is the old line's.
+    let past = Difference::at_caret(("$ ", 2), ("$ a x", 4));
+    assert_eq!(past.typed(2, 4, "a"), None);
+    let blank = Difference::at_caret(("$ ", 2), ("$ a ", 4));
+    assert_eq!(
+        blank.typed(2, 4, "a"),
+        Some(("a".to_owned(), " ".to_owned()))
+    );
+}
+
+#[test]
+fn a_trim_that_cuts_a_line_carries_its_history_to_its_first_row_kept() {
+    // Three rows of one line and a row of its own; the first two go.
+    let line = Text::from("abcdefgh");
+    let row = |text: &str, start: usize, line: Option<LineState>| RowState {
+        text: Text::from(text),
+        line: line.map(Box::new),
+        start,
+        ..RowState::default()
+    };
+    let mut screen = Screen {
+        rows: vec![
+            row("abc", 0, Some(LineState::read(&line))),
+            row("def", 0, None),
+            row("gh", 0, None),
+            row("x", 3, Some(LineState::read(&Text::from("x")))),
+        ],
+        ..Screen::default()
+    };
+    screen.trim(2);
+    assert_eq!(screen.skipped, 2);
+    assert_eq!(
+        screen
+            .rows
+            .iter()
+            .map(|row| (row.start, row.line.as_ref().map(|line| line.cut)))
+            .collect::<Vec<_>>(),
+        [(0, Some(6)), (1, Some(0))]
+    );
+    assert_eq!(screen.start(2), Some(2));
+    assert_eq!(screen.start(3), Some(3));
     let marker = Difference::new("  banana", "> banana");
     assert_eq!(
         (marker.gained, marker.lost, marker.spinner()),
@@ -1973,6 +2024,28 @@ fn a_colourless_read_in_a_keys_window_echoes_and_leaves_the_suggestion_to_the_ne
         says(vec![Speech::Suggestion {
             row: 0,
             text: "ho hi".to_owned()
+        }])
+    );
+}
+
+#[test]
+fn text_held_for_colours_is_judged_by_the_colours_of_its_last_place_in_the_line() {
+    // The held text also stands earlier in the line, in the typing's
+    // colours: the suggestion is the one after the caret.
+    let mut term = Term::new(20, 3, 10);
+    term.write("$ ho e", 100);
+    term.typed("c", 1000);
+    term.terminal.write(b"c\x1b[90mho\x1b[0m\x1b[2D");
+    assert_eq!(
+        term.read_colourless(1050),
+        step(vec![echo(0, "c")], Vec::new(), Some(1300))
+    );
+    let colours = term.colours();
+    assert_eq!(
+        term.take(1100, false, Some(&colours)),
+        says(vec![Speech::Suggestion {
+            row: 0,
+            text: "ho".to_owned()
         }])
     );
 }

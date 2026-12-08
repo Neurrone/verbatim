@@ -39,7 +39,7 @@ Code a planned rework rewrites wholesale, in a crate that is kept, takes an item
 
 ## 3. No fallback for a logic bug: removal by construction
 
-Code reaches no fallback that could only be a logic bug: a miss is removed by construction, or passed up as an error, never defaulted silently. Reason: a silent default hides the bug in release and in tests alike, and a debug assertion beside a fallback still leaves two behaviours to reason about. The first lint pass kept such fallbacks beside `debug_assert!(false, ...)`, read through the `proven` modules of `verbatim-core` and `verbatim-text`; the skeleton phase removes those in `verbatim-text` and the audio mixer, and the `proven` module with them, while today's `verbatim-core` is deleted with its own.
+Code reaches no fallback that could only be a logic bug: a miss is removed by construction, or passed up as an error, never defaulted silently. Reason: a silent default hides the bug in release and in tests alike, and a debug assertion beside a fallback still leaves two behaviours to reason about. The first lint pass kept such fallbacks beside `debug_assert!(false, ...)`, read through a `proven` module; `verbatim-text` has none left, the skeleton phase removes the audio mixer's, and today's `verbatim-core` keeps its own `proven` module (`crates/verbatim-core/src/proven.rs`) until it is deleted with it.
 
 The root pattern is producers that return offsets (`line_start`, `line_end`, `crlf_lines`, `boundary`, `floor_boundary`, `words`, `grapheme_at`, `word_start`, `Line.rows`) that callers apply again. The producers return `&str` or `&[T]` instead. By technique:
 
@@ -60,9 +60,8 @@ Two sites cannot be removed in safe Rust, and each gets a mechanism instead:
 ## 4. Latent bugs to fix
 
 - The alignment's `Likeness` slot numbers saturate at `u16::MAX`, so characters beyond 65,535 distinct ones share a slot (`crates/verbatim-text/src/terminal_rows/align.rs`).
-- `Text::prefix` does not check character boundaries, so `Text`'s own invariant is not enforced.
 
-Each is pinned by a failing test first.
+It is pinned by a failing test first.
 
 ## 5. Unsafe code
 

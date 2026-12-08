@@ -50,9 +50,6 @@ time Chinese text is segmented and kept for the life of the process.
 - `floor_boundary`: the character boundary at or before an offset, where
   a position held from an earlier read falls in text read since; Core's
   review and the readers' text reads use it.
-- `proven`: a part of a text or a table at a range the caller proves is
-  in it, empty after a failed debug assertion when it is not; Core reads
-  its text through it.
 - `cell_width`: how many terminal cells text takes, two for wide East
   Asian characters and none for combining marks.
 - `trim_padding`: a terminal line without its trailing padding, whatever
@@ -155,7 +152,12 @@ terminal model").
   and `str`'s methods through `Deref`). The rows of one read share strings
   of about 64 KB or 1,024 rows, so splitting a read is a few allocations;
   the rows the memory keeps are given strings of their own before anything
-  takes their text, so nothing kept holds a whole read.
+  takes their text, so nothing kept holds a whole read. A string and a
+  range into it cannot be one type in safe Rust, so `as_str` is the one
+  checked slice: every way of making a `Text` keeps its range on the
+  string's character boundaries, the crate's own parts of one (its
+  first bytes, or its text from a byte on) moved to the nearest boundary
+  inside it.
 - `hash`: the 64-bit hash of a row's text, the same in every process and
   build: eight bytes at a time as little-endian words, each mixed in by a
   128-bit product with a constant whose halves are combined by exclusive

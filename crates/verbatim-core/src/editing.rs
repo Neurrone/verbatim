@@ -31,11 +31,11 @@ use verbatim_model::{
     UtteranceSegment,
 };
 
+use crate::proven;
 use crate::state::{CaretContext, NavigatorRead, ReviewText, SrState};
 use crate::text;
 use crate::text_request::Missed;
 use verbatim_model::batch::{Chunks, RangeText, StepRefusal};
-use verbatim_text::proven;
 
 /// The most bytes of a word typed so far that word echo keeps; a longer
 /// run of letters is not a word anyone needs echoed whole.
@@ -304,7 +304,7 @@ pub(crate) fn new_line_segments(
     // The chunk's offset decoded as a boundary of its text, so of its
     // content up to the content's end.
     let offset = text::byte_offset(line.offset).min(content.len());
-    let before = verbatim_text::proven::text_in(content, ..offset);
+    let before = crate::proven::text_in(content, ..offset);
     if text::is_blank(before) {
         let at = if before.is_empty() { offset } else { 0 };
         return text::opening_format(line, at, reported);

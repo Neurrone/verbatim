@@ -35,8 +35,6 @@ mod align;
 
 use align::Likeness;
 
-use crate::proven::{items_in, text_in};
-
 /// How long a gone row lingers ("Lingering"), in milliseconds.
 pub const LINGERING_MS: u64 = 2000;
 
@@ -224,8 +222,7 @@ impl ReadText {
                 usize::try_from(count).unwrap_or(usize::MAX),
             )
         });
-        crlf_lines(&self.text).map(move |span| {
-            let line = text_in(&self.text, span);
+        crlf_lines(&self.text).map(move |line| {
             let length = lengths.next().unwrap_or(0);
             (line, length.saturating_sub(characters(line)))
         })
@@ -269,8 +266,22 @@ impl Text {
     /// The text.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        // `start..end` is a range of `whole`, as every `Text` is made.
-        text_in(&self.whole, self.start..self.end)
+        // `Text`'s one checked slice (`docs/design/lints-and-unsafe.md`,
+        // section 3): a string and a range into it cannot be one type in
+        // safe Rust, so each constructor makes `start..end` a range of
+        // `whole` on character boundaries instead, and none is changed
+        // after.
+        let Some(text) = self.whole.get(self.start..self.end) else {
+            debug_assert!(
+                false,
+                "range {}..{} outside a text of {} bytes, or off its character boundaries",
+                self.start,
+                self.end,
+                self.whole.len()
+            );
+            return "";
+        };
+        text
     }
 
     /// Its length in bytes.
@@ -285,13 +296,29 @@ impl Text {
         self.start == self.end
     }
 
-    /// Its first `length` bytes, sharing its string.
+    /// Its first `length` bytes, or as many fewer as end on a character
+    /// boundary, sharing its string.
     #[must_use]
     pub(crate) fn prefix(&self, length: usize) -> Self {
         Self {
             whole: Arc::clone(&self.whole),
             start: self.start,
-            end: self.start.saturating_add(length.min(self.len())),
+            end: self
+                .start
+                .saturating_add(self.as_str().floor_char_boundary(length)),
+        }
+    }
+
+    /// Its text from byte `at` on, or from as many more as start on a
+    /// character boundary, sharing its string.
+    #[must_use]
+    pub(crate) fn after(&self, at: usize) -> Self {
+        Self {
+            whole: Arc::clone(&self.whole),
+            start: self
+                .start
+                .saturating_add(self.as_str().ceil_char_boundary(at)),
+            end: self.end,
         }
     }
 
@@ -1498,9 +1525,7 @@ fn line_offset(memory: &Screen, anchor: &Anchor) -> usize {
     else {
         return anchor.column;
     };
-    let first = line_start(&memory.rows, index);
-    items_in(&memory.rows, first..index)
-        .iter()
+    line_above(&memory.rows, index)
         .map(|row| row.text.chars().count())
         .sum::<usize>()
         .saturating_add(anchor.column)
@@ -2578,20 +2603,28 @@ fn line_start(rows: &[Row], row: usize) -> usize {
     first
 }
 
-/// The last row of the line whose first row is `first`.
-fn line_end(rows: &[Row], first: usize) -> usize {
-    let mut last = first;
-    while rows.get(last).is_some_and(|row| row.wraps) && last.saturating_add(1) < rows.len() {
-        last = last.saturating_add(1);
-    }
-    last
+/// The rows of row `row`'s line above it, nearest first, for a row of
+/// `rows`.
+fn line_above(rows: &[Row], row: usize) -> impl Iterator<Item = &Row> {
+    rows.iter().take(row).rev().take_while(|row| row.wraps)
 }
 
-/// The column along its line of `column` in row `row`, in characters from
-/// the line's first row, as the reading rules count a caret.
+/// The rows of the line whose first row is row `first` of `rows`: those
+/// up to the first that does not wrap, or to the last.
+fn line_from(rows: &[Row], first: usize) -> impl Iterator<Item = &Row> + Clone {
+    let mut wrapped = true;
+    rows.iter().skip(first).take_while(move |row| {
+        let in_line = wrapped;
+        wrapped = row.wraps;
+        in_line
+    })
+}
+
+/// The column along its line of `column` in row `row` of `rows`, in
+/// characters from the line's first row, as the reading rules count a
+/// caret.
 fn line_column(rows: &[Row], row: usize, column: usize) -> usize {
-    items_in(rows, line_start(rows, row)..row)
-        .iter()
+    line_above(rows, row)
         .map(|row| row.text.chars().count())
         .sum::<usize>()
         .saturating_add(column)
@@ -2611,8 +2644,8 @@ fn written_past(
     if column <= from {
         return false;
     }
-    let old_text = line_text(items_in(old, first..=line_end(old, first)));
-    let new_text = line_text(items_in(rows, to..=line_end(rows, to)));
+    let old_text = line_text(line_from(old, first));
+    let new_text = line_text(line_from(rows, to));
     let cells = |text: &str| {
         text.chars()
             .chain(std::iter::repeat(' '))
@@ -2632,26 +2665,29 @@ fn lines(rows: &[Row]) -> Vec<Line> {
             .saturating_add(1),
     );
     let mut first = 0;
+    // The first row of the line the loop is in.
+    let mut start = None;
     for (at, row) in rows.iter().enumerate() {
+        let line_start = *start.get_or_insert(row);
         let end = at.saturating_add(1);
         if row.wraps && end < rows.len() {
             continue;
         }
+        start = None;
         // A line's last row has no padding, so a one-row line's text is
         // its row's; a longer line's is its rows' joined, the stretch they
         // make up together while they are still in the string they were
         // split into, and its hash is the one each row has as its line's.
-        let line_rows = items_in(rows, first..end);
-        let (text, line_hash) = match line_rows {
-            [start, rest @ ..] if !rest.is_empty() => {
-                let text = start
-                    .text
-                    .through(rest.iter().map(|row| &row.text))
-                    .filter(|text| crate::trim_padding(text).len() == text.len())
-                    .unwrap_or_else(|| Text::from(line_text(line_rows)));
-                (text, start.line_hash)
-            }
-            _ => (row.text.clone(), row.hash),
+        let (text, line_hash) = if at > first {
+            let line_rows = rows.iter().take(end).skip(first);
+            let text = line_start
+                .text
+                .through(line_rows.clone().skip(1).map(|row| &row.text))
+                .filter(|text| crate::trim_padding(text).len() == text.len())
+                .unwrap_or_else(|| Text::from(line_text(line_rows)));
+            (text, line_start.line_hash)
+        } else {
+            (row.text.clone(), row.hash)
         };
         lines.push(Line {
             rows: first..end,
@@ -2665,8 +2701,8 @@ fn lines(rows: &[Row]) -> Vec<Line> {
 }
 
 /// The text of a line's rows, joined, padding left out.
-fn line_text(rows: &[Row]) -> String {
-    let mut joined = String::with_capacity(rows.iter().map(|row| row.text.len()).sum());
+fn line_text<'a>(rows: impl Iterator<Item = &'a Row> + Clone) -> String {
+    let mut joined = String::with_capacity(rows.clone().map(|row| row.text.len()).sum());
     for row in rows {
         joined.push_str(&row.text);
     }
@@ -2699,7 +2735,7 @@ fn grew_from(line: &Line, kinds: &[NewRow], memory: &Screen, continued: bool) ->
     let end = (from..old.len())
         .find(|&at| old.get(at).is_some_and(|row| !row.wraps))
         .unwrap_or(old.len().saturating_sub(1));
-    let was = line_text(old.get(from..=end)?);
+    let was = line_text(old.get(from..=end)?.iter());
     (!was.is_empty() && line.text.len() > was.len() && line.text.starts_with(&was))
         .then_some(was.len())
 }
@@ -2813,18 +2849,16 @@ fn split_lines<'a>(
         joined.clear();
     };
     for (line, spaces) in lines {
-        row_pieces(line, spaces, width, &mut pieces);
-        // At least one piece, as `row_pieces` makes.
-        let last = pieces.len().saturating_sub(1);
         // Padding is the spaces after the line's last character ("Rows"):
         // a wrapped row keeps the spaces where it wrapped, but not those
         // after the line's last character, so each row ends at the first of
         // them at the latest.
-        let end = crate::trim_padding(line).len();
-        let line_hash = hash(text_in(line, ..end));
-        for (at, piece) in pieces.iter().enumerate() {
-            let start = piece.start.min(end);
-            let piece = text_in(line, start..piece.end.min(end).max(start));
+        let text = crate::trim_padding(line);
+        row_pieces(line, text, spaces, width, &mut pieces);
+        // At least one piece, as `row_pieces` makes.
+        let last = pieces.len().saturating_sub(1);
+        let line_hash = hash(text);
+        for (at, &piece) in pieces.iter().enumerate() {
             // A line of one row is that row's text.
             let row_hash = if last == 0 { line_hash } else { hash(piece) };
             let start = joined.len();
@@ -2854,46 +2888,60 @@ const SHARED: usize = 1 << 16;
 /// which the heap does not hand back to the system between reads.
 const SHARED_ROWS: usize = 1 << 10;
 
-/// Where the lines of `text` are, split at each line break (`\r\n`) as
+/// The lines of `text`, split at each line break (`\r\n`) as
 /// `str::split("\r\n")` splits it, each break found by searching for its
-/// line feed.
-fn crlf_lines(text: &str) -> impl Iterator<Item = Range<usize>> {
-    let mut rest = Some(0);
+/// line feed, which is faster than searching for the pair; past a line feed
+/// alone, which a terminal's text rarely holds, the pair is searched for.
+fn crlf_lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(text);
     std::iter::from_fn(move || {
-        let start = rest?;
-        let mut from = start;
-        while let Some(found) = text.get(from..).and_then(|rest| rest.find('\n')) {
-            let at = from.saturating_add(found);
-            let before = at.checked_sub(1);
-            if at > start && before.and_then(|before| text.as_bytes().get(before)) == Some(&b'\r') {
-                rest = Some(at.saturating_add(1));
-                return Some(start..at.saturating_sub(1));
-            }
-            from = at.saturating_add(1);
-        }
-        rest = None;
-        Some(start..text.len())
+        let whole = rest?;
+        let crlf = whole
+            .split_once('\n')
+            .and_then(|(before, after)| Some((before.strip_suffix('\r')?, after)));
+        let (line, after) = match crlf.or_else(|| whole.split_once("\r\n")) {
+            Some((line, after)) => (line, Some(after)),
+            None => (whole, None),
+        };
+        rest = after;
+        Some(line)
     })
 }
 
 /// One line of a read, `line` followed by `spaces` spaces of padding,
-/// split into rows of `width` cells, padding kept, as byte ranges of the
-/// padded line into `pieces`: at least one row, empty for an empty line.
-/// The padding is counted, never copied: a range past `line` lies in it.
-fn row_pieces(line: &str, spaces: usize, width: usize, pieces: &mut Vec<Range<usize>>) {
+/// split into rows of `width` cells, padding kept, as the text of each row
+/// in `text`, the line without its padding, into `pieces`: at least one
+/// row, empty for an empty line. The padding is counted, never copied: a
+/// row in it holds nothing of `text`.
+fn row_pieces<'a>(
+    line: &str,
+    text: &'a str,
+    spaces: usize,
+    width: usize,
+    pieces: &mut Vec<&'a str>,
+) {
     pieces.clear();
+    // Each row is the next `length` bytes of the padded line: as many of
+    // them as `text` still holds, which ends on a character boundary of
+    // the line, so only a row reaching into the padding is cut short.
+    let mut rest = text;
+    let mut row = |length: usize| {
+        let (piece, after) = rest.split_at(rest.floor_char_boundary(length));
+        pieces.push(piece);
+        rest = after;
+    };
     let length = line.len().saturating_add(spaces);
     // No character takes more cells than its UTF-8 bytes (only ASCII takes
     // one byte, and none takes more than two cells), so a line of no more
     // bytes than the width is one row, as a padded line is.
     if length <= width || width == 0 {
-        pieces.push(0..length);
+        row(length);
     } else if line.is_ascii() {
         // Every printable ASCII character takes one cell, as does a space.
         let mut at: usize = 0;
         loop {
             let end = at.saturating_add(width).min(length);
-            pieces.push(at..end);
+            row(end.saturating_sub(at));
             at = end;
             if at >= length {
                 break;
@@ -2906,19 +2954,19 @@ fn row_pieces(line: &str, spaces: usize, width: usize, pieces: &mut Vec<Range<us
         // 0xE0 or more, takes at most one cell, so a line of no more such
         // characters than the width is one row: Latin, Greek, Cyrillic,
         // Hebrew and Arabic text.
-        pieces.push(0..length);
+        row(length);
     } else {
         let (mut start, mut cells): (usize, usize) = (0, 0);
         let padding = (line.len()..length).map(|at| (at, ' '));
         for (at, c) in line.char_indices().chain(padding) {
             let cell = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
             if width > 0 && cells.saturating_add(cell) > width && at > start {
-                pieces.push(start..at);
+                row(at.saturating_sub(start));
                 (start, cells) = (at, 0);
             }
             cells = cells.saturating_add(cell);
         }
-        pieces.push(start..length);
+        row(length.saturating_sub(start));
     }
 }
 
@@ -2942,11 +2990,7 @@ pub fn rows_of(text: &str, width: usize) -> Vec<Row> {
         .checked_div(width.saturating_add(2))
         .unwrap_or(0)
         .saturating_add(1);
-    split_lines(
-        crlf_lines(text).map(|span| (text_in(text, span), 0)),
-        rows,
-        width,
-    )
+    split_lines(crlf_lines(text).map(|line| (line, 0)), rows, width)
 }
 
 /// Whether a read's screen shows text: anything but padding, line breaks

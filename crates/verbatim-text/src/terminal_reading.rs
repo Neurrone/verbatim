@@ -18,7 +18,6 @@ use crate::terminal_rows::{
 };
 use std::borrow::Cow;
 
-use crate::proven::{items_in, text_in};
 use crate::{Segmenter, WordRules, graphemes, is_space, squeezed};
 
 pub use crate::terminal_rows::LINGERING_MS;
@@ -520,6 +519,8 @@ struct RowState {
     text: Text,
     colours: Option<Vec<ColourRun>>,
     line: Option<Box<LineState>>,
+    /// The first row of its line, an index of the screen's rows.
+    start: usize,
 }
 
 /// The caret as a read left it, its rows counted from the read's first.
@@ -549,8 +550,6 @@ struct Caret {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct Screen {
     rows: Vec<RowState>,
-    /// The first row of each row's line, an index of `rows`.
-    starts: Vec<usize>,
     caret: Option<Caret>,
     /// The screen's first row, an index of `rows`: rows above it are in
     /// the history, where no program redraws them.
@@ -569,8 +568,7 @@ impl Screen {
     /// The first row of the line holding the read's row `row`, counted from
     /// the read's first row, when it is kept.
     fn start(&self, row: usize) -> Option<usize> {
-        let start = self.starts.get(row.checked_sub(self.skipped)?)?;
-        Some(start.saturating_add(self.skipped))
+        Some(self.row(row)?.start.saturating_add(self.skipped))
     }
 
     /// Drops the first `dropped` rows, as the memory trimmed them: a line
@@ -580,27 +578,25 @@ impl Screen {
         if dropped == 0 || dropped >= self.rows.len() {
             return;
         }
-        // Every row has its line's start.
-        let Some(&start) = self.starts.get(dropped) else {
-            return;
-        };
-        if start < dropped {
-            let above: usize = items_in(&self.rows, start..dropped)
-                .iter()
-                .map(|row| row.text.len())
-                .sum();
-            if let Some(mut line) = self.rows.get_mut(start).and_then(|row| row.line.take()) {
-                line.cut = line.cut.saturating_add(above).min(line.text.len());
-                if let Some(row) = self.rows.get_mut(dropped) {
-                    row.line = Some(line);
+        let kept = self.rows.split_off(dropped);
+        let gone = std::mem::replace(&mut self.rows, kept);
+        if let Some(first) = self.rows.first_mut() {
+            // The rows gone of the first kept row's line, from its start:
+            // none when it starts at that row.
+            let mut line_rows = gone.into_iter().skip(first.start);
+            if let Some(head) = line_rows.next() {
+                let above = line_rows
+                    .map(|row| row.text.len())
+                    .fold(head.text.len(), usize::saturating_add);
+                if let Some(mut line) = head.line {
+                    line.cut = line.cut.saturating_add(above).min(line.text.len());
+                    first.line = Some(line);
                 }
             }
         }
-        self.rows = self.rows.split_off(dropped);
-        self.starts = items_in(&self.starts, dropped..)
-            .iter()
-            .map(|start| start.saturating_sub(dropped))
-            .collect();
+        for row in &mut self.rows {
+            row.start = row.start.saturating_sub(dropped);
+        }
         self.top = self.top.saturating_sub(dropped);
         self.skipped = self.skipped.saturating_add(dropped);
         if let Some(caret) = &mut self.caret {
@@ -747,17 +743,18 @@ impl Move {
                 Self::Along
             };
         }
-        let line_rows = caret.line
-            ..rows.len().min(
-                outcome
-                    .lines
-                    .iter()
-                    .find(|line| line.rows.start == caret.line)
-                    .map_or(caret.line.saturating_add(1), |line| line.rows.end),
-            );
-        let fresh = items_in(&outcome.rows, line_rows.clone())
+        // The caret's line's rows, the caret's line being one of the read's.
+        let end = outcome
+            .lines
             .iter()
-            .zip(items_in(rows, line_rows))
+            .find(|line| line.rows.start == caret.line)
+            .map_or(caret.line.saturating_add(1), |line| line.rows.end);
+        let fresh = outcome
+            .rows
+            .iter()
+            .zip(rows)
+            .take(end)
+            .skip(caret.line)
             .all(|(kind, row)| row.is_blank() || *kind == NewRow::New);
         if fresh { Self::New } else { Self::Onto }
     }
@@ -1052,7 +1049,7 @@ impl TerminalReader {
                 continue;
             };
             let end = (index.saturating_add(1)..self.screen.rows.len())
-                .find(|&row| self.screen.starts.get(row) != Some(&index))
+                .find(|&row| self.screen.rows.get(row).map(|row| row.start) != Some(index))
                 .unwrap_or(self.screen.rows.len());
             if due > now && end > top {
                 continue;
@@ -1079,51 +1076,54 @@ impl TerminalReader {
     /// there is nothing to say.
     fn held(&self, line: &LineState) -> Option<Released> {
         let text = &line.text;
-        let from = |start: usize| text_in(text, start.max(line.cut)..).to_owned();
+        // The text from a part of it, never from above the cut.
+        let below = text.after(line.cut);
+        let from = |part: &str| below_cut(part, &below).to_owned();
         match line.hold.wait() {
             Some(Wait::Nothing) => None,
             Some(Wait::Word { .. }) => {
                 let rest = text
                     .strip_prefix(&*line.said)
                     .filter(|rest| !rest.is_empty())?;
-                Some(Released::Growth(from(
-                    text.len().saturating_sub(rest.len()),
-                )))
+                Some(Released::Growth(from(rest)))
             }
             None | Some(Wait::Keys) => Some(Released::Changed(from(
-                self.changed_start(&[&*line.said], text)?,
+                self.changed_start(&line.said, text)?,
             ))),
             Some(Wait::Colours(after)) => Some(Released::Gained(after.clone())),
         }
     }
 
     /// Where the changed-word rule speaks `new` from ("Changed rows"): the
-    /// start of the word where it first differs, by whole graphemes, from
-    /// the earliest of `before`; `None` when it differs from none of them
-    /// or only lost text at its end.
-    fn changed_start(&self, before: &[&str], new: &str) -> Option<usize> {
-        let first = before
-            .iter()
-            .filter(|old| **old != new)
-            .map(|old| Difference::new(old, new).start)
-            .min()?;
-        self.word_start(new, first)
-    }
-
-    /// The start of the word holding byte `first` of `new`, where it first
-    /// differs from what it is compared with ("Changed rows"); `None` when
-    /// that is its end.
-    fn word_start(&self, new: &str, first: usize) -> Option<usize> {
-        if first >= new.len() {
+    /// rest of `new` from the start of the word where it first differs
+    /// from `before`, by whole graphemes; `None` when they are the same
+    /// or it only lost text at its end.
+    fn changed_start<'a>(&self, before: &str, new: &'a str) -> Option<&'a str> {
+        if before == new {
             return None;
         }
-        let words = self.segmenter.words(new, WordRules::for_text(new, None));
-        let word = words
-            .iter()
-            .find(|word| word.contains(&first))
-            .cloned()
-            .unwrap_or(first..new.len());
-        Some(word.start)
+        self.word_start(new, changed_from(before, new))
+    }
+
+    /// The rest of `new` from the start of the word holding the first
+    /// character of `first`, the rest of `new` where it first differs from
+    /// what it is compared with ("Changed rows"); `None` when that is its
+    /// end.
+    fn word_start<'a>(&self, new: &'a str, first: &'a str) -> Option<&'a str> {
+        if first.is_empty() {
+            return None;
+        }
+        // The words follow one another from the text's start and cover it
+        // whole, so each is the next of its length of the rest of the text.
+        let mut rest = new;
+        for word in self.segmenter.words(new, WordRules::for_text(new, None)) {
+            let (_, after) = rest.split_at(rest.floor_char_boundary(word.len()));
+            if after.len() < first.len() {
+                return Some(rest);
+            }
+            rest = after;
+        }
+        Some(first)
     }
 
     /// One read of the terminal, with whether it waited for the speech
@@ -1226,24 +1226,27 @@ impl TerminalReader {
                         NewRow::New | NewRow::Returned { .. } | NewRow::Shown => None,
                     },
                     line: None,
+                    start: 0,
                 })
                 .collect(),
-            starts: vec![0; rows.len()],
             caret: None,
             top: rows.len().saturating_sub(outcome.height),
             skipped: 0,
         };
         for line in &outcome.lines {
             for row in line.rows.clone() {
-                if let Some(start) = screen.starts.get_mut(row) {
-                    *start = line.rows.start;
+                if let Some(row) = screen.rows.get_mut(row) {
+                    row.start = line.rows.start;
                 }
             }
         }
         let mut caret = outcome.caret.and_then(|row| {
             let line = outcome.lines.iter().find(|line| line.rows.contains(&row))?;
-            let before: usize = items_in(rows, line.rows.start..row)
+            // The line's rows above the caret's, `row` being one of its.
+            let before: usize = rows
                 .iter()
+                .take(row)
+                .skip(line.rows.start)
                 .map(|row| row.text.chars().count())
                 .sum();
             let text = line.text.to_string();
@@ -1285,7 +1288,7 @@ impl TerminalReader {
             (Some(OldRow::Kept(to) | OldRow::Rewritten(to)), _)
             | (_, Some(OldRow::Kept(to) | OldRow::Rewritten(to))) => Some(Caret {
                 row: *to,
-                line: *screen.starts.get(*to)?,
+                line: screen.rows.get(*to)?.start,
                 ..caret.clone()
             }),
             _ => None,
@@ -1351,14 +1354,15 @@ impl TerminalReader {
         let mut carried: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
         for line in &outcome.lines {
             let start = line.rows.start;
-            let kinds = items_in(&outcome.rows, line.rows.clone());
+            // The kinds of its rows, the outcome having one for each row.
+            let kinds = outcome.rows.iter().take(line.rows.end).skip(start);
             // A line the read's first row continues keeps its start, above
             // the read, from the line its first row was in.
             // A read from the document's start has nothing above it: its
             // first row was split off its line, or the line's start left a
             // full history, and either way it is a line of its own.
             let continued = outcome.continued && start == 0 && !read.at_document_start;
-            let cut_text = match (continued, kinds.first()) {
+            let cut_text = match (continued, kinds.clone().next()) {
                 (
                     true,
                     Some(
@@ -1381,7 +1385,9 @@ impl TerminalReader {
             // ([`put`]), so a line above the rows kept that holds nothing
             // needs none built.
             let kept = line.rows.end > keep_from;
-            let part = |at: usize| text_in(text, at.max(cut)..).to_owned();
+            // The text from a part of it, never from above the cut: the
+            // line's own text is all of it below the cut.
+            let part = |from: &str| below_cut(from, &line.text).to_owned();
             let first = line
                 .rows
                 .clone()
@@ -1437,7 +1443,7 @@ impl TerminalReader {
                     .map(|line| line.text.clone()),
                 _ => None,
             };
-            let changed = line.rows.clone().zip(kinds).any(|(row, kind)| {
+            let changed = line.rows.clone().zip(kinds.clone()).any(|(row, kind)| {
                 rows.get(row).is_some_and(|row| !row.is_blank())
                     && matches!(
                         kind,
@@ -1448,7 +1454,7 @@ impl TerminalReader {
             // ("Lingering"): its silence, when nothing new is in it or it
             // only lost text, is that of text written back.
             let written_back = kinds
-                .iter()
+                .clone()
                 .any(|kind| matches!(kind, NewRow::Returned { .. }));
             let lost_reason = if written_back {
                 Reason::WrittenBack
@@ -1473,7 +1479,7 @@ impl TerminalReader {
                 continue;
             }
             if line.text.is_empty() {
-                if kinds.iter().all(|kind| *kind == NewRow::New) {
+                if kinds.clone().all(|kind| *kind == NewRow::New) {
                     fresh_lines.push((start, None));
                 }
                 if kept {
@@ -1502,9 +1508,9 @@ impl TerminalReader {
                 && let Some(state) = &mut base
                 && let Some(after) = state.hold.take_colours()
                 && let Some(new_colours) = &new_colours
-                && let Some(at) = line.text.rfind(after.as_str())
+                && let Some((before_after, _)) = line.text.rsplit_once(after.as_str())
             {
-                let mut column = text_in(&line.text, ..at).chars().count();
+                let mut column = before_after.chars().count();
                 let mut row = start;
                 while row.saturating_add(1) < line.rows.end
                     && let Some(width) = rows.get(row).map(|row| row.text.chars().count())
@@ -1563,7 +1569,7 @@ impl TerminalReader {
                             start,
                             Speech::Changed {
                                 row: start,
-                                text: part(0),
+                                text: line.text.to_string(),
                             },
                         ));
                     }
@@ -1594,7 +1600,7 @@ impl TerminalReader {
                             start,
                             Speech::Changed {
                                 row: start,
-                                text: part(0),
+                                text: line.text.to_string(),
                             },
                         ));
                         state.said.clone_from(text);
@@ -1657,17 +1663,18 @@ impl TerminalReader {
                     end
                 };
                 if end > said {
+                    let heard = text.prefix(end);
                     items.push((
                         start,
                         Speech::Growth {
                             row: start,
-                            text: text_in(text, said.max(cut).min(end)..end).to_owned(),
+                            text: heard.after(said.max(cut)).to_string(),
                         },
                     ));
                     state.said = if end == text.len() {
                         text.clone()
                     } else {
-                        text.prefix(end)
+                        heard
                     };
                 }
                 if end < text.len() {
@@ -1684,14 +1691,14 @@ impl TerminalReader {
             }
             // A redrawn row ("Changed rows"), or a row a key changed away from
             // the caret ("Rows the keys own"), compared once.
-            let difference = Difference::new(&old_text, text);
+            let (difference, changed) = Difference::with_changed(&old_text, text);
             let caret_line = caret.as_ref().is_some_and(|caret| caret.line == start);
             // "Rows the keys own".
             if !caret_line && self.owner(now, Some(&state)) == Owner::Keys {
                 if difference.gained {
                     key_speech.push(Speech::Answer {
                         row: start,
-                        text: part(0),
+                        text: line.text.to_string(),
                     });
                     state.said.clone_from(text);
                     state.hold = state.hold.with_wait(Wait::Nothing);
@@ -1753,15 +1760,15 @@ impl TerminalReader {
             } else {
                 // From where it first differs from what it last said or
                 // from its last read, whichever is earlier.
-                let from_read = (old_text != *text).then_some(difference.start);
-                let from_said = (*state.said != **text).then(|| {
-                    if state.said == old_text {
-                        difference.start
-                    } else {
-                        Difference::new(&state.said, text).start
-                    }
-                });
-                let first = from_read.into_iter().chain(from_said).min();
+                // The earlier is the longer rest of the text; what it last
+                // said, when it is its last read, differs where that does.
+                let from_read = (old_text != *text).then_some(changed);
+                let from_said = (state.said != old_text && *state.said != **text)
+                    .then(|| changed_from(&state.said, text));
+                let first = from_read
+                    .into_iter()
+                    .chain(from_said)
+                    .max_by_key(|from| from.len());
                 if let Some(at) = first.and_then(|first| self.word_start(text, first)) {
                     items.push((
                         start,
@@ -1940,15 +1947,13 @@ impl TerminalReader {
         // A line key with a character typed at once after it: the recalled
         // line's change is spoken once with the character in it, "echo
         // onex", not the whole line ("Keys and their window").
-        let typed_after = keys
-            .kinds
-            .iter()
-            .rposition(|kind| *kind == KeyKind::Caret(Unit::Line))
-            .is_some_and(|at| {
-                items_in(&keys.kinds, at.saturating_add(1)..)
-                    .iter()
-                    .any(|kind| matches!(kind, KeyKind::Typed(_)))
-            });
+        let typed_after = line_key
+            && keys
+                .kinds
+                .iter()
+                .rev()
+                .take_while(|kind| **kind != KeyKind::Caret(Unit::Line))
+                .any(|kind| matches!(kind, KeyKind::Typed(_)));
         // Everything typed since the keys began, which a suggestion follows.
         let typed_since: String = keys
             .kinds
@@ -2000,8 +2005,11 @@ impl TerminalReader {
             // the typing or a move, it waits for a read with colours
             // ("Colours").
             if colours.is_none() && !compared.clean() {
-                let row_end = items_in(rows, caret.line..=caret.row)
+                // The caret's line's rows to its row, both of the read.
+                let row_end = rows
                     .iter()
+                    .take(caret.row.saturating_add(1))
+                    .skip(caret.line)
                     .map(|row| row.text.chars().count())
                     .sum();
                 if let Some((cut, after)) = cut_after(&shown, caret.column, row_end) {
@@ -2079,10 +2087,10 @@ impl TerminalReader {
                                 text: removed.trim().to_owned(),
                             });
                         }
-                    } else if let Some(start) = self.changed_start(&[&before.shown], &shown) {
+                    } else if let Some(changed) = self.changed_start(&before.shown, &shown) {
                         speech.push(Speech::Changed {
                             row: caret.line,
-                            text: text_in(&shown, start..).to_owned(),
+                            text: changed.to_owned(),
                         });
                     }
                     answer = Some(caret.line);
@@ -2307,6 +2315,44 @@ fn put(screen: &mut Screen, rows: &std::ops::Range<usize>, keep_from: usize, sta
     }
 }
 
+/// How many graphemes `old` and `new`, each with its graphemes, share at
+/// their start, and the bytes they make up.
+fn shared_start(
+    (old, old_graphemes): (&str, &[std::ops::Range<usize>]),
+    (new, new_graphemes): (&str, &[std::ops::Range<usize>]),
+) -> (usize, usize) {
+    let shared = old_graphemes
+        .iter()
+        .zip(new_graphemes)
+        .take_while(|(a, b)| old.get((*a).clone()) == new.get((*b).clone()))
+        .count();
+    let start = new_graphemes
+        .get(..shared)
+        .and_then(<[_]>::last)
+        .map_or(0, |last| last.end);
+    (shared, start)
+}
+
+/// The rest of `new` from where it first differs from `old`, by whole
+/// graphemes: empty when it only lost text at its end.
+fn changed_from<'a>(old: &str, new: &'a str) -> &'a str {
+    let (_, start) = shared_start((old, &graphemes(old)), (new, &graphemes(new)));
+    // The end of a grapheme of `new`, so on its character boundary.
+    let (_, rest) = new.split_at(new.floor_char_boundary(start));
+    rest
+}
+
+/// `part`, the rest of a line's text from some place in it, or `below`,
+/// the rest of it below its cut, when `part` starts above the cut: a line
+/// speaks nothing above the read.
+fn below_cut<'a>(part: &'a str, below: &'a str) -> &'a str {
+    if part.len() < below.len() {
+        part
+    } else {
+        below
+    }
+}
+
 /// How a line's text changed from `old` to `new`, computed once for a
 /// rewritten line ("Changed rows", "The caret's line"): the start they
 /// share, by whole graphemes; the end they share after it; what `old` had
@@ -2315,11 +2361,13 @@ fn put(screen: &mut Screen, rows: &std::ops::Range<usize>, keep_from: usize, sta
 struct Difference<'a> {
     old: Cow<'a, str>,
     new: Cow<'a, str>,
-    /// The bytes the two share at their start, by whole graphemes.
-    start: usize,
-    /// The bytes they share at their end, after `start`, by whole
-    /// graphemes.
-    end: usize,
+    /// The characters the two share at their start, by whole graphemes.
+    start_chars: usize,
+    /// What `old` had between the start and the end they share, by whole
+    /// graphemes, the end not overlapping the start.
+    removed: String,
+    /// What `new` has there.
+    inserted: String,
     /// Compared without spaces, `old` is a part of `new` in order and
     /// `new` adds more, not only after it: "[x]" for "[ ]", a marker before
     /// an entry ("Rows the keys own").
@@ -2332,7 +2380,16 @@ struct Difference<'a> {
 impl<'a> Difference<'a> {
     /// The difference from `old` to `new`.
     fn new(old: &'a str, new: &'a str) -> Self {
-        Self::of(Cow::Borrowed(old), Cow::Borrowed(new))
+        Self::of(Cow::Borrowed(old), Cow::Borrowed(new)).0
+    }
+
+    /// The difference from `old` to `new`, and the rest of `new` from
+    /// where it first differs, as [`changed_from`] gives it.
+    fn with_changed(old: &'a str, new: &'a str) -> (Self, &'a str) {
+        let (difference, start) = Self::of(Cow::Borrowed(old), Cow::Borrowed(new));
+        // The end of a grapheme of `new`, so on its character boundary.
+        let (_, rest) = new.split_at(new.floor_char_boundary(start));
+        (difference, rest)
     }
 
     /// The difference between the caret's line before and after keys, each
@@ -2349,19 +2406,13 @@ impl<'a> Difference<'a> {
             Cow::Owned(padded(old, old_column)),
             Cow::Owned(padded(new, new_column)),
         )
+        .0
     }
 
-    fn of(old: Cow<'a, str>, new: Cow<'a, str>) -> Self {
+    /// The difference, and the bytes the two share at their start.
+    fn of(old: Cow<'a, str>, new: Cow<'a, str>) -> (Self, usize) {
         let (old_graphemes, new_graphemes) = (graphemes(&old), graphemes(&new));
-        let shared = old_graphemes
-            .iter()
-            .zip(&new_graphemes)
-            .take_while(|(a, b)| old.get((*a).clone()) == new.get((*b).clone()))
-            .count();
-        let start = new_graphemes
-            .get(..shared)
-            .and_then(<[_]>::last)
-            .map_or(0, |last| last.end);
+        let (shared, start) = shared_start((&old, &old_graphemes), (&new, &new_graphemes));
         let longest = old_graphemes
             .len()
             .min(new_graphemes.len())
@@ -2385,35 +2436,42 @@ impl<'a> Difference<'a> {
                 old_squeezed.chars().all(|c| rest.any(|n| n == c))
             };
         let lost = old_squeezed.len() > new_squeezed.len() && old_squeezed.contains(&new_squeezed);
-        Self {
+        // What each has between the start and the end they share: the same
+        // graphemes, so the same bytes, are at both ends of each, and each
+        // split falls on a character boundary of both.
+        let between = |text: &str| {
+            let (_, rest) = text.split_at(text.floor_char_boundary(start));
+            let (part, _) = rest.split_at(rest.floor_char_boundary(rest.len().saturating_sub(end)));
+            part.to_owned()
+        };
+        let (removed, inserted) = (between(&old), between(&new));
+        let (head, _) = new.split_at(new.floor_char_boundary(start));
+        let start_chars = head.chars().count();
+        let difference = Self {
             old,
             new,
-            start,
-            end,
+            start_chars,
+            removed,
+            inserted,
             gained,
             lost,
-        }
+        };
+        (difference, start)
     }
 
     /// What `old` had between the shared start and end.
     fn removed(&self) -> &str {
-        text_in(
-            &self.old,
-            self.start..self.old.len().saturating_sub(self.end),
-        )
+        &self.removed
     }
 
     /// What `new` has there.
     fn inserted(&self) -> &str {
-        text_in(
-            &self.new,
-            self.start..self.new.len().saturating_sub(self.end),
-        )
+        &self.inserted
     }
 
     /// The characters the two share at their start.
     fn start_chars(&self) -> usize {
-        text_in(&self.new, ..self.start).chars().count()
+        self.start_chars
     }
 
     /// Whether exactly one character changed, neither a letter nor a
@@ -2449,13 +2507,12 @@ impl<'a> Difference<'a> {
             let all: String = typed.iter().collect();
             let mut expected: Vec<char> = old_head.to_vec();
             expected.extend(all.chars());
-            if new_chars.get(..expected.len()) == Some(expected.as_slice()) {
-                let rest: String = items_in(&new_chars, expected.len()..to.min(new_chars.len()))
-                    .iter()
-                    .collect();
-                let after: String = items_in(&new_chars, to.min(new_chars.len())..)
-                    .iter()
-                    .collect();
+            if let Some(past) = new_chars.strip_prefix(expected.as_slice()) {
+                // What follows the typing, to the caret and after it.
+                let (rest, after) =
+                    past.split_at(to.saturating_sub(expected.len()).min(past.len()));
+                let rest: String = rest.iter().collect();
+                let after: String = after.iter().collect();
                 let old_after: String = old_tail.iter().collect();
                 // Only a clean echo: text after the typing is not its echo,
                 // so that a password prompt's reply beginning with the

@@ -133,7 +133,7 @@ pub(crate) fn previous_grapheme(content: &str, offset: usize) -> Option<Range<us
 /// The column of `offset` in `content`: terminal cells before it in a
 /// terminal (`grid`), grapheme clusters before it elsewhere.
 pub(crate) fn column_of(content: &str, offset: usize, grid: bool) -> usize {
-    let before = verbatim_text::proven::text_in(content, ..boundary(content, offset));
+    let before = crate::proven::text_in(content, ..boundary(content, offset));
     if grid {
         verbatim_text::cell_width(before)
     } else {
@@ -576,7 +576,7 @@ pub(crate) fn formatted_segments(
         // A run's ends decoded as character boundaries of the chunk's text.
         let end = range.end.min(spoken.end);
         let start = range.start.max(spoken.start).min(end);
-        joined.push_str(verbatim_text::proven::text_in(&chunk.text, start..end));
+        joined.push_str(crate::proven::text_in(&chunk.text, start..end));
     }
     flush(&mut joined, &mut segments);
     Some(segments)

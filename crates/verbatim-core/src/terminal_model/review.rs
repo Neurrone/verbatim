@@ -289,7 +289,7 @@ fn finish(
             // The word's anchor is a place at its first character, so a
             // read from the word's start begins there.
             let number = mint();
-            let column = verbatim_text::proven::text_in(&line.text, ..word.start)
+            let column = crate::proven::text_in(&line.text, ..word.start)
                 .chars()
                 .count();
             keep_place(
@@ -302,7 +302,7 @@ fn finish(
                 },
                 held,
             );
-            let text = verbatim_text::proven::text_in(&line.text, word).to_owned();
+            let text = crate::proven::text_in(&line.text, word).to_owned();
             StepOutcome::Done(Done::ReadText(Chunks {
                 padded: None,
                 moved,
@@ -769,7 +769,7 @@ fn read_range(
         } else {
             line.text.len()
         };
-        text.push_str(verbatim_text::proven::text_in(&line.text, begin..end));
+        text.push_str(crate::proven::text_in(&line.text, begin..end));
         if row < to.row && !line.wraps {
             text.push_str("\r\n");
         }

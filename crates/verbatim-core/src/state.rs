@@ -397,7 +397,7 @@ impl BufferedPiece {
         // A piece is cut from its chunk's text at character boundaries
         // (`say_all`'s pieces), so the range is always found.
         let range = crate::text::byte_offset(self.start)..crate::text::byte_offset(self.end);
-        verbatim_text::proven::text_in(&self.chunk.text, range)
+        crate::proven::text_in(&self.chunk.text, range)
     }
 }
 

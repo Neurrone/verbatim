@@ -65,6 +65,7 @@ mod navigator;
 mod now;
 pub mod outside;
 mod progress;
+mod proven;
 #[cfg(test)]
 #[path = "../tests/support/readers.rs"]
 pub(crate) mod readers;

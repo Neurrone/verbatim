@@ -39,13 +39,13 @@ use crate::event_queue::{Cx, OTHER_DUE_US, Outcome};
 use crate::keys::entry::Fence;
 use crate::keys::entry::ReviewPress;
 use crate::navigator::Found;
+use crate::proven;
 use crate::state::{
     FlatPosition, Landing, LandingPlace, Marked, MarkerEnds, Navigator, NavigatorAt,
     ReviewPosition, ReviewText, SharedChunk, SrState, StartMarker,
 };
 use crate::text;
 use crate::text_request::{Answerer, LocalStep, Missed, Span, TextAnswers, got};
-use verbatim_text::proven;
 
 /// Whether `command` is one this module runs: every review-cursor command
 /// over text, the start marker, select then copy, and say-all from the
