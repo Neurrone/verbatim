@@ -24,7 +24,6 @@ use crate::machinery::queue::{Entry, Front, Resume, Run, Waits};
 use crate::machinery::reads::{Read, Reads};
 use crate::machinery::settings::MultiPressTimeout;
 use crate::machinery::thing::{Reader, Thing};
-use crate::machinery::tickets::Awaited;
 use crate::machinery::tickets::after;
 use crate::machinery::work::{ShellWork, WorkDone};
 
@@ -260,7 +259,7 @@ impl Shared {
     pub(in crate::machinery) fn pause_front_for(
         &mut self,
         at: &'static Location<'static>,
-        of: Awaited,
+        of: crate::machinery::focus::WatchPump,
         resume: Sender<()>,
     ) {
         if let Some(front) = self.core.queue.front_mut() {

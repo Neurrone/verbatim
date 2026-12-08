@@ -31,7 +31,7 @@ use super::links::Peer;
 use super::queue::Waits;
 use super::speech::{Marked, Speech};
 use super::thing::Thing;
-use super::tickets::{Awaited, Ticket};
+use super::tickets::Ticket;
 use super::work::{Blocking, WorkDone};
 use crate::core::Core;
 use crate::features::{FocusSlot, Job};
@@ -495,7 +495,7 @@ impl Cx {
     #[track_caller]
     pub(in crate::machinery) fn run_watch_pending(
         &mut self,
-        of: Awaited,
+        of: super::focus::WatchPump,
     ) -> impl Future<Output = ()> {
         let at = Location::caller();
         self.wait(false, move |shared, answer| {

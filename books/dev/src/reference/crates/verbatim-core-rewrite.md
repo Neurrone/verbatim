@@ -63,7 +63,8 @@ fences its speech, and its press's key if the hook held it. "Run what's pending"
 moves the front onto the paused jobs and begins a round, and resumes it once
 none of the round waits. Each paused job keeps what it runs, a `Runs`:
 `Round`, every entry of the round, or `Of`, the round's entries of one watch,
-which only the focus job's watch pump uses (`Cx::run_watch_pending`). The pump
+which only the focus job's watch pump uses (`Cx::run_watch_pending`, given
+a `WatchPump` that only the focus module makes). The pump
 widens the round to reach the watch's items and its resume sets it back, so an
 outer "run what's pending" waits for no more than it began with.
 `Core::focus_waits` counts the focus job paused in its pump as a focus

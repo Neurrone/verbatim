@@ -299,7 +299,8 @@ impl Queue {
     /// Pauses the front, to run the waiting results of `of` that arrived
     /// before now, and nothing else. The round widens to reach them, and is
     /// set back as the job resumes.
-    pub(super) fn pause_for(&mut self, of: Awaited, resume: Resume) {
+    pub(super) fn pause_for(&mut self, of: super::focus::WatchPump, resume: Resume) {
+        let of = of.of();
         let before = self.round;
         self.round = self.last;
         self.hold(resume, Runs::Of { of, before });

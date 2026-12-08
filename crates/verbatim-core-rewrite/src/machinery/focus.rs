@@ -1827,8 +1827,22 @@ fn write_probes(cx: &mut Cx, process: ProcessKey, probes: Vec<Probe>) {
 
 /// The committed focus's watch, with the number of the commit it watches,
 /// which the focus job reads before its pump and again after it.
-fn pumped_watch(core: &Core) -> Option<(Awaited, FocusGeneration)> {
-    Some((core.focus.watch()?, core.focus.held_generation()?))
+fn pumped_watch(core: &Core) -> Option<(WatchPump, FocusGeneration)> {
+    let watch = WatchPump(core.focus.watch()?);
+    Some((watch, core.focus.held_generation()?))
+}
+
+/// The committed focus's watch, as the focus job's pump runs its items: the
+/// one pause of a watch alone (ADR 0003, "The narrow ordering rule"), which
+/// only this module makes.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::machinery) struct WatchPump(Awaited);
+
+impl WatchPump {
+    /// The watch.
+    pub(in crate::machinery) const fn of(self) -> Awaited {
+        self.0
+    }
 }
 
 /// The place in the held line of the entry a walk that ended at `end` met,
