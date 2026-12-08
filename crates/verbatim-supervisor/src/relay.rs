@@ -449,7 +449,13 @@ mod tests {
     fn name(command: &CoreToOutpost) -> String {
         match command {
             CoreToOutpost::Cancel(cancel) => format!("request {}", cancel.number.0),
-            other => format!("{other:?}"),
+            other @ (CoreToOutpost::Ping { .. }
+            | CoreToOutpost::NodesHeld { .. }
+            | CoreToOutpost::IdleQuery { .. }
+            | CoreToOutpost::Shutdown
+            | CoreToOutpost::Assign { .. }
+            | CoreToOutpost::Request(_)
+            | CoreToOutpost::WindowDestroyed(_)) => format!("{other:?}"),
         }
     }
 
@@ -486,7 +492,16 @@ mod tests {
                 .into_iter()
                 .map(|event| match event {
                     OwnerEvent::IdleRound(round) => round,
-                    _ => panic!("only idle rounds were sent"),
+                    OwnerEvent::StartOutpost(_)
+                    | OwnerEvent::BackoffClock(_)
+                    | OwnerEvent::Pong { .. }
+                    | OwnerEvent::Unreadable(_)
+                    | OwnerEvent::Launched { .. }
+                    | OwnerEvent::Retired(_)
+                    | OwnerEvent::ToListener(_)
+                    | OwnerEvent::ListenerHeld { .. }
+                    | OwnerEvent::EndOutpost(_)
+                    | OwnerEvent::Shutdown(_) => panic!("only idle rounds were sent"),
                 })
                 .collect()
         };
@@ -600,7 +615,8 @@ mod tests {
                     Ok(())
                 }) {
                     verbatim_process::transport::Reading::Ended(result) => ended = Some(result),
-                    _ => relay.put_reader(key, read),
+                    verbatim_process::transport::Reading::Waiting
+                    | verbatim_process::transport::Reading::Yielded => relay.put_reader(key, read),
                 }
             }
         }

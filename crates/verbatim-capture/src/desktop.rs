@@ -502,14 +502,56 @@ mod tests {
         let lines = read();
         let process = lines.iter().find_map(|line| match line {
             Line::Process(process) if process.pid == std::process::id() => Some(process),
-            _ => None,
+            Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Element(_)
+            | Line::Focus(_)
+            | Line::Gone(_)
+            | Line::Msaa(_)
+            | Line::Text(_)
+            | Line::Message(_)
+            | Line::Event(_)
+            | Line::Key(_)
+            | Line::Act(_)
+            | Line::Step(_)
+            | Line::End(_)
+            | Line::Resumed(_)
+            | Line::Reader(_)
+            | Line::Say(_)
+            | Line::Speech(_)
+            | Line::Clipboard(_) => None,
         });
         let process = process.expect("this process");
         let own = std::env::current_exe().expect("this program");
         assert_eq!(process.image, own.to_string_lossy());
         let edit = lines.iter().find_map(|line| match line {
             Line::Window(window) if window.hwnd == hwnd => Some(window),
-            _ => None,
+            Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Element(_)
+            | Line::Focus(_)
+            | Line::Gone(_)
+            | Line::Msaa(_)
+            | Line::Text(_)
+            | Line::Message(_)
+            | Line::Event(_)
+            | Line::Key(_)
+            | Line::Act(_)
+            | Line::Step(_)
+            | Line::End(_)
+            | Line::Resumed(_)
+            | Line::Reader(_)
+            | Line::Say(_)
+            | Line::Speech(_)
+            | Line::Clipboard(_) => None,
         });
         let edit = edit.expect("the control");
         assert_eq!((edit.class.as_str(), edit.pid), ("Edit", process.pid));
@@ -517,7 +559,28 @@ mod tests {
         // process is an administrator's.
         let mut processes = lines.iter().filter_map(|line| match line {
             Line::Process(process) if process.pid != edit.pid => Some(process),
-            _ => None,
+            Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Element(_)
+            | Line::Focus(_)
+            | Line::Gone(_)
+            | Line::Msaa(_)
+            | Line::Text(_)
+            | Line::Message(_)
+            | Line::Event(_)
+            | Line::Key(_)
+            | Line::Act(_)
+            | Line::Step(_)
+            | Line::End(_)
+            | Line::Resumed(_)
+            | Line::Reader(_)
+            | Line::Say(_)
+            | Line::Speech(_)
+            | Line::Clipboard(_) => None,
         });
         let system = processes.next().expect("the system's process");
         let name = system.image.rsplit('\\').next();

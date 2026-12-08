@@ -298,7 +298,9 @@ mod tests {
         let taken: Vec<String> = (0..3)
             .map(|_| match queue.recv_timeout(BOUND) {
                 Received::Item(item) => item,
-                other => panic!("no item came: {other:?}"),
+                other @ (Received::TimedOut | Received::Closed) => {
+                    panic!("no item came: {other:?}")
+                }
             })
             .collect();
         assert_eq!(taken, ["first", "second", "third"]);

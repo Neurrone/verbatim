@@ -283,7 +283,11 @@ pub fn written_together(tells: Vec<(TellKey, Event)>) -> Vec<Event> {
     std::iter::from_fn(|| waiting.pop())
         .filter_map(|sent| match sent {
             Sent::Message(ListenerToCore::Tell(tell)) => Some(*tell),
-            _ => None,
+            Sent::Urgent(_)
+            | Sent::Tell(..)
+            | Sent::Report(_)
+            | Sent::IdleAnswer(_)
+            | Sent::Message(_) => None,
         })
         .collect()
 }
@@ -1415,7 +1419,14 @@ pub fn run_listener(
         let received_at_us = now_us();
         match decode_message::<CoreToListener>(body)? {
             CoreToListener::Shutdown => return Ok(Serving::Stop),
-            command => listener.handle_command(command, received_at_us),
+            command @ (CoreToListener::ApplicationExited { .. }
+            | CoreToListener::Ping { .. }
+            | CoreToListener::IdleQuery { .. }
+            | CoreToListener::Request(_)
+            | CoreToListener::Cancel(_)
+            | CoreToListener::ElementsHeld { .. }) => {
+                listener.handle_command(command, received_at_us);
+            }
         }
         Ok(Serving::Continue)
     });
@@ -1521,7 +1532,17 @@ mod tests {
                 observed_at_us: 0,
             }) {
                 ListenerToCore::Foreground { process, .. } => process,
-                other => panic!("a foreground report: {other:?}"),
+                other @ (ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Tell(_)
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Answer(_)
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. }) => {
+                    panic!("a foreground report: {other:?}")
+                }
             };
             assert_eq!(report(0), Some(Pid(console.host)));
             // SAFETY: GetCurrentThreadId has no preconditions.
@@ -1758,7 +1779,34 @@ mod tests {
                                 width: 10,
                                 height: 10,
                             })),
-                            _ => None,
+                            PropertyId::Description
+                            | PropertyId::KeyboardShortcut
+                            | PropertyId::PositionInSet
+                            | PropertyId::SetSize
+                            | PropertyId::Level
+                            | PropertyId::ClassName
+                            | PropertyId::AutomationId
+                            | PropertyId::NativeWindow
+                            | PropertyId::Process
+                            | PropertyId::RuntimeId
+                            | PropertyId::HasKeyboardFocus
+                            | PropertyId::HasTextPattern
+                            | PropertyId::RangeValue
+                            | PropertyId::Cell
+                            | PropertyId::TableCounts
+                            | PropertyId::TextSummary
+                            | PropertyId::ValueFromSelection
+                            | PropertyId::Suggestions
+                            | PropertyId::HasValuePattern
+                            | PropertyId::WindowClass
+                            | PropertyId::ComboBoxList
+                            | PropertyId::ParentAutomationId
+                            | PropertyId::ChildCount
+                            | PropertyId::FocusedWithin
+                            | PropertyId::MsaaAddress
+                            | PropertyId::WindowShown
+                            | PropertyId::IsContent
+                            | PropertyId::UiaProvider => None,
                         },
                     })
                     .collect(),
@@ -1815,7 +1863,15 @@ mod tests {
         };
         let outcome = |message| match message {
             ListenerToCore::Answer(answer) => answer.outcome,
-            other => panic!("an answer: {other:?}"),
+            other @ (ListenerToCore::Ready { .. }
+            | ListenerToCore::ExitHandled { .. }
+            | ListenerToCore::Foreground { .. }
+            | ListenerToCore::Tell(_)
+            | ListenerToCore::Destroyed { .. }
+            | ListenerToCore::Hung(_)
+            | ListenerToCore::Pong { .. }
+            | ListenerToCore::Fault { .. }
+            | ListenerToCore::IdleAnswer { .. }) => panic!("an answer: {other:?}"),
         };
         let bar = [PropertyId::Role, PropertyId::Value];
         batch(
@@ -1900,7 +1956,15 @@ mod tests {
             .into_iter()
             .map(|message| match message {
                 ListenerToCore::Answer(answer) => (answer.number.0, answer.outcome),
-                other => panic!("an answer: {other:?}"),
+                other @ (ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Tell(_)
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. }) => panic!("an answer: {other:?}"),
             })
             .collect();
         assert_eq!(
@@ -2013,7 +2077,17 @@ mod tests {
     fn next_tell(parts: &Listening) -> Box<verbatim_model::tell::Event> {
         match parts.next() {
             ListenerToCore::Tell(tell) => tell,
-            other => panic!("the listener sent {other:?}, not a tell"),
+            other @ (ListenerToCore::Ready { .. }
+            | ListenerToCore::ExitHandled { .. }
+            | ListenerToCore::Foreground { .. }
+            | ListenerToCore::Destroyed { .. }
+            | ListenerToCore::Answer(_)
+            | ListenerToCore::Hung(_)
+            | ListenerToCore::Pong { .. }
+            | ListenerToCore::Fault { .. }
+            | ListenerToCore::IdleAnswer { .. }) => {
+                panic!("the listener sent {other:?}, not a tell")
+            }
         }
     }
 
@@ -2311,7 +2385,12 @@ mod tests {
             Subscription::Notifications { .. } => {
                 windows::Win32::UI::Accessibility::UIA_NotificationEventId
             }
-            _ => unreachable!("an automation event's subscription"),
+            Subscription::Properties { .. }
+            | Subscription::PropertyValues { .. }
+            | Subscription::Structure { .. }
+            | Subscription::Events { .. }
+            | Subscription::ActiveTextPosition { .. }
+            | Subscription::Focus { .. } => unreachable!("an automation event's subscription"),
         };
         let Subscription::Event {
             event: selection, ..
@@ -2446,7 +2525,15 @@ mod tests {
                     {
                         Some(Some(tell.object))
                     }
-                    _ => None,
+                    ListenerToCore::ExitHandled { .. }
+                    | ListenerToCore::Foreground { .. }
+                    | ListenerToCore::Tell(_)
+                    | ListenerToCore::Destroyed { .. }
+                    | ListenerToCore::Answer(_)
+                    | ListenerToCore::Hung(_)
+                    | ListenerToCore::Pong { .. }
+                    | ListenerToCore::Fault { .. }
+                    | ListenerToCore::IdleAnswer { .. } => None,
                 }
             });
         assert_eq!(
@@ -2533,7 +2620,12 @@ mod tests {
                 ListenerToCore::Pong { .. } => "pong".to_owned(),
                 ListenerToCore::Ready { .. } => "ready".to_owned(),
                 ListenerToCore::IdleAnswer { round } => format!("idle {round}"),
-                other => format!("{other:?}"),
+                other @ (ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Tell(_)
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Fault { .. }) => format!("{other:?}"),
             })
             .collect();
         assert_eq!(
@@ -2568,7 +2660,13 @@ mod tests {
                 ListenerToCore::Answer(answer) => format!("answer {}", answer.number.0),
                 ListenerToCore::Ready { .. } => "ready".to_owned(),
                 ListenerToCore::IdleAnswer { round } => format!("idle {round}"),
-                other => format!("{other:?}"),
+                other @ (ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Tell(_)
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }) => format!("{other:?}"),
             })
             .collect();
         assert_eq!(order, ["answer 3", "ready", "idle 1", "idle 2", "idle 3"]);
@@ -2637,7 +2735,14 @@ mod tests {
             .map(|message| match message {
                 ListenerToCore::Foreground { window, .. } => format!("report {window}"),
                 ListenerToCore::Tell(tell) => format!("tell {:?}", tell.kind),
-                other => format!("{other:?}"),
+                other @ (ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Answer(_)
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. }) => format!("{other:?}"),
             })
             .collect()
     }
@@ -2962,9 +3067,17 @@ mod tests {
                         facts.foreground_root_owner,
                         facts.root_owner_is_foregrounds,
                     )),
-                    _ => None,
+                    TellWindow::NoWindow | TellWindow::Failed => None,
                 },
-                _ => None,
+                ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Answer(_)
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. } => None,
             })
             .collect();
         let handle = |window: isize| WindowHandle(window.cast_unsigned() as u64);
@@ -3110,7 +3223,15 @@ mod tests {
             .iter()
             .filter_map(|message| match message {
                 ListenerToCore::Tell(tell) => Some(format!("{:?}", tell.kind)),
-                _ => None,
+                ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Answer(_)
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. } => None,
             })
             .collect();
         (tells, counts, idle)

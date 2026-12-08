@@ -1194,7 +1194,16 @@ fn assert_followed(
                 }
             )
         ),
-        other => panic!("the outpost said {other:?}, not the focus's new name"),
+        other @ (OutpostToCore::Ready { .. }
+        | OutpostToCore::Pong { .. }
+        | OutpostToCore::Fault { .. }
+        | OutpostToCore::TargetExited
+        | OutpostToCore::SpareReady { .. }
+        | OutpostToCore::IdleAnswer { .. }
+        | OutpostToCore::Answer(_)
+        | OutpostToCore::Hung(_)) => {
+            panic!("the outpost said {other:?}, not the focus's new name")
+        }
     }
 }
 
@@ -1798,7 +1807,12 @@ fn a_text_focus_minted_without_its_element_reads_its_line_by_its_route() {
         verbatim_model::request::Outcome::Result(verbatim_model::request::Reply::Steps(steps)) => {
             steps
         }
-        other => panic!("the read's steps, not {other:?}"),
+        other @ (verbatim_model::request::Outcome::Refused(_)
+        | verbatim_model::request::Outcome::NotThere
+        | verbatim_model::request::Outcome::NotResponding
+        | verbatim_model::request::Outcome::Ended) => {
+            panic!("the read's steps, not {other:?}")
+        }
     };
     match steps.as_slice() {
         [
@@ -1863,7 +1877,11 @@ fn a_walk_from_an_ancestor_minted_without_its_element_runs_by_its_route() {
     );
     let walked = match common::outpost::only_step(answer.outcome) {
         StepOutcome::Done(Done::Descendants(walked)) => walked,
-        other => panic!("the walk's result, not {other:?}"),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed
+        | StepOutcome::Skipped) => panic!("the walk's result, not {other:?}"),
     };
     let names: Vec<Option<PropertyValue>> = walked
         .nodes
@@ -1941,7 +1959,16 @@ fn a_change_on_a_new_focus_is_judged_by_its_own_window() {
             ),
             other => panic!("the new focus's change with its window, not {other:?}"),
         },
-        other => panic!("the outpost said {other:?}, not the new focus's change"),
+        other @ (OutpostToCore::Ready { .. }
+        | OutpostToCore::Pong { .. }
+        | OutpostToCore::Fault { .. }
+        | OutpostToCore::TargetExited
+        | OutpostToCore::SpareReady { .. }
+        | OutpostToCore::IdleAnswer { .. }
+        | OutpostToCore::Answer(_)
+        | OutpostToCore::Hung(_)) => {
+            panic!("the outpost said {other:?}, not the new focus's change")
+        }
     }
 
     drop(outpost);
@@ -2039,7 +2066,7 @@ fn a_caret_event_after_the_focus_returns_to_a_document_is_heard() {
                     EventObject::Uia { runtime_id, .. } | EventObject::Followed { runtime_id } => {
                         Some(runtime_id)
                     }
-                    _ => None,
+                    EventObject::Terminal { .. } | EventObject::Msaa { .. } => None,
                 }
             ),
             (
@@ -2047,7 +2074,16 @@ fn a_caret_event_after_the_focus_returns_to_a_document_is_heard() {
                 notes.read.focus.runtime_id.clone()
             )
         ),
-        other => panic!("the outpost said {other:?}, not the document's caret event"),
+        other @ (OutpostToCore::Ready { .. }
+        | OutpostToCore::Pong { .. }
+        | OutpostToCore::Fault { .. }
+        | OutpostToCore::TargetExited
+        | OutpostToCore::SpareReady { .. }
+        | OutpostToCore::IdleAnswer { .. }
+        | OutpostToCore::Answer(_)
+        | OutpostToCore::Hung(_)) => {
+            panic!("the outpost said {other:?}, not the document's caret event")
+        }
     }
     outpost.settled();
 
@@ -2904,7 +2940,16 @@ fn a_menu_items_state_change_carries_its_legacy_checked_state() {
                 }
             )
         ),
-        other => panic!("the outpost said {other:?}, not the item's states"),
+        other @ (OutpostToCore::Ready { .. }
+        | OutpostToCore::Pong { .. }
+        | OutpostToCore::Fault { .. }
+        | OutpostToCore::TargetExited
+        | OutpostToCore::SpareReady { .. }
+        | OutpostToCore::IdleAnswer { .. }
+        | OutpostToCore::Answer(_)
+        | OutpostToCore::Hung(_)) => {
+            panic!("the outpost said {other:?}, not the item's states")
+        }
     }
 
     drop(outpost);

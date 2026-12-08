@@ -309,7 +309,26 @@ fn read_text(done: &Done) -> Result<TerminalText, Unread> {
             .first()
             .map(|chunk| terminal_text(&chunk.text, read.padded.as_ref()))
             .ok_or(Unread::Failed),
-        _ => Err(Unread::Failed),
+        Done::Read(_)
+        | Done::Test(_)
+        | Done::Related(_)
+        | Done::Ancestors(_)
+        | Done::Descendants(_)
+        | Done::IsOneOf(_)
+        | Done::Activate(_)
+        | Done::Follow
+        | Done::FocusRead(_)
+        | Done::Caret(_)
+        | Done::ReadRange(_)
+        | Done::CompareSelection(_)
+        | Done::Select(_)
+        | Done::Locate(_)
+        | Done::MoveBySentence(_)
+        | Done::WaitForCaret(_)
+        | Done::Visible(_)
+        | Done::Move(_)
+        | Done::FindText(_)
+        | Done::ReadColours(_) => Err(Unread::Failed),
     }
 }
 

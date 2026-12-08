@@ -814,7 +814,7 @@ impl SynthDriver for MarkPlacingSynth {
                     let _ = sink.push_pcm(FORMAT, &[1_000i16; 64]);
                 }
                 SpeechItem::Mark(mark) => sink.index_reached(*mark),
-                _ => {}
+                SpeechItem::Pitch(_) | SpeechItem::Sound(_) => {}
             }
         }
         Ok(())

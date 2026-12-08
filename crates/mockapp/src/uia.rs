@@ -762,9 +762,55 @@ fn role_to_control_type(role: Role) -> i32 {
         Role::RadioButton => UIA_RadioButtonControlTypeId.0,
         Role::Tree => UIA_TreeControlTypeId.0,
         Role::TreeItem => UIA_TreeItemControlTypeId.0,
-        // `Role` is `#[non_exhaustive]`; Pane, Unknown, and anything added
-        // later serve as an unstyled pane rather than failing to answer.
-        _ => UIA_PaneControlTypeId.0,
+        // These roles serve as an unstyled pane rather than failing to
+        // answer.
+        Role::Pane
+        | Role::SplitButton
+        | Role::DropDownButton
+        | Role::MenuButton
+        | Role::Graphic
+        | Role::ScrollBar
+        | Role::Table
+        | Role::Row
+        | Role::Cell
+        | Role::ColumnHeader
+        | Role::RowHeader
+        | Role::Header
+        | Role::HeaderItem
+        | Role::DataGrid
+        | Role::DataItem
+        | Role::Calendar
+        | Role::ToolTip
+        | Role::TitleBar
+        | Role::Separator
+        | Role::Document
+        | Role::Application
+        | Role::Alert
+        | Role::HotkeyField
+        | Role::Thumb
+        | Role::Terminal
+        | Role::IpAddress
+        | Role::Animation
+        | Role::Clock
+        | Role::DropList
+        | Role::Dial
+        | Role::Grip
+        | Role::Indicator
+        | Role::Border
+        | Role::Whitespace
+        | Role::Math
+        | Role::Chart
+        | Role::Diagram
+        | Role::Column
+        | Role::Character
+        | Role::Sound
+        | Role::TreeViewButton
+        | Role::DropDownButtonGrid
+        | Role::HelpBalloon
+        | Role::Caret
+        | Role::Cursor
+        | Role::BusyIndicator
+        | Role::Unknown => UIA_PaneControlTypeId.0,
     }
 }
 

@@ -390,7 +390,10 @@ impl Versions {
                 self.committed = Committed::Ended(focus);
                 ReaderEnd::Retake
             }
-            other => {
+            other @ (Committed::Nothing
+            | Committed::Read(_)
+            | Committed::Ended(_)
+            | Committed::Own) => {
                 self.committed = other;
                 ReaderEnd::Nothing
             }

@@ -403,7 +403,12 @@ impl Reducer {
                     effects.push(Effect::Send(Box::new(OutpostToCore::Answer(answer))));
                 }
             }
-            _ => {}
+            Input::Entry(_)
+            | Input::Commit { .. }
+            | Input::Finished { .. }
+            | Input::Released { .. }
+            | Input::WindowDestroyed(_)
+            | Input::Close => {}
         }
     }
 
@@ -601,7 +606,7 @@ impl Reducer {
                     acknowledged,
                 });
             }
-            _ => {
+            Item::Msaa { .. } | Item::Uia(_) => {
                 // The window as the event's callback read it: a hung
                 // window is reported once per stall of its thread, before
                 // the entry's own tell, and the event is handled as any

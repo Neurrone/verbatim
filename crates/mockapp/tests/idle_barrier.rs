@@ -71,7 +71,12 @@ fn whole_text(outpost: &OutpostUnderTest, request: RequestNumber) {
             ] => assert_eq!((range.text.len(), range.truncated), (LONG_TEXT, false)),
             other => panic!("read {request} answered {other:?}, not the whole text"),
         },
-        other => panic!("read {request} answered {other:?}, not the whole text"),
+        other @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => {
+            panic!("read {request} answered {other:?}, not the whole text")
+        }
     }
 }
 

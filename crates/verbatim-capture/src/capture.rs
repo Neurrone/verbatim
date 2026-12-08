@@ -203,7 +203,10 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
             | Action::SelectText { element: id, .. } => {
                 *id = self.elements.holder(id.clone());
             }
-            _ => {}
+            Action::SetFocus(_)
+            | Action::Invoke(_)
+            | Action::Click { .. }
+            | Action::SetForeground(_) => {}
         }
         act
     }
@@ -553,7 +556,19 @@ fn window_of(line: &Line) -> Option<(Hwnd, WorldTime)> {
     let property: &Property = element.props.get("NativeWindowHandle")?;
     match property.plain {
         Value::I4(hwnd) if hwnd != 0 => Some((Hwnd(hwnd.cast_unsigned().into()), element.t0)),
-        _ => None,
+        Value::Empty
+        | Value::Bool(_)
+        | Value::I4(_)
+        | Value::R8(_)
+        | Value::Text(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Element(_)
+        | Value::Elements(_)
+        | Value::NotSupported
+        | Value::Mixed
+        | Value::Failed(_)
+        | Value::Other(_) => None,
     }
 }
 

@@ -165,7 +165,27 @@ mod tests {
         let summary = |lines: &[Line]| -> Vec<_> {
             let summary = |line: &Line| match line {
                 Line::Message(line) => (line.t, line.msg, line.answer, line.buffer.clone()),
-                other => panic!("{other:?} is not a message"),
+                other @ (Line::Header(_)
+                | Line::Process(_)
+                | Line::Window(_)
+                | Line::Foreground(_)
+                | Line::Thread(_)
+                | Line::Desktop(_)
+                | Line::Element(_)
+                | Line::Focus(_)
+                | Line::Gone(_)
+                | Line::Msaa(_)
+                | Line::Text(_)
+                | Line::Event(_)
+                | Line::Key(_)
+                | Line::Act(_)
+                | Line::Step(_)
+                | Line::End(_)
+                | Line::Resumed(_)
+                | Line::Reader(_)
+                | Line::Say(_)
+                | Line::Speech(_)
+                | Line::Clipboard(_)) => panic!("{other:?} is not a message"),
             };
             lines.iter().map(summary).collect()
         };

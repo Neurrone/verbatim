@@ -243,7 +243,7 @@ fn found(state: &State<'_, '_>, index: usize) -> Result<Found, Ran> {
         | Op::IsOneOf { .. }
         | Op::Activate { .. }
         | Op::Follow(_)) => super::object::found(state.segment, place, op),
-        _ => Err(Defect("a step no executor of fusable steps runs").ran()),
+        Op::FocusRead { .. } => Err(Defect("a step no executor of fusable steps runs").ran()),
     }
 }
 
@@ -264,7 +264,14 @@ fn one(
                 None => Err(Ran::Unrun(Unrun::NotThere(Missing::Object))),
             }
         }
-        ref subject => {
+        ref subject @ (Subject::Node(_)
+        | Subject::Kept { .. }
+        | Subject::Msaa { .. }
+        | Subject::Route(_)
+        | Subject::Window { .. }
+        | Subject::Focus
+        | Subject::Result(_)
+        | Subject::Item { .. }) => {
             let held = state.segment.resolver.object(subject)?;
             Ok((held.element.clone(), held.window))
         }
@@ -305,7 +312,14 @@ fn starts(
             .into_iter()
             .map(|node| node.live().element().clone())
             .collect()),
-        _ => one(state, index, subject).map(|(element, _)| vec![element]),
+        Subject::Node(_)
+        | Subject::Kept { .. }
+        | Subject::Msaa { .. }
+        | Subject::Route(_)
+        | Subject::Window { .. }
+        | Subject::Focus
+        | Subject::Result(_)
+        | Subject::Item { .. } => one(state, index, subject).map(|(element, _)| vec![element]),
     }
 }
 
@@ -554,7 +568,7 @@ fn point(
                 _ => Err(Defect("a point names a step that holds none").ran()),
             }
         }
-        _ => {
+        Point::At(_) | Point::Of(..) => {
             let held = state.segment.resolver.point(at)?;
             classic_point(text, held.from(), &mut None).map_err(call_failed)
         }
@@ -673,7 +687,7 @@ fn compare(
     };
     let (old, old_end, old_collapsed) = match *before {
         Before::SelectionOf(place) if !state.before(place) => ends_of(caret_of(place)?),
-        ref before => {
+        ref before @ (Before::Baseline(_) | Before::SelectionOf(_)) => {
             let held = state.segment.resolver.baseline(before)?;
             (held.range, held.endpoint, held.collapsed)
         }

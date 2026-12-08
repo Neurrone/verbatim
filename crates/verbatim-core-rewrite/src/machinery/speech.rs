@@ -141,7 +141,19 @@ impl Speech {
             | SegmentContent::Description(text)
             | SegmentContent::Shortcut(text)
             | SegmentContent::Character(text) => text.is_empty(),
-            _ => false,
+            SegmentContent::Role(_)
+            | SegmentContent::State(_)
+            | SegmentContent::NegatedState(_)
+            | SegmentContent::Position { .. }
+            | SegmentContent::Level(_)
+            | SegmentContent::Row(_)
+            | SegmentContent::Column(_)
+            | SegmentContent::Message(_)
+            | SegmentContent::SpelledCapital(_)
+            | SegmentContent::CharacterDescription(_)
+            | SegmentContent::Mark(_)
+            | SegmentContent::Phrase(_)
+            | SegmentContent::Format(_) => false,
         })
     }
 }

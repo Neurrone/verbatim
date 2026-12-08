@@ -230,7 +230,10 @@ pub fn probe<P: Platform>(platform: &mut P, window: WindowHandle) -> Call<Probe>
     let began_us = platform.now().0;
     let answer = match platform.provider(window)? {
         ProviderAnswer::Provider if !usable(platform, window) => ProviderAnswer::NoProvider,
-        answer => answer,
+        answer @ (ProviderAnswer::Provider
+        | ProviderAnswer::NoProvider
+        | ProviderAnswer::TimedOut
+        | ProviderAnswer::Failed) => answer,
     };
     Ok(Probe {
         window,
@@ -418,7 +421,12 @@ impl<P: Platform> Finder<'_, P> {
                     Relation::ControllerFor | Relation::FirstSelectedItem => {
                         let (property, most) = match relation {
                             Relation::ControllerFor => (uia::CONTROLLER_FOR, usize::MAX),
-                            _ => (uia::SELECTED_ITEMS, 1),
+                            Relation::Parent
+                            | Relation::FirstChild
+                            | Relation::LastChild
+                            | Relation::NextSibling
+                            | Relation::PreviousSibling
+                            | Relation::FirstSelectedItem => (uia::SELECTED_ITEMS, 1),
                         };
                         let named = self.platform.elements(element, property)?;
                         let mut nodes = Vec::new();
@@ -459,7 +467,12 @@ impl<P: Platform> Finder<'_, P> {
                 let at = at.ok_or(CallError::Failed)?;
                 let to = match relation {
                     Relation::NextSibling => at.checked_add(1),
-                    _ => at.checked_sub(1),
+                    Relation::Parent
+                    | Relation::FirstChild
+                    | Relation::LastChild
+                    | Relation::PreviousSibling
+                    | Relation::ControllerFor
+                    | Relation::FirstSelectedItem => at.checked_sub(1),
                 };
                 to.and_then(|to| all.into_iter().nth(to))
             }

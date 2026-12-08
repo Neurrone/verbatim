@@ -674,7 +674,9 @@ impl SpeechCollector {
                 to,
                 error: Some(message),
             },
-            _ => Absorbed::Other,
+            Frame::Event { .. } | Frame::InputHandled { .. } | Frame::OutpostEnded { .. } => {
+                Absorbed::Other
+            }
         }
     }
 
@@ -1985,7 +1987,11 @@ fn record(timeline: &Timeline, texts: &mut HashMap<UtteranceId, String>, frame: 
             timeline.push_utterance(&format!("sound: {indication}"), None);
         }
         Frame::SpeechPaused { paused, .. } => timeline.push_paused(*paused),
-        _ => {}
+        Frame::Reply { .. }
+        | Frame::Error { .. }
+        | Frame::Event { .. }
+        | Frame::InputHandled { .. }
+        | Frame::OutpostEnded { .. } => {}
     }
 }
 

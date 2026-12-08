@@ -422,7 +422,18 @@ fn still<T>(named: &Answer<T>) -> Answer<()> {
 pub(crate) fn window_of(element: &Element) -> Option<Hwnd> {
     match element.props.get("NativeWindowHandle")?.plain {
         Value::I4(hwnd) => Some(Hwnd(hwnd.cast_unsigned().into())),
-        _ => None,
+        Value::Empty
+        | Value::Bool(_)
+        | Value::R8(_)
+        | Value::Text(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Element(_)
+        | Value::Elements(_)
+        | Value::NotSupported
+        | Value::Mixed
+        | Value::Failed(_)
+        | Value::Other(_) => None,
     }
 }
 

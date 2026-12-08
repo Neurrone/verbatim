@@ -70,7 +70,12 @@ impl GaveUp {
     pub(crate) const fn no_place(self) -> Option<NoPlace> {
         match self.0 {
             Why::NoPlace(why) => Some(why),
-            _ => None,
+            Why::Unanswered(_)
+            | Why::Step(_)
+            | Why::NeverSent
+            | Why::Key(_)
+            | Why::Work(_)
+            | Why::TooDeep => None,
         }
     }
 }

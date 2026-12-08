@@ -837,7 +837,7 @@ pub fn state_name(state: verbatim_model::State) -> Option<String> {
         State::InvalidEntry => i18n_embed_fl::fl!(loader, "state-invalid-entry"),
         State::Visited => i18n_embed_fl::fl!(loader, "state-visited"),
         State::Linked => i18n_embed_fl::fl!(loader, "state-linked"),
-        _ => return None,
+        State::Focusable | State::Selectable | State::Checkable => return None,
     })
 }
 
@@ -852,7 +852,25 @@ pub fn negated_state_name(state: verbatim_model::State) -> Option<String> {
         State::Checked => i18n_embed_fl::fl!(loader, "state-not-checked"),
         State::Selected => i18n_embed_fl::fl!(loader, "state-not-selected"),
         State::Pressed => i18n_embed_fl::fl!(loader, "state-not-pressed"),
-        _ => return None,
+        State::Focused
+        | State::Focusable
+        | State::Selectable
+        | State::Mixed
+        | State::Disabled
+        | State::ReadOnly
+        | State::Expanded
+        | State::Collapsed
+        | State::HasPopup
+        | State::Offscreen
+        | State::Busy
+        | State::Protected
+        | State::Required
+        | State::InvalidEntry
+        | State::Checkable
+        | State::Multiline
+        | State::Visited
+        | State::Linked
+        | State::Invisible => return None,
     })
 }
 
@@ -1407,7 +1425,34 @@ mod tests {
                 Indication::NegatedState(state) => {
                     negated_state_name(state).expect("a negated state")
                 }
-                other => {
+                other @ (Indication::Description
+                | Indication::Shortcut
+                | Indication::Position
+                | Indication::Level
+                | Indication::CellCoordinates
+                | Indication::SpellingError
+                | Indication::GrammarError
+                | Indication::FontName
+                | Indication::FontSize
+                | Indication::Color
+                | Indication::BackgroundColor
+                | Indication::FontAttributes
+                | Indication::Strikethrough
+                | Indication::UnderlineStyle
+                | Indication::BulletStyle
+                | Indication::Link
+                | Indication::Capital
+                | Indication::Blank
+                | Indication::SkippedLines
+                | Indication::AppNotResponding
+                | Indication::Start
+                | Indication::Exit
+                | Indication::Error
+                | Indication::BrowseMode
+                | Indication::FocusMode
+                | Indication::SuggestionsOpened
+                | Indication::SuggestionsClosed
+                | Indication::Progress) => {
                     named_own.push(other);
                     own_names
                         .iter()

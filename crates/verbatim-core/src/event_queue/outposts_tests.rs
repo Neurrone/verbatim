@@ -52,7 +52,17 @@ fn route(held: &mut Held, at_us: u64, input: &QueueInput) -> Vec<String> {
         )),
         Said::Queue(QueueEffect::Answered { outcome, .. }) => Some(format!("answered {outcome:?}")),
         Said::Speak(..) => Some("said".to_owned()),
-        _ => None,
+        Said::StopSpeech
+        | Said::Queue(_)
+        | Said::DropExpiredSpeech(_)
+        | Said::PlayEarcon(_)
+        | Said::CopyToClipboard(_)
+        | Said::KeepDisplayOn(_)
+        | Said::SettingsChanged(_)
+        | Said::ForKey(..)
+        | Said::ReadClock { .. }
+        | Said::Show(_)
+        | Said::Observed(_) => None,
     })
     .collect()
 }

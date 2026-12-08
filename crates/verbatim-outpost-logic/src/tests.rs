@@ -82,7 +82,11 @@ fn programs(effects: &[Effect]) -> Vec<&Program> {
         .iter()
         .filter_map(|effect| match effect {
             Effect::Dispatch(program) => Some(&**program),
-            _ => None,
+            Effect::Send(_)
+            | Effect::Release { .. }
+            | Effect::Unpark(_)
+            | Effect::Abandon { .. }
+            | Effect::Settled => None,
         })
         .collect()
 }
@@ -98,7 +102,9 @@ fn program(effects: &[Effect]) -> &Program {
 fn handles(program: &Program) -> u64 {
     match &program.work {
         Work::Entry(entry) => entry.observed_at_us / 1_000,
-        work => panic!("a program for an entry, not {work:?}"),
+        work @ (Work::Drop | Work::Ask(_) | Work::Watch(_) | Work::Forget(_)) => {
+            panic!("a program for an entry, not {work:?}")
+        }
     }
 }
 
@@ -108,7 +114,11 @@ fn sent(effects: &[Effect]) -> Vec<&OutpostToCore> {
         .iter()
         .filter_map(|effect| match effect {
             Effect::Send(message) => Some(&**message),
-            _ => None,
+            Effect::Dispatch(_)
+            | Effect::Release { .. }
+            | Effect::Unpark(_)
+            | Effect::Abandon { .. }
+            | Effect::Settled => None,
         })
         .collect()
 }
@@ -198,7 +208,11 @@ fn answers_and_dispatches(effects: &[Effect]) -> Vec<&'static str> {
                 Some("answer")
             }
             Effect::Dispatch(_) => Some("dispatch"),
-            _ => None,
+            Effect::Send(_)
+            | Effect::Release { .. }
+            | Effect::Unpark(_)
+            | Effect::Abandon { .. }
+            | Effect::Settled => None,
         })
         .collect()
 }
@@ -236,7 +250,10 @@ fn settled_and_dispatches(effects: &[Effect]) -> Vec<String> {
         .filter_map(|effect| match effect {
             Effect::Settled => Some("settled".to_owned()),
             Effect::Dispatch(_) => Some("dispatch".to_owned()),
-            _ => None,
+            Effect::Send(_)
+            | Effect::Release { .. }
+            | Effect::Unpark(_)
+            | Effect::Abandon { .. } => None,
         })
         .collect()
 }
@@ -324,10 +341,20 @@ fn reports_and_dispatches(effects: &[Effect]) -> Vec<String> {
                 OutpostToCore::Hung(hung) => {
                     format!("report {} at {}", hung.window.handle.0, hung.at_us / 1_000)
                 }
-                other => format!("{other:?}"),
+                other @ (OutpostToCore::Ready { .. }
+                | OutpostToCore::Pong { .. }
+                | OutpostToCore::Fault { .. }
+                | OutpostToCore::TargetExited
+                | OutpostToCore::SpareReady { .. }
+                | OutpostToCore::IdleAnswer { .. }
+                | OutpostToCore::Tell(_)
+                | OutpostToCore::Answer(_)) => format!("{other:?}"),
             },
             Effect::Dispatch(program) => format!("dispatch {}", handles(program)),
-            other => format!("{other:?}"),
+            other @ (Effect::Release { .. }
+            | Effect::Unpark(_)
+            | Effect::Abandon { .. }
+            | Effect::Settled) => format!("{other:?}"),
         })
         .collect()
 }

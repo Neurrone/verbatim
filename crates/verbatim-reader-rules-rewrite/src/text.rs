@@ -78,7 +78,7 @@ pub const fn text_range_unit(unit: TextUnit) -> Option<RangeUnit> {
         TextUnit::Paragraph => RangeUnit::Paragraph,
         TextUnit::Page => RangeUnit::Page,
         // A unit UI Automation has none of.
-        _ => return None,
+        TextUnit::Sentence | TextUnit::Document => return None,
     })
 }
 

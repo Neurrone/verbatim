@@ -168,7 +168,7 @@ async fn read(
     let at = match answers.get(caret) {
         Got::Done(at) => at,
         Got::Refused(StepRefusal::NoText) => return Read::NoText,
-        _ => return Read::Failed,
+        Got::Refused(_) | Got::NotThere(_) | Got::Failed | Got::Skipped => return Read::Failed,
     };
     let Got::Done(line) = answers.get(line) else {
         return Read::Failed;

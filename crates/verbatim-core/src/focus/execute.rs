@@ -106,7 +106,7 @@ pub(crate) fn snapshot(node: &FocusNode, backend: Backend) -> Option<NodeSnapsho
 fn node_backend(node: &FocusNode, backend: Backend) -> Backend {
     match backend {
         Backend::Uia if node.runtime_id.is_none() => Backend::Msaa,
-        other => other,
+        other @ (Backend::Uia | Backend::Msaa) => other,
     }
 }
 

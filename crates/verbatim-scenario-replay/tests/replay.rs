@@ -192,7 +192,23 @@ fn held_step_limit(miss: &Miss) -> bool {
                 | Read::walk { .. }
         ),
         Why::NotYetRecorded => matches!(read, Read::runtime_id { .. } | Read::window { .. }),
-        _ => false,
+        Why::NeverRecorded
+        | Why::PropertyNotRecorded
+        | Why::PatternNotRecorded
+        | Why::AttributeNotRecorded
+        | Why::UnitNotRecorded
+        | Why::LinkNotRecorded
+        | Why::ListIncomplete
+        | Why::NotCached
+        | Why::Ambiguous
+        | Why::NotInParent
+        | Why::TextChanged
+        | Why::OtherText
+        | Why::ProviderDecides
+        | Why::SplitsCharacter
+        | Why::NotExpected(_)
+        | Why::TooLate
+        | Why::NotDone => false,
     }
 }
 
@@ -289,7 +305,7 @@ fn every_step_replays(replay: &mut Replay, world: &str, steps: u32) {
                 setup = Some((replay.misses(), told(replay, EventKind::UiaFocus)));
             }
             What::End(end) => ended.push(end.n),
-            _ => {}
+            What::Event(..) | What::Key(_) | What::Step(_) | What::Reader(_) => {}
         }
     }
     // The UI Automation focuses each scenario's setup tells Core.

@@ -424,7 +424,7 @@ impl Replay {
             match what {
                 What::Step(step) => self.step = Some(step.n),
                 What::Key(key) => self.key(key),
-                _ => {}
+                What::Event(..) | What::End(_) | What::Reader(_) => {}
             }
             return;
         };

@@ -62,7 +62,7 @@ impl<T> Pending<T> {
     pub(crate) fn due(&mut self, now: Time) -> Vec<T> {
         match std::mem::replace(self, Self::Clear) {
             Self::Holding { until, held, .. } if until <= now => held,
-            pending => {
+            pending @ (Self::Clear | Self::Holding { .. }) => {
                 *self = pending;
                 Vec::new()
             }

@@ -388,7 +388,20 @@ impl Run {
         };
         match run.next() {
             OutpostMessage::ListenerReady { .. } => {}
-            other => panic!("the supervisor said {other:?} before the listener was ready"),
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => {
+                panic!("the supervisor said {other:?} before the listener was ready")
+            }
         }
         run
     }
@@ -412,7 +425,18 @@ impl Run {
                     outpost_pid,
                     waiting,
                 }),
-                other => return other,
+                other @ (OutpostMessage::Started { .. }
+                | OutpostMessage::Event { .. }
+                | OutpostMessage::ListenerReady { .. }
+                | OutpostMessage::ListenerStarted { .. }
+                | OutpostMessage::ListenerEnded { .. }
+                | OutpostMessage::Listener { .. }
+                | OutpostMessage::Pong { .. }
+                | OutpostMessage::Ended { .. }
+                | OutpostMessage::LaunchFailed { .. }
+                | OutpostMessage::ApplicationExited { .. }
+                | OutpostMessage::Frame(_)
+                | OutpostMessage::IdleQueried { .. }) => return other,
             }
         }
     }
@@ -437,7 +461,20 @@ impl Run {
                 outpost_pid,
                 waiting,
             },
-            other => panic!("the supervisor said {other:?}, not that a spare was ready"),
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => {
+                panic!("the supervisor said {other:?}, not that a spare was ready")
+            }
         }
     }
 
@@ -489,7 +526,19 @@ impl Run {
                 target_pid: started,
                 ..
             } if started == target_pid => outpost,
-            other => {
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => {
                 panic!("the supervisor said {other:?}, not that {target_pid}'s outpost started")
             }
         }
@@ -509,9 +558,31 @@ impl Run {
                     outpost_pid,
                     target_pid: ready,
                 } if ready == target_pid => outpost_pid,
-                other => panic!("{outpost} said {other:?}, not that it was ready for {target_pid}"),
+                other @ (OutpostToCore::Ready { .. }
+                | OutpostToCore::Pong { .. }
+                | OutpostToCore::Fault { .. }
+                | OutpostToCore::TargetExited
+                | OutpostToCore::SpareReady { .. }
+                | OutpostToCore::IdleAnswer { .. }
+                | OutpostToCore::Tell(_)
+                | OutpostToCore::Answer(_)
+                | OutpostToCore::Hung(_)) => {
+                    panic!("{outpost} said {other:?}, not that it was ready for {target_pid}")
+                }
             },
-            other => panic!(
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => panic!(
                 "the supervisor said {other:?}, not that {outpost} was ready for {target_pid}"
             ),
         }
@@ -528,7 +599,21 @@ impl Run {
             } if from == outpost
                 && matches!(&*message, OutpostToCore::Fault { detail: said } if said == detail) => {
             }
-            other => panic!("the supervisor said {other:?}, not {outpost}'s report {detail:?}"),
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => {
+                panic!("the supervisor said {other:?}, not {outpost}'s report {detail:?}")
+            }
         }
     }
 
@@ -542,7 +627,19 @@ impl Run {
             } if from == outpost
                 && matches!(*message, OutpostToCore::IdleAnswer { round: answered } if answered == round) =>
                 {}
-            other => {
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => {
                 panic!("the supervisor said {other:?}, not {outpost}'s answer to round {round}")
             }
         }
@@ -558,7 +655,19 @@ impl Run {
                 reason: why,
                 ..
             } if ended == outpost && pid == target_pid && why == reason => {}
-            other => panic!(
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => panic!(
                 "the supervisor said {other:?}, not that {outpost} for {target_pid} ended, {reason}"
             ),
         }
@@ -570,7 +679,21 @@ impl Run {
             OutpostMessage::ApplicationExited {
                 target_pid: pid, ..
             } if pid == target_pid => {}
-            other => panic!("the supervisor said {other:?}, not that {target_pid} exited"),
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => {
+                panic!("the supervisor said {other:?}, not that {target_pid} exited")
+            }
         }
     }
 
@@ -583,7 +706,19 @@ impl Run {
                 application_gone: true,
                 ..
             } if pid == target_pid => {}
-            other => {
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => {
                 panic!(
                     "the supervisor said {other:?}, not that no outpost started for {target_pid}"
                 )
@@ -901,7 +1036,21 @@ fn a_round_that_asked_a_starting_spare_that_fails_hears_its_end() {
             outposts.sort_unstable();
             assert_eq!(outposts, [OWN, OutpostId(3)]);
         }
-        other => panic!("the supervisor said {other:?}, not which outposts round 1 asked"),
+        other @ (OutpostMessage::Started { .. }
+        | OutpostMessage::Event { .. }
+        | OutpostMessage::SpareReady { .. }
+        | OutpostMessage::ListenerReady { .. }
+        | OutpostMessage::ListenerStarted { .. }
+        | OutpostMessage::ListenerEnded { .. }
+        | OutpostMessage::Listener { .. }
+        | OutpostMessage::Pong { .. }
+        | OutpostMessage::Ended { .. }
+        | OutpostMessage::LaunchFailed { .. }
+        | OutpostMessage::ApplicationExited { .. }
+        | OutpostMessage::Frame(_)
+        | OutpostMessage::IdleQueried { .. }) => {
+            panic!("the supervisor said {other:?}, not which outposts round 1 asked")
+        }
     }
     run.expect_report(OWN, "idle query 1");
     run.expect_idle_answer(OWN, 1);

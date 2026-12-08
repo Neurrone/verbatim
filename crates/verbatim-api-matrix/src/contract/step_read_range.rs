@@ -46,7 +46,11 @@ fn contract() {
         .iter()
         .filter_map(|outcome| match outcome {
             StepOutcome::Done(Done::ReadRange(read)) => Some(read.text.as_str()),
-            _ => None,
+            StepOutcome::Done(_)
+            | StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped => None,
         })
         .collect();
     assert_eq!(texts, ["pha li", "alpha li"], "{outcomes:?}");

@@ -344,7 +344,7 @@ impl Recording {
         };
         match agent.wait_for_exit(pid, timeout)? {
             ProcessState::Exited { exit_code: Some(0) } => Ok(()),
-            state => {
+            state @ (ProcessState::Running | ProcessState::Exited { .. }) => {
                 let killed = agent.kill_process(pid);
                 let log = agent.read_file(log)?;
                 Err(io::Error::other(format!(

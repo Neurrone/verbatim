@@ -432,7 +432,15 @@ impl Platform for WorldPlatform {
             Recorded::Empty | Recorded::NotSupported => Vec::new(),
             Recorded::Element(id) => vec![id],
             Recorded::Elements(ids) => ids,
-            other => return value(other).and(Err(CallError::Failed)),
+            other @ (Recorded::Bool(_)
+            | Recorded::I4(_)
+            | Recorded::R8(_)
+            | Recorded::Text(_)
+            | Recorded::I4s(_)
+            | Recorded::R8s(_)
+            | Recorded::Mixed
+            | Recorded::Failed(_)
+            | Recorded::Other(_)) => return value(other).and(Err(CallError::Failed)),
         };
         let named = named.into_iter();
         named

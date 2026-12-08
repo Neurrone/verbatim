@@ -210,7 +210,65 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                     );
                     return;
                 }
-                _ => {
+                Request::LaunchProcess { .. }
+                | Request::WriteStdin { .. }
+                | Request::KillProcess { .. }
+                | Request::EndLaunched { .. }
+                | Request::EndLaunch { .. }
+                | Request::EndLaunchedProcess { .. }
+                | Request::ChildProcesses { .. }
+                | Request::SetForeground { .. }
+                | Request::WaitForUiaAnswer { .. }
+                | Request::WaitForWindow { .. }
+                | Request::MinimizeAll { .. }
+                | Request::FocusedElement
+                | Request::FocusByAutomationId { .. }
+                | Request::ControlledItems { .. }
+                | Request::NameByAutomationId { .. }
+                | Request::KeyToggled { .. }
+                | Request::ScreenReaderFlag
+                | Request::LocalClock { .. }
+                | Request::WaitForJobProcess { .. }
+                | Request::EditCharacterPosition { .. }
+                | Request::UiaCharacterPosition { .. }
+                | Request::SwitcherItems { .. }
+                | Request::WaitForLastShownLine { .. }
+                | Request::CaretOffset { .. }
+                | Request::FocusNamed { .. }
+                | Request::CloseEmptyUntitledTabs { .. }
+                | Request::JobExits { .. }
+                | Request::WaitForJobEmpty { .. }
+                | Request::TakeForeignTerminalWindows
+                | Request::WaitForExit { .. }
+                | Request::WaitForFile { .. }
+                | Request::CreateEvent { .. }
+                | Request::WaitForEvent { .. }
+                | Request::ForegroundInfo
+                | Request::WaitChains { .. }
+                | Request::CloseWindows { .. }
+                | Request::CloseProcessWindows { .. }
+                | Request::ProcessDiagnostics { .. }
+                | Request::RunnerLoad { .. }
+                | Request::CloseWindow { .. }
+                | Request::RecordWindows
+                | Request::WaitForNewWindowsGone { .. }
+                | Request::CloseAbandonedWindows { .. }
+                | Request::WriteFile { .. }
+                | Request::DeleteFile { .. }
+                | Request::DeleteFolder { .. }
+                | Request::SessionInfo
+                | Request::ReadFile { .. }
+                | Request::ReadFileChunk { .. }
+                | Request::ListFiles { .. }
+                | Request::ListFolders { .. }
+                | Request::SendKeys { .. }
+                | Request::PressKey { .. }
+                | Request::ReleaseKey { .. }
+                | Request::TypeText { .. }
+                | Request::SendKeysPaced { .. }
+                | Request::RepeatKey { .. }
+                | Request::TypeTextPaced { .. }
+                | Request::OpenControlTunnel => {
                     let _ = write_message(
                         &mut writer,
                         &Frame::Error {
@@ -619,7 +677,55 @@ fn process_request(id: u64, request: Request) -> Frame {
             },
             Err(error) => error_frame(id, &error),
         },
-        other => Frame::Error {
+        other @ (Request::Hello { .. }
+        | Request::LaunchProcess { .. }
+        | Request::WriteStdin { .. }
+        | Request::KillProcess { .. }
+        | Request::SetForeground { .. }
+        | Request::WaitForUiaAnswer { .. }
+        | Request::WaitForWindow { .. }
+        | Request::MinimizeAll { .. }
+        | Request::FocusedElement
+        | Request::FocusByAutomationId { .. }
+        | Request::ControlledItems { .. }
+        | Request::NameByAutomationId { .. }
+        | Request::KeyToggled { .. }
+        | Request::ScreenReaderFlag
+        | Request::LocalClock { .. }
+        | Request::EditCharacterPosition { .. }
+        | Request::UiaCharacterPosition { .. }
+        | Request::SwitcherItems { .. }
+        | Request::WaitForLastShownLine { .. }
+        | Request::CaretOffset { .. }
+        | Request::FocusNamed { .. }
+        | Request::CloseEmptyUntitledTabs { .. }
+        | Request::TakeForeignTerminalWindows
+        | Request::ForegroundInfo
+        | Request::WaitChains { .. }
+        | Request::CloseWindows { .. }
+        | Request::CloseProcessWindows { .. }
+        | Request::ProcessDiagnostics { .. }
+        | Request::RunnerLoad { .. }
+        | Request::CloseWindow { .. }
+        | Request::RecordWindows
+        | Request::WaitForNewWindowsGone { .. }
+        | Request::CloseAbandonedWindows { .. }
+        | Request::WriteFile { .. }
+        | Request::DeleteFile { .. }
+        | Request::DeleteFolder { .. }
+        | Request::SessionInfo
+        | Request::ReadFile { .. }
+        | Request::ReadFileChunk { .. }
+        | Request::ListFiles { .. }
+        | Request::ListFolders { .. }
+        | Request::SendKeys { .. }
+        | Request::PressKey { .. }
+        | Request::ReleaseKey { .. }
+        | Request::TypeText { .. }
+        | Request::SendKeysPaced { .. }
+        | Request::RepeatKey { .. }
+        | Request::TypeTextPaced { .. }
+        | Request::OpenControlTunnel) => Frame::Error {
             to: id,
             message: format!("not a process request: {other:?}"),
         },
@@ -722,7 +828,53 @@ fn state_request(id: u64, request: Request) -> Frame {
             let name = evidence::focus_named(&name, Duration::from_millis(timeout_ms));
             evidence_reply(id, name.map(|name| ReplyPayload::FocusNamed { name }))
         }
-        other => Frame::Error {
+        other @ (Request::Hello { .. }
+        | Request::LaunchProcess { .. }
+        | Request::WriteStdin { .. }
+        | Request::KillProcess { .. }
+        | Request::EndLaunched { .. }
+        | Request::EndLaunch { .. }
+        | Request::EndLaunchedProcess { .. }
+        | Request::ChildProcesses { .. }
+        | Request::SetForeground { .. }
+        | Request::WaitForUiaAnswer { .. }
+        | Request::WaitForWindow { .. }
+        | Request::MinimizeAll { .. }
+        | Request::WaitForJobProcess { .. }
+        | Request::CloseEmptyUntitledTabs { .. }
+        | Request::JobExits { .. }
+        | Request::WaitForJobEmpty { .. }
+        | Request::TakeForeignTerminalWindows
+        | Request::WaitForExit { .. }
+        | Request::WaitForFile { .. }
+        | Request::CreateEvent { .. }
+        | Request::WaitForEvent { .. }
+        | Request::ForegroundInfo
+        | Request::WaitChains { .. }
+        | Request::CloseWindows { .. }
+        | Request::CloseProcessWindows { .. }
+        | Request::ProcessDiagnostics { .. }
+        | Request::RunnerLoad { .. }
+        | Request::CloseWindow { .. }
+        | Request::RecordWindows
+        | Request::WaitForNewWindowsGone { .. }
+        | Request::CloseAbandonedWindows { .. }
+        | Request::WriteFile { .. }
+        | Request::DeleteFile { .. }
+        | Request::DeleteFolder { .. }
+        | Request::SessionInfo
+        | Request::ReadFile { .. }
+        | Request::ReadFileChunk { .. }
+        | Request::ListFiles { .. }
+        | Request::ListFolders { .. }
+        | Request::SendKeys { .. }
+        | Request::PressKey { .. }
+        | Request::ReleaseKey { .. }
+        | Request::TypeText { .. }
+        | Request::SendKeysPaced { .. }
+        | Request::RepeatKey { .. }
+        | Request::TypeTextPaced { .. }
+        | Request::OpenControlTunnel) => Frame::Error {
             to: id,
             message: format!("not a state request: {other:?}"),
         },
@@ -967,7 +1119,56 @@ fn desktop_request(id: u64, request: Request) -> Frame {
             },
             Err(error) => error_frame(id, &error),
         },
-        other => Frame::Error {
+        other @ (Request::Hello { .. }
+        | Request::LaunchProcess { .. }
+        | Request::WriteStdin { .. }
+        | Request::KillProcess { .. }
+        | Request::EndLaunched { .. }
+        | Request::EndLaunch { .. }
+        | Request::EndLaunchedProcess { .. }
+        | Request::ChildProcesses { .. }
+        | Request::FocusedElement
+        | Request::FocusByAutomationId { .. }
+        | Request::ControlledItems { .. }
+        | Request::NameByAutomationId { .. }
+        | Request::KeyToggled { .. }
+        | Request::ScreenReaderFlag
+        | Request::LocalClock { .. }
+        | Request::WaitForJobProcess { .. }
+        | Request::EditCharacterPosition { .. }
+        | Request::UiaCharacterPosition { .. }
+        | Request::SwitcherItems { .. }
+        | Request::WaitForLastShownLine { .. }
+        | Request::CaretOffset { .. }
+        | Request::FocusNamed { .. }
+        | Request::CloseEmptyUntitledTabs { .. }
+        | Request::JobExits { .. }
+        | Request::WaitForJobEmpty { .. }
+        | Request::WaitForExit { .. }
+        | Request::WaitForFile { .. }
+        | Request::CreateEvent { .. }
+        | Request::WaitForEvent { .. }
+        | Request::WaitChains { .. }
+        | Request::CloseProcessWindows { .. }
+        | Request::ProcessDiagnostics { .. }
+        | Request::RunnerLoad { .. }
+        | Request::CloseWindow { .. }
+        | Request::RecordWindows
+        | Request::WaitForNewWindowsGone { .. }
+        | Request::CloseAbandonedWindows { .. }
+        | Request::SessionInfo
+        | Request::ReadFile { .. }
+        | Request::ReadFileChunk { .. }
+        | Request::ListFiles { .. }
+        | Request::ListFolders { .. }
+        | Request::SendKeys { .. }
+        | Request::PressKey { .. }
+        | Request::ReleaseKey { .. }
+        | Request::TypeText { .. }
+        | Request::SendKeysPaced { .. }
+        | Request::RepeatKey { .. }
+        | Request::TypeTextPaced { .. }
+        | Request::OpenControlTunnel) => Frame::Error {
             to: id,
             message: format!("not a desktop request: {other:?}"),
         },
@@ -1006,7 +1207,62 @@ fn scenario_windows_request(connection: u64, id: u64, request: Request) -> Frame
             scenario_windows::close_abandoned(connection, Duration::from_millis(timeout_ms))
                 .map(|(found, remaining)| ReplyPayload::AbandonedWindows { found, remaining })
         }
-        other => Err(io::Error::other(format!(
+        other @ (Request::Hello { .. }
+        | Request::LaunchProcess { .. }
+        | Request::WriteStdin { .. }
+        | Request::KillProcess { .. }
+        | Request::EndLaunched { .. }
+        | Request::EndLaunch { .. }
+        | Request::EndLaunchedProcess { .. }
+        | Request::ChildProcesses { .. }
+        | Request::SetForeground { .. }
+        | Request::WaitForUiaAnswer { .. }
+        | Request::WaitForWindow { .. }
+        | Request::MinimizeAll { .. }
+        | Request::FocusedElement
+        | Request::FocusByAutomationId { .. }
+        | Request::ControlledItems { .. }
+        | Request::NameByAutomationId { .. }
+        | Request::KeyToggled { .. }
+        | Request::ScreenReaderFlag
+        | Request::LocalClock { .. }
+        | Request::WaitForJobProcess { .. }
+        | Request::EditCharacterPosition { .. }
+        | Request::UiaCharacterPosition { .. }
+        | Request::SwitcherItems { .. }
+        | Request::WaitForLastShownLine { .. }
+        | Request::CaretOffset { .. }
+        | Request::FocusNamed { .. }
+        | Request::CloseEmptyUntitledTabs { .. }
+        | Request::JobExits { .. }
+        | Request::WaitForJobEmpty { .. }
+        | Request::TakeForeignTerminalWindows
+        | Request::WaitForExit { .. }
+        | Request::WaitForFile { .. }
+        | Request::CreateEvent { .. }
+        | Request::WaitForEvent { .. }
+        | Request::ForegroundInfo
+        | Request::WaitChains { .. }
+        | Request::CloseWindows { .. }
+        | Request::CloseProcessWindows { .. }
+        | Request::ProcessDiagnostics { .. }
+        | Request::RunnerLoad { .. }
+        | Request::WriteFile { .. }
+        | Request::DeleteFile { .. }
+        | Request::DeleteFolder { .. }
+        | Request::SessionInfo
+        | Request::ReadFile { .. }
+        | Request::ReadFileChunk { .. }
+        | Request::ListFiles { .. }
+        | Request::ListFolders { .. }
+        | Request::SendKeys { .. }
+        | Request::PressKey { .. }
+        | Request::ReleaseKey { .. }
+        | Request::TypeText { .. }
+        | Request::SendKeysPaced { .. }
+        | Request::RepeatKey { .. }
+        | Request::TypeTextPaced { .. }
+        | Request::OpenControlTunnel) => Err(io::Error::other(format!(
             "not a scenario windows request: {other:?}"
         ))),
     };
@@ -1395,7 +1651,18 @@ mod tests {
                 payload: ControlReplyPayload::Status(status),
                 ..
             } => assert_eq!(status.pid, Pid(4242)),
-            other => panic!("unexpected reply to Status: {other:?}"),
+            other @ (ControlFrame::Reply { .. }
+            | ControlFrame::Error { .. }
+            | ControlFrame::Event { .. }
+            | ControlFrame::Speech { .. }
+            | ControlFrame::SpeechStarted { .. }
+            | ControlFrame::SpeechEnded { .. }
+            | ControlFrame::InputHandled { .. }
+            | ControlFrame::OutpostEnded { .. }
+            | ControlFrame::Sound { .. }
+            | ControlFrame::SpeechPaused { .. }) => {
+                panic!("unexpected reply to Status: {other:?}")
+            }
         }
 
         drop(control_client);

@@ -131,7 +131,7 @@ impl Identity {
                 held_child: Some(child),
                 ..
             } => child <= 0 && self.is(last),
-            _ => false,
+            Which::Element(_) | Which::Object { .. } => false,
         }
     }
 

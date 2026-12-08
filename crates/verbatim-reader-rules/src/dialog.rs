@@ -96,7 +96,76 @@ fn gives_text(role: Role, states: StateSet) -> bool {
         Role::EditableText => {
             states.contains(State::ReadOnly) && !states.contains(State::Multiline)
         }
-        _ => false,
+        Role::Window
+        | Role::Dialog
+        | Role::Pane
+        | Role::PropertyPage
+        | Role::Group
+        | Role::MenuBar
+        | Role::Menu
+        | Role::MenuItem
+        | Role::Button
+        | Role::ToggleButton
+        | Role::CheckBox
+        | Role::RadioButton
+        | Role::ComboBox
+        | Role::List
+        | Role::ListItem
+        | Role::Slider
+        | Role::SpinButton
+        | Role::TabControl
+        | Role::Tab
+        | Role::ToolBar
+        | Role::StatusBar
+        | Role::Tree
+        | Role::TreeItem
+        | Role::SplitButton
+        | Role::DropDownButton
+        | Role::MenuButton
+        | Role::Graphic
+        | Role::ProgressBar
+        | Role::ScrollBar
+        | Role::Table
+        | Role::Row
+        | Role::Cell
+        | Role::ColumnHeader
+        | Role::RowHeader
+        | Role::Header
+        | Role::HeaderItem
+        | Role::DataGrid
+        | Role::DataItem
+        | Role::Calendar
+        | Role::ToolTip
+        | Role::TitleBar
+        | Role::Separator
+        | Role::Document
+        | Role::Application
+        | Role::Alert
+        | Role::HotkeyField
+        | Role::Thumb
+        | Role::Terminal
+        | Role::IpAddress
+        | Role::Animation
+        | Role::Clock
+        | Role::DropList
+        | Role::Dial
+        | Role::Grip
+        | Role::Indicator
+        | Role::Border
+        | Role::Whitespace
+        | Role::Math
+        | Role::Chart
+        | Role::Diagram
+        | Role::Column
+        | Role::Character
+        | Role::Sound
+        | Role::TreeViewButton
+        | Role::DropDownButtonGrid
+        | Role::HelpBalloon
+        | Role::Caret
+        | Role::Cursor
+        | Role::BusyIndicator
+        | Role::Unknown => false,
     }
 }
 

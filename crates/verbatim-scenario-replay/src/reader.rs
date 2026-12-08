@@ -267,7 +267,17 @@ fn done<M: Pair>(bench: &mut Bench<M>, now: SimTime, input: impl Fn(M) -> Input)
     for each in bench.did() {
         match each {
             Did::Sent(message) => sent.push(input(message)),
-            each => did.push(format!("{each:?}")),
+            each @ (Did::Started(_)
+            | Did::Gave(..)
+            | Did::Ended(_)
+            | Did::Abandoned(_)
+            | Did::Awaits(_)
+            | Did::RegistersDesktop
+            | Did::Registers(_)
+            | Did::Unregisters(_)
+            | Did::ReleasesOnRegistration(_)
+            | Did::Logged(_)
+            | Did::Defect(_)) => did.push(format!("{each:?}")),
         }
     }
     Done {

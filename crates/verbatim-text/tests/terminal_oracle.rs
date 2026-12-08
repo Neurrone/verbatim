@@ -124,7 +124,14 @@ fn heard(step: &Step, review: Option<isize>) -> Heard {
             // The lines after it are all new, and Core counts those it
             // skips.
             Speech::LostRead(_) => {}
-            other => panic!("the oracle's streams press no keys, but the rules said {other:?}"),
+            other @ (Speech::Echo { .. }
+            | Speech::Caret { .. }
+            | Speech::Gained { .. }
+            | Speech::Lost { .. }
+            | Speech::Answer { .. }
+            | Speech::Suggestion { .. }) => {
+                panic!("the oracle's streams press no keys, but the rules said {other:?}")
+            }
         }
     }
     heard.withheld = step
@@ -316,7 +323,17 @@ type StreamTally = (String, Flavor, Vec<(String, usize)>);
 fn kind(violation: &Violation) -> String {
     match violation {
         Violation::FalseReason { reason, .. } => format!("FalseReason {reason:?}"),
-        other => format!("{other:?}")
+        other @ (Violation::Missed { .. }
+        | Violation::Repeated { .. }
+        | Violation::OutOfOrder { .. }
+        | Violation::Misquoted { .. }
+        | Violation::Padded { .. }
+        | Violation::NotALine { .. }
+        | Violation::Mismapped { .. }
+        | Violation::ReviewMoved { .. }
+        | Violation::Unheld { .. }
+        | Violation::ReviewOutside { .. }
+        | Violation::FalseLimit { .. }) => format!("{other:?}")
             .split([' ', '{'])
             .next()
             .unwrap_or_default()

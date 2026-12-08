@@ -160,7 +160,6 @@ pub struct RequestEnvelope {
 
 /// A client request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum Request {
     /// Must be the first request on a connection; agrees on a protocol
     /// version. Refused on mismatch, mirroring the control server's rule.
@@ -850,7 +849,6 @@ pub enum Frame {
 
 /// Payload of a [`Frame::Reply`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum ReplyPayload {
     /// Answer to [`Request::Hello`]: the version the agent will speak.
     Hello {
@@ -1839,7 +1837,65 @@ mod tests {
             Request::LaunchProcess { stderr_to, .. } => {
                 assert_eq!(stderr_to, None);
             }
-            other => panic!("expected LaunchProcess, got {other:?}"),
+            other @ (Request::Hello { .. }
+            | Request::WriteStdin { .. }
+            | Request::KillProcess { .. }
+            | Request::EndLaunched { .. }
+            | Request::EndLaunch { .. }
+            | Request::EndLaunchedProcess { .. }
+            | Request::ChildProcesses { .. }
+            | Request::SetForeground { .. }
+            | Request::WaitForUiaAnswer { .. }
+            | Request::WaitForWindow { .. }
+            | Request::MinimizeAll { .. }
+            | Request::FocusedElement
+            | Request::FocusByAutomationId { .. }
+            | Request::ControlledItems { .. }
+            | Request::NameByAutomationId { .. }
+            | Request::KeyToggled { .. }
+            | Request::ScreenReaderFlag
+            | Request::LocalClock { .. }
+            | Request::WaitForJobProcess { .. }
+            | Request::EditCharacterPosition { .. }
+            | Request::UiaCharacterPosition { .. }
+            | Request::SwitcherItems { .. }
+            | Request::WaitForLastShownLine { .. }
+            | Request::CaretOffset { .. }
+            | Request::FocusNamed { .. }
+            | Request::CloseEmptyUntitledTabs { .. }
+            | Request::JobExits { .. }
+            | Request::WaitForJobEmpty { .. }
+            | Request::TakeForeignTerminalWindows
+            | Request::WaitForExit { .. }
+            | Request::WaitForFile { .. }
+            | Request::CreateEvent { .. }
+            | Request::WaitForEvent { .. }
+            | Request::ForegroundInfo
+            | Request::WaitChains { .. }
+            | Request::CloseWindows { .. }
+            | Request::CloseProcessWindows { .. }
+            | Request::ProcessDiagnostics { .. }
+            | Request::RunnerLoad { .. }
+            | Request::CloseWindow { .. }
+            | Request::RecordWindows
+            | Request::WaitForNewWindowsGone { .. }
+            | Request::CloseAbandonedWindows { .. }
+            | Request::WriteFile { .. }
+            | Request::DeleteFile { .. }
+            | Request::DeleteFolder { .. }
+            | Request::SessionInfo
+            | Request::ReadFile { .. }
+            | Request::ReadFileChunk { .. }
+            | Request::ListFiles { .. }
+            | Request::ListFolders { .. }
+            | Request::SendKeys { .. }
+            | Request::PressKey { .. }
+            | Request::ReleaseKey { .. }
+            | Request::TypeText { .. }
+            | Request::SendKeysPaced { .. }
+            | Request::RepeatKey { .. }
+            | Request::TypeTextPaced { .. }
+            | Request::OpenControlTunnel) => panic!("expected LaunchProcess, got {other:?}"),
         }
     }
 

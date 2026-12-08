@@ -196,7 +196,34 @@ pub(super) fn held(
             verbatim_ia2::text::summary(&super::text_reads::EditFacts(context), node)
                 .map(PropertyValue::TextSummary)
         }
-        _ => None,
+        PropertyId::Name
+        | PropertyId::Role
+        | PropertyId::Value
+        | PropertyId::States
+        | PropertyId::Description
+        | PropertyId::KeyboardShortcut
+        | PropertyId::PositionInSet
+        | PropertyId::SetSize
+        | PropertyId::Level
+        | PropertyId::Rect
+        | PropertyId::ClassName
+        | PropertyId::AutomationId
+        | PropertyId::NativeWindow
+        | PropertyId::Process
+        | PropertyId::RuntimeId
+        | PropertyId::HasKeyboardFocus
+        | PropertyId::HasTextPattern
+        | PropertyId::RangeValue
+        | PropertyId::Cell
+        | PropertyId::TableCounts
+        | PropertyId::ValueFromSelection
+        | PropertyId::Suggestions
+        | PropertyId::HasValuePattern
+        | PropertyId::ComboBoxList
+        | PropertyId::ParentAutomationId
+        | PropertyId::FocusedWithin
+        | PropertyId::IsContent
+        | PropertyId::UiaProvider => None,
     }
 }
 
@@ -288,7 +315,26 @@ pub(super) fn window_step(
             Some(hwnd),
             match op {
                 Op::Read { set, .. } => set,
-                _ => &[],
+                Op::Test { .. }
+                | Op::Related { .. }
+                | Op::Ancestors { .. }
+                | Op::Descendants { .. }
+                | Op::IsOneOf { .. }
+                | Op::Activate { .. }
+                | Op::Follow(_)
+                | Op::FocusRead { .. }
+                | Op::Caret { .. }
+                | Op::ReadText { .. }
+                | Op::ReadRange { .. }
+                | Op::CompareSelection { .. }
+                | Op::Select { .. }
+                | Op::Locate { .. }
+                | Op::MoveBySentence { .. }
+                | Op::WaitForCaret { .. }
+                | Op::Visible { .. }
+                | Op::Move { .. }
+                | Op::FindText { .. }
+                | Op::ReadColours { .. } => &[],
             },
         )))),
         Found::Test(tested) => Some(StepOutcome::Done(Done::Test(Tested {
@@ -299,7 +345,25 @@ pub(super) fn window_step(
                 values: PropertyValues(tested.values),
             },
         }))),
-        _ => None,
+        Found::Related(_)
+        | Found::Ancestors(_)
+        | Found::Descendants(_)
+        | Found::Caret(_)
+        | Found::ReadText(_)
+        | Found::ReadRange(_)
+        | Found::CompareSelection(_)
+        | Found::Select
+        | Found::Locate(_)
+        | Found::WaitCheck(_)
+        | Found::Read(_)
+        | Found::IsOneOf(_)
+        | Found::Activate(_)
+        | Found::Follow
+        | Found::Route(..)
+        | Found::Visible(_)
+        | Found::Move(_)
+        | Found::FindText(_)
+        | Found::Colours(_) => None,
     })
 }
 
@@ -330,7 +394,7 @@ pub(super) fn window(
         Ran::Done(verbatim_uia_rops::batch::Found::Window(element)) => {
             Some(element.snapshot(context.nodes()))
         }
-        _ => None,
+        Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed => None,
     }
 }
 
@@ -355,7 +419,26 @@ pub(super) fn route_read(
     };
     let set = match op {
         Op::Read { set, .. } => set.as_slice(),
-        _ => &[],
+        Op::Test { .. }
+        | Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => &[],
     };
     let ran = run(context, (&uia, None), &resolver, op.clone());
     outcome(ran, None, |found| match found {
@@ -365,7 +448,26 @@ pub(super) fn route_read(
             Some(window),
             set,
         )))),
-        _ => None,
+        Found::Related(_)
+        | Found::Ancestors(_)
+        | Found::Descendants(_)
+        | Found::Caret(_)
+        | Found::ReadText(_)
+        | Found::ReadRange(_)
+        | Found::CompareSelection(_)
+        | Found::Select
+        | Found::Locate(_)
+        | Found::WaitCheck(_)
+        | Found::Read(_)
+        | Found::Test(_)
+        | Found::IsOneOf(_)
+        | Found::Activate(_)
+        | Found::Follow
+        | Found::Window(_)
+        | Found::Visible(_)
+        | Found::Move(_)
+        | Found::FindText(_)
+        | Found::Colours(_) => None,
     })
 }
 
@@ -395,7 +497,26 @@ pub(super) fn programmed(
             RequestContext::located_many_node_request
         }
         Op::Descendants { .. } => RequestContext::many_node_request,
-        _ => RequestContext::node_request,
+        Op::Read { .. }
+        | Op::Test { .. }
+        | Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => RequestContext::node_request,
     };
     let Ok((uia, nodes)) = client.uia_with(context, request) else {
         return Ok(Err(StepOutcome::Failed));
@@ -484,7 +605,25 @@ pub(super) fn step(context: &RequestContext<'_>, uia: &Uia, node: NodeId, op: &O
     use verbatim_uia_rops::batch::Found;
     let request = match op {
         Op::Read { .. } | Op::Test { .. } => context.read_node_request(uia),
-        _ => context.node_request(uia),
+        Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => context.node_request(uia),
     };
     let request = match request {
         Ok(request) => request,
@@ -508,7 +647,24 @@ pub(super) fn step(context: &RequestContext<'_>, uia: &Uia, node: NodeId, op: &O
             node: read(PropertyValues(tested.values)),
         }))),
         Found::IsOneOf(place) => Some(StepOutcome::Done(Done::IsOneOf(place))),
-        _ => None,
+        Found::Related(_)
+        | Found::Ancestors(_)
+        | Found::Descendants(_)
+        | Found::Caret(_)
+        | Found::ReadText(_)
+        | Found::ReadRange(_)
+        | Found::CompareSelection(_)
+        | Found::Select
+        | Found::Locate(_)
+        | Found::WaitCheck(_)
+        | Found::Activate(_)
+        | Found::Follow
+        | Found::Window(_)
+        | Found::Route(..)
+        | Found::Visible(_)
+        | Found::Move(_)
+        | Found::FindText(_)
+        | Found::Colours(_) => None,
     })
 }
 
@@ -543,7 +699,9 @@ pub(super) fn activate(
             Activated::NoAction
         }
         Ran::Unrun(Unrun::NotThere(_)) | Ran::Gone => Activated::Gone,
-        other => Activated::Failed(format!("UIA activation failed: {other:?}")),
+        other @ (Ran::Done(_) | Ran::Unrun(_) | Ran::TimedOut | Ran::Failed) => {
+            Activated::Failed(format!("UIA activation failed: {other:?}"))
+        }
     }
 }
 
@@ -564,7 +722,26 @@ pub(super) fn follow(
     let ran = run(context, (uia, None), &resolver, Op::Follow(target.cloned()));
     outcome(ran, node, |found| match found {
         Found::Follow => Some(StepOutcome::Done(Done::Follow)),
-        _ => None,
+        Found::Related(_)
+        | Found::Ancestors(_)
+        | Found::Descendants(_)
+        | Found::Caret(_)
+        | Found::ReadText(_)
+        | Found::ReadRange(_)
+        | Found::CompareSelection(_)
+        | Found::Select
+        | Found::Locate(_)
+        | Found::WaitCheck(_)
+        | Found::Read(_)
+        | Found::Test(_)
+        | Found::IsOneOf(_)
+        | Found::Activate(_)
+        | Found::Window(_)
+        | Found::Route(..)
+        | Found::Visible(_)
+        | Found::Move(_)
+        | Found::FindText(_)
+        | Found::Colours(_) => None,
     })
 }
 
@@ -587,6 +764,23 @@ fn with_subject(op: &Op, node: NodeId) -> Op {
             equal: *equal,
             at_address: at_address.clone(),
         },
-        op => op.clone(),
+        op @ (Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. }) => op.clone(),
     }
 }

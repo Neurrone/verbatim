@@ -456,7 +456,27 @@ fn an_ancestor_chain_that_never_ends_is_left() {
                 element.id.0, element.raw_parent
             )
         }
-        other => format!("{other:?}"),
+        other @ (Line::Header(_)
+        | Line::Process(_)
+        | Line::Window(_)
+        | Line::Foreground(_)
+        | Line::Thread(_)
+        | Line::Desktop(_)
+        | Line::Focus(_)
+        | Line::Gone(_)
+        | Line::Msaa(_)
+        | Line::Text(_)
+        | Line::Message(_)
+        | Line::Event(_)
+        | Line::Key(_)
+        | Line::Act(_)
+        | Line::Step(_)
+        | Line::End(_)
+        | Line::Resumed(_)
+        | Line::Reader(_)
+        | Line::Say(_)
+        | Line::Speech(_)
+        | Line::Clipboard(_)) => format!("{other:?}"),
     };
     let read: Vec<String> = lines.iter().map(read).collect();
     assert_eq!(

@@ -120,7 +120,20 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
                 all.push(Shape::ComparePoints { point, than: point });
             }
         }
-        other => panic!("{other:?} has no row"),
+        other @ (OpKind::Read
+        | OpKind::Test
+        | OpKind::Related
+        | OpKind::Ancestors
+        | OpKind::Descendants
+        | OpKind::IsOneOf
+        | OpKind::Activate
+        | OpKind::TakeFocus
+        | OpKind::CompareSelection
+        | OpKind::Locate
+        | OpKind::MoveBySentence
+        | OpKind::WaitForCaret
+        | OpKind::FindText
+        | OpKind::ReadColours) => panic!("{other:?} has no row"),
     }
     all
 }

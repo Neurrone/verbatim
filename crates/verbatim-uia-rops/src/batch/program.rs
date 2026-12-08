@@ -126,7 +126,14 @@ fn worst_of_op(state: &State<'_, '_>, index: usize, prior: u32) -> u32 {
                 Relation::ControllerFor => 30 + setup + CONTROLLED_PER_RUN * (8 + each),
                 // The nearest window's walk, at most the tree's depth, and a
                 // cell's table.
-                _ => 80 + 8 * verbatim_model::batch::MAX_DEPTH + setup + each,
+                Relation::Parent
+                | Relation::FirstChild
+                | Relation::LastChild
+                | Relation::NextSibling
+                | Relation::PreviousSibling
+                | Relation::FirstSelectedItem => {
+                    80 + 8 * verbatim_model::batch::MAX_DEPTH + setup + each
+                }
             }
         }
         Op::Descendants { walk, .. } => match Descend::of(walk, resolver, place) {
@@ -187,7 +194,15 @@ fn worst_of_op(state: &State<'_, '_>, index: usize, prior: u32) -> u32 {
         Op::ReadColours { subject, .. } if fused_size(state, subject).is_some() => {
             super::colours::FUSED_COST
         }
-        _ => 0,
+        Op::Read { .. }
+        | Op::Test { .. }
+        | Op::Ancestors { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::MoveBySentence { .. }
+        | Op::ReadColours { .. } => 0,
     }
 }
 
@@ -216,7 +231,26 @@ fn fuses_colours(state: &State<'_, '_>, start: usize, index: usize) -> bool {
                     at >= start && matches!(state.step(at).op, Op::Visible { .. })
                 })
         }
-        _ => false,
+        Op::Read { .. }
+        | Op::Test { .. }
+        | Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. } => false,
     }
 }
 
@@ -274,7 +308,14 @@ fn by_calls(state: &State<'_, '_>, index: usize) -> bool {
                 _ => false,
             }
         }
-        subject => state
+        subject @ (Subject::Node(_)
+        | Subject::Kept { .. }
+        | Subject::Msaa { .. }
+        | Subject::Route(_)
+        | Subject::Window { .. }
+        | Subject::Focus
+        | Subject::Result(_)
+        | Subject::Item { .. }) => state
             .segment
             .resolver
             .object(subject)
@@ -294,7 +335,7 @@ fn by_calls(state: &State<'_, '_>, index: usize) -> bool {
         // The colours run programs of their own unless a program that
         // read their screen reads them (`fuses_colours`).
         | Op::ReadColours { .. } => true,
-        _ => false,
+        Op::FocusRead { .. } | Op::Caret { .. } | Op::ReadText { .. } | Op::ReadRange { .. } | Op::CompareSelection { .. } | Op::Select { .. } | Op::Locate { .. } | Op::WaitForCaret { .. } | Op::Visible { .. } | Op::Move { .. } | Op::FindText { .. } => false,
     }
 }
 
@@ -307,7 +348,25 @@ fn names_item_inside(state: &State<'_, '_>, start: usize, index: usize) -> bool 
             subject,
             Subject::Item { of, .. } if state.index(*of, index).is_some_and(|at| at >= start)
         ),
-        _ => false,
+        Op::Read { .. }
+        | Op::Test { .. }
+        | Op::Ancestors { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => false,
     }
 }
 
@@ -328,7 +387,26 @@ pub(super) fn cut(state: &State<'_, '_>, at: usize) -> Cut {
                 Descend::of(walk, state.segment.resolver, state.place(end))
                     .is_none_or(|walk| room(&walk, starts_cap(state, end), cost) > 0)
             }
-            _ => true,
+            Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. } => true,
         };
         if end > at
             && ((by_calls(state, end) && !fuses_colours(state, at, end))
@@ -605,7 +683,14 @@ impl<'p, 'a> Planner<'p, '_, 'a> {
                 let element = node.live().element().clone();
                 Ok((Src::Import(self.import(Import::Element(element))), window))
             }
-            ref subject => {
+            ref subject @ (Subject::Node(_)
+            | Subject::Kept { .. }
+            | Subject::Msaa { .. }
+            | Subject::Route(_)
+            | Subject::Window { .. }
+            | Subject::Focus
+            | Subject::Result(_)
+            | Subject::Item { .. }) => {
                 let held = self.state.segment.resolver.object(subject)?;
                 Ok((
                     Src::Import(self.import(Import::Element(held.element.clone()))),
@@ -710,7 +795,26 @@ impl<'p, 'a> Planner<'p, '_, 'a> {
     fn caret_of(&self, place: Place, by: usize) -> Result<&'p CaretFound, Ran> {
         match self.done(place, by)? {
             Found::Caret(caret) => Ok(caret),
-            _ => Err(Defect("a comparison names no caret read").ran()),
+            Found::Related(_)
+            | Found::Ancestors(_)
+            | Found::Descendants(_)
+            | Found::ReadText(_)
+            | Found::ReadRange(_)
+            | Found::CompareSelection(_)
+            | Found::Select
+            | Found::Locate(_)
+            | Found::WaitCheck(_)
+            | Found::Read(_)
+            | Found::Test(_)
+            | Found::IsOneOf(_)
+            | Found::Activate(_)
+            | Found::Follow
+            | Found::Window(_)
+            | Found::Route(..)
+            | Found::Visible(_)
+            | Found::Move(_)
+            | Found::FindText(_)
+            | Found::Colours(_) => Err(Defect("a comparison names no caret read").ran()),
         }
     }
 
@@ -736,7 +840,7 @@ impl<'p, 'a> Planner<'p, '_, 'a> {
                     Before::Held(range, end, collapsed)
                 }
             }
-            ref before => {
+            ref before @ (Prior::Baseline(_) | Prior::SelectionOf(_)) => {
                 let held = self.state.segment.resolver.baseline(before)?;
                 let (range, end, collapsed) = self.found_point(&held);
                 Before::Held(range, end, collapsed)
@@ -991,7 +1095,14 @@ impl<'p, 'a> Planner<'p, '_, 'a> {
                 };
                 (Low::Colours(screen, size), Given::Colours(size))
             }
-            _ => return Err(Defect("a step no program runs").ran()),
+            Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Ancestors { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::MoveBySentence { .. } => return Err(Defect("a step no program runs").ran()),
         };
         Ok((low, gate, given))
     }
@@ -1033,7 +1144,25 @@ fn nodes_of(found: &Found) -> Option<Vec<&Cached<Node>>> {
         Found::Descendants(descendants) => {
             Some(descendants.nodes.iter().map(|d| &d.node).collect())
         }
-        _ => None,
+        Found::Ancestors(_)
+        | Found::Caret(_)
+        | Found::ReadText(_)
+        | Found::ReadRange(_)
+        | Found::CompareSelection(_)
+        | Found::Select
+        | Found::Locate(_)
+        | Found::WaitCheck(_)
+        | Found::Read(_)
+        | Found::Test(_)
+        | Found::IsOneOf(_)
+        | Found::Activate(_)
+        | Found::Follow
+        | Found::Window(_)
+        | Found::Route(..)
+        | Found::Visible(_)
+        | Found::Move(_)
+        | Found::FindText(_)
+        | Found::Colours(_) => None,
     }
 }
 
@@ -1208,7 +1337,18 @@ fn build(
                                     Regs::Move { ending, .. } | Regs::Select(ending) => {
                                         b.set(status, *ending);
                                     }
-                                    _ => b.set(status, zero),
+                                    Regs::Related { .. }
+                                    | Regs::Descendants(_)
+                                    | Regs::Caret { .. }
+                                    | Regs::ReadText(_)
+                                    | Regs::ReadRange(_)
+                                    | Regs::Compare { .. }
+                                    | Regs::Locate(_)
+                                    | Regs::Visible { .. }
+                                    | Regs::Whole { .. }
+                                    | Regs::WaitCheck { .. }
+                                    | Regs::Colours(_)
+                                    | Regs::FindText { .. } => b.set(status, zero),
                                 }
                                 *regs = Some(emitted);
                             },
@@ -1292,7 +1432,20 @@ impl Shared {
             .iter()
             .filter_map(|(low, _)| match low {
                 Low::FindText((text, _), ..) => Some(*text),
-                _ => None,
+                Low::Unemitted
+                | Low::Related(..)
+                | Low::Descendants(..)
+                | Low::Caret(_)
+                | Low::ReadText(..)
+                | Low::ReadRange(..)
+                | Low::Compare(..)
+                | Low::Select(..)
+                | Low::Locate(..)
+                | Low::WaitCheck(..)
+                | Low::Visible(_)
+                | Low::Move(..)
+                | Low::Whole(..)
+                | Low::Colours(..) => None,
             })
             .collect();
         searched.sort_unstable();
@@ -1301,7 +1454,20 @@ impl Shared {
             .iter()
             .filter_map(|(low, _)| match low {
                 Low::FindText((text, _), (needle, _), ..) => Some((*text, needle.clone())),
-                _ => None,
+                Low::Unemitted
+                | Low::Related(..)
+                | Low::Descendants(..)
+                | Low::Caret(_)
+                | Low::ReadText(..)
+                | Low::ReadRange(..)
+                | Low::Compare(..)
+                | Low::Select(..)
+                | Low::Locate(..)
+                | Low::WaitCheck(..)
+                | Low::Visible(_)
+                | Low::Move(..)
+                | Low::Whole(..)
+                | Low::Colours(..) => None,
             })
             .collect();
         needles.sort_unstable();
@@ -1485,7 +1651,17 @@ impl Emit<'_> {
                 }
                 Regs::WaitCheck { reads_after, .. } => *reads_after,
                 Regs::Caret { caret, .. } => caret.has_selection,
-                _ => b.bool(true),
+                Regs::Descendants(_)
+                | Regs::ReadText(_)
+                | Regs::ReadRange(_)
+                | Regs::Compare { .. }
+                | Regs::Select(_)
+                | Regs::Locate(_)
+                | Regs::Visible { .. }
+                | Regs::Move { .. }
+                | Regs::Whole { .. }
+                | Regs::Colours(_)
+                | Regs::FindText { .. } => b.bool(true),
             };
             b.set(holds, found);
         });
@@ -1576,7 +1752,19 @@ impl Emit<'_> {
                     let zero = b.uint(0);
                     b.array_get_at(*nodes, zero).assume::<kind::Element>()
                 }
-                _ => unreachable_import(),
+                Regs::Descendants(_)
+                | Regs::Caret { .. }
+                | Regs::ReadText(_)
+                | Regs::ReadRange(_)
+                | Regs::Compare { .. }
+                | Regs::Select(_)
+                | Regs::Locate(_)
+                | Regs::Visible { .. }
+                | Regs::Move { .. }
+                | Regs::Whole { .. }
+                | Regs::WaitCheck { .. }
+                | Regs::Colours(_)
+                | Regs::FindText { .. } => unreachable_import(),
             },
             Src::Imports(_) => unreachable_import(),
         }
@@ -1616,7 +1804,19 @@ impl Emit<'_> {
                                 },
                             );
                         }
-                        _ => unreachable_import(),
+                        Regs::Descendants(_)
+                        | Regs::Caret { .. }
+                        | Regs::ReadText(_)
+                        | Regs::ReadRange(_)
+                        | Regs::Compare { .. }
+                        | Regs::Select(_)
+                        | Regs::Locate(_)
+                        | Regs::Visible { .. }
+                        | Regs::Move { .. }
+                        | Regs::Whole { .. }
+                        | Regs::WaitCheck { .. }
+                        | Regs::Colours(_)
+                        | Regs::FindText { .. } => unreachable_import(),
                     },
                 }
                 Regs::Descendants(emit_run(
@@ -2224,7 +2424,12 @@ impl Emit<'_> {
             Pt::Here(place, which) => match self.regs(*place) {
                 Regs::Caret { caret, point, .. } => match which {
                     PointOf::Caret => (*point, true),
-                    _ => own(self.caret_point(b, caret, *which)),
+                    PointOf::SelectionStart
+                    | PointOf::SelectionEnd
+                    | PointOf::ChunkStart
+                    | PointOf::VisibleStart
+                    | PointOf::VisibleEnd
+                    | PointOf::Moved => own(self.caret_point(b, caret, *which)),
                 },
                 Regs::ReadText(units) => own(c.collapsed(b, units.0.first.0)),
                 Regs::Whole { range, .. } => own(c.collapsed(b, *range)),
@@ -2234,7 +2439,15 @@ impl Emit<'_> {
                     c.collapsed(b, *range)
                 }),
                 Regs::Move { to, .. } => (*to, true),
-                _ => unreachable_import(),
+                Regs::Related { .. }
+                | Regs::Descendants(_)
+                | Regs::ReadRange(_)
+                | Regs::Compare { .. }
+                | Regs::Select(_)
+                | Regs::Locate(_)
+                | Regs::WaitCheck { .. }
+                | Regs::Colours(_)
+                | Regs::FindText { .. } => unreachable_import(),
             },
         }
     }
@@ -2397,7 +2610,9 @@ fn point_of(point: &Pt) -> PointOf {
     match point {
         Pt::SelectionStart => PointOf::SelectionStart,
         Pt::SelectionEnd => PointOf::SelectionEnd,
-        _ => PointOf::Caret,
+        Pt::Caret | Pt::Start | Pt::End | Pt::At(..) | Pt::After { .. } | Pt::Here(..) => {
+            PointOf::Caret
+        }
     }
 }
 
@@ -2644,7 +2859,7 @@ impl<'a> State<'_, 'a> {
                             self.colours_failed = colours.then_some(index);
                             return rerun(self, &why);
                         }
-                        gone => gone,
+                        gone @ (Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut) => gone,
                     }
                 }
             };
@@ -2860,7 +3075,20 @@ impl<'a> State<'_, 'a> {
             .take(count)
             .map(|value| match value {
                 Value::Element(element) => Ok(element),
-                _ => Err(Error::MissingResult(registers.queue().id())),
+                Value::Null
+                | Value::Bool(_)
+                | Value::Int(_)
+                | Value::Uint(_)
+                | Value::Int64(_)
+                | Value::Double(_)
+                | Value::Char(_)
+                | Value::String(_)
+                | Value::Point { .. }
+                | Value::Rect { .. }
+                | Value::IntArray(_)
+                | Value::TextRange(_)
+                | Value::Array(_)
+                | Value::Other(_) => Err(Error::MissingResult(registers.queue().id())),
             })
             .collect()
     }
@@ -2931,7 +3159,7 @@ fn clone_unrun(ran: &Ran) -> Ran {
         Ran::Unrun(unrun) => Ran::Unrun(*unrun),
         Ran::Gone => Ran::Gone,
         Ran::TimedOut => Ran::TimedOut,
-        _ => Ran::Failed,
+        Ran::Done(_) | Ran::Failed => Ran::Failed,
     }
 }
 
@@ -2942,7 +3170,9 @@ fn could_not_run(error: &Error) -> bool {
     match error {
         Error::Import(_) | Error::Unsupported(_) | Error::Unavailable(_) => true,
         Error::Failed(failure) => failure.status == RunStatus::MalformedBytecode,
-        _ => false,
+        Error::Execute(_) | Error::MissingResult(_) | Error::ResultType { .. } | Error::Uia(_) => {
+            false
+        }
     }
 }
 

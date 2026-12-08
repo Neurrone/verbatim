@@ -167,10 +167,23 @@ impl Terminal {
                 assert_eq!(tell.kind, EventKind::TerminalChanged);
                 match tell.object {
                     EventObject::Terminal { node, .. } => assert_eq!(node, self.node),
-                    other => panic!("the change tell named {other:?}, not the terminal"),
+                    other @ (EventObject::Uia { .. }
+                    | EventObject::Followed { .. }
+                    | EventObject::Msaa { .. }) => {
+                        panic!("the change tell named {other:?}, not the terminal")
+                    }
                 }
             }
-            other => panic!("the outpost said {other:?}, not the terminal's change"),
+            other @ (verbatim_model::protocol::OutpostToCore::Ready { .. }
+            | verbatim_model::protocol::OutpostToCore::Pong { .. }
+            | verbatim_model::protocol::OutpostToCore::Fault { .. }
+            | verbatim_model::protocol::OutpostToCore::TargetExited
+            | verbatim_model::protocol::OutpostToCore::SpareReady { .. }
+            | verbatim_model::protocol::OutpostToCore::IdleAnswer { .. }
+            | verbatim_model::protocol::OutpostToCore::Answer(_)
+            | verbatim_model::protocol::OutpostToCore::Hung(_)) => {
+                panic!("the outpost said {other:?}, not the terminal's change")
+            }
         }
     }
 
@@ -533,7 +546,10 @@ fn watched(terminal: &Terminal, number: verbatim_model::request::RequestNumber) 
             [StepOutcome::Done(Done::WaitForCaret(waited))] => waited,
             _ => panic!("the wait's outcome, not {steps:?}"),
         },
-        other => panic!("the outpost answered {other:?}, not the wait"),
+        other @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => panic!("the outpost answered {other:?}, not the wait"),
     }
 }
 
@@ -608,7 +624,16 @@ fn the_console_hosts_caret_comes_from_its_console() {
                 }
             )
         ),
-        other => panic!("the outpost said {other:?}, not the text area's description"),
+        other @ (verbatim_model::protocol::OutpostToCore::Ready { .. }
+        | verbatim_model::protocol::OutpostToCore::Pong { .. }
+        | verbatim_model::protocol::OutpostToCore::Fault { .. }
+        | verbatim_model::protocol::OutpostToCore::TargetExited
+        | verbatim_model::protocol::OutpostToCore::SpareReady { .. }
+        | verbatim_model::protocol::OutpostToCore::IdleAnswer { .. }
+        | verbatim_model::protocol::OutpostToCore::Answer(_)
+        | verbatim_model::protocol::OutpostToCore::Hung(_)) => {
+            panic!("the outpost said {other:?}, not the text area's description")
+        }
     }
     terminal.outpost.settled();
     terminal.app.send("console-caret 1 0");

@@ -144,7 +144,9 @@ pub(crate) struct TerminalFocus {
 pub(crate) fn modelled(state: &SrState) -> Option<NodeId> {
     match state.terminal_focus.focused {
         FocusedTerminal::Modelled { terminal, .. } => Some(terminal.node),
-        _ => None,
+        FocusedTerminal::None
+        | FocusedTerminal::Baselining { .. }
+        | FocusedTerminal::WaitingForWindow { .. } => None,
     }
 }
 
@@ -446,7 +448,10 @@ pub(crate) fn told(state: &mut SrState, node: NodeId, at_us: u64, now: Now) {
             follow,
             reading: reading_told(state, &terminal, reading, (at_us, now)),
         },
-        _ => return,
+        FocusedTerminal::None
+        | FocusedTerminal::Baselining { .. }
+        | FocusedTerminal::WaitingForWindow { .. }
+        | FocusedTerminal::Modelled { .. } => return,
     };
     state.terminal_focus.focused = changed;
 }
@@ -761,7 +766,10 @@ pub(crate) fn answered(
             },
             ..
         } if out == token => ask,
-        _ => return Vec::new(),
+        FocusedTerminal::None
+        | FocusedTerminal::Baselining { .. }
+        | FocusedTerminal::WaitingForWindow { .. }
+        | FocusedTerminal::Modelled { .. } => return Vec::new(),
     };
     let outcome = decoded(&terminal, &ask, outcome);
     if let Outcome::Result(Some(reply)) = &outcome {
@@ -786,7 +794,9 @@ pub(crate) fn answered(
             (now, trace, pressing),
             said,
         ),
-        _ => Vec::new(),
+        FocusedTerminal::None
+        | FocusedTerminal::WaitingForWindow { .. }
+        | FocusedTerminal::Modelled { .. } => Vec::new(),
     }
 }
 
@@ -808,7 +818,11 @@ fn follow_ended(
             crate::focus::follow::not_there(Some(&followed(terminal)), reply.clone())
                 .unwrap_or(false)
         }
-        _ => false,
+        Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_) => false,
     };
     let next = match outcome {
         Outcome::Refused(_) | Outcome::NotThere => FocusedTerminal::None,
@@ -830,7 +844,7 @@ fn follow_ended(
                     follow,
                     reading,
                 },
-                other => other,
+                other @ (FocusedTerminal::None | FocusedTerminal::WaitingForWindow { .. }) => other,
             }
         }
         Outcome::NotResponding | Outcome::NoLongerAwaited(CancelReason::Hung) => match focused {
@@ -838,7 +852,9 @@ fn follow_ended(
                 terminal: *terminal,
                 told,
             },
-            other => without_follow(other),
+            other @ (FocusedTerminal::None
+            | FocusedTerminal::WaitingForWindow { .. }
+            | FocusedTerminal::Modelled { .. }) => without_follow(other),
         },
         Outcome::Result(_) | Outcome::ReaderEnded | Outcome::NoLongerAwaited(_) => {
             without_follow(focused)
@@ -869,7 +885,7 @@ fn without_follow(focused: FocusedTerminal) -> FocusedTerminal {
             follow: None,
             reading,
         },
-        other => other,
+        other @ (FocusedTerminal::None | FocusedTerminal::WaitingForWindow { .. }) => other,
     }
 }
 
@@ -1079,7 +1095,10 @@ pub(crate) fn lines_full(state: &mut SrState) {
         let reading = match reading {
             Reading::Quiet => Reading::Holding { told: None },
             Reading::Behind { told } => Reading::Holding { told: Some(told) },
-            other => other,
+            other @ (Reading::Out { .. }
+            | Reading::Holding { .. }
+            | Reading::Releasing { .. }
+            | Reading::Stalled { .. }) => other,
         };
         state.terminal_focus.focused = FocusedTerminal::Modelled {
             terminal,
@@ -1171,7 +1190,7 @@ pub(crate) fn cut(state: &mut SrState, now: Now) {
         }
         Reading::Holding { told: None } | Reading::Releasing { told: None, .. } => Reading::Quiet,
         Reading::Stalled { .. } => Reading::Stalled { holding: false },
-        other => other,
+        other @ (Reading::Quiet | Reading::Behind { .. } | Reading::Out { .. }) => other,
     };
     state.terminal_focus.focused = FocusedTerminal::Modelled {
         terminal,
@@ -1313,7 +1332,10 @@ pub(crate) fn entry_read(
         {
             terminal
         }
-        _ => return None,
+        FocusedTerminal::None
+        | FocusedTerminal::Baselining { .. }
+        | FocusedTerminal::WaitingForWindow { .. }
+        | FocusedTerminal::Modelled { .. } => return None,
     };
     let ask = full_read(state, &terminal, (starting, false), now);
     state.terminal_focus.entry_read = true;
@@ -1434,7 +1456,10 @@ pub(crate) fn entry_read_ended(
             };
             entry
         }
-        _ => None,
+        FocusedTerminal::None
+        | FocusedTerminal::Baselining { .. }
+        | FocusedTerminal::WaitingForWindow { .. }
+        | FocusedTerminal::Modelled { .. } => None,
     }
 }
 
@@ -1450,7 +1475,21 @@ pub(crate) fn speak_read(cx: &mut Cx<Entries>, own: Option<SpeechEntry>) {
         .into_iter()
         .filter_map(|entry| match entry {
             Entry::TerminalSpeech(speech) => Some(*speech),
-            _ => None,
+            Entry::UiaFocus(_)
+            | Entry::Candidate(_)
+            | Entry::Run(_)
+            | Entry::Menu(_)
+            | Entry::MenuCheck(_)
+            | Entry::CurrentFocus(_)
+            | Entry::MsaaChange(_)
+            | Entry::UiaChange(_)
+            | Entry::Progress(_)
+            | Entry::Caret(_)
+            | Entry::ForegroundMarker { .. }
+            | Entry::Press(_)
+            | Entry::Mark(..)
+            | Entry::SayAllRead(..)
+            | Entry::Announcement(_) => None,
         })
         .chain(own);
     let turn = cx.front().map(|front| front.fence()).unwrap_or_default();
@@ -1545,7 +1584,21 @@ pub(crate) fn answered_with(
     .into_iter()
     .find_map(|entry| match entry {
         Entry::TerminalSpeech(entry) => Some(*entry),
-        _ => None,
+        Entry::UiaFocus(_)
+        | Entry::Candidate(_)
+        | Entry::Run(_)
+        | Entry::Menu(_)
+        | Entry::MenuCheck(_)
+        | Entry::CurrentFocus(_)
+        | Entry::MsaaChange(_)
+        | Entry::UiaChange(_)
+        | Entry::Progress(_)
+        | Entry::Caret(_)
+        | Entry::ForegroundMarker { .. }
+        | Entry::Press(_)
+        | Entry::Mark(..)
+        | Entry::SayAllRead(..)
+        | Entry::Announcement(_) => None,
     })
 }
 

@@ -217,7 +217,20 @@ impl<P: Platform> Segment<'_, P> {
             // TODO(port): the steps of the selection, sentence, search,
             // location and terminal colour features (the product phase), and
             // the default action (the commands phase).
-            _ => return Err(UNSUPPORTED),
+            Op::Read(_)
+            | Op::Test(_)
+            | Op::Related(_)
+            | Op::Ancestors(_)
+            | Op::Descendants(_)
+            | Op::IsOneOf(_)
+            | Op::Activate(_)
+            | Op::TakeFocus(_)
+            | Op::CompareSelection(_)
+            | Op::Locate(_)
+            | Op::MoveBySentence(_)
+            | Op::WaitForCaret(_)
+            | Op::FindText(_)
+            | Op::ReadColours(_) => return Err(UNSUPPORTED),
         })
     }
 

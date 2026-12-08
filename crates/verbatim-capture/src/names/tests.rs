@@ -93,7 +93,26 @@ fn element_valued(world: &str) -> BTreeSet<String> {
                 EventKind::Uia { cached, .. } => cached,
                 EventKind::Win { .. } => continue,
             },
-            _ => continue,
+            Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Focus(_)
+            | Line::Gone(_)
+            | Line::Msaa(_)
+            | Line::Text(_)
+            | Line::Message(_)
+            | Line::Key(_)
+            | Line::Act(_)
+            | Line::Step(_)
+            | Line::End(_)
+            | Line::Resumed(_)
+            | Line::Reader(_)
+            | Line::Say(_)
+            | Line::Speech(_)
+            | Line::Clipboard(_) => continue,
         };
         for (name, property) in props {
             let values = [&property.plain, &property.ex];

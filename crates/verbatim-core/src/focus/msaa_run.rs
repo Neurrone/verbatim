@@ -322,7 +322,12 @@ async fn ask<T: Debug + 'static>(
         // Read through UI Automation, whose own focus speaks for it, as
         // NVDA drops a native UI Automation window's `WinEvent`.
         Outcome::Refused(Refused::Reader(Refusal::ReadThroughUia)) => Outcome::Result(skipped),
-        outcome => outcome,
+        outcome @ (Outcome::Result(_)
+        | Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_)) => outcome,
     }
 }
 
@@ -339,7 +344,7 @@ pub(crate) async fn facts(
     let narrow = |found| match found {
         Found::Facts(facts) => Some(facts),
         Found::Unread(Unread::NotThere) => Some(CandidateFacts::NotThere),
-        _ => None,
+        Found::HiddenDialog(_) | Found::Unread(_) | Found::Same | Found::Read(..) => None,
     };
     ask(
         cx,
@@ -395,7 +400,9 @@ pub(crate) async fn read_in_full(
     let narrow = |found| match found {
         Found::HiddenDialog(window) => Some(Hidden::Dialog(window)),
         Found::Same => Some(Hidden::Read(TurnAnswer::SameAsNamed)),
-        found => answered(found).map(|answered| Hidden::Read(TurnAnswer::Answered(answered))),
+        found @ (Found::Unread(_) | Found::Facts(_) | Found::Read(..)) => {
+            answered(found).map(|answered| Hidden::Read(TurnAnswer::Answered(answered)))
+        }
     };
     let skipped = Hidden::Read(TurnAnswer::Answered(Answered::Unread(Unread::Skipped)));
     let outcome = ask(
@@ -432,7 +439,11 @@ pub(crate) async fn read_full(
 fn answer_of<T>(cx: &mut Cx<Entries>, outcome: Outcome<T>) -> Option<T> {
     match outcome {
         Outcome::Result(answer) => Some(answer),
-        outcome => {
+        outcome @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_)) => {
             validity::failed_read(&mut cx.facts_mut(), &outcome);
             None
         }

@@ -268,7 +268,12 @@ impl Timeline {
                         step.details.push(detail.clone());
                     }
                 }
-                kind => {
+                kind @ (TimelineKind::Gesture(_)
+                | TimelineKind::Keys(_)
+                | TimelineKind::Text(_)
+                | TimelineKind::AudioStarted(_)
+                | TimelineKind::Ended(..)
+                | TimelineKind::Paused(_)) => {
                     if let Some(input) = kind.input() {
                         step.inputs.push(input);
                     }
@@ -311,7 +316,14 @@ impl Timeline {
                 TimelineKind::Gesture(identifier) => Some(format!("gesture {identifier}")),
                 TimelineKind::Keys(keys) => Some(format!("keys {}", keys.join(" "))),
                 TimelineKind::Text(text) => Some(format!("text {text:?}")),
-                _ => None,
+                TimelineKind::Utterance(..)
+                | TimelineKind::AudioStarted(_)
+                | TimelineKind::Ended(..)
+                | TimelineKind::Paused(_)
+                | TimelineKind::NvdaEvent(_)
+                | TimelineKind::Note(_)
+                | TimelineKind::Deviation { .. }
+                | TimelineKind::Action { .. } => None,
             })
     }
 
@@ -355,7 +367,16 @@ impl Timeline {
             .rev()
             .find_map(|entry| match entry.kind {
                 TimelineKind::Utterance(_, trace) => trace,
-                _ => None,
+                TimelineKind::Gesture(_)
+                | TimelineKind::Keys(_)
+                | TimelineKind::Text(_)
+                | TimelineKind::AudioStarted(_)
+                | TimelineKind::Ended(..)
+                | TimelineKind::Paused(_)
+                | TimelineKind::NvdaEvent(_)
+                | TimelineKind::Note(_)
+                | TimelineKind::Deviation { .. }
+                | TimelineKind::Action { .. } => None,
             })
     }
 
@@ -447,7 +468,10 @@ impl TimelineEntry {
             TimelineKind::Deviation { file, entry } => {
                 format!("declared deviation from NVDA: {file}, {entry:?}")
             }
-            input => input.input().unwrap_or_default(),
+            input @ (TimelineKind::Gesture(_)
+            | TimelineKind::Keys(_)
+            | TimelineKind::Text(_)
+            | TimelineKind::Action { .. }) => input.input().unwrap_or_default(),
         };
         format!("+{elapsed}ms {what}")
     }
@@ -468,7 +492,16 @@ fn summarize_step(step: &[TimelineEntry], start: Instant) -> String {
         .iter()
         .filter_map(|entry| match &entry.kind {
             TimelineKind::Utterance(text, _) => Some(format!("{text:?}")),
-            _ => None,
+            TimelineKind::Gesture(_)
+            | TimelineKind::Keys(_)
+            | TimelineKind::Text(_)
+            | TimelineKind::AudioStarted(_)
+            | TimelineKind::Ended(..)
+            | TimelineKind::Paused(_)
+            | TimelineKind::NvdaEvent(_)
+            | TimelineKind::Note(_)
+            | TimelineKind::Deviation { .. }
+            | TimelineKind::Action { .. } => None,
         })
         .collect();
     if said.is_empty() {

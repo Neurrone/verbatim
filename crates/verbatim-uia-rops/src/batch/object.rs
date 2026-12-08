@@ -56,7 +56,22 @@ pub(super) fn found(
         } => is_one_of(resolver, subject, (*equal, at_address)).map(Found::IsOneOf),
         Op::Activate { subject } => activate(uia, resolver, (subject, place)).map(Found::Activate),
         Op::Follow(target) => resolver.follow(target.as_ref()).map(|()| Found::Follow),
-        _ => Err(Defect("a step that is no object step").ran()),
+        Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => Err(Defect("a step that is no object step").ran()),
     }
 }
 
@@ -219,7 +234,31 @@ pub(super) fn read(
                     | PropertyId::ChildCount
                     | PropertyId::MsaaAddress
                     | PropertyId::WindowShown => resolver.held(subject, id),
-                    id => element
+                    id @ (PropertyId::Name
+                    | PropertyId::Role
+                    | PropertyId::Value
+                    | PropertyId::States
+                    | PropertyId::Description
+                    | PropertyId::KeyboardShortcut
+                    | PropertyId::PositionInSet
+                    | PropertyId::SetSize
+                    | PropertyId::Level
+                    | PropertyId::Rect
+                    | PropertyId::ClassName
+                    | PropertyId::AutomationId
+                    | PropertyId::NativeWindow
+                    | PropertyId::Process
+                    | PropertyId::RuntimeId
+                    | PropertyId::HasKeyboardFocus
+                    | PropertyId::HasTextPattern
+                    | PropertyId::RangeValue
+                    | PropertyId::Cell
+                    | PropertyId::TableCounts
+                    | PropertyId::ValueFromSelection
+                    | PropertyId::ParentAutomationId
+                    | PropertyId::FocusedWithin
+                    | PropertyId::IsContent
+                    | PropertyId::UiaProvider) => element
                         .as_ref()
                         .and_then(|element| resolver.value(element, id)),
                 },
@@ -324,7 +363,37 @@ pub(super) fn test(
         let value = if tested_without_read(id) {
             match id {
                 PropertyId::MsaaAddress | PropertyId::WindowShown => resolver.held(subject, id),
-                _ => None,
+                PropertyId::Name
+                | PropertyId::Role
+                | PropertyId::Value
+                | PropertyId::States
+                | PropertyId::Description
+                | PropertyId::KeyboardShortcut
+                | PropertyId::PositionInSet
+                | PropertyId::SetSize
+                | PropertyId::Level
+                | PropertyId::Rect
+                | PropertyId::ClassName
+                | PropertyId::AutomationId
+                | PropertyId::NativeWindow
+                | PropertyId::Process
+                | PropertyId::RuntimeId
+                | PropertyId::HasKeyboardFocus
+                | PropertyId::HasTextPattern
+                | PropertyId::RangeValue
+                | PropertyId::Cell
+                | PropertyId::TableCounts
+                | PropertyId::TextSummary
+                | PropertyId::ValueFromSelection
+                | PropertyId::Suggestions
+                | PropertyId::HasValuePattern
+                | PropertyId::WindowClass
+                | PropertyId::ComboBoxList
+                | PropertyId::ParentAutomationId
+                | PropertyId::ChildCount
+                | PropertyId::FocusedWithin
+                | PropertyId::IsContent
+                | PropertyId::UiaProvider => None,
             }
         } else {
             if element.is_none() {

@@ -194,7 +194,26 @@ pub mod kind {
         fn of(done: &Done) -> Option<&FocusAnswer> {
             match done {
                 Done::FocusRead(read) => Some(read),
-                _ => None,
+                Done::Read(_)
+                | Done::Test(_)
+                | Done::Related(_)
+                | Done::Ancestors(_)
+                | Done::Descendants(_)
+                | Done::IsOneOf(_)
+                | Done::Activate(_)
+                | Done::Follow
+                | Done::Caret(_)
+                | Done::ReadText(_)
+                | Done::ReadRange(_)
+                | Done::CompareSelection(_)
+                | Done::Select(_)
+                | Done::Locate(_)
+                | Done::MoveBySentence(_)
+                | Done::WaitForCaret(_)
+                | Done::Visible(_)
+                | Done::Move(_)
+                | Done::FindText(_)
+                | Done::ReadColours(_) => None,
             }
         }
     }

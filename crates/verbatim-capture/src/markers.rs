@@ -64,7 +64,21 @@ impl Markers {
                 Ok(Vec::new())
             }
             Line::Key(_) | Line::Reader(_) | Line::Say(_) | Line::Speech(_) => Ok(vec![line]),
-            _ => Err("the line is the recorder's own".to_owned()),
+            Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Element(_)
+            | Line::Focus(_)
+            | Line::Gone(_)
+            | Line::Msaa(_)
+            | Line::Text(_)
+            | Line::Message(_)
+            | Line::Event(_)
+            | Line::Resumed(_)
+            | Line::Clipboard(_) => Err("the line is the recorder's own".to_owned()),
         }
     }
 

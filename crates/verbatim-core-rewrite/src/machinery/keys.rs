@@ -180,7 +180,7 @@ impl KeyLine {
         let found = self.line.iter().find_map(|place| match place {
             InLine::Held { key: held, .. } if *held == key => Some(KeyState::Held),
             InLine::Dropped(dropped) if *dropped == key => Some(KeyState::Dropped),
-            _ => None,
+            InLine::Held { .. } | InLine::Follows(_) | InLine::Dropped(_) => None,
         });
         // A sent key has left the line.
         found.unwrap_or(KeyState::Sent)
@@ -267,7 +267,9 @@ impl KeyLine {
             held |= matches!(place, InLine::Held { .. });
             match place {
                 InLine::Follows(key) if !held => sent.push(key),
-                place => self.line.push_back(place),
+                place @ (InLine::Held { .. } | InLine::Follows(_) | InLine::Dropped(_)) => {
+                    self.line.push_back(place);
+                }
             }
         }
         sent

@@ -522,7 +522,17 @@ fn speech(effects: &[Vec<Effect>]) -> Vec<Vec<String>> {
                     .map(|segment| format!("{:?}", segment.content))
                     .collect(),
             ),
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect()
 }

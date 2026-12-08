@@ -746,7 +746,7 @@ impl EspeakSynth {
             .iter()
             .filter_map(|item| match item {
                 SpeechItem::Mark(mark) => Some(*mark),
-                _ => None,
+                SpeechItem::Text(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => None,
             })
             .collect();
         // U+0001 is deleted on both paths, so text cannot give eSpeak NG an
@@ -757,7 +757,7 @@ impl EspeakSynth {
             .iter()
             .filter_map(|item| match item {
                 SpeechItem::Text(text) => Some(strip_embedded(text)),
-                _ => None,
+                SpeechItem::Mark(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => None,
             })
             .collect();
         if plain.trim().is_empty() {
@@ -876,7 +876,7 @@ fn syntheses(items: &[SpeechItem]) -> Vec<Vec<SpeechItem>> {
                 space_after |= trimmed.len() < text.len();
             }
             SpeechItem::Pitch(offset) => pitch = *offset,
-            _ => {}
+            SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Sound(_) => {}
         }
         piece.push(item.clone());
     }

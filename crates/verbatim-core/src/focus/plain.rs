@@ -152,7 +152,35 @@ impl PlainObject {
                         PropertyId::Role => Some(PropertyValue::Role(Role::Window)),
                         PropertyId::States => Some(PropertyValue::States(states)),
                         PropertyId::NativeWindow => Some(PropertyValue::Window(self.window)),
-                        _ => None,
+                        PropertyId::Value
+                        | PropertyId::Description
+                        | PropertyId::KeyboardShortcut
+                        | PropertyId::PositionInSet
+                        | PropertyId::SetSize
+                        | PropertyId::Level
+                        | PropertyId::Rect
+                        | PropertyId::ClassName
+                        | PropertyId::AutomationId
+                        | PropertyId::Process
+                        | PropertyId::RuntimeId
+                        | PropertyId::HasKeyboardFocus
+                        | PropertyId::HasTextPattern
+                        | PropertyId::RangeValue
+                        | PropertyId::Cell
+                        | PropertyId::TableCounts
+                        | PropertyId::TextSummary
+                        | PropertyId::ValueFromSelection
+                        | PropertyId::Suggestions
+                        | PropertyId::HasValuePattern
+                        | PropertyId::WindowClass
+                        | PropertyId::ComboBoxList
+                        | PropertyId::ParentAutomationId
+                        | PropertyId::ChildCount
+                        | PropertyId::FocusedWithin
+                        | PropertyId::MsaaAddress
+                        | PropertyId::WindowShown
+                        | PropertyId::IsContent
+                        | PropertyId::UiaProvider => None,
                     },
                 })
                 .collect(),

@@ -208,7 +208,25 @@ fn an_answer_reads_each_process_once() {
         let windows: Vec<_> = match done {
             Done::Read(read) => vec![read.window.clone()],
             Done::Ancestors(above) => above.ancestors.iter().map(|it| it.window.clone()).collect(),
-            other => panic!("{other:?}"),
+            other @ (Done::Test(_)
+            | Done::Related(_)
+            | Done::Descendants(_)
+            | Done::IsOneOf(_)
+            | Done::Activate(_)
+            | Done::TakeFocus(())
+            | Done::Caret(_)
+            | Done::ReadText(_)
+            | Done::ReadRange(_)
+            | Done::CompareSelection(_)
+            | Done::Select(_)
+            | Done::Locate(_)
+            | Done::MoveBySentence(_)
+            | Done::WaitForCaret(_)
+            | Done::Visible(_)
+            | Done::Move(_)
+            | Done::FindText(_)
+            | Done::ReadColours(_)
+            | Done::ComparePoints(_)) => panic!("{other:?}"),
         };
         for window in windows {
             processes.extend(

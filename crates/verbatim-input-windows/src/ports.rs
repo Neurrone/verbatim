@@ -499,7 +499,45 @@ fn gesture_command(
     match tables.scripts.get(&gesture.gesture)? {
         ScriptAction::SpeakTime => Some(script(Script::ReportTime)),
         ScriptAction::ShowTrayList => Some(script(Script::ShellList)),
-        action => action.review_command().map(|command| {
+        action @ (ScriptAction::ReportCurrentObject
+        | ScriptAction::MoveToParent
+        | ScriptAction::MoveToNextSibling
+        | ScriptAction::MoveToPreviousSibling
+        | ScriptAction::MoveToFirstChild
+        | ScriptAction::MoveReviewCursorToFocus
+        | ScriptAction::ActivateCurrentObject
+        | ScriptAction::ReviewTop
+        | ScriptAction::ReviewPreviousLine
+        | ScriptAction::ReviewCurrentLine
+        | ScriptAction::ReviewNextLine
+        | ScriptAction::ReviewPreviousWord
+        | ScriptAction::ReviewCurrentWord
+        | ScriptAction::ReviewNextWord
+        | ScriptAction::ReviewStartOfLine
+        | ScriptAction::ReviewPreviousCharacter
+        | ScriptAction::ReviewCurrentCharacter
+        | ScriptAction::ReviewNextCharacter
+        | ScriptAction::ReviewEndOfLine
+        | ScriptAction::ReviewBottom
+        | ScriptAction::ReviewPreviousPage
+        | ScriptAction::ReviewNextPage
+        | ScriptAction::ReviewSelectionStart
+        | ScriptAction::ReviewSelectionEnd
+        | ScriptAction::SayAllFromReview
+        | ScriptAction::SayAllFromCaret
+        | ScriptAction::SetStartMarker
+        | ScriptAction::MoveToStartMarker
+        | ScriptAction::SelectThenCopy
+        | ScriptAction::ToggleFollowCaret
+        | ScriptAction::ToggleTypedCharacters
+        | ScriptAction::ToggleTypedWords
+        | ScriptAction::ToggleReportNewOutput
+        | ScriptAction::ReportCaretLocation
+        | ScriptAction::ReportReviewLocation
+        | ScriptAction::ReportFocus
+        | ScriptAction::ReportStatusBar
+        | ScriptAction::PreviousCommand
+        | ScriptAction::NextCommand) => action.review_command().map(|command| {
             press(
                 trace_id,
                 key_seq,
@@ -554,7 +592,25 @@ mod tests {
             .map(|command| match command {
                 KeyCommand::Input(arrival) => match arrival.input {
                     Input::Queue { input, .. } => format!("{input:?}"),
-                    input => format!("{input:?}"),
+                    input @ (Input::ToggleKeyPressed { .. }
+                    | Input::Tick
+                    | Input::Settings(_)
+                    | Input::Reported(_)
+                    | Input::UtteranceCancelled { .. }
+                    | Input::UtteranceFailed { .. }
+                    | Input::Started
+                    | Input::Exiting { .. }
+                    | Input::ErrorLogged
+                    | Input::LockKeyToggled { .. }
+                    | Input::ClockRead { .. }
+                    | Input::ClipboardCopied { .. }
+                    | Input::ShellItemGone { .. }
+                    | Input::ShellItemUnclickable { .. }
+                    | Input::ShellItemClickFailed { .. }
+                    | Input::BlockedByMessageBox { .. }
+                    | Input::PreviewSpeech { .. }
+                    | Input::PreviewEarcon(_)
+                    | Input::TerminalTimer { .. }) => format!("{input:?}"),
                 },
                 KeyCommand::Handled(number) => format!("handled {number}"),
             })
@@ -773,7 +829,26 @@ mod tests {
                         input: QueueInput::SpeechCut { key },
                         ..
                     } => Posted::Cut(key),
-                    other => panic!("the hook posted {other:?}"),
+                    other @ (Input::ToggleKeyPressed { .. }
+                    | Input::Queue { .. }
+                    | Input::Tick
+                    | Input::Settings(_)
+                    | Input::Reported(_)
+                    | Input::UtteranceCancelled { .. }
+                    | Input::UtteranceFailed { .. }
+                    | Input::Started
+                    | Input::Exiting { .. }
+                    | Input::ErrorLogged
+                    | Input::LockKeyToggled { .. }
+                    | Input::ClockRead { .. }
+                    | Input::ClipboardCopied { .. }
+                    | Input::ShellItemGone { .. }
+                    | Input::ShellItemUnclickable { .. }
+                    | Input::ShellItemClickFailed { .. }
+                    | Input::BlockedByMessageBox { .. }
+                    | Input::PreviewSpeech { .. }
+                    | Input::PreviewEarcon(_)
+                    | Input::TerminalTimer { .. }) => panic!("the hook posted {other:?}"),
                 },
                 KeyCommand::Handled(number) => panic!("the hook posted handled {number}"),
             })

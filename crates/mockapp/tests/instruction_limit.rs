@@ -606,7 +606,7 @@ fn generic_window_reads_execute_exactly() {
         let answer = run_batch(&first_shape.segment(&fixture.uia));
         end = answer.steps.into_iter().nth(4).and_then(|ran| match ran {
             Ran::Done(Found::Move(moved)) => Some(moved.from),
-            _ => None,
+            Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed => None,
         });
     });
     let end = end.expect("the document's end");
@@ -652,7 +652,7 @@ fn generic_colours_execute_exactly() {
             let answer = run_batch(&shape.segment(&fixture.uia));
             colours = answer.steps.into_iter().last().and_then(|ran| match ran {
                 Ran::Done(Found::Colours(rows)) => Some(rows),
-                _ => None,
+                Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed => None,
             });
         });
         fixture.app.quit();
@@ -889,7 +889,9 @@ fn searched(fixture: &Fixture, shape: &batch::Shape<'_>) -> Searched {
             .iter()
             .map(|found| (found.to_end, String::from_utf16_lossy(&found.text)))
             .collect(),
-        other => panic!("a search's matches, not {other:?}"),
+        other @ (Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed) => {
+            panic!("a search's matches, not {other:?}")
+        }
     };
     Searched {
         programs,
@@ -1110,7 +1112,9 @@ fn terminal_reader_colours_execute_exactly() {
                     let answer = run_batch(&shape.segment(&fixture.uia));
                     colours = answer.steps.into_iter().last().and_then(|ran| match ran {
                         Ran::Done(Found::Colours(rows)) => Some(rows),
-                        _ => None,
+                        Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed => {
+                            None
+                        }
                     });
                 });
                 let runs = colours.expect("the colours").iter().map(Vec::len).collect();
@@ -1215,7 +1219,7 @@ fn terminal_reader_reads_call_the_provider_exactly() {
             let answer = run_batch(&shape.segment(&fixture.uia));
             rows = answer.steps.into_iter().last().and_then(|ran| match ran {
                 Ran::Done(Found::Colours(rows)) => Some(rows.len()),
-                _ => None,
+                Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed => None,
             });
         })
         .len();
@@ -1341,7 +1345,7 @@ fn a_colour_read_that_does_not_fit_its_program_runs_the_colour_programs() {
             let answer = run_batch(&shape.segment(&fixture.uia));
             rows = answer.steps.into_iter().last().and_then(|ran| match ran {
                 Ran::Done(Found::Colours(rows)) => Some(rows.len()),
-                _ => None,
+                Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed => None,
             });
         });
         assert_eq!(rows, Some(29), "the screen's rows");

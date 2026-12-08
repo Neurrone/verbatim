@@ -37,7 +37,13 @@ impl Watch {
         let wait = &step.wait;
         let node = match &step.subject {
             Subject::Node(node) if wait.events => Some(node.id()),
-            _ => None,
+            Subject::Node(_)
+            | Subject::Token(..)
+            | Subject::Msaa { .. }
+            | Subject::Window { .. }
+            | Subject::Focus(_)
+            | Subject::Result(_)
+            | Subject::Item { .. } => None,
         };
         Self {
             began: now,

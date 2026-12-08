@@ -92,7 +92,10 @@ pub(crate) async fn ask<B: 'static>(
             return match cx.ask(asked, due_us).await {
                 Outcome::Result(answers) => Some(Ok(answers)),
                 Outcome::NotThere => Some(Err(Missed::Gone)),
-                _ => None,
+                Outcome::Refused(_)
+                | Outcome::NotResponding
+                | Outcome::ReaderEnded
+                | Outcome::NoLongerAwaited(_) => None,
             };
         }
         Answerer::Flat(text) => crate::review_text::flat_steps(text, sent.batch()),
@@ -198,7 +201,25 @@ fn local_step(op: &Op, earlier: &[StepOutcome]) -> Option<LocalStep> {
                 None => None,
             },
         }),
-        _ => LocalStep::Other,
+        Op::Read { .. }
+        | Op::Test { .. }
+        | Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => LocalStep::Other,
     })
 }
 

@@ -227,7 +227,7 @@ impl Pair for FromListener {
             Self::Answer(Answer { number, outcome }) => {
                 Ok((number, outcome.map(|_| Results { steps: Vec::new() })))
             }
-            other => Err(other),
+            other @ (Self::Event(_) | Self::Process(_) | Self::ProcessExited(_)) => Err(other),
         }
     }
 }
@@ -539,7 +539,17 @@ impl<M: Pair> Bench<M> {
     pub fn sent(&mut self) -> Vec<M> {
         let sent = self.did().into_iter().map(|did| match did {
             Did::Sent(answer) => answer,
-            did => panic!("an effect other than a message: {did:?}"),
+            did @ (Did::Started(_)
+            | Did::Gave(..)
+            | Did::Ended(_)
+            | Did::Abandoned(_)
+            | Did::Awaits(_)
+            | Did::RegistersDesktop
+            | Did::Registers(_)
+            | Did::Unregisters(_)
+            | Did::ReleasesOnRegistration(_)
+            | Did::Logged(_)
+            | Did::Defect(_)) => panic!("an effect other than a message: {did:?}"),
         });
         sent.collect()
     }
@@ -553,7 +563,17 @@ impl<M: Pair> Bench<M> {
         for did in self.did() {
             match did {
                 Did::Sent(answer) => sent.push(answer),
-                did => rest.push(did),
+                did @ (Did::Started(_)
+                | Did::Gave(..)
+                | Did::Ended(_)
+                | Did::Abandoned(_)
+                | Did::Awaits(_)
+                | Did::RegistersDesktop
+                | Did::Registers(_)
+                | Did::Unregisters(_)
+                | Did::ReleasesOnRegistration(_)
+                | Did::Logged(_)
+                | Did::Defect(_)) => rest.push(did),
             }
         }
         (sent, rest)
@@ -591,7 +611,17 @@ impl<M: Pair> Bench<M> {
                     Ok((of, outcome)) => rest.push(Did::Sent(<M as Outgoing>::steps(of, outcome))),
                     Err(sent) => rest.push(Did::Sent(sent)),
                 },
-                did => rest.push(did),
+                did @ (Did::Started(_)
+                | Did::Gave(..)
+                | Did::Ended(_)
+                | Did::Abandoned(_)
+                | Did::Awaits(_)
+                | Did::RegistersDesktop
+                | Did::Registers(_)
+                | Did::Unregisters(_)
+                | Did::ReleasesOnRegistration(_)
+                | Did::Logged(_)
+                | Did::Defect(_)) => rest.push(did),
             }
         }
         assert_eq!(
@@ -605,7 +635,10 @@ impl<M: Pair> Bench<M> {
         };
         let done = results.steps.into_iter().map(|step| match step {
             StepOutcome::Done(done) => done,
-            missed => panic!("{missed:?}"),
+            missed @ (StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped) => panic!("{missed:?}"),
         });
         (done.collect(), rest)
     }

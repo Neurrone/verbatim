@@ -267,7 +267,6 @@ impl Role {
 
 /// One state a node can carry; combined in a [`StateSet`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[non_exhaustive]
 #[repr(u8)]
 pub enum State {
     /// Has keyboard focus right now.

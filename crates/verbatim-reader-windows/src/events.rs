@@ -219,7 +219,11 @@ const FOLLOWED: [(i32, PropertyId); 8] = [
 fn uia_event(kind: EventKind) -> Option<i32> {
     match kind.entry().source {
         KindSource::Uia(event) => Some(event),
-        _ => None,
+        KindSource::WinEvent(_)
+        | KindSource::WinEventOfObject { .. }
+        | KindSource::UiaPropertyOf(_)
+        | KindSource::TerminalSignals
+        | KindSource::HungWindow => None,
     }
 }
 

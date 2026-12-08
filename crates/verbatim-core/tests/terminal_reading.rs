@@ -1010,7 +1010,17 @@ fn last_spoken(session: &Session) -> Vec<SegmentContent> {
                     .filter(|content| !matches!(content, SegmentContent::Mark(_)))
                     .collect(),
             ),
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .next_back()
         .expect("Core spoke")
@@ -1115,7 +1125,17 @@ fn a_footer_written_just_before_the_command_is_the_one_read() {
         .flat_map(|(_, effects)| effects)
         .filter_map(|effect| match effect {
             Effect::Speak(utterance, _) => Some(terminal_support::words(&utterance.segments)),
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect();
     assert_eq!(spoken, ["done", "status: done"]);
@@ -1154,7 +1174,17 @@ fn outside_a_terminal_no_status_line_is_found() {
                     .map(|segment| segment.content.clone())
                     .collect(),
             ),
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect();
     assert_eq!(
@@ -1582,7 +1612,7 @@ fn a_press_makes_at_most_three_searches() {
         .into_iter()
         .filter_map(|op| match op {
             Asked::Search(needle) => Some(needle),
-            _ => None,
+            Asked::Read | Asked::Count | Asked::FirstAgain | Asked::History | Asked::Watch => None,
         })
         .collect();
     assert_eq!(needles, ["$ echo d", "$ echo c", "$ echo b"]);
@@ -2017,7 +2047,16 @@ fn spoken_with_numbers(session: &Session, from: usize) -> Vec<(String, Option<Ke
                 out.push((terminal_support::words(&utterance.segments), *key));
             }
             Effect::ForKey(_, effect) => of(effect, out),
-            _ => {}
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => {}
         }
     }
     let mut out = Vec::new();
@@ -2143,7 +2182,17 @@ fn handed_on(session: &Session, from: usize) -> Vec<(String, Option<KeySeq>)> {
             Effect::Speak(utterance, key) => {
                 Some((terminal_support::words(&utterance.segments), *key))
             }
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect()
 }

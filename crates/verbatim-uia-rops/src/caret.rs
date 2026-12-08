@@ -671,7 +671,19 @@ impl RunRegisters {
                     length: match length {
                         Value::Uint(length) => usize::try_from(*length).unwrap_or(0),
                         Value::Int(length) => usize::try_from(*length).unwrap_or(0),
-                        _ => 0,
+                        Value::Null
+                        | Value::Bool(_)
+                        | Value::Int64(_)
+                        | Value::Double(_)
+                        | Value::Char(_)
+                        | Value::String(_)
+                        | Value::Point { .. }
+                        | Value::Rect { .. }
+                        | Value::IntArray(_)
+                        | Value::Element(_)
+                        | Value::TextRange(_)
+                        | Value::Array(_)
+                        | Value::Other(_) => 0,
                     },
                     attributes,
                 }
@@ -708,7 +720,19 @@ fn int(value: Option<&Value>) -> Option<i32> {
     match value? {
         Value::Int(value) => Some(*value),
         Value::Uint(value) => i32::try_from(*value).ok(),
-        _ => None,
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int64(_)
+        | Value::Double(_)
+        | Value::Char(_)
+        | Value::String(_)
+        | Value::Point { .. }
+        | Value::Rect { .. }
+        | Value::IntArray(_)
+        | Value::Element(_)
+        | Value::TextRange(_)
+        | Value::Array(_)
+        | Value::Other(_) => None,
     }
 }
 
@@ -717,7 +741,19 @@ fn double(value: Option<&Value>) -> Option<f64> {
     match value? {
         Value::Double(value) => Some(*value),
         Value::Int(value) => Some(f64::from(*value)),
-        _ => None,
+        Value::Null
+        | Value::Bool(_)
+        | Value::Uint(_)
+        | Value::Int64(_)
+        | Value::Char(_)
+        | Value::String(_)
+        | Value::Point { .. }
+        | Value::Rect { .. }
+        | Value::IntArray(_)
+        | Value::Element(_)
+        | Value::TextRange(_)
+        | Value::Array(_)
+        | Value::Other(_) => None,
     }
 }
 
@@ -838,7 +874,20 @@ pub(crate) fn read_changes(
             selected: matches!(selected, Value::Bool(true)),
             text: match text {
                 Value::String(text) => text.encode_utf16().collect(),
-                _ => Vec::new(),
+                Value::Null
+                | Value::Bool(_)
+                | Value::Int(_)
+                | Value::Uint(_)
+                | Value::Int64(_)
+                | Value::Double(_)
+                | Value::Char(_)
+                | Value::Point { .. }
+                | Value::Rect { .. }
+                | Value::IntArray(_)
+                | Value::Element(_)
+                | Value::TextRange(_)
+                | Value::Array(_)
+                | Value::Other(_) => Vec::new(),
             },
         })
         .collect())

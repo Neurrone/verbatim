@@ -168,7 +168,18 @@ fn the_listeners_window_destroyed_is_handed_on_to_the_app() {
         {
             OutpostMessage::Listener { listener, message } => handed.push((listener, *message)),
             OutpostMessage::ListenerReady { .. } | OutpostMessage::SpareReady { .. } => {}
-            other => panic!("the supervisor said {other:?}"),
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::Ended { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => {
+                panic!("the supervisor said {other:?}")
+            }
         }
     }
     assert_eq!(

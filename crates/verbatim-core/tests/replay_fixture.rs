@@ -245,7 +245,15 @@ fn seen(effect: Effect) -> Seen {
         ),
         Effect::Observed(observed) => Seen::Observed(observed.trace_id),
         effect @ (Effect::DropExpiredSpeech(_) | Effect::Speak(..)) => Seen::Effect(effect),
-        other => panic!("an effect this session does not have: {other:?}"),
+        other @ (Effect::StopSpeech
+        | Effect::Queue(_)
+        | Effect::PlayEarcon(_)
+        | Effect::CopyToClipboard(_)
+        | Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ForKey(..)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)) => panic!("an effect this session does not have: {other:?}"),
     }
 }
 

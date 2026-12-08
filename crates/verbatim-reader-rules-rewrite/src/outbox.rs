@@ -50,7 +50,7 @@ impl Outgoing for FromListener {
     fn merge_key(&self) -> Option<MergeKey> {
         match self {
             Self::Event(tell) => tell.merge_key(),
-            _ => None,
+            Self::Answer(_) | Self::Process(_) | Self::ProcessExited(_) => None,
         }
     }
 }

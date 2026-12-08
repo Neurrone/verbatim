@@ -48,7 +48,18 @@ impl QueueItem {
     pub fn cancels_through(&self) -> Option<verbatim_model::KeySeq> {
         match self.0 {
             QueueEvent::Cancel(key) => key,
-            _ => None,
+            QueueEvent::Speak(..)
+            | QueueEvent::ApplySetting { .. }
+            | QueueEvent::Commit
+            | QueueEvent::Revert
+            | QueueEvent::SwitchSynth { .. }
+            | QueueEvent::Settle(_)
+            | QueueEvent::SynthFinished
+            | QueueEvent::TogglePause
+            | QueueEvent::DropExpired(_)
+            | QueueEvent::Ended(..)
+            | QueueEvent::AfterQueued(_)
+            | QueueEvent::Shutdown => None,
         }
     }
 
@@ -58,7 +69,18 @@ impl QueueItem {
     pub fn speaks(&self) -> Option<verbatim_model::UtteranceId> {
         match self.0 {
             QueueEvent::Speak(id, ..) => Some(id),
-            _ => None,
+            QueueEvent::ApplySetting { .. }
+            | QueueEvent::Commit
+            | QueueEvent::Revert
+            | QueueEvent::SwitchSynth { .. }
+            | QueueEvent::Settle(_)
+            | QueueEvent::SynthFinished
+            | QueueEvent::Cancel(_)
+            | QueueEvent::TogglePause
+            | QueueEvent::DropExpired(_)
+            | QueueEvent::Ended(..)
+            | QueueEvent::AfterQueued(_)
+            | QueueEvent::Shutdown => None,
         }
     }
 }

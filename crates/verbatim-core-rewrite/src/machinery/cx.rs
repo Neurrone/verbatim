@@ -520,7 +520,13 @@ impl Cx {
             let deliver: Worked = Box::new(move |outcome| {
                 let outcome = outcome.and_then(|done| match done {
                     WorkDone::Failed => Err(WorkFailed::Failed),
-                    done => W::done(done).ok_or(WorkFailed::Malformed),
+                    done @ (WorkDone::Read(_)
+                    | WorkDone::Written(())
+                    | WorkDone::Opened(())
+                    | WorkDone::Foreground(_)
+                    | WorkDone::KeyState(_)
+                    | WorkDone::Hung(_)
+                    | WorkDone::Pointer(_)) => W::done(done).ok_or(WorkFailed::Malformed),
                 });
                 let _ = answer.send(outcome);
             });

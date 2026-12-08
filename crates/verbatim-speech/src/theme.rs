@@ -490,7 +490,24 @@ fn capital_of(content: &SegmentContent, language: Option<&str>) -> Option<String
         SegmentContent::CharacterDescription(text) if is_capital(text) => Some(
             character_description(text, language).unwrap_or_else(|| composed(text).into_owned()),
         ),
-        _ => None,
+        SegmentContent::Text(_)
+        | SegmentContent::Label(_)
+        | SegmentContent::Value(_)
+        | SegmentContent::Description(_)
+        | SegmentContent::Shortcut(_)
+        | SegmentContent::Role(_)
+        | SegmentContent::State(_)
+        | SegmentContent::NegatedState(_)
+        | SegmentContent::Position { .. }
+        | SegmentContent::Level(_)
+        | SegmentContent::Row(_)
+        | SegmentContent::Column(_)
+        | SegmentContent::Message(_)
+        | SegmentContent::Character(_)
+        | SegmentContent::CharacterDescription(_)
+        | SegmentContent::Mark(_)
+        | SegmentContent::Phrase(_)
+        | SegmentContent::Format(_) => None,
     }
 }
 

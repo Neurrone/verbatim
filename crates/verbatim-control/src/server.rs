@@ -1386,7 +1386,16 @@ mod tests {
                 to: 2,
                 payload: ReplyPayload::Status(status),
             } => assert_eq!(status.pid, Pid(4242)),
-            other => panic!("unexpected reply to Status: {other:?}"),
+            other @ (Frame::Reply { .. }
+            | Frame::Error { .. }
+            | Frame::Event { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::SpeechEnded { .. }
+            | Frame::InputHandled { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => panic!("unexpected reply to Status: {other:?}"),
         }
 
         write_message(
@@ -1435,7 +1444,15 @@ mod tests {
         }
         match recv_frame(&outbound_rx) {
             Frame::Event { trace_id: got, .. } => assert_eq!(got, trace_id),
-            other => panic!("unexpected frame: {other:?}"),
+            other @ (Frame::Reply { .. }
+            | Frame::Error { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::SpeechEnded { .. }
+            | Frame::InputHandled { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => panic!("unexpected frame: {other:?}"),
         }
 
         write_message(
@@ -1448,7 +1465,18 @@ mod tests {
         .expect("writes OpenMenu");
         match recv_frame(&outbound_rx) {
             Frame::Error { to: 4, message } => assert_eq!(message, "the GUI is not up"),
-            other => panic!("expected the handler's error for OpenMenu: {other:?}"),
+            other @ (Frame::Reply { .. }
+            | Frame::Error { .. }
+            | Frame::Event { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::SpeechEnded { .. }
+            | Frame::InputHandled { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => {
+                panic!("expected the handler's error for OpenMenu: {other:?}")
+            }
         }
 
         drop(writer);
@@ -1489,7 +1517,18 @@ mod tests {
         .expect("writes Status");
         match recv_frame(&outbound_rx) {
             Frame::Error { to: 1, .. } => {}
-            other => panic!("expected an error for a non-Hello first request: {other:?}"),
+            other @ (Frame::Reply { .. }
+            | Frame::Error { .. }
+            | Frame::Event { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::SpeechEnded { .. }
+            | Frame::InputHandled { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => {
+                panic!("expected an error for a non-Hello first request: {other:?}")
+            }
         }
 
         drop(writer);

@@ -924,13 +924,15 @@ impl<R: Request> Slot for Typed<R> {
                 Some(reply) => (Outcome::Result(reply), false),
                 None => (Outcome::Refused(Refused::Undecodable), true),
             },
-            ending => match outcome_of(ending) {
-                Ok((reply, ran)) => match self.decode(reply, ran) {
-                    Ok(reply) => (Outcome::Result(reply), false),
-                    Err(Undecodable) => (Outcome::Refused(Refused::Undecodable), true),
-                },
-                Err(outcome) => (widen(outcome), false),
-            },
+            ending @ (Ending::Answered(..) | Ending::NoLongerAwaited(_)) => {
+                match outcome_of(ending) {
+                    Ok((reply, ran)) => match self.decode(reply, ran) {
+                        Ok(reply) => (Outcome::Result(reply), false),
+                        Err(Undecodable) => (Outcome::Refused(Refused::Undecodable), true),
+                    },
+                    Err(outcome) => (widen(outcome), false),
+                }
+            }
         };
         let shown = Shown(format!("{outcome:?}"));
         let earlier = self.outcome.replace(Some(outcome));
@@ -988,7 +990,7 @@ impl<L: Logic> Cx<L> {
         for item in waiting.drain(..) {
             match item {
                 Item::One(entry) if pick(&entry) => taken.push(entry),
-                other => kept.push_back(other),
+                other @ (Item::One(_) | Item::Run(_) | Item::Menu { .. }) => kept.push_back(other),
             }
         }
         *waiting = kept;

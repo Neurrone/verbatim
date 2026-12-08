@@ -254,7 +254,37 @@ pub(crate) fn window_property(
             verbatim_win32::window::window_is_visible(hwnd),
         ))),
         PropertyId::Role => Some(client_role(hwnd).map(PropertyValue::Role)),
-        _ => None,
+        PropertyId::Name
+        | PropertyId::Value
+        | PropertyId::States
+        | PropertyId::Description
+        | PropertyId::KeyboardShortcut
+        | PropertyId::PositionInSet
+        | PropertyId::SetSize
+        | PropertyId::Level
+        | PropertyId::Rect
+        | PropertyId::ClassName
+        | PropertyId::AutomationId
+        | PropertyId::NativeWindow
+        | PropertyId::Process
+        | PropertyId::RuntimeId
+        | PropertyId::HasKeyboardFocus
+        | PropertyId::HasTextPattern
+        | PropertyId::RangeValue
+        | PropertyId::Cell
+        | PropertyId::TableCounts
+        | PropertyId::TextSummary
+        | PropertyId::ValueFromSelection
+        | PropertyId::Suggestions
+        | PropertyId::HasValuePattern
+        | PropertyId::WindowClass
+        | PropertyId::ComboBoxList
+        | PropertyId::ParentAutomationId
+        | PropertyId::ChildCount
+        | PropertyId::FocusedWithin
+        | PropertyId::MsaaAddress
+        | PropertyId::IsContent
+        | PropertyId::UiaProvider => None,
     }
 }
 
@@ -310,7 +340,31 @@ fn read(
                     PropertyId::Suggestions
                     | PropertyId::HasValuePattern
                     | PropertyId::ComboBoxList => None,
-                    _ => values
+                    PropertyId::Name
+                    | PropertyId::Role
+                    | PropertyId::Value
+                    | PropertyId::States
+                    | PropertyId::Description
+                    | PropertyId::KeyboardShortcut
+                    | PropertyId::PositionInSet
+                    | PropertyId::SetSize
+                    | PropertyId::Level
+                    | PropertyId::Rect
+                    | PropertyId::ClassName
+                    | PropertyId::AutomationId
+                    | PropertyId::NativeWindow
+                    | PropertyId::Process
+                    | PropertyId::RuntimeId
+                    | PropertyId::HasKeyboardFocus
+                    | PropertyId::HasTextPattern
+                    | PropertyId::RangeValue
+                    | PropertyId::Cell
+                    | PropertyId::TableCounts
+                    | PropertyId::ValueFromSelection
+                    | PropertyId::ParentAutomationId
+                    | PropertyId::FocusedWithin
+                    | PropertyId::IsContent
+                    | PropertyId::UiaProvider => values
                         .as_ref()
                         .and_then(|values| values.0.get(place))
                         .and_then(|answer| answer.value.clone()),
@@ -344,7 +398,37 @@ fn test(resolver: &dyn Resolve, node: NodeId, matcher: &Matcher) -> Result<Found
         if tested_without_read(id) {
             return Ok(match id {
                 PropertyId::MsaaAddress | PropertyId::WindowShown => resolver.held(node, id),
-                _ => None,
+                PropertyId::Name
+                | PropertyId::Role
+                | PropertyId::Value
+                | PropertyId::States
+                | PropertyId::Description
+                | PropertyId::KeyboardShortcut
+                | PropertyId::PositionInSet
+                | PropertyId::SetSize
+                | PropertyId::Level
+                | PropertyId::Rect
+                | PropertyId::ClassName
+                | PropertyId::AutomationId
+                | PropertyId::NativeWindow
+                | PropertyId::Process
+                | PropertyId::RuntimeId
+                | PropertyId::HasKeyboardFocus
+                | PropertyId::HasTextPattern
+                | PropertyId::RangeValue
+                | PropertyId::Cell
+                | PropertyId::TableCounts
+                | PropertyId::TextSummary
+                | PropertyId::ValueFromSelection
+                | PropertyId::Suggestions
+                | PropertyId::HasValuePattern
+                | PropertyId::WindowClass
+                | PropertyId::ComboBoxList
+                | PropertyId::ParentAutomationId
+                | PropertyId::ChildCount
+                | PropertyId::FocusedWithin
+                | PropertyId::IsContent
+                | PropertyId::UiaProvider => None,
             });
         }
         if snapshot.is_none() {
@@ -407,7 +491,36 @@ fn candidate_property(
         PropertyId::WindowShown => Some(PropertyValue::Flag(
             verbatim_win32::window::window_is_visible(candidate.key().0),
         )),
-        id => candidate.property(id, resolver.registry()),
+        id @ (PropertyId::Name
+        | PropertyId::Role
+        | PropertyId::Value
+        | PropertyId::States
+        | PropertyId::Description
+        | PropertyId::KeyboardShortcut
+        | PropertyId::PositionInSet
+        | PropertyId::SetSize
+        | PropertyId::Level
+        | PropertyId::Rect
+        | PropertyId::ClassName
+        | PropertyId::AutomationId
+        | PropertyId::NativeWindow
+        | PropertyId::Process
+        | PropertyId::RuntimeId
+        | PropertyId::HasKeyboardFocus
+        | PropertyId::HasTextPattern
+        | PropertyId::RangeValue
+        | PropertyId::Cell
+        | PropertyId::TableCounts
+        | PropertyId::TextSummary
+        | PropertyId::ValueFromSelection
+        | PropertyId::Suggestions
+        | PropertyId::HasValuePattern
+        | PropertyId::WindowClass
+        | PropertyId::ComboBoxList
+        | PropertyId::ParentAutomationId
+        | PropertyId::ChildCount
+        | PropertyId::IsContent
+        | PropertyId::UiaProvider) => candidate.property(id, resolver.registry()),
     }
 }
 
@@ -777,7 +890,38 @@ pub fn test_focus(
     let Ok(holds) = evaluate::<std::convert::Infallible>(matcher, &mut read, |id| {
         Ok(match id {
             PropertyId::FocusedWithin => focused.clone(),
-            id => values
+            id @ (PropertyId::Name
+            | PropertyId::Role
+            | PropertyId::Value
+            | PropertyId::States
+            | PropertyId::Description
+            | PropertyId::KeyboardShortcut
+            | PropertyId::PositionInSet
+            | PropertyId::SetSize
+            | PropertyId::Level
+            | PropertyId::Rect
+            | PropertyId::ClassName
+            | PropertyId::AutomationId
+            | PropertyId::NativeWindow
+            | PropertyId::Process
+            | PropertyId::RuntimeId
+            | PropertyId::HasKeyboardFocus
+            | PropertyId::HasTextPattern
+            | PropertyId::RangeValue
+            | PropertyId::Cell
+            | PropertyId::TableCounts
+            | PropertyId::TextSummary
+            | PropertyId::ValueFromSelection
+            | PropertyId::Suggestions
+            | PropertyId::HasValuePattern
+            | PropertyId::WindowClass
+            | PropertyId::ComboBoxList
+            | PropertyId::ParentAutomationId
+            | PropertyId::ChildCount
+            | PropertyId::MsaaAddress
+            | PropertyId::WindowShown
+            | PropertyId::IsContent
+            | PropertyId::UiaProvider) => values
                 .and_then(|values| values.answer(id))
                 .and_then(|answer| answer.value.clone()),
         })

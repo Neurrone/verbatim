@@ -1576,7 +1576,11 @@ impl Shared {
                 launch: Launch::Opening,
                 ..
             } => requests,
-            state => return self.core.links.start(peer, Child { generation, state }),
+            state @ (ChildState::Starting { .. }
+            | ChildState::Up { .. }
+            | ChildState::Ending(_)) => {
+                return self.core.links.start(peer, Child { generation, state });
+            }
         };
         self.log(Decision::Ended(peer, generation));
         self.answer_all(unsent(requests).collect(), Unanswered::NotThere);

@@ -62,7 +62,11 @@ fn contract() {
                     .map(|chunk| chunk.text.as_str())
                     .collect(),
             ),
-            _ => None,
+            StepOutcome::Done(_)
+            | StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped => None,
         })
         .collect();
     assert_eq!(texts.len(), 3, "{outcomes:?}");

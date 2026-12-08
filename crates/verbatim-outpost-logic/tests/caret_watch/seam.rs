@@ -370,7 +370,16 @@ impl Seam {
                     seen.push(Seen::Heard(heard(&parts)));
                 }
                 Effect::Queue(queue) => seen.extend(self.queue_effect(queue, app)),
-                _ => {}
+                Effect::StopSpeech
+                | Effect::DropExpiredSpeech(_)
+                | Effect::PlayEarcon(_)
+                | Effect::CopyToClipboard(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ForKey(..)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)
+                | Effect::Observed(_) => {}
             }
         }
         seen
@@ -462,12 +471,14 @@ impl Seam {
                 OutpostEffect::Dispatch(program) => {
                     let ends = match &program.work {
                         Work::Ask(ask) => self.latency(ask),
-                        _ => 0,
+                        Work::Entry(_) | Work::Drop | Work::Watch(_) | Work::Forget(_) => 0,
                     };
                     let running = match program.work {
                         Work::Ask(ask) => Running::Outpost(program.request, ask),
                         Work::Watch(watch) => Running::Watch(program.request, watch),
-                        _ => Running::Own(program.request),
+                        Work::Entry(_) | Work::Drop | Work::Forget(_) => {
+                            Running::Own(program.request)
+                        }
                     };
                     self.running.push((self.now + ends, running));
                 }
@@ -489,7 +500,9 @@ impl Seam {
                         .input(OutpostInput::Released { objects: false }, now_of(self.now));
                     seen.extend(self.outpost_effects(effects, app));
                 }
-                _ => {}
+                OutpostEffect::Unpark(_)
+                | OutpostEffect::Abandon { .. }
+                | OutpostEffect::Settled => {}
             }
         }
         seen
@@ -757,7 +770,25 @@ impl Seam {
                     moved: 0,
                     chunks: vec![self.unit(*unit, app)],
                 })),
-                other => panic!("the stand-in reads no {other:?}"),
+                other @ (Op::Read { .. }
+                | Op::Test { .. }
+                | Op::Related { .. }
+                | Op::Ancestors { .. }
+                | Op::Descendants { .. }
+                | Op::IsOneOf { .. }
+                | Op::Activate { .. }
+                | Op::Follow(_)
+                | Op::FocusRead { .. }
+                | Op::ReadRange { .. }
+                | Op::CompareSelection { .. }
+                | Op::Select { .. }
+                | Op::Locate { .. }
+                | Op::MoveBySentence { .. }
+                | Op::WaitForCaret { .. }
+                | Op::Visible { .. }
+                | Op::Move { .. }
+                | Op::FindText { .. }
+                | Op::ReadColours { .. }) => panic!("the stand-in reads no {other:?}"),
             };
             outcomes.push(outcome);
         }
@@ -783,7 +814,11 @@ impl Seam {
         let text = match unit {
             TextUnit::Character => app.character().map(String::from).unwrap_or_default(),
             TextUnit::Word => app.word(),
-            _ => app.text.clone(),
+            TextUnit::Line
+            | TextUnit::Sentence
+            | TextUnit::Paragraph
+            | TextUnit::Page
+            | TextUnit::Document => app.text.clone(),
         };
         let start = self.anchor();
         chunk(unit, &text, start, 0)
@@ -1096,7 +1131,14 @@ fn stroke(key: Key, sequence: u32) -> Stroke {
 fn modifiers(key: Key) -> Vec<verbatim_model::stroke::Modifier> {
     match key {
         Key::WordRight => vec![verbatim_model::stroke::Modifier::Control],
-        _ => Vec::new(),
+        Key::Left
+        | Key::Right
+        | Key::Home
+        | Key::End
+        | Key::Up
+        | Key::Down
+        | Key::Backspace
+        | Key::Delete => Vec::new(),
     }
 }
 

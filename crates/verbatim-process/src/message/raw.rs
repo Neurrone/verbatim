@@ -215,7 +215,11 @@ impl<'a> Layout<'a> {
                     .collect(),
             ),
             StepOutcome::Done(Done::ReadColours(rows)) => WireStep::ReadColours(self.colours(rows)),
-            other => WireStep::Body(Cow::Borrowed(other)),
+            other @ (StepOutcome::Done(_)
+            | StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped) => WireStep::Body(Cow::Borrowed(other)),
         }
     }
 }

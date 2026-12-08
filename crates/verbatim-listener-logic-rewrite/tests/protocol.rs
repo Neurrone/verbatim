@@ -289,7 +289,18 @@ impl Served {
         for did in self.bench.did() {
             match did {
                 Did::Sent(FromListener::Event(tell)) => told.push(*tell),
-                did => rest.push(did),
+                did @ (Did::Sent(_)
+                | Did::Started(_)
+                | Did::Gave(..)
+                | Did::Ended(_)
+                | Did::Abandoned(_)
+                | Did::Awaits(_)
+                | Did::RegistersDesktop
+                | Did::Registers(_)
+                | Did::Unregisters(_)
+                | Did::ReleasesOnRegistration(_)
+                | Did::Logged(_)
+                | Did::Defect(_)) => rest.push(did),
             }
         }
         (told, shape(&rest))
@@ -312,7 +323,9 @@ impl Served {
         let (told, rest) = self.told_and();
         let told = told.into_iter().map(|tell| match tell.object {
             Told::Msaa(ids) => (tell.kind, ids.window.0),
-            object => panic!("{object:?}"),
+            object @ (Told::Element { .. } | Told::Followed { .. } | Told::Node(_)) => {
+                panic!("{object:?}")
+            }
         });
         (told.collect(), rest)
     }
@@ -337,7 +350,17 @@ fn shape(did: &[Did]) -> Vec<String> {
         Did::Sent(FromListener::Process(key)) => format!("process {}", key_text(*key)),
         Did::Sent(FromListener::ProcessExited(run)) => format!("exited {}", run.pid.0),
         Did::Sent(FromListener::Answer(answer)) => format!("answered {}", answer.number.0),
-        did => format!("{did:?}"),
+        did @ (Did::Started(_)
+        | Did::Gave(..)
+        | Did::Ended(_)
+        | Did::Abandoned(_)
+        | Did::Awaits(_)
+        | Did::RegistersDesktop
+        | Did::Registers(_)
+        | Did::Unregisters(_)
+        | Did::ReleasesOnRegistration(_)
+        | Did::Logged(_)
+        | Did::Defect(_)) => format!("{did:?}"),
     });
     did.collect()
 }
@@ -353,7 +376,7 @@ fn key_text(key: ProcessKey) -> String {
 fn event(message: FromListener) -> Option<Tell> {
     match message {
         FromListener::Event(tell) => Some(*tell),
-        _ => None,
+        FromListener::Answer(_) | FromListener::Process(_) | FromListener::ProcessExited(_) => None,
     }
 }
 
@@ -390,7 +413,9 @@ fn idle(number: u64) -> Did {
 fn token(tell: &Tell) -> IdRef<Token> {
     match &tell.object {
         Told::Element { token, .. } => token.clone(),
-        object => panic!("{object:?}"),
+        object @ (Told::Followed { .. } | Told::Node(_) | Told::Msaa(_)) => {
+            panic!("{object:?}")
+        }
     }
 }
 
@@ -582,7 +607,17 @@ fn summary(did: Vec<Did>) -> Vec<String> {
         Did::Sent(FromListener::Event(tell)) => format!("told {:?}", tell.kind),
         Did::Sent(FromListener::ProcessExited(run)) => format!("exited {}", run.pid.0),
         Did::Sent(FromListener::Answer(answer)) => format!("answered {}", answer.number.0),
-        did => format!("{did:?}"),
+        did @ (Did::Started(_)
+        | Did::Gave(..)
+        | Did::Ended(_)
+        | Did::Abandoned(_)
+        | Did::Awaits(_)
+        | Did::RegistersDesktop
+        | Did::Registers(_)
+        | Did::Unregisters(_)
+        | Did::ReleasesOnRegistration(_)
+        | Did::Logged(_)
+        | Did::Defect(_)) => format!("{did:?}"),
     });
     did.collect()
 }
@@ -960,7 +995,9 @@ fn msaa_events_wait_for_their_foreground() {
     };
     let kinds = [one, two, three].map(|message| match message {
         FromListener::Event(tell) => tell.kind,
-        message => panic!("{message:?}"),
+        message @ (FromListener::Answer(_)
+        | FromListener::Process(_)
+        | FromListener::ProcessExited(_)) => panic!("{message:?}"),
     });
     assert_eq!(
         kinds,
@@ -1073,7 +1110,9 @@ fn judged(served: &mut Served, others: &[&str]) -> Vec<(WindowHandle, Relation, 
             let relations = (facts.window_to_foreground, facts.root_owner_to_foreground);
             (facts.foreground, relations.0, relations.1)
         }
-        window => panic!("{window:?}"),
+        window @ (TellWindow::NoWindow | TellWindow::Failed) => {
+            panic!("{window:?}")
+        }
     });
     told.collect()
 }
@@ -1489,7 +1528,17 @@ fn a_hung_windows_event_is_dropped_and_reported() {
     assert_eq!(did.first(), Some(&released));
     let told = did.into_iter().filter_map(|did| match did {
         Did::Sent(answer) => event(answer),
-        _ => None,
+        Did::Started(_)
+        | Did::Gave(..)
+        | Did::Ended(_)
+        | Did::Abandoned(_)
+        | Did::Awaits(_)
+        | Did::RegistersDesktop
+        | Did::Registers(_)
+        | Did::Unregisters(_)
+        | Did::ReleasesOnRegistration(_)
+        | Did::Logged(_)
+        | Did::Defect(_) => None,
     });
     let told: Vec<_> = told.collect();
     let [report] = told.as_slice() else {

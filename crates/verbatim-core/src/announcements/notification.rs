@@ -68,7 +68,9 @@ pub(crate) fn judged(
                     SpeechPriority::Interrupt
                 }
             }
-            _ => SpeechPriority::Queued,
+            NotificationProcessing::ImportantAll
+            | NotificationProcessing::All
+            | NotificationProcessing::CurrentThenMostRecent => SpeechPriority::Queued,
         }
     };
     Some(Effect::Speak(

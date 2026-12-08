@@ -259,7 +259,9 @@ impl Reader {
         let job = Job::Steps(Run::new(request(1), None, batch(steps)));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
-            outcome => panic!("a batch's job gave {outcome:?}"),
+            outcome @ (Outcome::Own(_) | Outcome::Done) => {
+                panic!("a batch's job gave {outcome:?}")
+            }
         }
     }
 

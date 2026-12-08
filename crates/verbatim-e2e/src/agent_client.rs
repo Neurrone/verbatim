@@ -168,7 +168,7 @@ impl AgentClient {
             };
             match &frame {
                 Frame::Reply { to, .. } | Frame::Error { to, .. } if *to == id => return Ok(frame),
-                _ => {}
+                Frame::Reply { .. } | Frame::Error { .. } => {}
             }
         }
     }
@@ -299,7 +299,9 @@ impl AgentClient {
                 payload: ReplyPayload::StdinWritten,
                 ..
             } => Ok(()),
-            other => Err(unexpected("WriteStdin", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WriteStdin", &other))
+            }
         }
     }
 
@@ -444,7 +446,9 @@ impl AgentClient {
                 },
                 ignored,
             )),
-            other => Err(unexpected("LaunchProcess", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("LaunchProcess", &other))
+            }
         }
     }
 
@@ -460,7 +464,9 @@ impl AgentClient {
                 payload: ReplyPayload::Killed(outcome),
                 ..
             } => Ok(outcome),
-            other => Err(unexpected("KillProcess", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("KillProcess", &other))
+            }
         }
     }
 
@@ -491,7 +497,9 @@ impl AgentClient {
                 payload: ReplyPayload::LaunchEnd(end),
                 ..
             } => Ok(end),
-            other => Err(unexpected("EndLaunch", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("EndLaunch", &other))
+            }
         }
     }
 
@@ -519,7 +527,9 @@ impl AgentClient {
                 payload: ReplyPayload::LaunchedProcessEnd(end),
                 ..
             } => Ok(end),
-            other => Err(unexpected("EndLaunchedProcess", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("EndLaunchedProcess", &other))
+            }
         }
     }
 
@@ -542,7 +552,9 @@ impl AgentClient {
                 payload: ReplyPayload::EndedLaunched { ended },
                 ..
             } => Ok(ended),
-            other => Err(unexpected("EndLaunched", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("EndLaunched", &other))
+            }
         }
     }
 
@@ -557,7 +569,9 @@ impl AgentClient {
                 payload: ReplyPayload::Processes { processes },
                 ..
             } => Ok(processes),
-            other => Err(unexpected("ChildProcesses", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ChildProcesses", &other))
+            }
         }
     }
 
@@ -573,7 +587,9 @@ impl AgentClient {
                 payload: ReplyPayload::Exits { exits },
                 ..
             } => Ok(exits),
-            other => Err(unexpected("JobExits", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("JobExits", &other))
+            }
         }
     }
 
@@ -589,7 +605,9 @@ impl AgentClient {
                 payload: ReplyPayload::Foreground(outcome),
                 ..
             } => Ok(outcome),
-            other => Err(unexpected("SetForeground", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("SetForeground", &other))
+            }
         }
     }
 
@@ -616,7 +634,9 @@ impl AgentClient {
                 payload: ReplyPayload::UiaRoot(answer),
                 ..
             } => Ok(answer),
-            other => Err(unexpected("WaitForUiaAnswer", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForUiaAnswer", &other))
+            }
         }
     }
 
@@ -642,7 +662,9 @@ impl AgentClient {
                 payload: ReplyPayload::WindowState { met, desktop },
                 ..
             } => Ok((met, desktop)),
-            other => Err(unexpected("WaitForWindow", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForWindow", &other))
+            }
         }
     }
 
@@ -675,7 +697,9 @@ impl AgentClient {
                     },
                 ..
             } => Ok((taskbar, outcome, desktop)),
-            other => Err(unexpected("MinimizeAll", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("MinimizeAll", &other))
+            }
         }
     }
 
@@ -697,7 +721,9 @@ impl AgentClient {
                 payload: ReplyPayload::ProcessStatus(state),
                 ..
             } => Ok(state),
-            other => Err(unexpected("WaitForExit", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForExit", &other))
+            }
         }
     }
 
@@ -725,7 +751,9 @@ impl AgentClient {
                 payload: ReplyPayload::Exits { exits },
                 ..
             } => Ok(exits),
-            other => Err(unexpected("WaitForJobEmpty", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForJobEmpty", &other))
+            }
         }
     }
 
@@ -742,7 +770,9 @@ impl AgentClient {
                 payload: ReplyPayload::TerminalWindows { windows },
                 ..
             } => Ok(windows),
-            other => Err(unexpected("TakeForeignTerminalWindows", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("TakeForeignTerminalWindows", &other))
+            }
         }
     }
 
@@ -763,7 +793,9 @@ impl AgentClient {
                 payload: ReplyPayload::FileExists { exists },
                 ..
             } => Ok(exists),
-            other => Err(unexpected("WaitForFile", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForFile", &other))
+            }
         }
     }
 
@@ -781,7 +813,9 @@ impl AgentClient {
                 payload: ReplyPayload::EventCreated,
                 ..
             } => Ok(()),
-            other => Err(unexpected("CreateEvent", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CreateEvent", &other))
+            }
         }
     }
 
@@ -809,7 +843,9 @@ impl AgentClient {
                 payload: ReplyPayload::EventWait(outcome),
                 ..
             } => Ok(outcome),
-            other => Err(unexpected("WaitForEvent", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForEvent", &other))
+            }
         }
     }
 
@@ -825,7 +861,9 @@ impl AgentClient {
                 payload: ReplyPayload::Focused(element),
                 ..
             } => Ok(element),
-            other => Err(unexpected("FocusedElement", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("FocusedElement", &other))
+            }
         }
     }
 
@@ -844,7 +882,9 @@ impl AgentClient {
                 payload: ReplyPayload::Children { count },
                 ..
             } => Ok(count),
-            other => Err(unexpected("FocusByAutomationId", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("FocusByAutomationId", &other))
+            }
         }
     }
 
@@ -863,7 +903,9 @@ impl AgentClient {
                 payload: ReplyPayload::Name { name },
                 ..
             } => Ok(name),
-            other => Err(unexpected("NameByAutomationId", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("NameByAutomationId", &other))
+            }
         }
     }
 
@@ -881,7 +923,9 @@ impl AgentClient {
                 payload: ReplyPayload::ControlledItems { count, names },
                 ..
             } => Ok((count, names)),
-            other => Err(unexpected("ControlledItems", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ControlledItems", &other))
+            }
         }
     }
 
@@ -899,7 +943,9 @@ impl AgentClient {
                 payload: ReplyPayload::KeyToggled { on },
                 ..
             } => Ok(on),
-            other => Err(unexpected("KeyToggled", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("KeyToggled", &other))
+            }
         }
     }
 
@@ -915,7 +961,9 @@ impl AgentClient {
                 payload: ReplyPayload::ScreenReaderFlag { on },
                 ..
             } => Ok(on),
-            other => Err(unexpected("ScreenReaderFlag", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ScreenReaderFlag", &other))
+            }
         }
     }
 
@@ -937,7 +985,9 @@ impl AgentClient {
                 payload: ReplyPayload::LocalClock { time, date },
                 ..
             } => Ok((time, date)),
-            other => Err(unexpected("LocalClock", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("LocalClock", &other))
+            }
         }
     }
 
@@ -968,7 +1018,9 @@ impl AgentClient {
                 payload: ReplyPayload::Joined { pid },
                 ..
             } => Ok(pid),
-            other => Err(unexpected("WaitForJobProcess", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForJobProcess", &other))
+            }
         }
     }
 
@@ -985,7 +1037,9 @@ impl AgentClient {
                 payload: ReplyPayload::Position { x, y },
                 ..
             } => Ok((x, y)),
-            other => Err(unexpected("EditCharacterPosition", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("EditCharacterPosition", &other))
+            }
         }
     }
 
@@ -1001,7 +1055,9 @@ impl AgentClient {
                 payload: ReplyPayload::Position { x, y },
                 ..
             } => Ok((x, y)),
-            other => Err(unexpected("UiaCharacterPosition", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("UiaCharacterPosition", &other))
+            }
         }
     }
 
@@ -1023,7 +1079,9 @@ impl AgentClient {
                 payload: ReplyPayload::SwitcherItems { items },
                 ..
             } => Ok(items),
-            other => Err(unexpected("SwitcherItems", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("SwitcherItems", &other))
+            }
         }
     }
 
@@ -1050,7 +1108,9 @@ impl AgentClient {
                 payload: ReplyPayload::LastShownLine { met, last },
                 ..
             } => Ok((met, last)),
-            other => Err(unexpected("WaitForLastShownLine", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForLastShownLine", &other))
+            }
         }
     }
 
@@ -1071,7 +1131,9 @@ impl AgentClient {
                 payload: ReplyPayload::CaretOffset { offset },
                 ..
             } => Ok(offset),
-            other => Err(unexpected("CaretOffset", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CaretOffset", &other))
+            }
         }
     }
 
@@ -1091,7 +1153,9 @@ impl AgentClient {
                 payload: ReplyPayload::FocusNamed { name },
                 ..
             } => Ok(name),
-            other => Err(unexpected("FocusNamed", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("FocusNamed", &other))
+            }
         }
     }
 
@@ -1120,7 +1184,9 @@ impl AgentClient {
                 payload: ReplyPayload::TabsClosed { closed },
                 ..
             } => Ok(closed),
-            other => Err(unexpected("CloseEmptyUntitledTabs", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CloseEmptyUntitledTabs", &other))
+            }
         }
     }
 
@@ -1135,7 +1201,9 @@ impl AgentClient {
                 payload: ReplyPayload::ForegroundInfo(info),
                 ..
             } => Ok(info),
-            other => Err(unexpected("ForegroundInfo", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ForegroundInfo", &other))
+            }
         }
     }
 
@@ -1151,7 +1219,9 @@ impl AgentClient {
                 payload: ReplyPayload::WaitChains { chains },
                 ..
             } => Ok(chains),
-            other => Err(unexpected("WaitChains", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitChains", &other))
+            }
         }
     }
 
@@ -1181,7 +1251,9 @@ impl AgentClient {
                 payload: ReplyPayload::ProcessDiagnostics(read),
                 ..
             } => Ok(read),
-            other => Err(unexpected("ProcessDiagnostics", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ProcessDiagnostics", &other))
+            }
         }
     }
 
@@ -1206,7 +1278,9 @@ impl AgentClient {
                 payload: ReplyPayload::RunnerLoad(load),
                 ..
             } => Ok(load),
-            other => Err(unexpected("RunnerLoad", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("RunnerLoad", &other))
+            }
         }
     }
 
@@ -1235,7 +1309,9 @@ impl AgentClient {
                 payload: ReplyPayload::WindowsClosed { remaining },
                 ..
             } => Ok(remaining),
-            other => Err(unexpected("CloseProcessWindows", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CloseProcessWindows", &other))
+            }
         }
     }
 
@@ -1263,7 +1339,9 @@ impl AgentClient {
                 payload: ReplyPayload::WindowsClosed { remaining },
                 ..
             } => Ok(remaining),
-            other => Err(unexpected("CloseWindows", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CloseWindows", &other))
+            }
         }
     }
 
@@ -1294,7 +1372,9 @@ impl AgentClient {
                 payload: ReplyPayload::WindowsClosed { remaining },
                 ..
             } => Ok(remaining.into_iter().next()),
-            other => Err(unexpected("CloseWindow", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CloseWindow", &other))
+            }
         }
     }
 
@@ -1313,7 +1393,9 @@ impl AgentClient {
                 payload: ReplyPayload::WindowsRecorded { count },
                 ..
             } => Ok(count),
-            other => Err(unexpected("RecordWindows", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("RecordWindows", &other))
+            }
         }
     }
 
@@ -1336,7 +1418,9 @@ impl AgentClient {
                 payload: ReplyPayload::NewWindows { remaining },
                 ..
             } => Ok(remaining),
-            other => Err(unexpected("WaitForNewWindowsGone", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForNewWindowsGone", &other))
+            }
         }
     }
 
@@ -1363,7 +1447,9 @@ impl AgentClient {
                 payload: ReplyPayload::AbandonedWindows { found, remaining },
                 ..
             } => Ok((found, remaining)),
-            other => Err(unexpected("CloseAbandonedWindows", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CloseAbandonedWindows", &other))
+            }
         }
     }
 
@@ -1381,7 +1467,9 @@ impl AgentClient {
                 payload: ReplyPayload::FileWritten,
                 ..
             } => Ok(()),
-            other => Err(unexpected("WriteFile", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WriteFile", &other))
+            }
         }
     }
 
@@ -1398,7 +1486,9 @@ impl AgentClient {
                 payload: ReplyPayload::FileDeleted,
                 ..
             } => Ok(()),
-            other => Err(unexpected("DeleteFile", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("DeleteFile", &other))
+            }
         }
     }
 
@@ -1418,7 +1508,9 @@ impl AgentClient {
                 payload: ReplyPayload::KeysSent { input },
                 ..
             } => Ok(input),
-            other => Err(unexpected("SendKeys", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("SendKeys", &other))
+            }
         }
     }
 
@@ -1439,7 +1531,9 @@ impl AgentClient {
                 payload: ReplyPayload::KeysSent { input },
                 ..
             } => Ok(input),
-            other => Err(unexpected("PressKey", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("PressKey", &other))
+            }
         }
     }
 
@@ -1458,7 +1552,9 @@ impl AgentClient {
                 payload: ReplyPayload::KeysSent { input },
                 ..
             } => Ok(input),
-            other => Err(unexpected("ReleaseKey", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ReleaseKey", &other))
+            }
         }
     }
 
@@ -1479,7 +1575,9 @@ impl AgentClient {
                 payload: ReplyPayload::TextTyped { input },
                 ..
             } => Ok(input),
-            other => Err(unexpected("TypeText", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("TypeText", &other))
+            }
         }
     }
 
@@ -1504,7 +1602,9 @@ impl AgentClient {
                 payload: ReplyPayload::KeysSent { input },
                 ..
             } => Ok(input),
-            other => Err(unexpected("SendKeysPaced", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("SendKeysPaced", &other))
+            }
         }
     }
 
@@ -1538,7 +1638,9 @@ impl AgentClient {
                 payload: ReplyPayload::KeysSent { input },
                 ..
             } => Ok(input),
-            other => Err(unexpected("RepeatKey", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("RepeatKey", &other))
+            }
         }
     }
 
@@ -1563,7 +1665,9 @@ impl AgentClient {
                 payload: ReplyPayload::TextTyped { input },
                 ..
             } => Ok(input),
-            other => Err(unexpected("TypeTextPaced", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("TypeTextPaced", &other))
+            }
         }
     }
 
@@ -1580,7 +1684,9 @@ impl AgentClient {
                 payload: ReplyPayload::SessionInfo(info),
                 ..
             } => Ok(info),
-            other => Err(unexpected("SessionInfo", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("SessionInfo", &other))
+            }
         }
     }
 
@@ -1598,7 +1704,9 @@ impl AgentClient {
                 payload: ReplyPayload::FileContents { data_base64 },
                 ..
             } => STANDARD.decode(data_base64).map_err(io::Error::other),
-            other => Err(unexpected("ReadFile", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ReadFile", &other))
+            }
         }
     }
 
@@ -1642,7 +1750,9 @@ impl AgentClient {
                     payload: ReplyPayload::FileContents { data_base64 },
                     ..
                 } => STANDARD.decode(data_base64).map_err(io::Error::other)?,
-                other => return Err(unexpected("ReadFileChunk", &other)),
+                other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                    return Err(unexpected("ReadFileChunk", &other));
+                }
             };
             if chunk.is_empty() {
                 return Ok(());
@@ -1666,7 +1776,9 @@ impl AgentClient {
                 payload: ReplyPayload::FileNames { names },
                 ..
             } => Ok(names),
-            other => Err(unexpected("ListFiles", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ListFiles", &other))
+            }
         }
     }
 
@@ -1683,7 +1795,9 @@ impl AgentClient {
                 payload: ReplyPayload::FileNames { names },
                 ..
             } => Ok(names),
-            other => Err(unexpected("ListFolders", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ListFolders", &other))
+            }
         }
     }
 
@@ -1702,7 +1816,9 @@ impl AgentClient {
                 payload: ReplyPayload::FolderDeleted,
                 ..
             } => Ok(()),
-            other => Err(unexpected("DeleteFolder", &other)),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("DeleteFolder", &other))
+            }
         }
     }
 

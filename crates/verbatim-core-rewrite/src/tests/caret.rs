@@ -56,7 +56,23 @@ fn waiting() -> Rig {
 fn logged(rig: &Rig) -> Vec<String> {
     let decisions = rig.decisions.iter().map(|decision| match decision {
         Decision::GaveUp(job, _, why) => format!("{job} gave up: {why:?}"),
-        decision => format!("{decision:?}"),
+        decision @ (Decision::Late(_)
+        | Decision::Malformed(..)
+        | Decision::Untaken(_)
+        | Decision::Replaced(_)
+        | Decision::WatchEnded(..)
+        | Decision::Aborted(..)
+        | Decision::Left(_)
+        | Decision::NotFocused(_)
+        | Decision::Ended(..)
+        | Decision::Exited(..)
+        | Decision::ManyHeld(..)
+        | Decision::Entry { .. }
+        | Decision::Runs { .. }
+        | Decision::Unmade { .. }
+        | Decision::Refocused(_)
+        | Decision::Unusable(_)
+        | Decision::Defect(_)) => format!("{decision:?}"),
     });
     decisions.collect()
 }

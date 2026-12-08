@@ -947,7 +947,27 @@ fn is_wanted(
             (id_object == OBJID_CLIENT.0 || id_object == OBJID_WINDOW.0 || id_object > 0)
                 && &*class() == TOOLTIP_CLASS
         }
-        _ => true,
+        WinEventKind::Focus
+        | WinEventKind::ValueChange
+        | WinEventKind::StateChange
+        | WinEventKind::NameChange
+        | WinEventKind::DescriptionChange
+        | WinEventKind::Selection
+        | WinEventKind::SelectionAdd
+        | WinEventKind::SelectionRemove
+        | WinEventKind::SelectionWithin
+        | WinEventKind::Hide
+        | WinEventKind::SwitchEnd
+        | WinEventKind::Destroy
+        | WinEventKind::Alert
+        | WinEventKind::Caret
+        | WinEventKind::TextSelectionChange
+        | WinEventKind::ConsoleUpdate
+        | WinEventKind::ShellForeground
+        | WinEventKind::ConsoleCaret
+        | WinEventKind::DesktopSwitch
+        | WinEventKind::DesktopName
+        | WinEventKind::OtherShow => true,
     }
 }
 

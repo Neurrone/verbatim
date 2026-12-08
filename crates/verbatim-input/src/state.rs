@@ -317,7 +317,7 @@ impl Decision {
     pub fn emitted(&self) -> Option<&RaisedGesture> {
         match &self.act {
             Act::Gesture { gesture, .. } => Some(gesture),
-            _ => None,
+            Act::Swallowed | Act::Held { .. } | Act::Reaches { .. } | Act::Shared { .. } => None,
         }
     }
 
@@ -328,7 +328,7 @@ impl Decision {
         match &self.act {
             Act::Held { gesture, .. } => Some(gesture),
             Act::Reaches { observed, .. } => observed.as_ref(),
-            _ => None,
+            Act::Swallowed | Act::Gesture { .. } | Act::Shared { .. } => None,
         }
     }
 
@@ -337,7 +337,9 @@ impl Decision {
     pub fn typing(&self) -> PressReport {
         match &self.act {
             Act::Reaches { typing, .. } => *typing,
-            _ => PressReport::Nothing,
+            Act::Swallowed | Act::Gesture { .. } | Act::Held { .. } | Act::Shared { .. } => {
+                PressReport::Nothing
+            }
         }
     }
 
@@ -346,7 +348,7 @@ impl Decision {
     pub fn toggle(&self) -> Option<ToggleKey> {
         match &self.act {
             Act::Reaches { toggle, .. } => *toggle,
-            _ => None,
+            Act::Swallowed | Act::Gesture { .. } | Act::Held { .. } | Act::Shared { .. } => None,
         }
     }
 
@@ -355,7 +357,7 @@ impl Decision {
     pub fn mask(&self) -> Option<(u32, u32)> {
         match &self.act {
             Act::Gesture { mask, .. } => *mask,
-            _ => None,
+            Act::Swallowed | Act::Held { .. } | Act::Reaches { .. } | Act::Shared { .. } => None,
         }
     }
 }
@@ -522,7 +524,7 @@ impl LoneModifier {
             {
                 Self::TapPending { key, released: now }
             }
-            unchanged => unchanged,
+            unchanged @ (Self::Idle | Self::HeldAlone(_) | Self::TapPending { .. }) => unchanged,
         }
     }
 }
@@ -665,7 +667,11 @@ impl DecisionMachine {
             Pressed::Observed(gesture) if user && permit == HoldPermit::HoldAndDefer => {
                 self.map.holds(gesture).map(|key| (gesture.clone(), key))
             }
-            _ => None,
+            Pressed::Pass
+            | Pressed::Observed(_)
+            | Pressed::Shared
+            | Pressed::Swallow
+            | Pressed::Emit(_) => None,
         };
         let swallowed = matches!(pressed, Pressed::Swallow | Pressed::Emit(_));
         let act = match (pressed, self.place(event, source, permit, swallowed, held)) {
@@ -693,7 +699,11 @@ impl DecisionMachine {
                     Pressed::Observed(gesture) if user && !self.map.holds_only(&gesture) => {
                         Some(RaisedGesture { gesture, repeat: 0 })
                     }
-                    _ => None,
+                    Pressed::Pass
+                    | Pressed::Observed(_)
+                    | Pressed::Shared
+                    | Pressed::Swallow
+                    | Pressed::Emit(_) => None,
                 };
                 Act::Reaches {
                     typing: typing(event, user, observed.is_some()),

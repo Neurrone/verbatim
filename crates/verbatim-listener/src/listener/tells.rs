@@ -531,7 +531,42 @@ fn tell_msaa(
                 },
                 item,
             },
-            _ => other(item),
+            EventKind::MsaaFocus
+            | EventKind::MenuStart
+            | EventKind::MenuEnd
+            | EventKind::PopupStart
+            | EventKind::PopupEnd
+            | EventKind::SwitchEnd
+            | EventKind::DesktopSwitch
+            | EventKind::Alert
+            | EventKind::NameChange
+            | EventKind::ValueChange
+            | EventKind::StateChange
+            | EventKind::DescriptionChange
+            | EventKind::Selection
+            | EventKind::SelectionAdd
+            | EventKind::SelectionRemove
+            | EventKind::SelectionWithin
+            | EventKind::Show
+            | EventKind::Hide
+            | EventKind::Destroy
+            | EventKind::SystemCaret
+            | EventKind::UiaFocus
+            | EventKind::UiaMenuOpened
+            | EventKind::UiaElementSelected
+            | EventKind::UiaWindowOpened
+            | EventKind::UiaNotification
+            | EventKind::UiaProgress
+            | EventKind::UiaPropertyChanged
+            | EventKind::UiaTextChanged
+            | EventKind::UiaTextSelectionChanged
+            | EventKind::ConsoleCaret
+            | EventKind::ConsoleUpdateRegion
+            | EventKind::ConsoleUpdateSimple
+            | EventKind::ConsoleUpdateScroll
+            | EventKind::ConsoleLayout
+            | EventKind::TerminalChanged
+            | EventKind::HungWindow => other(item),
         }
     };
     let dropped = |reason: &'static str| {
@@ -900,7 +935,14 @@ mod tests {
             .map(|message| match message {
                 ListenerToCore::Tell(tell) => format!("{:?} {}", tell.kind, tell.at_us),
                 ListenerToCore::Destroyed { at_us, .. } => format!("Destroyed {at_us}"),
-                other => format!("{other:?}"),
+                other @ (ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Answer(_)
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. }) => format!("{other:?}"),
             })
             .collect();
         assert_eq!(
@@ -941,7 +983,15 @@ mod tests {
             .into_iter()
             .map(|message| match message {
                 ListenerToCore::Tell(tell) => format!("{:?} {}", tell.kind, tell.at_us),
-                other => format!("{other:?}"),
+                other @ (ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Answer(_)
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. }) => format!("{other:?}"),
             })
             .collect();
         assert_eq!(
@@ -983,7 +1033,15 @@ mod tests {
             .into_iter()
             .map(|message| match message {
                 ListenerToCore::Tell(tell) => format!("{:?} {}", tell.kind, tell.at_us),
-                other => format!("{other:?}"),
+                other @ (ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Answer(_)
+                | ListenerToCore::Hung(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. }) => format!("{other:?}"),
             })
             .collect();
         assert_eq!(order, ["NameChange 2", "Foreground 1"]);
@@ -1123,7 +1181,14 @@ mod tests {
                 ListenerToCore::Hung(hung) => {
                     format!("Hung {} {}", hung.window.handle.0, hung.at_us)
                 }
-                other => format!("{other:?}"),
+                other @ (ListenerToCore::Ready { .. }
+                | ListenerToCore::ExitHandled { .. }
+                | ListenerToCore::Foreground { .. }
+                | ListenerToCore::Destroyed { .. }
+                | ListenerToCore::Answer(_)
+                | ListenerToCore::Pong { .. }
+                | ListenerToCore::Fault { .. }
+                | ListenerToCore::IdleAnswer { .. }) => format!("{other:?}"),
             })
             .collect()
     }
@@ -1301,7 +1366,11 @@ mod tests {
         let order: Vec<String> = std::iter::from_fn(|| waiting.pop())
             .map(|sent| match sent {
                 Sent::Message(ListenerToCore::Fault { detail }) => detail,
-                _ => "another".to_owned(),
+                Sent::Urgent(_)
+                | Sent::Tell(..)
+                | Sent::Report(_)
+                | Sent::IdleAnswer(_)
+                | Sent::Message(_) => "another".to_owned(),
             })
             .collect();
         assert_eq!(order, ["2", "3", "4"]);
@@ -1341,7 +1410,11 @@ mod tests {
                     format!("Destroyed {at_us}")
                 }
                 Sent::Message(ListenerToCore::Fault { detail }) => detail,
-                _ => "another".to_owned(),
+                Sent::Urgent(_)
+                | Sent::Tell(..)
+                | Sent::Report(_)
+                | Sent::IdleAnswer(_)
+                | Sent::Message(_) => "another".to_owned(),
             })
             .collect();
         assert_eq!(order, ["Destroyed 1", "2", "Destroyed 3"]);

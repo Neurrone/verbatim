@@ -356,7 +356,38 @@ pub fn test_focus(
     let Ok(holds) = matcher.evaluate::<std::convert::Infallible>(&mut |id| {
         let value = match id {
             verbatim_model::property::PropertyId::FocusedWithin => None,
-            id => focus
+            id @ (verbatim_model::property::PropertyId::Name
+            | verbatim_model::property::PropertyId::Role
+            | verbatim_model::property::PropertyId::Value
+            | verbatim_model::property::PropertyId::States
+            | verbatim_model::property::PropertyId::Description
+            | verbatim_model::property::PropertyId::KeyboardShortcut
+            | verbatim_model::property::PropertyId::PositionInSet
+            | verbatim_model::property::PropertyId::SetSize
+            | verbatim_model::property::PropertyId::Level
+            | verbatim_model::property::PropertyId::Rect
+            | verbatim_model::property::PropertyId::ClassName
+            | verbatim_model::property::PropertyId::AutomationId
+            | verbatim_model::property::PropertyId::NativeWindow
+            | verbatim_model::property::PropertyId::Process
+            | verbatim_model::property::PropertyId::RuntimeId
+            | verbatim_model::property::PropertyId::HasKeyboardFocus
+            | verbatim_model::property::PropertyId::HasTextPattern
+            | verbatim_model::property::PropertyId::RangeValue
+            | verbatim_model::property::PropertyId::Cell
+            | verbatim_model::property::PropertyId::TableCounts
+            | verbatim_model::property::PropertyId::TextSummary
+            | verbatim_model::property::PropertyId::ValueFromSelection
+            | verbatim_model::property::PropertyId::Suggestions
+            | verbatim_model::property::PropertyId::HasValuePattern
+            | verbatim_model::property::PropertyId::WindowClass
+            | verbatim_model::property::PropertyId::ComboBoxList
+            | verbatim_model::property::PropertyId::ParentAutomationId
+            | verbatim_model::property::PropertyId::ChildCount
+            | verbatim_model::property::PropertyId::MsaaAddress
+            | verbatim_model::property::PropertyId::WindowShown
+            | verbatim_model::property::PropertyId::IsContent
+            | verbatim_model::property::PropertyId::UiaProvider) => focus
                 .focus
                 .read
                 .values

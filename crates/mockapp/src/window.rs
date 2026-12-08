@@ -681,7 +681,70 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
     let applied = match command {
         Command::ChildWindow => child_window(hwnd, context).map_err(|error| error.to_string()),
         Command::DestroyChildWindow => destroy_child_window(hwnd),
-        command => apply_to_tree(hwnd, context, command),
+        command @ (Command::Focus(_)
+        | Command::SetFocus(_)
+        | Command::SetName(..)
+        | Command::SetValue(..)
+        | Command::SetRange(..)
+        | Command::SetDescription(..)
+        | Command::SetControllerFor(..)
+        | Command::SetStates(..)
+        | Command::Select(_)
+        | Command::Caret(..)
+        | Command::CaretEvent(_)
+        | Command::ConsoleCaret(..)
+        | Command::SystemCaret(_)
+        | Command::SetText(..)
+        | Command::StaleFocusOnLeft
+        | Command::EditFocus
+        | Command::ListViewFocus(_)
+        | Command::ListViewDelete(_)
+        | Command::TextChanged(_)
+        | Command::Screen(..)
+        | Command::Wrap(..)
+        | Command::ActiveTextPosition(..)
+        | Command::Notify(_)
+        | Command::Stall(..)
+        | Command::OnActivate(_)
+        | Command::Island(_)
+        | Command::Slow(_)
+        | Command::SlowPatterns(_)
+        | Command::Flood(..)
+        | Command::RefuseText(_)
+        | Command::FailWindowElement
+        | Command::AnswerProperty(..)
+        | Command::AnswerAccRole(_)
+        | Command::AnswerParent(..)
+        | Command::SlowParent(..)
+        | Command::SlowAccParent(..)
+        | Command::FailAccParent(_)
+        | Command::Move(..)
+        | Command::FailAccLocation(_)
+        | Command::Recreate(_)
+        | Command::ReportWindow(_)
+        | Command::TakeRuntimeId(..)
+        | Command::ShareRuntimeId(..)
+        | Command::ReplaceItems(_)
+        | Command::Disconnect(_)
+        | Command::DisconnectAtFirstChild(_)
+        | Command::FocusChild(..)
+        | Command::SetTitle(_)
+        | Command::ClientName(_)
+        | Command::ClientIdentity
+        | Command::FormClient
+        | Command::DisableClient
+        | Command::AccFocusWindow(_)
+        | Command::AccFocusStepwise
+        | Command::ThreadWindow
+        | Command::ChildClientIdentity
+        | Command::WindowFocus
+        | Command::Hold
+        | Command::HoldMessage(_)
+        | Command::Release
+        | Command::AwaitAdvised(..)
+        | Command::AwaitAdvisedAtLeast(..)
+        | Command::Quit
+        | Command::Unrecognized(_)) => apply_to_tree(hwnd, context, command),
     };
     // Acknowledged once it has taken effect, events raised, so a test
     // that waits for the line knows; a command that cannot be applied,
@@ -705,7 +768,70 @@ fn apply_to_tree(hwnd: HWND, context: &WindowContext, command: Command) -> Resul
             }
             _ => Err("island needs the UIA backend and a uia_window child window".to_owned()),
         },
-        command => match context.backend {
+        command @ (Command::Focus(_)
+        | Command::SetFocus(_)
+        | Command::SetName(..)
+        | Command::SetValue(..)
+        | Command::SetRange(..)
+        | Command::SetDescription(..)
+        | Command::SetControllerFor(..)
+        | Command::SetStates(..)
+        | Command::Select(_)
+        | Command::Caret(..)
+        | Command::CaretEvent(_)
+        | Command::ConsoleCaret(..)
+        | Command::SystemCaret(_)
+        | Command::SetText(..)
+        | Command::StaleFocusOnLeft
+        | Command::EditFocus
+        | Command::ListViewFocus(_)
+        | Command::ListViewDelete(_)
+        | Command::TextChanged(_)
+        | Command::Screen(..)
+        | Command::Wrap(..)
+        | Command::ActiveTextPosition(..)
+        | Command::Notify(_)
+        | Command::Stall(..)
+        | Command::OnActivate(_)
+        | Command::Slow(_)
+        | Command::SlowPatterns(_)
+        | Command::Flood(..)
+        | Command::RefuseText(_)
+        | Command::FailWindowElement
+        | Command::AnswerProperty(..)
+        | Command::AnswerAccRole(_)
+        | Command::AnswerParent(..)
+        | Command::SlowParent(..)
+        | Command::SlowAccParent(..)
+        | Command::FailAccParent(_)
+        | Command::Move(..)
+        | Command::FailAccLocation(_)
+        | Command::Recreate(_)
+        | Command::ReportWindow(_)
+        | Command::TakeRuntimeId(..)
+        | Command::ShareRuntimeId(..)
+        | Command::ReplaceItems(_)
+        | Command::Disconnect(_)
+        | Command::DisconnectAtFirstChild(_)
+        | Command::FocusChild(..)
+        | Command::SetTitle(_)
+        | Command::ClientName(_)
+        | Command::ClientIdentity
+        | Command::FormClient
+        | Command::DisableClient
+        | Command::AccFocusWindow(_)
+        | Command::AccFocusStepwise
+        | Command::ChildWindow
+        | Command::DestroyChildWindow
+        | Command::ThreadWindow
+        | Command::ChildClientIdentity
+        | Command::WindowFocus
+        | Command::Hold
+        | Command::HoldMessage(_)
+        | Command::Release
+        | Command::AwaitAdvised(..)
+        | Command::AwaitAdvisedAtLeast(..)
+        | Command::Quit) => match context.backend {
             Some(Backend::Uia) => uia::apply_command(&context.tree, hwnd, command),
             Some(Backend::Msaa) => msaa::apply_command(&context.tree, hwnd, command),
             None => Err("a plain Win32 window has no scripted tree".to_owned()),

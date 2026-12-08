@@ -1051,7 +1051,19 @@ impl Step {
                     places.push(Some(*place));
                 }
             }
-            _ => {}
+            Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. } => {}
         }
         places.into_iter().flatten().collect()
     }
@@ -1488,7 +1500,26 @@ impl Done {
     pub const fn matched(&self) -> Option<bool> {
         match self {
             Self::Test(tested) => Some(tested.matched),
-            _ => None,
+            Self::Read(_)
+            | Self::Related(_)
+            | Self::Ancestors(_)
+            | Self::Descendants(_)
+            | Self::IsOneOf(_)
+            | Self::Activate(_)
+            | Self::Follow
+            | Self::FocusRead(_)
+            | Self::Caret(_)
+            | Self::ReadText(_)
+            | Self::ReadRange(_)
+            | Self::CompareSelection(_)
+            | Self::Select(_)
+            | Self::Locate(_)
+            | Self::MoveBySentence(_)
+            | Self::WaitForCaret(_)
+            | Self::Visible(_)
+            | Self::Move(_)
+            | Self::FindText(_)
+            | Self::ReadColours(_) => None,
         }
     }
 

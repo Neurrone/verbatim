@@ -83,7 +83,36 @@ pub fn cache_for(set: &[PropertyId]) -> Vec<i32> {
                 uia::IS_OFFSCREEN,
             ],
             PropertyId::Value => &[uia::RANGE_VALUE, uia::CLASS_NAME],
-            _ => &[],
+            PropertyId::Name
+            | PropertyId::Description
+            | PropertyId::KeyboardShortcut
+            | PropertyId::PositionInSet
+            | PropertyId::SetSize
+            | PropertyId::Level
+            | PropertyId::Rect
+            | PropertyId::ClassName
+            | PropertyId::AutomationId
+            | PropertyId::NativeWindow
+            | PropertyId::Process
+            | PropertyId::RuntimeId
+            | PropertyId::HasKeyboardFocus
+            | PropertyId::HasTextPattern
+            | PropertyId::RangeValue
+            | PropertyId::Cell
+            | PropertyId::TableCounts
+            | PropertyId::TextSummary
+            | PropertyId::ValueFromSelection
+            | PropertyId::Suggestions
+            | PropertyId::HasValuePattern
+            | PropertyId::WindowClass
+            | PropertyId::ComboBoxList
+            | PropertyId::ParentAutomationId
+            | PropertyId::ChildCount
+            | PropertyId::FocusedWithin
+            | PropertyId::MsaaAddress
+            | PropertyId::WindowShown
+            | PropertyId::IsContent
+            | PropertyId::UiaProvider => &[],
         });
     }
     cache.sort_unstable();
@@ -270,21 +299,40 @@ impl<P: Platform> Uia<'_, P> {
     fn text(&mut self, property: i32) -> Option<String> {
         match self.cached(property) {
             Value::Text(text) if !text.is_empty() => Some(text),
-            _ => None,
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
         }
     }
 
     fn number(&mut self, property: i32) -> Option<i32> {
         match self.cached(property) {
             Value::I4(number) => Some(number),
-            _ => None,
+            Value::Absent
+            | Value::Bool(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
         }
     }
 
     fn flag(&mut self, property: i32) -> Option<bool> {
         match self.cached(property) {
             Value::Bool(flag) => Some(flag),
-            _ => None,
+            Value::Absent
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
         }
     }
 
@@ -327,7 +375,13 @@ impl<P: Platform> Uia<'_, P> {
             UiaConversion::Flag => self.flag(first).map(PropertyValue::Flag),
             UiaConversion::Rect => match self.cached(first) {
                 Value::R8s(sides) => rect(&sides).map(PropertyValue::Rect),
-                _ => None,
+                Value::Absent
+                | Value::Bool(_)
+                | Value::I4(_)
+                | Value::R8(_)
+                | Value::Text(_)
+                | Value::I4s(_)
+                | Value::Mixed => None,
             },
             UiaConversion::Window => self.own_window().map(PropertyValue::Window),
             UiaConversion::Process => self
@@ -335,11 +389,23 @@ impl<P: Platform> Uia<'_, P> {
                 .map(|pid| PropertyValue::Process(Pid(pid))),
             UiaConversion::RuntimeId => match self.cached(first) {
                 Value::I4s(id) => Some(PropertyValue::RuntimeId(RuntimeId(id))),
-                _ => None,
+                Value::Absent
+                | Value::Bool(_)
+                | Value::I4(_)
+                | Value::R8(_)
+                | Value::Text(_)
+                | Value::R8s(_)
+                | Value::Mixed => None,
             },
             UiaConversion::Number => match self.cached(first) {
                 Value::R8(number) => Some(PropertyValue::Number(Number(number))),
-                _ => None,
+                Value::Absent
+                | Value::Bool(_)
+                | Value::I4(_)
+                | Value::Text(_)
+                | Value::I4s(_)
+                | Value::R8s(_)
+                | Value::Mixed => None,
             },
             UiaConversion::Cell => {
                 match (self.count(first), second.and_then(|at| self.count(at))) {
@@ -519,7 +585,13 @@ impl<P: Platform> Uia<'_, P> {
         self.text(value)
             .or_else(|| match self.cached(uia::RANGE_VALUE) {
                 Value::R8(number) => Some(format!("{}", number.round())),
-                _ => None,
+                Value::Absent
+                | Value::Bool(_)
+                | Value::I4(_)
+                | Value::Text(_)
+                | Value::I4s(_)
+                | Value::R8s(_)
+                | Value::Mixed => None,
             })
     }
 }
@@ -551,7 +623,14 @@ pub fn parent_automation_id<P: Platform>(
     Ok(
         match platform.cached(&parent, uia::AUTOMATION_ID, Access::IgnoreDefault)? {
             Value::Text(id) if !id.is_empty() => Some(id),
-            _ => None,
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
         },
     )
 }
@@ -593,14 +672,27 @@ impl<P: Platform> Msaa<'_, P> {
     fn text(&mut self, field: Field) -> Call<Option<PropertyValue>> {
         Ok(match self.platform.field(self.object, field)? {
             Value::Text(text) if !text.is_empty() => Some(PropertyValue::Text(text)),
-            _ => None,
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
         })
     }
 
     fn number(&mut self, field: Field) -> Call<Option<i32>> {
         Ok(match self.platform.field(self.object, field)? {
             Value::I4(number) => Some(number),
-            _ => None,
+            Value::Absent
+            | Value::Bool(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
         })
     }
 
@@ -636,7 +728,13 @@ impl<P: Platform> Msaa<'_, P> {
                     let sides: Vec<f64> = sides.into_iter().map(f64::from).collect();
                     rect(&sides).map(PropertyValue::Rect)
                 }
-                _ => None,
+                Value::Absent
+                | Value::Bool(_)
+                | Value::I4(_)
+                | Value::R8(_)
+                | Value::Text(_)
+                | Value::R8s(_)
+                | Value::Mixed => None,
             },
             MsaaRead::TreeViewChildCount => self.tree_children()?.map(PropertyValue::Count),
             MsaaRead::FocusedWithin => Some(PropertyValue::Flag(self.focused_within()?)),

@@ -111,7 +111,17 @@ impl Frames {
                 self.streams.remove(&outpost);
                 Some(message)
             }
-            other => Some(other),
+            other @ (OutpostMessage::Started { .. }
+            | OutpostMessage::Event { .. }
+            | OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::IdleQueried { .. }) => Some(other),
         }
     }
 

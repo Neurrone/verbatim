@@ -243,7 +243,18 @@ fn heard_of(effects: Vec<Effect>) -> (Vec<Heard>, Sent, Vec<(u64, WindowVerdict)
                 verdicts.push((ask.number.0, ask.verdict));
                 sent.push((ask.number.0, to.reader, ask.request));
             }
-            said => heard.extend(said_heard(said)),
+            said @ (Effect::Speak(..)
+            | Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_)) => heard.extend(said_heard(said)),
         }
     }
     (heard, sent, verdicts)
@@ -275,7 +286,11 @@ fn said_heard(said: Said) -> Option<Heard> {
         Said::ForKey(_, said) => said_heard(*said),
         // The control plane's stream of the events Core takes.
         Said::Observed(_) => None,
-        other => panic!("an effect these tests do not expect: {other:?}"),
+        other @ (Said::Queue(_)
+        | Said::KeepDisplayOn(_)
+        | Said::SettingsChanged(_)
+        | Said::ReadClock { .. }
+        | Said::Show(_)) => panic!("an effect these tests do not expect: {other:?}"),
     }
 }
 

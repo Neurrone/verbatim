@@ -343,7 +343,31 @@ pub(super) fn win_kind(kind: WinEventKind) -> Option<WinKind> {
     match kind {
         WinEventKind::ConsoleUpdate => Some(WinKind::ConsoleUpdate),
         WinEventKind::ConsoleCaret => Some(WinKind::ConsoleCaret),
-        _ => None,
+        WinEventKind::Focus
+        | WinEventKind::Foreground
+        | WinEventKind::ValueChange
+        | WinEventKind::StateChange
+        | WinEventKind::NameChange
+        | WinEventKind::DescriptionChange
+        | WinEventKind::Selection
+        | WinEventKind::SelectionAdd
+        | WinEventKind::SelectionRemove
+        | WinEventKind::SelectionWithin
+        | WinEventKind::MenuPopupStart
+        | WinEventKind::MenuStart
+        | WinEventKind::Hide
+        | WinEventKind::MenuEnd
+        | WinEventKind::MenuPopupEnd
+        | WinEventKind::SwitchEnd
+        | WinEventKind::Destroy
+        | WinEventKind::Alert
+        | WinEventKind::Caret
+        | WinEventKind::TextSelectionChange
+        | WinEventKind::Show
+        | WinEventKind::ShellForeground
+        | WinEventKind::DesktopSwitch
+        | WinEventKind::DesktopName
+        | WinEventKind::OtherShow => None,
     }
 }
 

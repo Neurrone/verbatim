@@ -238,7 +238,27 @@ mod tests {
         assert_eq!(lines[1], whole, "a whole read is left");
         let parse = |line: &str| match serde_json::from_str(line).expect("a line") {
             Line::Element(element) => element,
-            other => panic!("{other:?}"),
+            other @ (Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Focus(_)
+            | Line::Gone(_)
+            | Line::Msaa(_)
+            | Line::Text(_)
+            | Line::Message(_)
+            | Line::Event(_)
+            | Line::Key(_)
+            | Line::Act(_)
+            | Line::Step(_)
+            | Line::End(_)
+            | Line::Resumed(_)
+            | Line::Reader(_)
+            | Line::Say(_)
+            | Line::Speech(_)
+            | Line::Clipboard(_)) => panic!("{other:?}"),
         };
         let (old_child, mut new_child) = (parse(&child), parse(lines[2]));
         assert_eq!(new_child.unread, ["IsOffscreen"]);

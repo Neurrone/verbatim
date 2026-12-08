@@ -182,7 +182,18 @@ fn the_time_is_said_on_a_first_press_and_the_date_on_a_second() {
     // Each carries the gesture's key number, handed back with the read.
     let for_key = |effect| match effect {
         Effect::Speak(utterance, None) => Effect::Speak(utterance, Some(key)),
-        other => other,
+        other @ (Effect::Speak(..)
+        | Effect::StopSpeech
+        | Effect::Queue(_)
+        | Effect::DropExpiredSpeech(_)
+        | Effect::PlayEarcon(_)
+        | Effect::CopyToClipboard(_)
+        | Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ForKey(..)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)
+        | Effect::Observed(_)) => other,
     };
     assert_eq!(
         effects_of(&clock(0)),

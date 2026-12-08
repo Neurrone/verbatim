@@ -962,7 +962,25 @@ fn say_all_step(step: &common::core_driver::Step, moves: &Rc<Cell<usize>>) -> Sa
                     .map(|content| match content {
                         SegmentContent::Mark(mark) => Said::Mark(*mark),
                         SegmentContent::Text(text) => Said::Text(text.clone()),
-                        other => panic!("say-all speech is marks and text: {other:?}"),
+                        other @ (SegmentContent::Label(_)
+                        | SegmentContent::Value(_)
+                        | SegmentContent::Description(_)
+                        | SegmentContent::Shortcut(_)
+                        | SegmentContent::Role(_)
+                        | SegmentContent::State(_)
+                        | SegmentContent::NegatedState(_)
+                        | SegmentContent::Position { .. }
+                        | SegmentContent::Level(_)
+                        | SegmentContent::Row(_)
+                        | SegmentContent::Column(_)
+                        | SegmentContent::Message(_)
+                        | SegmentContent::SpelledCapital(_)
+                        | SegmentContent::Character(_)
+                        | SegmentContent::CharacterDescription(_)
+                        | SegmentContent::Phrase(_)
+                        | SegmentContent::Format(_)) => {
+                            panic!("say-all speech is marks and text: {other:?}")
+                        }
                     })
                     .collect()
             })

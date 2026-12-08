@@ -38,7 +38,11 @@ fn contract() {
         .iter()
         .filter_map(|outcome| match outcome {
             StepOutcome::Done(Done::ComparePoints(order)) => Some(*order),
-            _ => None,
+            StepOutcome::Done(_)
+            | StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped => None,
         })
         .collect();
     assert_eq!(orders, [Order::After, Order::Before], "{outcomes:?}");

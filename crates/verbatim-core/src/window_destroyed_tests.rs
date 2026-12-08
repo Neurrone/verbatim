@@ -66,7 +66,18 @@ fn read(effects: &[Said]) -> Vec<String> {
                     asked(&ask.request)
                 )
             }
-            other => format!("{other:?}"),
+            other @ (Said::Speak(..)
+            | Said::StopSpeech
+            | Said::Queue(_)
+            | Said::DropExpiredSpeech(_)
+            | Said::PlayEarcon(_)
+            | Said::CopyToClipboard(_)
+            | Said::KeepDisplayOn(_)
+            | Said::SettingsChanged(_)
+            | Said::ForKey(..)
+            | Said::ReadClock { .. }
+            | Said::Show(_)
+            | Said::Observed(_)) => format!("{other:?}"),
         })
         .collect()
 }

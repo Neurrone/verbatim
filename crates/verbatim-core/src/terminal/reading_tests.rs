@@ -123,7 +123,10 @@ fn asked_under(state: &SrState, token: u64) -> Option<WindowAsk> {
             },
             ..
         } if out == token => Some(ask),
-        _ => None,
+        FocusedTerminal::None
+        | FocusedTerminal::Baselining { .. }
+        | FocusedTerminal::WaitingForWindow { .. }
+        | FocusedTerminal::Modelled { .. } => None,
     }
 }
 
@@ -198,7 +201,9 @@ fn modelled() -> SrState {
 fn reading(state: &SrState) -> Reading {
     match state.terminal_focus.focused {
         FocusedTerminal::Modelled { reading, .. } => reading,
-        other => panic!("not modelled: {other:?}"),
+        other @ (FocusedTerminal::None
+        | FocusedTerminal::Baselining { .. }
+        | FocusedTerminal::WaitingForWindow { .. }) => panic!("not modelled: {other:?}"),
     }
 }
 

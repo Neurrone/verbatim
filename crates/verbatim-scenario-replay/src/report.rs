@@ -236,7 +236,7 @@ fn missing(miss: &Miss) -> String {
         Missed::Read(Read::property { element, name, .. }) => {
             format!("{name} of element {}", element.0)
         }
-        what => format!("{what:?}"),
+        what @ (Missed::Read(_) | Missed::Deed(_)) => format!("{what:?}"),
     };
     let (seconds, ms) = (miss.now.0 / 1_000_000, miss.now.0 / 1_000 % 1_000);
     let why = &miss.why;

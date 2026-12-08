@@ -273,7 +273,13 @@ pub(crate) fn caret_key_kind(key: CaretKey) -> TerminalKeyKind {
         // Enter held for a terminal, by a hook view behind the focus, is
         // the carriage return it types there.
         CaretMotion::NewLine => TerminalKeyKind::Enter,
-        _ => TerminalKeyKind::Other,
+        CaretMotion::PreviousSentence
+        | CaretMotion::NextSentence
+        | CaretMotion::Backspace
+        | CaretMotion::BackspaceWord
+        | CaretMotion::DeleteWord
+        | CaretMotion::SelectAll
+        | CaretMotion::Other => TerminalKeyKind::Other,
     }
 }
 
@@ -400,7 +406,15 @@ fn take(
             TerminalItem::Echo(typed) if !state.settings.speak_terminal_passwords => {
                 effects.extend(editing::echo(state, trace_id, typed));
             }
-            item => {
+            item @ (TerminalItem::Output(_)
+            | TerminalItem::Growth(_)
+            | TerminalItem::Skipped(_)
+            | TerminalItem::Echo(_)
+            | TerminalItem::Caret { .. }
+            | TerminalItem::Gained(_)
+            | TerminalItem::Lost(_)
+            | TerminalItem::Answer(_)
+            | TerminalItem::Suggestion(_)) => {
                 if let Some(segments) = answer_segments(item) {
                     effects.push(editing::speak(trace_id, segments));
                 }
@@ -477,7 +491,7 @@ fn queue(state: &mut SrState, items: Vec<SaidItem>) {
     if backlog <= keep {
         added(items, |item| match item {
             Adding::Waiting(Waiting::Skipped(skipped)) => push_skipped(waiting, skipped),
-            item => waiting.push_back(item.waiting()),
+            item @ (Adding::Waiting(_) | Adding::Line(..)) => waiting.push_back(item.waiting()),
         });
         return;
     }
@@ -735,8 +749,8 @@ fn skip_all_but(waiting: &mut VecDeque<Waiting>, start: usize, keep: usize) {
     while let Some(item) = waiting.get(index) {
         let drop = match item {
             Waiting::Skipped(_) => true,
-            item if belongs(item) => in_line || dropping > 0,
-            _ => dropping > 0,
+            item @ (Waiting::Line(..) | Waiting::Cut) if belongs(item) => in_line || dropping > 0,
+            Waiting::Line(..) | Waiting::Cut => dropping > 0,
         };
         if !drop {
             break;
@@ -870,8 +884,10 @@ fn skips(waiting: &VecDeque<Waiting>, start: usize, full: usize) -> bool {
         match item {
             item if is_mark(item) => {}
             Waiting::Skipped(count) => skipped = skipped.plus(*count),
-            item if is_line(item) => lines = lines.saturating_add(1),
-            _ => {}
+            item @ (Waiting::Line(..) | Waiting::Cut) if is_line(item) => {
+                lines = lines.saturating_add(1);
+            }
+            Waiting::Line(..) | Waiting::Cut => {}
         }
     }
     match skipped {
@@ -1176,7 +1192,15 @@ pub(crate) fn cuts_speech(effect: &Effect) -> bool {
         Effect::StopSpeech => true,
         Effect::Speak(utterance, _) => utterance.priority == SpeechPriority::Interrupt,
         Effect::ForKey(_, effect) => cuts_speech(effect),
-        _ => false,
+        Effect::Queue(_)
+        | Effect::DropExpiredSpeech(_)
+        | Effect::PlayEarcon(_)
+        | Effect::CopyToClipboard(_)
+        | Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)
+        | Effect::Observed(_) => false,
     }
 }
 

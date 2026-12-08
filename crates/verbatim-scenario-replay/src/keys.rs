@@ -111,7 +111,7 @@ impl Replay {
                     stroke: stroke(place),
                     modifiers: Vec::new(),
                 }),
-                _ => None,
+                Verdict::Pass | Verdict::Swallow | Verdict::Defer(_) => None,
             };
             let press = Press::new(
                 self.last_key,

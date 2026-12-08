@@ -350,7 +350,11 @@ mod tests {
                 CoreToOutpost::Cancel(cancel) => format!("query {}", cancel.number.0),
                 CoreToOutpost::Assign { target_pid } => format!("assign {target_pid}"),
                 CoreToOutpost::IdleQuery { round } => format!("idle {round}"),
-                other => format!("{other:?}"),
+                other @ (CoreToOutpost::Ping { .. }
+                | CoreToOutpost::NodesHeld { .. }
+                | CoreToOutpost::Shutdown
+                | CoreToOutpost::Request(_)
+                | CoreToOutpost::WindowDestroyed(_)) => format!("{other:?}"),
             })
             .collect()
     }
@@ -464,7 +468,11 @@ mod tests {
                 CoreToOutpost::NodesHeld { acknowledged, .. } => {
                     format!("held {acknowledged}")
                 }
-                other => format!("{other:?}"),
+                other @ (CoreToOutpost::IdleQuery { .. }
+                | CoreToOutpost::Shutdown
+                | CoreToOutpost::Assign { .. }
+                | CoreToOutpost::Request(_)
+                | CoreToOutpost::WindowDestroyed(_)) => format!("{other:?}"),
             });
         }
         names

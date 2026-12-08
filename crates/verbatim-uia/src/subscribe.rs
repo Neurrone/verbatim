@@ -1075,7 +1075,13 @@ fn superseded<'a>(queued: impl IntoIterator<Item = &'a Command>, id: u64) -> Opt
         if command.registration() == Some(id) {
             return match command {
                 Command::Retarget { target, .. } => Some(target),
-                _ => None,
+                Command::Start { .. }
+                | Command::Settle { .. }
+                | Command::Close { .. }
+                | Command::Open { .. }
+                | Command::CloseKeyed { .. }
+                | Command::Release(_)
+                | Command::End => None,
             };
         }
     }
@@ -1682,7 +1688,12 @@ impl Follower {
             .iter()
             .filter_map(|built| match &built.handler {
                 Handler::Focus(handler) => Some((handler.clone(), built.cache.clone())),
-                _ => None,
+                Handler::Properties(..)
+                | Handler::Structure(_)
+                | Handler::Event(..)
+                | Handler::Events(..)
+                | Handler::Notifications(_)
+                | Handler::ActiveTextPosition(_) => None,
             })
             .collect();
         for (index, (handler, cache)) in focus.into_iter().enumerate() {

@@ -1145,7 +1145,22 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         Effect::Send(_, ToChild::Assigned(ToAssignedOutpost::Ask(ask)), _) => {
             Some(ask.held.ids.len())
         }
-        _ => None,
+        Effect::Send(..)
+        | Effect::ClosePipe(_)
+        | Effect::Launch(..)
+        | Effect::Open(..)
+        | Effect::EndChild(_)
+        | Effect::Say(..)
+        | Effect::Profiles(_)
+        | Effect::Cut
+        | Effect::Cull(_)
+        | Effect::SendKeys(_)
+        | Effect::Press(_)
+        | Effect::Check(_)
+        | Effect::Work(..)
+        | Effect::AbandonWork(_)
+        | Effect::Ready
+        | Effect::Log(_) => None,
     });
     assert_eq!(held.collect::<Vec<_>>(), [1, 0]);
 }

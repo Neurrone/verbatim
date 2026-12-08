@@ -130,7 +130,20 @@ fn unit<M: Programs>(
 ) -> Result<Unit<IUIAutomationTextRange>, Error> {
     let language = match outcome.get(registers.culture)? {
         Value::Int(id) => platform.locale(id),
-        _ => None,
+        Value::Null
+        | Value::Bool(_)
+        | Value::Uint(_)
+        | Value::Int64(_)
+        | Value::Double(_)
+        | Value::Char(_)
+        | Value::String(_)
+        | Value::Point { .. }
+        | Value::Rect { .. }
+        | Value::IntArray(_)
+        | Value::Element(_)
+        | Value::TextRange(_)
+        | Value::Array(_)
+        | Value::Other(_) => None,
     };
     let text = utf16(outcome, registers.text)?;
     let found = Unit::read(

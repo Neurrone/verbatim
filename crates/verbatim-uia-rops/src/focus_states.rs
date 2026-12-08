@@ -166,7 +166,20 @@ pub fn focus_states_remote(_uia: &Uia, query: &StatesQuery<'_>) -> Result<States
             .into_iter()
             .map(|value| match value {
                 Value::Int(value) => value,
-                _ => -1,
+                Value::Null
+                | Value::Bool(_)
+                | Value::Uint(_)
+                | Value::Int64(_)
+                | Value::Double(_)
+                | Value::Char(_)
+                | Value::String(_)
+                | Value::Point { .. }
+                | Value::Rect { .. }
+                | Value::IntArray(_)
+                | Value::Element(_)
+                | Value::TextRange(_)
+                | Value::Array(_)
+                | Value::Other(_) => -1,
             })
             .collect()
     };

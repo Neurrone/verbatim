@@ -467,7 +467,16 @@ impl RequestSink for NvdaRequests {
                 };
                 shared.idle = Some(PendingIdle { to, wait, timeout });
             }
-            other => self.answer(Frame::Error {
+            other @ (Request::Hello { .. }
+            | Request::Status
+            | Request::SubscribeEvents
+            | Request::OpenMenu
+            | Request::SendKeys { .. }
+            | Request::Latency { .. }
+            | Request::DumpTree { .. }
+            | Request::DumpRecorder
+            | Request::Quit
+            | Request::DumpFocus) => self.answer(Frame::Error {
                 to,
                 message: format!("NVDA's transcript has no equivalent of {other:?}"),
             })?,

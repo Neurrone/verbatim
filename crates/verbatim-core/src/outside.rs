@@ -100,7 +100,9 @@ pub fn dumped(sent: &Sent<Dump>, reply: Reply, locations: bool) -> Result<Dumped
     let answers = Answers::parse(sent, reply).ok_or("the answer did not parse")?;
     let walked = match answers.get(DUMPED) {
         Got::Done(walked) => walked,
-        other => return Err(format!("the walk did not run: {other:?}")),
+        other @ (Got::Refused(_) | Got::NotThere(_) | Got::Failed | Got::Skipped) => {
+            return Err(format!("the walk did not run: {other:?}"));
+        }
     };
     let snapshots: Vec<_> = walked
         .nodes
@@ -288,7 +290,7 @@ fn walks(sent: &Sent<Shell>, reply: Reply) -> Option<(Vec<NodeRead>, bool)> {
             }
             // An overflow window not shown.
             Got::NotThere(_) if place > 0 => {}
-            _ => return None,
+            Got::Refused(_) | Got::NotThere(_) | Got::Failed | Got::Skipped => return None,
         }
     }
     Some((nodes, complete))

@@ -170,7 +170,10 @@ async fn selected(
             // The committed focus changed between the two reads.
             None => return,
         },
-        _ => None,
+        RouteEnd::ProcessBoundary
+        | RouteEnd::Root
+        | RouteEnd::ContinueFrom(_)
+        | RouteEnd::PlainFrom(_) => None,
     };
     // The item's parent is the committed focus: the listener's walk up met
     // the focus itself, the first of what Core knows, before any other

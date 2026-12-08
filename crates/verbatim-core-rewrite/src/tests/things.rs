@@ -54,7 +54,9 @@ fn told(reader: PeerGeneration, object: Told) -> Tell {
     let heard = FromListener::Event(Box::new(tell));
     match heard.parse(reader, None, &mut Vec::new()) {
         FromListener::Event(tell) => *tell,
-        message => panic!("{message:?}"),
+        message @ (FromListener::Answer(_)
+        | FromListener::Process(_)
+        | FromListener::ProcessExited(_)) => panic!("{message:?}"),
     }
 }
 

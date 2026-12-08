@@ -182,7 +182,22 @@ mod sim {
         let effects = rig.driver.step(answer, rig.now).into_iter();
         let found = effects.filter_map(|effect| match effect {
             Effect::Log(Decision::Defect(defect)) => Some(defect),
-            _ => None,
+            Effect::Send(..)
+            | Effect::ClosePipe(_)
+            | Effect::Launch(..)
+            | Effect::Open(..)
+            | Effect::EndChild(_)
+            | Effect::Say(..)
+            | Effect::Profiles(_)
+            | Effect::Cut
+            | Effect::Cull(_)
+            | Effect::SendKeys(_)
+            | Effect::Press(_)
+            | Effect::Check(_)
+            | Effect::Work(..)
+            | Effect::AbandonWork(_)
+            | Effect::Ready
+            | Effect::Log(_) => None,
         });
         found.collect()
     }

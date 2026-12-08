@@ -155,7 +155,27 @@ fn the_tray_list_is_every_walks_named_buttons() {
                 assert_eq!(walk.matcher, Some(listed()));
                 (which.clone(), *visible)
             }
-            other => panic!("a walk of a window: {other:?}"),
+            other @ (Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. }) => panic!("a walk of a window: {other:?}"),
         })
         .collect();
     let path = |classes: &[&str]| {

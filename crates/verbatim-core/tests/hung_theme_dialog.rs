@@ -148,7 +148,18 @@ fn rounds_until(desk: &mut Desk, until: u64) -> Vec<Heard> {
             match effect {
                 Effect::Queue(QueueEffect::WakeAt(next)) => desk.wake = next,
                 Effect::Queue(QueueEffect::CheckHung(windows)) => checks.extend(windows),
-                other => panic!("a round's effect: {other:?}"),
+                other @ (Effect::Speak(..)
+                | Effect::StopSpeech
+                | Effect::Queue(_)
+                | Effect::DropExpiredSpeech(_)
+                | Effect::PlayEarcon(_)
+                | Effect::CopyToClipboard(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ForKey(..)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)
+                | Effect::Observed(_)) => panic!("a round's effect: {other:?}"),
             }
         }
         for window in checks {

@@ -139,7 +139,7 @@ impl SpeechSequence {
             .iter()
             .filter_map(|item| match item {
                 SpeechItem::Mark(mark) => Some(*mark),
-                _ => None,
+                SpeechItem::Text(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => None,
             })
             .collect()
     }
@@ -186,7 +186,10 @@ impl SpeechSequence {
                         Some(item.clone()),
                     ));
                 }
-                other => items.push(other.clone()),
+                other @ (SpeechItem::Text(_)
+                | SpeechItem::Mark(_)
+                | SpeechItem::Pitch(_)
+                | SpeechItem::Sound(_)) => items.push(other.clone()),
             }
         }
         pieces.push((self.with_items(items), None));

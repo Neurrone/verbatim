@@ -92,7 +92,16 @@ fn effects(held: &mut Held, at_us: u64, input: Input<Entry>) -> Vec<String> {
             Some(format!("undecodable {}", number.0))
         }
         Effect::Queue(QueueEffect::CheckHung(windows)) => Some(format!("check {windows:?}")),
-        _ => None,
+        verbatim_model::Effect::Queue(_)
+        | verbatim_model::Effect::DropExpiredSpeech(_)
+        | verbatim_model::Effect::PlayEarcon(_)
+        | verbatim_model::Effect::CopyToClipboard(_)
+        | verbatim_model::Effect::KeepDisplayOn(_)
+        | verbatim_model::Effect::SettingsChanged(_)
+        | verbatim_model::Effect::ForKey(..)
+        | verbatim_model::Effect::ReadClock { .. }
+        | verbatim_model::Effect::Show(_)
+        | verbatim_model::Effect::Observed(_) => None,
     })
     .collect()
 }
@@ -364,7 +373,18 @@ fn returned() -> Held {
             to.reader,
             crate::entries::tests::kind(&ask)
         )),
-        _ => None,
+        Said::Speak(..)
+        | Said::StopSpeech
+        | Said::Queue(_)
+        | Said::DropExpiredSpeech(_)
+        | Said::PlayEarcon(_)
+        | Said::CopyToClipboard(_)
+        | Said::KeepDisplayOn(_)
+        | Said::SettingsChanged(_)
+        | Said::ForKey(..)
+        | Said::ReadClock { .. }
+        | Said::Show(_)
+        | Said::Observed(_) => None,
     })
     .collect();
     assert_eq!(asked, ["send Outpost(Pid(40)) CurrentFocus"]);

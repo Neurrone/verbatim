@@ -233,7 +233,7 @@ impl<M: Programs> WinPlatform<M> {
                 }
                 return self.control.clone().ok_or(CallError::Failed);
             }
-            condition => {
+            condition @ (Condition::Property(..) | Condition::Not(_)) => {
                 let condition = self.condition(condition)?;
                 self.uia.walker(&condition)
             }
@@ -367,7 +367,14 @@ impl<M: Programs> Platform for WinPlatform<M> {
                     return Err(CallError::Failed);
                 }
             }
-            _ => return Err(CallError::Failed),
+            Variant::Mixed
+            | Variant::Bool(_)
+            | Variant::I4(_)
+            | Variant::R8(_)
+            | Variant::Text(_)
+            | Variant::I4s(_)
+            | Variant::R8s(_)
+            | Variant::Other(_) => return Err(CallError::Failed),
         };
         // Each is read as a world holds it, with its own window cached.
         let request = self.request(&[NATIVE_WINDOW])?;
@@ -718,7 +725,10 @@ impl<M: Programs> Platform for WinPlatform<M> {
         Ok(match focus.map_err(|error| msaa(&error))? {
             // The object itself has the focus.
             Reached::Child(verbatim_ia2::CHILDID_SELF) => Some(object.clone()),
-            reached => Self::reached(object, reached),
+            reached @ (Reached::Nothing
+            | Reached::Child(_)
+            | Reached::Object(_)
+            | Reached::Other) => Self::reached(object, reached),
         })
     }
 

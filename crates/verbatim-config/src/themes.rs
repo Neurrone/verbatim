@@ -155,7 +155,12 @@ impl std::error::Error for ThemeError {
             Self::Io(_, error) => Some(error),
             Self::Parse(_, error) => Some(error),
             Self::Serialize(error) => Some(error),
-            _ => None,
+            Self::InvalidId(_)
+            | Self::Builtin
+            | Self::AlreadyExists(_)
+            | Self::NotFound(_)
+            | Self::NotAWav(_)
+            | Self::Package(..) => None,
         }
     }
 }

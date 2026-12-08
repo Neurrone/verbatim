@@ -55,7 +55,21 @@ pub(super) fn node_details(batch: &Batch) -> NodeDetailSet {
             | Op::FocusRead { set: own, .. } => set.extend_from_slice(own),
             Op::Descendants { walk, .. } => set.extend_from_slice(&walk.set),
             Op::Test { matcher, .. } => set.extend(matcher.properties()),
-            _ => {}
+            Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. } => {}
         }
     }
     NodeDetailSet::named_by(&set)
@@ -91,7 +105,27 @@ pub(super) fn answer(
             set,
             details,
         } => Some((known.clone(), set.clone(), *details)),
-        _ => None,
+        Op::Read { .. }
+        | Op::Test { .. }
+        | Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => None,
     });
     let mut run = Run {
         context,
@@ -440,7 +474,16 @@ impl Run<'_, '_> {
                 | Op::Move { subject, .. }
                 | Op::FindText { subject, .. }
                 | Op::ReadColours { subject, .. } => Some(subject),
-                _ => None,
+                Op::Read { .. }
+                | Op::Test { .. }
+                | Op::Related { .. }
+                | Op::Ancestors { .. }
+                | Op::Descendants { .. }
+                | Op::IsOneOf { .. }
+                | Op::Activate { .. }
+                | Op::Follow(_)
+                | Op::FocusRead { .. }
+                | Op::WaitForCaret { .. } => None,
             }
         }
         let Some(subject) = steps.get(at).and_then(|step| subject_of(&step.op)) else {
@@ -523,7 +566,19 @@ impl Run<'_, '_> {
                 set,
                 details,
             } => self.focus_read(subject, (known, set, *details)),
-            _ => self.text(op),
+            Op::Follow(_)
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. } => self.text(op),
         }
     }
 
@@ -544,7 +599,22 @@ impl Run<'_, '_> {
                 ..
             } => subject,
             Op::Follow(target) => return self.follow_step(target.as_ref()).map(Some),
-            _ => return Ok(None),
+            Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. } => return Ok(None),
         };
         let place = match self.held(subject)? {
             Ok(place) => place,
@@ -615,7 +685,25 @@ impl Run<'_, '_> {
                 Err(error) => failed(&error, node),
             },
             Op::Activate { .. } => self.activate(node),
-            op => match self.client.uia() {
+            op @ (Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. }) => match self.client.uia() {
                 Some(uia) => super::uia_object::step(context, uia, node, op),
                 None => StepOutcome::Failed,
             },
@@ -648,7 +736,26 @@ impl Run<'_, '_> {
                         read::activate_walk(&mut read::LiveActivation { context, client }, node),
                         node,
                     ),
-                    op => super::msaa_object::step(
+                    op @ (Op::Read { .. }
+                    | Op::Test { .. }
+                    | Op::Related { .. }
+                    | Op::Ancestors { .. }
+                    | Op::Descendants { .. }
+                    | Op::IsOneOf { .. }
+                    | Op::Follow(_)
+                    | Op::FocusRead { .. }
+                    | Op::Caret { .. }
+                    | Op::ReadText { .. }
+                    | Op::ReadRange { .. }
+                    | Op::CompareSelection { .. }
+                    | Op::Select { .. }
+                    | Op::Locate { .. }
+                    | Op::MoveBySentence { .. }
+                    | Op::WaitForCaret { .. }
+                    | Op::Visible { .. }
+                    | Op::Move { .. }
+                    | Op::FindText { .. }
+                    | Op::ReadColours { .. }) => super::msaa_object::step(
                         context,
                         client,
                         (verbatim_ia2::batch::Object::Node(node), 0),
@@ -1114,7 +1221,19 @@ impl Run<'_, '_> {
                 tracing::error!(target: verbatim_model::DEFECT_TARGET, "a caret wait reached the worker's batch");
                 return Ok(StepOutcome::Failed);
             }
-            op => match self.call_step(op, context.observed_now()) {
+            op @ (Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }) => match self.call_step(op, context.observed_now()) {
                 Some(step) => verbatim_ia2::text::TextStep::Calls(step),
                 None => return Ok(StepOutcome::Failed),
             },
@@ -1168,7 +1287,23 @@ impl Run<'_, '_> {
                 began_us,
             },
             Op::Locate { at, .. } => crate::text::CallStep::Locate(point(at)?),
-            _ => return None,
+            Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::CompareSelection { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. } => return None,
         })
     }
 

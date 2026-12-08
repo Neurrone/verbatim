@@ -619,7 +619,11 @@ mod tests {
             .iter()
             .find_map(|effect| match effect {
                 Effect::Dispatch(program) => Some(program.request),
-                _ => None,
+                Effect::Send(_)
+                | Effect::Release { .. }
+                | Effect::Unpark(_)
+                | Effect::Abandon { .. }
+                | Effect::Settled => None,
             })
             .expect("the entry's program dispatched");
         let node = store
@@ -704,7 +708,9 @@ mod tests {
         };
         let counts = |shell: &Shell| match shell.context.pong() {
             Urgent::Pong { parked_count } => parked_count,
-            other => panic!("not the ping's pong: {other:?}"),
+            other @ (Urgent::Ready { .. } | Urgent::TargetExited | Urgent::SpareReady { .. }) => {
+                panic!("not the ping's pong: {other:?}")
+            }
         };
         assert_eq!(counts(&shell), 0);
         shell.apply(vec![abandon(0)]);

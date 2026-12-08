@@ -57,7 +57,7 @@ pub fn uia_text_unit(unit: verbatim_model::TextUnit) -> Option<TextUnit> {
         verbatim_model::TextUnit::Paragraph => TextUnit_Paragraph,
         verbatim_model::TextUnit::Page => TextUnit_Page,
         verbatim_model::TextUnit::Document => TextUnit_Document,
-        _ => return None,
+        verbatim_model::TextUnit::Sentence => return None,
     })
 }
 

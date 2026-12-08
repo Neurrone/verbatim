@@ -355,7 +355,12 @@ pub(super) fn batch_object(batch: &Batch) -> Option<Routed> {
             listener, token, ..
         } => Some(Routed::Kept(*listener, *token)),
         Subject::Msaa { ids, .. } => Some(Routed::Msaa(ids.window)),
-        _ => None,
+        Subject::Node(_)
+        | Subject::Route(_)
+        | Subject::Window { .. }
+        | Subject::Focus
+        | Subject::Result(_)
+        | Subject::Item { .. } => None,
     }
 }
 

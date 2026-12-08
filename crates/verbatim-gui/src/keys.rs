@@ -111,7 +111,7 @@ pub fn route_key(press: KeyPress, focused: FocusedControl) -> KeyAction {
         Key::Space if !press.control && focused == FocusedControl::SoundChoice => {
             KeyAction::PlaySound
         }
-        _ => KeyAction::PassThrough,
+        Key::Enter | Key::Tab | Key::S | Key::Space | Key::Other => KeyAction::PassThrough,
     }
 }
 

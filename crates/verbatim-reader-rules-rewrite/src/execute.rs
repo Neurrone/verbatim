@@ -571,7 +571,20 @@ impl<P: Platform> Segment<'_, P> {
                 Done::IsOneOf(which)
             }
             Op::TakeFocus(step) => Done::TakeFocus(self.take_focus(platform, &step.subject)?),
-            op => return self.text_step(platform, op, found),
+            op @ (Op::Activate(_)
+            | Op::Caret(_)
+            | Op::ReadText(_)
+            | Op::ReadRange(_)
+            | Op::CompareSelection(_)
+            | Op::Select(_)
+            | Op::Locate(_)
+            | Op::MoveBySentence(_)
+            | Op::WaitForCaret(_)
+            | Op::Visible(_)
+            | Op::Move(_)
+            | Op::FindText(_)
+            | Op::ReadColours(_)
+            | Op::ComparePoints(_)) => return self.text_step(platform, op, found),
         })
     }
 

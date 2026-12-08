@@ -248,7 +248,11 @@ impl Logic for Test {
                             got(&answers.get(focus)),
                             got(&answers.get(caret)),
                         ),
-                        other => format!("{other:?}"),
+                        other @ (Outcome::Refused(_)
+                        | Outcome::NotThere
+                        | Outcome::NotResponding
+                        | Outcome::ReaderEnded
+                        | Outcome::NoLongerAwaited(_)) => format!("{other:?}"),
                     };
                     cx.emit(emitted(words));
                 }

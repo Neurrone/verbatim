@@ -135,7 +135,22 @@ impl Log {
                 Did::Key(_, _, flags, characters, ..) if flags & RELEASED == 0 => {
                     Some(characters.as_str())
                 }
-                _ => None,
+                Did::Ready(_)
+                | Did::Say(..)
+                | Did::Said(_)
+                | Did::Cancel
+                | Did::Utter(..)
+                | Did::Reached(_)
+                | Did::Silenced
+                | Did::Sound(_)
+                | Did::Tone(..)
+                | Did::Key(..)
+                | Did::Resent(..)
+                | Did::Helper(_)
+                | Did::Act(_)
+                | Did::Unrecorded(_)
+                | Did::Event(..)
+                | Did::Answer(..) => None,
             })
             .collect();
         let typed = pressed.concat();
@@ -152,7 +167,7 @@ impl Log {
         let input = pressed.len() >= wanted.sum()
             && step.actions().all(|action| match action {
                 Action::Type(text) => typed.contains(text),
-                _ => true,
+                Action::Press(_) | Action::Hold(..) | Action::Front(_) | Action::Close => true,
             });
         let event = match &step.until {
             // `eventHandler.executeEvent` runs each focus event, and its
@@ -163,7 +178,22 @@ impl Log {
                 Did::Event(event, Some(of)) => {
                     event == "gainFocus" && (of == name || of.is_empty())
                 }
-                _ => false,
+                Did::Ready(_)
+                | Did::Say(..)
+                | Did::Said(_)
+                | Did::Cancel
+                | Did::Utter(..)
+                | Did::Reached(_)
+                | Did::Silenced
+                | Did::Sound(_)
+                | Did::Tone(..)
+                | Did::Key(..)
+                | Did::Resent(..)
+                | Did::Helper(_)
+                | Did::Act(_)
+                | Did::Unrecorded(_)
+                | Did::Event(..)
+                | Did::Answer(..) => false,
             }),
             // A caret key's script waits for the caret itself
             // (`editableText.py`, `_caretMovementScriptHelper`), and a
@@ -195,7 +225,19 @@ impl Log {
                     hertz: *hertz,
                     ms: *ms,
                 }),
-                _ => None,
+                Did::Ready(_)
+                | Did::Said(_)
+                | Did::Cancel
+                | Did::Utter(..)
+                | Did::Reached(_)
+                | Did::Silenced
+                | Did::Key(..)
+                | Did::Resent(..)
+                | Did::Helper(_)
+                | Did::Act(_)
+                | Did::Unrecorded(_)
+                | Did::Event(..)
+                | Did::Answer(..) => None,
             })
             .collect()
     }
@@ -247,7 +289,20 @@ impl Log {
                         )));
                     }
                 }
-                _ => {}
+                Did::Ready(_)
+                | Did::Say(..)
+                | Did::Said(_)
+                | Did::Cancel
+                | Did::Utter(..)
+                | Did::Reached(_)
+                | Did::Silenced
+                | Did::Sound(_)
+                | Did::Tone(..)
+                | Did::Helper(_)
+                | Did::Act(_)
+                | Did::Unrecorded(_)
+                | Did::Event(..)
+                | Did::Answer(..) => {}
             }
         }
         Ok(keys.into_iter().map(WorldLine::Key).collect())
@@ -287,7 +342,19 @@ impl Utterances {
                     .collect()
             }
             Did::Silenced => self.0.drain(..).map(|(speech, _)| speech).collect(),
-            _ => Vec::new(),
+            Did::Ready(_)
+            | Did::Say(..)
+            | Did::Said(_)
+            | Did::Cancel
+            | Did::Sound(_)
+            | Did::Tone(..)
+            | Did::Key(..)
+            | Did::Resent(..)
+            | Did::Helper(_)
+            | Did::Act(_)
+            | Did::Unrecorded(_)
+            | Did::Event(..)
+            | Did::Answer(..) => Vec::new(),
         }
     }
 }
@@ -444,7 +511,7 @@ impl Nvda {
                             n: *n,
                             text: text.clone(),
                         }))?,
-                        did => {
+                        did @ (Did::Ready(_) | Did::Said(_) | Did::Cancel | Did::Utter(..) | Did::Reached(_) | Did::Silenced | Did::Sound(_) | Did::Tone(..) | Did::Key(..) | Did::Resent(..) | Did::Event(..) | Did::Answer(..)) => {
                             for speech in utterances.did(clock.at(entry.at)?, did) {
                                 recorder.tell(&WorldLine::Speech(speech))?;
                             }
@@ -744,7 +811,27 @@ mod tests {
             .into_iter()
             .map(|line| match line {
                 WorldLine::Key(key) => (key.vk, key.passed.map(|t| t.0)),
-                other => panic!("{other:?}"),
+                other @ (WorldLine::Header(_)
+                | WorldLine::Process(_)
+                | WorldLine::Window(_)
+                | WorldLine::Foreground(_)
+                | WorldLine::Thread(_)
+                | WorldLine::Desktop(_)
+                | WorldLine::Element(_)
+                | WorldLine::Focus(_)
+                | WorldLine::Gone(_)
+                | WorldLine::Msaa(_)
+                | WorldLine::Text(_)
+                | WorldLine::Message(_)
+                | WorldLine::Event(_)
+                | WorldLine::Act(_)
+                | WorldLine::Step(_)
+                | WorldLine::End(_)
+                | WorldLine::Resumed(_)
+                | WorldLine::Reader(_)
+                | WorldLine::Say(_)
+                | WorldLine::Speech(_)
+                | WorldLine::Clipboard(_)) => panic!("{other:?}"),
             })
             .collect();
         assert_eq!(passed, [(45, None), (40, Some(30)), (40, Some(31))]);

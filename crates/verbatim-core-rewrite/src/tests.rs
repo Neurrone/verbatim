@@ -347,7 +347,19 @@ impl Rig {
                     | Decision::Runs { .. }
                     | Decision::Unmade { .. }
                     | Decision::Refocused(_) => self.ran.push(decision),
-                    _ => self.decisions.push(decision),
+                    Decision::Late(_)
+                    | Decision::Malformed(..)
+                    | Decision::Untaken(_)
+                    | Decision::Replaced(_)
+                    | Decision::WatchEnded(..)
+                    | Decision::Aborted(..)
+                    | Decision::Left(_)
+                    | Decision::GaveUp(..)
+                    | Decision::NotFocused(_)
+                    | Decision::Ended(..)
+                    | Decision::Exited(..)
+                    | Decision::ManyHeld(..)
+                    | Decision::Unusable(_) => self.decisions.push(decision),
                 }
                 return None;
             }
@@ -534,7 +546,18 @@ impl Rig {
                 format!("open {}", run.pid.0)
             }
             Effect::EndChild(peer) => format!("end {}", self.name(peer)),
-            effect => panic!("{effect:?} is no effect on a child"),
+            effect @ (Effect::Send(..)
+            | Effect::Say(..)
+            | Effect::Profiles(_)
+            | Effect::Cut
+            | Effect::Cull(_)
+            | Effect::SendKeys(_)
+            | Effect::Press(_)
+            | Effect::Check(_)
+            | Effect::Work(..)
+            | Effect::AbandonWork(_)
+            | Effect::Ready
+            | Effect::Log(_)) => panic!("{effect:?} is no effect on a child"),
         }
     }
 
@@ -971,7 +994,23 @@ fn text(speech: &Speech) -> String {
         .map(|segment| match &segment.content {
             SegmentContent::Text(text) => text.clone(),
             SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
-            _ => String::new(),
+            SegmentContent::Label(_)
+            | SegmentContent::Value(_)
+            | SegmentContent::Description(_)
+            | SegmentContent::Shortcut(_)
+            | SegmentContent::Role(_)
+            | SegmentContent::State(_)
+            | SegmentContent::NegatedState(_)
+            | SegmentContent::Position { .. }
+            | SegmentContent::Level(_)
+            | SegmentContent::Row(_)
+            | SegmentContent::Column(_)
+            | SegmentContent::Message(_)
+            | SegmentContent::SpelledCapital(_)
+            | SegmentContent::Character(_)
+            | SegmentContent::CharacterDescription(_)
+            | SegmentContent::Mark(_)
+            | SegmentContent::Format(_) => String::new(),
         });
     texts.collect()
 }

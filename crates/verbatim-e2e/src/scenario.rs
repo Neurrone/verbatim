@@ -957,7 +957,16 @@ impl Scenario {
                 payload: ReplyPayload::Status(status),
                 ..
             } => Ok(status),
-            other => Err(io::Error::other(format!(
+            other @ (Frame::Reply { .. }
+            | Frame::Error { .. }
+            | Frame::Event { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::SpeechEnded { .. }
+            | Frame::InputHandled { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => Err(io::Error::other(format!(
                 "unexpected reply to Status: {other:?}"
             ))),
         }
@@ -1701,7 +1710,9 @@ impl Scenario {
                 UiaRootAnswer::Answered {
                     answer: UIA_PROVIDER_ANSWER,
                 } => {}
-                other => {
+                other @ (UiaRootAnswer::Answered { .. }
+                | UiaRootAnswer::TimedOut { .. }
+                | UiaRootAnswer::Failed { .. }) => {
                     return Err(io::Error::other(format!(
                         "the window titled {title:?} did not answer UI Automation with a provider before it was brought forward: {other:?}"
                     )));
@@ -2089,10 +2100,9 @@ impl Scenario {
         let launch = self.agent.launch_process(command, args, None, &[], None)?;
         match self.agent.wait_for_exit(launch.pid, WINDOW_TIMEOUT)? {
             ProcessState::Exited { exit_code: Some(0) } => Ok(()),
-            state => Err(io::Error::other(format!(
-                "{command} (pid {}) did not succeed: {state:?}",
-                launch.pid
-            ))),
+            state @ (ProcessState::Running | ProcessState::Exited { .. }) => Err(io::Error::other(
+                format!("{command} (pid {}) did not succeed: {state:?}", launch.pid),
+            )),
         }
     }
 
@@ -2745,7 +2755,16 @@ impl Scenario {
                 payload: ReplyPayload::Focus(report),
                 ..
             } => report,
-            other => {
+            other @ (Frame::Reply { .. }
+            | Frame::Error { .. }
+            | Frame::Event { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::SpeechEnded { .. }
+            | Frame::InputHandled { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => {
                 return Err(io::Error::other(format!(
                     "unexpected reply to DumpFocus: {other:?}"
                 )));
@@ -2790,7 +2809,16 @@ impl Scenario {
                 payload: ReplyPayload::DumpRecorder { path },
                 ..
             } => path,
-            other => {
+            other @ (Frame::Reply { .. }
+            | Frame::Error { .. }
+            | Frame::Event { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::SpeechEnded { .. }
+            | Frame::InputHandled { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => {
                 return Err(io::Error::other(format!(
                     "unexpected reply to DumpRecorder: {other:?}"
                 )));
@@ -3678,7 +3706,7 @@ impl Drop for Scenario {
                         Ok(ProcessState::Exited { .. })
                     )
                 }
-                _ => false,
+                VerbatimState::Unconnected | VerbatimState::Quit | VerbatimState::Exited => false,
             };
             if !exited {
                 for problem in self.end_by_pid() {

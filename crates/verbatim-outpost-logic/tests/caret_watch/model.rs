@@ -571,7 +571,14 @@ impl<'s> Model<'s> {
     fn effect(&mut self, key: usize, before: &App) {
         let words = match self.press(key).key {
             Key::Backspace => deleted(before),
-            other => unit(other, &self.app),
+            other @ (Key::Left
+            | Key::Right
+            | Key::Home
+            | Key::End
+            | Key::Up
+            | Key::Down
+            | Key::WordRight
+            | Key::Delete) => unit(other, &self.app),
         };
         self.say(words);
         self.end();

@@ -184,7 +184,6 @@ fn print_status(status: &StatusInfo) {
             OutpostState::Starting => "starting",
             OutpostState::Ready => "ready",
             OutpostState::Restarting => "restarting",
-            _ => "unknown",
         };
         println!(
             "outpost: target pid {}, outpost pid {outpost_pid}, state {state}",
@@ -249,13 +248,19 @@ fn summarize_event(event: &NormalizedEvent) -> String {
                 "{node_id:?} value changed to {}",
                 value.as_deref().unwrap_or("(none)")
             ),
-            other_change => format!("{node_id:?} property changed: {other_change:?}"),
+            other_change @ (PropertyChange::States(_)
+            | PropertyChange::Description(_)
+            | PropertyChange::Suggestions(_)) => {
+                format!("{node_id:?} property changed: {other_change:?}")
+            }
         },
         NormalizedEvent::ValueChanged { node_id, value } => format!(
             "value change: {node_id:?} = {}",
             value.as_deref().unwrap_or("(none)")
         ),
-        other => format!("{other:?}"),
+        other @ (NormalizedEvent::CaretMoved { .. }
+        | NormalizedEvent::TextChanged { .. }
+        | NormalizedEvent::TerminalSnapshot { .. }) => format!("{other:?}"),
     }
 }
 
@@ -313,7 +318,11 @@ fn speech_line(frame: &Frame) -> Option<String> {
             if *paused { "paused" } else { "resumed" },
             timestamp::local(*at_ms)
         )),
-        _ => None,
+        Frame::Reply { .. }
+        | Frame::Error { .. }
+        | Frame::Event { .. }
+        | Frame::InputHandled { .. }
+        | Frame::OutpostEnded { .. } => None,
     }
 }
 

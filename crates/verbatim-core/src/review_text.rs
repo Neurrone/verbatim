@@ -495,7 +495,10 @@ async fn run_next(
                         }
                     }
                     Outcome::NotThere => gone(&mut cx.facts_mut()),
-                    _ => return,
+                    Outcome::Refused(_)
+                    | Outcome::NotResponding
+                    | Outcome::ReaderEnded
+                    | Outcome::NoLongerAwaited(_) => return,
                 }
             }
             Next::SayAll(node, at) => Next::Said(crate::say_all::start_in_queue(
@@ -629,7 +632,42 @@ fn word_step(command: ReviewCommand) -> Option<WordStep> {
         ReviewCommand::ReviewCurrentWord => Some(WordStep::Current),
         ReviewCommand::ReviewPreviousWord => Some(WordStep::Previous),
         ReviewCommand::ReviewNextWord => Some(WordStep::Next),
-        _ => None,
+        ReviewCommand::ReportObject
+        | ReviewCommand::Parent
+        | ReviewCommand::NextSibling
+        | ReviewCommand::PreviousSibling
+        | ReviewCommand::FirstChild
+        | ReviewCommand::ToFocus
+        | ReviewCommand::Activate
+        | ReviewCommand::ReviewTop
+        | ReviewCommand::ReviewPreviousLine
+        | ReviewCommand::ReviewCurrentLine
+        | ReviewCommand::ReviewNextLine
+        | ReviewCommand::ReviewStartOfLine
+        | ReviewCommand::ReviewPreviousCharacter
+        | ReviewCommand::ReviewCurrentCharacter
+        | ReviewCommand::ReviewNextCharacter
+        | ReviewCommand::ReviewEndOfLine
+        | ReviewCommand::ReviewBottom
+        | ReviewCommand::ReviewPreviousPage
+        | ReviewCommand::ReviewNextPage
+        | ReviewCommand::ReviewSelectionStart
+        | ReviewCommand::ReviewSelectionEnd
+        | ReviewCommand::SayAllFromReview
+        | ReviewCommand::SayAllFromCaret
+        | ReviewCommand::SetStartMarker
+        | ReviewCommand::MoveToStartMarker
+        | ReviewCommand::SelectThenCopy
+        | ReviewCommand::ToggleFollowCaret
+        | ReviewCommand::ToggleTypedCharacters
+        | ReviewCommand::ToggleTypedWords
+        | ReviewCommand::ToggleReportNewOutput
+        | ReviewCommand::ReportCaretLocation
+        | ReviewCommand::ReportReviewLocation
+        | ReviewCommand::ReportFocus
+        | ReviewCommand::ReportStatusBar
+        | ReviewCommand::PreviousCommandMark
+        | ReviewCommand::NextCommandMark => None,
     }
 }
 
@@ -900,7 +938,23 @@ fn execute(
         ReviewCommand::SayAllFromReview => {
             return Next::SayAll(node, TextPoint::At(point_of(position)));
         }
-        _ => return Next::Said(Vec::new()),
+        ReviewCommand::ReportObject
+        | ReviewCommand::Parent
+        | ReviewCommand::NextSibling
+        | ReviewCommand::PreviousSibling
+        | ReviewCommand::FirstChild
+        | ReviewCommand::ToFocus
+        | ReviewCommand::Activate
+        | ReviewCommand::SayAllFromCaret
+        | ReviewCommand::ToggleFollowCaret
+        | ReviewCommand::ToggleTypedCharacters
+        | ReviewCommand::ToggleTypedWords
+        | ReviewCommand::ToggleReportNewOutput
+        | ReviewCommand::ReportCaretLocation
+        | ReviewCommand::ReportFocus
+        | ReviewCommand::ReportStatusBar
+        | ReviewCommand::PreviousCommandMark
+        | ReviewCommand::NextCommandMark => return Next::Said(Vec::new()),
     };
     Next::Text(node, read)
 }
@@ -1002,7 +1056,9 @@ fn set_position(state: &mut SrState, position: ReviewPosition) {
                 offset: flat_start(&position.line).saturating_add(position.offset),
                 column: position.column,
             }),
-            _ => ReviewText::At(position),
+            ReviewText::Unknown | ReviewText::At(_) | ReviewText::Caret | ReviewText::Point(_) => {
+                ReviewText::At(position)
+            }
         };
     }
 }
@@ -1248,7 +1304,7 @@ fn read_missed(
             };
             seed(press, node, TextPoint::Caret)
         }
-        _ => Next::Said(Vec::new()),
+        Missed::Refused(_) | Missed::Failed => Next::Said(Vec::new()),
     }
 }
 
@@ -1375,7 +1431,11 @@ fn on_flat(state: &mut SrState, press: ReviewPress, text: &str) -> Next {
     };
     let at = match navigator.text {
         ReviewText::Flat(at) if at.offset <= text.len() && text.is_char_boundary(at.offset) => at,
-        _ => FlatPosition::default(),
+        ReviewText::Unknown
+        | ReviewText::Flat(_)
+        | ReviewText::At(_)
+        | ReviewText::Caret
+        | ReviewText::Point(_) => FlatPosition::default(),
     };
     navigator.text = ReviewText::Flat(at);
     let line = Arc::new(flat_line(text, at.offset));
@@ -1399,7 +1459,10 @@ fn flat_offset(text: &str, point: TextPoint) -> usize {
     let offset = match point {
         TextPoint::At(position) => flat_place(position),
         TextPoint::End => text.len(),
-        _ => 0,
+        TextPoint::Caret
+        | TextPoint::SelectionStart
+        | TextPoint::SelectionEnd
+        | TextPoint::Start => 0,
     };
     text::boundary(text, offset)
 }
@@ -1554,7 +1617,7 @@ fn flat_step(text: &str, step: LocalStep) -> StepOutcome {
                 truncated: false,
             }))
         }
-        _ => StepOutcome::Refused(StepRefusal::Unsupported),
+        LocalStep::Read { .. } | LocalStep::Other => StepOutcome::Refused(StepRefusal::Unsupported),
     }
 }
 
@@ -1717,7 +1780,12 @@ fn land(
             text::character_at(&line.text, position.offset, grid),
             language,
         ),
-        _ => text::text_segments(content, line.language_at(0)),
+        TextUnit::Word
+        | TextUnit::Line
+        | TextUnit::Sentence
+        | TextUnit::Paragraph
+        | TextUnit::Page
+        | TextUnit::Document => text::text_segments(content, line.language_at(0)),
     };
     let segments = match edge {
         Some(edge) => with_edge(edge, segments),

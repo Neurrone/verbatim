@@ -94,16 +94,61 @@ fn route(held: &mut Held, at_us: u64, input: &QueueInput) -> Vec<String> {
                             group: target.group,
                             extra: target.extra,
                         }),
-                        _ => None,
+                        verbatim_model::batch::Subject::Kept { .. }
+                        | verbatim_model::batch::Subject::Msaa { .. }
+                        | verbatim_model::batch::Subject::Route(_)
+                        | verbatim_model::batch::Subject::Window { .. }
+                        | verbatim_model::batch::Subject::Focus
+                        | verbatim_model::batch::Subject::Result(_)
+                        | verbatim_model::batch::Subject::Item { .. } => None,
                     },
-                    _ => None,
+                    verbatim_model::batch::Op::Read { .. }
+                    | verbatim_model::batch::Op::Test { .. }
+                    | verbatim_model::batch::Op::Related { .. }
+                    | verbatim_model::batch::Op::Ancestors { .. }
+                    | verbatim_model::batch::Op::Descendants { .. }
+                    | verbatim_model::batch::Op::IsOneOf { .. }
+                    | verbatim_model::batch::Op::Activate { .. }
+                    | verbatim_model::batch::Op::Follow(_)
+                    | verbatim_model::batch::Op::FocusRead { .. }
+                    | verbatim_model::batch::Op::Caret { .. }
+                    | verbatim_model::batch::Op::ReadText { .. }
+                    | verbatim_model::batch::Op::ReadRange { .. }
+                    | verbatim_model::batch::Op::CompareSelection { .. }
+                    | verbatim_model::batch::Op::Select { .. }
+                    | verbatim_model::batch::Op::Locate { .. }
+                    | verbatim_model::batch::Op::MoveBySentence { .. }
+                    | verbatim_model::batch::Op::WaitForCaret { .. }
+                    | verbatim_model::batch::Op::Visible { .. }
+                    | verbatim_model::batch::Op::Move { .. }
+                    | verbatim_model::batch::Op::FindText { .. }
+                    | verbatim_model::batch::Op::ReadColours { .. } => None,
                 });
                 format!("send {:?} Follow {node:?}", to.reader)
             }
             verbatim_model::request::Question::Batch(batch) if batch.reads_focus_first() => {
                 let known = batch.steps.iter().find_map(|step| match &step.op {
                     verbatim_model::batch::Op::FocusRead { known, .. } => Some(known.len()),
-                    _ => None,
+                    verbatim_model::batch::Op::Read { .. }
+                    | verbatim_model::batch::Op::Test { .. }
+                    | verbatim_model::batch::Op::Related { .. }
+                    | verbatim_model::batch::Op::Ancestors { .. }
+                    | verbatim_model::batch::Op::Descendants { .. }
+                    | verbatim_model::batch::Op::IsOneOf { .. }
+                    | verbatim_model::batch::Op::Activate { .. }
+                    | verbatim_model::batch::Op::Follow(_)
+                    | verbatim_model::batch::Op::Caret { .. }
+                    | verbatim_model::batch::Op::ReadText { .. }
+                    | verbatim_model::batch::Op::ReadRange { .. }
+                    | verbatim_model::batch::Op::CompareSelection { .. }
+                    | verbatim_model::batch::Op::Select { .. }
+                    | verbatim_model::batch::Op::Locate { .. }
+                    | verbatim_model::batch::Op::MoveBySentence { .. }
+                    | verbatim_model::batch::Op::WaitForCaret { .. }
+                    | verbatim_model::batch::Op::Visible { .. }
+                    | verbatim_model::batch::Op::Move { .. }
+                    | verbatim_model::batch::Op::FindText { .. }
+                    | verbatim_model::batch::Op::ReadColours { .. } => None,
                 });
                 format!(
                     "send {:?} CurrentFocus known {}",
@@ -122,7 +167,16 @@ fn route(held: &mut Held, at_us: u64, input: &QueueInput) -> Vec<String> {
                 .collect::<Vec<_>>()
                 .join(" "),
         ),
-        _ => None,
+        Said::Queue(_)
+        | Said::DropExpiredSpeech(_)
+        | Said::PlayEarcon(_)
+        | Said::CopyToClipboard(_)
+        | Said::KeepDisplayOn(_)
+        | Said::SettingsChanged(_)
+        | Said::ForKey(..)
+        | Said::ReadClock { .. }
+        | Said::Show(_)
+        | Said::Observed(_) => None,
     })
     .collect()
 }

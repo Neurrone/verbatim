@@ -203,7 +203,10 @@ fn stand_in(args: &[String]) -> ! {
                     write_message(&mut messages, &ListenerToCore::IdleAnswer { round })
                         .expect("a message is written");
                 }
-                _ => {}
+                CoreToListener::ApplicationExited { .. }
+                | CoreToListener::Request(_)
+                | CoreToListener::Cancel(_)
+                | CoreToListener::ElementsHeld { .. } => {}
             }
         }
     }
@@ -250,7 +253,10 @@ fn stand_in(args: &[String]) -> ! {
                     }
                 }
             }
-            _ => {}
+            CoreToOutpost::NodesHeld { .. }
+            | CoreToOutpost::Assign { .. }
+            | CoreToOutpost::Request(_)
+            | CoreToOutpost::WindowDestroyed(_) => {}
         }
     }
 }
@@ -396,13 +402,27 @@ impl Reducer {
                         format!("{from}: {name}")
                     }
                     OutpostToCore::Ready { .. } => format!("{from}: ready"),
-                    other => format!("{from}: {other:?}"),
+                    other @ (OutpostToCore::Pong { .. }
+                    | OutpostToCore::TargetExited
+                    | OutpostToCore::SpareReady { .. }
+                    | OutpostToCore::IdleAnswer { .. }
+                    | OutpostToCore::Tell(_)
+                    | OutpostToCore::Answer(_)
+                    | OutpostToCore::Hung(_)) => format!("{from}: {other:?}"),
                 }
             }
             OutpostMessage::Ended {
                 outpost, reason, ..
             } => format!("{} ended: {reason}", self.names[&outpost]),
-            other => format!("{other:?}"),
+            other @ (OutpostMessage::SpareReady { .. }
+            | OutpostMessage::ListenerStarted { .. }
+            | OutpostMessage::ListenerEnded { .. }
+            | OutpostMessage::Listener { .. }
+            | OutpostMessage::Pong { .. }
+            | OutpostMessage::LaunchFailed { .. }
+            | OutpostMessage::ApplicationExited { .. }
+            | OutpostMessage::Frame(_)
+            | OutpostMessage::IdleQueried { .. }) => format!("{other:?}"),
         }
     }
 

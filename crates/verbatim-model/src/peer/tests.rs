@@ -720,7 +720,37 @@ fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> 
                 answer.value = Some(PropertyValue::RuntimeId(RuntimeId(runtime_id.to_vec())));
             }
             PropertyId::MsaaAddress => answer.value = held.map(PropertyValue::MsaaAddress),
-            _ => {}
+            PropertyId::Name
+            | PropertyId::Role
+            | PropertyId::Value
+            | PropertyId::States
+            | PropertyId::Description
+            | PropertyId::KeyboardShortcut
+            | PropertyId::PositionInSet
+            | PropertyId::SetSize
+            | PropertyId::Level
+            | PropertyId::Rect
+            | PropertyId::ClassName
+            | PropertyId::AutomationId
+            | PropertyId::NativeWindow
+            | PropertyId::Process
+            | PropertyId::HasKeyboardFocus
+            | PropertyId::HasTextPattern
+            | PropertyId::RangeValue
+            | PropertyId::Cell
+            | PropertyId::TableCounts
+            | PropertyId::TextSummary
+            | PropertyId::ValueFromSelection
+            | PropertyId::Suggestions
+            | PropertyId::HasValuePattern
+            | PropertyId::WindowClass
+            | PropertyId::ComboBoxList
+            | PropertyId::ParentAutomationId
+            | PropertyId::ChildCount
+            | PropertyId::FocusedWithin
+            | PropertyId::WindowShown
+            | PropertyId::IsContent
+            | PropertyId::UiaProvider => {}
         }
     }
     let ask = step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node();
@@ -899,7 +929,26 @@ fn a_question_after_a_key_begins_with_its_watch_about_the_subject_given() {
     assert_eq!(format!("{kinds:?}"), "[WaitForCaret, Caret]");
     let watched = match &prepared.steps[0] {
         batch::Op::WaitForCaret(watch) => encoded(&watch.subject),
-        other => panic!("{other:?}"),
+        other @ (batch::Op::Read(_)
+        | batch::Op::Test(_)
+        | batch::Op::Related(_)
+        | batch::Op::Ancestors(_)
+        | batch::Op::Descendants(_)
+        | batch::Op::IsOneOf(_)
+        | batch::Op::Activate(_)
+        | batch::Op::TakeFocus(_)
+        | batch::Op::Caret(_)
+        | batch::Op::ReadText(_)
+        | batch::Op::ReadRange(_)
+        | batch::Op::CompareSelection(_)
+        | batch::Op::Select(_)
+        | batch::Op::Locate(_)
+        | batch::Op::MoveBySentence(_)
+        | batch::Op::Visible(_)
+        | batch::Op::Move(_)
+        | batch::Op::FindText(_)
+        | batch::Op::ReadColours(_)
+        | batch::Op::ComparePoints(_)) => panic!("{other:?}"),
     };
     assert_eq!(watched, encoded(&Subject::from(&node)));
 }

@@ -1539,7 +1539,12 @@ pub fn run_pipe(
                         return Ok(Serving::Stop);
                     }
                 },
-                command => outpost.handle_command(&command),
+                command @ (CoreToOutpost::Ping { .. }
+                | CoreToOutpost::NodesHeld { .. }
+                | CoreToOutpost::IdleQuery { .. }
+                | CoreToOutpost::Request(_)
+                | CoreToOutpost::Cancel(_)
+                | CoreToOutpost::WindowDestroyed(_)) => outpost.handle_command(&command),
             }
             Ok(Serving::Continue)
         })

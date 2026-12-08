@@ -108,7 +108,9 @@ impl Step {
         match self {
             Step::Press(key) => format!("Step::Press(K::{key:?})"),
             Step::Release(key) => format!("Step::Release(K::{key:?})"),
-            other => format!("Step::{other:?}"),
+            other @ (Step::PassOn | Step::NextPermit | Step::Pause) => {
+                format!("Step::{other:?}")
+            }
         }
     }
 }
@@ -228,7 +230,7 @@ impl World {
                 .rev()
                 .find_map(|&(_, sent)| match sent {
                     Sent::Transition(sent, pressed) if sent == key => Some(pressed),
-                    _ => None,
+                    Sent::Held(_) | Sent::Transition(..) | Sent::Mask(_) => None,
                 })
                 .unwrap_or_else(|| self.app_down.contains(&key))
         };

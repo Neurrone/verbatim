@@ -1223,7 +1223,7 @@ impl TerminalReader {
                         | NewRow::Rewritten { from, .. } => {
                             previous.row(*from).and_then(|row| row.colours.clone())
                         }
-                        _ => None,
+                        NewRow::New | NewRow::Returned { .. } | NewRow::Shown => None,
                     },
                     line: None,
                 })
@@ -1929,7 +1929,11 @@ impl TerminalReader {
         }
         let unit = keys.kinds.iter().rev().find_map(|kind| match kind {
             KeyKind::Caret(unit) => Some(*unit),
-            _ => None,
+            KeyKind::Typed(_)
+            | KeyKind::Enter
+            | KeyKind::Forget
+            | KeyKind::Delete
+            | KeyKind::Other => None,
         });
         let line_key = keys.kinds.contains(&KeyKind::Caret(Unit::Line));
         let deleted = keys.kinds.last() == Some(&KeyKind::Delete);
@@ -1951,7 +1955,11 @@ impl TerminalReader {
             .iter()
             .filter_map(|kind| match kind {
                 KeyKind::Typed(text) => Some(text.as_str()),
-                _ => None,
+                KeyKind::Caret(_)
+                | KeyKind::Enter
+                | KeyKind::Forget
+                | KeyKind::Delete
+                | KeyKind::Other => None,
             })
             .collect();
         // Typing not yet shown.
@@ -2183,7 +2191,7 @@ impl TerminalReader {
                     self.word_at(&caret.text, column.saturating_sub(1))
                 }
             }
-            _ => character_at(&caret.text, column),
+            Unit::Character | Unit::Line => character_at(&caret.text, column),
         };
         Speech::Caret {
             row: caret.line,

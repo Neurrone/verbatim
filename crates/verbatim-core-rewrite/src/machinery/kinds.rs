@@ -37,7 +37,42 @@ impl Kind {
         match tell.kind {
             EventKind::UiaFocus | EventKind::MsaaFocus if dropped => Self::Other,
             EventKind::UiaFocus | EventKind::MsaaFocus => Self::Focus,
-            _ => Self::Event(teller, tell.merge_key()),
+            EventKind::Foreground
+            | EventKind::ShellForeground
+            | EventKind::MenuStart
+            | EventKind::MenuEnd
+            | EventKind::PopupStart
+            | EventKind::PopupEnd
+            | EventKind::SwitchEnd
+            | EventKind::DesktopSwitch
+            | EventKind::Alert
+            | EventKind::NameChange
+            | EventKind::ValueChange
+            | EventKind::StateChange
+            | EventKind::DescriptionChange
+            | EventKind::Selection
+            | EventKind::SelectionAdd
+            | EventKind::SelectionRemove
+            | EventKind::SelectionWithin
+            | EventKind::Show
+            | EventKind::Hide
+            | EventKind::Destroy
+            | EventKind::SystemCaret
+            | EventKind::UiaMenuOpened
+            | EventKind::UiaElementSelected
+            | EventKind::UiaWindowOpened
+            | EventKind::UiaNotification
+            | EventKind::UiaProgress
+            | EventKind::UiaPropertyChanged
+            | EventKind::UiaTextChanged
+            | EventKind::UiaTextSelectionChanged
+            | EventKind::ConsoleCaret
+            | EventKind::ConsoleUpdateRegion
+            | EventKind::ConsoleUpdateSimple
+            | EventKind::ConsoleUpdateScroll
+            | EventKind::ConsoleLayout
+            | EventKind::TerminalChanged
+            | EventKind::HungWindow => Self::Event(teller, tell.merge_key()),
         }
     }
 

@@ -400,7 +400,26 @@ fn a_tab_after_a_retake_that_kept_the_old_dialog_entry_says_the_button() {
         .flat_map(|(_, batch)| batch.steps)
         .find_map(|step| match step.op {
             verbatim_model::batch::Op::FocusRead { known, .. } => Some(known),
-            _ => None,
+            verbatim_model::batch::Op::Read { .. }
+            | verbatim_model::batch::Op::Test { .. }
+            | verbatim_model::batch::Op::Related { .. }
+            | verbatim_model::batch::Op::Ancestors { .. }
+            | verbatim_model::batch::Op::Descendants { .. }
+            | verbatim_model::batch::Op::IsOneOf { .. }
+            | verbatim_model::batch::Op::Activate { .. }
+            | verbatim_model::batch::Op::Follow(_)
+            | verbatim_model::batch::Op::Caret { .. }
+            | verbatim_model::batch::Op::ReadText { .. }
+            | verbatim_model::batch::Op::ReadRange { .. }
+            | verbatim_model::batch::Op::CompareSelection { .. }
+            | verbatim_model::batch::Op::Select { .. }
+            | verbatim_model::batch::Op::Locate { .. }
+            | verbatim_model::batch::Op::MoveBySentence { .. }
+            | verbatim_model::batch::Op::WaitForCaret { .. }
+            | verbatim_model::batch::Op::Visible { .. }
+            | verbatim_model::batch::Op::Move { .. }
+            | verbatim_model::batch::Op::FindText { .. }
+            | verbatim_model::batch::Op::ReadColours { .. } => None,
         })
     else {
         panic!("the Tab's MSAA run is out");
@@ -454,7 +473,17 @@ fn the_silent_retake_tells_speech_the_focus_s_new_node() {
                 now.focus.id,
                 now.replaced.iter().map(|key| key.id).collect::<Vec<_>>(),
             )),
-            _ => None,
+            verbatim_model::Effect::Speak(..)
+            | verbatim_model::Effect::StopSpeech
+            | verbatim_model::Effect::Queue(_)
+            | verbatim_model::Effect::PlayEarcon(_)
+            | verbatim_model::Effect::CopyToClipboard(_)
+            | verbatim_model::Effect::KeepDisplayOn(_)
+            | verbatim_model::Effect::SettingsChanged(_)
+            | verbatim_model::Effect::ForKey(..)
+            | verbatim_model::Effect::ReadClock { .. }
+            | verbatim_model::Effect::Show(_)
+            | verbatim_model::Effect::Observed(_) => None,
         })
         .collect();
     // The ended nodes of the focus and its line are the same objects as

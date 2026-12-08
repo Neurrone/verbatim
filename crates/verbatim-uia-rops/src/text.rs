@@ -239,7 +239,19 @@ pub(crate) fn language(value: Option<&Value>) -> Option<String> {
     match value? {
         Value::Int(lcid) => verbatim_uia::text::locale_name(u32::try_from(*lcid).ok()?),
         Value::Uint(lcid) => verbatim_uia::text::locale_name(*lcid),
-        _ => None,
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int64(_)
+        | Value::Double(_)
+        | Value::Char(_)
+        | Value::String(_)
+        | Value::Point { .. }
+        | Value::Rect { .. }
+        | Value::IntArray(_)
+        | Value::Element(_)
+        | Value::TextRange(_)
+        | Value::Array(_)
+        | Value::Other(_) => None,
     }
 }
 

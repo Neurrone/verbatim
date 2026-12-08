@@ -77,10 +77,14 @@ fn dispatched(effects: &[Effect]) -> Vec<(Request, String)> {
                         "forget {:?}",
                         windows.iter().map(|window| window.0).collect::<Vec<_>>()
                     ),
-                    _ => "other".to_owned(),
+                    Work::Drop | Work::Watch(_) => "other".to_owned(),
                 },
             )),
-            _ => None,
+            Effect::Send(_)
+            | Effect::Release { .. }
+            | Effect::Unpark(_)
+            | Effect::Abandon { .. }
+            | Effect::Settled => None,
         })
         .collect()
 }
@@ -92,9 +96,20 @@ fn answers(effects: &[Effect]) -> Vec<Answer> {
         .filter_map(|effect| match effect {
             Effect::Send(message) => match &**message {
                 OutpostToCore::Answer(answer) => Some(answer.clone()),
-                _ => None,
+                OutpostToCore::Ready { .. }
+                | OutpostToCore::Pong { .. }
+                | OutpostToCore::Fault { .. }
+                | OutpostToCore::TargetExited
+                | OutpostToCore::SpareReady { .. }
+                | OutpostToCore::IdleAnswer { .. }
+                | OutpostToCore::Tell(_)
+                | OutpostToCore::Hung(_) => None,
             },
-            _ => None,
+            Effect::Dispatch(_)
+            | Effect::Release { .. }
+            | Effect::Unpark(_)
+            | Effect::Abandon { .. }
+            | Effect::Settled => None,
         })
         .collect()
 }

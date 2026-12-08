@@ -122,7 +122,10 @@ impl<L: Logic> Core<L> {
                         application.stage = Stage::Ready(running);
                         true
                     }
-                    _ => false,
+                    Stage::Launching
+                    | Stage::Starting(_)
+                    | Stage::Ready(_)
+                    | Stage::WaitingOut { .. } => false,
                 },
                 None => false,
             },

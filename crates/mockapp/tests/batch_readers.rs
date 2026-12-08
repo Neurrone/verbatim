@@ -58,7 +58,10 @@ fn batch(steps: Vec<Step>) -> Batch {
 fn steps(outcome: Outcome) -> Vec<StepOutcome> {
     match outcome {
         Outcome::Result(Reply::Steps(steps)) => steps,
-        other => panic!("a batch's steps, not {other:?}"),
+        other @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => panic!("a batch's steps, not {other:?}"),
     }
 }
 
@@ -68,7 +71,11 @@ fn read_order(outcome: &StepOutcome) -> Vec<PropertyId> {
         StepOutcome::Done(Done::Test(Tested { node, .. })) => {
             node.values.0.iter().map(|answer| answer.id).collect()
         }
-        other => panic!("a test's result, not {other:?}"),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed
+        | StepOutcome::Skipped) => panic!("a test's result, not {other:?}"),
     }
 }
 
@@ -415,7 +422,11 @@ fn a_run_of_text_steps_is_one_program_with_its_formatting() {
     let read_steps = steps(answer.outcome);
     let chunk = |outcome: &StepOutcome| match outcome {
         StepOutcome::Done(Done::ReadText(read)) => read.chunks[0].clone(),
-        other => panic!("a read's chunks, not {other:?}"),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed
+        | StepOutcome::Skipped) => panic!("a read's chunks, not {other:?}"),
     };
     let word = chunk(&read_steps[1]);
     assert_eq!(word.text, "alpha ");

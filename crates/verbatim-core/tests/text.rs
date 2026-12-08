@@ -230,7 +230,9 @@ fn heard_of(effect: Effect) -> Option<Heard> {
         Effect::Queue(QueueEffect::SendStrokes(sent)) => Some(Heard::Strokes(sent.len())),
         Effect::Queue(QueueEffect::Cancel { .. }) => Some(Heard::Cancelled),
         Effect::Observed(_) | Effect::Queue(_) => None,
-        other => panic!("an effect these tests do not expect: {other:?}"),
+        other @ (Effect::PlayEarcon(_) | Effect::ReadClock { .. } | Effect::Show(_)) => {
+            panic!("an effect these tests do not expect: {other:?}")
+        }
     }
 }
 
@@ -291,7 +293,11 @@ impl Text {
             .into_iter()
             .filter_map(|heard| match heard {
                 desk::Heard::Say(_, segments) => Some(segments),
-                _ => None,
+                desk::Heard::Expire(_)
+                | desk::Heard::Stop
+                | desk::Heard::Earcon(_)
+                | desk::Heard::Sent(..)
+                | desk::Heard::Copied(_) => None,
             })
             .collect()
     }
@@ -343,7 +349,17 @@ impl Text {
             }
             let own = match &effect {
                 Effect::ForKey(_, effect) => effect.as_ref(),
-                effect => effect,
+                effect @ (Effect::Speak(..)
+                | Effect::StopSpeech
+                | Effect::Queue(_)
+                | Effect::DropExpiredSpeech(_)
+                | Effect::PlayEarcon(_)
+                | Effect::CopyToClipboard(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)
+                | Effect::Observed(_)) => effect,
             };
             if let Effect::Speak(_, key) = own {
                 self.stamps.push(*key);
@@ -745,7 +761,11 @@ fn unit_at(line: &TextChunk, unit: TextUnit) -> TextChunk {
             });
             &rest[..end]
         }
-        _ => {
+        TextUnit::Line
+        | TextUnit::Sentence
+        | TextUnit::Paragraph
+        | TextUnit::Page
+        | TextUnit::Document => {
             return TextChunk {
                 unit,
                 offset: 0,
@@ -779,7 +799,12 @@ fn unit_before(caret: &CaretReport, unit: TextUnit) -> TextChunk {
             .trim_end_matches(' ')
             .rfind(' ')
             .map_or(0, |space| space + 1),
-        _ => at - last.len_utf8(),
+        TextUnit::Character
+        | TextUnit::Line
+        | TextUnit::Sentence
+        | TextUnit::Paragraph
+        | TextUnit::Page
+        | TextUnit::Document => at - last.len_utf8(),
     };
     let from = TextChunk {
         offset: u32::try_from(start).expect("a short line"),
@@ -1707,7 +1732,43 @@ impl Text {
             ReviewCommand::ReviewNextWord => {
                 vec![found(1), text_batches::range_text("x"), landed()]
             }
-            _ => vec![found(0)],
+            ReviewCommand::ReportObject
+            | ReviewCommand::Parent
+            | ReviewCommand::NextSibling
+            | ReviewCommand::PreviousSibling
+            | ReviewCommand::FirstChild
+            | ReviewCommand::ToFocus
+            | ReviewCommand::Activate
+            | ReviewCommand::ReviewTop
+            | ReviewCommand::ReviewPreviousLine
+            | ReviewCommand::ReviewCurrentLine
+            | ReviewCommand::ReviewNextLine
+            | ReviewCommand::ReviewCurrentWord
+            | ReviewCommand::ReviewStartOfLine
+            | ReviewCommand::ReviewPreviousCharacter
+            | ReviewCommand::ReviewCurrentCharacter
+            | ReviewCommand::ReviewNextCharacter
+            | ReviewCommand::ReviewEndOfLine
+            | ReviewCommand::ReviewBottom
+            | ReviewCommand::ReviewPreviousPage
+            | ReviewCommand::ReviewNextPage
+            | ReviewCommand::ReviewSelectionStart
+            | ReviewCommand::ReviewSelectionEnd
+            | ReviewCommand::SayAllFromReview
+            | ReviewCommand::SayAllFromCaret
+            | ReviewCommand::SetStartMarker
+            | ReviewCommand::MoveToStartMarker
+            | ReviewCommand::SelectThenCopy
+            | ReviewCommand::ToggleFollowCaret
+            | ReviewCommand::ToggleTypedCharacters
+            | ReviewCommand::ToggleTypedWords
+            | ReviewCommand::ToggleReportNewOutput
+            | ReviewCommand::ReportCaretLocation
+            | ReviewCommand::ReportReviewLocation
+            | ReviewCommand::ReportFocus
+            | ReviewCommand::ReportStatusBar
+            | ReviewCommand::PreviousCommandMark
+            | ReviewCommand::NextCommandMark => vec![found(0)],
         };
         self.reply(Reply::Steps(steps))
     }
@@ -2914,7 +2975,11 @@ impl Text {
             .into_iter()
             .filter_map(|heard| match heard {
                 desk::Heard::Say(_, segments) => Some(segments),
-                _ => None,
+                desk::Heard::Expire(_)
+                | desk::Heard::Stop
+                | desk::Heard::Earcon(_)
+                | desk::Heard::Sent(..)
+                | desk::Heard::Copied(_) => None,
             })
             .collect()
     }
@@ -3534,7 +3599,25 @@ fn said_all(heard: Vec<Heard>) -> (Vec<Vec<Said>>, Vec<Heard>) {
             .map(|segment| match segment.content {
                 SegmentContent::Mark(mark) => Said::Mark(mark),
                 SegmentContent::Text(text) => Said::Text(text),
-                other => panic!("say-all speech is marks and text: {other:?}"),
+                other @ (SegmentContent::Label(_)
+                | SegmentContent::Value(_)
+                | SegmentContent::Description(_)
+                | SegmentContent::Shortcut(_)
+                | SegmentContent::Role(_)
+                | SegmentContent::State(_)
+                | SegmentContent::NegatedState(_)
+                | SegmentContent::Position { .. }
+                | SegmentContent::Level(_)
+                | SegmentContent::Row(_)
+                | SegmentContent::Column(_)
+                | SegmentContent::Message(_)
+                | SegmentContent::SpelledCapital(_)
+                | SegmentContent::Character(_)
+                | SegmentContent::CharacterDescription(_)
+                | SegmentContent::Phrase(_)
+                | SegmentContent::Format(_)) => {
+                    panic!("say-all speech is marks and text: {other:?}")
+                }
             })
             .collect();
         assert!(
@@ -4058,7 +4141,11 @@ impl Text {
             .into_iter()
             .filter_map(|heard| match heard {
                 desk::Heard::Say(_, segments) => Some(segments),
-                _ => None,
+                desk::Heard::Expire(_)
+                | desk::Heard::Stop
+                | desk::Heard::Earcon(_)
+                | desk::Heard::Sent(..)
+                | desk::Heard::Copied(_) => None,
             })
             .collect()
     }
@@ -4156,7 +4243,18 @@ fn a_caret_event_in_a_hung_window_holding_attention_plays_the_sound() {
         .into_iter()
         .filter_map(|effect| match effect {
             Effect::Queue(QueueEffect::Send { ask, .. }) => Some(ask.number),
-            _ => None,
+            Effect::Speak(..)
+            | Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect();
     let [read] = asked[..] else {
@@ -4167,7 +4265,17 @@ fn a_caret_event_in_a_hung_window_holding_attention_plays_the_sound() {
         .into_iter()
         .filter_map(|effect| match effect {
             Effect::PlayEarcon(earcon) => Some(earcon),
-            _ => None,
+            Effect::Speak(..)
+            | Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect();
     assert_eq!(earcons, [verbatim_model::Earcon::AppNotResponding]);

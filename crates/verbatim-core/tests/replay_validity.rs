@@ -166,7 +166,26 @@ fn answered(desk: &Desk) -> Vec<u64> {
                 input: QueueInput::Answer { answer, .. },
                 ..
             } => Some(answer.number.0),
-            _ => None,
+            verbatim_model::Input::ToggleKeyPressed { .. }
+            | verbatim_model::Input::Queue { .. }
+            | verbatim_model::Input::Tick
+            | verbatim_model::Input::Settings(_)
+            | verbatim_model::Input::Reported(_)
+            | verbatim_model::Input::UtteranceCancelled { .. }
+            | verbatim_model::Input::UtteranceFailed { .. }
+            | verbatim_model::Input::Started
+            | verbatim_model::Input::Exiting { .. }
+            | verbatim_model::Input::ErrorLogged
+            | verbatim_model::Input::LockKeyToggled { .. }
+            | verbatim_model::Input::ClockRead { .. }
+            | verbatim_model::Input::ClipboardCopied { .. }
+            | verbatim_model::Input::ShellItemGone { .. }
+            | verbatim_model::Input::ShellItemUnclickable { .. }
+            | verbatim_model::Input::ShellItemClickFailed { .. }
+            | verbatim_model::Input::BlockedByMessageBox { .. }
+            | verbatim_model::Input::PreviewSpeech { .. }
+            | verbatim_model::Input::PreviewEarcon(_)
+            | verbatim_model::Input::TerminalTimer { .. } => None,
         })
         .collect()
 }
@@ -810,7 +829,17 @@ fn speech(effects: &[Vec<Effect>]) -> Vec<Vec<String>> {
                     .map(|segment| format!("{:?}", segment.content))
                     .collect(),
             ),
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect()
 }
@@ -934,7 +963,26 @@ fn the_recorded_settings_dialogs_destroys_reach_its_outpost_and_clear_cores_reco
                 input: QueueInput::WindowDestroyed { window, .. },
                 ..
             } => Some(*window),
-            _ => None,
+            verbatim_model::Input::ToggleKeyPressed { .. }
+            | verbatim_model::Input::Queue { .. }
+            | verbatim_model::Input::Tick
+            | verbatim_model::Input::Settings(_)
+            | verbatim_model::Input::Reported(_)
+            | verbatim_model::Input::UtteranceCancelled { .. }
+            | verbatim_model::Input::UtteranceFailed { .. }
+            | verbatim_model::Input::Started
+            | verbatim_model::Input::Exiting { .. }
+            | verbatim_model::Input::ErrorLogged
+            | verbatim_model::Input::LockKeyToggled { .. }
+            | verbatim_model::Input::ClockRead { .. }
+            | verbatim_model::Input::ClipboardCopied { .. }
+            | verbatim_model::Input::ShellItemGone { .. }
+            | verbatim_model::Input::ShellItemUnclickable { .. }
+            | verbatim_model::Input::ShellItemClickFailed { .. }
+            | verbatim_model::Input::BlockedByMessageBox { .. }
+            | verbatim_model::Input::PreviewSpeech { .. }
+            | verbatim_model::Input::PreviewEarcon(_)
+            | verbatim_model::Input::TerminalTimer { .. } => None,
         };
         let before = probed(&state);
         let effects = verbatim_core::reduce(&mut state, &mut runtime, &recorded.arrival);
@@ -1169,7 +1217,18 @@ fn the_recorded_import_dialog_is_said_with_its_text_at_its_show() {
             {
                 Some(ask.number)
             }
-            _ => None,
+            Effect::Speak(..)
+            | Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .expect("the show reads the focus");
     let answered = inputs

@@ -144,7 +144,19 @@ fn colour_of(value: &Value) -> u32 {
     match value {
         Value::Int(colour) => colour.cast_unsigned(),
         Value::Uint(colour) => *colour,
-        _ => NOT_A_NUMBER,
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int64(_)
+        | Value::Double(_)
+        | Value::Char(_)
+        | Value::String(_)
+        | Value::Point { .. }
+        | Value::Rect { .. }
+        | Value::IntArray(_)
+        | Value::Element(_)
+        | Value::TextRange(_)
+        | Value::Array(_)
+        | Value::Other(_) => NOT_A_NUMBER,
     }
 }
 

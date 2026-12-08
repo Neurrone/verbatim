@@ -92,7 +92,37 @@ impl Handler {
             | EventKind::UiaPropertyChanged
             | EventKind::UiaProgress => Self::Native,
             EventKind::UiaNotification => Self::Notification,
-            _ => Self::None,
+            EventKind::MsaaFocus
+            | EventKind::Foreground
+            | EventKind::ShellForeground
+            | EventKind::MenuStart
+            | EventKind::MenuEnd
+            | EventKind::PopupStart
+            | EventKind::PopupEnd
+            | EventKind::SwitchEnd
+            | EventKind::DesktopSwitch
+            | EventKind::Alert
+            | EventKind::NameChange
+            | EventKind::ValueChange
+            | EventKind::StateChange
+            | EventKind::DescriptionChange
+            | EventKind::Selection
+            | EventKind::SelectionAdd
+            | EventKind::SelectionRemove
+            | EventKind::SelectionWithin
+            | EventKind::Show
+            | EventKind::Hide
+            | EventKind::Destroy
+            | EventKind::SystemCaret
+            | EventKind::UiaTextChanged
+            | EventKind::UiaTextSelectionChanged
+            | EventKind::ConsoleCaret
+            | EventKind::ConsoleUpdateRegion
+            | EventKind::ConsoleUpdateSimple
+            | EventKind::ConsoleUpdateScroll
+            | EventKind::ConsoleLayout
+            | EventKind::TerminalChanged
+            | EventKind::HungWindow => Self::None,
         }
     }
 }
@@ -321,7 +351,10 @@ pub fn check(
                 ProviderAnswer::Provider if !listener_provider(&classes, true) => {
                     ProviderAnswer::NoProvider
                 }
-                answer => answer,
+                answer @ (ProviderAnswer::Provider
+                | ProviderAnswer::NoProvider
+                | ProviderAnswer::TimedOut
+                | ProviderAnswer::Failed) => answer,
             };
             let probe = Probe { answer, ..raw };
             record.record(window, probe);
@@ -394,13 +427,19 @@ mod tests {
         fn nearest_window(&mut self) -> Read<Option<isize>> {
             match self.answer(Call::NearestWindow) {
                 Answer::Nearest(nearest) => nearest,
-                answer => panic!("the walk answered {answer:?}"),
+                answer @ (Answer::Class(_)
+                | Answer::Provider(_)
+                | Answer::Focus(_)
+                | Answer::Parent(_)) => panic!("the walk answered {answer:?}"),
             }
         }
         fn classes(&mut self, window: isize) -> WindowClasses {
             match self.answer(Call::Classes(window)) {
                 Answer::Class(classes) => classes,
-                answer => panic!("the classes answered {answer:?}"),
+                answer @ (Answer::Nearest(_)
+                | Answer::Provider(_)
+                | Answer::Focus(_)
+                | Answer::Parent(_)) => panic!("the classes answered {answer:?}"),
             }
         }
         fn probe(&mut self, window: isize) -> Probe {
@@ -415,7 +454,10 @@ mod tests {
                     },
                     began_us: self.now_us,
                 },
-                answer => panic!("the probe answered {answer:?}"),
+                answer @ (Answer::Nearest(_)
+                | Answer::Class(_)
+                | Answer::Focus(_)
+                | Answer::Parent(_)) => panic!("the probe answered {answer:?}"),
             }
         }
         fn acceptance(&mut self, _window: isize) {}
@@ -428,7 +470,10 @@ mod tests {
         fn parent_automation_id(&mut self) -> Read<Option<String>> {
             match self.answer(Call::ParentAutomationId) {
                 Answer::Parent(id) => id,
-                answer => panic!("the parent answered {answer:?}"),
+                answer @ (Answer::Nearest(_)
+                | Answer::Class(_)
+                | Answer::Provider(_)
+                | Answer::Focus(_)) => panic!("the parent answered {answer:?}"),
             }
         }
         fn keyboard_focus(&mut self) -> Read<bool> {
@@ -440,7 +485,10 @@ mod tests {
         fn focus(&mut self, call: Call) -> Read<bool> {
             match self.answer(call) {
                 Answer::Focus(focused) => focused,
-                answer => panic!("{call:?} answered {answer:?}"),
+                answer @ (Answer::Nearest(_)
+                | Answer::Class(_)
+                | Answer::Provider(_)
+                | Answer::Parent(_)) => panic!("{call:?} answered {answer:?}"),
             }
         }
     }
@@ -653,7 +701,12 @@ mod tests {
                 run(&check, &mut ProbeRecord::default(), 0, |call| match call {
                     Call::NearestWindow => Answer::Nearest(Read::Answered(Some(5))),
                     Call::Classes(_) => Answer::Class(classes.clone()),
-                    _ => Answer::Focus(Read::Answered(true)),
+                    Call::Probe(_)
+                    | Call::KeptFocus(_)
+                    | Call::Acceptance(_)
+                    | Call::PreviousSibling
+                    | Call::ParentAutomationId
+                    | Call::KeyboardFocus => Answer::Focus(Read::Answered(true)),
                 });
             assert_eq!(
                 calls,
@@ -685,7 +738,11 @@ mod tests {
                 Call::NearestWindow => Answer::Nearest(Read::Answered(Some(5))),
                 Call::Classes(_) => Answer::Class(unlisted()),
                 Call::Probe(_) => Answer::Provider(false),
-                _ => Answer::Focus(Read::Answered(false)),
+                Call::KeptFocus(_)
+                | Call::Acceptance(_)
+                | Call::PreviousSibling
+                | Call::ParentAutomationId
+                | Call::KeyboardFocus => Answer::Focus(Read::Answered(false)),
             })
         };
         let (calls, _, told, _) = checked(&mut record, 1_000);
@@ -757,7 +814,12 @@ mod tests {
         let (calls, _, told, _) = run(&check, &mut record, 1_200, |call| match call {
             Call::NearestWindow => Answer::Nearest(Read::Answered(Some(5))),
             Call::Classes(_) => Answer::Class(unlisted()),
-            _ => Answer::Focus(Read::Answered(true)),
+            Call::Probe(_)
+            | Call::KeptFocus(_)
+            | Call::Acceptance(_)
+            | Call::PreviousSibling
+            | Call::ParentAutomationId
+            | Call::KeyboardFocus => Answer::Focus(Read::Answered(true)),
         });
         assert_eq!(
             calls,
@@ -789,7 +851,11 @@ mod tests {
                 Call::NearestWindow => Answer::Nearest(Read::Answered(Some(5))),
                 Call::Classes(_) => Answer::Class(WindowClasses::new(raw, "#32770")),
                 Call::Probe(_) => Answer::Provider(true),
-                _ => Answer::Focus(Read::Answered(true)),
+                Call::KeptFocus(_)
+                | Call::Acceptance(_)
+                | Call::PreviousSibling
+                | Call::ParentAutomationId
+                | Call::KeyboardFocus => Answer::Focus(Read::Answered(true)),
             });
             assert_eq!(
                 calls,
@@ -837,7 +903,12 @@ mod tests {
             let (calls, _, checked, _) = run(&check, record, now_us, |call| match call {
                 Call::NearestWindow => Answer::Nearest(Read::Answered(Some(5))),
                 Call::Classes(_) => Answer::Class(unlisted()),
-                _ => Answer::Provider(false),
+                Call::Probe(_)
+                | Call::KeptFocus(_)
+                | Call::Acceptance(_)
+                | Call::PreviousSibling
+                | Call::ParentAutomationId
+                | Call::KeyboardFocus => Answer::Provider(false),
             });
             (
                 calls.contains(&Call::Probe(5)),
@@ -863,7 +934,12 @@ mod tests {
                 run(&check, &mut ProbeRecord::default(), 0, |call| match call {
                     Call::NearestWindow => Answer::Nearest(Read::Answered(Some(5))),
                     Call::Classes(_) => Answer::Class(unlisted()),
-                    _ => Answer::Provider(true),
+                    Call::Probe(_)
+                    | Call::KeptFocus(_)
+                    | Call::Acceptance(_)
+                    | Call::PreviousSibling
+                    | Call::ParentAutomationId
+                    | Call::KeyboardFocus => Answer::Provider(true),
                 });
             assert_eq!(
                 calls,
@@ -914,7 +990,11 @@ mod tests {
                     Call::NearestWindow => Answer::Nearest(Read::Answered(Some(5))),
                     Call::Classes(_) => Answer::Class(listed_uia()),
                     Call::PreviousSibling => Answer::Focus(sibling),
-                    _ => Answer::Focus(Read::Answered(true)),
+                    Call::Probe(_)
+                    | Call::KeptFocus(_)
+                    | Call::Acceptance(_)
+                    | Call::ParentAutomationId
+                    | Call::KeyboardFocus => Answer::Focus(Read::Answered(true)),
                 });
             let mut expected = vec![
                 Call::NearestWindow,

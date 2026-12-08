@@ -650,7 +650,11 @@ fn speak_with(
             }
             FromHost::Done(_) => return Ok(Ok(())),
             FromHost::Failed(_, reason) => return Ok(Err(SynthError::Synthesis(reason))),
-            other => return Err(Lost::OutOfTurn(format!("{other:?}"))),
+            other @ (FromHost::Ready(_)
+            | FromHost::Unavailable(_)
+            | FromHost::SettingApplied(_)) => {
+                return Err(Lost::OutOfTurn(format!("{other:?}")));
+            }
         }
         host.handed_back();
     }

@@ -201,7 +201,43 @@ fn word_press(
     let expected = match command {
         ReviewCommand::ReviewPreviousWord => text_batches::previous_word(node(2), here),
         ReviewCommand::ReviewNextWord => text_batches::next_word(node(2), here),
-        _ => text_batches::current_word(node(2), here),
+        ReviewCommand::ReportObject
+        | ReviewCommand::Parent
+        | ReviewCommand::NextSibling
+        | ReviewCommand::PreviousSibling
+        | ReviewCommand::FirstChild
+        | ReviewCommand::ToFocus
+        | ReviewCommand::Activate
+        | ReviewCommand::ReviewTop
+        | ReviewCommand::ReviewPreviousLine
+        | ReviewCommand::ReviewCurrentLine
+        | ReviewCommand::ReviewNextLine
+        | ReviewCommand::ReviewCurrentWord
+        | ReviewCommand::ReviewStartOfLine
+        | ReviewCommand::ReviewPreviousCharacter
+        | ReviewCommand::ReviewCurrentCharacter
+        | ReviewCommand::ReviewNextCharacter
+        | ReviewCommand::ReviewEndOfLine
+        | ReviewCommand::ReviewBottom
+        | ReviewCommand::ReviewPreviousPage
+        | ReviewCommand::ReviewNextPage
+        | ReviewCommand::ReviewSelectionStart
+        | ReviewCommand::ReviewSelectionEnd
+        | ReviewCommand::SayAllFromReview
+        | ReviewCommand::SayAllFromCaret
+        | ReviewCommand::SetStartMarker
+        | ReviewCommand::MoveToStartMarker
+        | ReviewCommand::SelectThenCopy
+        | ReviewCommand::ToggleFollowCaret
+        | ReviewCommand::ToggleTypedCharacters
+        | ReviewCommand::ToggleTypedWords
+        | ReviewCommand::ToggleReportNewOutput
+        | ReviewCommand::ReportCaretLocation
+        | ReviewCommand::ReportReviewLocation
+        | ReviewCommand::ReportFocus
+        | ReviewCommand::ReportStatusBar
+        | ReviewCommand::PreviousCommandMark
+        | ReviewCommand::NextCommandMark => text_batches::current_word(node(2), here),
     };
     assert_eq!(batch(state), expected, "{said}");
     let reply = Reply::Steps(steps);

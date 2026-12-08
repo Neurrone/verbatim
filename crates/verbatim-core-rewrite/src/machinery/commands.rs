@@ -650,7 +650,7 @@ pub fn resolve(core: &Core, gesture: &GestureId) -> Resolved {
 pub const fn unmapped(vk: u16) -> Refused {
     match unbound(Gate::NOW) {
         Refused::Unbound if is_modifier_key(vk) => Refused::Passes,
-        refused => refused,
+        refused @ (Refused::Unbound | Refused::Passes | Refused::Described) => refused,
     }
 }
 

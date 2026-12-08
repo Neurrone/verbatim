@@ -117,7 +117,7 @@ pub fn watched(tell: Tell) -> Job {
         let identity = tell.identity();
         let element = match tell.object {
             Told::Element { token, .. } => identity.map(|identity| (token, identity)),
-            _ => None,
+            Told::Followed { .. } | Told::Node(_) | Told::Msaa(_) => None,
         };
         cx.change(move |core| core.features.probe.tell(tell.kind, element));
         Ok(())

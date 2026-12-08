@@ -511,7 +511,7 @@ fn chosen<'a, B>(
 ) -> (&'a Set<B>, bool) {
     match answers.get(named.text) {
         Got::Done(_) => (named, true),
-        _ => (fallback, false),
+        Got::Refused(_) | Got::NotThere(_) | Got::Failed | Got::Skipped => (fallback, false),
     }
 }
 
@@ -787,7 +787,25 @@ fn hints(batch: &Batch) -> Hints {
                     hints.start.get_or_insert(anchor);
                 }
             }
-            _ => {}
+            Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. } => {}
         }
     }
     hints
@@ -1127,7 +1145,25 @@ mod tests {
                         assert_eq!((*limit, *calls), (20, 100));
                         i32::from(*read) * if *backward { -1 } else { 1 }
                     }
-                    other => panic!("a search's step, not {other:?}"),
+                    other @ (Op::Read { .. }
+                    | Op::Test { .. }
+                    | Op::Related { .. }
+                    | Op::Ancestors { .. }
+                    | Op::Descendants { .. }
+                    | Op::IsOneOf { .. }
+                    | Op::Activate { .. }
+                    | Op::Follow(_)
+                    | Op::FocusRead { .. }
+                    | Op::Caret { .. }
+                    | Op::ReadText { .. }
+                    | Op::ReadRange { .. }
+                    | Op::CompareSelection { .. }
+                    | Op::Select { .. }
+                    | Op::Locate { .. }
+                    | Op::MoveBySentence { .. }
+                    | Op::WaitForCaret { .. }
+                    | Op::Visible { .. }
+                    | Op::ReadColours { .. }) => panic!("a search's step, not {other:?}"),
                 })
                 .collect::<Vec<_>>()
         };

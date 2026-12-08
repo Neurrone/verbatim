@@ -258,7 +258,23 @@ fn watches_ended(rig: &Rig) -> Vec<(RequestNumber, WatchEnd)> {
     let decisions = rig.decisions.iter();
     let ended = decisions.filter_map(|decision| match decision {
         Decision::WatchEnded(watch, why) => Some((*watch, *why)),
-        _ => None,
+        Decision::Late(_)
+        | Decision::Malformed(..)
+        | Decision::Untaken(_)
+        | Decision::Replaced(_)
+        | Decision::Aborted(..)
+        | Decision::Left(_)
+        | Decision::GaveUp(..)
+        | Decision::NotFocused(_)
+        | Decision::Ended(..)
+        | Decision::Exited(..)
+        | Decision::ManyHeld(..)
+        | Decision::Entry { .. }
+        | Decision::Runs { .. }
+        | Decision::Unmade { .. }
+        | Decision::Refocused(_)
+        | Decision::Unusable(_)
+        | Decision::Defect(_) => None,
     });
     ended.collect()
 }

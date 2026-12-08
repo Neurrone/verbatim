@@ -371,7 +371,7 @@ impl PipeWriter {
                     write,
                     queued,
                 } => (file, write, queued, true),
-                other => {
+                other @ (Writing::Idle { .. } | Writing::Closed | Writing::Failed) => {
                     self.writing = other;
                     return Err(io::Error::other(
                         "a write's completion with no write in flight",
@@ -422,7 +422,7 @@ impl PipeWriter {
                 write,
                 queued,
             },
-            other => other,
+            other @ (Writing::Closing { .. } | Writing::Closed | Writing::Failed) => other,
         };
     }
 
@@ -647,7 +647,7 @@ impl<M, T: From<Arrived<M>>> ReadSet<M, T> {
                     Pipe::Reading {
                         generation: held, ..
                     } if *held == generation => Some(*key),
-                    _ => None,
+                    Pipe::Reading { .. } | Pipe::Cancelled { .. } => None,
                 });
                 if let Some(key) = key
                     && let Some(Pipe::Reading { mut reader, .. }) = self.pipes.remove(&key)

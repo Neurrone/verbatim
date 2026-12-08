@@ -86,7 +86,26 @@ fn asked(state: &Held) -> Option<Vec<NodeId>> {
                 Op::IsOneOf {
                     equal, at_address, ..
                 } => Some(equal.iter().chain(at_address).copied().collect()),
-                _ => None,
+                Op::Read { .. }
+                | Op::Test { .. }
+                | Op::Related { .. }
+                | Op::Ancestors { .. }
+                | Op::Descendants { .. }
+                | Op::Activate { .. }
+                | Op::Follow(_)
+                | Op::FocusRead { .. }
+                | Op::Caret { .. }
+                | Op::ReadText { .. }
+                | Op::ReadRange { .. }
+                | Op::CompareSelection { .. }
+                | Op::Select { .. }
+                | Op::Locate { .. }
+                | Op::MoveBySentence { .. }
+                | Op::WaitForCaret { .. }
+                | Op::Visible { .. }
+                | Op::Move { .. }
+                | Op::FindText { .. }
+                | Op::ReadColours { .. } => None,
             })
         })
 }
@@ -460,7 +479,17 @@ fn a_followed_controller_for_change_reads_whether_suggestions_are_open() {
             .into_iter()
             .filter_map(|effect| match effect {
                 verbatim_model::Effect::PlayEarcon(earcon) => Some(format!("Earcon({earcon:?})")),
-                _ => None,
+                verbatim_model::Effect::Speak(..)
+                | verbatim_model::Effect::StopSpeech
+                | verbatim_model::Effect::Queue(_)
+                | verbatim_model::Effect::DropExpiredSpeech(_)
+                | verbatim_model::Effect::CopyToClipboard(_)
+                | verbatim_model::Effect::KeepDisplayOn(_)
+                | verbatim_model::Effect::SettingsChanged(_)
+                | verbatim_model::Effect::ForKey(..)
+                | verbatim_model::Effect::ReadClock { .. }
+                | verbatim_model::Effect::Show(_)
+                | verbatim_model::Effect::Observed(_) => None,
             })
             .collect();
         assert_eq!(earcons, said, "suggestions read {open:?}");

@@ -1016,7 +1016,42 @@ pub(in crate::machinery) fn dropped_on_arrival(tell: &Tell) -> bool {
     match tell.kind {
         EventKind::UiaFocus => unfocused(tell.checked.as_ref()) || class == Some(Backend::Msaa),
         EventKind::MsaaFocus => class == Some(Backend::Uia),
-        _ => false,
+        EventKind::Foreground
+        | EventKind::ShellForeground
+        | EventKind::MenuStart
+        | EventKind::MenuEnd
+        | EventKind::PopupStart
+        | EventKind::PopupEnd
+        | EventKind::SwitchEnd
+        | EventKind::DesktopSwitch
+        | EventKind::Alert
+        | EventKind::NameChange
+        | EventKind::ValueChange
+        | EventKind::StateChange
+        | EventKind::DescriptionChange
+        | EventKind::Selection
+        | EventKind::SelectionAdd
+        | EventKind::SelectionRemove
+        | EventKind::SelectionWithin
+        | EventKind::Show
+        | EventKind::Hide
+        | EventKind::Destroy
+        | EventKind::SystemCaret
+        | EventKind::UiaMenuOpened
+        | EventKind::UiaElementSelected
+        | EventKind::UiaWindowOpened
+        | EventKind::UiaNotification
+        | EventKind::UiaProgress
+        | EventKind::UiaPropertyChanged
+        | EventKind::UiaTextChanged
+        | EventKind::UiaTextSelectionChanged
+        | EventKind::ConsoleCaret
+        | EventKind::ConsoleUpdateRegion
+        | EventKind::ConsoleUpdateSimple
+        | EventKind::ConsoleUpdateScroll
+        | EventKind::ConsoleLayout
+        | EventKind::TerminalChanged
+        | EventKind::HungWindow => false,
     }
 }
 

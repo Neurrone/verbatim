@@ -88,7 +88,7 @@ pub(crate) async fn run(
             };
             match answers.get(walked) {
                 Got::Done(walked) => Some(Some((place, walked.nodes.clone()))),
-                _ => Some(None),
+                Got::Refused(_) | Got::NotThere(_) | Got::Failed | Got::Skipped => Some(None),
             }
         });
     let due_us = cx.due_in(OTHER_DUE_US);

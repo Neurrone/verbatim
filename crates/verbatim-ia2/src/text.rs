@@ -532,7 +532,7 @@ impl EditText {
             TextUnit::Word => self.word(offset)?,
             TextUnit::Character => self.character(offset)?,
             TextUnit::Document => (0, self.length()?),
-            _ => return Ok(None),
+            TextUnit::Sentence | TextUnit::Page => return Ok(None),
         }))
     }
 }
@@ -702,7 +702,7 @@ impl TextSource for EditText {
                 }
                 Ok(Some((pos, moved)))
             }
-            _ => Ok(None),
+            TextUnit::Sentence | TextUnit::Page | TextUnit::Document => Ok(None),
         }
     }
 

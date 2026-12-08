@@ -141,7 +141,7 @@ impl Watch {
                 baseline,
                 ..
             } if *watched == connection => Ok(baseline),
-            _ => Err(io::Error::other(
+            State::Idle | State::Watching { .. } | State::Abandoned(_) => Err(io::Error::other(
                 "this connection has recorded no windows (RecordWindows) to check against",
             )),
         }

@@ -447,7 +447,18 @@ pub fn patterns(props: &BTreeMap<String, Property>) -> BTreeMap<String, bool> {
         let pattern = name.strip_prefix("Is")?.strip_suffix("Available")?;
         match property.plain {
             Value::Bool(supported) => Some((pattern.replacen("Pattern", "", 1), supported)),
-            _ => None,
+            Value::Empty
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Element(_)
+            | Value::Elements(_)
+            | Value::NotSupported
+            | Value::Mixed
+            | Value::Failed(_)
+            | Value::Other(_) => None,
         }
     });
     named.collect()

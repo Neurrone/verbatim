@@ -252,7 +252,11 @@ pub(crate) async fn run(mut cx: Cx<Entries>, focus: UiaFocus) {
     let kept = (focus.listener, focus.token, true);
     let mut route = match walked(cx, kept, (window, walk), due_us).await {
         Outcome::Result(walked) => walked.route,
-        outcome => {
+        outcome @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_)) => {
             validity::failed_read(&mut cx.facts_mut(), &outcome);
             return;
         }
@@ -284,7 +288,11 @@ pub(crate) async fn run(mut cx: Cx<Entries>, focus: UiaFocus) {
     };
     let read = match outcome {
         Outcome::Result(read) => read,
-        outcome => {
+        outcome @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_)) => {
             validity::failed_read(&mut cx.facts_mut(), &outcome);
             // An outpost that ended took its registrations with it (Table
             // 10, column F).
@@ -344,7 +352,11 @@ async fn afresh(
             super::plain::decide(cx, super::plain::HungRead::Afresh, window, &front, trace);
             return;
         }
-        outcome => {
+        outcome @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_)) => {
             validity::failed_read(&mut cx.facts_mut(), &outcome);
             return;
         }

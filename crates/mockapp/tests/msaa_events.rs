@@ -788,7 +788,13 @@ fn a_parent_window_object_is_still_reached_by_navigation() {
             verbatim_model::batch::StepOutcome::Done(verbatim_model::batch::Done::Related(
                 mut reached,
             )) if reached.len() == 1 => reached.remove(0),
-            other => panic!("the step answered {other:?}"),
+            other @ (verbatim_model::batch::StepOutcome::Done(_)
+            | verbatim_model::batch::StepOutcome::Refused(_)
+            | verbatim_model::batch::StepOutcome::NotThere(_)
+            | verbatim_model::batch::StepOutcome::Failed
+            | verbatim_model::batch::StepOutcome::Skipped) => {
+                panic!("the step answered {other:?}")
+            }
         }
     };
     let window = parent(button);

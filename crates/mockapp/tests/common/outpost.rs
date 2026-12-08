@@ -712,7 +712,15 @@ impl OutpostUnderTest {
     pub fn answer_with_calls(&self, number: RequestNumber) -> (Answer, CallCounts) {
         let answer = match self.next() {
             OutpostToCore::Answer(answer) if answer.number == number => answer,
-            other => panic!("the answer to {number}, not {other:?}"),
+            other @ (OutpostToCore::Ready { .. }
+            | OutpostToCore::Pong { .. }
+            | OutpostToCore::Fault { .. }
+            | OutpostToCore::TargetExited
+            | OutpostToCore::SpareReady { .. }
+            | OutpostToCore::IdleAnswer { .. }
+            | OutpostToCore::Tell(_)
+            | OutpostToCore::Answer(_)
+            | OutpostToCore::Hung(_)) => panic!("the answer to {number}, not {other:?}"),
         };
         (answer, self.calls_of(number))
     }
@@ -1018,7 +1026,13 @@ impl OutpostUnderTest {
                 calls,
                 failed_reads: listener_failed + self.take_failed_reads(),
             },
-            other => panic!("the completion answered {other:?}, not a focus"),
+            other @ (FocusOutcome::Result(_)
+            | FocusOutcome::Refused(_)
+            | FocusOutcome::NotThere
+            | FocusOutcome::NotResponding
+            | FocusOutcome::Ended) => {
+                panic!("the completion answered {other:?}, not a focus")
+            }
         }
     }
 
@@ -1039,7 +1053,9 @@ impl OutpostUnderTest {
         let (reply, calls) = self.candidate((ids, kind), &depth, (sent.clone(), focus_set()));
         let run = match reply {
             FocusReply::Candidate(run) => run,
-            other => panic!("the run answered {other:?}"),
+            other @ (FocusReply::Focus(_)
+            | FocusReply::CandidateSame
+            | FocusReply::HiddenDialog(_)) => panic!("the run answered {other:?}"),
         };
         if let Some(read) = &run.read {
             self.commit_focus(read, &sent);
@@ -1114,7 +1130,10 @@ impl OutpostUnderTest {
                 })
             }
             Outcome::Result(Reply::Steps(steps)) => candidate_reply(&batch, (kind, depth), &steps),
-            other => panic!("the run answered {other:?}"),
+            other @ (Outcome::Refused(_)
+            | Outcome::NotThere
+            | Outcome::NotResponding
+            | Outcome::Ended) => panic!("the run answered {other:?}"),
         };
         (reply, calls)
     }
@@ -1220,7 +1239,7 @@ impl OutpostUnderTest {
             .flat_map(|(_, known)| known.iter())
             .filter_map(|known| match known {
                 KnownAncestor::Node(id) => Some(*id),
-                _ => None,
+                KnownAncestor::Uia(_) | KnownAncestor::Window(_) => None,
             })
             .collect();
         self.release(&line);
@@ -1305,7 +1324,11 @@ impl OutpostUnderTest {
             StepOutcome::Done(Done::Related(mut reached)) if reached.len() == 1 => {
                 (reached.remove(0), calls)
             }
-            other => panic!("the step answered {other:?}, not a node"),
+            other @ (StepOutcome::Done(_)
+            | StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped) => panic!("the step answered {other:?}, not a node"),
         }
     }
 
@@ -1385,7 +1408,11 @@ pub fn only_step(outcome: Outcome) -> StepOutcome {
         Outcome::Result(Reply::Steps(steps)) if steps.len() == 1 => {
             steps.into_iter().next().expect("one step")
         }
-        other => panic!("the batch answered {other:?}, not one step"),
+        other @ (Outcome::Result(_)
+        | Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => panic!("the batch answered {other:?}, not one step"),
     }
 }
 
@@ -1397,7 +1424,11 @@ pub fn only_step(outcome: Outcome) -> StepOutcome {
 pub fn values_read(outcome: Outcome) -> PropertyValues {
     match only_step(outcome) {
         StepOutcome::Done(Done::Read(read)) => read.values,
-        other => panic!("the read answered {other:?}, not the node"),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed
+        | StepOutcome::Skipped) => panic!("the read answered {other:?}, not the node"),
     }
 }
 
@@ -1519,7 +1550,11 @@ impl Focused {
                 calls,
                 failed_reads: 0,
             },
-            other => panic!("the outpost answered {other:?}, not a focus"),
+            other @ (FocusOutcome::Result(_)
+            | FocusOutcome::Refused(_)
+            | FocusOutcome::NotThere
+            | FocusOutcome::NotResponding
+            | FocusOutcome::Ended) => panic!("the outpost answered {other:?}, not a focus"),
         }
     }
 
@@ -2122,7 +2157,9 @@ pub fn focus_outcome(batch: &verbatim_model::batch::Batch, outcome: Outcome) -> 
                 return FocusOutcome::Result(FocusReply::Focus(read));
             }
             StepOutcome::NotThere(_) | StepOutcome::Failed => return FocusOutcome::NotThere,
-            other => panic!("a focus read's step answered {other:?}"),
+            other @ (StepOutcome::Done(_) | StepOutcome::Refused(_) | StepOutcome::Skipped) => {
+                panic!("a focus read's step answered {other:?}")
+            }
         }
     }
     panic!("a focus read's batch answered no read")

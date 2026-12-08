@@ -366,7 +366,11 @@ pub(crate) async fn read_current(cx: &mut Cx<Entries>, read: &CurrentFocus, dept
             super::plain::decide(cx, hung, read.window, &front, (read.trace_id, read.fence));
             return;
         }
-        outcome => {
+        outcome @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_)) => {
             super::validity::failed_read(&mut cx.facts_mut(), &outcome);
             return;
         }

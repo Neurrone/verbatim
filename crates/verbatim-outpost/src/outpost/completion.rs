@@ -199,7 +199,10 @@ fn find(
 fn known_route(context: &RequestContext<'_>, end: &RouteEnd) -> Option<super::focus_path::Route> {
     match end {
         RouteEnd::Known(known) => known_route_to(context, known),
-        _ => None,
+        RouteEnd::ProcessBoundary
+        | RouteEnd::Root
+        | RouteEnd::ContinueFrom(_)
+        | RouteEnd::PlainFrom(_) => None,
     }
 }
 
@@ -452,7 +455,10 @@ pub(super) fn route_focus(
             };
             Some(place)
         }
-        _ => None,
+        RouteEnd::ProcessBoundary
+        | RouteEnd::Root
+        | RouteEnd::ContinueFrom(_)
+        | RouteEnd::PlainFrom(_) => None,
     };
     let parents = route_parents(route).iter().map(parts).collect();
     let value_from_selection = route.read.first().is_some_and(|read| {

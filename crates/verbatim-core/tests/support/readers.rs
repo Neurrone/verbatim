@@ -129,7 +129,16 @@ fn answer_step(op: &Op, found: &Found) -> StepOutcome {
                     (PropertyId::Role, None),
                 ]),
             ),
-            _ => tested(
+            Found::Read(_)
+            | Found::Unfocused
+            | Found::Focused
+            | Found::Same
+            | Found::Role(..)
+            | Found::NotThere
+            | Found::ThroughUia
+            | Found::Walked(..)
+            | Found::Item(..)
+            | Found::Object(_) => tested(
                 false,
                 no_window(),
                 values(&[(PropertyId::WindowShown, Some(PropertyValue::Flag(true)))]),
@@ -147,7 +156,13 @@ fn answer_step(op: &Op, found: &Found) -> StepOutcome {
                 }
                 Found::Read(read) => tested(false, read.focus.read.window, within(focused(read))),
                 Found::Role(..) => tested(false, no_window(), within(None)),
-                _ => gone,
+                Found::NotThere
+                | Found::HiddenDialog(_)
+                | Found::HiddenUnread
+                | Found::ThroughUia
+                | Found::Walked(..)
+                | Found::Item(..)
+                | Found::Object(_) => gone,
             }
         }
         Op::Read {
@@ -178,7 +193,12 @@ fn answer_step(op: &Op, found: &Found) -> StepOutcome {
                     values: only(&PropertyValues::default(), set),
                 }))
             }
-            _ => gone,
+            Found::NotThere
+            | Found::HiddenDialog(_)
+            | Found::HiddenUnread
+            | Found::ThroughUia
+            | Found::Walked(..)
+            | Found::Item(..) => gone,
         },
         Op::Read { set, .. } => match found {
             Found::Walked(element, ..) => StepOutcome::Done(Done::Read(NodeRead {
@@ -190,11 +210,29 @@ fn answer_step(op: &Op, found: &Found) -> StepOutcome {
                 values: only(&read.values, set),
                 ..read.clone()
             })),
-            _ => gone,
+            Found::Read(_)
+            | Found::Unfocused
+            | Found::Focused
+            | Found::Same
+            | Found::Role(..)
+            | Found::NotThere
+            | Found::HiddenDialog(_)
+            | Found::HiddenUnread
+            | Found::ThroughUia => gone,
         },
         Op::IsOneOf { .. } => match found {
             Found::Object(_) => StepOutcome::Done(Done::IsOneOf(None)),
-            _ => gone,
+            Found::Read(_)
+            | Found::Unfocused
+            | Found::Focused
+            | Found::Same
+            | Found::Role(..)
+            | Found::NotThere
+            | Found::HiddenDialog(_)
+            | Found::HiddenUnread
+            | Found::ThroughUia
+            | Found::Walked(..)
+            | Found::Item(..) => gone,
         },
         Op::Ancestors { set, .. } => match found {
             Found::Walked(_, ancestors, end) => StepOutcome::Done(Done::Ancestors(Ancestry {
@@ -207,12 +245,32 @@ fn answer_step(op: &Op, found: &Found) -> StepOutcome {
                     .collect(),
                 end: *end,
             })),
-            _ => gone,
+            Found::Read(_)
+            | Found::Unfocused
+            | Found::Focused
+            | Found::Same
+            | Found::Role(..)
+            | Found::NotThere
+            | Found::HiddenDialog(_)
+            | Found::HiddenUnread
+            | Found::ThroughUia
+            | Found::Item(..)
+            | Found::Object(_) => gone,
         },
         Op::Related { .. } => match found {
             Found::Item(_, None) => StepOutcome::Failed,
             Found::Item(item, Some(_)) => StepOutcome::Done(Done::Related(vec![item.clone()])),
-            _ => gone,
+            Found::Read(_)
+            | Found::Unfocused
+            | Found::Focused
+            | Found::Same
+            | Found::Role(..)
+            | Found::NotThere
+            | Found::HiddenDialog(_)
+            | Found::HiddenUnread
+            | Found::ThroughUia
+            | Found::Walked(..)
+            | Found::Object(_) => gone,
         },
         Op::Descendants { .. } => match found {
             Found::Object(read) => StepOutcome::Done(Done::Descendants(Descended {
@@ -236,17 +294,51 @@ fn answer_step(op: &Op, found: &Found) -> StepOutcome {
                     complete: true,
                 }))
             }
-            _ => gone,
+            Found::Read(_)
+            | Found::Unfocused
+            | Found::Focused
+            | Found::Same
+            | Found::Role(..)
+            | Found::NotThere
+            | Found::HiddenDialog(_)
+            | Found::HiddenUnread
+            | Found::ThroughUia
+            | Found::Walked(..)
+            | Found::Item(..) => gone,
         },
         Op::FocusRead { .. } => match found {
             Found::Read(read) | Found::Role(_, Some(read)) => {
                 StepOutcome::Done(Done::FocusRead(Box::new(read.clone())))
             }
-            _ => gone,
+            Found::Unfocused
+            | Found::Focused
+            | Found::Same
+            | Found::Role(..)
+            | Found::NotThere
+            | Found::HiddenDialog(_)
+            | Found::HiddenUnread
+            | Found::ThroughUia
+            | Found::Walked(..)
+            | Found::Item(..)
+            | Found::Object(_) => gone,
         },
         // A registration moved, whatever was found.
         Op::Follow(_) => StepOutcome::Done(Done::Follow),
-        _ => StepOutcome::Refused(verbatim_model::batch::StepRefusal::Unsupported),
+        Op::Activate { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => {
+            StepOutcome::Refused(verbatim_model::batch::StepRefusal::Unsupported)
+        }
     }
 }
 

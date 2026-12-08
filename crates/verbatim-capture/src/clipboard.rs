@@ -65,7 +65,27 @@ mod tests {
     fn read(clip: &mut Clip, api: &mut Desktop) -> Vec<(u64, Link<String>)> {
         let lines = clip.read(api).into_iter().map(|line| match line {
             Line::Clipboard(line) => (line.t.0, line.text),
-            other => panic!("{other:?}"),
+            other @ (Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Element(_)
+            | Line::Focus(_)
+            | Line::Gone(_)
+            | Line::Msaa(_)
+            | Line::Text(_)
+            | Line::Message(_)
+            | Line::Event(_)
+            | Line::Key(_)
+            | Line::Act(_)
+            | Line::Step(_)
+            | Line::End(_)
+            | Line::Resumed(_)
+            | Line::Reader(_)
+            | Line::Say(_)
+            | Line::Speech(_)) => panic!("{other:?}"),
         });
         lines.collect()
     }

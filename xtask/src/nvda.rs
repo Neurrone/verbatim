@@ -577,7 +577,13 @@ impl Source {
                         Frame::Sound { indication, at_ms } => {
                             lines.push((millis(at_ms), Entry::Sound(indication)));
                         }
-                        _ => {}
+                        Frame::Reply { .. }
+                        | Frame::Error { .. }
+                        | Frame::Event { .. }
+                        | Frame::SpeechStarted { .. }
+                        | Frame::InputHandled { .. }
+                        | Frame::OutpostEnded { .. }
+                        | Frame::SpeechPaused { .. } => {}
                     }
                 }
                 Ok(lines)
@@ -1105,7 +1111,15 @@ fn open_menu() -> io::Result<()> {
         Frame::Error { message, .. } => Err(io::Error::other(format!(
             "Verbatim did not open its menu: {message}"
         ))),
-        _ => Ok(()),
+        Frame::Reply { .. }
+        | Frame::Event { .. }
+        | Frame::Speech { .. }
+        | Frame::SpeechStarted { .. }
+        | Frame::SpeechEnded { .. }
+        | Frame::InputHandled { .. }
+        | Frame::OutpostEnded { .. }
+        | Frame::Sound { .. }
+        | Frame::SpeechPaused { .. } => Ok(()),
     }
 }
 

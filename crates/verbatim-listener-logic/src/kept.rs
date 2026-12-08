@@ -230,7 +230,7 @@ impl<E> KeptElements<E> {
                 );
                 Start::Read(read)
             }
-            other => {
+            other @ (Kept::InRead { .. } | Kept::Read { .. }) => {
                 self.kept.insert(token, other);
                 Start::NotAsked
             }

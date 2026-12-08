@@ -177,7 +177,13 @@ impl Shape {
                 reading: Reading::Units(_),
                 ..
             } => u32::from(*count),
-            _ => 0,
+            Self::Caret { .. }
+            | Self::ReadText { .. }
+            | Self::ReadRange(_)
+            | Self::Select(_)
+            | Self::Visible
+            | Self::Move { .. }
+            | Self::ComparePoints { .. } => 0,
         }
     }
 }

@@ -1248,7 +1248,22 @@ impl Op {
             Self::FindText(step) => {
                 step.read >= 1 && step.limit <= MAX_FIND_MATCHES && step.calls <= MAX_FIND_CALLS
             }
-            _ => true,
+            Self::Read(_)
+            | Self::Test(_)
+            | Self::Related(_)
+            | Self::IsOneOf(_)
+            | Self::Activate(_)
+            | Self::TakeFocus(_)
+            | Self::Caret(_)
+            | Self::ReadRange(_)
+            | Self::CompareSelection(_)
+            | Self::Select(_)
+            | Self::Locate(_)
+            | Self::MoveBySentence(_)
+            | Self::Visible(_)
+            | Self::Move(_)
+            | Self::ReadColours(_)
+            | Self::ComparePoints(_) => true,
         }
     }
 
@@ -1299,7 +1314,20 @@ impl Op {
             Self::ReadRange(step) => range(&step.start, &step.end, step.through.as_ref()),
             Self::Select(step) => range(&step.start, &step.end, step.through.as_ref()),
             Self::ComparePoints(step) => vec![&step.point, &step.than],
-            _ => Vec::new(),
+            Self::Read(_)
+            | Self::Test(_)
+            | Self::Related(_)
+            | Self::Ancestors(_)
+            | Self::Descendants(_)
+            | Self::IsOneOf(_)
+            | Self::Activate(_)
+            | Self::TakeFocus(_)
+            | Self::Caret(_)
+            | Self::CompareSelection(_)
+            | Self::MoveBySentence(_)
+            | Self::WaitForCaret(_)
+            | Self::Visible(_)
+            | Self::ReadColours(_) => Vec::new(),
         }
     }
 }
@@ -1336,7 +1364,25 @@ impl Op {
                     holds &= kind(place) == Some(OpKind::Caret);
                 }
             }
-            _ => {}
+            Op::Read(_)
+            | Op::Test(_)
+            | Op::Related(_)
+            | Op::Ancestors(_)
+            | Op::Descendants(_)
+            | Op::IsOneOf(_)
+            | Op::Activate(_)
+            | Op::TakeFocus(_)
+            | Op::Caret(_)
+            | Op::ReadText(_)
+            | Op::ReadRange(_)
+            | Op::Select(_)
+            | Op::Locate(_)
+            | Op::MoveBySentence(_)
+            | Op::WaitForCaret(_)
+            | Op::Visible(_)
+            | Op::Move(_)
+            | Op::FindText(_)
+            | Op::ComparePoints(_) => {}
         }
         holds
             && points.into_iter().all(|point| match point {

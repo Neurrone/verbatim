@@ -159,7 +159,27 @@ fn test_out(held: &Held) -> Matcher {
                 subject: Subject::Msaa { .. },
                 matcher,
             } => Some(matcher),
-            _ => None,
+            Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. } => None,
         })
         .collect();
     let [test] = &tests[..] else {
@@ -948,7 +968,17 @@ fn pair_in(order: &[Step]) -> (Vec<String>, usize) {
                         .collect::<Vec<_>>()
                         .join(" "),
                 ),
-                _ => {}
+                verbatim_model::Effect::StopSpeech
+                | verbatim_model::Effect::Queue(_)
+                | verbatim_model::Effect::DropExpiredSpeech(_)
+                | verbatim_model::Effect::PlayEarcon(_)
+                | verbatim_model::Effect::CopyToClipboard(_)
+                | verbatim_model::Effect::KeepDisplayOn(_)
+                | verbatim_model::Effect::SettingsChanged(_)
+                | verbatim_model::Effect::ForKey(..)
+                | verbatim_model::Effect::ReadClock { .. }
+                | verbatim_model::Effect::Show(_)
+                | verbatim_model::Effect::Observed(_) => {}
             }
         }
     }
@@ -1001,7 +1031,26 @@ fn with_position_reporting_off_the_read_asks_the_position_and_speech_leaves_it_o
         .flat_map(|(_, batch)| batch.steps)
         .find_map(|step| match step.op {
             Op::FocusRead { set, .. } => Some(set),
-            _ => None,
+            Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::Caret { .. }
+            | Op::ReadText { .. }
+            | Op::ReadRange { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. } => None,
         })
         .expect("the item asked");
     assert!(

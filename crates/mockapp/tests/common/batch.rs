@@ -208,7 +208,7 @@ impl<'a> Shape<'a> {
     pub fn baseline(&mut self, at: &At) -> Before {
         match self.point(at) {
             Point::At(TextPoint::At(position)) => Before::Baseline(position.anchor),
-            _ => panic!("a baseline is a held position"),
+            Point::At(_) | Point::Of(..) => panic!("a baseline is a held position"),
         }
     }
 
@@ -786,7 +786,9 @@ pub fn describe(text: Option<&Text>, answer: &Answer) -> String {
             ),
             Ran::Done(Found::Select) => "selected".to_owned(),
             Ran::Done(Found::Locate(at)) => format!("located {at:?}"),
-            other => format!("{other:?}"),
+            other @ (Ran::Done(_) | Ran::Unrun(_) | Ran::Gone | Ran::TimedOut | Ran::Failed) => {
+                format!("{other:?}")
+            }
         };
         out.push_str(&line);
         out.push('\n');

@@ -119,7 +119,26 @@ impl Step for CaretWatch {
     fn parse(done: Done) -> Result<batch::Waited, Malformed> {
         match done {
             Done::WaitForCaret(waited) => Ok(waited),
-            _ => Err(Malformed::Kind),
+            Done::Read(_)
+            | Done::Test(_)
+            | Done::Related(_)
+            | Done::Ancestors(_)
+            | Done::Descendants(_)
+            | Done::IsOneOf(_)
+            | Done::Activate(_)
+            | Done::TakeFocus(())
+            | Done::Caret(_)
+            | Done::ReadText(_)
+            | Done::ReadRange(_)
+            | Done::CompareSelection(_)
+            | Done::Select(_)
+            | Done::Locate(_)
+            | Done::MoveBySentence(_)
+            | Done::Visible(_)
+            | Done::Move(_)
+            | Done::FindText(_)
+            | Done::ReadColours(_)
+            | Done::ComparePoints(_) => Err(Malformed::Kind),
         }
     }
 }
@@ -228,7 +247,26 @@ impl<S: PropertySet> Step for ReadNode<S> {
     fn parse(done: Done) -> Result<Found<S>, Malformed> {
         match done {
             Done::Read(read) => Found::parse(read),
-            _ => Err(Malformed::Kind),
+            Done::Test(_)
+            | Done::Related(_)
+            | Done::Ancestors(_)
+            | Done::Descendants(_)
+            | Done::IsOneOf(_)
+            | Done::Activate(_)
+            | Done::TakeFocus(())
+            | Done::Caret(_)
+            | Done::ReadText(_)
+            | Done::ReadRange(_)
+            | Done::CompareSelection(_)
+            | Done::Select(_)
+            | Done::Locate(_)
+            | Done::MoveBySentence(_)
+            | Done::WaitForCaret(_)
+            | Done::Visible(_)
+            | Done::Move(_)
+            | Done::FindText(_)
+            | Done::ReadColours(_)
+            | Done::ComparePoints(_) => Err(Malformed::Kind),
         }
     }
 }

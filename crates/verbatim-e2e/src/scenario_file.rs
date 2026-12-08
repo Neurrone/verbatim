@@ -72,7 +72,10 @@ pub(crate) fn document(found: &'static Found) -> io::Result<Option<Document>> {
         .iter()
         .find_map(|fixture| match fixture {
             Fixture::Notepad(text) => Some(text),
-            _ => None,
+            Fixture::TextBox(_)
+            | Fixture::WindowsTerminal
+            | Fixture::ExplorerFolder(_)
+            | Fixture::Mockapp(_) => None,
         });
     text.map(|text| {
         Ok(Document {
@@ -104,7 +107,10 @@ pub(crate) fn open(
         let name = match fixture {
             Fixture::Notepad(_) => found.scenario.name.clone(),
             // No two windows share a title.
-            _ => format!("{}-{}", found.scenario.name, fixture.name()),
+            Fixture::TextBox(_)
+            | Fixture::WindowsTerminal
+            | Fixture::ExplorerFolder(_)
+            | Fixture::Mockapp(_) => format!("{}-{}", found.scenario.name, fixture.name()),
         };
         open_one(found, fixture, &name, scenario, hear)?;
         windows.add(scenario, fixture.name(), harness_marker(&name))?;

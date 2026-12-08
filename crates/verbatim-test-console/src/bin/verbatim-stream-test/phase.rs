@@ -587,7 +587,7 @@ impl Phase {
             (Way::Ink, _) if self.spec.placement != Placement::Header => {
                 let above = match self.spec.placement {
                     Placement::Footer => 2,
-                    _ => 1,
+                    Placement::Header | Placement::Middle => 1,
                 };
                 format!("{}\r\x1b[2K{prompt}\x1b[{above}B\r", up(above)).into_bytes()
             }
@@ -616,7 +616,7 @@ impl Phase {
                 let [first, second] = self.below(status, prompt);
                 let back = match self.spec.placement {
                     Placement::Footer => format!("\x1b[1A\x1b[{}G", cells(prompt) + 1),
-                    _ => String::new(),
+                    Placement::Header | Placement::Middle => String::new(),
                 };
                 format!("\r\n\x1b[J{first}\r\n{second}{back}")
             }

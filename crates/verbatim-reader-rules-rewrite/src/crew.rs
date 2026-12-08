@@ -175,7 +175,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
         };
         let running = match post.stage {
             Stage::Running(number) => Some(number),
-            _ => None,
+            Stage::Idle | Stage::Busy | Stage::Withdrawn(_) => None,
         };
         running
             .into_iter()
@@ -271,7 +271,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
                 self.discard(slot, run);
                 None
             }
-            outcome => Some((slot, outcome)),
+            outcome @ (Outcome::Ran(_) | Outcome::Own(_) | Outcome::Done) => Some((slot, outcome)),
         }
     }
 

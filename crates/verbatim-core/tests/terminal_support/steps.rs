@@ -429,7 +429,22 @@ impl Outpost {
                         .collect(),
                 ))
             }
-            other => panic!("a step the simulated terminal does not answer: {other:?}"),
+            other @ (Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::CompareSelection { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }) => {
+                panic!("a step the simulated terminal does not answer: {other:?}")
+            }
         }
     }
 

@@ -206,7 +206,26 @@ mod tests {
                 format!("msaa {object} {child} at {}", msaa.t0.0)
             }
             Line::Gone(gone) => format!("gone {:?} at {}", gone.what, gone.t.0),
-            other => format!("{other:?}"),
+            other @ (Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Element(_)
+            | Line::Focus(_)
+            | Line::Text(_)
+            | Line::Message(_)
+            | Line::Event(_)
+            | Line::Key(_)
+            | Line::Act(_)
+            | Line::Step(_)
+            | Line::End(_)
+            | Line::Resumed(_)
+            | Line::Reader(_)
+            | Line::Say(_)
+            | Line::Speech(_)
+            | Line::Clipboard(_)) => format!("{other:?}"),
         };
         lines.iter().map(name).collect()
     }

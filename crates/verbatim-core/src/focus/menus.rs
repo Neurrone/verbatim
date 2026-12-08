@@ -129,7 +129,43 @@ pub(crate) async fn slot(mut cx: Cx<Entries>, candidate: Candidate, run_executed
     }
     let end = match candidate.tell.kind {
         EventKind::SwitchEnd => CheckedEnd::Switch,
-        _ => CheckedEnd::MenuOrPopup,
+        EventKind::MsaaFocus
+        | EventKind::Foreground
+        | EventKind::ShellForeground
+        | EventKind::MenuStart
+        | EventKind::MenuEnd
+        | EventKind::PopupStart
+        | EventKind::PopupEnd
+        | EventKind::DesktopSwitch
+        | EventKind::Alert
+        | EventKind::NameChange
+        | EventKind::ValueChange
+        | EventKind::StateChange
+        | EventKind::DescriptionChange
+        | EventKind::Selection
+        | EventKind::SelectionAdd
+        | EventKind::SelectionRemove
+        | EventKind::SelectionWithin
+        | EventKind::Show
+        | EventKind::Hide
+        | EventKind::Destroy
+        | EventKind::SystemCaret
+        | EventKind::UiaFocus
+        | EventKind::UiaMenuOpened
+        | EventKind::UiaElementSelected
+        | EventKind::UiaWindowOpened
+        | EventKind::UiaNotification
+        | EventKind::UiaProgress
+        | EventKind::UiaPropertyChanged
+        | EventKind::UiaTextChanged
+        | EventKind::UiaTextSelectionChanged
+        | EventKind::ConsoleCaret
+        | EventKind::ConsoleUpdateRegion
+        | EventKind::ConsoleUpdateSimple
+        | EventKind::ConsoleUpdateScroll
+        | EventKind::ConsoleLayout
+        | EventKind::TerminalChanged
+        | EventKind::HungWindow => CheckedEnd::MenuOrPopup,
     };
     let check = MenuCheck {
         in_front: InFront::Waiting,
@@ -256,7 +292,11 @@ pub(crate) async fn check(mut cx: Cx<Entries>, check: MenuCheck) {
             super::plain::decide(&mut cx, read, window, &front, (check.trace_id, check.fence));
             return;
         }
-        outcome => {
+        outcome @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_)) => {
             validity::failed_read(&mut cx.facts_mut(), &outcome);
             return;
         }
@@ -325,7 +365,21 @@ pub(crate) fn opening_dropped(
                     .map(|candidate| Entry::Candidate(Box::new(candidate.clone())))
                     .collect(),
             ),
-            other => Item::One(other.clone()),
+            other @ (Entry::UiaFocus(_)
+            | Entry::Candidate(_)
+            | Entry::Menu(_)
+            | Entry::MenuCheck(_)
+            | Entry::CurrentFocus(_)
+            | Entry::MsaaChange(_)
+            | Entry::UiaChange(_)
+            | Entry::Progress(_)
+            | Entry::Caret(_)
+            | Entry::ForegroundMarker { .. }
+            | Entry::Press(_)
+            | Entry::Mark(..)
+            | Entry::SayAllRead(..)
+            | Entry::Announcement(_)
+            | Entry::TerminalSpeech(_)) => Item::One(other.clone()),
         })
         .into_iter()
         .chain(waiting.iter().cloned())

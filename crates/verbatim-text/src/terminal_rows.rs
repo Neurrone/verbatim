@@ -157,7 +157,9 @@ impl ReadStart {
     pub fn rows_above(self) -> Option<u32> {
         match self {
             Self::Counted { rows_above } => Some(rows_above),
-            _ => None,
+            Self::First | Self::HistoryBlock { .. } | Self::Kept | Self::Other | Self::Refused => {
+                None
+            }
         }
     }
 }
@@ -1154,7 +1156,11 @@ impl TerminalMemory {
                         ..shape
                     };
                 }
-                _ => 0,
+                ReadStart::First
+                | ReadStart::Kept
+                | ReadStart::Other
+                | ReadStart::Refused
+                | ReadStart::Counted { .. } => 0,
             };
             let next = Screen::fresh(rows, read, (width, height), asked);
             let outcome = Outcome {
@@ -1231,7 +1237,11 @@ impl TerminalMemory {
                         ..shape
                     };
                 }
-                _ => (all_new(aligned), Lost::MoreThan),
+                ReadStart::First
+                | ReadStart::HistoryBlock { .. }
+                | ReadStart::Kept
+                | ReadStart::Other
+                | ReadStart::Refused => (all_new(aligned), Lost::MoreThan),
             };
             self.drop_aside(&aligned, read);
             let shape = Outcome {
@@ -1338,7 +1348,7 @@ impl TerminalMemory {
                     moved,
                     alone,
                 },
-                other => other,
+                other @ (NewRow::New | NewRow::Returned { .. } | NewRow::Shown) => other,
             })
             .collect();
         let lines = lines(&next.rows)

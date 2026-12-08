@@ -66,7 +66,11 @@ pub(crate) use verbatim_text::terminal_rows::ReadCaret;
 pub(crate) fn answers(model: &TerminalModel, points: &[TextPoint]) -> bool {
     points.iter().all(|point| match point {
         TextPoint::At(position) => place_of(model, position.anchor).is_some(),
-        _ => true,
+        TextPoint::Caret
+        | TextPoint::SelectionStart
+        | TextPoint::SelectionEnd
+        | TextPoint::Start
+        | TextPoint::End => true,
     })
 }
 
@@ -490,7 +494,11 @@ fn byte_at(text: &str, column: usize) -> usize {
 fn lost(at: TextPoint) -> StepOutcome {
     match at {
         TextPoint::At(position) => StepOutcome::NotThere(Missing::Anchor(position.anchor)),
-        _ => StepOutcome::Failed,
+        TextPoint::Caret
+        | TextPoint::SelectionStart
+        | TextPoint::SelectionEnd
+        | TextPoint::Start
+        | TextPoint::End => StepOutcome::Failed,
     }
 }
 
@@ -560,7 +568,11 @@ fn moved(
     let per = match movement.unit {
         TextUnit::Line => 1,
         TextUnit::Page => rows.height().max(1),
-        _ => return Ok(Err(StepOutcome::Refused(StepRefusal::NoSuchUnit))),
+        TextUnit::Character
+        | TextUnit::Word
+        | TextUnit::Sentence
+        | TextUnit::Paragraph
+        | TextUnit::Document => return Ok(Err(StepOutcome::Refused(StepRefusal::NoSuchUnit))),
     };
     let wanted = point.row.saturating_add(
         isize::try_from(movement.count)
@@ -842,7 +854,11 @@ pub(crate) fn mark(
         TextPoint::At(position) => place_of(model, position.anchor)
             .and_then(|place| model.reader.memory().place(place))
             .map(|anchor| anchor.row),
-        _ => None,
+        TextPoint::Caret
+        | TextPoint::SelectionStart
+        | TextPoint::SelectionEnd
+        | TextPoint::Start
+        | TextPoint::End => None,
     };
     let rows = model.reader.memory().rows();
     let len = isize_of(rows.len());

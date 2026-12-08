@@ -218,7 +218,10 @@ impl Shared {
         front.at = Some(at);
         let began = match front.run.waits {
             Waits::Nothing { chain: Some(began) } => began,
-            _ => self.core.now,
+            Waits::Nothing { .. }
+            | Waits::Answer { .. }
+            | Waits::CaretWatch { .. }
+            | Waits::Work { .. } => self.core.now,
         };
         front.run.waits = waits(number, began);
         self.ask_at(about.reader, posed, after(began, HANDLING_DEADLINE));

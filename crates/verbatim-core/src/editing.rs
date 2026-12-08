@@ -142,7 +142,27 @@ fn deleted_text(
                 .find(|range| range.start < offset)
                 .map(|word| proven::text_in(content, word.start..offset).to_owned())
         }
-        _ => None,
+        CaretMotion::PreviousCharacter
+        | CaretMotion::NextCharacter
+        | CaretMotion::PreviousWord
+        | CaretMotion::NextWord
+        | CaretMotion::PreviousLine
+        | CaretMotion::NextLine
+        | CaretMotion::PreviousParagraph
+        | CaretMotion::NextParagraph
+        | CaretMotion::PreviousSentence
+        | CaretMotion::NextSentence
+        | CaretMotion::StartOfLine
+        | CaretMotion::EndOfLine
+        | CaretMotion::PreviousPage
+        | CaretMotion::NextPage
+        | CaretMotion::Top
+        | CaretMotion::Bottom
+        | CaretMotion::Delete
+        | CaretMotion::DeleteWord
+        | CaretMotion::SelectAll
+        | CaretMotion::NewLine
+        | CaretMotion::Other => None,
     }
 }
 
@@ -820,7 +840,9 @@ fn named_text(
     }
     match read {
         NavigatorRead::Copy => vec![Effect::CopyToClipboard(text)],
-        _ => vec![speak_about(trace_id, node, crate::reduce::spelled(&text))],
+        NavigatorRead::Announce | NavigatorRead::Spell => {
+            vec![speak_about(trace_id, node, crate::reduce::spelled(&text))]
+        }
     }
 }
 

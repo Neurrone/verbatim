@@ -263,7 +263,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         let requests = self.requests.values();
         let due = requests.filter_map(|request| match request {
             Request::Waiting(watch, _) => Some(watch.next),
-            _ => None,
+            Request::Looking(..) | Request::Barrier | Request::Following(..) => None,
         });
         due.min()
     }
@@ -395,7 +395,10 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         let requests = self.requests.iter();
         let due = requests.filter_map(|(number, request)| match request {
             Request::Waiting(watch, _) if watch.next <= now => Some(*number),
-            _ => None,
+            Request::Waiting(..)
+            | Request::Looking(..)
+            | Request::Barrier
+            | Request::Following(..) => None,
         });
         for number in due.collect::<Vec<_>>() {
             if let Some(Request::Waiting(mut watch, run)) = self.requests.remove(&number) {

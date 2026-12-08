@@ -2520,7 +2520,11 @@ fn uia_object_steps_cost_exactly() {
             .first()
             .and_then(|read| read.node)
             .expect("a node reached"),
-        other => panic!("the step answered {other:?}"),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed
+        | StepOutcome::Skipped) => panic!("the step answered {other:?}"),
     };
     let (list, _) = step(Op::Related {
         subject: Subject::Node(one),
@@ -3708,7 +3712,12 @@ fn text_node(
                 other => panic!("the focus read: {other:?}"),
             }
         }
-        other => panic!("a batch's steps, not {other:?}"),
+        other @ (verbatim_model::request::Outcome::Refused(_)
+        | verbatim_model::request::Outcome::NotThere
+        | verbatim_model::request::Outcome::NotResponding
+        | verbatim_model::request::Outcome::Ended) => {
+            panic!("a batch's steps, not {other:?}")
+        }
     }
 }
 

@@ -127,7 +127,7 @@ impl Fake {
             TextUnit::Paragraph => Some(self.paragraphs()),
             TextUnit::Word => Some(self.words()),
             TextUnit::Character => Some((0..self.text.len()).map(|i| (i, i + 1)).collect()),
-            _ => None,
+            TextUnit::Sentence | TextUnit::Page | TextUnit::Document => None,
         }
     }
 

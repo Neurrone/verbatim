@@ -218,7 +218,33 @@ fn replay(name: &str) -> Replayed {
                 QueueInput::Answer { from, answer } if from.reader == Reader::Listener => {
                     listener.answered(answer.number.0, now_us);
                 }
-                _ => {}
+                QueueInput::Tell { .. }
+                | QueueInput::Answer { .. }
+                | QueueInput::RefusedHung(_)
+                | QueueInput::InFront { .. }
+                | QueueInput::HangCheck { .. }
+                | QueueInput::Foreground(_)
+                | QueueInput::ReaderReady(_)
+                | QueueInput::ReaderEnded(_)
+                | QueueInput::WindowDestroyed { .. }
+                | QueueInput::WindowHung { .. }
+                | QueueInput::Due { .. }
+                | QueueInput::Ignored(_)
+                | QueueInput::Press(_)
+                | QueueInput::MarkReached(_)
+                | QueueInput::Deferred { .. }
+                | QueueInput::Alt { .. }
+                | QueueInput::StrokesReset
+                | QueueInput::Exit
+                | QueueInput::AskOutside { .. }
+                | QueueInput::WithdrawOutside(_)
+                | QueueInput::Lock(_)
+                | QueueInput::Process(_)
+                | QueueInput::SpeechCut { .. }
+                | QueueInput::UtteranceCancelled { .. }
+                | QueueInput::UtteranceFailed { .. }
+                | QueueInput::TerminalDue { .. }
+                | QueueInput::LockKeyRead { .. } => {}
             }
         }
         for effect in reduce(&mut state, &mut runtime, &arrival) {
@@ -256,7 +282,17 @@ fn replay(name: &str) -> Replayed {
                         listener.pending.push((now_us, Action::View(view)));
                     }
                 }
-                _ => {}
+                Effect::StopSpeech
+                | Effect::Queue(_)
+                | Effect::DropExpiredSpeech(_)
+                | Effect::PlayEarcon(_)
+                | Effect::CopyToClipboard(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ForKey(..)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)
+                | Effect::Observed(_) => {}
             }
         }
         match listener.shell.after_pass(state.held_tokens().as_ref()) {

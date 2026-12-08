@@ -343,7 +343,17 @@ impl<N: Clone> Elements<N> {
                 match value {
                     Value::Element(id) => held(id),
                     Value::Elements(ids) => ids.iter_mut().for_each(held),
-                    _ => {}
+                    Value::Empty
+                    | Value::Bool(_)
+                    | Value::I4(_)
+                    | Value::R8(_)
+                    | Value::Text(_)
+                    | Value::I4s(_)
+                    | Value::R8s(_)
+                    | Value::NotSupported
+                    | Value::Mixed
+                    | Value::Failed(_)
+                    | Value::Other(_) => {}
                 }
             }
         }

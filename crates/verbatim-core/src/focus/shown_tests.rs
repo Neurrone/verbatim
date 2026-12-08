@@ -328,7 +328,18 @@ fn step(held: &mut Held, at_us: u64, input: Input<Entry>) -> Vec<String> {
         Effect::PlayEarcon(verbatim_model::Earcon::AppNotResponding) => {
             Some("not responding".to_owned())
         }
-        said => spoken(&said),
+        said @ (Effect::Speak(..)
+        | Effect::StopSpeech
+        | Effect::Queue(_)
+        | Effect::DropExpiredSpeech(_)
+        | Effect::PlayEarcon(_)
+        | Effect::CopyToClipboard(_)
+        | Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ForKey(..)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)
+        | Effect::Observed(_)) => spoken(&said),
     })
     .collect()
 }
@@ -346,7 +357,16 @@ fn spoken(said: &Said) -> Option<String> {
                 .join(" "),
         ),
         Said::ForKey(_, said) => spoken(said),
-        _ => None,
+        Said::StopSpeech
+        | Said::Queue(_)
+        | Said::DropExpiredSpeech(_)
+        | Said::PlayEarcon(_)
+        | Said::CopyToClipboard(_)
+        | Said::KeepDisplayOn(_)
+        | Said::SettingsChanged(_)
+        | Said::ReadClock { .. }
+        | Said::Show(_)
+        | Said::Observed(_) => None,
     }
 }
 
@@ -367,7 +387,16 @@ fn keyed(held: &mut Held, at_us: u64, reply: Found) -> Vec<(String, Option<u64>)
                 key.map(KeySeq::get),
             )),
             Said::ForKey(_, said) => of(said),
-            _ => None,
+            Said::StopSpeech
+            | Said::Queue(_)
+            | Said::DropExpiredSpeech(_)
+            | Said::PlayEarcon(_)
+            | Said::CopyToClipboard(_)
+            | Said::KeepDisplayOn(_)
+            | Said::SettingsChanged(_)
+            | Said::ReadClock { .. }
+            | Said::Show(_)
+            | Said::Observed(_) => None,
         }
     }
     let number = out(held);
@@ -960,7 +989,18 @@ fn the_secure_desktop_while_postponed() {
             Said::Queue(verbatim_model::request::QueueEffect::Send { to, ask }) => {
                 Some(format!("send {:?} {}", to.reader, sent(&ask.request)))
             }
-            _ => None,
+            Said::Speak(..)
+            | Said::StopSpeech
+            | Said::Queue(_)
+            | Said::DropExpiredSpeech(_)
+            | Said::PlayEarcon(_)
+            | Said::CopyToClipboard(_)
+            | Said::KeepDisplayOn(_)
+            | Said::SettingsChanged(_)
+            | Said::ForKey(..)
+            | Said::ReadClock { .. }
+            | Said::Show(_)
+            | Said::Observed(_) => None,
         })
         .collect();
     assert_eq!(asked, [ASK_CURRENT]);

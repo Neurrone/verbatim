@@ -125,7 +125,43 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
     // Automation, which a class on NVDA's good list decides.
     let window = match kind {
         EventKind::UiaFocus => window_of_class(1, "RAIL_WINDOW"),
-        _ => TellWindow::NoWindow,
+        EventKind::MsaaFocus
+        | EventKind::Foreground
+        | EventKind::ShellForeground
+        | EventKind::MenuStart
+        | EventKind::MenuEnd
+        | EventKind::PopupStart
+        | EventKind::PopupEnd
+        | EventKind::SwitchEnd
+        | EventKind::DesktopSwitch
+        | EventKind::Alert
+        | EventKind::NameChange
+        | EventKind::ValueChange
+        | EventKind::StateChange
+        | EventKind::DescriptionChange
+        | EventKind::Selection
+        | EventKind::SelectionAdd
+        | EventKind::SelectionRemove
+        | EventKind::SelectionWithin
+        | EventKind::Show
+        | EventKind::Hide
+        | EventKind::Destroy
+        | EventKind::SystemCaret
+        | EventKind::UiaMenuOpened
+        | EventKind::UiaElementSelected
+        | EventKind::UiaWindowOpened
+        | EventKind::UiaNotification
+        | EventKind::UiaProgress
+        | EventKind::UiaPropertyChanged
+        | EventKind::UiaTextChanged
+        | EventKind::UiaTextSelectionChanged
+        | EventKind::ConsoleCaret
+        | EventKind::ConsoleUpdateRegion
+        | EventKind::ConsoleUpdateSimple
+        | EventKind::ConsoleUpdateScroll
+        | EventKind::ConsoleLayout
+        | EventKind::TerminalChanged
+        | EventKind::HungWindow => TellWindow::NoWindow,
     };
     Tell {
         kind,
@@ -299,7 +335,9 @@ impl Of {
     pub const fn listener(message: &FromListener) -> Self {
         match message {
             FromListener::Answer(answer) => Self::Answer(answer.number),
-            _ => Self::Nothing,
+            FromListener::Event(_) | FromListener::Process(_) | FromListener::ProcessExited(_) => {
+                Self::Nothing
+            }
         }
     }
 

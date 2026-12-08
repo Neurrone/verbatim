@@ -119,7 +119,7 @@ impl Item {
     pub fn parked(&self) -> Vec<u64> {
         match self {
             Item::Uia(event) => event.element.into_iter().collect(),
-            _ => Vec::new(),
+            Item::Msaa { .. } | Item::NodesHeld { .. } | Item::Barrier { .. } => Vec::new(),
         }
     }
 }

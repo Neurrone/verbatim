@@ -250,7 +250,17 @@ fn said_with_priority(
                 .collect::<Vec<_>>()
                 .join(" "),
         )),
-        _ => None,
+        verbatim_model::Effect::StopSpeech
+        | verbatim_model::Effect::Queue(_)
+        | verbatim_model::Effect::DropExpiredSpeech(_)
+        | verbatim_model::Effect::PlayEarcon(_)
+        | verbatim_model::Effect::CopyToClipboard(_)
+        | verbatim_model::Effect::KeepDisplayOn(_)
+        | verbatim_model::Effect::SettingsChanged(_)
+        | verbatim_model::Effect::ForKey(..)
+        | verbatim_model::Effect::ReadClock { .. }
+        | verbatim_model::Effect::Show(_)
+        | verbatim_model::Effect::Observed(_) => None,
     })
     .collect()
 }

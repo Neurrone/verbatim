@@ -75,7 +75,16 @@ fn step(held: &mut Held, at_us: u64, input: Input<Entry>) -> Vec<String> {
                 .collect::<Vec<_>>()
                 .join(" "),
         ),
-        _ => None,
+        Effect::StopSpeech
+        | Effect::Queue(_)
+        | Effect::DropExpiredSpeech(_)
+        | Effect::CopyToClipboard(_)
+        | Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ForKey(..)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)
+        | Effect::Observed(_) => None,
     })
     .collect()
 }

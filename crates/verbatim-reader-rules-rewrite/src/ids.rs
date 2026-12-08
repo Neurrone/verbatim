@@ -179,7 +179,7 @@ impl<E: Clone> Ids<E> {
         let objects = self.objects.iter();
         let kept = objects.filter_map(|(id, object)| match &object.backing {
             Backing::Lent(_, lent, of) if of == runtime_id => Some((*id, lent.clone())),
-            _ => None,
+            Backing::Kept(..) | Backing::Lent(..) | Backing::Lost(_) => None,
         });
         kept.collect()
     }

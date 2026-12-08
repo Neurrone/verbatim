@@ -235,7 +235,12 @@ fn needed(b: &mut Builder, done: &[Step], shape: &Shape) -> Option<Flag> {
 fn ok(step: &Step) -> Option<Flag> {
     match &step.read {
         Gathered::Caret(caret) => Some(caret.has),
-        _ => step.ran,
+        Gathered::ReadText(_)
+        | Gathered::ReadRange(_)
+        | Gathered::Select
+        | Gathered::Visible(_)
+        | Gathered::Move(_)
+        | Gathered::ComparePoints(_) => step.ran,
     }
 }
 

@@ -223,7 +223,17 @@ fn its_speech_carries_its_own_key_number_not_a_later_keys() {
         .iter()
         .filter_map(|effect| match effect {
             Said::Speak(_, key) => Some(*key),
-            _ => None,
+            Said::StopSpeech
+            | Said::Queue(_)
+            | Said::DropExpiredSpeech(_)
+            | Said::PlayEarcon(_)
+            | Said::CopyToClipboard(_)
+            | Said::KeepDisplayOn(_)
+            | Said::SettingsChanged(_)
+            | Said::ForKey(..)
+            | Said::ReadClock { .. }
+            | Said::Show(_)
+            | Said::Observed(_) => None,
         })
         .collect();
     assert_eq!(keys, [Some(KeySeq::new(5)), Some(KeySeq::new(5))]);

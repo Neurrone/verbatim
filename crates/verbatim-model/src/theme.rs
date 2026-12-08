@@ -264,7 +264,34 @@ impl Indication {
             Self::Role(role) => format!("role-{}", kebab(&format!("{role:?}"))),
             Self::State(state) => format!("state-{}", kebab(&format!("{state:?}"))),
             Self::NegatedState(state) => format!("state-not-{}", kebab(&format!("{state:?}"))),
-            fixed => FIXED
+            fixed @ (Self::Description
+            | Self::Shortcut
+            | Self::Position
+            | Self::Level
+            | Self::CellCoordinates
+            | Self::SpellingError
+            | Self::GrammarError
+            | Self::FontName
+            | Self::FontSize
+            | Self::Color
+            | Self::BackgroundColor
+            | Self::FontAttributes
+            | Self::Strikethrough
+            | Self::UnderlineStyle
+            | Self::BulletStyle
+            | Self::Link
+            | Self::Capital
+            | Self::Blank
+            | Self::SkippedLines
+            | Self::AppNotResponding
+            | Self::Start
+            | Self::Exit
+            | Self::Error
+            | Self::BrowseMode
+            | Self::FocusMode
+            | Self::SuggestionsOpened
+            | Self::SuggestionsClosed
+            | Self::Progress) => FIXED
                 .iter()
                 .find(|(indication, _)| *indication == fixed)
                 .map_or_else(String::new, |(_, id)| (*id).to_owned()),
@@ -342,7 +369,14 @@ impl Indication {
                 TextFormat::Bullet(_) => Self::BulletStyle,
                 TextFormat::Link | TextFormat::NotLink => Self::Link,
             },
-            _ => return None,
+            SegmentContent::Text(_)
+            | SegmentContent::Label(_)
+            | SegmentContent::Value(_)
+            | SegmentContent::Message(_)
+            | SegmentContent::Character(_)
+            | SegmentContent::CharacterDescription(_)
+            | SegmentContent::Mark(_)
+            | SegmentContent::Phrase(_) => return None,
         })
     }
 
@@ -403,7 +437,17 @@ impl Indication {
             Self::SuggestionsOpened => (Presentation::Sound, file("suggestionsOpened.wav")),
             Self::SuggestionsClosed => (Presentation::Sound, file("suggestionsClosed.wav")),
             Self::Progress => (Presentation::Sound, tone(PROGRESS_BASE_HZ, 40)),
-            _ => (Presentation::Speech, None),
+            Self::Role(_)
+            | Self::State(_)
+            | Self::NegatedState(_)
+            | Self::Description
+            | Self::Shortcut
+            | Self::Position
+            | Self::Level
+            | Self::CellCoordinates
+            | Self::GrammarError
+            | Self::Link
+            | Self::Blank => (Presentation::Speech, None),
         };
         IndicationSetting {
             report,

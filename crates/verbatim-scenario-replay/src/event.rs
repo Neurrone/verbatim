@@ -151,7 +151,17 @@ fn changed_value(value: &Changed) -> Value {
     match value {
         Changed::Text(text) => Value::Text(text.clone()),
         Changed::R8(number) => Value::R8(number.0),
-        _ => Value::Absent,
+        Changed::Empty
+        | Changed::Bool(_)
+        | Changed::I4(_)
+        | Changed::I4s(_)
+        | Changed::R8s(_)
+        | Changed::Element(_)
+        | Changed::Elements(_)
+        | Changed::NotSupported
+        | Changed::Mixed
+        | Changed::Failed(_)
+        | Changed::Other(_) => Value::Absent,
     }
 }
 

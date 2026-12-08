@@ -903,7 +903,15 @@ impl CoreDriver {
                     tell,
                 }));
             }
-            other => panic!("the outpost said {other:?}, which Core does not take here"),
+            other @ (OutpostToCore::Ready { .. }
+            | OutpostToCore::Pong { .. }
+            | OutpostToCore::Fault { .. }
+            | OutpostToCore::TargetExited
+            | OutpostToCore::SpareReady { .. }
+            | OutpostToCore::IdleAnswer { .. }
+            | OutpostToCore::Hung(_)) => {
+                panic!("the outpost said {other:?}, which Core does not take here")
+            }
         }
     }
 
@@ -953,7 +961,13 @@ impl CoreDriver {
             // A key's speech, fenced by its number: said as any other.
             Effect::ForKey(_, effect) => self.effect(*effect, inputs),
             Effect::Queue(queue) => self.queue_effect(queue, inputs),
-            _ => {}
+            Effect::DropExpiredSpeech(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => {}
         }
     }
 

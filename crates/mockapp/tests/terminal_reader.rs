@@ -293,7 +293,11 @@ impl Terminal {
                 // What the caret read held, a key's starting point.
                 let held = outcomes.iter().find_map(|outcome| match outcome {
                     StepOutcome::Done(Done::Caret(caret)) => Some(caret.held),
-                    _ => None,
+                    StepOutcome::Done(_)
+                    | StepOutcome::Refused(_)
+                    | StepOutcome::NotThere(_)
+                    | StepOutcome::Failed
+                    | StepOutcome::Skipped => None,
                 });
                 let answers = Answers::parse(&sent, Reply::Steps(outcomes))
                     .expect("outcomes of the steps' kinds");
@@ -393,7 +397,10 @@ impl Terminal {
                     [StepOutcome::Done(Done::Move(moved))] => moved.moved,
                     other => panic!("a move, not {other:?}"),
                 },
-                other => panic!("steps, not {other:?}"),
+                other @ (Outcome::Refused(_)
+                | Outcome::NotThere
+                | Outcome::NotResponding
+                | Outcome::Ended) => panic!("steps, not {other:?}"),
             })
             .collect();
         assert_eq!(rows[0], rows[1], "the two outposts' places differ");

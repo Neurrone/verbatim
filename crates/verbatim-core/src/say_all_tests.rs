@@ -169,7 +169,18 @@ fn reduce(held: &mut Held, arrival: &verbatim_model::Arrival) -> Step {
                 step.cancelled.push(cancel);
             }
             Said::Queue(verbatim_model::request::QueueEffect::WakeAt(_)) => {}
-            other => read_effect(&mut step, other),
+            other @ (Said::Speak(..)
+            | Said::StopSpeech
+            | Said::Queue(_)
+            | Said::DropExpiredSpeech(_)
+            | Said::PlayEarcon(_)
+            | Said::CopyToClipboard(_)
+            | Said::KeepDisplayOn(_)
+            | Said::SettingsChanged(_)
+            | Said::ForKey(..)
+            | Said::ReadClock { .. }
+            | Said::Show(_)
+            | Said::Observed(_)) => read_effect(&mut step, other),
         }
     }
     step
@@ -192,7 +203,25 @@ fn read_effect(step: &mut Step, effect: Effect) {
                 match &segment.content {
                     SegmentContent::Mark(mark) => marks.push(*mark),
                     SegmentContent::Text(text) => texts.push(text.clone()),
-                    other => panic!("say-all speech is marks and text: {other:?}"),
+                    other @ (SegmentContent::Label(_)
+                    | SegmentContent::Value(_)
+                    | SegmentContent::Description(_)
+                    | SegmentContent::Shortcut(_)
+                    | SegmentContent::Role(_)
+                    | SegmentContent::State(_)
+                    | SegmentContent::NegatedState(_)
+                    | SegmentContent::Position { .. }
+                    | SegmentContent::Level(_)
+                    | SegmentContent::Row(_)
+                    | SegmentContent::Column(_)
+                    | SegmentContent::Message(_)
+                    | SegmentContent::SpelledCapital(_)
+                    | SegmentContent::Character(_)
+                    | SegmentContent::CharacterDescription(_)
+                    | SegmentContent::Phrase(_)
+                    | SegmentContent::Format(_)) => {
+                        panic!("say-all speech is marks and text: {other:?}")
+                    }
                 }
             }
             assert!(
@@ -204,7 +233,18 @@ fn read_effect(step: &mut Step, effect: Effect) {
             );
             step.said.push(Utterance { marks, texts, key });
         }
-        other => panic!("an effect these tests read: {other:?}"),
+        other @ (verbatim_model::Effect::StopSpeech
+        | verbatim_model::Effect::Queue(_)
+        | verbatim_model::Effect::DropExpiredSpeech(_)
+        | verbatim_model::Effect::PlayEarcon(_)
+        | verbatim_model::Effect::CopyToClipboard(_)
+        | verbatim_model::Effect::SettingsChanged(_)
+        | verbatim_model::Effect::ForKey(..)
+        | verbatim_model::Effect::ReadClock { .. }
+        | verbatim_model::Effect::Show(_)
+        | verbatim_model::Effect::Observed(_)) => {
+            panic!("an effect these tests read: {other:?}")
+        }
     }
 }
 

@@ -127,7 +127,26 @@ fn carries_read(arrival: &verbatim_model::Arrival) -> bool {
         } => steps
             .iter()
             .any(|step| matches!(step, StepOutcome::Done(Done::Visible(_)))),
-        _ => false,
+        Input::ToggleKeyPressed { .. }
+        | Input::Queue { .. }
+        | Input::Tick
+        | Input::Settings(_)
+        | Input::Reported(_)
+        | Input::UtteranceCancelled { .. }
+        | Input::UtteranceFailed { .. }
+        | Input::Started
+        | Input::Exiting { .. }
+        | Input::ErrorLogged
+        | Input::LockKeyToggled { .. }
+        | Input::ClockRead { .. }
+        | Input::ClipboardCopied { .. }
+        | Input::ShellItemGone { .. }
+        | Input::ShellItemUnclickable { .. }
+        | Input::ShellItemClickFailed { .. }
+        | Input::BlockedByMessageBox { .. }
+        | Input::PreviewSpeech { .. }
+        | Input::PreviewEarcon(_)
+        | Input::TerminalTimer { .. } => false,
     }
 }
 

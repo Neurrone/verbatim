@@ -153,7 +153,16 @@ pub(crate) fn stamp(fence: Fence, said: &mut Effect) {
         Effect::Speak(utterance, _) if utterance.say_all => {}
         Effect::Speak(_, key) => *key = fence.key(),
         Effect::ForKey(_, inner) => stamp(fence, inner),
-        _ => {}
+        Effect::StopSpeech
+        | Effect::Queue(_)
+        | Effect::DropExpiredSpeech(_)
+        | Effect::PlayEarcon(_)
+        | Effect::CopyToClipboard(_)
+        | Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)
+        | Effect::Observed(_) => {}
     }
 }
 
@@ -172,7 +181,12 @@ pub(crate) async fn run(mut cx: Cx<Entries>, entry: PressEntry) {
     } = entry;
     let own = match press.action {
         PressAction::Command { command, .. } => Own::of(command),
-        _ => None,
+        PressAction::Script { .. }
+        | PressAction::CaretKey { .. }
+        | PressAction::Typed { .. }
+        | PressAction::Clearing
+        | PressAction::EditingChord
+        | PressAction::Control => None,
     };
     if let PressAction::Command { command, repeat } = press.action
         && let Some(own) = own
@@ -222,7 +236,41 @@ pub(crate) async fn run(mut cx: Cx<Entries>, entry: PressEntry) {
                     ReviewCommand::ToggleReportNewOutput => {
                         crate::terminal::toggle(facts, trace_id, now)
                     }
-                    _ => Vec::new(),
+                    ReviewCommand::ReportObject
+                    | ReviewCommand::Parent
+                    | ReviewCommand::NextSibling
+                    | ReviewCommand::PreviousSibling
+                    | ReviewCommand::FirstChild
+                    | ReviewCommand::ToFocus
+                    | ReviewCommand::Activate
+                    | ReviewCommand::ReviewTop
+                    | ReviewCommand::ReviewPreviousLine
+                    | ReviewCommand::ReviewCurrentLine
+                    | ReviewCommand::ReviewNextLine
+                    | ReviewCommand::ReviewPreviousWord
+                    | ReviewCommand::ReviewCurrentWord
+                    | ReviewCommand::ReviewNextWord
+                    | ReviewCommand::ReviewStartOfLine
+                    | ReviewCommand::ReviewPreviousCharacter
+                    | ReviewCommand::ReviewCurrentCharacter
+                    | ReviewCommand::ReviewNextCharacter
+                    | ReviewCommand::ReviewEndOfLine
+                    | ReviewCommand::ReviewBottom
+                    | ReviewCommand::ReviewPreviousPage
+                    | ReviewCommand::ReviewNextPage
+                    | ReviewCommand::ReviewSelectionStart
+                    | ReviewCommand::ReviewSelectionEnd
+                    | ReviewCommand::SayAllFromReview
+                    | ReviewCommand::SayAllFromCaret
+                    | ReviewCommand::SetStartMarker
+                    | ReviewCommand::MoveToStartMarker
+                    | ReviewCommand::SelectThenCopy
+                    | ReviewCommand::ReportCaretLocation
+                    | ReviewCommand::ReportReviewLocation
+                    | ReviewCommand::ReportFocus
+                    | ReviewCommand::ReportStatusBar
+                    | ReviewCommand::PreviousCommandMark
+                    | ReviewCommand::NextCommandMark => Vec::new(),
                 });
             }
             PressAction::Script { script, repeat } => {
@@ -270,7 +318,36 @@ impl Own {
     /// today's handling.
     fn of(command: ReviewCommand) -> Option<Self> {
         match command {
-            command if crate::review_text::handles(command) => Some(Self::ReviewText),
+            command @ (ReviewCommand::ReviewTop
+            | ReviewCommand::ReviewPreviousLine
+            | ReviewCommand::ReviewCurrentLine
+            | ReviewCommand::ReviewNextLine
+            | ReviewCommand::ReviewPreviousWord
+            | ReviewCommand::ReviewCurrentWord
+            | ReviewCommand::ReviewNextWord
+            | ReviewCommand::ReviewStartOfLine
+            | ReviewCommand::ReviewPreviousCharacter
+            | ReviewCommand::ReviewCurrentCharacter
+            | ReviewCommand::ReviewNextCharacter
+            | ReviewCommand::ReviewEndOfLine
+            | ReviewCommand::ReviewBottom
+            | ReviewCommand::ReviewPreviousPage
+            | ReviewCommand::ReviewNextPage
+            | ReviewCommand::ReviewSelectionStart
+            | ReviewCommand::ReviewSelectionEnd
+            | ReviewCommand::SayAllFromReview
+            | ReviewCommand::SetStartMarker
+            | ReviewCommand::MoveToStartMarker
+            | ReviewCommand::SelectThenCopy
+            | ReviewCommand::ToggleFollowCaret
+            | ReviewCommand::ToggleTypedCharacters
+            | ReviewCommand::ToggleTypedWords
+            | ReviewCommand::ToggleReportNewOutput
+            | ReviewCommand::ReportReviewLocation)
+                if crate::review_text::handles(command) =>
+            {
+                Some(Self::ReviewText)
+            }
             ReviewCommand::PreviousCommandMark | ReviewCommand::NextCommandMark => {
                 Some(Self::CommandMark)
             }
@@ -291,7 +368,32 @@ impl Own {
             ReviewCommand::Activate => Some(Self::Activate),
             ReviewCommand::ReportObject => Some(Self::ReportObject),
             ReviewCommand::ToFocus => Some(Self::ToFocus),
-            _ => None,
+            ReviewCommand::ReviewTop
+            | ReviewCommand::ReviewPreviousLine
+            | ReviewCommand::ReviewCurrentLine
+            | ReviewCommand::ReviewNextLine
+            | ReviewCommand::ReviewPreviousWord
+            | ReviewCommand::ReviewCurrentWord
+            | ReviewCommand::ReviewNextWord
+            | ReviewCommand::ReviewStartOfLine
+            | ReviewCommand::ReviewPreviousCharacter
+            | ReviewCommand::ReviewCurrentCharacter
+            | ReviewCommand::ReviewNextCharacter
+            | ReviewCommand::ReviewEndOfLine
+            | ReviewCommand::ReviewBottom
+            | ReviewCommand::ReviewPreviousPage
+            | ReviewCommand::ReviewNextPage
+            | ReviewCommand::ReviewSelectionStart
+            | ReviewCommand::ReviewSelectionEnd
+            | ReviewCommand::SayAllFromReview
+            | ReviewCommand::SetStartMarker
+            | ReviewCommand::MoveToStartMarker
+            | ReviewCommand::SelectThenCopy
+            | ReviewCommand::ToggleFollowCaret
+            | ReviewCommand::ToggleTypedCharacters
+            | ReviewCommand::ToggleTypedWords
+            | ReviewCommand::ToggleReportNewOutput
+            | ReviewCommand::ReportReviewLocation => None,
         }
     }
 }

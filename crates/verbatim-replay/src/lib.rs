@@ -99,7 +99,7 @@ pub fn carries_trace(input: &Input, trace: TraceId) -> bool {
                     || holds(value, trace)
             }),
             Value::Array(items) => items.iter().any(|item| holds(item, trace)),
-            _ => false,
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
         }
     }
     match (serde_json::to_value(input), serde_json::to_value(trace)) {
@@ -210,7 +210,9 @@ impl Renderer {
                 let text = self.presenter.flatten(utterance, UtteranceId(0)).text();
                 match utterance.priority {
                     SpeechPriority::Queued => format!("Speak {}", quoted(&text)),
-                    priority => format!("Speak {priority:?} {}", quoted(&text)),
+                    priority @ (SpeechPriority::Interrupt | SpeechPriority::Next) => {
+                        format!("Speak {priority:?} {}", quoted(&text))
+                    }
                 }
             }
             Effect::DropExpiredSpeech(_) => "DropExpiredSpeech".to_owned(),
@@ -219,7 +221,13 @@ impl Renderer {
             Effect::ForKey(trace, effect) => {
                 format!("ForKey trace {trace}: {}", self.effect(effect))
             }
-            other => serde_json::to_value(other).map_or_else(
+            other @ (Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_)) => serde_json::to_value(other).map_or_else(
                 |error| format!("{other:?} ({error})"),
                 |value| variant(&value),
             ),
@@ -244,7 +252,11 @@ fn variant(value: &Value) -> String {
             let (name, payload) = map.iter().next().expect("one entry");
             let fields = match payload {
                 Value::Object(fields) => in_order(fields).into_iter().filter_map(field).collect(),
-                other => value_text(other).into_iter().collect::<Vec<_>>(),
+                other @ (Value::Null
+                | Value::Bool(_)
+                | Value::Number(_)
+                | Value::String(_)
+                | Value::Array(_)) => value_text(other).into_iter().collect::<Vec<_>>(),
             };
             if fields.is_empty() {
                 name.clone()
@@ -252,7 +264,11 @@ fn variant(value: &Value) -> String {
                 format!("{name} {}", fields.join(", "))
             }
         }
-        other => value_text(other).unwrap_or_default(),
+        other @ (Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::Array(_)
+        | Value::Object(_)) => value_text(other).unwrap_or_default(),
     }
 }
 

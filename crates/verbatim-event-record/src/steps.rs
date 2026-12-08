@@ -139,7 +139,56 @@ impl Agent {
                 "the agent could not bring the window forward: {}",
                 outcome.describe()
             )),
-            other => Err(format!("the agent answered SetForeground with {other:?}")),
+            other @ (ReplyPayload::Hello { .. }
+            | ReplyPayload::Launched { .. }
+            | ReplyPayload::StdinWritten
+            | ReplyPayload::Killed(_)
+            | ReplyPayload::LaunchEnd(_)
+            | ReplyPayload::LaunchedProcessEnd(_)
+            | ReplyPayload::EndedLaunched { .. }
+            | ReplyPayload::Processes { .. }
+            | ReplyPayload::Minimized { .. }
+            | ReplyPayload::WindowState { .. }
+            | ReplyPayload::FileExists { .. }
+            | ReplyPayload::EventCreated
+            | ReplyPayload::Focused(_)
+            | ReplyPayload::Children { .. }
+            | ReplyPayload::KeyToggled { .. }
+            | ReplyPayload::ScreenReaderFlag { .. }
+            | ReplyPayload::LocalClock { .. }
+            | ReplyPayload::Joined { .. }
+            | ReplyPayload::Position { .. }
+            | ReplyPayload::SwitcherItems { .. }
+            | ReplyPayload::LastShownLine { .. }
+            | ReplyPayload::CaretOffset { .. }
+            | ReplyPayload::FocusNamed { .. }
+            | ReplyPayload::TabsClosed { .. }
+            | ReplyPayload::ProcessDiagnostics(_)
+            | ReplyPayload::RunnerLoad(_)
+            | ReplyPayload::ControlledItems { .. }
+            | ReplyPayload::Name { .. }
+            | ReplyPayload::TerminalWindows { .. }
+            | ReplyPayload::Exits { .. }
+            | ReplyPayload::EventWait(_)
+            | ReplyPayload::ProcessStatus(_)
+            | ReplyPayload::UiaRoot(_)
+            | ReplyPayload::SessionInfo(_)
+            | ReplyPayload::FileContents { .. }
+            | ReplyPayload::ForegroundInfo(_)
+            | ReplyPayload::WaitChains { .. }
+            | ReplyPayload::WindowsClosed { .. }
+            | ReplyPayload::WindowsRecorded { .. }
+            | ReplyPayload::NewWindows { .. }
+            | ReplyPayload::AbandonedWindows { .. }
+            | ReplyPayload::FileWritten
+            | ReplyPayload::FileDeleted
+            | ReplyPayload::FolderDeleted
+            | ReplyPayload::FileNames { .. }
+            | ReplyPayload::KeysSent { .. }
+            | ReplyPayload::TextTyped { .. }
+            | ReplyPayload::TunnelReady) => {
+                Err(format!("the agent answered SetForeground with {other:?}"))
+            }
         }
     }
 

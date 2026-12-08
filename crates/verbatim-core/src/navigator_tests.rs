@@ -1189,7 +1189,26 @@ fn the_navigator_on_the_focus_follows_a_silent_retake_in_a_live_outpost() {
             .as_ref()
             .map(|op| match op {
                 verbatim_model::batch::Op::Read { subject, .. } => subject.clone(),
-                other => panic!("a read, not {other:?}"),
+                other @ (verbatim_model::batch::Op::Test { .. }
+                | verbatim_model::batch::Op::Related { .. }
+                | verbatim_model::batch::Op::Ancestors { .. }
+                | verbatim_model::batch::Op::Descendants { .. }
+                | verbatim_model::batch::Op::IsOneOf { .. }
+                | verbatim_model::batch::Op::Activate { .. }
+                | verbatim_model::batch::Op::Follow(_)
+                | verbatim_model::batch::Op::FocusRead { .. }
+                | verbatim_model::batch::Op::Caret { .. }
+                | verbatim_model::batch::Op::ReadText { .. }
+                | verbatim_model::batch::Op::ReadRange { .. }
+                | verbatim_model::batch::Op::CompareSelection { .. }
+                | verbatim_model::batch::Op::Select { .. }
+                | verbatim_model::batch::Op::Locate { .. }
+                | verbatim_model::batch::Op::MoveBySentence { .. }
+                | verbatim_model::batch::Op::WaitForCaret { .. }
+                | verbatim_model::batch::Op::Visible { .. }
+                | verbatim_model::batch::Op::Move { .. }
+                | verbatim_model::batch::Op::FindText { .. }
+                | verbatim_model::batch::Op::ReadColours { .. }) => panic!("a read, not {other:?}"),
             }),
         Some(verbatim_model::batch::Subject::Node(node(7)))
     );

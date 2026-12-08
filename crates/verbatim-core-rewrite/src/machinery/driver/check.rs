@@ -93,7 +93,7 @@ impl Shared {
                 self.check = Next::Due { _timer: timer };
             }
             Next::Due { .. } if !judges => self.check = Next::None,
-            _ => {}
+            Next::None | Next::Due { .. } | Next::Asked => {}
         }
     }
 

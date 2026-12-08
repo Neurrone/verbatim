@@ -696,7 +696,12 @@ fn placed(
             ] => caret.held,
             other => panic!("the outpost answered {other:?}, not the selection made"),
         },
-        other => panic!("the outpost answered {other:?}, not the batch's steps"),
+        other @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => {
+            panic!("the outpost answered {other:?}, not the batch's steps")
+        }
     }
 }
 

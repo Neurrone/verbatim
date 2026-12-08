@@ -91,7 +91,23 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
             assert_eq!(outcome, Ran::Verdict(Verdict::Pass), "{entry}");
             entry
         }
-        other => panic!("only entries: {other:?}"),
+        other @ (Decision::Late(_)
+        | Decision::Malformed(..)
+        | Decision::Untaken(_)
+        | Decision::Replaced(_)
+        | Decision::WatchEnded(..)
+        | Decision::Aborted(..)
+        | Decision::Left(_)
+        | Decision::GaveUp(..)
+        | Decision::NotFocused(_)
+        | Decision::Ended(..)
+        | Decision::Exited(..)
+        | Decision::ManyHeld(..)
+        | Decision::Runs { .. }
+        | Decision::Unmade { .. }
+        | Decision::Refocused(_)
+        | Decision::Unusable(_)
+        | Decision::Defect(_)) => panic!("only entries: {other:?}"),
     })
     .collect()
 }
@@ -172,7 +188,37 @@ fn addressed(mut read: NodeRead, object: i32, child: i32) -> NodeRead {
         match answer.id {
             PropertyId::RuntimeId => answer.value = None,
             PropertyId::MsaaAddress => answer.value = Some(PropertyValue::MsaaAddress(address)),
-            _ => {}
+            PropertyId::Name
+            | PropertyId::Role
+            | PropertyId::Value
+            | PropertyId::States
+            | PropertyId::Description
+            | PropertyId::KeyboardShortcut
+            | PropertyId::PositionInSet
+            | PropertyId::SetSize
+            | PropertyId::Level
+            | PropertyId::Rect
+            | PropertyId::ClassName
+            | PropertyId::AutomationId
+            | PropertyId::NativeWindow
+            | PropertyId::Process
+            | PropertyId::HasKeyboardFocus
+            | PropertyId::HasTextPattern
+            | PropertyId::RangeValue
+            | PropertyId::Cell
+            | PropertyId::TableCounts
+            | PropertyId::TextSummary
+            | PropertyId::ValueFromSelection
+            | PropertyId::Suggestions
+            | PropertyId::HasValuePattern
+            | PropertyId::WindowClass
+            | PropertyId::ComboBoxList
+            | PropertyId::ParentAutomationId
+            | PropertyId::ChildCount
+            | PropertyId::FocusedWithin
+            | PropertyId::WindowShown
+            | PropertyId::IsContent
+            | PropertyId::UiaProvider => {}
         }
     }
     read
@@ -314,7 +360,23 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
         .into_iter()
         .map(|decision| match decision {
             Decision::Entry { entry, outcome, .. } => (entry, outcome),
-            other => panic!("only entries: {other:?}"),
+            other @ (Decision::Late(_)
+            | Decision::Malformed(..)
+            | Decision::Untaken(_)
+            | Decision::Replaced(_)
+            | Decision::WatchEnded(..)
+            | Decision::Aborted(..)
+            | Decision::Left(_)
+            | Decision::GaveUp(..)
+            | Decision::NotFocused(_)
+            | Decision::Ended(..)
+            | Decision::Exited(..)
+            | Decision::ManyHeld(..)
+            | Decision::Runs { .. }
+            | Decision::Unmade { .. }
+            | Decision::Refocused(_)
+            | Decision::Unusable(_)
+            | Decision::Defect(_)) => panic!("only entries: {other:?}"),
         })
         .collect();
     let pass = || Ran::Verdict(Verdict::Pass);

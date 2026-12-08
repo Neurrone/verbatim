@@ -152,7 +152,7 @@ fn parts(group: &Group) -> Vec<Vec<TokenTree>> {
     for token in group.stream() {
         let mark = match &token {
             TokenTree::Punct(mark) => Some(mark.as_char()),
-            _ => None,
+            TokenTree::Group(_) | TokenTree::Ident(_) | TokenTree::Literal(_) => None,
         };
         match mark {
             Some('<') => depth = depth.saturating_add(1),

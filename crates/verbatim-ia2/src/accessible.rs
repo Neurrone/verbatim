@@ -90,7 +90,7 @@ impl Accessible {
         .ok()?;
         let child = match related(&child) {
             Related::Child(child) => child,
-            _ => CHILDID_SELF,
+            Related::Nothing | Related::Object(_) | Related::Other => CHILDID_SELF,
         };
         Some(Self::new(object?, child))
     }
@@ -421,7 +421,7 @@ impl Accessible {
         }?;
         let child = match related(&child) {
             Related::Child(child) => child,
-            _ => CHILDID_SELF,
+            Related::Nothing | Related::Object(_) | Related::Other => CHILDID_SELF,
         };
         let object = object.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
         Ok(Self::new(object, child))

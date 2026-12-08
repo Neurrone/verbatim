@@ -774,7 +774,21 @@ impl SrState {
             .entries()
             .filter_map(|entry| match entry {
                 crate::entries::Entry::Press(press) => Some(press.press.key_seq),
-                _ => None,
+                crate::entries::Entry::UiaFocus(_)
+                | crate::entries::Entry::Candidate(_)
+                | crate::entries::Entry::Run(_)
+                | crate::entries::Entry::Menu(_)
+                | crate::entries::Entry::MenuCheck(_)
+                | crate::entries::Entry::CurrentFocus(_)
+                | crate::entries::Entry::MsaaChange(_)
+                | crate::entries::Entry::UiaChange(_)
+                | crate::entries::Entry::Progress(_)
+                | crate::entries::Entry::Caret(_)
+                | crate::entries::Entry::ForegroundMarker { .. }
+                | crate::entries::Entry::Mark(..)
+                | crate::entries::Entry::SayAllRead(..)
+                | crate::entries::Entry::Announcement(_)
+                | crate::entries::Entry::TerminalSpeech(_) => None,
             })
             .min()
     }
@@ -839,7 +853,9 @@ impl SrState {
                 crate::supervisor::record::Stage::Ready(running) => {
                     Some((*process, OutpostId(running.generation)))
                 }
-                _ => None,
+                crate::supervisor::record::Stage::Launching
+                | crate::supervisor::record::Stage::Starting(_)
+                | crate::supervisor::record::Stage::WaitingOut { .. } => None,
             })
             .collect()
     }

@@ -295,7 +295,26 @@ fn wait_bound(request: &Question) -> Option<u64> {
         Op::WaitForCaret { wait, .. } => {
             Some(wait.passed_at_us.saturating_add(u64::from(wait.bound_us)))
         }
-        _ => None,
+        Op::Read { .. }
+        | Op::Test { .. }
+        | Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => None,
     }
 }
 
@@ -462,7 +481,11 @@ fn key_unit(provider: TextProvider, motion: CaretMotion) -> TextUnit {
     match motion.unit() {
         TextUnit::Sentence if provider.has_sentences() => TextUnit::Paragraph,
         TextUnit::Sentence | TextUnit::Document => TextUnit::Line,
-        unit => unit,
+        unit @ (TextUnit::Character
+        | TextUnit::Word
+        | TextUnit::Line
+        | TextUnit::Paragraph
+        | TextUnit::Page) => unit,
     }
 }
 
@@ -887,7 +910,7 @@ async fn wait(
     Ok(match answers.get(waited) {
         Got::Done(Waited::Effect) => Some(WaitEnd::Effect(read)),
         Got::Done(Waited::Bound) => Some(WaitEnd::Bound(read)),
-        _ => None,
+        Got::Refused(_) | Got::NotThere(_) | Got::Failed | Got::Skipped => None,
     })
 }
 

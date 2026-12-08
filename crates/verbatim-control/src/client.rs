@@ -235,7 +235,15 @@ impl Client {
             Frame::Error { message, .. } => {
                 Err(io::Error::other(format!("Hello was refused: {message}")))
             }
-            other => Err(io::Error::other(format!(
+            other @ (Frame::Reply { .. }
+            | Frame::Event { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::SpeechEnded { .. }
+            | Frame::InputHandled { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => Err(io::Error::other(format!(
                 "unexpected reply to Hello: {other:?}"
             ))),
         }
@@ -256,7 +264,16 @@ impl Client {
                 frame @ (Frame::Reply { to, .. } | Frame::Error { to, .. }) if to == id => {
                     return Ok(frame);
                 }
-                _ => {}
+                Frame::Reply { .. }
+                | Frame::Error { .. }
+                | Frame::Event { .. }
+                | Frame::Speech { .. }
+                | Frame::SpeechStarted { .. }
+                | Frame::SpeechEnded { .. }
+                | Frame::InputHandled { .. }
+                | Frame::OutpostEnded { .. }
+                | Frame::Sound { .. }
+                | Frame::SpeechPaused { .. } => {}
             }
         }
     }
@@ -338,7 +355,15 @@ impl Client {
 pub fn ok_or_error(frame: Frame) -> io::Result<Frame> {
     match frame {
         Frame::Error { message, .. } => Err(io::Error::other(message)),
-        reply => Ok(reply),
+        reply @ (Frame::Reply { .. }
+        | Frame::Event { .. }
+        | Frame::Speech { .. }
+        | Frame::SpeechStarted { .. }
+        | Frame::SpeechEnded { .. }
+        | Frame::InputHandled { .. }
+        | Frame::OutpostEnded { .. }
+        | Frame::Sound { .. }
+        | Frame::SpeechPaused { .. }) => Ok(reply),
     }
 }
 
@@ -469,7 +494,17 @@ mod tests {
                     Request::Hello { .. } => ReplyPayload::Hello {
                         protocol_version: PROTOCOL_VERSION,
                     },
-                    _ => ReplyPayload::Ok,
+                    Request::Status
+                    | Request::SubscribeEvents
+                    | Request::SubscribeSpeech
+                    | Request::OpenMenu
+                    | Request::SendKeys { .. }
+                    | Request::Latency { .. }
+                    | Request::DumpTree { .. }
+                    | Request::DumpRecorder
+                    | Request::Quit
+                    | Request::AwaitIdle { .. }
+                    | Request::DumpFocus => ReplyPayload::Ok,
                 };
                 write_message(
                     &mut writer,

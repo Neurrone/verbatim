@@ -1092,7 +1092,14 @@ impl ReducerThread<'_> {
                             answer,
                         });
                     }
-                    message => self.on_outpost_input(pid, outpost, message),
+                    message @ (OutpostToCore::Ready { .. }
+                    | OutpostToCore::Pong { .. }
+                    | OutpostToCore::Fault { .. }
+                    | OutpostToCore::TargetExited
+                    | OutpostToCore::SpareReady { .. }
+                    | OutpostToCore::IdleAnswer { .. }) => {
+                        self.on_outpost_input(pid, outpost, message);
+                    }
                 }
             }
             OutpostMessage::Ended {
@@ -1137,7 +1144,15 @@ impl ReducerThread<'_> {
                         integrity,
                         ..
                     } => self.foreground(window, root_owner, process, thread, console, integrity),
-                    message => match listener_input(from, message) {
+                    message @ (ListenerToCore::Ready { .. }
+                    | ListenerToCore::ExitHandled { .. }
+                    | ListenerToCore::Tell(_)
+                    | ListenerToCore::Destroyed { .. }
+                    | ListenerToCore::Answer(_)
+                    | ListenerToCore::Hung(_)
+                    | ListenerToCore::Pong { .. }
+                    | ListenerToCore::Fault { .. }
+                    | ListenerToCore::IdleAnswer { .. }) => match listener_input(from, message) {
                         Ok(input) => self.queue(input),
                         Err(other) => tracing::error!(target: verbatim_model::DEFECT_TARGET,
                             ?other,
@@ -2056,7 +2071,12 @@ fn listener_input(
             process,
         }),
         ListenerToCore::Hung(hung) => Ok(QueueInput::WindowHung { from, hung }),
-        other => Err(Box::new(other)),
+        other @ (ListenerToCore::Ready { .. }
+        | ListenerToCore::ExitHandled { .. }
+        | ListenerToCore::Foreground { .. }
+        | ListenerToCore::Pong { .. }
+        | ListenerToCore::Fault { .. }
+        | ListenerToCore::IdleAnswer { .. }) => Err(Box::new(other)),
     }
 }
 
@@ -2534,7 +2554,15 @@ mod tests {
         fn command(&mut self, command: ShellCommand) {
             self.0.push(match command {
                 ShellCommand::InputHandled(input) => format!("key {input}"),
-                _ => "something else".to_owned(),
+                ShellCommand::Outpost(_)
+                | ShellCommand::Input(_)
+                | ShellCommand::DumpTree(..)
+                | ShellCommand::DumpTreeGivenUp(_)
+                | ShellCommand::Exiting { .. }
+                | ShellCommand::TerminalSettings(_)
+                | ShellCommand::AwaitIdle(_)
+                | ShellCommand::DumpFocus(_)
+                | ShellCommand::ShellItems(..) => "something else".to_owned(),
             });
         }
 
@@ -2592,7 +2620,15 @@ mod tests {
                     format!("outpost message for {}", target_pid.0)
                 }
                 ShellCommand::InputHandled(input) => format!("key {input}"),
-                _ => "something else".to_owned(),
+                ShellCommand::Outpost(_)
+                | ShellCommand::Input(_)
+                | ShellCommand::DumpTree(..)
+                | ShellCommand::DumpTreeGivenUp(_)
+                | ShellCommand::Exiting { .. }
+                | ShellCommand::TerminalSettings(_)
+                | ShellCommand::AwaitIdle(_)
+                | ShellCommand::DumpFocus(_)
+                | ShellCommand::ShellItems(..) => "something else".to_owned(),
             })
             .collect();
         assert_eq!(

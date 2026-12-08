@@ -661,7 +661,7 @@ impl PortReader {
                     false
                 }
             },
-            other => {
+            other @ (ReadSlot::Idle(_) | ReadSlot::Ended) => {
                 self.slot = other;
                 false
             }
@@ -1504,7 +1504,7 @@ impl<B: Backlog> State<B> {
                     self.fail();
                 }
             },
-            other => self.slot = other,
+            other @ (SenderSlot::Idle(_) | SenderSlot::Failed) => self.slot = other,
         }
     }
 

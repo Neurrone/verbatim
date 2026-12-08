@@ -329,7 +329,42 @@ impl Entry {
                 });
                 Some(match kind {
                     EventKind::MsaaFocus | EventKind::Foreground => Self::Candidate(candidate),
-                    _ => Self::Menu(candidate),
+                    EventKind::ShellForeground
+                    | EventKind::MenuStart
+                    | EventKind::MenuEnd
+                    | EventKind::PopupStart
+                    | EventKind::PopupEnd
+                    | EventKind::SwitchEnd
+                    | EventKind::DesktopSwitch
+                    | EventKind::Alert
+                    | EventKind::NameChange
+                    | EventKind::ValueChange
+                    | EventKind::StateChange
+                    | EventKind::DescriptionChange
+                    | EventKind::Selection
+                    | EventKind::SelectionAdd
+                    | EventKind::SelectionRemove
+                    | EventKind::SelectionWithin
+                    | EventKind::Show
+                    | EventKind::Hide
+                    | EventKind::Destroy
+                    | EventKind::SystemCaret
+                    | EventKind::UiaFocus
+                    | EventKind::UiaMenuOpened
+                    | EventKind::UiaElementSelected
+                    | EventKind::UiaWindowOpened
+                    | EventKind::UiaNotification
+                    | EventKind::UiaProgress
+                    | EventKind::UiaPropertyChanged
+                    | EventKind::UiaTextChanged
+                    | EventKind::UiaTextSelectionChanged
+                    | EventKind::ConsoleCaret
+                    | EventKind::ConsoleUpdateRegion
+                    | EventKind::ConsoleUpdateSimple
+                    | EventKind::ConsoleUpdateScroll
+                    | EventKind::ConsoleLayout
+                    | EventKind::TerminalChanged
+                    | EventKind::HungWindow => Self::Menu(candidate),
                 })
             }
             (EventKind::NameChange, EventObject::Msaa { .. })
@@ -392,7 +427,19 @@ impl Entry {
             Self::MsaaChange(change) => Some(change.accepted),
             Self::UiaChange(change) => Some(change.accepted),
             Self::Progress(bar) => Some(bar.accepted),
-            other => other.tell().map(acceptance::accepted),
+            other @ (Self::UiaFocus(_)
+            | Self::Candidate(_)
+            | Self::Run(_)
+            | Self::Menu(_)
+            | Self::MenuCheck(_)
+            | Self::CurrentFocus(_)
+            | Self::Caret(_)
+            | Self::ForegroundMarker { .. }
+            | Self::Press(_)
+            | Self::Mark(..)
+            | Self::SayAllRead(..)
+            | Self::Announcement(_)
+            | Self::TerminalSpeech(_)) => other.tell().map(acceptance::accepted),
         }
     }
 
@@ -481,7 +528,20 @@ pub(crate) fn exempt_from_foreground(entry: &Entry, window: &RequestWindow) -> b
                 acceptance::accepted(&candidate.tell).is_ok_and(Accepted::exempt_from_foreground)
             }),
         Entry::Announcement(announcement) => announcement.exempt_from_foreground(),
-        other => other
+        other @ (Entry::UiaFocus(_)
+        | Entry::Candidate(_)
+        | Entry::Menu(_)
+        | Entry::MenuCheck(_)
+        | Entry::CurrentFocus(_)
+        | Entry::MsaaChange(_)
+        | Entry::UiaChange(_)
+        | Entry::Progress(_)
+        | Entry::Caret(_)
+        | Entry::ForegroundMarker { .. }
+        | Entry::Press(_)
+        | Entry::Mark(..)
+        | Entry::SayAllRead(..)
+        | Entry::TerminalSpeech(_)) => other
             .accepted()
             .is_some_and(|accepted| accepted.is_ok_and(Accepted::exempt_from_foreground)),
     }
@@ -500,7 +560,21 @@ fn withdraws(
     if let Some(caret) = crate::keys::caret_key::of_entry(front) {
         let arrival = match arriving {
             Entry::Press(_) => crate::keys::caret_key::Arrival::Key,
-            other => {
+            other @ (Entry::UiaFocus(_)
+            | Entry::Candidate(_)
+            | Entry::Run(_)
+            | Entry::Menu(_)
+            | Entry::MenuCheck(_)
+            | Entry::CurrentFocus(_)
+            | Entry::MsaaChange(_)
+            | Entry::UiaChange(_)
+            | Entry::Progress(_)
+            | Entry::Caret(_)
+            | Entry::ForegroundMarker { .. }
+            | Entry::Mark(..)
+            | Entry::SayAllRead(..)
+            | Entry::Announcement(_)
+            | Entry::TerminalSpeech(_)) => {
                 let view = crate::focus::validity::View {
                     versions: &facts.versions,
                     in_front: foreground.map(|foreground| foreground.window),
@@ -531,7 +605,21 @@ fn unneeded(facts: &SrState, front: &Entry, request: &Question) -> bool {
     }
     match front {
         Entry::SayAllRead(run, _) => crate::say_all::read_unneeded(facts, *run),
-        _ => false,
+        Entry::UiaFocus(_)
+        | Entry::Candidate(_)
+        | Entry::Run(_)
+        | Entry::Menu(_)
+        | Entry::MenuCheck(_)
+        | Entry::CurrentFocus(_)
+        | Entry::MsaaChange(_)
+        | Entry::UiaChange(_)
+        | Entry::Progress(_)
+        | Entry::Caret(_)
+        | Entry::ForegroundMarker { .. }
+        | Entry::Press(_)
+        | Entry::Mark(..)
+        | Entry::Announcement(_)
+        | Entry::TerminalSpeech(_) => false,
     }
 }
 
@@ -656,7 +744,20 @@ impl Logic for Entries {
         match entry {
             Entry::UiaChange(change) => crate::changes::arrived(facts, front, change),
             Entry::Announcement(announcement) => announcement.arrived(facts),
-            _ => {}
+            Entry::UiaFocus(_)
+            | Entry::Candidate(_)
+            | Entry::Run(_)
+            | Entry::Menu(_)
+            | Entry::MenuCheck(_)
+            | Entry::CurrentFocus(_)
+            | Entry::MsaaChange(_)
+            | Entry::Progress(_)
+            | Entry::Caret(_)
+            | Entry::ForegroundMarker { .. }
+            | Entry::Press(_)
+            | Entry::Mark(..)
+            | Entry::SayAllRead(..)
+            | Entry::TerminalSpeech(_) => {}
         }
         if let Entry::Press(press) = entry {
             facts.arrivals.key_joined(press.press.key_seq);
@@ -670,7 +771,21 @@ impl Logic for Entries {
         // fenced as the key's.
         let fence = match entry {
             Entry::Caret(_) => facts.arrivals.key_fence(),
-            _ => facts.arrivals.fence(),
+            Entry::UiaFocus(_)
+            | Entry::Candidate(_)
+            | Entry::Run(_)
+            | Entry::Menu(_)
+            | Entry::MenuCheck(_)
+            | Entry::CurrentFocus(_)
+            | Entry::MsaaChange(_)
+            | Entry::UiaChange(_)
+            | Entry::Progress(_)
+            | Entry::ForegroundMarker { .. }
+            | Entry::Press(_)
+            | Entry::Mark(..)
+            | Entry::SayAllRead(..)
+            | Entry::Announcement(_)
+            | Entry::TerminalSpeech(_) => facts.arrivals.fence(),
         };
         entry.set_fence(fence);
     }
@@ -976,7 +1091,21 @@ impl Logic for Entries {
                 .into_iter()
                 .filter_map(|entry| match entry {
                     Entry::Candidate(candidate) => Some(*candidate),
-                    _ => None,
+                    Entry::UiaFocus(_)
+                    | Entry::Run(_)
+                    | Entry::Menu(_)
+                    | Entry::MenuCheck(_)
+                    | Entry::CurrentFocus(_)
+                    | Entry::MsaaChange(_)
+                    | Entry::UiaChange(_)
+                    | Entry::Progress(_)
+                    | Entry::Caret(_)
+                    | Entry::ForegroundMarker { .. }
+                    | Entry::Press(_)
+                    | Entry::Mark(..)
+                    | Entry::SayAllRead(..)
+                    | Entry::Announcement(_)
+                    | Entry::TerminalSpeech(_) => None,
                 })
                 .collect(),
         )

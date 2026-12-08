@@ -243,7 +243,25 @@ fn words(segments: &[verbatim_model::UtteranceSegment]) -> String {
             SegmentContent::Message(Message::ReportNewOutputOff) => "off".to_owned(),
             SegmentContent::Message(Message::TerminalLineCut) => "line cut".to_owned(),
             SegmentContent::Message(Message::Blank) => "blank".to_owned(),
-            other => panic!("unexpected segment in terminal speech: {other:?}"),
+            other @ (SegmentContent::Label(_)
+            | SegmentContent::Value(_)
+            | SegmentContent::Description(_)
+            | SegmentContent::Shortcut(_)
+            | SegmentContent::Role(_)
+            | SegmentContent::State(_)
+            | SegmentContent::NegatedState(_)
+            | SegmentContent::Position { .. }
+            | SegmentContent::Level(_)
+            | SegmentContent::Row(_)
+            | SegmentContent::Column(_)
+            | SegmentContent::Message(_)
+            | SegmentContent::SpelledCapital(_)
+            | SegmentContent::CharacterDescription(_)
+            | SegmentContent::Mark(_)
+            | SegmentContent::Phrase(_)
+            | SegmentContent::Format(_)) => {
+                panic!("unexpected segment in terminal speech: {other:?}")
+            }
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -303,7 +321,24 @@ impl Playback {
                         .iter()
                         .filter_map(|segment| match segment.content {
                             SegmentContent::Mark(mark) => Some(mark),
-                            _ => None,
+                            SegmentContent::Text(_)
+                            | SegmentContent::Label(_)
+                            | SegmentContent::Value(_)
+                            | SegmentContent::Description(_)
+                            | SegmentContent::Shortcut(_)
+                            | SegmentContent::Role(_)
+                            | SegmentContent::State(_)
+                            | SegmentContent::NegatedState(_)
+                            | SegmentContent::Position { .. }
+                            | SegmentContent::Level(_)
+                            | SegmentContent::Row(_)
+                            | SegmentContent::Column(_)
+                            | SegmentContent::Message(_)
+                            | SegmentContent::SpelledCapital(_)
+                            | SegmentContent::Character(_)
+                            | SegmentContent::CharacterDescription(_)
+                            | SegmentContent::Phrase(_)
+                            | SegmentContent::Format(_) => None,
                         })
                         .collect();
                     assert!(
@@ -319,7 +354,13 @@ impl Playback {
                 // is, for the speech manager's expiry, which these tests do
                 // not model.
                 Effect::Queue(_) | Effect::DropExpiredSpeech(_) => {}
-                other => panic!("unexpected effect: {other:?}"),
+                other @ (Effect::PlayEarcon(_)
+                | Effect::CopyToClipboard(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)
+                | Effect::Observed(_)) => panic!("unexpected effect: {other:?}"),
             }
         }
         self.serve(state);
@@ -436,7 +477,10 @@ fn out_read(state: &SrState) -> Option<(u64, Read)> {
                 Mark::Silent => Read::Silent,
             },
         )),
-        _ => None,
+        FocusedTerminal::None
+        | FocusedTerminal::Baselining { .. }
+        | FocusedTerminal::WaitingForWindow { .. }
+        | FocusedTerminal::Modelled { .. } => None,
     }
 }
 
@@ -1344,7 +1388,17 @@ fn spoken(effects: &[Effect]) -> Vec<String> {
         .iter()
         .map(|effect| match effect {
             Effect::Speak(utterance, _) => words(&utterance.segments),
-            other => format!("{other:?}"),
+            other @ (Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_)) => format!("{other:?}"),
         })
         .collect()
 }
@@ -1454,7 +1508,18 @@ fn a_review_commands_fresh_read_answered_with_a_failure_decodes() {
                 .into_iter()
                 .filter_map(|effect| match effect {
                     Effect::Queue(QueueEffect::Send { ask, .. }) => Some(ask),
-                    _ => None,
+                    Effect::Speak(..)
+                    | Effect::StopSpeech
+                    | Effect::Queue(_)
+                    | Effect::DropExpiredSpeech(_)
+                    | Effect::PlayEarcon(_)
+                    | Effect::CopyToClipboard(_)
+                    | Effect::KeepDisplayOn(_)
+                    | Effect::SettingsChanged(_)
+                    | Effect::ForKey(..)
+                    | Effect::ReadClock { .. }
+                    | Effect::Show(_)
+                    | Effect::Observed(_) => None,
                 })
                 .collect();
             let [ask] = &asked[..] else {
@@ -1488,11 +1553,31 @@ fn a_review_commands_fresh_read_answered_with_a_failure_decodes() {
                 .into_iter()
                 .map(|effect| match effect {
                     Effect::ForKey(_, effect) => *effect,
-                    effect => effect,
+                    effect @ (Effect::Speak(..)
+                    | Effect::StopSpeech
+                    | Effect::Queue(_)
+                    | Effect::DropExpiredSpeech(_)
+                    | Effect::PlayEarcon(_)
+                    | Effect::CopyToClipboard(_)
+                    | Effect::KeepDisplayOn(_)
+                    | Effect::SettingsChanged(_)
+                    | Effect::ReadClock { .. }
+                    | Effect::Show(_)
+                    | Effect::Observed(_)) => effect,
                 })
                 .filter_map(|effect| match effect {
                     Effect::Speak(utterance, _) => Some(words(&utterance.segments)),
-                    _ => None,
+                    Effect::StopSpeech
+                    | Effect::Queue(_)
+                    | Effect::DropExpiredSpeech(_)
+                    | Effect::PlayEarcon(_)
+                    | Effect::CopyToClipboard(_)
+                    | Effect::KeepDisplayOn(_)
+                    | Effect::SettingsChanged(_)
+                    | Effect::ForKey(..)
+                    | Effect::ReadClock { .. }
+                    | Effect::Show(_)
+                    | Effect::Observed(_) => None,
                 })
                 .collect();
             (undecodable, spoken)
@@ -1557,7 +1642,18 @@ fn the_first_review_command_reads_at_the_caret_and_stays_at_that_place() {
             .into_iter()
             .filter_map(|effect| match effect {
                 Effect::Queue(QueueEffect::Send { ask, .. }) => Some(ask),
-                _ => None,
+                Effect::Speak(..)
+                | Effect::StopSpeech
+                | Effect::Queue(_)
+                | Effect::DropExpiredSpeech(_)
+                | Effect::PlayEarcon(_)
+                | Effect::CopyToClipboard(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ForKey(..)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)
+                | Effect::Observed(_) => None,
             })
             .collect();
         let [ask] = &asked[..] else {
@@ -1590,11 +1686,31 @@ fn the_first_review_command_reads_at_the_caret_and_stays_at_that_place() {
             .into_iter()
             .map(|effect| match effect {
                 Effect::ForKey(_, effect) => *effect,
-                effect => effect,
+                effect @ (Effect::Speak(..)
+                | Effect::StopSpeech
+                | Effect::Queue(_)
+                | Effect::DropExpiredSpeech(_)
+                | Effect::PlayEarcon(_)
+                | Effect::CopyToClipboard(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)
+                | Effect::Observed(_)) => effect,
             })
             .filter_map(|effect| match effect {
                 Effect::Speak(utterance, _) => Some(words(&utterance.segments)),
-                _ => None,
+                Effect::StopSpeech
+                | Effect::Queue(_)
+                | Effect::DropExpiredSpeech(_)
+                | Effect::PlayEarcon(_)
+                | Effect::CopyToClipboard(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ForKey(..)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)
+                | Effect::Observed(_) => None,
             })
             .collect()
     };
@@ -2438,7 +2554,12 @@ fn baseline_colours(state: &SrState) -> bool {
             read: Some((_, ask)),
             ..
         } => ask.colours,
-        other => panic!("the terminal baselining, not {other:?}"),
+        other @ (super::reading::FocusedTerminal::None
+        | super::reading::FocusedTerminal::Baselining { .. }
+        | super::reading::FocusedTerminal::WaitingForWindow { .. }
+        | super::reading::FocusedTerminal::Modelled { .. }) => {
+            panic!("the terminal baselining, not {other:?}")
+        }
     }
 }
 
@@ -2530,6 +2651,11 @@ fn a_silent_read_after_the_settings_turn_output_off_takes_colours_by_their_time(
                 },
             ..
         } => assert!(!ask.colours),
-        other => panic!("a silent read out, not {other:?}"),
+        other @ (super::reading::FocusedTerminal::None
+        | super::reading::FocusedTerminal::Baselining { .. }
+        | super::reading::FocusedTerminal::WaitingForWindow { .. }
+        | super::reading::FocusedTerminal::Modelled { .. }) => {
+            panic!("a silent read out, not {other:?}")
+        }
     }
 }

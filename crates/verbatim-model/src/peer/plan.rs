@@ -284,7 +284,26 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
     pub fn with_verdicts(mut self, standing: impl FnOnce() -> Vec<Verdict>) -> Self {
         let mut walks = self.steps.iter_mut().filter_map(|step| match step {
             Op::Ancestors(walk) => Some(walk),
-            _ => None,
+            Op::Read(_)
+            | Op::Test(_)
+            | Op::Related(_)
+            | Op::Descendants(_)
+            | Op::IsOneOf(_)
+            | Op::Activate(_)
+            | Op::TakeFocus(_)
+            | Op::Caret(_)
+            | Op::ReadText(_)
+            | Op::ReadRange(_)
+            | Op::CompareSelection(_)
+            | Op::Select(_)
+            | Op::Locate(_)
+            | Op::MoveBySentence(_)
+            | Op::WaitForCaret(_)
+            | Op::Visible(_)
+            | Op::Move(_)
+            | Op::FindText(_)
+            | Op::ReadColours(_)
+            | Op::ComparePoints(_) => None,
         });
         if let Some(first) = walks.next() {
             let verdicts = standing();

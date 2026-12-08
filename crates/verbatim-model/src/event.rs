@@ -185,7 +185,6 @@ impl FocusTextKind {
 
 /// A property change carried by [`NormalizedEvent::PropertyChanged`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum PropertyChange {
     /// The accessible name changed.
     Name(Option<String>),
@@ -227,7 +226,6 @@ pub enum EarlierElement {
 
 /// An accessibility event, normalized by an outpost from either backend.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum NormalizedEvent {
     /// Keyboard focus moved to a node.
     FocusChanged {
@@ -347,7 +345,6 @@ pub struct ToastId(pub crate::property::RuntimeId);
 /// What kind of change a UI Automation notification reports: UIA's
 /// `NotificationKind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum NotificationKind {
     /// An item was added.
     ItemAdded,
@@ -364,7 +361,6 @@ pub enum NotificationKind {
 /// How urgently a UI Automation notification should be processed: UIA's
 /// `NotificationProcessing`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum NotificationProcessing {
     /// Important; process every notification of this kind.
     ImportantAll,
@@ -407,7 +403,6 @@ pub struct Arrival {
 
 /// One input to the reducer. Strictly accessibility-shaped.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum Input {
     /// A lock key reached the operating system, at its [`Arrival`]'s time,
     /// stamped when the hook saw it: its new state is announced 30 ms
@@ -698,7 +693,16 @@ impl Input {
             | Self::BlockedByMessageBox { trace_id }
             | Self::PreviewSpeech { trace_id, .. }
             | Self::Queue { trace_id, .. } => Some(*trace_id),
-            _ => None,
+            Self::Tick
+            | Self::Settings(_)
+            | Self::Reported(_)
+            | Self::UtteranceCancelled { .. }
+            | Self::UtteranceFailed { .. }
+            | Self::Started
+            | Self::Exiting { .. }
+            | Self::ErrorLogged
+            | Self::PreviewEarcon(_)
+            | Self::TerminalTimer { .. } => None,
         }
     }
 }
@@ -717,7 +721,6 @@ pub enum LockKey {
 /// The name of an action an activation performed, which NVDA speaks after
 /// performing it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum ActionName {
     /// UIA's Invoke pattern, which NVDA names "invoke".
     Invoke,
@@ -730,7 +733,6 @@ pub enum ActionName {
 /// model-level vocabulary the keyboard layer's scripts map onto so the
 /// reducer never depends on input-crate types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum ReviewCommand {
     /// Report the current navigator object (spell on the second press in a
     /// streak, copy its name and value on the third).

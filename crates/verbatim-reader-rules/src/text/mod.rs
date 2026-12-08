@@ -1100,7 +1100,11 @@ impl CallStep {
             .into_iter()
             .filter_map(|point| match point {
                 TextPoint::At(position) => Some(position.anchor),
-                _ => None,
+                TextPoint::Caret
+                | TextPoint::SelectionStart
+                | TextPoint::SelectionEnd
+                | TextPoint::Start
+                | TextPoint::End => None,
             })
             .collect()
     }
@@ -1167,7 +1171,11 @@ fn read_units<S: TextSource>(
             }
             Sentences::ByParagraph => TextUnit::Paragraph,
         },
-        other => other,
+        other @ (TextUnit::Character
+        | TextUnit::Word
+        | TextUnit::Line
+        | TextUnit::Paragraph
+        | TextUnit::Page) => other,
     };
     let at = match point(source, anchors, at)? {
         Ok(at) => at,

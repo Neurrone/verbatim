@@ -342,7 +342,9 @@ impl Reader {
         let look = Look { word: false, last };
         match self.run(Job::Own(OutpostJob::Look(run, look))) {
             Outcome::Ran(run) => run.finish(),
-            outcome => panic!("a look's job gave {outcome:?}"),
+            outcome @ (Outcome::Own(_) | Outcome::Done) => {
+                panic!("a look's job gave {outcome:?}")
+            }
         }
     }
 
@@ -352,7 +354,9 @@ impl Reader {
         let job = Job::Steps(Run::new(request(1), None, batch(steps)));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
-            outcome => panic!("a batch's job gave {outcome:?}"),
+            outcome @ (Outcome::Own(_) | Outcome::Done) => {
+                panic!("a batch's job gave {outcome:?}")
+            }
         }
     }
 
@@ -640,7 +644,9 @@ pub fn abandoned(
     };
     let steps = |steps: Vec<Op>| match run(Job::Steps(Run::new(request(1), None, batch(steps)))) {
         Outcome::Ran(run) => run.finish(),
-        other => panic!("a batch's job gave {other:?}"),
+        other @ (Outcome::Own(_) | Outcome::Done) => {
+            panic!("a batch's job gave {other:?}")
+        }
     };
     let (subject, _reached) = reached(app, child, steps);
     let job = job(&run, subject);
@@ -679,7 +685,13 @@ pub fn again(subject: &Subject) -> Subject {
             ids: *ids,
             redirect: Redirect::No,
         },
-        other => panic!("a child is reached as a node or an MSAA object, not {other:?}"),
+        other @ (Subject::Token(..)
+        | Subject::Window { .. }
+        | Subject::Focus(_)
+        | Subject::Result(_)
+        | Subject::Item { .. }) => {
+            panic!("a child is reached as a node or an MSAA object, not {other:?}")
+        }
     }
 }
 
@@ -791,7 +803,11 @@ pub fn values(outcome: &StepOutcome) -> Vec<Option<PropertyValue>> {
             .iter()
             .map(|answer| answer.value.clone())
             .collect(),
-        other => panic!("not a read's answer: {other:?}"),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed
+        | StepOutcome::Skipped) => panic!("not a read's answer: {other:?}"),
     }
 }
 
@@ -817,7 +833,11 @@ pub fn ancestry(outcome: &StepOutcome) -> (Vec<Vec<Option<PropertyValue>>>, Walk
                 .collect(),
             ancestry.end,
         ),
-        other => panic!("not a walk's answer: {other:?}"),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed
+        | StepOutcome::Skipped) => panic!("not a walk's answer: {other:?}"),
     }
 }
 

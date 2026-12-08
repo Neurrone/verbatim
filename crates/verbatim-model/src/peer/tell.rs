@@ -104,7 +104,10 @@ impl EventKind {
         };
         let property = match payload {
             Payload::PropertyChanged { property, .. } => Some(*property),
-            _ => None,
+            Payload::None
+            | Payload::Notification { .. }
+            | Payload::Progress { .. }
+            | Payload::DesktopSwitch { .. } => None,
         };
         Some(MergeKey {
             kind: self,

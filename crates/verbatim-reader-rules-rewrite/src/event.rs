@@ -283,7 +283,13 @@ fn property_changed<P: Platform>(
         }
         Value::Text(text) if !text.is_empty() => Some(PropertyValue::Text(text)),
         Value::R8(number) => Some(PropertyValue::Number(Number(number))),
-        _ => None,
+        Value::Absent
+        | Value::Bool(_)
+        | Value::I4(_)
+        | Value::Text(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Mixed => None,
     };
     Payload::PropertyChanged { property, value }
 }

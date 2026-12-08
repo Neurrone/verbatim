@@ -415,7 +415,24 @@ fn line_change(old: Option<LineStyle>, new: Option<LineStyle>) -> Option<LineSty
         LineStyle::None => old
             .is_some_and(LineStyle::is_drawn)
             .then_some(LineStyle::None),
-        drawn => (old != Some(drawn)).then_some(drawn),
+        drawn @ (LineStyle::Single
+        | LineStyle::WordsOnly
+        | LineStyle::Double
+        | LineStyle::Dotted
+        | LineStyle::Dashed
+        | LineStyle::DotDash
+        | LineStyle::DotDotDash
+        | LineStyle::Wavy
+        | LineStyle::Thick
+        | LineStyle::DoubleWavy
+        | LineStyle::ThickWavy
+        | LineStyle::LongDash
+        | LineStyle::ThickDashed
+        | LineStyle::ThickDotDash
+        | LineStyle::ThickDotDotDash
+        | LineStyle::ThickDotted
+        | LineStyle::ThickLongDash
+        | LineStyle::Other) => (old != Some(drawn)).then_some(drawn),
     }
 }
 

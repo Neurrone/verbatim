@@ -220,7 +220,11 @@ pub(crate) async fn navigate(mut cx: Cx<Entries>, press: ReviewPress, kind: Quer
         }
         // No answer: the navigator stays where it is, and nothing is known
         // to speak.
-        _ => {}
+        Outcome::Result(_)
+        | Outcome::Refused(_)
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_) => {}
     }
 }
 

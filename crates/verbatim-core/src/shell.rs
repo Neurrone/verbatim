@@ -57,7 +57,14 @@ pub(crate) fn reduce(state: &mut SrState, input: &Input) -> Vec<Effect> {
         Input::BlockedByMessageBox { trace_id } => blocked_by_message_box(*trace_id),
         Input::PreviewSpeech { trace_id, segments } => preview_speech(*trace_id, segments),
         Input::PreviewEarcon(earcon) => vec![Effect::PlayEarcon(*earcon)],
-        _ => Vec::new(),
+        Input::ToggleKeyPressed { .. }
+        | Input::Queue { .. }
+        | Input::Tick
+        | Input::Settings(_)
+        | Input::Reported(_)
+        | Input::UtteranceCancelled { .. }
+        | Input::UtteranceFailed { .. }
+        | Input::TerminalTimer { .. } => Vec::new(),
     }
 }
 

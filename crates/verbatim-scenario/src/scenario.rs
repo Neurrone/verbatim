@@ -376,7 +376,7 @@ impl Scenario {
                         ));
                     }
                     Action::Close => front = None,
-                    _ => {}
+                    Action::Press(_) | Action::Hold(..) | Action::Type(_) => {}
                 }
             }
         }
@@ -436,7 +436,10 @@ impl Scenario {
             Fixture::Notepad(Text::File(file))
             | Fixture::TextBox(Text::File(file))
             | Fixture::ExplorerFolder(file) => Some(file.as_str()),
-            _ => None,
+            Fixture::Notepad(_)
+            | Fixture::TextBox(_)
+            | Fixture::WindowsTerminal
+            | Fixture::Mockapp(_) => None,
         })
     }
 }

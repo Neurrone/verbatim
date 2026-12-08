@@ -30,7 +30,17 @@ pub fn shape(did: &[Did<FromOutpost>]) -> Vec<String> {
     let did = did.iter().map(|did| match did {
         Did::Sent(FromOutpost::Answer(answer)) => format!("sent {} final", answer.number.0),
         Did::Sent(FromOutpost::Event { follow, .. }) => format!("sent {} item", follow.0),
-        did => format!("{did:?}"),
+        did @ (Did::Started(_)
+        | Did::Gave(..)
+        | Did::Ended(_)
+        | Did::Abandoned(_)
+        | Did::Awaits(_)
+        | Did::RegistersDesktop
+        | Did::Registers(_)
+        | Did::Unregisters(_)
+        | Did::ReleasesOnRegistration(_)
+        | Did::Logged(_)
+        | Did::Defect(_)) => format!("{did:?}"),
     });
     did.collect()
 }

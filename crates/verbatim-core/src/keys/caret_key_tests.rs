@@ -270,7 +270,17 @@ fn read_effect(step: &mut Step, effect: Effect) {
         Said::ForKey(_, said) => read_effect(step, *said),
         Effect::Queue(QueueEffect::AnswerDropped { .. } | QueueEffect::StartOutpost(_))
         | Said::DropExpiredSpeech(_) => {}
-        other => panic!("an effect these tests read: {other:?}"),
+        other @ (verbatim_model::Effect::StopSpeech
+        | verbatim_model::Effect::Queue(_)
+        | verbatim_model::Effect::PlayEarcon(_)
+        | verbatim_model::Effect::CopyToClipboard(_)
+        | verbatim_model::Effect::KeepDisplayOn(_)
+        | verbatim_model::Effect::SettingsChanged(_)
+        | verbatim_model::Effect::ReadClock { .. }
+        | verbatim_model::Effect::Show(_)
+        | verbatim_model::Effect::Observed(_)) => {
+            panic!("an effect these tests read: {other:?}")
+        }
     }
 }
 

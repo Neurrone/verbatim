@@ -48,7 +48,21 @@ impl Shell for Recording {
             }
             Effect::Launch(_, ChildKind::Listener) => "Launch(Listener)".to_owned(),
             Effect::Log(decision) => format!("Log({decision:?})"),
-            other => format!("{other:?}")
+            other @ (Effect::Send(..)
+            | Effect::ClosePipe(_)
+            | Effect::Launch(..)
+            | Effect::Open(..)
+            | Effect::EndChild(_)
+            | Effect::Say(..)
+            | Effect::Profiles(_)
+            | Effect::Cut
+            | Effect::Cull(_)
+            | Effect::SendKeys(_)
+            | Effect::Press(_)
+            | Effect::Check(_)
+            | Effect::Work(..)
+            | Effect::AbandonWork(_)
+            | Effect::Ready) => format!("{other:?}")
                 .chars()
                 .take_while(|c| c.is_alphanumeric())
                 .collect(),
@@ -142,7 +156,23 @@ fn an_inline_result_is_stepped_after_its_list() {
                 Effect::Cut,
             ],
             Input::RefusedHung(refused) => vec![Effect::Log(Decision::Late(*refused))],
-            _ => Vec::new(),
+            Input::Listener(..)
+            | Input::Outpost(..)
+            | Input::Undecoded(_)
+            | Input::PipeEnded(_)
+            | Input::Launched(..)
+            | Input::LaunchFailed(_)
+            | Input::Opened(..)
+            | Input::Unopened(_)
+            | Input::Exited(..)
+            | Input::Hooked
+            | Input::Pressed(..)
+            | Input::Deferred { .. }
+            | Input::KeysReset
+            | Input::Checked(..)
+            | Input::Worked(..)
+            | Input::SpeechProgress(_)
+            | Input::Probe(_) => Vec::new(),
         },
         taken: Vec::new(),
         due: None,

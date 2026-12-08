@@ -74,7 +74,25 @@ pub fn reduce(state: &mut SrState, runtime: &mut crate::Runtime, arrival: &Arriv
                 (&at_once, reduce_input(state, &at_once, now))
             }
         },
-        _ => (input, reduce_input(state, input, now)),
+        Input::ToggleKeyPressed { .. }
+        | Input::Tick
+        | Input::Settings(_)
+        | Input::Reported(_)
+        | Input::UtteranceCancelled { .. }
+        | Input::UtteranceFailed { .. }
+        | Input::Started
+        | Input::Exiting { .. }
+        | Input::ErrorLogged
+        | Input::LockKeyToggled { .. }
+        | Input::ClockRead { .. }
+        | Input::ClipboardCopied { .. }
+        | Input::ShellItemGone { .. }
+        | Input::ShellItemUnclickable { .. }
+        | Input::ShellItemClickFailed { .. }
+        | Input::BlockedByMessageBox { .. }
+        | Input::PreviewSpeech { .. }
+        | Input::PreviewEarcon(_)
+        | Input::TerminalTimer { .. } => (input, reduce_input(state, input, now)),
     };
     // The terminals Core reads (`terminal_model`) are given the settings.
     if !state.terminals.is_empty() {
@@ -143,7 +161,20 @@ fn reduce_input(state: &mut SrState, input: &Input, now: Now) -> Vec<Effect> {
         // What the shell's threads learn; `Tick` is reserved vocabulary with
         // no policy yet, which `shell::reduce` leaves alone, as it does any
         // other input.
-        _ => shell::reduce(state, input),
+        Input::Queue { .. }
+        | Input::Tick
+        | Input::Started
+        | Input::Exiting { .. }
+        | Input::ErrorLogged
+        | Input::LockKeyToggled { .. }
+        | Input::ClockRead { .. }
+        | Input::ClipboardCopied { .. }
+        | Input::ShellItemGone { .. }
+        | Input::ShellItemUnclickable { .. }
+        | Input::ShellItemClickFailed { .. }
+        | Input::BlockedByMessageBox { .. }
+        | Input::PreviewSpeech { .. }
+        | Input::PreviewEarcon(_) => shell::reduce(state, input),
     }
 }
 
@@ -858,8 +889,6 @@ pub(crate) fn property_changed(
             reduce_description_changed(state, trace_id, node_id, description.as_ref())
         }
         PropertyChange::Suggestions(open) => reduce_suggestions(state, node_id, *open),
-        // `PropertyChange` is `#[non_exhaustive]`.
-        _ => Vec::new(),
     }
 }
 
@@ -1074,7 +1103,43 @@ pub(crate) fn toggle_setting(
                 settings.speak_typed_characters,
             ))
         }
-        _ => {
+        ReviewCommand::ReportObject
+        | ReviewCommand::Parent
+        | ReviewCommand::NextSibling
+        | ReviewCommand::PreviousSibling
+        | ReviewCommand::FirstChild
+        | ReviewCommand::ToFocus
+        | ReviewCommand::Activate
+        | ReviewCommand::ReviewTop
+        | ReviewCommand::ReviewPreviousLine
+        | ReviewCommand::ReviewCurrentLine
+        | ReviewCommand::ReviewNextLine
+        | ReviewCommand::ReviewPreviousWord
+        | ReviewCommand::ReviewCurrentWord
+        | ReviewCommand::ReviewNextWord
+        | ReviewCommand::ReviewStartOfLine
+        | ReviewCommand::ReviewPreviousCharacter
+        | ReviewCommand::ReviewCurrentCharacter
+        | ReviewCommand::ReviewNextCharacter
+        | ReviewCommand::ReviewEndOfLine
+        | ReviewCommand::ReviewBottom
+        | ReviewCommand::ReviewPreviousPage
+        | ReviewCommand::ReviewNextPage
+        | ReviewCommand::ReviewSelectionStart
+        | ReviewCommand::ReviewSelectionEnd
+        | ReviewCommand::SayAllFromReview
+        | ReviewCommand::SayAllFromCaret
+        | ReviewCommand::SetStartMarker
+        | ReviewCommand::MoveToStartMarker
+        | ReviewCommand::SelectThenCopy
+        | ReviewCommand::ToggleTypedWords
+        | ReviewCommand::ToggleReportNewOutput
+        | ReviewCommand::ReportCaretLocation
+        | ReviewCommand::ReportReviewLocation
+        | ReviewCommand::ReportFocus
+        | ReviewCommand::ReportStatusBar
+        | ReviewCommand::PreviousCommandMark
+        | ReviewCommand::NextCommandMark => {
             settings.speak_typed_words = settings.speak_typed_words.next();
             SegmentContent::Phrase(verbatim_model::Phrase::SpeakTypedWords(
                 settings.speak_typed_words,
@@ -1819,7 +1884,62 @@ fn is_presentable_container(node: &NodeSnapshot) -> bool {
         // Static text: content only when it has real, non-whitespace text.
         Role::StaticText => named,
         // Every other role is context, named or not.
-        _ => true,
+        Role::Dialog
+        | Role::Button
+        | Role::ToggleButton
+        | Role::CheckBox
+        | Role::RadioButton
+        | Role::ComboBox
+        | Role::List
+        | Role::Slider
+        | Role::SpinButton
+        | Role::TabControl
+        | Role::Tab
+        | Role::Link
+        | Role::ToolBar
+        | Role::StatusBar
+        | Role::Tree
+        | Role::SplitButton
+        | Role::DropDownButton
+        | Role::MenuButton
+        | Role::Graphic
+        | Role::ScrollBar
+        | Role::Table
+        | Role::Row
+        | Role::Cell
+        | Role::ColumnHeader
+        | Role::RowHeader
+        | Role::Header
+        | Role::HeaderItem
+        | Role::DataGrid
+        | Role::DataItem
+        | Role::Calendar
+        | Role::ToolTip
+        | Role::Separator
+        | Role::Document
+        | Role::Application
+        | Role::Alert
+        | Role::HotkeyField
+        | Role::Thumb
+        | Role::Terminal
+        | Role::IpAddress
+        | Role::Animation
+        | Role::Clock
+        | Role::DropList
+        | Role::Dial
+        | Role::Grip
+        | Role::Indicator
+        | Role::Math
+        | Role::Chart
+        | Role::Diagram
+        | Role::Column
+        | Role::Character
+        | Role::Sound
+        | Role::TreeViewButton
+        | Role::DropDownButtonGrid
+        | Role::HelpBalloon
+        | Role::Caret
+        | Role::Cursor => true,
     }
 }
 

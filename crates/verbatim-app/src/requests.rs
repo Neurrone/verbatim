@@ -135,7 +135,10 @@ pub(crate) fn deliver(asker: Asker, outcome: Outcome) {
         } => {
             let dumped = match outcome {
                 Outcome::Result(answer) => outside::dumped(&sent, answer, locations),
-                other => Err(describe(&other)),
+                other @ (Outcome::Refused(_)
+                | Outcome::NotThere
+                | Outcome::NotResponding
+                | Outcome::Ended) => Err(describe(&other)),
             };
             // The requester may have timed out and dropped its receiver.
             let _ = reply.try_send(dumped.map(|dumped| (dumped.root, dumped.truncated)));
@@ -144,7 +147,10 @@ pub(crate) fn deliver(asker: Asker, outcome: Outcome) {
             let items = match outcome {
                 Outcome::Result(answer) => outside::items(&sent, answer)
                     .ok_or_else(|| "the shell walk could not read every item".to_owned()),
-                other => Err(describe(&other)),
+                other @ (Outcome::Refused(_)
+                | Outcome::NotThere
+                | Outcome::NotResponding
+                | Outcome::Ended) => Err(describe(&other)),
             };
             match items {
                 Ok(items) => deliver.answer(items),
@@ -159,7 +165,10 @@ pub(crate) fn deliver(asker: Asker, outcome: Outcome) {
             let found = match outcome {
                 Outcome::Result(answer) => outside::candidates(&sent, answer)
                     .ok_or_else(|| "the taskbar's window could not be walked".to_owned()),
-                other => Err(describe(&other)),
+                other @ (Outcome::Refused(_)
+                | Outcome::NotThere
+                | Outcome::NotResponding
+                | Outcome::Ended) => Err(describe(&other)),
             };
             match found {
                 Ok(found) => deliver.answer(found),

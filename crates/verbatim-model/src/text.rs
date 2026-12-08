@@ -107,7 +107,6 @@ pub enum TextPoint {
 /// A text unit, of the units NVDA's text ranges move and expand by
 /// (`docs/nvda/text-infos.md`, "The contract"), as far as M4 uses them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum TextUnit {
     /// One character: a grapheme cluster, whatever the provider's own
     /// character unit says (an emoji sequence or a letter with combining
@@ -744,7 +743,6 @@ pub struct CaretKey {
 /// (`docs/nvda/editable-text-and-terminals.md`). The key is always passed
 /// to the application, which moves the caret; Core only reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum CaretMotion {
     /// Left Arrow.
     PreviousCharacter,

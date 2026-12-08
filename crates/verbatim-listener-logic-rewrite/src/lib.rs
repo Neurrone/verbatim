@@ -173,7 +173,42 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
         // A window's is taken of the one in front alone (ADR 0003).
         EventKind::Show if of_window => msaa.front.window == ids.window,
         EventKind::Show => ids.object == CLIENT || ids.object > 0,
-        _ => true,
+        EventKind::MsaaFocus
+        | EventKind::Foreground
+        | EventKind::ShellForeground
+        | EventKind::MenuStart
+        | EventKind::MenuEnd
+        | EventKind::PopupStart
+        | EventKind::PopupEnd
+        | EventKind::SwitchEnd
+        | EventKind::DesktopSwitch
+        | EventKind::Alert
+        | EventKind::ValueChange
+        | EventKind::StateChange
+        | EventKind::DescriptionChange
+        | EventKind::Selection
+        | EventKind::SelectionAdd
+        | EventKind::SelectionRemove
+        | EventKind::SelectionWithin
+        | EventKind::Hide
+        | EventKind::Destroy
+        | EventKind::SystemCaret
+        | EventKind::UiaFocus
+        | EventKind::UiaMenuOpened
+        | EventKind::UiaElementSelected
+        | EventKind::UiaWindowOpened
+        | EventKind::UiaNotification
+        | EventKind::UiaProgress
+        | EventKind::UiaPropertyChanged
+        | EventKind::UiaTextChanged
+        | EventKind::UiaTextSelectionChanged
+        | EventKind::ConsoleCaret
+        | EventKind::ConsoleUpdateRegion
+        | EventKind::ConsoleUpdateSimple
+        | EventKind::ConsoleUpdateScroll
+        | EventKind::ConsoleLayout
+        | EventKind::TerminalChanged
+        | EventKind::HungWindow => true,
     };
     if of_window {
         ids.object = CLIENT;
@@ -626,7 +661,7 @@ impl<E: Clone + Debug> Listener<E> {
                 .root
                 .process
                 .is_some_and(|root| self.ignored.contains(&root)),
-            _ => false,
+            TellWindow::NoWindow | TellWindow::Failed => false,
         }
     }
 

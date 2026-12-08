@@ -179,7 +179,20 @@ fn an_ignored_process_gets_no_outpost() {
     assert!(!supervisor.is_ignored(other_pid));
     match next(&events) {
         OutpostMessage::ListenerReady { .. } => {}
-        other => panic!("the supervisor said {other:?} before the listener was ready"),
+        other @ (OutpostMessage::Started { .. }
+        | OutpostMessage::Event { .. }
+        | OutpostMessage::SpareReady { .. }
+        | OutpostMessage::ListenerStarted { .. }
+        | OutpostMessage::ListenerEnded { .. }
+        | OutpostMessage::Listener { .. }
+        | OutpostMessage::Pong { .. }
+        | OutpostMessage::Ended { .. }
+        | OutpostMessage::LaunchFailed { .. }
+        | OutpostMessage::ApplicationExited { .. }
+        | OutpostMessage::Frame(_)
+        | OutpostMessage::IdleQueried { .. }) => {
+            panic!("the supervisor said {other:?} before the listener was ready")
+        }
     }
     supervisor.start_outpost(ignored_pid);
     match next(&events) {
@@ -188,17 +201,59 @@ fn an_ignored_process_gets_no_outpost() {
             application_gone: true,
             ..
         } if target_pid == ignored_pid => {}
-        other => panic!("the supervisor said {other:?}, not that it started no outpost"),
+        other @ (OutpostMessage::Started { .. }
+        | OutpostMessage::Event { .. }
+        | OutpostMessage::SpareReady { .. }
+        | OutpostMessage::ListenerReady { .. }
+        | OutpostMessage::ListenerStarted { .. }
+        | OutpostMessage::ListenerEnded { .. }
+        | OutpostMessage::Listener { .. }
+        | OutpostMessage::Pong { .. }
+        | OutpostMessage::Ended { .. }
+        | OutpostMessage::LaunchFailed { .. }
+        | OutpostMessage::ApplicationExited { .. }
+        | OutpostMessage::Frame(_)
+        | OutpostMessage::IdleQueried { .. }) => {
+            panic!("the supervisor said {other:?}, not that it started no outpost")
+        }
     }
     supervisor.start_outpost(other_pid);
     match next(&events) {
         OutpostMessage::Started { target_pid, .. } if target_pid == other_pid => {}
-        other => panic!("the supervisor said {other:?}, not that the other's outpost started"),
+        other @ (OutpostMessage::Started { .. }
+        | OutpostMessage::Event { .. }
+        | OutpostMessage::SpareReady { .. }
+        | OutpostMessage::ListenerReady { .. }
+        | OutpostMessage::ListenerStarted { .. }
+        | OutpostMessage::ListenerEnded { .. }
+        | OutpostMessage::Listener { .. }
+        | OutpostMessage::Pong { .. }
+        | OutpostMessage::Ended { .. }
+        | OutpostMessage::LaunchFailed { .. }
+        | OutpostMessage::ApplicationExited { .. }
+        | OutpostMessage::Frame(_)
+        | OutpostMessage::IdleQueried { .. }) => {
+            panic!("the supervisor said {other:?}, not that the other's outpost started")
+        }
     }
     match next(&events) {
         OutpostMessage::Event { pid, message, .. }
             if pid == other_pid && matches!(*message, OutpostToCore::Ready { .. }) => {}
-        other => panic!("the supervisor said {other:?}, not that the other's outpost was ready"),
+        other @ (OutpostMessage::Started { .. }
+        | OutpostMessage::Event { .. }
+        | OutpostMessage::SpareReady { .. }
+        | OutpostMessage::ListenerReady { .. }
+        | OutpostMessage::ListenerStarted { .. }
+        | OutpostMessage::ListenerEnded { .. }
+        | OutpostMessage::Listener { .. }
+        | OutpostMessage::Pong { .. }
+        | OutpostMessage::Ended { .. }
+        | OutpostMessage::LaunchFailed { .. }
+        | OutpostMessage::ApplicationExited { .. }
+        | OutpostMessage::Frame(_)
+        | OutpostMessage::IdleQueried { .. }) => {
+            panic!("the supervisor said {other:?}, not that the other's outpost was ready")
+        }
     }
 
     assert_eq!(

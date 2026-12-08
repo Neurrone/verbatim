@@ -186,7 +186,37 @@ impl Changed {
             | EventKind::SelectionRemove
             | EventKind::SelectionWithin => Some(Self::States),
             EventKind::DescriptionChange => Some(Self::Description),
-            _ => None,
+            EventKind::MsaaFocus
+            | EventKind::Foreground
+            | EventKind::ShellForeground
+            | EventKind::MenuStart
+            | EventKind::MenuEnd
+            | EventKind::PopupStart
+            | EventKind::PopupEnd
+            | EventKind::SwitchEnd
+            | EventKind::DesktopSwitch
+            | EventKind::Alert
+            | EventKind::Selection
+            | EventKind::Show
+            | EventKind::Hide
+            | EventKind::Destroy
+            | EventKind::SystemCaret
+            | EventKind::UiaFocus
+            | EventKind::UiaMenuOpened
+            | EventKind::UiaElementSelected
+            | EventKind::UiaWindowOpened
+            | EventKind::UiaNotification
+            | EventKind::UiaProgress
+            | EventKind::UiaPropertyChanged
+            | EventKind::UiaTextChanged
+            | EventKind::UiaTextSelectionChanged
+            | EventKind::ConsoleCaret
+            | EventKind::ConsoleUpdateRegion
+            | EventKind::ConsoleUpdateSimple
+            | EventKind::ConsoleUpdateScroll
+            | EventKind::ConsoleLayout
+            | EventKind::TerminalChanged
+            | EventKind::HungWindow => None,
         }
     }
 
@@ -284,7 +314,11 @@ async fn change_read(
         });
     match cx.ask(request, due_us).await {
         Outcome::Result(found) => found,
-        _ => None,
+        Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::ReaderEnded
+        | Outcome::NoLongerAwaited(_) => None,
     }
 }
 
@@ -437,10 +471,18 @@ pub(crate) async fn msaa(mut cx: Cx<Entries>, change: MsaaChange) {
                     Some(PropertyValue::Count(count)) => Some(*count),
                     _ => None,
                 },
-                _ => None,
+                Outcome::Refused(_)
+                | Outcome::NotThere
+                | Outcome::NotResponding
+                | Outcome::ReaderEnded
+                | Outcome::NoLongerAwaited(_) => None,
             }
         }
-        _ => None,
+        PropertyChange::Name(_)
+        | PropertyChange::Value(_)
+        | PropertyChange::States(_)
+        | PropertyChange::Description(_)
+        | PropertyChange::Suggestions(_) => None,
     };
     speak_change(&mut cx, trace_id, node, &property, child_count);
 }
@@ -526,7 +568,36 @@ fn uia_change(property: PropertyId, value: Option<&PropertyValue>) -> Option<Pro
         PropertyId::Name => Changed::Name,
         PropertyId::Value => Changed::Value,
         PropertyId::States => Changed::States,
-        _ => return None,
+        PropertyId::Role
+        | PropertyId::Description
+        | PropertyId::KeyboardShortcut
+        | PropertyId::PositionInSet
+        | PropertyId::SetSize
+        | PropertyId::Level
+        | PropertyId::Rect
+        | PropertyId::ClassName
+        | PropertyId::AutomationId
+        | PropertyId::NativeWindow
+        | PropertyId::Process
+        | PropertyId::RuntimeId
+        | PropertyId::HasKeyboardFocus
+        | PropertyId::HasTextPattern
+        | PropertyId::RangeValue
+        | PropertyId::Cell
+        | PropertyId::TableCounts
+        | PropertyId::TextSummary
+        | PropertyId::ValueFromSelection
+        | PropertyId::Suggestions
+        | PropertyId::HasValuePattern
+        | PropertyId::WindowClass
+        | PropertyId::ComboBoxList
+        | PropertyId::ParentAutomationId
+        | PropertyId::ChildCount
+        | PropertyId::FocusedWithin
+        | PropertyId::MsaaAddress
+        | PropertyId::WindowShown
+        | PropertyId::IsContent
+        | PropertyId::UiaProvider => return None,
     };
     changed.change(value)
 }
@@ -587,7 +658,10 @@ pub(crate) fn uia_changed(facts: &mut SrState, change: &UiaChange) -> Vec<verbat
             }
             crate::reduce::outpost_states_changed(facts, change.tell.trace_id, node, states)
         }
-        property => {
+        property @ (PropertyChange::Name(_)
+        | PropertyChange::Value(_)
+        | PropertyChange::Description(_)
+        | PropertyChange::Suggestions(_)) => {
             crate::reduce::property_changed(facts, change.tell.trace_id, node, &property, None)
         }
     }
@@ -621,7 +695,37 @@ pub(crate) async fn uia_entry(mut cx: Cx<Entries>, change: UiaChange) {
     let asked = match change.property {
         PropertyId::Description => PropertyId::Description,
         PropertyId::Suggestions => PropertyId::Suggestions,
-        _ => return uia(&mut cx, &change),
+        PropertyId::Name
+        | PropertyId::Role
+        | PropertyId::Value
+        | PropertyId::States
+        | PropertyId::KeyboardShortcut
+        | PropertyId::PositionInSet
+        | PropertyId::SetSize
+        | PropertyId::Level
+        | PropertyId::Rect
+        | PropertyId::ClassName
+        | PropertyId::AutomationId
+        | PropertyId::NativeWindow
+        | PropertyId::Process
+        | PropertyId::RuntimeId
+        | PropertyId::HasKeyboardFocus
+        | PropertyId::HasTextPattern
+        | PropertyId::RangeValue
+        | PropertyId::Cell
+        | PropertyId::TableCounts
+        | PropertyId::TextSummary
+        | PropertyId::ValueFromSelection
+        | PropertyId::HasValuePattern
+        | PropertyId::WindowClass
+        | PropertyId::ComboBoxList
+        | PropertyId::ParentAutomationId
+        | PropertyId::ChildCount
+        | PropertyId::FocusedWithin
+        | PropertyId::MsaaAddress
+        | PropertyId::WindowShown
+        | PropertyId::IsContent
+        | PropertyId::UiaProvider => return uia(&mut cx, &change),
     };
     if change.accepted.is_err() {
         return;

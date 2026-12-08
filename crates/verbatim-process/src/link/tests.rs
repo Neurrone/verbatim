@@ -66,7 +66,9 @@ fn finish(port: &mut RootPort<()>, writer: &mut PipeWriter) -> io::Result<()> {
     while matches!(writer.state(), WriterState::InFlight | WriterState::Closing) {
         match port.wait(Some(BOUND)).expect("waited") {
             Woke::Io(completion) => writer.complete(&completion)?,
-            other => panic!("only the writer's completions come: {other:?}"),
+            other @ (Woke::Inbox(_) | Woke::Due) => {
+                panic!("only the writer's completions come: {other:?}")
+            }
         }
     }
     Ok(())
@@ -161,7 +163,9 @@ fn inbox_items_come_in_the_order_sent_across_senders() {
     while taken.len() < 3 {
         match port.wait(Some(BOUND)).expect("waited") {
             Woke::Inbox(items) => taken.extend(items),
-            other => panic!("only the inbox wakes the port: {other:?}"),
+            other @ (Woke::Io(_) | Woke::Due) => {
+                panic!("only the inbox wakes the port: {other:?}")
+            }
         }
     }
     assert_eq!(taken, ["first", "second", "third"]);
@@ -197,7 +201,9 @@ fn no_item_is_lost_when_sends_race_the_drains() {
     while taken.len() < ITEMS as usize {
         match port.wait(Some(BOUND)).expect("waited") {
             Woke::Inbox(items) => taken.extend(items),
-            other => panic!("an item was lost: {other:?} after {}", taken.len()),
+            other @ (Woke::Io(_) | Woke::Due) => {
+                panic!("an item was lost: {other:?} after {}", taken.len())
+            }
         }
     }
     sender.join().expect("the sender ends");

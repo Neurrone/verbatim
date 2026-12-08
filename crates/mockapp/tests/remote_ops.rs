@@ -605,7 +605,14 @@ fn execution_failure(error: &Error) -> Option<windows::core::HRESULT> {
         Error::Failed(failure) if failure.status == Status::ExecutionFailure => {
             Some(failure.extended_error)
         }
-        _ => None,
+        Error::Unavailable(_)
+        | Error::Import(_)
+        | Error::Unsupported(_)
+        | Error::Execute(_)
+        | Error::Failed(_)
+        | Error::MissingResult(_)
+        | Error::ResultType { .. }
+        | Error::Uia(_) => None,
     }
 }
 

@@ -74,7 +74,12 @@ pub(crate) fn text_details(state: &SrState, unit: TextUnit) -> TextDetails {
             grammar_errors: false,
             ..reported
         },
-        _ => reported,
+        TextUnit::Character
+        | TextUnit::Word
+        | TextUnit::Line
+        | TextUnit::Sentence
+        | TextUnit::Page
+        | TextUnit::Document => reported,
     }
 }
 

@@ -67,7 +67,18 @@ fn text_batch(effects: &[Effect]) -> (u64, verbatim_model::batch::Batch) {
                     Some((ask.number.0, batch.clone()))
                 }
             },
-            _ => None,
+            Effect::Speak(..)
+            | Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect();
     let [one] = &batches[..] else {
@@ -202,7 +213,18 @@ fn sent_batch(effects: &[Effect], kind: &str) -> (u64, verbatim_model::batch::Ba
                     }
                 }
             }
-            _ => None,
+            Effect::Speak(..)
+            | Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect();
     let (Some(one), None) = (asked.pop(), asked.pop()) else {

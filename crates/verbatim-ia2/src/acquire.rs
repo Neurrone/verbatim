@@ -284,7 +284,7 @@ impl EventObject {
             let identity = self.acc.canonical()?;
             match registry.find(self.key, Some(identity), self.acc.child(), false) {
                 Found::Object(node, _) if nodes.contains(&node) => Some(node),
-                _ => None,
+                Found::Object(..) | Found::Key(..) | Found::Nothing => None,
             }
         };
         // Looked up, as a full read would record it.
@@ -372,7 +372,33 @@ impl EventObject {
             PropertyId::Role => Some(PropertyValue::Role(role)),
             PropertyId::States => Some(PropertyValue::States(self.states(role))),
             PropertyId::Rect => self.location().map(PropertyValue::Rect),
-            _ => None,
+            PropertyId::KeyboardShortcut
+            | PropertyId::PositionInSet
+            | PropertyId::SetSize
+            | PropertyId::Level
+            | PropertyId::ClassName
+            | PropertyId::AutomationId
+            | PropertyId::NativeWindow
+            | PropertyId::Process
+            | PropertyId::RuntimeId
+            | PropertyId::HasKeyboardFocus
+            | PropertyId::HasTextPattern
+            | PropertyId::RangeValue
+            | PropertyId::Cell
+            | PropertyId::TableCounts
+            | PropertyId::TextSummary
+            | PropertyId::ValueFromSelection
+            | PropertyId::Suggestions
+            | PropertyId::HasValuePattern
+            | PropertyId::WindowClass
+            | PropertyId::ComboBoxList
+            | PropertyId::ParentAutomationId
+            | PropertyId::ChildCount
+            | PropertyId::FocusedWithin
+            | PropertyId::MsaaAddress
+            | PropertyId::WindowShown
+            | PropertyId::IsContent
+            | PropertyId::UiaProvider => None,
         }
     }
 
@@ -681,7 +707,33 @@ impl FocusCandidate {
                 }
                 text(value)
             }
-            _ => self.object().property(id, role, registry),
+            PropertyId::Description
+            | PropertyId::KeyboardShortcut
+            | PropertyId::Level
+            | PropertyId::Rect
+            | PropertyId::ClassName
+            | PropertyId::AutomationId
+            | PropertyId::NativeWindow
+            | PropertyId::Process
+            | PropertyId::RuntimeId
+            | PropertyId::HasKeyboardFocus
+            | PropertyId::HasTextPattern
+            | PropertyId::RangeValue
+            | PropertyId::Cell
+            | PropertyId::TableCounts
+            | PropertyId::TextSummary
+            | PropertyId::ValueFromSelection
+            | PropertyId::Suggestions
+            | PropertyId::HasValuePattern
+            | PropertyId::WindowClass
+            | PropertyId::ComboBoxList
+            | PropertyId::ParentAutomationId
+            | PropertyId::ChildCount
+            | PropertyId::FocusedWithin
+            | PropertyId::MsaaAddress
+            | PropertyId::WindowShown
+            | PropertyId::IsContent
+            | PropertyId::UiaProvider => self.object().property(id, role, registry),
         }
     }
 
@@ -851,7 +903,7 @@ fn redirect_focus_to_child(
         // A `VT_DISPATCH` child object, `None`, or a self/zero child id: keep
         // the container (see this function's doc for why the dispatch form is
         // deliberately not redirected).
-        _ => None,
+        FocusTarget::None | FocusTarget::ChildId(_) | FocusTarget::ChildObject(_) => None,
     }
 }
 
@@ -2252,7 +2304,79 @@ fn read_snapshot_with(
                 .filter(|_| details.contains(NodeDetail::Level));
             (None, level)
         }
-        _ => (value_for(acc, key, role, || raw_value), None),
+        Role::Window
+        | Role::Dialog
+        | Role::Pane
+        | Role::PropertyPage
+        | Role::Group
+        | Role::MenuBar
+        | Role::Menu
+        | Role::MenuItem
+        | Role::Button
+        | Role::ToggleButton
+        | Role::CheckBox
+        | Role::RadioButton
+        | Role::ComboBox
+        | Role::List
+        | Role::ListItem
+        | Role::Slider
+        | Role::SpinButton
+        | Role::TabControl
+        | Role::Tab
+        | Role::StaticText
+        | Role::EditableText
+        | Role::Link
+        | Role::ToolBar
+        | Role::StatusBar
+        | Role::Tree
+        | Role::TreeItem
+        | Role::SplitButton
+        | Role::DropDownButton
+        | Role::MenuButton
+        | Role::Graphic
+        | Role::ProgressBar
+        | Role::ScrollBar
+        | Role::Table
+        | Role::Row
+        | Role::Cell
+        | Role::ColumnHeader
+        | Role::RowHeader
+        | Role::Header
+        | Role::HeaderItem
+        | Role::DataGrid
+        | Role::DataItem
+        | Role::Calendar
+        | Role::ToolTip
+        | Role::TitleBar
+        | Role::Separator
+        | Role::Document
+        | Role::Application
+        | Role::Alert
+        | Role::HotkeyField
+        | Role::Thumb
+        | Role::Terminal
+        | Role::IpAddress
+        | Role::Animation
+        | Role::Clock
+        | Role::DropList
+        | Role::Dial
+        | Role::Grip
+        | Role::Indicator
+        | Role::Border
+        | Role::Whitespace
+        | Role::Math
+        | Role::Chart
+        | Role::Diagram
+        | Role::Column
+        | Role::Character
+        | Role::Sound
+        | Role::TreeViewButton
+        | Role::DropDownButtonGrid
+        | Role::HelpBalloon
+        | Role::Caret
+        | Role::Cursor
+        | Role::BusyIndicator
+        | Role::Unknown => (value_for(acc, key, role, || raw_value), None),
     };
     // A list view item has no description either, as NVDA's has none, and
     // one that shows columns is named by them ("content; Header:
@@ -2420,7 +2544,78 @@ fn value_for(
         Role::TreeItem if is_systreeview32(key.0) => None,
         Role::TreeItem => raw_value().filter(|value| value.trim().parse::<i64>().is_err()),
         Role::ListItem if is_list_view_item(acc, key, role) => None,
-        _ => raw_value(),
+        Role::Window
+        | Role::Dialog
+        | Role::Pane
+        | Role::PropertyPage
+        | Role::Group
+        | Role::MenuBar
+        | Role::Menu
+        | Role::MenuItem
+        | Role::Button
+        | Role::ToggleButton
+        | Role::CheckBox
+        | Role::RadioButton
+        | Role::ComboBox
+        | Role::List
+        | Role::ListItem
+        | Role::Slider
+        | Role::SpinButton
+        | Role::TabControl
+        | Role::Tab
+        | Role::StaticText
+        | Role::EditableText
+        | Role::Link
+        | Role::ToolBar
+        | Role::StatusBar
+        | Role::Tree
+        | Role::SplitButton
+        | Role::DropDownButton
+        | Role::MenuButton
+        | Role::Graphic
+        | Role::ProgressBar
+        | Role::ScrollBar
+        | Role::Table
+        | Role::Row
+        | Role::Cell
+        | Role::ColumnHeader
+        | Role::RowHeader
+        | Role::Header
+        | Role::HeaderItem
+        | Role::DataGrid
+        | Role::DataItem
+        | Role::Calendar
+        | Role::ToolTip
+        | Role::TitleBar
+        | Role::Separator
+        | Role::Document
+        | Role::Application
+        | Role::Alert
+        | Role::HotkeyField
+        | Role::Thumb
+        | Role::Terminal
+        | Role::IpAddress
+        | Role::Animation
+        | Role::Clock
+        | Role::DropList
+        | Role::Dial
+        | Role::Grip
+        | Role::Indicator
+        | Role::Border
+        | Role::Whitespace
+        | Role::Math
+        | Role::Chart
+        | Role::Diagram
+        | Role::Column
+        | Role::Character
+        | Role::Sound
+        | Role::TreeViewButton
+        | Role::DropDownButtonGrid
+        | Role::HelpBalloon
+        | Role::Caret
+        | Role::Cursor
+        | Role::BusyIndicator
+        | Role::Unknown => raw_value(),
     }
 }
 

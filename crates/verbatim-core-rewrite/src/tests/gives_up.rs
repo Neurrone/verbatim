@@ -275,7 +275,24 @@ fn gave_up(rig: &Rig) -> Vec<(&'static str, Option<WaitPoint>, GaveUp)> {
     let decisions = rig.decisions.iter();
     let gave_up = decisions.filter_map(|decision| match decision {
         Decision::GaveUp(job, at, why) if *job != "focus" => Some((*job, *at, *why)),
-        _ => None,
+        Decision::Late(_)
+        | Decision::Malformed(..)
+        | Decision::Untaken(_)
+        | Decision::Replaced(_)
+        | Decision::WatchEnded(..)
+        | Decision::Aborted(..)
+        | Decision::Left(_)
+        | Decision::GaveUp(..)
+        | Decision::NotFocused(_)
+        | Decision::Ended(..)
+        | Decision::Exited(..)
+        | Decision::ManyHeld(..)
+        | Decision::Entry { .. }
+        | Decision::Runs { .. }
+        | Decision::Unmade { .. }
+        | Decision::Refocused(_)
+        | Decision::Unusable(_)
+        | Decision::Defect(_) => None,
     });
     gave_up.collect()
 }
@@ -399,7 +416,7 @@ fn sending_a_key_fails_only_when_it_will_never_be_sent() {
         pressed(&mut rig, key, sends).nothing();
         let late: &[&str] = match key {
             Key::Late => &["keys held 1"],
-            _ => &[],
+            Key::Held | Key::NeverHeld | Key::Dropped => &[],
         };
         assert_eq!(becomes(&mut rig, key), late, "{key:?}");
         let did: &[&str] = match key {
@@ -438,7 +455,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             }
             let late: &[&str] = match key {
                 Key::Late => &["keys held 1"],
-                _ => &[],
+                Key::Held | Key::NeverHeld | Key::Dropped => &[],
             };
             assert_eq!(becomes(&mut rig, key), late, "{label}");
             let mut took = rig.answer(APP, caret_read());

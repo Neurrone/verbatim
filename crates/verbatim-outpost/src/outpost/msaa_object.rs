@@ -128,7 +128,25 @@ pub(super) fn step(
     };
     let set = match op {
         Op::Related { set, .. } | Op::Read { set, .. } => set.as_slice(),
-        _ => &[],
+        Op::Test { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => &[],
     };
     match found {
         Ok(Found::Window(object)) => StepOutcome::Done(Done::Read(asked::node_read(

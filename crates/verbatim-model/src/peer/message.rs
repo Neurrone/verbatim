@@ -326,7 +326,7 @@ impl FromListener {
     ) -> Self {
         let program = match &self {
             Self::Event(tell) => Some(tell.program()),
-            _ => about,
+            Self::Answer(_) | Self::Process(_) | Self::ProcessExited(_) => about,
         };
         self.names_ids(&mut |reference| brought.push(reference.hold(of, program)));
         self

@@ -339,7 +339,10 @@ fn heard_of(effect: Effect) -> Option<Heard> {
             Some(Heard::Sent(to.reader, kind(&ask.request)))
         }
         Effect::Observed(_) | Effect::Queue(_) => None,
-        other => panic!("an effect these tests do not expect: {other:?}"),
+        other @ (Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)) => panic!("an effect these tests do not expect: {other:?}"),
     }
 }
 
@@ -545,7 +548,26 @@ pub fn listener_read_meeting(
             Question::Batch(batch) if *each == asked => {
                 batch.steps.iter().find_map(|step| match &step.op {
                     Op::Ancestors { until, .. } => until.iter().position(|known| known == met),
-                    _ => None,
+                    Op::Read { .. }
+                    | Op::Test { .. }
+                    | Op::Related { .. }
+                    | Op::Descendants { .. }
+                    | Op::IsOneOf { .. }
+                    | Op::Activate { .. }
+                    | Op::Follow(_)
+                    | Op::FocusRead { .. }
+                    | Op::Caret { .. }
+                    | Op::ReadText { .. }
+                    | Op::ReadRange { .. }
+                    | Op::CompareSelection { .. }
+                    | Op::Select { .. }
+                    | Op::Locate { .. }
+                    | Op::MoveBySentence { .. }
+                    | Op::WaitForCaret { .. }
+                    | Op::Visible { .. }
+                    | Op::Move { .. }
+                    | Op::FindText { .. }
+                    | Op::ReadColours { .. } => None,
                 })
             }
             Question::Batch(_) => None,
@@ -568,7 +590,27 @@ pub fn completion_of(question: &Question) -> Option<(Route, Vec<KnownAncestor>)>
             known,
             ..
         } => Some(((**route).clone(), known.clone())),
-        _ => None,
+        Op::Read { .. }
+        | Op::Test { .. }
+        | Op::Related { .. }
+        | Op::Ancestors { .. }
+        | Op::Descendants { .. }
+        | Op::IsOneOf { .. }
+        | Op::Activate { .. }
+        | Op::Follow(_)
+        | Op::FocusRead { .. }
+        | Op::Caret { .. }
+        | Op::ReadText { .. }
+        | Op::ReadRange { .. }
+        | Op::CompareSelection { .. }
+        | Op::Select { .. }
+        | Op::Locate { .. }
+        | Op::MoveBySentence { .. }
+        | Op::WaitForCaret { .. }
+        | Op::Visible { .. }
+        | Op::Move { .. }
+        | Op::FindText { .. }
+        | Op::ReadColours { .. } => None,
     })
 }
 
@@ -692,7 +734,18 @@ impl Desk {
                     Effect::Queue(QueueEffect::Cancel { cancel, .. }) => {
                         self.cancelled.push(cancel.number.0);
                     }
-                    _ => {}
+                    Effect::Speak(..)
+                    | Effect::StopSpeech
+                    | Effect::Queue(_)
+                    | Effect::DropExpiredSpeech(_)
+                    | Effect::PlayEarcon(_)
+                    | Effect::CopyToClipboard(_)
+                    | Effect::KeepDisplayOn(_)
+                    | Effect::SettingsChanged(_)
+                    | Effect::ForKey(..)
+                    | Effect::ReadClock { .. }
+                    | Effect::Show(_)
+                    | Effect::Observed(_) => {}
                 }
                 heard.extend(heard_of(effect));
             }

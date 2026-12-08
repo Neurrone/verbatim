@@ -71,7 +71,9 @@ fn hang() {
         ));
         let at = match run(job) {
             Outcome::Ran(run) => run.finish(),
-            other => panic!("the caret's job gave {other:?}"),
+            other @ (Outcome::Own(_) | Outcome::Done) => {
+                panic!("the caret's job gave {other:?}")
+            }
         };
         let wait = batch(vec![wait_for_caret(subject, baseline(&at[0]))]);
         let look = Look {

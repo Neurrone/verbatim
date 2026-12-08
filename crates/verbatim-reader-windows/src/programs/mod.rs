@@ -267,7 +267,20 @@ fn fusable(step: &Op) -> Option<&Subject> {
         Op::Visible(visible) => Some(&visible.subject),
         Op::Move(moved) => moves_by(moved.movement.unit).then_some(&moved.subject),
         Op::ComparePoints(compare) => Some(&compare.subject),
-        _ => None,
+        Op::Read(_)
+        | Op::Test(_)
+        | Op::Related(_)
+        | Op::Ancestors(_)
+        | Op::Descendants(_)
+        | Op::IsOneOf(_)
+        | Op::Activate(_)
+        | Op::TakeFocus(_)
+        | Op::CompareSelection(_)
+        | Op::Locate(_)
+        | Op::MoveBySentence(_)
+        | Op::WaitForCaret(_)
+        | Op::FindText(_)
+        | Op::ReadColours(_) => None,
     }
 }
 
@@ -383,7 +396,20 @@ impl Plan {
                 point: spot(self, &compare.point)?,
                 than: spot(self, &compare.than)?,
             },
-            _ => return None,
+            Op::Read(_)
+            | Op::Test(_)
+            | Op::Related(_)
+            | Op::Ancestors(_)
+            | Op::Descendants(_)
+            | Op::IsOneOf(_)
+            | Op::Activate(_)
+            | Op::TakeFocus(_)
+            | Op::CompareSelection(_)
+            | Op::Locate(_)
+            | Op::MoveBySentence(_)
+            | Op::WaitForCaret(_)
+            | Op::FindText(_)
+            | Op::ReadColours(_) => return None,
         })
     }
 

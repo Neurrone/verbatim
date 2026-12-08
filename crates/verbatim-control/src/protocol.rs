@@ -43,7 +43,6 @@ pub struct RequestEnvelope {
 
 /// A client request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum Request {
     /// Must be the first request on a connection; agrees on a protocol
     /// version.
@@ -120,7 +119,6 @@ pub enum Request {
 
 /// One server-to-client frame.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum Frame {
     /// Successful answer to a request.
     Reply {
@@ -228,7 +226,6 @@ pub enum Frame {
 
 /// Payload of a [`Frame::Reply`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
 #[expect(
     clippy::large_enum_variant,
     reason = "a reply is built once per request and sent, never stored in bulk"
@@ -318,7 +315,6 @@ pub struct OutpostStatus {
 
 /// Lifecycle state of one outpost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum OutpostState {
     /// Spawned, not yet ready.
     Starting,
@@ -359,7 +355,6 @@ pub struct LatencyStage {
 /// The stages of a latency timeline, in pipeline order (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger). Time spent waiting behind earlier speech is not a stage: it
 /// is the queue doing its job, not latency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub enum LatencyStageKind {
     /// From the keyboard hook seeing a caret key to the reducer having
     /// handled it and asked the outpost for the caret.

@@ -279,7 +279,10 @@ fn decide(
             }
             None => Verdict::Uia,
         },
-        _ => Verdict::NotUia,
+        verbatim_uia::RawProbe::Answered(_)
+        | verbatim_uia::RawProbe::AccessDenied
+        | verbatim_uia::RawProbe::Gone
+        | verbatim_uia::RawProbe::Failed(_) => Verdict::NotUia,
     };
     verdicts.record(
         hwnd,

@@ -483,7 +483,24 @@ impl SpeechManager {
             .iter()
             .filter_map(|segment| match segment.content {
                 SegmentContent::Mark(mark) => Some(IndexMark(mark.0)),
-                _ => None,
+                SegmentContent::Text(_)
+                | SegmentContent::Label(_)
+                | SegmentContent::Value(_)
+                | SegmentContent::Description(_)
+                | SegmentContent::Shortcut(_)
+                | SegmentContent::Role(_)
+                | SegmentContent::State(_)
+                | SegmentContent::NegatedState(_)
+                | SegmentContent::Position { .. }
+                | SegmentContent::Level(_)
+                | SegmentContent::Row(_)
+                | SegmentContent::Column(_)
+                | SegmentContent::Message(_)
+                | SegmentContent::SpelledCapital(_)
+                | SegmentContent::Character(_)
+                | SegmentContent::CharacterDescription(_)
+                | SegmentContent::Phrase(_)
+                | SegmentContent::Format(_) => None,
             })
             .collect();
         if !marks.is_empty() {
@@ -1465,7 +1482,9 @@ fn sounds_as_marks(sequence: &SpeechSequence) -> (SpeechSequence, Vec<SoundCue>)
                 sounds.push(cue.clone());
                 SpeechItem::Mark(IndexMark(SOUND_MARK | index))
             }
-            other => other.clone(),
+            other @ (SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Pitch(_)) => {
+                other.clone()
+            }
         })
         .collect();
     (

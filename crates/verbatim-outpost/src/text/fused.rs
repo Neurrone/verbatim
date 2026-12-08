@@ -94,7 +94,19 @@ pub fn named(steps: &[Step], first: usize, earlier: &[StepOutcome]) -> Vec<u64> 
                     named.push(caret.held.0);
                 }
             }
-            _ => {}
+            Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::Caret { .. }
+            | Op::MoveBySentence { .. }
+            | Op::WaitForCaret { .. }
+            | Op::Visible { .. } => {}
         }
         if let Some(Test::NotAfter { point, than }) = step.when.map(|condition| condition.test) {
             points.extend([point, than]);
@@ -293,7 +305,14 @@ fn node_text<'s>(
 ) -> Result<TextTarget<'s>, Ran> {
     match subject {
         Subject::Node(named) if *named == node => Ok(source.target()),
-        _ => Err(defect("a text step of another subject in a node's run")),
+        Subject::Node(_)
+        | Subject::Kept { .. }
+        | Subject::Msaa { .. }
+        | Subject::Route(_)
+        | Subject::Window { .. }
+        | Subject::Focus
+        | Subject::Result(_)
+        | Subject::Item { .. } => Err(defect("a text step of another subject in a node's run")),
     }
 }
 
@@ -420,7 +439,9 @@ pub fn caret_line(
     source.note_read_classically(answer.read_classically);
     let failed = |ran: Ran| match ran {
         Ran::Gone => TextError::Gone,
-        other => TextError::Failed(format!("a focus's caret line was not read: {other:?}")),
+        other @ (Ran::Done(_) | Ran::Unrun(_) | Ran::TimedOut | Ran::Failed) => {
+            TextError::Failed(format!("a focus's caret line was not read: {other:?}"))
+        }
     };
     let mut ran = answer.steps.into_iter();
     let (Some(caret), Some(line), Some(selected)) = (ran.next(), ran.next(), ran.next()) else {
@@ -947,7 +968,7 @@ impl Made<'_, '_> {
                     _ => caret.clone(),
                 })
             }
-            point => match self
+            point @ (Point::At(_) | Point::Of(..)) => match self
                 .anchors
                 .point_from(outside_position(point, self.earlier)?)?
             {

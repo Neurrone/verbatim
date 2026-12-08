@@ -116,7 +116,9 @@ fn elements(served: &mut Served) -> (Vec<IdRef<Token>>, Vec<String>) {
     });
     let elements = told.map(|told| match told {
         Told::Element { token, .. } => token,
-        told => panic!("{told:?}"),
+        told @ (Told::Followed { .. } | Told::Node(_) | Told::Msaa(_)) => {
+            panic!("{told:?}")
+        }
     });
     (elements.collect(), shape(&rest))
 }
@@ -295,7 +297,26 @@ fn no_two_objects_ever_share_an_id() {
     let done = served.ask(2, vec![options(), options()]);
     let found = done.iter().map(|done| match done {
         Done::Descendants(found) => found.nodes.len(),
-        done => panic!("{done:?}"),
+        done @ (Done::Read(_)
+        | Done::Test(_)
+        | Done::Related(_)
+        | Done::Ancestors(_)
+        | Done::IsOneOf(_)
+        | Done::Activate(_)
+        | Done::TakeFocus(())
+        | Done::Caret(_)
+        | Done::ReadText(_)
+        | Done::ReadRange(_)
+        | Done::CompareSelection(_)
+        | Done::Select(_)
+        | Done::Locate(_)
+        | Done::MoveBySentence(_)
+        | Done::WaitForCaret(_)
+        | Done::Visible(_)
+        | Done::Move(_)
+        | Done::FindText(_)
+        | Done::ReadColours(_)
+        | Done::ComparePoints(_)) => panic!("{done:?}"),
     });
     assert_eq!(found.collect::<Vec<_>>(), [3, 3]);
     let caret = EventKind::UiaTextSelectionChanged;

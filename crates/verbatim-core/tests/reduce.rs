@@ -554,7 +554,18 @@ impl Recorded {
                         sent.push((ask.number.0, *to));
                         self.asked.push((ask.number.0, ask.request.clone()));
                     }
-                    _ => {}
+                    Effect::Speak(..)
+                    | Effect::StopSpeech
+                    | Effect::Queue(_)
+                    | Effect::DropExpiredSpeech(_)
+                    | Effect::PlayEarcon(_)
+                    | Effect::CopyToClipboard(_)
+                    | Effect::KeepDisplayOn(_)
+                    | Effect::SettingsChanged(_)
+                    | Effect::ForKey(..)
+                    | Effect::ReadClock { .. }
+                    | Effect::Show(_)
+                    | Effect::Observed(_) => {}
                 }
             }
             self.fed.push((input, effects));
@@ -595,7 +606,17 @@ fn utterances(effects: &[Effect]) -> Vec<Vec<UtteranceSegment>> {
         .iter()
         .filter_map(|effect| match effect {
             Effect::Speak(utterance, _) => Some(utterance.segments.clone()),
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect()
 }
@@ -714,7 +735,11 @@ fn spoken(heard: &[Heard]) -> Vec<Vec<UtteranceSegment>> {
         .iter()
         .filter_map(|heard| match heard {
             Heard::Say(_, segments) => Some(segments.clone()),
-            _ => None,
+            Heard::Expire(_)
+            | Heard::Stop
+            | Heard::Earcon(_)
+            | Heard::Sent(..)
+            | Heard::Copied(_) => None,
         })
         .collect()
 }
@@ -1144,7 +1169,17 @@ fn still_held(said: &[Effect], effects: &[Effect]) -> Vec<Option<bool>> {
             Effect::Speak(utterance, _) => {
                 Some(utterance.validity.map(|validity| validity.holds(now)))
             }
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect()
 }
@@ -2360,7 +2395,26 @@ fn a_uia_group_and_an_msaa_group_of_one_window_are_two_entries() {
             .iter()
             .find_map(|step| match &step.op {
                 verbatim_model::batch::Op::FocusRead { known, .. } => Some(known.clone()),
-                _ => None,
+                verbatim_model::batch::Op::Read { .. }
+                | verbatim_model::batch::Op::Test { .. }
+                | verbatim_model::batch::Op::Related { .. }
+                | verbatim_model::batch::Op::Ancestors { .. }
+                | verbatim_model::batch::Op::Descendants { .. }
+                | verbatim_model::batch::Op::IsOneOf { .. }
+                | verbatim_model::batch::Op::Activate { .. }
+                | verbatim_model::batch::Op::Follow(_)
+                | verbatim_model::batch::Op::Caret { .. }
+                | verbatim_model::batch::Op::ReadText { .. }
+                | verbatim_model::batch::Op::ReadRange { .. }
+                | verbatim_model::batch::Op::CompareSelection { .. }
+                | verbatim_model::batch::Op::Select { .. }
+                | verbatim_model::batch::Op::Locate { .. }
+                | verbatim_model::batch::Op::MoveBySentence { .. }
+                | verbatim_model::batch::Op::WaitForCaret { .. }
+                | verbatim_model::batch::Op::Visible { .. }
+                | verbatim_model::batch::Op::Move { .. }
+                | verbatim_model::batch::Op::FindText { .. }
+                | verbatim_model::batch::Op::ReadColours { .. } => None,
             })
             .expect("a full read"),
     };
@@ -2602,7 +2656,17 @@ fn a_window_title_is_queued_before_its_control_not_cut_off() {
         .iter()
         .filter_map(|effect| match effect {
             Effect::Speak(utterance, _) => Some(utterance.clone()),
-            _ => None,
+            Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect();
     assert_eq!(

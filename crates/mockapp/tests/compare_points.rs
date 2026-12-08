@@ -218,7 +218,13 @@ impl Terminal {
                     .iter()
                     .map(|outcome| match outcome {
                         StepOutcome::Done(Done::Move(moved)) => moved.to,
-                        other => panic!("a move from the text's start, not {other:?}"),
+                        other @ (StepOutcome::Done(_)
+                        | StepOutcome::Refused(_)
+                        | StepOutcome::NotThere(_)
+                        | StepOutcome::Failed
+                        | StepOutcome::Skipped) => {
+                            panic!("a move from the text's start, not {other:?}")
+                        }
                     })
                     .collect()
             })
@@ -244,7 +250,9 @@ fn summary(outcome: &StepOutcome) -> Ran {
         StepOutcome::Skipped => Ran::Skipped,
         StepOutcome::Refused(refusal) => Ran::Refused(*refusal),
         StepOutcome::NotThere(Missing::Anchor(anchor)) => Ran::Missing(*anchor),
-        other => Ran::Other(format!("{other:?}")),
+        other @ (StepOutcome::Done(_) | StepOutcome::NotThere(_) | StepOutcome::Failed) => {
+            Ran::Other(format!("{other:?}"))
+        }
     }
 }
 

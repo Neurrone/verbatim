@@ -92,7 +92,11 @@ fn key_unit(provider: TextProvider, motion: CaretMotion) -> TextUnit {
     match motion.unit() {
         TextUnit::Sentence if provider.has_sentences() => TextUnit::Paragraph,
         TextUnit::Sentence | TextUnit::Document => TextUnit::Line,
-        unit => unit,
+        unit @ (TextUnit::Character
+        | TextUnit::Word
+        | TextUnit::Line
+        | TextUnit::Paragraph
+        | TextUnit::Page) => unit,
     }
 }
 
@@ -359,7 +363,24 @@ pub fn answer(batch: &Batch, facts: &Facts) -> Vec<StepOutcome> {
             Op::MoveBySentence { .. } => facts.moved.clone().map_or(StepOutcome::Failed, |moved| {
                 StepOutcome::Done(Done::MoveBySentence(moved))
             }),
-            other => panic!("a step a caret key or tell does not send: {other:?}"),
+            other @ (Op::Read { .. }
+            | Op::Test { .. }
+            | Op::Related { .. }
+            | Op::Ancestors { .. }
+            | Op::Descendants { .. }
+            | Op::IsOneOf { .. }
+            | Op::Activate { .. }
+            | Op::Follow(_)
+            | Op::FocusRead { .. }
+            | Op::ReadRange { .. }
+            | Op::Select { .. }
+            | Op::Locate { .. }
+            | Op::Visible { .. }
+            | Op::Move { .. }
+            | Op::FindText { .. }
+            | Op::ReadColours { .. }) => {
+                panic!("a step a caret key or tell does not send: {other:?}")
+            }
         };
         outcomes.push(outcome);
     }

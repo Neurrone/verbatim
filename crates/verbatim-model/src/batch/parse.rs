@@ -331,7 +331,7 @@ impl Checking<'_> {
                 // Only on an element it kept: its read answers that
                 // element's own values, never an earlier step's node.
                 | Op::Descendants { subject, .. } => matches!(subject, Subject::Kept { .. }),
-                _ => false,
+                Op::Test { .. } | Op::Related { .. } | Op::Activate { .. } | Op::Follow(_) | Op::FocusRead { .. } | Op::Caret { .. } | Op::ReadText { .. } | Op::ReadRange { .. } | Op::CompareSelection { .. } | Op::Select { .. } | Op::Locate { .. } | Op::MoveBySentence { .. } | Op::WaitForCaret { .. } | Op::Visible { .. } | Op::Move { .. } | Op::FindText { .. } | Op::ReadColours { .. } => false,
             },
         };
         if runs {

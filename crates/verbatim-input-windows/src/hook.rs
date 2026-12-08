@@ -1003,7 +1003,14 @@ mod tests {
             .iter()
             .filter_map(|report| match report {
                 KeyReport::Gesture { gesture, .. } => Some(gesture.repeat),
-                _ => None,
+                KeyReport::Observed { .. }
+                | KeyReport::Held { .. }
+                | KeyReport::Deferred { .. }
+                | KeyReport::Passed { .. }
+                | KeyReport::Typed { .. }
+                | KeyReport::Control { .. }
+                | KeyReport::Alt { .. }
+                | KeyReport::Handled(_) => None,
             })
             .collect();
         assert_eq!(repeats, [0, 1]);

@@ -205,7 +205,31 @@ pub fn cached_of(
                     PropertyId::Process => Some(PropertyValue::Process(process)),
                     PropertyId::HasTextPattern => Some(PropertyValue::Flag(fields.text_available)),
                     // No kind the listener hears caches another.
-                    _ => None,
+                    PropertyId::Value
+                    | PropertyId::Description
+                    | PropertyId::KeyboardShortcut
+                    | PropertyId::PositionInSet
+                    | PropertyId::SetSize
+                    | PropertyId::Level
+                    | PropertyId::Rect
+                    | PropertyId::RuntimeId
+                    | PropertyId::HasKeyboardFocus
+                    | PropertyId::RangeValue
+                    | PropertyId::Cell
+                    | PropertyId::TableCounts
+                    | PropertyId::TextSummary
+                    | PropertyId::ValueFromSelection
+                    | PropertyId::Suggestions
+                    | PropertyId::HasValuePattern
+                    | PropertyId::WindowClass
+                    | PropertyId::ComboBoxList
+                    | PropertyId::ParentAutomationId
+                    | PropertyId::ChildCount
+                    | PropertyId::FocusedWithin
+                    | PropertyId::MsaaAddress
+                    | PropertyId::WindowShown
+                    | PropertyId::IsContent
+                    | PropertyId::UiaProvider => None,
                 },
             })
             .collect(),

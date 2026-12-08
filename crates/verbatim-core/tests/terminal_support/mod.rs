@@ -359,7 +359,23 @@ pub fn words(segments: &[verbatim_model::UtteranceSegment]) -> String {
         .filter(|segment| !matches!(segment.content, SegmentContent::Mark(_)))
         .map(|segment| match &segment.content {
             SegmentContent::Text(text) | SegmentContent::Character(text) => text.clone(),
-            other => format!("{other:?}"),
+            other @ (SegmentContent::Label(_)
+            | SegmentContent::Value(_)
+            | SegmentContent::Description(_)
+            | SegmentContent::Shortcut(_)
+            | SegmentContent::Role(_)
+            | SegmentContent::State(_)
+            | SegmentContent::NegatedState(_)
+            | SegmentContent::Position { .. }
+            | SegmentContent::Level(_)
+            | SegmentContent::Row(_)
+            | SegmentContent::Column(_)
+            | SegmentContent::Message(_)
+            | SegmentContent::SpelledCapital(_)
+            | SegmentContent::CharacterDescription(_)
+            | SegmentContent::Mark(_)
+            | SegmentContent::Phrase(_)
+            | SegmentContent::Format(_)) => format!("{other:?}"),
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -836,7 +852,9 @@ impl Session {
                     self.held_output.push_back((ask, read));
                 }
                 reader::Asked::Search(_) => self.answer_search(&ask),
-                read => self.answer_read(&ask, &read),
+                read @ (reader::Asked::Window(_) | reader::Asked::History(_)) => {
+                    self.answer_read(&ask, &read);
+                }
             }
             return;
         }
@@ -1044,7 +1062,24 @@ impl Session {
                         .iter()
                         .filter_map(|segment| match segment.content {
                             SegmentContent::Mark(mark) => Some(mark),
-                            _ => None,
+                            SegmentContent::Text(_)
+                            | SegmentContent::Label(_)
+                            | SegmentContent::Value(_)
+                            | SegmentContent::Description(_)
+                            | SegmentContent::Shortcut(_)
+                            | SegmentContent::Role(_)
+                            | SegmentContent::State(_)
+                            | SegmentContent::NegatedState(_)
+                            | SegmentContent::Position { .. }
+                            | SegmentContent::Level(_)
+                            | SegmentContent::Row(_)
+                            | SegmentContent::Column(_)
+                            | SegmentContent::Message(_)
+                            | SegmentContent::SpelledCapital(_)
+                            | SegmentContent::Character(_)
+                            | SegmentContent::CharacterDescription(_)
+                            | SegmentContent::Phrase(_)
+                            | SegmentContent::Format(_) => None,
                         })
                         .collect();
                     let said = Said {
@@ -1080,7 +1115,11 @@ impl Session {
                 Effect::PlayEarcon(earcon) => self.earcons.push(earcon),
                 Effect::Queue(QueueEffect::WakeAt(wake)) => self.wake = wake,
                 Effect::Queue(QueueEffect::CheckHung(windows)) => self.checks.extend(windows),
-                other => panic!("unexpected effect: {other:?}"),
+                other @ (Effect::Queue(_)
+                | Effect::KeepDisplayOn(_)
+                | Effect::SettingsChanged(_)
+                | Effect::ReadClock { .. }
+                | Effect::Show(_)) => panic!("unexpected effect: {other:?}"),
             }
         }
     }

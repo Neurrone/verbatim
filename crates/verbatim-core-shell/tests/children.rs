@@ -160,7 +160,25 @@ fn launch(shell: &mut CoreShell<Hung>, generation: PeerGeneration, kind: ChildKi
         Input::LaunchFailed(failed) if failed.generation() == generation => {
             panic!("the launch failed")
         }
-        _ => None,
+        Input::Listener(..)
+        | Input::Outpost(..)
+        | Input::Undecoded(_)
+        | Input::PipeEnded(_)
+        | Input::Launched(..)
+        | Input::LaunchFailed(_)
+        | Input::Opened(..)
+        | Input::Unopened(_)
+        | Input::Exited(..)
+        | Input::Hooked
+        | Input::Pressed(..)
+        | Input::Deferred { .. }
+        | Input::KeysReset
+        | Input::RefusedHung(_)
+        | Input::Checked(..)
+        | Input::Worked(..)
+        | Input::Time
+        | Input::SpeechProgress(_)
+        | Input::Probe(_) => None,
     })
 }
 
@@ -199,7 +217,25 @@ fn ping_answered(
 fn exited(shell: &mut CoreShell<Hung>, generation: PeerGeneration) -> ChildEnd {
     until(shell, |input| match input {
         Input::Exited(ended, end) if ended == generation => Some(end),
-        _ => None,
+        Input::Listener(..)
+        | Input::Outpost(..)
+        | Input::Undecoded(_)
+        | Input::PipeEnded(_)
+        | Input::Launched(..)
+        | Input::LaunchFailed(_)
+        | Input::Opened(..)
+        | Input::Unopened(_)
+        | Input::Exited(..)
+        | Input::Hooked
+        | Input::Pressed(..)
+        | Input::Deferred { .. }
+        | Input::KeysReset
+        | Input::RefusedHung(_)
+        | Input::Checked(..)
+        | Input::Worked(..)
+        | Input::Time
+        | Input::SpeechProgress(_)
+        | Input::Probe(_) => None,
     })
 }
 
@@ -244,7 +280,24 @@ fn a_launch_of_a_missing_executable_fails() {
     until(&mut shell, |input| match input {
         Input::LaunchFailed(failed) if failed.generation() == child => Some(()),
         Input::Launched(..) => panic!("a missing executable launched"),
-        _ => None,
+        Input::Listener(..)
+        | Input::Outpost(..)
+        | Input::Undecoded(_)
+        | Input::PipeEnded(_)
+        | Input::LaunchFailed(_)
+        | Input::Opened(..)
+        | Input::Unopened(_)
+        | Input::Exited(..)
+        | Input::Hooked
+        | Input::Pressed(..)
+        | Input::Deferred { .. }
+        | Input::KeysReset
+        | Input::RefusedHung(_)
+        | Input::Checked(..)
+        | Input::Worked(..)
+        | Input::Time
+        | Input::SpeechProgress(_)
+        | Input::Probe(_) => None,
     });
     assert!(!shell.holds(child));
 }

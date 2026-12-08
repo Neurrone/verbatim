@@ -669,10 +669,54 @@ fn role_to_msaa(role: Role) -> u32 {
         Role::ToolTip => ROLE_SYSTEM_TOOLTIP,
         Role::HelpBalloon => ROLE_SYSTEM_HELPBALLOON,
         Role::Alert => ROLE_SYSTEM_ALERT,
-        // `Role` is `#[non_exhaustive]`; Pane, MenuBar, Unknown, and
-        // anything added later have no MSAA counterpart in the current
+        // These roles have no MSAA counterpart in the current
         // `verbatim_ia2` forward map.
-        _ => 0,
+        Role::Pane
+        | Role::MenuBar
+        | Role::ToggleButton
+        | Role::SplitButton
+        | Role::DropDownButton
+        | Role::MenuButton
+        | Role::Graphic
+        | Role::ScrollBar
+        | Role::Table
+        | Role::Row
+        | Role::Cell
+        | Role::ColumnHeader
+        | Role::RowHeader
+        | Role::Header
+        | Role::HeaderItem
+        | Role::DataGrid
+        | Role::DataItem
+        | Role::Calendar
+        | Role::TitleBar
+        | Role::Separator
+        | Role::Document
+        | Role::Application
+        | Role::HotkeyField
+        | Role::Thumb
+        | Role::Terminal
+        | Role::IpAddress
+        | Role::Animation
+        | Role::Clock
+        | Role::DropList
+        | Role::Dial
+        | Role::Grip
+        | Role::Indicator
+        | Role::Border
+        | Role::Whitespace
+        | Role::Math
+        | Role::Chart
+        | Role::Diagram
+        | Role::Column
+        | Role::Character
+        | Role::Sound
+        | Role::TreeViewButton
+        | Role::DropDownButtonGrid
+        | Role::Caret
+        | Role::Cursor
+        | Role::BusyIndicator
+        | Role::Unknown => 0,
     }
 }
 

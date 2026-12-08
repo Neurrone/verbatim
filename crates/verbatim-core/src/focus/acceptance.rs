@@ -129,7 +129,38 @@ pub(crate) fn accept(
         | EventKind::PopupEnd
         | EventKind::SwitchEnd
         | EventKind::DesktopSwitch => return Ok(Accepted::AnyWindow),
-        _ => {}
+        EventKind::MsaaFocus
+        | EventKind::Foreground
+        | EventKind::ShellForeground
+        | EventKind::MenuStart
+        | EventKind::PopupStart
+        | EventKind::Alert
+        | EventKind::NameChange
+        | EventKind::ValueChange
+        | EventKind::StateChange
+        | EventKind::DescriptionChange
+        | EventKind::Selection
+        | EventKind::SelectionAdd
+        | EventKind::SelectionRemove
+        | EventKind::SelectionWithin
+        | EventKind::Destroy
+        | EventKind::SystemCaret
+        | EventKind::UiaFocus
+        | EventKind::UiaMenuOpened
+        | EventKind::UiaElementSelected
+        | EventKind::UiaWindowOpened
+        | EventKind::UiaNotification
+        | EventKind::UiaProgress
+        | EventKind::UiaPropertyChanged
+        | EventKind::UiaTextChanged
+        | EventKind::UiaTextSelectionChanged
+        | EventKind::ConsoleCaret
+        | EventKind::ConsoleUpdateRegion
+        | EventKind::ConsoleUpdateSimple
+        | EventKind::ConsoleUpdateScroll
+        | EventKind::ConsoleLayout
+        | EventKind::TerminalChanged
+        | EventKind::HungWindow => {}
     }
     if facts.desktop {
         return Ok(Accepted::DesktopWindow);

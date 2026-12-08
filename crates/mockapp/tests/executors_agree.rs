@@ -161,14 +161,31 @@ impl Named {
                 StepOutcome::Done(Done::Descendants(walked)) => {
                     reads.extend(walked.nodes.iter().map(|descendant| &descendant.node));
                 }
-                _ => {}
+                StepOutcome::Done(_)
+                | StepOutcome::Refused(_)
+                | StepOutcome::NotThere(_)
+                | StepOutcome::Failed
+                | StepOutcome::Skipped => {}
             }
         }
         let mut nodes = vec![(focus_name.to_owned(), focus)];
         nodes.extend(reads.into_iter().filter_map(|read| {
             match read.values.answer(PropertyId::Name)?.value.as_ref()? {
                 PropertyValue::Text(name) => Some((name.clone(), read.node?)),
-                _ => None,
+                PropertyValue::Role(_)
+                | PropertyValue::States(_)
+                | PropertyValue::Count(_)
+                | PropertyValue::Flag(_)
+                | PropertyValue::Rect(_)
+                | PropertyValue::Window(_)
+                | PropertyValue::Process(_)
+                | PropertyValue::RuntimeId(_)
+                | PropertyValue::Number(_)
+                | PropertyValue::Cell(_)
+                | PropertyValue::TableCounts(_)
+                | PropertyValue::TextSummary(_)
+                | PropertyValue::MsaaAddress(_)
+                | PropertyValue::Probe(_) => None,
             }
         }));
         Self(nodes, None)

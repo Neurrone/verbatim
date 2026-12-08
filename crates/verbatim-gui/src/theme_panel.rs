@@ -1128,7 +1128,15 @@ fn preview_of(indication: Indication) -> Preview {
         Indication::Capital => vec![span(SegmentContent::SpelledCapital("A".to_owned()))],
         Indication::Blank => vec![span(SegmentContent::Message(Message::Blank))],
         Indication::SkippedLines => vec![span(SegmentContent::Phrase(Phrase::SkippedLines(12)))],
-        other => {
+        other @ (Indication::AppNotResponding
+        | Indication::Start
+        | Indication::Exit
+        | Indication::Error
+        | Indication::BrowseMode
+        | Indication::FocusMode
+        | Indication::SuggestionsOpened
+        | Indication::SuggestionsClosed
+        | Indication::Progress) => {
             return earcon_of(other).map_or_else(|| Preview::Speech(vec![label()]), Preview::Event);
         }
     };
@@ -1650,7 +1658,36 @@ mod tests {
         if indication.category() == IndicationCategory::Events {
             return match indication {
                 Indication::Progress => "Event(Progress(50))".to_owned(),
-                other => format!("Event({other:?})"),
+                other @ (Indication::Role(_)
+                | Indication::State(_)
+                | Indication::NegatedState(_)
+                | Indication::Description
+                | Indication::Shortcut
+                | Indication::Position
+                | Indication::Level
+                | Indication::CellCoordinates
+                | Indication::SpellingError
+                | Indication::GrammarError
+                | Indication::FontName
+                | Indication::FontSize
+                | Indication::Color
+                | Indication::BackgroundColor
+                | Indication::FontAttributes
+                | Indication::Strikethrough
+                | Indication::UnderlineStyle
+                | Indication::BulletStyle
+                | Indication::Link
+                | Indication::Capital
+                | Indication::Blank
+                | Indication::SkippedLines
+                | Indication::AppNotResponding
+                | Indication::Start
+                | Indication::Exit
+                | Indication::Error
+                | Indication::BrowseMode
+                | Indication::FocusMode
+                | Indication::SuggestionsOpened
+                | Indication::SuggestionsClosed) => format!("Event({other:?})"),
             };
         }
         match indication {
@@ -1684,7 +1721,15 @@ mod tests {
             Indication::Capital => speech(&["SpelledCapital(\"A\")"]),
             Indication::Blank => speech(&["Message(Blank)"]),
             Indication::SkippedLines => speech(&["Phrase(SkippedLines(12))"]),
-            other => panic!("{other:?} has no preview written here"),
+            other @ (Indication::AppNotResponding
+            | Indication::Start
+            | Indication::Exit
+            | Indication::Error
+            | Indication::BrowseMode
+            | Indication::FocusMode
+            | Indication::SuggestionsOpened
+            | Indication::SuggestionsClosed
+            | Indication::Progress) => panic!("{other:?} has no preview written here"),
         }
     }
 

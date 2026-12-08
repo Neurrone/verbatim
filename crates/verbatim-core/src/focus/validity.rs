@@ -448,7 +448,7 @@ pub(crate) fn judge_run<'a>(candidates: &'a [Candidate], view: &View<'_>) -> Run
             candidate.confirmation.facts(),
         ) {
             Validity::Refused(reason) => refused.push(reason),
-            answer => {
+            answer @ (Validity::Valid(_) | Validity::Duplicate | Validity::NeedsRead) => {
                 return RunWalk {
                     refused,
                     found: Some(Found {
@@ -586,7 +586,21 @@ fn candidates_of(entries: &[Entry]) -> Vec<Candidate> {
             Entry::Menu(candidate) if is_menu_start(candidate.tell.kind) => {
                 Some((**candidate).clone())
             }
-            _ => None,
+            Entry::UiaFocus(_)
+            | Entry::Run(_)
+            | Entry::Menu(_)
+            | Entry::MenuCheck(_)
+            | Entry::CurrentFocus(_)
+            | Entry::MsaaChange(_)
+            | Entry::UiaChange(_)
+            | Entry::Progress(_)
+            | Entry::Caret(_)
+            | Entry::ForegroundMarker { .. }
+            | Entry::Press(_)
+            | Entry::Mark(..)
+            | Entry::SayAllRead(..)
+            | Entry::Announcement(_)
+            | Entry::TerminalSpeech(_) => None,
         })
         .collect()
 }
@@ -688,7 +702,22 @@ pub(crate) fn waiting_candidate(cx: &Cx<Entries>, trace: TraceId) -> Option<Cand
             {
                 Some((**candidate).clone())
             }
-            _ => None,
+            Entry::UiaFocus(_)
+            | Entry::Candidate(_)
+            | Entry::Run(_)
+            | Entry::Menu(_)
+            | Entry::MenuCheck(_)
+            | Entry::CurrentFocus(_)
+            | Entry::MsaaChange(_)
+            | Entry::UiaChange(_)
+            | Entry::Progress(_)
+            | Entry::Caret(_)
+            | Entry::ForegroundMarker { .. }
+            | Entry::Press(_)
+            | Entry::Mark(..)
+            | Entry::SayAllRead(..)
+            | Entry::Announcement(_)
+            | Entry::TerminalSpeech(_) => None,
         })
     })
 }
@@ -711,7 +740,22 @@ pub(crate) fn store_facts(cx: &mut Cx<Entries>, trace: TraceId, facts: Candidate
             {
                 Some(candidate)
             }
-            _ => None,
+            Entry::UiaFocus(_)
+            | Entry::Candidate(_)
+            | Entry::Run(_)
+            | Entry::Menu(_)
+            | Entry::MenuCheck(_)
+            | Entry::CurrentFocus(_)
+            | Entry::MsaaChange(_)
+            | Entry::UiaChange(_)
+            | Entry::Progress(_)
+            | Entry::Caret(_)
+            | Entry::ForegroundMarker { .. }
+            | Entry::Press(_)
+            | Entry::Mark(..)
+            | Entry::SayAllRead(..)
+            | Entry::Announcement(_)
+            | Entry::TerminalSpeech(_) => None,
         })
     });
     if let Some(candidate) = found {
@@ -814,7 +858,9 @@ fn msaa<M>(
                 role: Some(Role::Menu),
                 ..
             } => Settled::Valid(How::Read),
-            _ => Settled::Refused(Reason::NotMenuPopup),
+            CandidateFacts::Skipped | CandidateFacts::NotThere | CandidateFacts::Found { .. } => {
+                Settled::Refused(Reason::NotMenuPopup)
+            }
         });
     }
     let facts = match facts {

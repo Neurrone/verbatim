@@ -245,7 +245,96 @@ impl Operation {
                     *break_offset = doubled(*break_offset);
                     *continue_offset = doubled(*continue_offset);
                 }
-                _ => {}
+                Instruction::Nop
+                | Instruction::Set { .. }
+                | Instruction::Halt
+                | Instruction::EndLoopBlock
+                | Instruction::BreakLoop
+                | Instruction::ContinueLoop
+                | Instruction::EndTryBlock
+                | Instruction::SetOperationStatus { .. }
+                | Instruction::GetOperationStatus { .. }
+                | Instruction::Add { .. }
+                | Instruction::Subtract { .. }
+                | Instruction::Multiply { .. }
+                | Instruction::Divide { .. }
+                | Instruction::BinaryAdd { .. }
+                | Instruction::BinarySubtract { .. }
+                | Instruction::BinaryMultiply { .. }
+                | Instruction::BinaryDivide { .. }
+                | Instruction::InPlaceBoolNot { .. }
+                | Instruction::InPlaceBoolAnd { .. }
+                | Instruction::InPlaceBoolOr { .. }
+                | Instruction::BoolNot { .. }
+                | Instruction::BoolAnd { .. }
+                | Instruction::BoolOr { .. }
+                | Instruction::Compare { .. }
+                | Instruction::NewInt { .. }
+                | Instruction::NewUint { .. }
+                | Instruction::NewBool { .. }
+                | Instruction::NewDouble { .. }
+                | Instruction::NewChar { .. }
+                | Instruction::NewString { .. }
+                | Instruction::NewPoint { .. }
+                | Instruction::NewRect { .. }
+                | Instruction::NewArray { .. }
+                | Instruction::NewStringMap { .. }
+                | Instruction::NewNull { .. }
+                | Instruction::GetPointProperty { .. }
+                | Instruction::GetRectProperty { .. }
+                | Instruction::ArrayAppend { .. }
+                | Instruction::ArraySetAt { .. }
+                | Instruction::ArrayRemoveAt { .. }
+                | Instruction::ArrayGetAt { .. }
+                | Instruction::ArraySize { .. }
+                | Instruction::StringMapInsert { .. }
+                | Instruction::StringMapRemove { .. }
+                | Instruction::StringMapHasKey { .. }
+                | Instruction::StringMapLookup { .. }
+                | Instruction::StringMapSize { .. }
+                | Instruction::StringGetAt { .. }
+                | Instruction::StringSubstr { .. }
+                | Instruction::StringConcat { .. }
+                | Instruction::StringSize { .. }
+                | Instruction::GetPropertyValue { .. }
+                | Instruction::Navigate { .. }
+                | Instruction::Is { .. }
+                | Instruction::NewGuid { .. }
+                | Instruction::LookupId { .. }
+                | Instruction::LookupGuid { .. }
+                | Instruction::NewCacheRequest { .. }
+                | Instruction::CacheRequestAddProperty { .. }
+                | Instruction::CacheRequestAddPattern { .. }
+                | Instruction::PopulateCache { .. }
+                | Instruction::Stringify { .. }
+                | Instruction::GetMetadataValue { .. }
+                | Instruction::CallExtension { .. }
+                | Instruction::IsExtensionSupported { .. }
+                | Instruction::TextRangeClone { .. }
+                | Instruction::GetTextPattern { .. }
+                | Instruction::GetTextPattern2 { .. }
+                | Instruction::TextPatternGetSelection { .. }
+                | Instruction::TextPatternGetVisibleRanges { .. }
+                | Instruction::TextPatternGetDocumentRange { .. }
+                | Instruction::TextPattern2GetCaretRange { .. }
+                | Instruction::TextRangeCompare { .. }
+                | Instruction::TextRangeCompareEndpoints { .. }
+                | Instruction::TextRangeExpandToEnclosingUnit { .. }
+                | Instruction::TextRangeFindAttribute { .. }
+                | Instruction::TextRangeFindText { .. }
+                | Instruction::TextRangeGetAttributeValue { .. }
+                | Instruction::TextRangeGetBoundingRectangles { .. }
+                | Instruction::TextRangeGetEnclosingElement { .. }
+                | Instruction::TextRangeGetText { .. }
+                | Instruction::TextRangeMove { .. }
+                | Instruction::TextRangeMoveEndpointByUnit { .. }
+                | Instruction::TextRangeMoveEndpointByRange { .. }
+                | Instruction::TextRangeSelect { .. }
+                | Instruction::TextRangeAddToSelection { .. }
+                | Instruction::TextRangeRemoveFromSelection { .. }
+                | Instruction::TextRangeScrollIntoView { .. }
+                | Instruction::TextRangeGetChildren { .. }
+                | Instruction::TextRangeShowContextMenu { .. } => {}
             }
             emitted.push(Emitted {
                 instruction,
@@ -802,7 +891,20 @@ impl Read for kind::Array {
     fn read(raw: Option<IInspectable>) -> windows::core::Result<Vec<Value>> {
         match Value::from_inspectable(raw)? {
             Value::Array(items) => Ok(items),
-            _ => Err(windows::core::Error::from(
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Uint(_)
+            | Value::Int64(_)
+            | Value::Double(_)
+            | Value::Char(_)
+            | Value::String(_)
+            | Value::Point { .. }
+            | Value::Rect { .. }
+            | Value::IntArray(_)
+            | Value::Element(_)
+            | Value::TextRange(_)
+            | Value::Other(_) => Err(windows::core::Error::from(
                 windows::Win32::Foundation::E_NOINTERFACE,
             )),
         }
@@ -874,7 +976,96 @@ mod tests {
                 break_offset,
                 continue_offset,
             } => vec![*break_offset, *continue_offset],
-            _ => Vec::new(),
+            Instruction::Nop
+            | Instruction::Set { .. }
+            | Instruction::Halt
+            | Instruction::EndLoopBlock
+            | Instruction::BreakLoop
+            | Instruction::ContinueLoop
+            | Instruction::EndTryBlock
+            | Instruction::SetOperationStatus { .. }
+            | Instruction::GetOperationStatus { .. }
+            | Instruction::Add { .. }
+            | Instruction::Subtract { .. }
+            | Instruction::Multiply { .. }
+            | Instruction::Divide { .. }
+            | Instruction::BinaryAdd { .. }
+            | Instruction::BinarySubtract { .. }
+            | Instruction::BinaryMultiply { .. }
+            | Instruction::BinaryDivide { .. }
+            | Instruction::InPlaceBoolNot { .. }
+            | Instruction::InPlaceBoolAnd { .. }
+            | Instruction::InPlaceBoolOr { .. }
+            | Instruction::BoolNot { .. }
+            | Instruction::BoolAnd { .. }
+            | Instruction::BoolOr { .. }
+            | Instruction::Compare { .. }
+            | Instruction::NewInt { .. }
+            | Instruction::NewUint { .. }
+            | Instruction::NewBool { .. }
+            | Instruction::NewDouble { .. }
+            | Instruction::NewChar { .. }
+            | Instruction::NewString { .. }
+            | Instruction::NewPoint { .. }
+            | Instruction::NewRect { .. }
+            | Instruction::NewArray { .. }
+            | Instruction::NewStringMap { .. }
+            | Instruction::NewNull { .. }
+            | Instruction::GetPointProperty { .. }
+            | Instruction::GetRectProperty { .. }
+            | Instruction::ArrayAppend { .. }
+            | Instruction::ArraySetAt { .. }
+            | Instruction::ArrayRemoveAt { .. }
+            | Instruction::ArrayGetAt { .. }
+            | Instruction::ArraySize { .. }
+            | Instruction::StringMapInsert { .. }
+            | Instruction::StringMapRemove { .. }
+            | Instruction::StringMapHasKey { .. }
+            | Instruction::StringMapLookup { .. }
+            | Instruction::StringMapSize { .. }
+            | Instruction::StringGetAt { .. }
+            | Instruction::StringSubstr { .. }
+            | Instruction::StringConcat { .. }
+            | Instruction::StringSize { .. }
+            | Instruction::GetPropertyValue { .. }
+            | Instruction::Navigate { .. }
+            | Instruction::Is { .. }
+            | Instruction::NewGuid { .. }
+            | Instruction::LookupId { .. }
+            | Instruction::LookupGuid { .. }
+            | Instruction::NewCacheRequest { .. }
+            | Instruction::CacheRequestAddProperty { .. }
+            | Instruction::CacheRequestAddPattern { .. }
+            | Instruction::PopulateCache { .. }
+            | Instruction::Stringify { .. }
+            | Instruction::GetMetadataValue { .. }
+            | Instruction::CallExtension { .. }
+            | Instruction::IsExtensionSupported { .. }
+            | Instruction::TextRangeClone { .. }
+            | Instruction::GetTextPattern { .. }
+            | Instruction::GetTextPattern2 { .. }
+            | Instruction::TextPatternGetSelection { .. }
+            | Instruction::TextPatternGetVisibleRanges { .. }
+            | Instruction::TextPatternGetDocumentRange { .. }
+            | Instruction::TextPattern2GetCaretRange { .. }
+            | Instruction::TextRangeCompare { .. }
+            | Instruction::TextRangeCompareEndpoints { .. }
+            | Instruction::TextRangeExpandToEnclosingUnit { .. }
+            | Instruction::TextRangeFindAttribute { .. }
+            | Instruction::TextRangeFindText { .. }
+            | Instruction::TextRangeGetAttributeValue { .. }
+            | Instruction::TextRangeGetBoundingRectangles { .. }
+            | Instruction::TextRangeGetEnclosingElement { .. }
+            | Instruction::TextRangeGetText { .. }
+            | Instruction::TextRangeMove { .. }
+            | Instruction::TextRangeMoveEndpointByUnit { .. }
+            | Instruction::TextRangeMoveEndpointByRange { .. }
+            | Instruction::TextRangeSelect { .. }
+            | Instruction::TextRangeAddToSelection { .. }
+            | Instruction::TextRangeRemoveFromSelection { .. }
+            | Instruction::TextRangeScrollIntoView { .. }
+            | Instruction::TextRangeGetChildren { .. }
+            | Instruction::TextRangeShowContextMenu { .. } => Vec::new(),
         }
     }
 

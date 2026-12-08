@@ -154,7 +154,16 @@ fn step(held: &mut Held, at_us: u64, input: Input<Entry>) -> Step {
             ),
             Said::Observed(observed) => step.observed.push(*observed),
             Effect::Queue(QueueEffect::Undecodable(number)) => step.undecodable.push(number.0),
-            _ => {}
+            verbatim_model::Effect::StopSpeech
+            | verbatim_model::Effect::Queue(_)
+            | verbatim_model::Effect::DropExpiredSpeech(_)
+            | verbatim_model::Effect::PlayEarcon(_)
+            | verbatim_model::Effect::CopyToClipboard(_)
+            | verbatim_model::Effect::KeepDisplayOn(_)
+            | verbatim_model::Effect::SettingsChanged(_)
+            | verbatim_model::Effect::ForKey(..)
+            | verbatim_model::Effect::ReadClock { .. }
+            | verbatim_model::Effect::Show(_) => {}
         }
     }
     step
@@ -297,7 +306,22 @@ fn text_changed(held: &Held) -> bool {
 fn with_baseline(held: &mut Held, tell: Input<Entry>, provider: TextProvider, number: u64) {
     let adopt = match &tell {
         Input::Entry(Entry::Caret(caret)) => caret.adopted(),
-        _ => None,
+        Input::Entry(_)
+        | Input::Answer { .. }
+        | Input::RefusedHung(_)
+        | Input::InFront { .. }
+        | Input::HangCheck { .. }
+        | Input::Foreground(_)
+        | Input::ReaderReady(_)
+        | Input::ReaderEnded(_)
+        | Input::Process(_)
+        | Input::WindowDestroyed { .. }
+        | Input::WindowHung(_)
+        | Input::AskOutside { .. }
+        | Input::WithdrawOutside(_)
+        | Input::Send(_)
+        | Input::Settle
+        | Input::Tick => None,
     };
     let asked = step(held, 1_000, tell);
     assert_eq!(asked.text, [(number, read_adopting(provider, None, adopt))]);
@@ -926,11 +950,41 @@ fn named_details(held: &mut Held, object: i32) -> Option<TextDetails> {
             verbatim_model::request::Question::Batch(batch) => {
                 batch.steps.into_iter().find_map(|step| match step.op {
                     verbatim_model::batch::Op::FocusRead { details, .. } => Some(details),
-                    _ => None,
+                    verbatim_model::batch::Op::Read { .. }
+                    | verbatim_model::batch::Op::Test { .. }
+                    | verbatim_model::batch::Op::Related { .. }
+                    | verbatim_model::batch::Op::Ancestors { .. }
+                    | verbatim_model::batch::Op::Descendants { .. }
+                    | verbatim_model::batch::Op::IsOneOf { .. }
+                    | verbatim_model::batch::Op::Activate { .. }
+                    | verbatim_model::batch::Op::Follow(_)
+                    | verbatim_model::batch::Op::Caret { .. }
+                    | verbatim_model::batch::Op::ReadText { .. }
+                    | verbatim_model::batch::Op::ReadRange { .. }
+                    | verbatim_model::batch::Op::CompareSelection { .. }
+                    | verbatim_model::batch::Op::Select { .. }
+                    | verbatim_model::batch::Op::Locate { .. }
+                    | verbatim_model::batch::Op::MoveBySentence { .. }
+                    | verbatim_model::batch::Op::WaitForCaret { .. }
+                    | verbatim_model::batch::Op::Visible { .. }
+                    | verbatim_model::batch::Op::Move { .. }
+                    | verbatim_model::batch::Op::FindText { .. }
+                    | verbatim_model::batch::Op::ReadColours { .. } => None,
                 })
             }
         },
-        _ => None,
+        Effect::Speak(..)
+        | Effect::StopSpeech
+        | Effect::Queue(_)
+        | Effect::DropExpiredSpeech(_)
+        | Effect::PlayEarcon(_)
+        | Effect::CopyToClipboard(_)
+        | Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ForKey(..)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)
+        | Effect::Observed(_) => None,
     })
 }
 

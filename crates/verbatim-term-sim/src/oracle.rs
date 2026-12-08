@@ -1031,7 +1031,14 @@ fn excused(reads: &[Observation], violation: &Violation) -> bool {
         Violation::Mismapped { read, .. } | Violation::ReviewMoved { read, .. } => {
             (*read, None, None)
         }
-        _ => return false,
+        Violation::FalseReason { .. }
+        | Violation::OutOfOrder { .. }
+        | Violation::Misquoted { .. }
+        | Violation::Padded { .. }
+        | Violation::NotALine { .. }
+        | Violation::Unheld { .. }
+        | Violation::ReviewOutside { .. }
+        | Violation::FalseLimit { .. } => return false,
     };
     let observed = &reads[read];
     let limits = &observed.heard.limits;
@@ -1725,7 +1732,9 @@ fn check_changes(check: &mut Check, index: usize, state: &mut ReadState) {
                 claims.push(Claim::Withheld(*withheld, number));
                 continue;
             }
-            reason => premise(check, index, &lines, &lines.list[number], reason),
+            reason @ (Reason::HeldForKeys | Reason::LostText | Reason::WrittenBack) => {
+                premise(check, index, &lines, &lines.list[number], reason)
+            }
         };
         settled.push((*withheld, number, premise, Vec::new()));
     }
@@ -1749,7 +1758,12 @@ fn check_changes(check: &mut Check, index: usize, state: &mut ReadState) {
                             match withheld.reason {
                                 Reason::Spinner => spinner_step(old, text),
                                 Reason::Volatile => check.changes.contains(*old),
-                                _ => text.len() > old.len() && text.starts_with(old.as_str()),
+                                Reason::UnfinishedWord
+                                | Reason::HeldForKeys
+                                | Reason::LostText
+                                | Reason::WrittenBack => {
+                                    text.len() > old.len() && text.starts_with(old.as_str())
+                                }
                             }
                         }
                     })
@@ -1822,7 +1836,7 @@ fn premise(check: &Check, index: usize, lines: &Lines, line: &Line, reason: Reas
                 .iter()
                 .any(|erased| erased.len() >= now.len() && erased.contains(&now))
         }
-        _ => false,
+        Reason::Volatile | Reason::UnfinishedWord | Reason::HeldForKeys | Reason::Spinner => false,
     }
 }
 
@@ -2257,7 +2271,33 @@ impl Op {
     pub fn bytes(self) -> Vec<u8> {
         match self {
             Self::Bytes(bytes) => bytes.to_vec(),
-            other => other.text().into_bytes(),
+            other @ (Self::Write(_)
+            | Self::Rewrite(_)
+            | Self::LineFeed
+            | Self::CarriageReturn
+            | Self::Newline
+            | Self::MoveTo { .. }
+            | Self::MoveRows(_)
+            | Self::MoveColumns(_)
+            | Self::EraseLine(_)
+            | Self::EraseBelow
+            | Self::Footer(_)
+            | Self::Redraw(_)
+            | Self::Header(_)
+            | Self::EraseLines(_)
+            | Self::WordDown { .. }
+            | Self::InsertAboveFooter
+            | Self::Repaint(_)
+            | Self::Restyle { .. }
+            | Self::Region { .. }
+            | Self::ResetRegion
+            | Self::InsertRows(_)
+            | Self::DeleteRows(_)
+            | Self::Flood { .. }
+            | Self::Clear
+            | Self::ClearHistory
+            | Self::EnterAlternate
+            | Self::LeaveAlternate) => other.text().into_bytes(),
         }
     }
 

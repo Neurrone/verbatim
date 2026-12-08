@@ -128,7 +128,35 @@ fn class_of(kind: EventKind) -> MsaaClass {
         | EventKind::SwitchEnd => MsaaClass::Menu,
         EventKind::Show => MsaaClass::Show,
         EventKind::Hide => MsaaClass::Hide,
-        _ => MsaaClass::Other,
+        EventKind::ShellForeground
+        | EventKind::DesktopSwitch
+        | EventKind::Alert
+        | EventKind::NameChange
+        | EventKind::ValueChange
+        | EventKind::StateChange
+        | EventKind::DescriptionChange
+        | EventKind::Selection
+        | EventKind::SelectionAdd
+        | EventKind::SelectionRemove
+        | EventKind::SelectionWithin
+        | EventKind::Destroy
+        | EventKind::SystemCaret
+        | EventKind::UiaFocus
+        | EventKind::UiaMenuOpened
+        | EventKind::UiaElementSelected
+        | EventKind::UiaWindowOpened
+        | EventKind::UiaNotification
+        | EventKind::UiaProgress
+        | EventKind::UiaPropertyChanged
+        | EventKind::UiaTextChanged
+        | EventKind::UiaTextSelectionChanged
+        | EventKind::ConsoleCaret
+        | EventKind::ConsoleUpdateRegion
+        | EventKind::ConsoleUpdateSimple
+        | EventKind::ConsoleUpdateScroll
+        | EventKind::ConsoleLayout
+        | EventKind::TerminalChanged
+        | EventKind::HungWindow => MsaaClass::Other,
     }
 }
 
@@ -231,7 +259,7 @@ impl Logic for Limited {
                 .into_iter()
                 .filter_map(|entry| match entry {
                     Entry::Msaa(tell) => Some(tell),
-                    _ => None,
+                    Entry::Hold | Entry::Other { .. } | Entry::Run(_) | Entry::Marker => None,
                 })
                 .collect(),
         )
@@ -313,7 +341,17 @@ fn said_after(exempt: Option<i32>, entries: Vec<Entry>) -> Vec<String> {
         .into_iter()
         .filter_map(|effect| match effect {
             Effect::CopyToClipboard(words) => Some(words),
-            _ => None,
+            Effect::Speak(..)
+            | Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect()
 }

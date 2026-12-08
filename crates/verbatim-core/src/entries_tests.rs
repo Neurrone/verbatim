@@ -281,7 +281,26 @@ pub(crate) fn walk_answer(
                 .iter()
                 .find_map(|step| match &step.op {
                     Op::Ancestors { until, .. } => until.iter().position(|known| known == met),
-                    _ => None,
+                    Op::Read { .. }
+                    | Op::Test { .. }
+                    | Op::Related { .. }
+                    | Op::Descendants { .. }
+                    | Op::IsOneOf { .. }
+                    | Op::Activate { .. }
+                    | Op::Follow(_)
+                    | Op::FocusRead { .. }
+                    | Op::Caret { .. }
+                    | Op::ReadText { .. }
+                    | Op::ReadRange { .. }
+                    | Op::CompareSelection { .. }
+                    | Op::Select { .. }
+                    | Op::Locate { .. }
+                    | Op::MoveBySentence { .. }
+                    | Op::WaitForCaret { .. }
+                    | Op::Visible { .. }
+                    | Op::Move { .. }
+                    | Op::FindText { .. }
+                    | Op::ReadColours { .. } => None,
                 })
                 .unwrap_or_else(|| panic!("{met:?} is among the walk's stops"));
             AncestorsEnd::Met(u32::try_from(place).unwrap())
@@ -405,7 +424,17 @@ fn read_as_a_test(effects: Vec<Said>) -> Vec<String> {
                     .collect::<Vec<_>>()
                     .join(" "),
             ),
-            _ => None,
+            verbatim_model::Effect::StopSpeech
+            | verbatim_model::Effect::Queue(_)
+            | verbatim_model::Effect::DropExpiredSpeech(_)
+            | verbatim_model::Effect::PlayEarcon(_)
+            | verbatim_model::Effect::CopyToClipboard(_)
+            | verbatim_model::Effect::KeepDisplayOn(_)
+            | verbatim_model::Effect::SettingsChanged(_)
+            | verbatim_model::Effect::ForKey(..)
+            | verbatim_model::Effect::ReadClock { .. }
+            | verbatim_model::Effect::Show(_)
+            | verbatim_model::Effect::Observed(_) => None,
         })
         .collect()
 }
@@ -425,7 +454,18 @@ pub(crate) fn sent_at(held: &mut Held, at_us: u64, input: Input<Entry>) -> (Vec<
         .iter()
         .filter_map(|effect| match effect {
             Effect::Queue(QueueEffect::Send { ask, .. }) => Some(ask.number.0),
-            _ => None,
+            Effect::Speak(..)
+            | Effect::StopSpeech
+            | Effect::Queue(_)
+            | Effect::DropExpiredSpeech(_)
+            | Effect::PlayEarcon(_)
+            | Effect::CopyToClipboard(_)
+            | Effect::KeepDisplayOn(_)
+            | Effect::SettingsChanged(_)
+            | Effect::ForKey(..)
+            | Effect::ReadClock { .. }
+            | Effect::Show(_)
+            | Effect::Observed(_) => None,
         })
         .collect();
     let said = effects
@@ -440,7 +480,17 @@ pub(crate) fn sent_at(held: &mut Held, at_us: u64, input: Input<Entry>) -> (Vec<
                     .collect::<Vec<_>>()
                     .join(" "),
             ),
-            _ => None,
+            Said::StopSpeech
+            | Said::Queue(_)
+            | Said::DropExpiredSpeech(_)
+            | Said::PlayEarcon(_)
+            | Said::CopyToClipboard(_)
+            | Said::KeepDisplayOn(_)
+            | Said::SettingsChanged(_)
+            | Said::ForKey(..)
+            | Said::ReadClock { .. }
+            | Said::Show(_)
+            | Said::Observed(_) => None,
         })
         .collect();
     (numbers, said)
@@ -801,10 +851,41 @@ fn sent_completion(
                     known,
                     ..
                 } => Some((*route, known)),
-                _ => None,
+                Op::Read { .. }
+                | Op::Test { .. }
+                | Op::Related { .. }
+                | Op::Ancestors { .. }
+                | Op::Descendants { .. }
+                | Op::IsOneOf { .. }
+                | Op::Activate { .. }
+                | Op::Follow(_)
+                | Op::FocusRead { .. }
+                | Op::Caret { .. }
+                | Op::ReadText { .. }
+                | Op::ReadRange { .. }
+                | Op::CompareSelection { .. }
+                | Op::Select { .. }
+                | Op::Locate { .. }
+                | Op::MoveBySentence { .. }
+                | Op::WaitForCaret { .. }
+                | Op::Visible { .. }
+                | Op::Move { .. }
+                | Op::FindText { .. }
+                | Op::ReadColours { .. } => None,
             }),
         },
-        _ => None,
+        Effect::Speak(..)
+        | Effect::StopSpeech
+        | Effect::Queue(_)
+        | Effect::DropExpiredSpeech(_)
+        | Effect::PlayEarcon(_)
+        | Effect::CopyToClipboard(_)
+        | Effect::KeepDisplayOn(_)
+        | Effect::SettingsChanged(_)
+        | Effect::ForKey(..)
+        | Effect::ReadClock { .. }
+        | Effect::Show(_)
+        | Effect::Observed(_) => None,
     })
 }
 
@@ -2064,7 +2145,17 @@ fn an_executed_focus_is_the_control_planes_focus_change() {
     .into_iter()
     .filter_map(|effect| match effect {
         verbatim_model::Effect::Observed(observed) => Some(*observed),
-        _ => None,
+        verbatim_model::Effect::Speak(..)
+        | verbatim_model::Effect::StopSpeech
+        | verbatim_model::Effect::Queue(_)
+        | verbatim_model::Effect::DropExpiredSpeech(_)
+        | verbatim_model::Effect::PlayEarcon(_)
+        | verbatim_model::Effect::CopyToClipboard(_)
+        | verbatim_model::Effect::KeepDisplayOn(_)
+        | verbatim_model::Effect::SettingsChanged(_)
+        | verbatim_model::Effect::ForKey(..)
+        | verbatim_model::Effect::ReadClock { .. }
+        | verbatim_model::Effect::Show(_) => None,
     })
     .collect();
     assert_eq!(

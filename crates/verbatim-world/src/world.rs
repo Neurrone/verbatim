@@ -292,7 +292,26 @@ impl World {
         lines.sort_by_key(|(_, line)| match line {
             Line::Event(_) => 0,
             Line::Text(_) => 2,
-            _ => 1,
+            Line::Header(_)
+            | Line::Process(_)
+            | Line::Window(_)
+            | Line::Foreground(_)
+            | Line::Thread(_)
+            | Line::Desktop(_)
+            | Line::Element(_)
+            | Line::Focus(_)
+            | Line::Gone(_)
+            | Line::Msaa(_)
+            | Line::Message(_)
+            | Line::Key(_)
+            | Line::Act(_)
+            | Line::Step(_)
+            | Line::End(_)
+            | Line::Resumed(_)
+            | Line::Reader(_)
+            | Line::Say(_)
+            | Line::Speech(_)
+            | Line::Clipboard(_) => 1,
         });
         for (number, line) in lines {
             world
@@ -490,7 +509,7 @@ impl World {
             .split_at(self.script.partition_point(|entry| entry.0 <= at));
         let mut held = begun.iter().filter_map(|(_, what)| match what {
             What::Step(step) if step.reads_nothing() => Some(self.resumed.get(&step.n)),
-            _ => None,
+            What::Event(..) | What::Key(_) | What::Step(_) | What::End(_) | What::Reader(_) => None,
         });
         held.any(|resumed| resumed.is_none_or(|resumed| at < *resumed))
     }
@@ -512,7 +531,7 @@ impl World {
     pub fn steps(&self) -> impl Iterator<Item = &Step> {
         self.script.iter().filter_map(|(_, what)| match what {
             What::Step(step) => Some(step),
-            _ => None,
+            What::Event(..) | What::Key(_) | What::End(_) | What::Reader(_) => None,
         })
     }
 }

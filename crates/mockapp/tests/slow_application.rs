@@ -271,7 +271,12 @@ fn a_slow_shell_items_walk_answers_the_whole_list() {
             .into_iter()
             .map(|ShellItem { name, .. }| name)
             .collect::<Vec<_>>(),
-        other => panic!("the request answered {other:?}, not the taskbar's items"),
+        other @ (Outcome::Refused(_)
+        | Outcome::NotThere
+        | Outcome::NotResponding
+        | Outcome::Ended) => {
+            panic!("the request answered {other:?}, not the taskbar's items")
+        }
     };
     assert_eq!(names, ["Mail", "Files", "Music"]);
     outpost.settled();
