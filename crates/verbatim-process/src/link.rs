@@ -193,13 +193,22 @@ impl<T> RootPort<T> {
 /// A pipe's writing end, owned by one thread and associated with that
 /// thread's [`RootPort`]: every frame it is given is written, whole, in
 /// order, one write in flight at a time. A write once started is always
-/// finished.
+/// finished. It is not `Send`, so it stays on the thread whose port its
+/// completions reach:
+///
+/// ```compile_fail
+/// fn sent<T: Send>() {}
+/// sent::<verbatim_process::link::PipeWriter>();
+/// ```
 #[derive(Debug)]
 pub struct PipeWriter {
     /// The write in flight's buffer and `OVERLAPPED`, kept here until its
     /// completion, whatever the state.
     slot: PipeIo,
     writing: Writing,
+    /// Not `Send`: its write in flight completes on its owner's port, which
+    /// only its owner's thread waits on.
+    _owner: std::marker::PhantomData<*const ()>,
 }
 
 /// A [`PipeWriter`]'s lifecycle.
@@ -256,6 +265,7 @@ impl PipeWriter {
         Self {
             slot: PipeIo::new(0),
             writing: Writing::Idle { file },
+            _owner: std::marker::PhantomData,
         }
     }
 
