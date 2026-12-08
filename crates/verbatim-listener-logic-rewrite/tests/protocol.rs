@@ -38,13 +38,11 @@ use verbatim_model::request::ProviderAnswer;
 use verbatim_model::request::{MsaaIds, Probe};
 use verbatim_model::tell::{Payload, Read as Answered, Relation};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::bench::Given;
 use verbatim_reader_rules_rewrite::event::{
     About, Front, Heard, Msaa, Object, acceptance, named_window,
 };
 use verbatim_reader_rules_rewrite::platform::{Platform, UnopenedElement};
-use verbatim_reader_rules_rewrite::reader::Reader;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform, stepping};
@@ -1696,23 +1694,14 @@ fn an_effect_never_taken_fails_the_test() {
     served.work();
 }
 
-/// A kept element bound to a name and dropped before the message that tells
-/// it is sent strays, as an element dropped on its way does, and the world
-/// fails the step that dropped it.
+/// An element dropped on its way strays, and the world fails the step that
+/// dropped it; a kept element dropped untold is one
+/// (`verbatim-reader-rules-rewrite`'s `a_kept_element_dropped_untold_strays`).
 #[test]
 #[should_panic(expected = "unopened elements were dropped on their way")]
-fn a_kept_element_dropped_untold_fails_its_step() {
+fn an_element_dropped_on_its_way_fails_its_step() {
     let bench = Bench::new(WORLD).expect("the world loads");
     let mut platform = bench.platform(0);
     let element = platform.focused(&[uia::NATIVE_WINDOW]).expect("a focus");
-    let mut reader = Reader::<Element, FromListener>::default();
-    let slot = reader.crew.open();
-    stepping(|| {
-        let lent = Lent {
-            element: UnopenedElement::of::<WorldPlatform>(element),
-            window: fixtures::window(1),
-        };
-        let kept = reader.ids.keep(slot, lent, RuntimeId(vec![42, 31]));
-        drop(kept);
-    });
+    stepping(|| drop(UnopenedElement::of::<WorldPlatform>(element)));
 }

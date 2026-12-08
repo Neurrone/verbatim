@@ -8,17 +8,65 @@ use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{Id, Keeper};
 
 use crate::crew::WorkerId;
+use crate::ids::Ids;
 use crate::platform::{Platform, UnopenedElement};
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
-/// drops none: it sends each to a worker to release.
+/// drops none: it sends each to a worker to release. Its element and window
+/// come from one read: the check that found the element in that window
+/// ([`crate::event::CheckedElement`]), or the node its event's follow
+/// follows ([`Lent::of_kept`]).
+///
+/// No other code pairs an element with a window:
+///
+/// ```compile_fail
+/// use verbatim_reader_rules_rewrite::arena::Lent;
+/// use verbatim_reader_rules_rewrite::platform::UnopenedElement;
+/// use verbatim_model::peer::NodeWindow;
+///
+/// fn pair<E>(element: UnopenedElement<E>, window: NodeWindow) -> Lent<E> {
+///     Lent { element, window }
+/// }
+/// ```
 #[derive(Clone, Debug)]
 pub struct Lent<E> {
     /// The element.
-    pub element: UnopenedElement<E>,
+    pub(crate) element: UnopenedElement<E>,
     /// Its nearest window.
-    pub window: NodeWindow,
+    pub(crate) window: NodeWindow,
+}
+
+impl<E> Lent<E> {
+    /// `element` in `window`, as one read found them.
+    pub(crate) const fn new(element: UnopenedElement<E>, window: NodeWindow) -> Self {
+        Self { element, window }
+    }
+
+    /// Its element, let go of its window.
+    #[must_use]
+    pub fn into_element(self) -> UnopenedElement<E> {
+        self.element
+    }
+}
+
+impl<E: Clone> Lent<E> {
+    /// `element`, heard by the follow of `node`, in the window `ids` keeps
+    /// for that node; the element back when `ids` keeps no window for it.
+    ///
+    /// # Errors
+    ///
+    /// The element, when `node` has no window.
+    pub fn of_kept(
+        element: UnopenedElement<E>,
+        node: Id,
+        ids: &Ids<E>,
+    ) -> Result<Self, UnopenedElement<E>> {
+        match ids.window(node) {
+            Some(window) => Ok(Self::new(element, window)),
+            None => Err(element),
+        }
+    }
 }
 
 /// The elements a batch names that its root lends.

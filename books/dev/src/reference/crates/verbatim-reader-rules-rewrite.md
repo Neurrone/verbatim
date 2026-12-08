@@ -30,7 +30,11 @@ each idle worker its next job.
 - `Ids` is the objects Core has references to. A worker keeps the objects its
   steps read, each by an id of its own; abandoning it loses them. An
   event's element is kept by the root and lent to whichever worker reads it,
-  so no worker's end loses it (Claude, 2026-12-04). Keeping it gives a
+  so no worker's end loses it (Claude, 2026-12-04). It is kept as a `Lent`,
+  its element with its nearest window from one read: a checked event's
+  `CheckedElement::Placed`, made by the check that found the element in that
+  window, or `Lent::of_kept`, the window `Ids` keeps for the node whose
+  follow heard the event; no other code pairs the two. Keeping it gives a
   `Kept<E>`, which holds the element and its minted id; only sending the
   message that tells it (`Reader::send_kept`) records it among the ids, so
   no element is kept for a message not sent. A `Kept` dropped untold
