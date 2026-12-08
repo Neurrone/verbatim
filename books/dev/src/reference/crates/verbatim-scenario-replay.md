@@ -82,7 +82,7 @@ said when the replay is over. Either fails its step, or the run before the first
 step.
 
 A key that cancels speech cuts every utterance that has not ended, and one said
-later with an older fence is cut at once. Core is told of each mark that is
+later with an older `latest_key` is cut at once. Core is told of each mark that is
 reached, and once of each end. What is still being said when the replay is over,
 and has a recorded end, counts as said to its end.
 

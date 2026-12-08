@@ -72,7 +72,7 @@ carry.
   makes an ancestor unpresentable), and a bitmask
   state set
   with `contains`, `insert`, `remove`, `with`, and ordered `iter`. Both
-  enums are non-exhaustive and ordered.
+  enums are ordered.
 - `NodeSnapshot`, `NodeDetails`, `Rect`: everything needed to announce one
   node: id, backend, role, optional name and value, states, and a
   `NodeDetails` group of optional properties: description, keyboard

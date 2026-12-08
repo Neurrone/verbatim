@@ -205,8 +205,8 @@ One front by construction, built in `machinery/queue.rs` (the crate guide's ["Th
 
 ```rust
 struct Queue { last: EntryId, round: EntryId, waiting: VecDeque<Waiting>, front: Option<Front>, paused: Vec<Paused>, newest_key: KeySeq }
-struct Waiting { id: EntryId, kind: Kind, fence: KeySeq, key: Option<HeldKey>, of: Option<Awaited>, job: Job }   // of: the late result it came from, whose ticket's drop removes it
-struct Front { fence: KeySeq, key: Option<HeldKey>, job: &'static str, at: Option<&'static Location<'static>>, run: Run }
+struct Waiting { id: EntryId, kind: Kind, latest_key: KeySeq, key: Option<HeldKey>, of: Option<Awaited>, job: Job }   // of: the late result it came from, whose ticket's drop removes it
+struct Front { latest_key: KeySeq, key: Option<HeldKey>, job: &'static str, at: Option<&'static Location<'static>>, run: Run }
 struct Run { waits: Waits }
 enum Waits { Nothing { chain: Option<Time> }, Answer { number: RequestNumber, began: Time }, CaretWatch { number: RequestNumber, began: Time }, Work { number: RequestNumber, began: Time, deliver: Worked } }   // began: when the wait's chain of requests began, judged by the give-up; a waiting command or focus ends a caret watch alone
 struct Paused { front: Front, resume: Resume, runs: Runs }   // a job that asked to run what's pending, its future held by the reducer

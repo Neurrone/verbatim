@@ -62,7 +62,7 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-core](verbatim-core.md) — the pure reducer, flight recorder,
   and dump format.
 - [verbatim-core-rewrite](verbatim-core-rewrite.md) — the rewrite's Core: one
-  queue of async jobs, its driver, and the peers it asks.
+  queue of async jobs, its reducer, and the peers it asks.
 - [verbatim-replay](verbatim-replay.md) — a dump replayed through the
   reducer, each input and its effects on one line (`cargo xtask replay`).
 - [verbatim-world](verbatim-world.md) — the world server: accessibility

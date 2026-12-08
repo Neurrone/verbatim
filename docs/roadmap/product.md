@@ -19,7 +19,7 @@ A design comes first only for complex work beyond NVDA; a straight port follows 
 
 - Terminals: the rebuild on NVDA's loop, starting from [the terminal rebuild study](../design/terminal-rebuild.md) and [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), with its state table, one adversarial review and Dickson's approval. It must decide the `owed` field's shape (Claude's), and how the monitor learns that one Windows Terminal tab has ended, since a terminal's model is dropped when its terminal ends (Dickson, 2026-12-04) and no message says a tab closed.
 - Keys: every caret and editing key beyond the prototype's one, on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core's key line sends the key and Core asks the watch, with the hook's 150 ms release covering every case (Dickson, 2026-12-04; skeleton phase, "The prototype").
-- The speech root: one record per utterance, one form of cancel, the interrupt-and-resume priority, say-all's resumption, and stale focus speech judged when each utterance's turn comes ("Speech and audio" below).
+- The speech root: one record per utterance, one form of cancel, the interrupt-and-resume priority, say-all's resumption, and stale focus speech dropped at each focus commit rather than judged at each utterance's turn (Dickson, 2026-12-08; "Speech and audio" below).
 - Outpost retirement: the states of Core's child records for retirement on evidence, backoff and the listener's restart.
 
 Decided: the integrity guard on held keys stays for standard users, since a standard user's UIAccess program runs at medium integrity and cannot reach elevated windows, as Microsoft documents and as holds for NVDA (Dickson, 2026-12-03).
@@ -31,7 +31,6 @@ Decisions waiting for Dickson:
 - Speech: the size of a long utterance's piece, a latency budget; what Verbatim does when the first OneCore activation after logon passes the synthesizer host's ten-second hang bound.
 - The lock and logon screens, a trust boundary: their placement waits for Dickson (Dickson, 2026-12-03).
 - Every new settings-file key, a public contract; `[reader] caret_move_timeout_ms` is approved (Dickson, 2026-11-19). Waiting: the key that turns off dropping stale focus speech, NVDA's `cancelExpiredFocusSpeech`.
-- Speech: whether judging stale speech when an utterance's turn comes adds a kind of message between Core and the speech root, asked with the speech root's design.
 
 ## The work
 
@@ -609,7 +608,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] An audit of the speech and audio pipeline against NVDA: for each step the rule, the order, what happens on a slow or failed engine and what is heard, across priorities and cancellation, dropping stale focus speech, index marks and say-all's continuation, the synthesizer host and the mixer.
 - [ ] When anything handed on has expired, everything handed on stops and the still-valid utterances are handed on again, as NVDA's speech manager does, so a valid say-all chunk never ends cancelled or twice (Dickson, 2026-10-29).
 - [ ] The menu-item clause of dropping stale speech judged for every waiting utterance, as NVDA does.
-- [ ] Stale focus speech judged when each utterance's turn comes, as NVDA checks each utterance's validity as it pushes it (`nvda/source/speech/manager.py:496` to 510, 246 and 704) as well as at the focus (`nvda/source/eventHandler.py:400`), so that a later commit that makes the subject current again keeps its waiting speech. It is decided in the speech root's design, in the Windows lane's row from 2026-12-17, since it changes who decides the fact; a new kind of message it may need is Dickson's.
+- [ ] Stale focus speech dropped at each focus commit, not judged at each utterance's turn as NVDA does, so the speech root asks Core nothing (Dickson, 2026-12-08; the difference is in [the focus parity entry](../parity/focus-events.md)).
 - [ ] An interrupting priority that resumes: a MostRecent or ImportantMostRecent UI Automation notification during say-all is spoken at once and say-all resumes where it was, as NVDA's NOW priority (`nvda/source/NVDAObjects/UIA/__init__.py:2546`, `nvda/source/speech/priorities.py:22`, `nvda/source/speech/manager.py:257`) (Dickson, 2026-11-03); say-all pauses in the same step that emits the notification.
 - [ ] An MSAA alert (an alert-role object raising its alert event) spoken at NOW priority, interrupting queued speech (`nvda/source/NVDAObjects/IAccessible/__init__.py:2025`; Dickson, 2026-11-19).
 - [ ] Long utterances: with OneCore and eSpeak NG, the time to first audio, the host's memory and that cancelling stops it, measured for a text of 100,000 characters; if that confirms OneCore synthesizing a whole utterance first, long utterances go to the synthesizer in pieces split at sentence or clause boundaries, each synthesized while the one before plays, every piece keeping its marks (Dickson, 2026-11-09).

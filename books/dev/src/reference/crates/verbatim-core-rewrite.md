@@ -401,7 +401,7 @@ state value: `Idle`; `Running`, with its mode, the `KeptNode` it reads, its
 reader position as a `HeldRange` and the tickets of its utterances not yet
 spoken; and `Finishing`, which awaits its last utterances. `stop` leaves
 either for `Idle`, dropping the node and every ticket, so no mark of a
-stopped run is run; a key's cut job and `Shared::cut` call it.
+stopped run is run; a key's cut job and `Shared::stop_all_speech` call it.
 `say_all_reads` reads it, as the settings' hold, the say-all profile and a
 press's stamp do. Its reading and speech are not built yet.
 

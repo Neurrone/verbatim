@@ -144,7 +144,7 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
     );
 }
 
-/// A refusal known at once is stepped after the rest of its list: the `Cut`
+/// A refusal known at once is stepped after the rest of its list: the `StopAllSpeech`
 /// after the refused `Send` is applied before the refusal's own effect.
 #[test]
 fn an_inline_result_is_stepped_after_its_list() {

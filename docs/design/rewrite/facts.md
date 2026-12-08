@@ -54,7 +54,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | NVDA's last queued focus, planned | `Queue`, beside the line | the reducer as each focus tell arrives, skipping one below the lock screen while locked | the cap's exemption; the held view | "Core", the last queued focus |
 | The key line: strokes, which of them were dropped, deferred transitions, Alt and toggle keys, say-all's carry-over from a modifier to the next key (`KeyLine.carry`), each held stroke's release | `Keys`, built as `core.keys` | the reducer: a key's arrival, a release firing, `cx.send_key` and `cx.send_key_then_ask`, the end of its job, a switch away from the user's desktop, the hook's reset; the guardian's panic path takes it whole | jobs after a wait; the say-all stamp; the panic path; the terminal's monitor, told each key as it reaches the program | "What Core may ask"; "Core", `Keys`; the guardian, section 2.2 |
 | Whether a job may still send its held key | the key line, by the key in the job's entry in `Queue` | the reducer | the reducer, as the job calls `cx.send_key` or `cx.send_key_then_ask` | "What Core may ask" |
-| Stamps on an entry: key fence, Alt down, background setting, on the focus line; for a command, its `Pressed`, which names the command and holds `wasInSayAll` | the entry | the reducer at arrival, `Pressed` made only by `commands::resolve` | the entry's job | async rule 8 |
+| Stamps on an entry: `latest_key`, Alt down, background setting, on the focus line; for a command, its `Pressed`, which names the command and holds `wasInSayAll` | the entry | the reducer at arrival, `Pressed` made only by `commands::resolve` | the entry's job | async rule 8 |
 
 ### Core: monitors
 
@@ -133,7 +133,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | A held key its job let go is sent | reducer | the key line | yes |
 | The unsent keys are dropped at a switch away from the user's desktop, or a reset of the hook's line | reducer | the listener's tell, or the hook's report | yes, as each arrives |
 | A stroke goes with the transitions behind it | reducer | the key line | yes |
-| Stamps at a key's arrival: fence, Alt, `wasInSayAll` | reducer | the key line and its carry; the say-all record | yes |
+| Stamps at a key's arrival: `latest_key`, Alt, `wasInSayAll` | reducer | the key line and its carry; the say-all record | yes |
 | A key's effect on speech (`KeySpeech`) and its modifier role, carried on Core's `Press` | the hook, as the key arrives | the key, Shift held, the interrupt settings in its `DecisionConfig`; input help and sleep mode, which only Core sees, are not live yet | yes while input help and sleep mode are not live |
 | Which command a press runs, and whether it may | Core's thread, as the key arrives (`commands::resolve`) | the committed focus's line and its behaviours, the user's map, the lock state, sleep mode, input help | yes: as of the jobs run before the press, as NVDA binds against its committed focus (ADR 0003, "Keys and commands") |
 | Stamps at a press: `hold_until` | the hook | Core's published view | a view that can lag by Core's running step, the listed exception |

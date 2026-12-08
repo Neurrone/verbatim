@@ -88,7 +88,10 @@
 //! - An `allow` or `expect` of a lint the workspace denies: a lint set to
 //!   `deny` or `forbid` in the root `Cargo.toml`'s `[workspace.lints.*]`
 //!   tables, named inside a `#[allow(`, `#![allow(`, `#[expect(` or
-//!   `cfg_attr(.., allow(` attribute on an added line, tests included.
+//!   `cfg_attr(.., allow(` attribute on an added line, tests included,
+//!   whether the attribute is written on one line or several. A
+//!   `cfg_attr(test, ..)` attribute is not asked about: it applies only to
+//!   the test build, and the build without tests still denies the lint.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
@@ -145,8 +148,13 @@ const ASCII_ARROWS: &[&str] = &["->", "<-", "=>"];
 /// The workspace's manifest, whose lint tables name the denied lints.
 const MANIFEST: &str = "Cargo.toml";
 
-/// The names of the defect target, which a defect log is written to.
-const DEFECT_TARGETS: &[&str] = &["DEFECT_TARGET", "\"verbatim::defect\""];
+/// What a line that logs a defect names: the defect target, Core's
+/// `Decision::Defect`, or a reader's or outpost's `defect(` helper.
+const DEFECT_TARGETS: &[&str] = &["DEFECT_TARGET", "\"verbatim::defect\"", "Decision::Defect("];
+
+/// The start of the name of a helper that logs a defect, such as a
+/// reader's `defect(` or `defect_holding(`.
+const DEFECT_HELPER: &str = "defect";
 
 /// The calls that may give a default for a missing value.
 const DEFAULTS: &[&str] = &[
@@ -769,30 +777,51 @@ enum Within {
 }
 
 /// For each line of Rust `text`, whether it is part of an attribute that
-/// allows or expects lints: from a line whose code starts with `#[` or
-/// `#![` and holds `allow(` or `expect(`, to the bracket that closes the
-/// attribute.
+/// allows or expects lints: an attribute, from the line whose code starts
+/// with `#[` or `#![` to the bracket that closes it, that holds `allow(` or
+/// `expect(` on any of its lines. An attribute whose predicate is exactly
+/// `test`, `cfg_attr(test, ..)`, is not one: it applies only to the test
+/// build, and the build without tests still denies the lint for every line
+/// of code outside the tests.
 fn lint_attributes(text: &str) -> Vec<bool> {
     let mut marks = Vec::new();
+    let mut open: Option<(usize, String)> = None;
     let mut depth = 0_i64;
     for raw in text.lines() {
         let bare = waits::strip_strings(&waits::strip_comments(raw));
         let trimmed = bare.trim_start();
-        let opens = depth == 0
-            && (trimmed.starts_with("#[") || trimmed.starts_with("#!["))
-            && (trimmed.contains("allow(") || trimmed.contains("expect("));
-        let marked = depth > 0 || opens;
-        if marked {
-            for character in bare.chars() {
-                match character {
-                    '(' | '[' => depth += 1,
-                    ')' | ']' => depth -= 1,
-                    _ => {}
-                }
-            }
-            depth = depth.max(0);
+        marks.push(false);
+        if open.is_none() && (trimmed.starts_with("#[") || trimmed.starts_with("#![")) {
+            open = Some((marks.len() - 1, String::new()));
+            depth = 0;
         }
-        marks.push(marked);
+        let Some((first, attribute)) = open.as_mut() else {
+            continue;
+        };
+        attribute.push_str(&bare);
+        for character in bare.chars() {
+            match character {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                _ => {}
+            }
+        }
+        if depth > 0 {
+            continue;
+        }
+        let compact: String = attribute
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect();
+        let allows = compact.contains("allow(") || compact.contains("expect(");
+        let test_only =
+            compact.starts_with("#![cfg_attr(test,") || compact.starts_with("#[cfg_attr(test,");
+        if allows && !test_only {
+            for mark in &mut marks[*first..] {
+                *mark = true;
+            }
+        }
+        open = None;
     }
     marks
 }
@@ -853,6 +882,19 @@ fn names_lints<'a>(code: &str, denied: &'a [String]) -> Vec<&'a str> {
         })
         .map(String::as_str)
         .collect()
+}
+
+/// Whether `code`, stripped of comments and strings, calls or defines a
+/// function whose name starts with `defect`, such as `defect(` or
+/// `defect_holding(`: the name is not the end of a longer one, and an
+/// opening bracket follows it.
+fn calls_defect(code: &str) -> bool {
+    let in_name = |character: char| character.is_alphanumeric() || character == '_';
+    code.match_indices(DEFECT_HELPER).any(|(at, _)| {
+        let rest = &code[at..];
+        !code[..at].chars().next_back().is_some_and(in_name)
+            && rest.trim_start_matches(in_name).starts_with('(')
+    })
 }
 
 /// Whether `code`, stripped of comments, holds a bare `return`: the word
@@ -964,7 +1006,10 @@ fn rust_line(
         }
     }
     let import = bare.trim_start().starts_with("use ") || bare.trim_start().starts_with("pub use ");
-    if !in_test && !import && DEFECT_TARGETS.iter().any(|target| code.contains(target)) {
+    if !in_test
+        && !import
+        && (DEFECT_TARGETS.iter().any(|target| code.contains(target)) || calls_defect(&bare))
+    {
         hits.push((
             Pattern::DefectLog,
             "answer whether a plain type could make this path impossible, so that no log is needed"
@@ -1701,10 +1746,17 @@ mod tests {
     #[test]
     fn a_defect_log_is_a_prompt_outside_tests_and_imports() {
         let corpus = corpus(&[], &[], "", &[]);
-        let source = "use verbatim_model::DEFECT_TARGET;\nfn f() {\n    tracing::error!(target: DEFECT_TARGET, \"Core found a defect\");\n    tracing::warn!(target: \"verbatim::defect\", \"gone\");\n    tracing::warn!(target: \"verbatim::audio\", \"reopened\");\n    // DEFECT_TARGET in a comment\n}\n#[cfg(test)]\nmod tests {\n    fn g() { tracing::error!(target: DEFECT_TARGET, \"x\"); }\n}\n";
+        let source = "use verbatim_model::DEFECT_TARGET;\nfn f() {\n    tracing::error!(target: DEFECT_TARGET, \"Core found a defect\");\n    tracing::warn!(target: \"verbatim::defect\", \"gone\");\n    tracing::warn!(target: \"verbatim::audio\", \"reopened\");\n    // DEFECT_TARGET in a comment\n    self.log(Decision::Defect(Defect::LateReply));\n    return defect(\"the window has no process\");\n    let r = text::defect(span);\n    has_defect(x);\n    let d = Defect::LateReply;\n    defect_holding(unsent, \"a job for an ended worker\");\n    let defects = 2;\n}\n#[cfg(test)]\nmod tests {\n    fn g() { tracing::error!(target: DEFECT_TARGET, \"x\"); }\n}\n";
         assert_eq!(
             patterns("crates/a/src/lib.rs", source, &corpus),
-            [(3, Pattern::DefectLog), (4, Pattern::DefectLog)]
+            [
+                (3, Pattern::DefectLog),
+                (4, Pattern::DefectLog),
+                (7, Pattern::DefectLog),
+                (8, Pattern::DefectLog),
+                (9, Pattern::DefectLog),
+                (12, Pattern::DefectLog)
+            ]
         );
         assert!(!Pattern::DefectLog.exact());
     }
@@ -1742,13 +1794,15 @@ mod tests {
     #[test]
     fn an_allow_or_expect_of_a_denied_lint_is_a_prompt() {
         let corpus = corpus(&[], &[], "", &[]);
-        let source = "#![cfg_attr(test, allow(clippy::panic, clippy::doc_markdown))]\n#![allow(\n    unsafe_code,\n    clippy::too_many_lines\n)]\n#[expect(clippy::unwrap_used, reason = \"a test's own value\")]\nfn f() {\n    let v = x.expect(\"unsafe_code\");\n    let w = clippy::panic;\n}\n#[allow(clippy::too_many_lines, clippy::panics)]\nfn g() {}\n";
+        let source = "#![cfg_attr(not(test), allow(clippy::panic, clippy::doc_markdown))]\n#![allow(\n    unsafe_code,\n    clippy::too_many_lines\n)]\n#[expect(clippy::unwrap_used, reason = \"a test's own value\")]\nfn f() {\n    let v = x.expect(\"unsafe_code\");\n    let w = clippy::panic;\n}\n#[allow(clippy::too_many_lines, clippy::panics)]\nfn g() {}\n#![cfg_attr(\n    windows,\n    allow(\n        clippy::panic,\n        clippy::unwrap_used\n    )\n)]\n#![cfg_attr(\n    test,\n    allow(\n        clippy::panic,\n        clippy::unwrap_used\n    )\n)]\n#![cfg_attr(test, allow(clippy::panic))]\n#[derive(Debug)]\nfn h() { let u = clippy::panic; }\n";
         assert_eq!(
             patterns("crates/a/src/lib.rs", source, &corpus),
             [
                 (1, Pattern::AllowedDeniedLint),
                 (3, Pattern::AllowedDeniedLint),
-                (6, Pattern::AllowedDeniedLint)
+                (6, Pattern::AllowedDeniedLint),
+                (16, Pattern::AllowedDeniedLint),
+                (17, Pattern::AllowedDeniedLint)
             ]
         );
         assert!(!Pattern::AllowedDeniedLint.exact());

@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). How a ported behaviour composes what is 
 
 ## Composing speech
 
-- Speech is composed in Core, by a job, as a `Say` effect; the reducer stamps each `Say` with its job's key fence, so a later key's cut finds it. Nothing else speaks: not a reader, not a worker, not a record's answer. A record whose answer produces speech queues a job that says it, so the speech takes its place in Core's order.
+- Speech is composed in Core, by a job, as a `Say` effect; the reducer stamps each `Say` with its job's `latest_key`, and an utterance whose `latest_key` is older than the newest key is dropped. Nothing else speaks: not a reader, not a worker, not a record's answer. A record whose answer produces speech queues a job that says it, so the speech takes its place in Core's order.
 - A job says text, or parts that the speech root puts into words: `cx.say([Span::label(name), Span::lacks(State::Selected), Span::position(1, Some(4))])`.
 - Silence is the absence of a `Say`. There is no speech-mode flag, and nothing is switched off and on around an action.
 - Core emits semantic segments (text with its language and formatting runs, spelling, marks) and never reads the synthesizer: the speech root renders the segments with its driver, as NVDA's composition reads the synthesizer only to render (`speech/speech.py:597`).
