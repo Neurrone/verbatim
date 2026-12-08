@@ -202,29 +202,30 @@ impl<T> RootPort<T> {
 /// ```
 #[derive(Debug)]
 pub struct PipeWriter {
-    /// The write in flight's buffer and `OVERLAPPED`, kept here until its
-    /// completion, whatever the state.
-    slot: PipeIo,
     writing: Writing,
     /// Not `Send`: its write in flight completes on its owner's port, which
     /// only its owner's thread waits on.
     _owner: std::marker::PhantomData<*const ()>,
 }
 
-/// A [`PipeWriter`]'s lifecycle.
+/// A [`PipeWriter`]'s lifecycle. Only the states that write own the slot,
+/// the buffer and `OVERLAPPED` of the write in flight, so a writer that has
+/// closed or failed holds no memory the kernel may still write.
 #[derive(Debug)]
 enum Writing {
     /// Nothing in flight.
-    Idle { file: PortFile },
+    Idle { file: PortFile, slot: PipeIo },
     /// A write in flight, these frames after it.
     InFlight {
         file: PortFile,
+        slot: PipeIo,
         queued: VecDeque<Vec<u8>>,
     },
     /// Closed by its owner with a write in flight: these frames are
     /// written, then the handle dropped.
     Closing {
         file: PortFile,
+        slot: PipeIo,
         queued: VecDeque<Vec<u8>>,
     },
     /// Closed, everything written.
@@ -263,8 +264,10 @@ impl PipeWriter {
     #[must_use]
     pub fn new(file: PortFile) -> Self {
         Self {
-            slot: PipeIo::new(0),
-            writing: Writing::Idle { file },
+            writing: Writing::Idle {
+                file,
+                slot: PipeIo::new(0),
+            },
             _owner: std::marker::PhantomData,
         }
     }
@@ -285,7 +288,7 @@ impl PipeWriter {
     #[must_use]
     pub fn key(&self) -> Option<usize> {
         match &self.writing {
-            Writing::Idle { file }
+            Writing::Idle { file, .. }
             | Writing::InFlight { file, .. }
             | Writing::Closing { file, .. } => Some(file.key()),
             Writing::Closed | Writing::Failed => None,
@@ -295,7 +298,12 @@ impl PipeWriter {
     /// Whether `completion` is its write's.
     #[must_use]
     pub fn owns(&self, completion: &Completion) -> bool {
-        self.slot.in_flight() && self.slot.owns(completion)
+        match &self.writing {
+            Writing::InFlight { slot, .. } | Writing::Closing { slot, .. } => {
+                slot.in_flight() && slot.owns(completion)
+            }
+            Writing::Idle { .. } | Writing::Closed | Writing::Failed => false,
+        }
     }
 
     /// Writes `frame` now when nothing is in flight, else after the frames
@@ -308,14 +316,18 @@ impl PipeWriter {
     /// failed with it.
     pub fn send(&mut self, frame: Vec<u8>) -> Result<(), Unsent> {
         match std::mem::replace(&mut self.writing, Writing::Failed) {
-            Writing::Idle { file } => {
+            Writing::Idle { file, slot } => {
                 let mut queued = VecDeque::from([frame]);
-                self.write_queued(file, &mut queued, false)
+                self.write_queued(file, slot, &mut queued, false)
                     .map_err(Unsent::Failed)
             }
-            Writing::InFlight { file, mut queued } => {
+            Writing::InFlight {
+                file,
+                slot,
+                mut queued,
+            } => {
                 queued.push_back(frame);
-                self.writing = Writing::InFlight { file, queued };
+                self.writing = Writing::InFlight { file, slot, queued };
                 Ok(())
             }
             ended @ (Writing::Closing { .. } | Writing::Closed | Writing::Failed) => {
@@ -339,10 +351,10 @@ impl PipeWriter {
     /// failed with it; or an error, the writer left as it was, when no
     /// write is in flight.
     pub fn complete(&mut self, completion: &Completion) -> io::Result<()> {
-        let (file, mut queued, closing) =
+        let (file, mut slot, mut queued, closing) =
             match std::mem::replace(&mut self.writing, Writing::Failed) {
-                Writing::InFlight { file, queued } => (file, queued, false),
-                Writing::Closing { file, queued } => (file, queued, true),
+                Writing::InFlight { file, slot, queued } => (file, slot, queued, false),
+                Writing::Closing { file, slot, queued } => (file, slot, queued, true),
                 other => {
                     self.writing = other;
                     return Err(io::Error::other(
@@ -350,11 +362,11 @@ impl PipeWriter {
                     ));
                 }
             };
-        if let Err(error) = self.slot.complete(&file, completion) {
+        if let Err(error) = slot.complete(&file, completion) {
             tracing::debug!(%error, "a write failed; the pipe writer has failed");
             return Err(error);
         }
-        self.write_queued(file, &mut queued, closing)
+        self.write_queued(file, slot, &mut queued, closing)
     }
 
     /// Closes it: at once when nothing is in flight, else once the frames
@@ -362,11 +374,11 @@ impl PipeWriter {
     /// failed does nothing.
     pub fn close(&mut self) {
         self.writing = match std::mem::replace(&mut self.writing, Writing::Failed) {
-            Writing::Idle { file } => {
-                drop(file);
+            Writing::Idle { file, slot } => {
+                drop((file, slot));
                 Writing::Closed
             }
-            Writing::InFlight { file, queued } => Writing::Closing { file, queued },
+            Writing::InFlight { file, slot, queued } => Writing::Closing { file, slot, queued },
             other => other,
         };
     }
@@ -377,11 +389,12 @@ impl PipeWriter {
     fn write_queued(
         &mut self,
         file: PortFile,
+        mut slot: PipeIo,
         queued: &mut VecDeque<Vec<u8>>,
         closing: bool,
     ) -> io::Result<()> {
         while let Some(frame) = queued.pop_front() {
-            match self.slot.write(&file, &frame) {
+            match slot.write(&file, &frame) {
                 Started::Done(moved) if moved == frame.len() => {}
                 Started::Done(moved) => {
                     tracing::warn!(
@@ -397,9 +410,9 @@ impl PipeWriter {
                 Started::Pending => {
                     let queued = std::mem::take(queued);
                     self.writing = if closing {
-                        Writing::Closing { file, queued }
+                        Writing::Closing { file, slot, queued }
                     } else {
-                        Writing::InFlight { file, queued }
+                        Writing::InFlight { file, slot, queued }
                     };
                     return Ok(());
                 }
@@ -410,10 +423,10 @@ impl PipeWriter {
             }
         }
         self.writing = if closing {
-            drop(file);
+            drop((file, slot));
             Writing::Closed
         } else {
-            Writing::Idle { file }
+            Writing::Idle { file, slot }
         };
         Ok(())
     }
