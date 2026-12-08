@@ -287,9 +287,95 @@ pub struct ChildEnds {
 /// Returns the error of whichever step failed: creating the job or
 /// spawning the process.
 pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Contained> {
+    let (job, process, pid) = launch_in_job(spec, ends, JobEnd::KillOnClose)?;
+    Ok(Contained {
+        job,
+        process,
+        pid,
+        #[cfg(coverage)]
+        kill_on_drop: true,
+    })
+}
+
+/// A child launched by [`launch_kept`]: its job, which does not kill on
+/// close, and its process. Dropping it lets the child run; its owner ends
+/// it with [`Kept::terminate`].
+#[derive(Debug)]
+pub struct Kept {
+    /// The child's job, holding its memory cap.
+    pub job: OwnedHandle,
+    /// The process handle, with every access its creator has.
+    pub process: OwnedHandle,
+    /// The process's id.
+    pub pid: u32,
+}
+
+impl Kept {
+    /// Ends every process in the child's job with `code`, without waiting
+    /// for them to end.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the job cannot be terminated.
+    pub fn terminate(&self, code: u32) -> io::Result<()> {
+        // SAFETY: the job handle this value owns, open for its life.
+        unsafe { TerminateJobObject(HANDLE(self.job.as_raw_handle()), code) }
+            .map_err(io::Error::other)
+    }
+
+    /// The process's exit code, once it has exited.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error while it runs, or when the code cannot be read.
+    pub fn exit_code(&self) -> io::Result<u32> {
+        let process = HANDLE(self.process.as_raw_handle());
+        // SAFETY: the process handle this value owns; a zero timeout only
+        // reads whether it is signalled.
+        if unsafe { WaitForSingleObject(process, 0) } != WAIT_OBJECT_0 {
+            return Err(io::Error::other("the process has not exited"));
+        }
+        let mut code = 0u32;
+        // SAFETY: the process handle this value owns; `code` is a local.
+        unsafe { windows::Win32::System::Threading::GetExitCodeProcess(process, &raw mut code) }
+            .map_err(io::Error::other)?;
+        Ok(code)
+    }
+}
+
+/// Launches a child as [`launch_with_ends`] does, but in a job that does
+/// not kill on close, so that the child outlives the handles its launcher
+/// holds: Core's shell ends a child by closing its pipe, or by
+/// [`Kept::terminate`] (`docs/design/protocol.md`, change 1).
+///
+/// # Errors
+///
+/// Returns the error of whichever step failed: creating the job or
+/// spawning the process.
+pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Kept> {
+    let (job, process, pid) = launch_in_job(spec, ends, JobEnd::Kept)?;
+    Ok(Kept { job, process, pid })
+}
+
+/// What closing a child's job does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JobEnd {
+    /// Kills the child.
+    KillOnClose,
+    /// Leaves it running.
+    Kept,
+}
+
+/// Launches `spec` over `ends` in a job of its own, and returns the job,
+/// the process and its id.
+fn launch_in_job(
+    spec: &ChildSpec<'_>,
+    ends: ChildEnds,
+    end: JobEnd,
+) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
     let child_in = HANDLE(ends.commands.into_raw_handle());
     let child_out = HANDLE(ends.messages.into_raw_handle());
-    match create_job(spec.memory_cap) {
+    match create_job(spec.memory_cap, end) {
         Ok(job) => spawn_contained(spec, job, [child_in, child_out]),
         Err(error) => {
             close_handle(child_in);
@@ -306,7 +392,7 @@ fn spawn_contained(
     spec: &ChildSpec<'_>,
     job: OwnedHandle,
     pipe_ends: [HANDLE; 2],
-) -> io::Result<Contained> {
+) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
     let [child_in, child_out] = pipe_ends;
     let arguments = (spec.arguments)(
         child_in.0.expose_provenance(),
@@ -327,14 +413,9 @@ fn spawn_contained(
     close_handle(child_in);
     close_handle(child_out);
     let spawned = spawned?;
-    Ok(Contained {
-        job,
-        // SAFETY: `spawned.process` is a valid process handle we now own.
-        process: unsafe { OwnedHandle::from_raw_handle(spawned.process.0) },
-        pid: spawned.pid,
-        #[cfg(coverage)]
-        kill_on_drop: true,
-    })
+    // SAFETY: `spawned.process` is a valid process handle we now own.
+    let process = unsafe { OwnedHandle::from_raw_handle(spawned.process.0) };
+    Ok((job, process, spawned.pid))
 }
 
 /// Marks `handles` inheritable, or not.
@@ -352,9 +433,9 @@ fn set_inheritable(handles: &[HANDLE], inheritable: bool) -> io::Result<()> {
     Ok(())
 }
 
-/// Creates a job object with kill-on-close and, when given, a per-process
-/// memory cap.
-fn create_job(memory_cap: Option<usize>) -> io::Result<OwnedHandle> {
+/// Creates a job object that kills on close or not, as `end` says, and,
+/// when given, a per-process memory cap.
+fn create_job(memory_cap: Option<usize>, end: JobEnd) -> io::Result<OwnedHandle> {
     // SAFETY: CreateJobObjectW with null attributes and name creates an
     // unnamed job; the returned handle is validated before use.
     let job = unsafe { CreateJobObjectW(None, PWSTR::null()).map_err(to_io)? };
@@ -371,7 +452,7 @@ fn create_job(memory_cap: Option<usize>) -> io::Result<OwnedHandle> {
     // the children Verbatim leaves running as it exits end when their
     // pipes close, and write their profiles (`books/dev/src/how-to/coverage.md`);
     // every drop of a `Contained` still ends its child.
-    limits.BasicLimitInformation.LimitFlags = if cfg!(coverage) {
+    limits.BasicLimitInformation.LimitFlags = if cfg!(coverage) || end == JobEnd::Kept {
         JOB_OBJECT_LIMIT(0)
     } else {
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE

@@ -1,0 +1,491 @@
+//! Core's shell as Core's thread runs it (`docs/design/protocol.md`,
+//! change 1): one completion port, whose inbox brings what the I/O thread
+//! read, each launch's answer and each exit, and whose completions are the
+//! children's writes; the resource table, which only this thread writes;
+//! and the effects the driver gives, applied in order.
+//!
+//! The shell I/O thread, started with it at `Highest` priority, reads every
+//! child's message pipe (`verbatim_process::link::ReadSet`) and posts each
+//! frame and each pipe's end to Core's inbox. Core's thread writes every
+//! pipe itself, through each child's `PipeWriter`.
+
+use std::convert::Infallible;
+use std::os::windows::io::OwnedHandle;
+use std::time::Duration;
+
+use verbatim_core_rewrite::{Driver, Effect, Input, Integrity, WorkDone};
+use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
+use verbatim_model::peer::{Answer, PeerGeneration, ProcessRun, Time, ToPeer};
+use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
+use verbatim_process::Kept;
+use verbatim_process::held::IgnoredProcesses;
+use verbatim_process::link::{
+    Arrived, Inbox, PipeWriter, ReadControl, ReadSet, RootPort, Unsent, Woke, WriterState, encode,
+};
+use verbatim_process::overlapped::Completion;
+use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
+use verbatim_win32::process::{ExitWait, Exiting, RunRead, open_run};
+
+use crate::launch::{Launcher, Resources};
+use crate::table::{Closed, Settles, Table};
+use crate::windows::Windows;
+
+/// The priority of the threads that move messages: Core's thread and the
+/// shell I/O thread (`verbatim_process::scheduling`; Dickson, 2026-10-08
+/// and 2026-11-14).
+pub const PRIORITY: ThreadPriority = ThreadPriority::Highest;
+
+/// What other threads send Core's thread.
+#[derive(Debug)]
+pub enum Item {
+    /// What the I/O thread read from a child.
+    Arrived(Arrived<Answer>),
+    /// A launch's child started, with its resources.
+    Launched(PeerGeneration, Resources),
+    /// A launch's child could not be started.
+    LaunchFailed(PeerGeneration),
+    /// A closing child's process exited, told by its wait.
+    Exited(PeerGeneration),
+}
+
+impl From<Arrived<Answer>> for Item {
+    fn from(arrived: Arrived<Answer>) -> Self {
+        Self::Arrived(arrived)
+    }
+}
+
+/// What a wait of Core's thread brought, taken in turn.
+#[derive(Debug)]
+pub enum Woken {
+    /// An item of the inbox.
+    Item(Item),
+    /// A write's completion.
+    Io(Completion),
+    /// The wake asked for is due.
+    Due,
+}
+
+/// A child's writer, as its entry holds it.
+#[derive(Debug)]
+pub enum Writer {
+    /// Its pipe, on Core's port.
+    Pipe(PipeWriter),
+    /// Its pipe's end could not join Core's port: it was dropped, and the
+    /// child's pipe taken as ended.
+    Unjoined,
+}
+
+impl Settles for Writer {
+    fn close(&mut self) {
+        if let Self::Pipe(writer) = self {
+            writer.close();
+        }
+    }
+
+    fn settled(&self) -> bool {
+        match self {
+            Self::Pipe(writer) => {
+                matches!(writer.state(), WriterState::Closed | WriterState::Failed)
+            }
+            Self::Unjoined => true,
+        }
+    }
+}
+
+/// Everything Core's run takes at its start, by value.
+#[derive(Debug)]
+pub struct Start {
+    /// The `[reader]` settings, given to the driver.
+    pub settings: ReaderSettings,
+    /// What each launch is given.
+    pub launcher: Launcher,
+    /// The processes Verbatim ignores, held open.
+    pub ignored: IgnoredProcesses,
+}
+
+/// Core's shell, on Core's thread.
+pub struct CoreShell<W> {
+    port: RootPort<Item>,
+    inbox: Inbox<Item>,
+    /// The I/O thread's inbox.
+    io: Inbox<ReadControl>,
+    table: Table<Writer, Kept, ExitWait>,
+    launcher: Launcher,
+    ignored: IgnoredProcesses,
+    windows: W,
+    /// The wake the driver last asked for, spent once it is stepped.
+    wake_at: Option<Time>,
+}
+
+impl<W> std::fmt::Debug for CoreShell<W> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CoreShell")
+            .field("table", &self.table)
+            .field("wake_at", &self.wake_at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Runs Core on this thread, at `Highest` priority, until a wait fails:
+/// the shell and its I/O thread started, and the driver made and served.
+/// The process's main thread calls it, or spawns a thread that does; it
+/// depends on neither.
+///
+/// # Errors
+///
+/// The error of a port that could not be made, or of a wait that failed.
+pub fn run_core(start: Start, windows: impl Windows) -> std::io::Result<Infallible> {
+    prioritize_role("verbatim-core", PRIORITY);
+    let Start {
+        settings,
+        launcher,
+        ignored,
+    } = start;
+    let mut shell = CoreShell::start(launcher, ignored, windows)?;
+    let mut driver = Driver::new(crate::Shell::now(&shell), &settings);
+    crate::serve(&mut driver, &mut shell)
+}
+
+impl<W: Windows> CoreShell<W> {
+    /// The shell, with its I/O thread started.
+    ///
+    /// # Errors
+    ///
+    /// The error of a port or a thread that could not be made.
+    pub fn start(
+        launcher: Launcher,
+        ignored: IgnoredProcesses,
+        windows: W,
+    ) -> std::io::Result<Self> {
+        let port = RootPort::<Item>::new()?;
+        let inbox = port.inbox();
+        let io = start_io(inbox.clone())?;
+        Ok(Self {
+            port,
+            inbox,
+            io,
+            table: Table::default(),
+            launcher,
+            ignored,
+            windows,
+            wake_at: None,
+        })
+    }
+
+    /// Whether it holds resources of `generation`.
+    #[must_use]
+    pub fn holds(&self, generation: PeerGeneration) -> bool {
+        self.table.holds(generation)
+    }
+
+    /// Sends a message to a child, unless the request's window is hung.
+    fn send(
+        &mut self,
+        generation: PeerGeneration,
+        message: &ToPeer,
+        window: Option<verbatim_model::WindowHandle>,
+        inline: &mut Vec<Input>,
+    ) {
+        if let (ToPeer::Ask(ask), Some(window)) = (message, window)
+            && self.windows.hung(window)
+        {
+            inline.push(Input::RefusedHung(ask.number));
+            return;
+        }
+        let frame = match encode(message) {
+            Ok(frame) => frame,
+            Err(error) => {
+                tracing::error!(target: DEFECT_TARGET, ?generation, %error,
+                    "a message of Core's could not be encoded");
+                return;
+            }
+        };
+        match self.table.writer(generation) {
+            Some(Writer::Pipe(writer)) => match writer.send(frame) {
+                // `Ended` is logged as a defect by the writer.
+                Ok(()) | Err(Unsent::Ended) => {}
+                // The pipe's end, read by the I/O thread, is the one path by
+                // which the child's end reaches the driver.
+                Err(Unsent::Failed(error)) => {
+                    tracing::debug!(?generation, %error, "a write to a child failed");
+                }
+            },
+            Some(Writer::Unjoined) => {}
+            None => {
+                tracing::error!(target: DEFECT_TARGET, ?generation,
+                    "a message for a child with no open pipe");
+            }
+        }
+    }
+
+    /// Closes a child's pipe, stops reading it, and waits for its exit.
+    fn close_pipe(&mut self, generation: PeerGeneration, inline: &mut Vec<Input>) {
+        let inbox = self.inbox.clone();
+        let closed = self.table.close(generation, |child| {
+            let waited = child.process.try_clone().and_then(|process| {
+                ExitWait::start(Exiting::new(process), move || {
+                    let _ = inbox.send(Item::Exited(generation));
+                })
+            });
+            match waited {
+                Ok(wait) => Some(wait),
+                Err(error) => {
+                    tracing::warn!(?generation, %error,
+                        "a child's exit cannot be awaited; it is ended");
+                    if let Err(error) = child.terminate(ENDED_BY_CORE) {
+                        tracing::warn!(?generation, %error, "a child could not be ended");
+                    }
+                    None
+                }
+            }
+        });
+        match closed {
+            Closed::Waiting => {}
+            Closed::Ended => inline.push(Input::Exited(generation, ChildEnd::EndedByCore)),
+            Closed::NotOpen => {
+                tracing::error!(target: DEFECT_TARGET, ?generation,
+                    "a close of a child with no open pipe");
+                return;
+            }
+        }
+        if self.io.send(ReadControl::Close(generation)).is_err() {
+            tracing::error!(target: DEFECT_TARGET, ?generation,
+                "the I/O thread has gone");
+        }
+    }
+
+    /// Opens a program for its outpost, inline: one open by id, on which its
+    /// creation time, a wait of zero and its integrity level are read.
+    fn open(&self, generation: PeerGeneration, run: ProcessRun) -> Input {
+        if self.ignored.contains(run.pid) {
+            tracing::debug!(?generation, ?run, "an ignored program is not opened");
+            return Input::Unopened(generation);
+        }
+        match open_run(run.pid.0, run.created) {
+            RunRead::Running { integrity } => {
+                let integrity = integrity.map_or(Integrity::Unreadable, Integrity::Level);
+                Input::Opened(generation, run, integrity)
+            }
+            RunRead::Gone => Input::Unopened(generation),
+            RunRead::Refused => {
+                tracing::debug!(?generation, ?run, "a program refused its opening");
+                Input::Unopened(generation)
+            }
+            RunRead::Failed(error) => {
+                tracing::warn!(?generation, ?run, %error, "a program could not be opened");
+                Input::Unopened(generation)
+            }
+        }
+    }
+
+    /// Holds a launched child's resources, has the I/O thread read its
+    /// pipe, and says it launched: then, if its writing end could not join
+    /// Core's port, that its pipe ended.
+    fn launched(&mut self, generation: PeerGeneration, resources: Resources) -> Vec<Input> {
+        let Resources {
+            commands,
+            messages,
+            child,
+        } = resources;
+        let pid = Pid(child.pid);
+        let writer = match self.port.associate(commands) {
+            Ok(file) => Writer::Pipe(PipeWriter::new(file)),
+            Err(error) => {
+                tracing::warn!(?generation, %error, "a child's pipe could not join Core's port");
+                Writer::Unjoined
+            }
+        };
+        let joined = matches!(writer, Writer::Pipe(_));
+        if !self.table.insert(generation, writer, child) {
+            tracing::error!(target: DEFECT_TARGET, ?generation, "a generation launched twice");
+            return Vec::new();
+        }
+        if !joined {
+            drop::<OwnedHandle>(messages);
+            return vec![
+                Input::Launched(generation, pid),
+                Input::PipeEnded(generation),
+            ];
+        }
+        if self
+            .io
+            .send(ReadControl::Open(generation, messages))
+            .is_err()
+        {
+            tracing::error!(target: DEFECT_TARGET, ?generation, "the I/O thread has gone");
+        }
+        vec![Input::Launched(generation, pid)]
+    }
+
+    /// Takes a closing child's exit: its code read on the handle held, and
+    /// parsed once.
+    fn exited(&mut self, generation: PeerGeneration) -> Vec<Input> {
+        match self.table.exited(generation, Kept::exit_code) {
+            Some(Ok(code)) => {
+                let end = ChildEnd::parse(code);
+                crate::log::child_end(generation, end);
+                vec![Input::Exited(generation, end)]
+            }
+            Some(Err(error)) => {
+                // The driver drops the child at its own bound.
+                tracing::error!(target: DEFECT_TARGET, ?generation, %error,
+                    "a child's exit code could not be read");
+                Vec::new()
+            }
+            None => {
+                tracing::error!(target: DEFECT_TARGET, ?generation,
+                    "an exit for no closing child");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Takes a write's completion.
+    fn complete(&mut self, completion: &Completion) {
+        let owner = self.table.owner(|writer| match writer {
+            Writer::Pipe(writer) => writer.owns(completion),
+            Writer::Unjoined => false,
+        });
+        let Some((generation, Writer::Pipe(writer))) = owner else {
+            tracing::error!(target: DEFECT_TARGET, key = completion.key,
+                "a completion for no child's pipe");
+            return;
+        };
+        if let Err(error) = writer.complete(completion) {
+            tracing::debug!(?generation, %error, "a write to a child failed");
+        }
+        self.table.settle(generation);
+    }
+}
+
+impl<W: Windows> crate::Shell for CoreShell<W> {
+    type Woken = Woken;
+
+    fn now(&self) -> Time {
+        Time(verbatim_process::clock::now_us())
+    }
+
+    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) {
+        match effect {
+            Effect::Send(generation, message, window) => {
+                self.send(generation, &message, window, inline);
+            }
+            Effect::ClosePipe(generation) => self.close_pipe(generation, inline),
+            Effect::Launch(generation, kind) => {
+                self.launcher.launch(generation, kind, self.inbox.clone());
+            }
+            Effect::Open(generation, run) => inline.push(self.open(generation, run)),
+            Effect::EndChild(generation) => {
+                let ended = self
+                    .table
+                    .child(generation)
+                    .map(|child| child.terminate(ENDED_BY_CORE));
+                match ended {
+                    Some(Ok(())) => {}
+                    Some(Err(error)) => {
+                        tracing::warn!(?generation, %error, "a child could not be ended");
+                    }
+                    None => tracing::warn!(?generation, "an end of a child no longer held"),
+                }
+            }
+            Effect::Check(windows) => {
+                let hung = windows.into_iter();
+                let hung = hung.filter(|(_, window)| self.windows.hung(*window));
+                let hung = hung.map(|(number, _)| number).collect();
+                inline.push(Input::Checked(hung, self.windows.in_use()));
+            }
+            Effect::WakeAt(at) => self.wake_at = at,
+            Effect::Log(decision) => crate::log::decision(&decision),
+            // The speech item's (`docs/design/protocol.md`, change 11): until
+            // it, no speech or key is made.
+            Effect::Say(..)
+            | Effect::Profiles(_)
+            | Effect::Cut
+            | Effect::Cull(_)
+            | Effect::SendKeys(_)
+            | Effect::Press(_) => {
+                tracing::debug!(?effect, "Core's shell has no speech or keys yet");
+            }
+            Effect::Work(number, work, _) => {
+                tracing::error!(target: DEFECT_TARGET, ?number, ?work,
+                    "Core's shell does no blocking work yet");
+                inline.push(Input::Worked(number, Some(WorkDone::Failed)));
+            }
+            // Every `Work` is answered at once.
+            Effect::AbandonWork(_) => {}
+        }
+    }
+
+    fn wait(&mut self) -> std::io::Result<Vec<Woken>> {
+        let timeout = self.wake_at.map(|at| {
+            let now = verbatim_process::clock::now_us();
+            Duration::from_micros(at.0.saturating_sub(now))
+        });
+        Ok(match self.port.wait(timeout)? {
+            Woke::Inbox(items) => items.into_iter().map(Woken::Item).collect(),
+            Woke::Io(completion) => vec![Woken::Io(completion)],
+            Woke::Due => vec![Woken::Due],
+        })
+    }
+
+    fn take(&mut self, woken: Woken) -> Vec<Input> {
+        match woken {
+            Woken::Item(Item::Arrived(Arrived::Message(generation, answer))) => {
+                vec![Input::Answer(generation, answer)]
+            }
+            Woken::Item(Item::Arrived(Arrived::Undecoded(generation))) => {
+                vec![Input::Undecoded(generation)]
+            }
+            Woken::Item(Item::Arrived(Arrived::Ended(generation))) => {
+                vec![Input::PipeEnded(generation)]
+            }
+            Woken::Item(Item::Launched(generation, resources)) => {
+                self.launched(generation, resources)
+            }
+            Woken::Item(Item::LaunchFailed(generation)) => vec![Input::LaunchFailed(generation)],
+            Woken::Item(Item::Exited(generation)) => self.exited(generation),
+            Woken::Io(completion) => {
+                self.complete(&completion);
+                Vec::new()
+            }
+            // Stepped as `Time`, before it is taken.
+            Woken::Due => Vec::new(),
+        }
+    }
+
+    fn time(&mut self) -> Option<Input> {
+        let due = self.wake_at?;
+        if due.0 > verbatim_process::clock::now_us() {
+            return None;
+        }
+        self.wake_at = None;
+        Some(Input::Time)
+    }
+}
+
+/// Starts the shell I/O thread, which reads every child's message pipe and
+/// hands what it reads to `core`, and returns its inbox.
+fn start_io(core: Inbox<Item>) -> std::io::Result<Inbox<ReadControl>> {
+    let (made, port) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("verbatim-core-io".to_owned())
+        .spawn(move || {
+            prioritize_role("verbatim-core-io", PRIORITY);
+            let mut io = match RootPort::<ReadControl>::new() {
+                Ok(io) => io,
+                Err(error) => {
+                    let _ = made.send(Err(error));
+                    return;
+                }
+            };
+            if made.send(Ok(io.inbox())).is_err() {
+                return;
+            }
+            if let Err(error) = ReadSet::<Answer, Item>::new(core).serve(&mut io) {
+                tracing::error!(target: DEFECT_TARGET, %error, "the shell I/O thread's wait failed");
+            }
+        })?;
+    port.recv()
+        .map_err(|ended| std::io::Error::other(format!("the shell I/O thread ended: {ended}")))?
+}

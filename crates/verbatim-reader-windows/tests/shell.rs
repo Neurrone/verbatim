@@ -32,7 +32,8 @@ use verbatim_model::peer::batch::{Batch, Done, Filters, StepOutcome};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::message::{Answer, Ask, Asked, Handled, HeldView, Item, Part, ToPeer};
 use verbatim_model::peer::{NonEmpty, Outcome, ProcessRun, RequestNumber};
-use verbatim_process::arguments::{ListenerArguments, Pipes};
+use verbatim_process::arguments::Pipes;
+use verbatim_process::arguments::rewrite::ListenerLine;
 use verbatim_process::link::{decode, encode};
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
@@ -52,13 +53,8 @@ struct Started {
 fn start(log_stem: &str) -> Started {
     let (commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-    let arguments = |pipe_in, pipe_out| {
-        let arguments = ListenerArguments {
-            generation: 1,
-            ignored: Vec::new(),
-        };
-        arguments.command_line(Pipes { pipe_in, pipe_out })
-    };
+    let arguments =
+        |pipe_in, pipe_out| ListenerLine::default().command_line(Pipes { pipe_in, pipe_out });
     let spec = ChildSpec {
         exe: Path::new(env!("CARGO_BIN_EXE_verbatim-listener-rewrite")),
         arguments: &arguments,

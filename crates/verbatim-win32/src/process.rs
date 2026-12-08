@@ -8,13 +8,13 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use windows::Win32::Foundation::{
     CloseHandle, E_ACCESSDENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, FILETIME,
-    HANDLE, STILL_ACTIVE,
+    HANDLE, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::Threading::{
     CloseThreadpoolWait, CreateThreadpoolWait, GetExitCodeProcess, GetProcessTimes, OpenProcess,
     PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_SYNCHRONIZE, PTP_CALLBACK_INSTANCE, PTP_WAIT, QueryFullProcessImageNameW,
-    SetThreadpoolWait, WaitForThreadpoolWaitCallbacks,
+    SetThreadpoolWait, WaitForSingleObject, WaitForThreadpoolWaitCallbacks,
 };
 use windows::core::PWSTR;
 
@@ -152,6 +152,75 @@ fn image(handle: HANDLE, units: usize) -> windows::core::Result<String> {
 /// A process opened to wait for its exit ([`ExitWait`]).
 #[derive(Debug)]
 pub struct Exiting(OwnedHandle);
+
+impl Exiting {
+    /// Waits on `process`, a handle of the process with `SYNCHRONIZE`
+    /// access, such as the one `CreateProcess` gives its creator.
+    #[must_use]
+    pub const fn new(process: OwnedHandle) -> Self {
+        Self(process)
+    }
+}
+
+/// What a run of a program was found to be, read on one handle
+/// ([`open_run`]).
+#[derive(Debug)]
+pub enum RunRead {
+    /// It is the run asked for and has not exited: its integrity level,
+    /// `None` when its token cannot be read.
+    Running {
+        /// Its mandatory label's relative identifier.
+        integrity: Option<u32>,
+    },
+    /// No process has the id, the id names a process created since, or the
+    /// run has exited, though a handle to it may still be open.
+    Gone,
+    /// Windows lets this process not open it.
+    Refused,
+    /// A call failed that says nothing of whether it runs.
+    Failed(windows::core::Error),
+}
+
+/// Reads the run of process `pid` created at `created`, in Windows' count of
+/// 100 nanoseconds, on one handle opened for it: its creation time, then a
+/// wait of zero, since a process that has exited opens and keeps its
+/// creation time while any handle to it is open, then its token's integrity
+/// level, so that every fact is the one process's
+/// (`docs/design/protocol.md`, change 1, `Open`). Local calls.
+#[must_use]
+pub fn open_run(pid: u32, created: u64) -> RunRead {
+    let handle = match open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+        Open::Opened(handle) => handle,
+        Open::Refused => return RunRead::Refused,
+        Open::NoProcess => return RunRead::Gone,
+        Open::Failed(error) => return RunRead::Failed(error),
+    };
+    let read = read_run(handle, created);
+    // SAFETY: the handle opened above, closed once.
+    let _ = unsafe { CloseHandle(handle) };
+    read
+}
+
+/// [`open_run`] of a process just opened.
+fn read_run(handle: HANDLE, created: u64) -> RunRead {
+    match self::created(handle) {
+        Ok(now) if now == created => {}
+        Ok(_) => return RunRead::Gone,
+        Err(error) => return RunRead::Failed(error),
+    }
+    // SAFETY: an open handle with `SYNCHRONIZE` access; a wait of zero only
+    // reads whether it is signalled.
+    let waited = unsafe { WaitForSingleObject(handle, 0) };
+    if waited == WAIT_OBJECT_0 {
+        return RunRead::Gone;
+    }
+    if waited != WAIT_TIMEOUT {
+        return RunRead::Failed(windows::core::Error::from_thread());
+    }
+    RunRead::Running {
+        integrity: crate::integrity::process_level(handle),
+    }
+}
 
 /// What became of opening a process to wait for its exit.
 #[derive(Debug)]
@@ -293,8 +362,8 @@ pub fn identity(image: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        ExitWait, Open, Opened, PROCESS_QUERY_LIMITED_INFORMATION, ProcessRead, identity, image,
-        open, open_failed, open_to_wait, read_process,
+        ExitWait, Open, Opened, PROCESS_QUERY_LIMITED_INFORMATION, ProcessRead, RunRead, identity,
+        image, open, open_failed, open_run, open_to_wait, read_process,
     };
     use std::sync::mpsc::{self, TryRecvError};
     use std::time::Duration;
@@ -414,6 +483,37 @@ mod tests {
         assert_eq!(exits.try_recv(), Err(TryRecvError::Disconnected));
         drop(child.stdin.take());
         child.wait().expect("the child ends");
+    }
+
+    /// This process's own run reads as running, with the level its token
+    /// gives; an id no process has, and a creation time not its own, read as
+    /// gone.
+    #[test]
+    fn a_run_is_read_on_its_own_handle() {
+        let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
+            panic!("this process does not run");
+        };
+        let RunRead::Running { integrity } = open_run(std::process::id(), created) else {
+            panic!("this process's run does not read as running");
+        };
+        assert_eq!(integrity, crate::integrity::own_integrity());
+        assert!(matches!(open_run(3, created), RunRead::Gone));
+        assert!(matches!(
+            open_run(std::process::id(), created + 1),
+            RunRead::Gone
+        ));
+    }
+
+    /// A run that has exited reads as gone while a handle to it is still
+    /// open, as the test's `Child` holds one until it is dropped, though its
+    /// creation time still reads.
+    #[test]
+    fn an_exited_run_whose_handle_is_held_is_gone() {
+        let (mut child, created) = sort();
+        drop(child.stdin.take());
+        child.wait().expect("the child ends");
+        assert!(matches!(open_run(child.id(), created), RunRead::Gone));
+        drop(child);
     }
 
     #[test]

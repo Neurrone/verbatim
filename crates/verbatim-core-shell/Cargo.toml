@@ -1,0 +1,27 @@
+[package]
+name = "verbatim-core-shell"
+description = "Core's shell in the rewrite: the process that runs Core's driver, launches, holds and ends its children, and moves their messages"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[package.metadata.verbatim]
+runs = ["verbatim-listener-rewrite", "verbatim-outpost-rewrite"]
+
+[[bin]]
+name = "verbatim-core-rewrite"
+path = "src/main.rs"
+
+[dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
+verbatim-config.workspace = true
+verbatim-core-rewrite.workspace = true
+verbatim-model.workspace = true
+verbatim-process.workspace = true
+verbatim-win32.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

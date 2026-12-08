@@ -86,6 +86,9 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-reader-windows](verbatim-reader-windows.md) — the rewrite's
   readers on Windows: the Windows `Platform` and the threads that make its
   calls.
+- [verbatim-core-shell](verbatim-core-shell.md) — the rewrite's Core
+  process: Core's driver stepped on Core's thread, and its children
+  launched, held, read, written and ended.
 - [verbatim-scenario-replay](verbatim-scenario-replay.md) — a recording
   replayed to the rewrite's Core, listener and outposts, with no desktop.
 - [verbatim-outpost-logic](verbatim-outpost-logic.md) — the outpost's

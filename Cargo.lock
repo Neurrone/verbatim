@@ -2025,6 +2025,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-core-shell"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
+ "verbatim-config",
+ "verbatim-core-rewrite",
+ "verbatim-model",
+ "verbatim-process",
+ "verbatim-win32",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-e2e"
 version = "0.1.0"
 dependencies = [

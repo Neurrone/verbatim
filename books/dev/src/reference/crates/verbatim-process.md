@@ -32,6 +32,14 @@ Public API:
   with it, over `overlapped::pipe`s whose child ends are overlapped too;
   `verbatim-synth-hosted` launches the synthesizer host with it over
   `overlapped::pipe`s.
+- `launch_kept(spec, ends)` — launches as `launch_with_ends` does, but in a
+  job that does not kill on close, and returns a `Kept`: the `job`, the
+  `process` handle and the `pid`, whose drop lets the child run.
+  `terminate(code)` ends everything in the job with `code` without
+  waiting, and `exit_code()` reads the code once the process has exited.
+  Core's shell launches the rewrite's readers with it
+  ([verbatim-core-shell](verbatim-core-shell.md)), ending a child by
+  closing its pipe or by `terminate`.
 - `Contained` — the launched child: `job`, the kill-on-close job handle,
   whose closing kills the process; `process`, the process handle (closing
   it only releases the reference); and `pid`, for logs. Dropping a
@@ -329,7 +337,12 @@ Public API:
   pids (`--ignore-pids`, `IGNORE_PIDS_ARG`).
   Each executable's `main` parses its own and refuses the other's: an
   outpost refuses `--listener`, and the listener refuses an outpost's
-  options.
+  options. `rewrite` holds the rewrite's readers' lines, which Core's shell
+  writes: `ListenerLine`, `--pipe-in`, `--pipe-out` and `--ignore-pids`
+  when any process is ignored, and `OutpostLine`, the pipes and
+  `--classic-uia` when remote operations are off; each executable has one
+  role and an outpost starts with no program, so neither line names a
+  role, a program or a generation, and each refuses any other argument.
 - `held_slot` — `HeldSlot`, the one rule for when a child's writer
   writes the latest list of what Core holds (an outpost's held nodes,
   the listener's held view): a list left replaces one not yet written and

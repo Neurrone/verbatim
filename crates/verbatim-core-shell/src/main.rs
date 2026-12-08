@@ -1,0 +1,176 @@
+//! `verbatim-core-rewrite.exe`: the rewrite's Core, its driver served by
+//! Core's shell (`books/dev/src/reference/crates/verbatim-core-shell.md`).
+//! It takes no argument. The main thread hands the run's clock on, sets up
+//! logging, reads `settings.toml` once, holds the processes the end-to-end
+//! harness names in `VERBATIM_IGNORE_PIDS`, prepares this launch's log
+//! folder, then spawns Core's thread and waits for it.
+
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use tracing_subscriber::EnvFilter;
+use verbatim_config::{ConfigStore, Settings};
+use verbatim_core_shell::launch::Launcher;
+use verbatim_core_shell::shell::{Start, run_core};
+use verbatim_core_shell::windows::System;
+use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::end::ReaderEnd;
+use verbatim_process::arguments::OutpostOptions;
+use verbatim_process::child::end_without_detach;
+use verbatim_process::held::IgnoredProcesses;
+use verbatim_process::report_error;
+
+fn main() -> ExitCode {
+    install_panic_hook();
+    #[expect(
+        unsafe_code,
+        reason = "the environment is changed before any thread starts"
+    )]
+    // SAFETY: first thing in `main`, before any thread starts: every
+    // process Core launches reads the same clock.
+    let handed = unsafe { verbatim_process::clock::hand_on() };
+    if let Err(error) = handed {
+        report_error!("Verbatim's Core cannot start: {error}");
+        return ExitCode::FAILURE;
+    }
+    let Some(folder) = own_folder() else {
+        report_error!("Verbatim's Core cannot find its own folder");
+        return ExitCode::FAILURE;
+    };
+    let (settings, unread) = read_settings(&folder);
+    let filter = init_tracing(settings.log_filter.as_deref());
+    #[expect(
+        unsafe_code,
+        reason = "the environment is changed before any thread starts"
+    )]
+    // SAFETY: no thread has started yet: tracing's subscriber starts none.
+    // Every child inherits Core's filter, so one setting governs every
+    // process (`docs/design/logging-latency.md`, section 3.2).
+    unsafe {
+        std::env::set_var("RUST_LOG", &filter);
+    };
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        filter,
+        "Verbatim's Core starting"
+    );
+    if let Some(error) = unread {
+        tracing::warn!(%error, "the settings file could not be read; the defaults are used");
+    }
+    let ignored = IgnoredProcesses::from_env();
+    verbatim_process::prepare_launch_logs(&folder);
+    let options = OutpostOptions {
+        remote_operations: settings.uia.remote_operations,
+    };
+    let start = Start {
+        settings: settings.reader,
+        launcher: Launcher::beside(&folder, options, ignored.pids()),
+        ignored,
+    };
+    let core = std::thread::Builder::new()
+        .name("verbatim-core".to_owned())
+        .spawn(move || run_core(start, System));
+    let ended = match core {
+        Ok(core) => core.join(),
+        Err(error) => {
+            tracing::error!(%error, "Core's thread could not start");
+            return ExitCode::FAILURE;
+        }
+    };
+    match ended {
+        Ok(Err(error)) => tracing::error!(%error, "Core's thread ended"),
+        Ok(Ok(never)) => match never {},
+        // The panic hook ends the process before a panic unwinds.
+        Err(_) => {}
+    }
+    ExitCode::FAILURE
+}
+
+/// The folder Core's executable is in, beside which the readers are, and
+/// `settings.toml`.
+fn own_folder() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()?
+        .parent()
+        .map(Path::to_path_buf)
+}
+
+/// `settings.toml`, read once and never written: a file that cannot be read
+/// gives the defaults, with its error.
+fn read_settings(folder: &Path) -> (Settings, Option<verbatim_config::ConfigError>) {
+    match ConfigStore::load(folder) {
+        Ok(store) => (store.settings().clone(), None),
+        Err(error) => (Settings::default(), Some(error)),
+    }
+}
+
+/// Installs the subscriber, on standard error, and returns its filter's
+/// text: `RUST_LOG` when it parses, else the settings' `log_filter` when it
+/// parses, else `info`; a filter that does not parse is passed over and
+/// logged once it can be.
+fn init_tracing(configured: Option<&str>) -> String {
+    let given = std::env::var("RUST_LOG").ok();
+    let mut passed = Vec::new();
+    let mut chosen = None;
+    for (source, text) in [("RUST_LOG", given.as_deref()), ("log_filter", configured)] {
+        let Some(text) = text else { continue };
+        match EnvFilter::try_new(text) {
+            Ok(filter) => {
+                chosen = Some((filter, text.to_owned()));
+                break;
+            }
+            Err(error) => passed.push((source, text.to_owned(), error)),
+        }
+    }
+    let (filter, text) = chosen.unwrap_or_else(|| (EnvFilter::new("info"), "info".to_owned()));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        // A write that fails is dropped, rather than reported with `eprint!`,
+        // which panics when standard error fails too.
+        .log_internal_errors(false)
+        .init();
+    for (source, malformed, error) in passed {
+        tracing::warn!(source, malformed, %error, "a log filter does not parse; it is passed over");
+    }
+    text
+}
+
+/// Ends the process at a panic on one of Core's threads (its main thread,
+/// Core's thread, the shell I/O thread and the launch threads, each named
+/// `verbatim-…`), logging it first, with a reader's panic code, before any
+/// unwinding.
+fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("");
+        if name == "main" || name.starts_with("verbatim-") {
+            tracing::error!(target: DEFECT_TARGET, thread = name, %info,
+                "a thread of Core's panicked; the process ends");
+            report_error!("{name} panicked: {info}");
+            end_without_detach(ReaderEnd::Panicked.code());
+        }
+        default(info);
+    }));
+}

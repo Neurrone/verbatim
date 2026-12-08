@@ -166,7 +166,15 @@ Public API:
   and `identity(image)`, an application's name by its executable; and the
   wait for exits: `open_to_wait(pid, created)`, the process opened to wait
   on if it is the one created then, or `Exited`, `Refused`, or `Failed`
-  with a call's error, and `ExitWait::start(process, told)`, a wait on
+  with a call's error; `open_run(pid, created)`, which opens the process
+  once and reads, on that one handle, its creation time, a wait of zero
+  (an exited process opens with its creation time while any handle to it
+  is held) and its token's integrity level, as a `RunRead`: `Running`
+  with the level, `None` when the token cannot be read, `Gone`, `Refused`
+  or `Failed`, by which Core's shell opens a program for its outpost;
+  `Exiting::new(process)`, a handle the caller holds already, such as a
+  child's from its launch, to wait on; and
+  `ExitWait::start(process, told)`, a wait on
   Windows' thread pool (`CreateThreadpoolWait`) that calls `told` once at
   the exit, on a pool thread; its drop disarms the wait, waits out its
   callbacks and cancels those not begun, then closes it and frees `told`,

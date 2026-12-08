@@ -2,9 +2,9 @@
 //! (`verbatim_listener_logic_rewrite::Listener`) served by the reader shell
 //! over Core's pipes (`books/dev/src/reference/crates/verbatim-reader-windows.md`).
 //!
-//! Started with `--listener --pipe-in <handle> --pipe-out <handle>
-//! --generation <n> [--ignore-pids <pid,pid>]`
-//! (`verbatim_process::arguments::ListenerArguments`), both handles
+//! Started with `--pipe-in <handle> --pipe-out <handle>
+//! [--ignore-pids <pid,pid>]`
+//! (`verbatim_process::arguments::rewrite::ListenerLine`), both handles
 //! overlapped pipe ends it inherited.
 
 // Unit tests may panic, index, cast and compute freely
@@ -29,7 +29,7 @@
 use verbatim_listener_logic_rewrite::{Input, Listener};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::Time;
-use verbatim_process::arguments::ListenerArguments;
+use verbatim_process::arguments::rewrite::ListenerLine;
 use verbatim_process::child::init_tracing;
 use verbatim_process::report_error;
 use verbatim_reader_rules_rewrite::event::Front;
@@ -79,10 +79,10 @@ fn main() {
         shell::start_failed();
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some((pipes, _arguments)) = ListenerArguments::parse(&args) else {
+    let Some((pipes, _line)) = ListenerLine::parse(&args) else {
         report_error!(
             "verbatim-listener-rewrite is started by Verbatim. Usage:\n  \
-             verbatim-listener-rewrite --listener --pipe-in <handle> --pipe-out <handle> --generation <n> [--ignore-pids <pid,pid>]"
+             verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> [--ignore-pids <pid,pid>]"
         );
         shell::start_failed();
     };

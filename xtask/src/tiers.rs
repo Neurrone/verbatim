@@ -100,6 +100,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-audio-wasapi",
             "verbatim-capture",
             "verbatim-control",
+            // The rewrite's Core process: its driver served by its shell.
+            "verbatim-core-shell",
             "verbatim-ext",
             // Only tests build it: every fault point is behind `cfg(test)`
             // or a crate's `faults` feature.

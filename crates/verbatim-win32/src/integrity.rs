@@ -52,8 +52,9 @@ pub fn own_integrity() -> Option<u32> {
     *OWN.get_or_init(|| process_level(unsafe { GetCurrentProcess() }))
 }
 
-/// The integrity level of `process`'s token.
-fn process_level(process: HANDLE) -> Option<u32> {
+/// The integrity level of `process`'s token, a handle with
+/// `PROCESS_QUERY_LIMITED_INFORMATION` access.
+pub(crate) fn process_level(process: HANDLE) -> Option<u32> {
     let mut token = HANDLE::default();
     // SAFETY: `token` is a local the call fills; it is closed below.
     unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }.ok()?;

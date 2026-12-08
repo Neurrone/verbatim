@@ -1,0 +1,122 @@
+//! Core's shell in the rewrite (`docs/design/protocol.md`, change 1): the
+//! loop of Core's thread, which steps Core's driver and applies its effects
+//! in order, the resource table of the children it launches, the launch
+//! threads, and the shell I/O thread that reads every child's pipe
+//! (`books/dev/src/reference/crates/verbatim-core-shell.md`). Its code is
+//! safe: every unsafe call is in the wrapper crates it calls, but for the
+//! executable's start.
+
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+#![forbid(unsafe_code)]
+
+pub mod launch;
+pub mod log;
+pub mod shell;
+pub mod table;
+pub mod windows;
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+
+use verbatim_core_rewrite::{Driver, Effect, Input};
+use verbatim_model::peer::Time;
+
+/// What steps Core: its driver.
+pub trait Steps {
+    /// Takes `input` at `now`, and says what to do, in order.
+    fn step(&mut self, input: Input, now: Time) -> Vec<Effect>;
+}
+
+impl Steps for Driver {
+    fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
+        Self::step(self, input, now)
+    }
+}
+
+/// What Core's loop waits on and applies effects through: Core's shell.
+pub trait Shell {
+    /// One thing a wait brought, taken in turn.
+    type Woken;
+
+    /// The run's time now.
+    fn now(&self) -> Time;
+
+    /// Applies one effect. An effect whose result is known at once puts its
+    /// input on `inline`, to be stepped after the rest of its list.
+    fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>);
+
+    /// Waits until something comes, or the last wake asked for is due.
+    ///
+    /// # Errors
+    ///
+    /// The error of a wait that failed, which ends Core.
+    fn wait(&mut self) -> std::io::Result<Vec<Self::Woken>>;
+
+    /// What a thing a wait brought comes to for the driver, taken just
+    /// before it is stepped, so that the shell's records move with the
+    /// driver's.
+    fn take(&mut self, woken: Self::Woken) -> Vec<Input>;
+
+    /// `Input::Time` when the last wake asked for is due, the wake then
+    /// spent, as the driver's is when it steps `Time`.
+    fn time(&mut self) -> Option<Input>;
+}
+
+/// Runs Core's loop on this thread: first `Input::Time` at the start, which
+/// brings out the effects `Driver::new` queued, the listener's launch
+/// among them; then, for each thing a wait brings, `Input::Time` first when
+/// the wake asked for is due, then what it brought. Returns only when a
+/// wait fails.
+///
+/// # Errors
+///
+/// The error of the wait that failed.
+pub fn serve<D: Steps, S: Shell>(driver: &mut D, shell: &mut S) -> std::io::Result<Infallible> {
+    steps(driver, shell, vec![Input::Time]);
+    loop {
+        for woken in shell.wait()? {
+            if let Some(time) = shell.time() {
+                steps(driver, shell, vec![time]);
+            }
+            let inputs = shell.take(woken);
+            steps(driver, shell, inputs);
+        }
+    }
+}
+
+/// Steps `inputs` in order, applying each step's effects in order. The
+/// inputs an effect gives at once are stepped only after the whole list
+/// that made them, in the order made, each one's own effects applied the
+/// same way, so that no job's effects come between two of an earlier
+/// step's (`docs/design/protocol.md`, change 1, "the shell's next input").
+pub fn steps<D: Steps, S: Shell>(driver: &mut D, shell: &mut S, inputs: Vec<Input>) {
+    let mut queue = VecDeque::from(inputs);
+    while let Some(input) = queue.pop_front() {
+        let effects = driver.step(input, shell.now());
+        let mut inline = Vec::new();
+        for effect in effects {
+            shell.apply(effect, &mut inline);
+        }
+        queue.extend(inline);
+    }
+}
+
+#[cfg(test)]
+mod tests;

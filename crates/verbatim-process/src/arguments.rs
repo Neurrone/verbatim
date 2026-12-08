@@ -198,8 +198,129 @@ impl ListenerArguments {
     }
 }
 
+/// The rewrite's readers' launch lines, which Core's shell writes: each
+/// executable has one role, so neither line names its role, and an outpost
+/// starts with no program, so its line names none
+/// (`docs/design/protocol.md`, section 1, "Launch lines and environment").
+pub mod rewrite {
+    use super::{IGNORE_PIDS_ARG, OutpostOptions, Pipes};
+    use verbatim_model::Pid;
+
+    /// The flag of an outpost whose workers read by plain calls.
+    const CLASSIC_UIA_ARG: &str = "--classic-uia";
+
+    /// The focus listener's line: `--pipe-in <handle> --pipe-out <handle>`,
+    /// then `--ignore-pids <pids>` when any process is ignored.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct ListenerLine {
+        /// The processes Verbatim ignores entirely, whose facts the
+        /// listener drops.
+        pub ignored: Vec<Pid>,
+    }
+
+    /// An outpost's line: `--pipe-in <handle> --pipe-out <handle>`, then
+    /// `--classic-uia` when remote operations are off.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OutpostLine {
+        /// How it reads its application.
+        pub options: OutpostOptions,
+    }
+
+    impl ListenerLine {
+        /// The command line, given the child's pipe ends.
+        #[must_use]
+        pub fn command_line(&self, pipes: Pipes) -> String {
+            let Pipes { pipe_in, pipe_out } = pipes;
+            let line = format!("--pipe-in {pipe_in} --pipe-out {pipe_out}");
+            if self.ignored.is_empty() {
+                return line;
+            }
+            let pids: Vec<String> = self.ignored.iter().map(|pid| pid.0.to_string()).collect();
+            format!("{line} {IGNORE_PIDS_ARG} {}", pids.join(","))
+        }
+
+        /// The line in `args`, the command line after the program's name;
+        /// `None` when a pipe is missing or an argument is not the
+        /// listener's.
+        #[must_use]
+        pub fn parse(args: &[String]) -> Option<(Pipes, Self)> {
+            let mut line = Self::default();
+            let pipes = parse(args, |argument, value| match argument {
+                IGNORE_PIDS_ARG => {
+                    line.ignored = crate::held::parse_pids(value?);
+                    Some(true)
+                }
+                _ => None,
+            })?;
+            Some((pipes, line))
+        }
+    }
+
+    impl OutpostLine {
+        /// The command line, given the child's pipe ends.
+        #[must_use]
+        pub fn command_line(&self, pipes: Pipes) -> String {
+            let Pipes { pipe_in, pipe_out } = pipes;
+            let classic = if self.options.remote_operations {
+                String::new()
+            } else {
+                format!(" {CLASSIC_UIA_ARG}")
+            };
+            format!("--pipe-in {pipe_in} --pipe-out {pipe_out}{classic}")
+        }
+
+        /// The line in `args`, the command line after the program's name;
+        /// `None` when a pipe is missing or an argument is not an
+        /// outpost's.
+        #[must_use]
+        pub fn parse(args: &[String]) -> Option<(Pipes, Self)> {
+            let mut line = Self::default();
+            let pipes = parse(args, |argument, _| match argument {
+                CLASSIC_UIA_ARG => {
+                    line.options.remote_operations = false;
+                    Some(false)
+                }
+                _ => None,
+            })?;
+            Some((pipes, line))
+        }
+    }
+
+    /// The pipes in `args`, each other argument given to `other` with the
+    /// one after it: `other` answers whether it took that value, or `None`
+    /// for an argument the line does not have, which refuses the line.
+    fn parse(
+        args: &[String],
+        mut other: impl FnMut(&str, Option<&str>) -> Option<bool>,
+    ) -> Option<Pipes> {
+        let mut pipe_in = None;
+        let mut pipe_out = None;
+        let mut index = 0;
+        while let Some(argument) = args.get(index) {
+            let value = args.get(index.saturating_add(1)).map(String::as_str);
+            let took = match argument.as_str() {
+                "--pipe-in" => {
+                    pipe_in = Some(value?.parse().ok()?);
+                    true
+                }
+                "--pipe-out" => {
+                    pipe_out = Some(value?.parse().ok()?);
+                    true
+                }
+                argument => other(argument, value)?,
+            };
+            index = index.saturating_add(if took { 2 } else { 1 });
+        }
+        Some(Pipes {
+            pipe_in: pipe_in?,
+            pipe_out: pipe_out?,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::rewrite::{ListenerLine, OutpostLine};
     use super::*;
 
     const PIPES: Pipes = Pipes {
@@ -287,5 +408,57 @@ mod tests {
             None,
             "a listener's generation is required"
         );
+    }
+
+    /// The rewrite readers' lines round-trip, and each refuses the other's
+    /// arguments and the old lines' roles, programs and generations.
+    #[test]
+    fn the_rewrite_lines_round_trip_and_refuse_the_others() {
+        for (line, text) in [
+            (
+                ListenerLine::default(),
+                "--pipe-in 412 --pipe-out 416".to_owned(),
+            ),
+            (
+                ListenerLine {
+                    ignored: vec![Pid(30), Pid(31)],
+                },
+                "--pipe-in 412 --pipe-out 416 --ignore-pids 30,31".to_owned(),
+            ),
+        ] {
+            assert_eq!(line.command_line(PIPES), text);
+            assert_eq!(ListenerLine::parse(&split(&text)), Some((PIPES, line)));
+        }
+        for (line, text) in [
+            (OutpostLine::default(), "--pipe-in 412 --pipe-out 416"),
+            (
+                OutpostLine {
+                    options: OutpostOptions {
+                        remote_operations: false,
+                    },
+                },
+                "--pipe-in 412 --pipe-out 416 --classic-uia",
+            ),
+        ] {
+            assert_eq!(line.command_line(PIPES), text);
+            assert_eq!(OutpostLine::parse(&split(text)), Some((PIPES, line)));
+        }
+        for refused in [
+            "--pipe-in 412 --pipe-out 416 --classic-uia",
+            "--pipe-in 412 --pipe-out 416 --generation 1",
+            "--listener --pipe-in 412 --pipe-out 416",
+            "--pipe-in 412",
+            "--pipe-in 412 --pipe-out",
+        ] {
+            assert_eq!(ListenerLine::parse(&split(refused)), None, "{refused}");
+        }
+        for refused in [
+            "--pipe-in 412 --pipe-out 416 --ignore-pids 30",
+            "--pipe-in 412 --pipe-out 416 --target-pid 7",
+            "--pipe-in 412 --pipe-out 416 --spare 7",
+            "--pipe-out 416",
+        ] {
+            assert_eq!(OutpostLine::parse(&split(refused)), None, "{refused}");
+        }
     }
 }

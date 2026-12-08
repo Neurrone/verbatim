@@ -1,0 +1,161 @@
+//! A child's launch, on a short-lived thread of its own, so that a launch
+//! stuck in `CreateProcess` holds no other (`docs/design/protocol.md`,
+//! change 1): it makes the child's two pipes, its job and its log file,
+//! starts it, hands Core's thread the resources in `Launched`, and ends.
+//! Its one answer is its reply token: posted as `Launched` when the launch
+//! hands it its resources, and as `LaunchFailed` when it is dropped
+//! unanswered, by a failed launch, a panic or a thread that never started.
+
+use std::os::windows::io::OwnedHandle;
+use std::path::PathBuf;
+
+use verbatim_core_rewrite::ChildKind;
+use verbatim_model::Pid;
+use verbatim_model::peer::PeerGeneration;
+use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
+use verbatim_process::arguments::{OutpostOptions, Pipes};
+use verbatim_process::link::Inbox;
+use verbatim_process::overlapped::{End, Flow, pipe};
+use verbatim_process::transport::EVENT_PIPE_BUFFER;
+use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
+
+use crate::shell::Item;
+
+/// Each child's memory cap: past it a leaking reader's allocations fail and
+/// it ends.
+const MEMORY_CAP: usize = 200 * 1024 * 1024;
+
+/// A launched child's resources, handed to Core's thread by move.
+#[derive(Debug)]
+pub struct Resources {
+    /// Core's end of the pipe the child reads commands from.
+    pub commands: OwnedHandle,
+    /// Core's end of the pipe the child writes messages to.
+    pub messages: OwnedHandle,
+    /// The child, its job and its process.
+    pub child: Kept,
+}
+
+/// What every launch is given: the readers' executables and their lines'
+/// settings, fixed for Core's run.
+#[derive(Clone, Debug)]
+pub struct Launcher {
+    /// The listener's executable.
+    pub listener: PathBuf,
+    /// The outposts' executable.
+    pub outpost: PathBuf,
+    /// How every outpost reads, from `uia.remote_operations`.
+    pub options: OutpostOptions,
+    /// The processes Verbatim ignores, given to every listener.
+    pub ignored: Vec<Pid>,
+}
+
+impl Launcher {
+    /// The readers beside `folder`, named as their crate builds them.
+    #[must_use]
+    pub fn beside(folder: &std::path::Path, options: OutpostOptions, ignored: Vec<Pid>) -> Self {
+        Self {
+            listener: folder.join("verbatim-listener-rewrite.exe"),
+            outpost: folder.join("verbatim-outpost-rewrite.exe"),
+            options,
+            ignored,
+        }
+    }
+
+    /// Launches a child of `kind` as `generation` on a thread of its own,
+    /// which answers on `inbox`.
+    pub fn launch(&self, generation: PeerGeneration, kind: ChildKind, inbox: Inbox<Item>) {
+        let reply = Reply {
+            generation,
+            inbox: Some(inbox),
+        };
+        let (exe, line, log_stem) = match kind {
+            ChildKind::Listener => {
+                let line = ListenerLine {
+                    ignored: self.ignored.clone(),
+                };
+                let line: Box<dyn Fn(Pipes) -> String + Send> =
+                    Box::new(move |pipes| line.command_line(pipes));
+                (self.listener.clone(), line, "listener".to_owned())
+            }
+            ChildKind::Outpost => {
+                let line = OutpostLine {
+                    options: self.options,
+                };
+                let line: Box<dyn Fn(Pipes) -> String + Send> =
+                    Box::new(move |pipes| line.command_line(pipes));
+                let stem = format!("outpost-{}", generation.0.0);
+                (self.outpost.clone(), line, stem)
+            }
+        };
+        let spawned = std::thread::Builder::new()
+            .name(format!("verbatim-launch-{}", generation.0.0))
+            .spawn(move || match start(&exe, &*line, &log_stem) {
+                Ok(resources) => reply.launched(resources),
+                Err(error) => {
+                    tracing::warn!(?generation, exe = %exe.display(), %error,
+                        "a child could not be launched");
+                }
+            });
+        if let Err(error) = spawned {
+            // The thread's closure, and its reply, were dropped with it, which
+            // answered `LaunchFailed`.
+            tracing::warn!(?generation, %error, "a launch's thread could not start");
+        }
+    }
+}
+
+/// Makes the child's pipes and starts it in a job of its own.
+fn start(
+    exe: &std::path::Path,
+    line: &dyn Fn(Pipes) -> String,
+    log_stem: &str,
+) -> std::io::Result<Resources> {
+    let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
+    let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
+    let arguments = |pipe_in, pipe_out| line(Pipes { pipe_in, pipe_out });
+    let spec = ChildSpec {
+        exe,
+        arguments: &arguments,
+        log_stem,
+        memory_cap: Some(MEMORY_CAP),
+    };
+    let ends = ChildEnds {
+        commands: theirs_in,
+        messages: theirs_out,
+    };
+    let child = launch_kept(&spec, ends)?;
+    tracing::info!(pid = child.pid, exe = %exe.display(), "a child was launched");
+    Ok(Resources {
+        commands,
+        messages,
+        child,
+    })
+}
+
+/// A launch's one answer: `Launched` when it is given the resources,
+/// `LaunchFailed` when it is dropped unanswered.
+struct Reply {
+    generation: PeerGeneration,
+    /// Taken by the answer, so that the drop answers only an unanswered
+    /// reply.
+    inbox: Option<Inbox<Item>>,
+}
+
+impl Reply {
+    /// Answers with the child's resources.
+    fn launched(mut self, resources: Resources) {
+        if let Some(inbox) = self.inbox.take() {
+            // Core's thread has gone only as the process ends.
+            let _ = inbox.send(Item::Launched(self.generation, resources));
+        }
+    }
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        if let Some(inbox) = self.inbox.take() {
+            let _ = inbox.send(Item::LaunchFailed(self.generation));
+        }
+    }
+}

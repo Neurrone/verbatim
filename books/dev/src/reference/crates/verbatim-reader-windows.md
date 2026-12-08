@@ -167,9 +167,10 @@ read (`shell::start_failed`); `Panicked` at a panic; and `Defect` at a
 defect, a failed wait on the main thread's port among them.
 
 The crate's two executables, `verbatim-listener-rewrite` and
-`verbatim-outpost-rewrite`, parse the launch arguments of
-`verbatim_process::arguments`, take their inherited pipes and run the shell
-with their role's root. The outposts' workers run `Remote`, or `CallsOnly`
+`verbatim-outpost-rewrite`, parse the launch lines Core's shell writes
+(`verbatim_process::arguments::rewrite`), take their inherited pipes and run
+the shell with their role's root. An outpost starts with no program and
+hooks nothing. The outposts' workers run `Remote`, or `CallsOnly`
 when the outpost is started with `--classic-uia` (`uia.remote_operations`
 off); the listener's, the roots and the callbacks run `CallsOnly`.
 

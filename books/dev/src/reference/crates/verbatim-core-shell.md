@@ -1,0 +1,158 @@
+# verbatim-core-shell
+
+The rewrite's Core process, `verbatim-core-rewrite.exe`, built beside
+today's `verbatim.exe`, which stays whole until the deletion's order moves
+`verbatim-app` onto it (Claude, 2026-12-08). Its shell runs
+[verbatim-core-rewrite](verbatim-core-rewrite.md)'s driver and executes its
+effects: it launches, holds and ends Core's children, the listener and the
+outposts of [verbatim-reader-windows](verbatim-reader-windows.md), writes
+their pipes and reads them
+([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md),
+change 1). It is a Windows-specific crate and depends on
+`verbatim-core-rewrite`, `verbatim-model`, `verbatim-process`,
+`verbatim-win32` and `verbatim-config`, on no reader crate; its code is
+safe but for the executable's start, which changes the environment before
+any thread runs.
+
+## The process and its threads
+
+- The main thread hands the run's clock on (`clock::hand_on`), installs
+  the subscriber on standard error with `RUST_LOG`, else `settings.toml`'s
+  `log_filter`, else `info`, a filter that does not parse passed over with
+  a warning, and puts the filter in effect in `RUST_LOG` for every child to
+  inherit; reads `settings.toml` once and writes nothing, a file that
+  cannot be read giving the defaults with a warning; holds the processes
+  `VERBATIM_IGNORE_PIDS` names (`IgnoredProcesses`); prepares
+  `logs\<Core's pid>\`; then spawns Core's thread and waits for it.
+- Core's thread, `verbatim-core`, at `Highest`, runs `shell::run_core`,
+  which takes everything it owns by value in a `Start`, so the main thread
+  may call it or spawn a thread that does. It starts the shell, then the
+  driver, and serves them (`serve`).
+- The shell I/O thread, `verbatim-core-io`, at `Highest`, started with the
+  shell, runs `ReadSet::serve`: it reads every child's message pipe and
+  posts each frame and each pipe's end to Core's inbox. It only reads.
+- A launch thread, `verbatim-launch-<generation>`, per launch.
+- Windows' pool runs each exit wait's callback, which posts the exit's
+  generation to Core's inbox and nothing else.
+
+A panic on any of the shell's threads ends the process with a reader's
+panic code, after a line on the defect target.
+
+## Core's loop
+
+`serve` first steps `Input::Time` at the start, which brings out the
+effects `Driver::new` queued, the listener's launch among them, so that
+Core does not wait before its first child is launched. Then, for each
+thing a wait of its port brings, it steps `Input::Time` first when the
+wake the driver asked for (`Effect::WakeAt`) is due, spending the wake as
+the driver does, then what was brought. Each thing is turned into inputs
+(`Shell::take`) just before it is stepped, so the resource table moves
+with the driver: a launch's resources are taken in when its `Launched` is
+stepped, not when the wait brought it.
+
+`steps` applies a step's effects in the order given. An effect whose result
+is known at once puts its input on a list, stepped only once the whole
+effect list is applied, in the order made, each one's effects applied the
+same way, so that a job's effects never come between two of an earlier
+step's, as a `Say` after a `Cut` meant to stop it would. These are
+`RefusedHung`, `Opened` or `Unopened`, `Checked`, `Worked`, and an
+`Exited(EndedByCore)` for a close whose wait could not start.
+
+## The effects
+
+- `Send(generation, message, window)`: with a window, an `Ask` whose window
+  Windows reports hung, a ghost taken as the window it stands for, is not
+  written and is answered `RefusedHung`. Otherwise the message is encoded
+  and given to the child's `PipeWriter`. A failed write is logged and
+  nothing else: the pipe's end, which the I/O thread reads, is the one
+  path by which a child's end reaches the driver.
+- `Launch(generation, kind)`: a launch thread makes the child's two
+  overlapped pipes of `EVENT_PIPE_BUFFER`, its job, with the 200 MB memory
+  cap and no kill on close (`verbatim_process::launch_kept`), and its log
+  file, `listener.log` or `outpost-<generation>.log`, and starts the child
+  with its launch line (`verbatim_process::arguments::rewrite`): the
+  listener's `--ignore-pids`, an outpost's `--classic-uia` from
+  `uia.remote_operations`. Its one answer is its reply token: `Launched`
+  with the resources, or `LaunchFailed` when the token is dropped
+  unanswered, by a failed launch, a panic or a thread that never started.
+- `Open(generation, run)`: inline. An ignored process is `Unopened`;
+  otherwise `verbatim_win32::process::open_run` opens the process once by
+  id and reads, on that one handle, its creation time, a wait of zero,
+  since an exited process whose handles are held still opens with its
+  creation time, and its token's integrity level, which is
+  `Integrity::Unreadable` when the token cannot be read. A run gone,
+  refused, of another creation time or exited is `Unopened`.
+- `ClosePipe(generation)`: closes the writer, which writes what it holds
+  first; has the I/O thread stop reading; and starts an `ExitWait` on a
+  copy of the process handle. A wait that cannot start ends the child's
+  job with `ENDED_BY_CORE` and is answered `Exited(EndedByCore)`.
+- `EndChild(generation)`: `TerminateJobObject` with `ENDED_BY_CORE`. Its
+  `Exited` is the `ClosePipe` before it's.
+- `Check(windows)`: inline: the hung ones, and what is in use (the root
+  owner of the window in front, a ghost taken as its hung window, and the
+  thread with the keyboard focus), `None` with no window in front.
+- `WakeAt(time)`: the next wait ends then; one at a time.
+- `Log(decision)`: at the levels of
+  [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+  section 3.4 (`log::level`).
+- `Say`, `Profiles`, `Cut`, `Cull`, `SendKeys`, `Press`: logged at debug
+  and dropped, until the keyboard hook and speech are wired in. A run
+  without speech keeps every utterance said in the driver's record, since
+  only `SpeechProgress::Ended` drops one, so such a run is for a
+  developer's look, not for long use.
+- `Work`: no job emits it yet; it is logged on the defect target and
+  answered `Worked(number, Some(WorkDone::Failed))`, so `AbandonWork` does
+  nothing.
+
+## The resource table
+
+`table::Table` holds each launched child's writer, its `Kept` (job,
+process handle and pid) and its exit wait, by generation; Core's thread is
+its one writer. An entry is one value: `Launched` from the stepping of
+`Launched` until `ClosePipe`, then `Closing`, whose ending is `Waiting`
+with its wait or `Exited`. It keeps its writer until the writer has closed
+or failed, since a write in flight keeps its buffer until its completion
+reaches Core's port, and the exit's post and that completion come by
+different paths in either order; the entry leaves when both have come. A
+write's completion finds its writer through `PipeWriter::owns`. An exit's
+post carries only the generation: the shell reads the exit code on the
+handle it holds and parses it once (`ChildEnd::parse`), and an end that is
+a defect of Verbatim's own (`Malformed`, `Defect`, `Panicked`, a crash or a
+code no reader's end has) is written on the defect target; the driver's
+`Decision::Exited` writes every end at info.
+
+A child's writing end that cannot join Core's port takes the pipe's-end
+path, as a read end does in `ReadSet`: its read end is dropped unread, and
+`Launched` then `PipeEnded` are stepped, so `LaunchFailed` keeps its one
+meaning, a child that never started.
+
+The table is generic over its writer, child and wait, so its rules are
+tested without processes.
+
+## Limits
+
+- Until the guardian: Core runs as the root of its run, with no Core page,
+  so neither its busy stamp nor the I/O thread's `io_busy` is written; a
+  crash of Core is not restarted; and the children are in no generation
+  job, so a reader stuck in a call outlives Core until its call returns.
+- A failed wait of the I/O thread's port is logged as a defect and ends
+  that thread; nothing then reads the children's pipes.
+- No child gets a trace ring section yet: the trace's item adds it to the
+  launch.
+
+## Tests
+
+`src/tests.rs` runs Core's loop over a stand-in shell: the listener's
+launch is applied before the first wait, an inline result is stepped
+after the rest of its list, and `Time` is stepped first when due.
+`table`'s tests hold an entry until both its write's completion and its
+exit have come, in either order. `tests/children.rs` runs the shell with
+the real listener and outpost executables over real pipes, with no
+desktop input, each test's own code playing the driver: each child is told
+`Launched`, answers its first ping and, at `ClosePipe`, is told `Exited`
+with `PipeClosed`, its resources released; a missing executable is told
+`LaunchFailed`; an ended child exits `EndedByCore`; a request whose window
+is hung is refused and never written; and a program opens with its level
+only while its run runs, not when ignored, of another creation time, or
+exited with its handle held. Build the readers first:
+`cargo build -p verbatim-reader-windows --bins`.
