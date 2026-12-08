@@ -1,11 +1,11 @@
 """SubagentStop hook: a subagent does not finish while its change fails
 a repository check it could have run.
 
-A change that adds or changes long-lived state must keep the state ledger
-current (`cargo xtask ownership`), and a change to a document must keep its
-links and backticked paths resolving (`cargo xtask docs`). Both are part of
+A change to Rust code must keep the shared-state ratchet's counts current
+(`cargo xtask ownership`), and a change to a document must keep its links and
+backticked paths resolving (`cargo xtask docs`). Both are part of
 `cargo xtask ci`, which a builder does not run, so in a trial every builder of
-a change to Core's state finished with the ledger out of date (2026-12-06).
+a change to Core's state finished with a repository check failing (2026-12-06).
 
 The change is what differs from `origin/main`, or from the first commit where
 there is no remote, committed or not. Only the checks the change could break
@@ -61,13 +61,13 @@ def cargo(root: Path, *args: str) -> tuple[int, str]:
 def problems(root: Path) -> list[str]:
     touched, deleted = changed_files(root)
     found: list[str] = []
-    if any(p.endswith(".rs") for p in touched) or "xtask/ownership-baseline/state-ledger.txt" in touched:
+    if any(p.endswith(".rs") for p in touched):
         code, out = cargo(root, "xtask", "ownership")
         if code != 0:
             start = out.find("xtask ownership")
             lines = out[start:].splitlines() if start >= 0 else out.splitlines()[-30:]
             lines = [l for l in lines if not l.startswith("error: process")]
-            found.append("`cargo xtask ownership` fails:\n" + "\n".join(lines[:30]) + "\nRun `cargo xtask ownership --update-baseline` if the state change is intended, and give each new field its category.")
+            found.append("`cargo xtask ownership` fails:\n" + "\n".join(lines[:30]) + "\nRun `cargo xtask ownership --update-baseline` if the shared-state change is intended, with a `# reason` line above a new handle's entry in the ratchet's baseline.")
     if any(p.endswith(".md") for p in touched) or deleted:
         code, out = cargo(root, "xtask", "docs")
         if code != 0:
