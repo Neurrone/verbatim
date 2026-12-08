@@ -290,7 +290,6 @@ Shared.effects: Vec<Effect> -- owner
 Shared.told_stack: Stack -- own-outbound-record the profile stack the speech root was last told
 Shared.own: ProcessRun -- configuration Core's own process, given at its start
 Shared.readiness: Readiness -- owner
-Shared.disturbs: bool -- configuration
 Shared.calls: u32 -- owner
 Readiness::Waiting.filtered: bool -- owner
 Readiness::Waiting.hooked: bool -- owner
