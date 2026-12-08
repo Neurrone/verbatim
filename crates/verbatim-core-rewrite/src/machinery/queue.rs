@@ -384,7 +384,7 @@ impl Queue {
         true
     }
 
-    /// What the simulator's check judges the front job's reads by: Core
+    /// What the world-change check judges the front job's reads by: Core
     /// without the waiting line, which a pump exists to run.
     #[cfg(feature = "sim")]
     pub(super) const fn line(&mut self) -> &mut VecDeque<Waiting> {

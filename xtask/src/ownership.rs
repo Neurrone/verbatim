@@ -273,13 +273,13 @@ const HOOK_ALLOWED: [&str; 14] = [
 
 /// What the hook thread's modules and its start-up may not name:
 /// identifiers, matched whole, and paths, matched as written. The private
-/// message ranges and the loops that take or dispatch messages one at a
-/// time are forbidden because the thread's one `GetMessageW` loop handles
-/// no message but `WM_QUIT`: another thread hands it no work, so every
+/// message ranges and the other loops that take messages are forbidden:
+/// the thread's one `GetMessageW` loop dispatches only what its apartment's
+/// hidden COM window is sent, and another thread hands it no work, so every
 /// number it mints is a key's. The start-up in `lib.rs`, around the one
 /// loop in `hook.rs`, may also not name `GetMessageW`, since its one loop
 /// is `hook.rs`'s.
-const HOOK_FORBIDDEN: [&str; 23] = [
+const HOOK_FORBIDDEN: [&str; 22] = [
     "Mutex",
     "RwLock",
     "Condvar",
@@ -295,7 +295,6 @@ const HOOK_FORBIDDEN: [&str; 23] = [
     "SendMessageTimeoutW",
     "PeekMessageW",
     "PeekMessageA",
-    "DispatchMessageW",
     "DispatchMessageA",
     "GetMessageA",
     "MsgWaitForMultipleObjects",

@@ -297,7 +297,7 @@ impl Pressed {
         resumes(self.command.flags.say_all, self.say_all, skim).is_some()
     }
 
-    /// A press of a command no feature has, for a test or the simulator,
+    /// A press of a command no feature has, for a test or a replay,
     /// whose job runs what is pending.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]

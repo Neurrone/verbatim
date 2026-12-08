@@ -459,10 +459,8 @@ fn hook_thread(
 /// direct. From a multithreaded apartment COM would make it on its own host
 /// thread instead: every call would then wait on a call into that thread,
 /// which the hook thread must never do, and it would answer with that
-/// thread's profile. No other apartment calls into this one, so the hook
-/// thread's message loop, which takes messages without dispatching them,
-/// serves no COM call; it is not the pump a single-threaded apartment that
-/// is called into needs.
+/// thread's profile. The hook thread's message loop dispatches the
+/// apartment's messages.
 struct Apartment {
     entered: bool,
 }

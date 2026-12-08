@@ -1,6 +1,6 @@
 # Skeleton
 
-The skeleton is the rewrite's foundation: the processes and their transport, Core's queue, async driver and records, the trace and world capture, the simulator, the scenario format, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It is proved on the prototype slice: focus, a caret key and "run what's pending" (Dickson, 2026-12-06). It carries containment, the guardian, and the lints and unsafe rules from its first commit. Every later phase builds on it; it depends on nothing but the decisions of record.
+The skeleton is the rewrite's foundation: the processes and their transport, Core's queue, async driver and records, the trace and world capture, the whole-run checks, the scenario format, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It is proved on the prototype slice: focus, a caret key and "run what's pending" (Dickson, 2026-12-06). It carries containment, the guardian, and the lints and unsafe rules from its first commit. Every later phase builds on it; it depends on nothing but the decisions of record.
 
 ## Rules that apply
 
@@ -44,7 +44,7 @@ The shells come before the rest of the skeleton's work, which builds on a live f
 
 - [x] Transport: first in, first out pipes with no merge, priority or drop; the listener's coalescing under Core's filters and a window over the held view's `handled`, moved by every message Core sends and by a bare `Ack`, every message obeying the window (Claude, 2026-12-04); liveness judged by any message from the peer, a silent peer probed by a `Ping` with a due (Dickson, 2026-12-04); a peer's end at its pipe's end of file, after every message before it (Claude, 2026-12-04).
 - [x] The Windows `Platform` over the new `Segment`, its text adapter modelled on the outpost's `crates/verbatim-outpost/src/text/fused.rs`, which turns a run of text steps into one remote program.
-- [x] Reader roots and workers: threads hold no state, a worker's arena holds its COM objects, a completion carries its worker generation; executors generic over `Platform` so the simulator runs them.
+- [x] Reader roots and workers: threads hold no state, a worker's arena holds its COM objects, a completion carries its worker generation; executors generic over `Platform` so scenario replay runs them.
 - [x] The listener walks a kept element's ancestors by plain calls, never by a remote program.
 - [ ] Event acceptance as NVDA: which events Core drops before acting on them, NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599), in place of the port marker in `crates/verbatim-core-rewrite/src/machinery/focus.rs`, with the facts it judges held as types that name a missing window or class rather than 0 or an empty string (Dickson, 2026-12-07).
 - [ ] A followed element's events judged by the window NVDA uses: the focus object's own stored window, and the nearest window found again for every other sender, read off the event callback (Dickson, 2026-12-07; `docs/parity/backends.md`, "The window a followed element's events are judged by").
@@ -115,7 +115,7 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
   - [ ] Terminal alignment in less than quadratic time. Test: the wide-row terminal test passes within its stated bounds.
   - [ ] Generated tests and fuzzing at the parsers (X12): each parser has its generated tests and a fuzz target in CI.
 
-### Recorder, trace and simulator
+### Recorder, trace and whole-run checks
 
 - [ ] Logging and latency, designed before the protocol build so its messages carry what they need (Dickson, 2026-12-07): one logging setup for every process, with its files, levels and the defect channel that fails an end-to-end run, and Core's shell writing the reducer's decisions; each announcement carrying its cause's time and one trace id from the key's hook or the event's report through Core and the outpost's reads (with their calls and time) to speech queued and the first audio frame, as the old app's latency ledger does, so that `cargo xtask measure` and `verbatim-inspect latency` run against the rewrite and compare builds stage by stage; each fact recorded once between the logs, the latency record and the trace.
 - [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's root, world capture when wanted (design.md, "World capture", "The trace").
@@ -167,7 +167,7 @@ The prototype is the model's real test. A third change to the design of the queu
 - [ ] The checks and empty roots; the `compile_fail` doctests fail as they must.
 - [x] The model's messages and their parse, with fixtures.
 - [x] Core's driver, queue, `Out` records and held views against scripted fake peers.
-- [x] The simulator over Core with fake peers.
+- [x] Core's whole-run checks: the rig's scripted peers, and scenario replay's leak and run-twice checks, which replaced the simulator over Core with fake peers.
 - [ ] The world server and `Platform`, the listener's and outpost's roots and executors under scenario replay, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
 - [ ] Headless NVDA on the same world, compared step by step.
 - [ ] World capture of mockapp's UI Automation dialog and the Explorer steps, checked against live NVDA captures.

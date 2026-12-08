@@ -17,8 +17,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, VK_LMENU, VK_NUMLOCK, VK_RMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
-    LLKHF_INJECTED, MSG, WM_KEYDOWN, WM_SYSKEYDOWN,
+    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT,
+    LLKHF_EXTENDED, LLKHF_INJECTED, MSG, TranslateMessage, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 
 use verbatim_input::state::{
@@ -101,8 +101,10 @@ fn unix_us() -> u64 {
 /// error) ends it. A low-level hook only fires while its installing thread
 /// pumps messages, and Windows calls the hook procedure from within this
 /// loop's waits, so keys are handled one at a time, in the one order the
-/// thread takes them. The thread takes no other message: any posted to it
-/// is left alone. It runs no other loop while the hook is installed.
+/// thread takes them. The thread's only window is its COM apartment's
+/// hidden one, whose messages are dispatched, as Microsoft requires of a
+/// single-threaded apartment. It runs no other loop while the hook is
+/// installed.
 pub(crate) fn pump_messages() {
     let mut msg = MSG::default();
     loop {
@@ -110,10 +112,14 @@ pub(crate) fn pump_messages() {
         // retrieves messages for this thread, including the posted `WM_QUIT`.
         let result = unsafe { GetMessageW(&raw mut msg, None, 0, 0) };
         // `GetMessageW` returns 0 for WM_QUIT and -1 for an error; both end
-        // the loop. There is no window, so no dispatch is needed.
+        // the loop.
         if result.0 <= 0 {
             break;
         }
+        // SAFETY: `msg` is the message just taken.
+        let _ = unsafe { TranslateMessage(&raw const msg) };
+        // SAFETY: as above; it goes to the apartment's hidden window.
+        unsafe { DispatchMessageW(&raw const msg) };
     }
 }
 

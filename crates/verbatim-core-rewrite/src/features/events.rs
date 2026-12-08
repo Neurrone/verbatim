@@ -6,7 +6,7 @@
 //! `entry!(B => f)`, runs only on a control with behaviour `B`.
 //!
 //! The probe's entries, last in a list, are compiled only for the crate's
-//! tests and the simulator.
+//! tests and the replay.
 
 #[cfg(test)]
 use super::probe;

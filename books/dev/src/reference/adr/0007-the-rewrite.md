@@ -103,7 +103,7 @@ While a job waits for an answer, other inputs arrive, and a value the job read b
   - A late result (an answer to a record's request, a watched event, a time or a speech mark) becomes the job it was given, and a record keeps its ticket, whose drop cancels it even with the job in the line (Claude, 2026-12-05). So each has one path, and a job that runs is still wanted. Queueing a wake that named the record and carried the outcome was rejected: each feature had to work out which of its waits a wake was for.
   - Two monitors keep out-of-turn handlers and are the only writers of their own state, which jobs only read: the terminal monitor, which owns every terminal's model for the terminal's life (Dickson, 2026-12-04), because NVDA reads a terminal on a thread of its own and a read held behind the queue's front would speak output NVDA's cut silences, and from the extensions phase an extension instance's call lane, which only carries its calls, every judgement on Core's facts made in turn (Dickson, 2026-12-04), because a host's read must not wait behind the entry whose hook asked it; the reasons are ADR 0003's (Dickson, 2026-11-16).
 
-So a value a job read before a wait on a reader or on blocking work still holds after it, for every record but a monitor. "Run what's pending" nests as NVDA's pump does: the jobs it runs, run inside the wait, may change any record, and the paused job resumes before anything else (Dickson, 2026-12-04). The simulator's world-change check runs each read a job made before a wait again at its next decision and reports a changed result the job did not read again. The cost is latency for a record's follow-up: an answer or due acts after the entries ahead of it and the front's remaining run, bounded by the front's due, which is what NVDA does for everything it queues; speech timing does not change, since the speech was already a queued job.
+So a value a job read before a wait on a reader or on blocking work still holds after it, for every record but a monitor. "Run what's pending" nests as NVDA's pump does: the jobs it runs, run inside the wait, may change any record, and the paused job resumes before anything else (Dickson, 2026-12-04). The world-change check, run by Core's rig and scenario replay, runs each read a job made before a wait again at its next decision and reports a changed result the job did not read again. The cost is latency for a record's follow-up: an answer or due acts after the entries ahead of it and the front's remaining run, bounded by the front's due, which is what NVDA does for everything it queues; speech timing does not change, since the speech was already a queued job.
 
 Goals served: correctness, one way per pattern, readable feature code (nothing changes at the waits), and size.
 
@@ -129,7 +129,7 @@ Invalid states are unrepresentable across every record. About 43 of the roughly 
 - lifecycle enums for the outpost root and for each of Core's children;
 - the valid-looking values that stood for "missing" at the readers' boundary, each of which gets a named variant.
 
-The cost is more types and nested enums for a reader to learn. Variants multiply fastest in the committed focus, the browse document, `Application` and the speech settings, and each is contained by enums nested inside one feature's module, as each behaviour's facts are. Some invariants that span records stay checked at run time: each is kept by an owner's end, an id checked on arrival, or a simulator invariant, never by a lookup that can silently miss.
+The cost is more types and nested enums for a reader to learn. Variants multiply fastest in the committed focus, the browse document, `Application` and the speech settings, and each is contained by enums nested inside one feature's module, as each behaviour's facts are. Some invariants that span records stay checked at run time: each is kept by an owner's end, an id checked on arrival, or a whole-run check, never by a lookup that can silently miss.
 
 Goals served: correctness and one way per pattern, at some cost to readable feature code and size.
 
@@ -195,7 +195,7 @@ Decided:
 - Whether Core shrinks further is decided later: the review and navigation commands, say-all's commands, the status bar, previous and next command, toasts, and help balloons. It depends on which additions the extension interface needs, and on whether those serve other extensions.
 - Synthesizers, built-in ones included, are extensions, and every synthesizer passes one contract suite.
 - Built-in extensions are in the GPL tier. Each keeps its strings in its own `locale/` folder, as an installed extension does (Claude, 2026-12-03).
-- Extensions are intended to run under wasmtime in the simulator.
+- Extensions are intended to run under wasmtime in scenario replay.
 - Added to scope:
   - MSAA live-region change events.
   - NVDA's handling of particular kinds of window, as extensions where that fits: the month calendar, Delphi, Qt, wxWidgets web views, the HTML Help keyword list, the Internet Explorer engine in HTML Help and other hosts, and Adobe Acrobat. AkelPad is out of scope.
@@ -223,7 +223,7 @@ Five layouts were weighed:
   - Crates stay split by process and tier, and the readers by accessibility API.
   - Core is a small `machinery/` part plus one `features/<area>/` folder per feature, named after the NVDA module it ports. Built-in extensions live in `extensions/builtin/<module>/`.
   - Each feature or module folder holds its code, record, phrases, tests, scenarios, recordings, snapshot and description. The scenario runner finds scenarios by walking folders.
-  - One central `features.rs` declares the enums that features extend, each variant wrapping the feature's own type, in plain hand-written Rust, at 2 to 4 lines per feature (Dickson, 2026-12-04). Registration spread over modules was rejected because it gives unordered, open lists, which suit neither closed enums nor a deterministic simulator. Trait objects with a registration list were rejected because they lose the exhaustive matches that dumps, replay and merging at arrival rely on. A procedural macro generating the enums from one line per feature was rejected: once stages are each feature's own enum and no answer or timer is dispatched by a trait, it would save only those lines, and it hides the enums from search and error messages.
+  - One central `features.rs` declares the enums that features extend, each variant wrapping the feature's own type, in plain hand-written Rust, at 2 to 4 lines per feature (Dickson, 2026-12-04). Registration spread over modules was rejected because it gives unordered, open lists, which suit neither closed enums nor a deterministic replay. Trait objects with a registration list were rejected because they lose the exhaustive matches that dumps, replay and merging at arrival rely on. A procedural macro generating the enums from one line per feature was rejected: once stages are each feature's own enum and no answer or timer is dispatched by a trait, it would save only those lines, and it hides the enums from search and error messages.
   - Terminal reading moves from `verbatim-text` into Core's `features/terminal/`, so the terminal has one home.
 
 The measure replaces a file count. A change is measured by two figures:
@@ -241,7 +241,7 @@ Each layer covers one kind of fact:
 
 - Compile-time checks cover structure.
 - Record tests cover a rule's combinations.
-- The simulator covers Verbatim's own interleavings and failures.
+- Core's rig covers Verbatim's own interleavings and failures, each a scripted sequence, and recordings cover real applications'.
 - Recordings, with their snapshots, cover speech.
 - The real-API matrix covers what Windows and applications answer.
 - Live end-to-end scenarios cover what only a desktop shows.
@@ -320,10 +320,10 @@ These goals rest on measurements not yet made:
 ## Limits
 
 - What is still open is [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md)'s "Open", and the prototype's slice is [the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md)'s.
-- Until the rewrite's shells exist, the new code has no end-to-end coverage. The simulator, the replays and headless NVDA cover it in that period.
+- Until the rewrite's shells exist, the new code has no end-to-end coverage. Core's rig, the replays and headless NVDA cover it in that period.
 - A value read from a monitor, or before "run what's pending", and carried across a wait is not rejected by the compiler.
 - A record's follow-up to an answer or a due waits behind the entries ahead of its job and the front's remaining run, bounded by the front's due, as NVDA's queued callbacks wait.
-- Records and lifecycles that span several records keep some invariants at run time, checked by owner ends, ids and simulator invariants; [the state plan](https://github.com/Neurrone/verbatim/blob/main/docs/porting/state.md) lists each with why it stays.
+- Records and lifecycles that span several records keep some invariants at run time, checked by owner ends, ids and whole-run checks; [the state plan](https://github.com/Neurrone/verbatim/blob/main/docs/porting/state.md) lists each with why it stays.
 - NVDA and Verbatim are recorded in separate runs, so the world NVDA's live speech came from is not the world Verbatim's recording holds; headless NVDA over Verbatim's world must give NVDA's live speech, or the world is not trusted.
 - A recording replays only the application's reaction it recorded. Where a key is blocked that the recording delivered, the rest of that world diverges, and only a live run shows the difference.
 - The real-API matrix's cells against real applications need a desktop session, as the end-to-end jobs do.

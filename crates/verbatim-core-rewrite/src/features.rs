@@ -1,6 +1,6 @@
 //! The one list of what features add to Core
 //! (`docs/design/rewrite/design.md`, "The features list"). The probe,
-//! compiled only for the tests and the simulator, is their stand-in for a
+//! compiled only for the tests and the replay, is their stand-in for a
 //! feature beside the built ones.
 
 pub mod announcement;
@@ -130,7 +130,7 @@ impl Job {
 pub enum CommandName {
     /// An edit field's.
     EditableText(editable_text::Script),
-    /// A test's or the simulator's.
+    /// A test's or a replay's.
     #[cfg(any(test, feature = "sim"))]
     Probe(u8),
 }
@@ -151,7 +151,7 @@ pub struct Features {
 
 impl Features {
     /// What the listener tells Core of: the probe's filters, in the tests
-    /// and the simulator; nothing else yet.
+    /// and the replay; nothing else yet.
     // TODO(port): each kind of event a list has a handler for, but for the
     // processes the settings ignore. Deriving the kinds from the lists makes
     // the listener hear changes across the desktop whose reads the
@@ -209,10 +209,3 @@ entries!(
     Commands,
     EditableText
 );
-
-/// The jobs that change each fact of each feature's record, by which the
-/// simulator finds a value carried across a pump.
-#[cfg(feature = "sim")]
-pub(crate) fn disturbances() -> [Job; 1] {
-    [probe::disturbance().into()]
-}

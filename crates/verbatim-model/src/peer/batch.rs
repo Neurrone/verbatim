@@ -160,7 +160,7 @@ impl Sealed {
         Self(())
     }
 
-    /// One for a test or the simulator. A feature's file that names it fails
+    /// One for a test or a replay. A feature's file that names it fails
     /// the sealing check (`xtask/src/sealing.rs`).
     #[cfg(any(test, feature = "fixtures"))]
     #[must_use]

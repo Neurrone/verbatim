@@ -60,7 +60,7 @@ impl From<&IdRef<Node>> for Thing {
     }
 }
 
-/// Only a test or the simulator asks about an event's element by itself: a
+/// Only a test or a replay asks about an event's element by itself: a
 /// feature reads it with `Cx::read_event`.
 #[cfg(any(test, feature = "sim"))]
 impl From<&IdRef<Token>> for Thing {

@@ -108,7 +108,7 @@ impl Entry for Job {
     }
 }
 
-/// The probe of an item of a watch a test or the simulator opened: its record
+/// The probe of an item of a watch a test or a replay opened: its record
 /// keeps the item's kind and element, as [`told`] does.
 #[cfg(any(test, feature = "sim"))]
 #[must_use]
@@ -257,19 +257,6 @@ pub fn fired() -> Job {
 pub fn spoken(mark: u64) -> Job {
     woken("spoken", Woke::Spoken(mark), move |probe| {
         probe.speech.remove(&mark);
-    })
-}
-
-/// The probe that changes each fact of the record a job may read, which its
-/// filters are not.
-#[cfg(feature = "sim")]
-pub(crate) fn disturbance() -> Job {
-    Job::new("disturbance", |mut cx: Cx| async move {
-        cx.change(|core| {
-            core.features.probe.tell(EventKind::Foreground, None);
-            core.features.probe.elements.clear();
-        });
-        Ok(())
     })
 }
 

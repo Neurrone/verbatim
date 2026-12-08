@@ -15,7 +15,7 @@ use crate::format::{Action, WorldTime};
 use crate::reads::Why;
 use crate::world::World;
 
-/// A time on the simulator's clock, in microseconds since the run started.
+/// A time on the replay's clock, in microseconds since the run started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SimTime(pub u64);
 

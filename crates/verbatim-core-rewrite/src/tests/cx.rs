@@ -104,7 +104,7 @@ fn a_ticket_dropped_in_a_change_ends_its_request_once() {
     assert_eq!(rig.woke(), []);
 }
 
-/// The simulator's checks.
+/// The world-change and decide checks.
 #[cfg(feature = "sim")]
 mod sim {
     use std::time::Duration;

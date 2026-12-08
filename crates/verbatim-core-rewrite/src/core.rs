@@ -128,7 +128,7 @@ impl Core {
     }
 
     /// What became of the running job's key, `None` if the hook held none. Only
-    /// a test or the simulator asks: a job learns it as it sends the key.
+    /// a test or a replay asks: a job learns it as it sends the key.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
     pub fn key_state(&self) -> Option<crate::KeyState> {

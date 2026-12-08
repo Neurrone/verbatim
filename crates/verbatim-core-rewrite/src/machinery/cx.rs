@@ -45,7 +45,7 @@ pub trait Readable: Send + 'static {}
 #[cfg(not(feature = "sim"))]
 impl<T: Send + 'static> Readable for T {}
 
-/// What a job may read from Core's records. The simulator compares its text
+/// What a job may read from Core's records. The world-change check compares its text
 /// with that of what the same read finds later, since references cannot be
 /// compared.
 #[cfg(feature = "sim")]
@@ -182,7 +182,7 @@ impl Cx {
 
     /// Reads a fact of Core's records. `read` captures nothing. A job that
     /// reads the fact again after a wait gives the same function by name,
-    /// since the simulator takes each closure written for another fact.
+    /// since the world-change check takes each closure written for another fact.
     #[track_caller]
     pub fn read<T: Readable, F: Fn(&Core) -> T + Copy + 'static>(&self, read: F) -> T {
         const { captures_nothing::<F>() }
@@ -194,7 +194,10 @@ impl Cx {
     #[track_caller]
     #[cfg_attr(
         not(feature = "sim"),
-        expect(clippy::needless_pass_by_value, reason = "the simulator keeps it")
+        expect(
+            clippy::needless_pass_by_value,
+            reason = "the world-change check keeps it"
+        )
     )]
     pub fn read_for<A, T, F>(&self, read: F, of: A) -> T
     where
@@ -215,7 +218,7 @@ impl Cx {
 
     /// Decides from the fact of Core's records that `of` names, at the job's
     /// first turn, before any wait: what it gives is the job's own input from
-    /// then on, as its entry's data is, so the simulator's world-change check
+    /// then on, as its entry's data is, so the world-change check
     /// does not log it (design.md, "Core's queue and its async rules", rule
     /// 4). A decision after a wait is a defect.
     #[track_caller]
@@ -349,7 +352,7 @@ impl Cx {
     }
 
     /// Has Core's shell run `peer`, unless Core wants it run already. Only a
-    /// test or the simulator does: a question runs the reader it goes to.
+    /// test or a replay does: a question runs the reader it goes to.
     #[cfg(any(test, feature = "sim"))]
     pub fn serve(&mut self, peer: Peer) {
         self.with(true, |shared| shared.run_peer(peer));
@@ -394,8 +397,8 @@ impl Cx {
     /// Watches `node` for the events of `group`, each of which becomes the job
     /// that `each` gives. The watch lasts until its ticket is dropped. When it
     /// ends before, as when the node is gone, that is logged, and nothing more
-    /// comes. Only the focus's commit watches in the product: a test or the
-    /// simulator watches with this.
+    /// comes. Only the focus's commit watches in the product: a test or a
+    /// replay watches with this.
     #[cfg(any(test, feature = "sim"))]
     pub fn watch<J: Into<Job>>(
         &mut self,

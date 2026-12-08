@@ -1268,7 +1268,7 @@ impl crate::Core {
         &self.focus
     }
 
-    /// Commits a focus no reader read, for a test or the simulator: a line of
+    /// Commits a focus no reader read, for a test or a replay: a line of
     /// one entry in `window`, with no identity and nothing read, found as the
     /// node with its watch's ticket or not found. The last focus accepted is
     /// left as it was.
@@ -1679,7 +1679,7 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
         {
             pumped = true;
             cx.run_watch_pending(watch).await;
-            // Read again by the same function, so the simulator's check
+            // Read again by the same function, so the world-change check
             // takes it as read after the pump.
             if cx.read(pumped_watch).map(|(_, now)| now) != Some(walked_at) {
                 continue;
@@ -1995,22 +1995,6 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
     };
     commit_and_run(cx, NodeFound::Node(node), commit).await;
     Ok(())
-}
-
-/// The job that moves the committed focus, by which the simulator finds a
-/// focus handle carried across a pump: a fixture commit, not found, in the
-/// committed focus's window, so a handle read before names an older commit.
-#[cfg(feature = "sim")]
-pub(crate) fn disturbance() -> features::Job {
-    let job = crate::probe::Job::new("focus disturbance", |mut cx: Cx| async move {
-        cx.change(|core| {
-            if let Some(window) = core.focus.window().cloned() {
-                core.commit_focus_fixture(None, window);
-            }
-        });
-        Ok(())
-    });
-    job.into()
 }
 
 // So a waiting focus job, and what a reaction is lent, hold no `Cx`.

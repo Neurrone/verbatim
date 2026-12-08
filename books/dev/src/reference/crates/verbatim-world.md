@@ -1,6 +1,6 @@
 # verbatim-world
 
-The world server: it answers accessibility reads from a recorded world at a simulated time. The rewrite's simulator links it, and a harness that runs NVDA headless loads it through its C interface, so both readers meet one implementation of Windows' semantics. It is platform-neutral, holds only original code, and depends on no other Verbatim crate. What it is for is in the rewrite's design ([The replayed Windows](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#the-replayed-windows)).
+The world server: it answers accessibility reads from a recorded world at a simulated time. Scenario replay links it, and a harness that runs NVDA headless loads it through its C interface, so both readers meet one implementation of Windows' semantics. It is platform-neutral, holds only original code, and depends on no other Verbatim crate. What it is for is in the rewrite's design ([The replayed Windows](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#the-replayed-windows)).
 
 ## The world
 

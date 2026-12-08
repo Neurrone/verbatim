@@ -1,5 +1,5 @@
 //! The world server: one implementation that answers accessibility reads
-//! from a recorded world at a simulated time. A simulator links it, and a
+//! from a recorded world at a simulated time. Scenario replay links it, and a
 //! harness in another language loads it through the C interface ([`c`]),
 //! so every reader replayed over a world meets the same Windows.
 //!

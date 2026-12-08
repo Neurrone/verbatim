@@ -317,7 +317,7 @@ impl PlanFault {
     }
 }
 
-/// A defect of Core's own, on which the simulator fails a run.
+/// A defect of Core's own, on which a test or a replay fails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Defect {
     /// A job waited on something other than its context; it was ended.
@@ -361,9 +361,6 @@ pub(super) struct Shared {
     /// Whether Core has said it is ready, and the facts of its readiness
     /// that only an input gives.
     readiness: Readiness,
-    /// Whether what jobs have read is changed as each pumps.
-    #[cfg(feature = "sim")]
-    disturbs: bool,
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
@@ -515,8 +512,6 @@ impl Driver {
                 filtered: false,
             },
             #[cfg(feature = "sim")]
-            disturbs: false,
-            #[cfg(feature = "sim")]
             calls: 0,
         };
         shared.core.peers.served(Peer::UnassignedOutpost, now);
@@ -622,14 +617,6 @@ impl Driver {
     #[must_use]
     pub fn next_due(&self) -> Option<Time> {
         self.core().timers.next()
-    }
-
-    /// Has each pump also run a job that changes what the pumping one read.
-    #[cfg(feature = "sim")]
-    #[must_use]
-    pub fn disturbing(self) -> Self {
-        self.cx.shared.borrow_mut().disturbs = true;
-        self
     }
 
     /// Takes `input` at `now`, and runs what it lets run.
@@ -1533,6 +1520,18 @@ impl Shared {
         integrity: Integrity,
         taken: Child,
     ) {
+        // What waited for the opening child moves to the outpost taken; with
+        // none, the taken outpost goes back to the pool, its open pipe kept.
+        let Some((
+            _,
+            Child {
+                state: ChildState::Starting { requests, .. },
+                ..
+            },
+        )) = self.core.links.remove(opening)
+        else {
+            return self.core.links.start(Peer::UnassignedOutpost, taken);
+        };
         let Child { generation, state } = taken;
         let ChildState::Up {
             link,
@@ -1546,16 +1545,6 @@ impl Shared {
                 .core
                 .links
                 .start(Peer::UnassignedOutpost, Child { generation, state });
-        };
-        let Some((
-            _,
-            Child {
-                state: ChildState::Starting { requests, .. },
-                ..
-            },
-        )) = self.core.links.remove(opening)
-        else {
-            return;
         };
         let (assigned, written) = unassigned.assign(generation, run, integrity);
         self.effects.push(written);

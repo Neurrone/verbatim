@@ -11,8 +11,6 @@ use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{AbortedBy, Answers, CancelReason, RequestNumber, Time, Unanswered};
 
 use super::{Decision, Defect, Driver, Effect, PlanFault, Shared};
-#[cfg(feature = "sim")]
-use crate::features;
 use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
@@ -27,7 +25,7 @@ use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::after;
 use crate::machinery::work::{ShellWork, WorkDone};
 
-/// How many calls jobs may make in one step before the simulator takes it for
+/// How many calls jobs may make in one step before the `sim` build takes it for
 /// endless.
 #[cfg(feature = "sim")]
 const MOST_CALLS: u32 = 10_000;
@@ -390,12 +388,6 @@ impl Shared {
     /// The front job is about to pump.
     fn before_pause(&mut self) {
         self.judge_reads(Reads::stopped);
-        if self.disturbs {
-            for job in features::disturbances() {
-                self.queue(job);
-            }
-            self.queue(crate::machinery::focus::disturbance());
-        }
     }
 
     /// Counts a job's call, to fail a step that never ends.

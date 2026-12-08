@@ -1,4 +1,4 @@
-//! The simulator's world-change check: what the running job read, and
+//! The world-change check: what the running job read, and
 //! whether it has changed since (`docs/design/rewrite/design.md`, "Core's
 //! queue and its async rules", rule 4).
 
