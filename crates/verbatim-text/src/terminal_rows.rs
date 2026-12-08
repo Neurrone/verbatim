@@ -2519,9 +2519,9 @@ fn map_anchor(
         row = row.saturating_sub(1);
     };
     match found {
-        Some(to) => match usize::try_from(to) {
-            Ok(to) if to < rows.len() => anchor_at(rows, to, anchor.column),
-            _ => Some(Anchor { row: to, ..anchor }),
+        Some(to) => match placed(to) {
+            Placed::Row(row) if row < rows.len() => anchor_at(rows, row, anchor.column),
+            Placed::Row(_) | Placed::Above => Some(Anchor { row: to, ..anchor }),
         },
         None => next
             .caret
