@@ -566,8 +566,10 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>
 
 #[cfg(test)]
 mod tests {
-    use verbatim_core_rewrite::InUse;
-    use verbatim_model::WindowHandle;
+    use verbatim_core_rewrite::{InUse, Input};
+    use verbatim_model::peer::RequestNumber;
+    use verbatim_model::peer::{PeerGeneration, ProcessRun};
+    use verbatim_model::{Pid, WindowHandle};
     use verbatim_process::arguments::OutpostOptions;
     use verbatim_process::held::IgnoredProcesses;
 
@@ -602,5 +604,45 @@ mod tests {
             .expect("Core's inbox takes it");
         let error = crate::Shell::wait(&mut shell).expect_err("Core's wait fails");
         assert_eq!(error.to_string(), "the I/O thread's wait failed");
+    }
+
+    /// The generation the tests open for.
+    const GENERATION: PeerGeneration = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
+
+    /// What the shell's `Open` of this test's own process steps, with it
+    /// ignored or not.
+    fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
+        let launcher =
+            Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
+        let shell = CoreShell::start(launcher, ignored, NoWindows).expect("the shell starts");
+        let pid = std::process::id();
+        let read = verbatim_win32::process::read_process(pid);
+        let verbatim_win32::process::ProcessRead::Running { created, .. } = read else {
+            panic!("this process reads as {read:?}");
+        };
+        let run = ProcessRun {
+            pid: Pid(pid),
+            created,
+        };
+        shell.open(GENERATION, run)
+    }
+
+    /// A process the harness names to ignore is never opened: its `Open`
+    /// steps `Unopened`, the `Gone` path, while the same process not
+    /// ignored is opened with its integrity level
+    /// (`docs/design/protocol.md`, change 5).
+    #[test]
+    fn an_ignored_programs_open_is_unopened() {
+        let ignored = IgnoredProcesses::hold([Pid(std::process::id())]);
+        let unopened = opened(ignored);
+        assert!(
+            matches!(unopened, Input::Unopened(GENERATION)),
+            "{unopened:?}"
+        );
+        let open = opened(IgnoredProcesses::default());
+        assert!(
+            matches!(open, Input::Opened(GENERATION, run, _) if run.pid == Pid(std::process::id())),
+            "{open:?}"
+        );
     }
 }
