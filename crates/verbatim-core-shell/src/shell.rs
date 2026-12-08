@@ -118,9 +118,12 @@ pub enum Woken {
 pub enum Writer {
     /// Its pipe, on Core's port.
     Pipe(PipeWriter),
-    /// Its pipe's end could not join Core's port: it was dropped, and the
-    /// child's pipe taken as ended.
-    Unjoined,
+    /// No pipe to write: its end could not join Core's port, and the
+    /// child's pipe was taken as ended, or a write to it failed, and its
+    /// failed writer, which holds no write, was dropped. Each later
+    /// message is dropped, since the child's end reaches the driver by its
+    /// pipe's read end.
+    Broken,
 }
 
 impl Settles for Writer {
@@ -135,7 +138,27 @@ impl Settles for Writer {
             Self::Pipe(writer) => {
                 matches!(writer.state(), WriterState::Closed | WriterState::Failed)
             }
-            Self::Unjoined => true,
+            Self::Broken => true,
+        }
+    }
+}
+
+/// Writes `frame` to a child's writer. A write that fails leaves it
+/// `Broken`, so that no message is given to a failed writer, which would
+/// take it for a defect of Core's.
+fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
+    let Writer::Pipe(pipe) = writer else {
+        return;
+    };
+    match pipe.send(frame) {
+        // `Ended` is logged as a defect by the writer: the table gives no
+        // closed writer.
+        Ok(()) | Err(Unsent::Ended) => {}
+        // The pipe's end, read by the I/O thread, is the one path by
+        // which the child's end reaches the driver.
+        Err(Unsent::Failed(error)) => {
+            tracing::debug!(?generation, %error, "a write to a child failed");
+            *writer = Writer::Broken;
         }
     }
 }
@@ -258,16 +281,7 @@ impl<W: Windows> CoreShell<W> {
             }
         };
         match self.table.writer(generation) {
-            Some(Writer::Pipe(writer)) => match writer.send(frame) {
-                // `Ended` is logged as a defect by the writer.
-                Ok(()) | Err(Unsent::Ended) => {}
-                // The pipe's end, read by the I/O thread, is the one path by
-                // which the child's end reaches the driver.
-                Err(Unsent::Failed(error)) => {
-                    tracing::debug!(?generation, %error, "a write to a child failed");
-                }
-            },
-            Some(Writer::Unjoined) => {}
+            Some(writer) => write(writer, generation, frame),
             None => {
                 tracing::error!(target: DEFECT_TARGET, ?generation,
                     "a message for a child with no open pipe");
@@ -350,7 +364,7 @@ impl<W: Windows> CoreShell<W> {
             Ok(file) => Writer::Pipe(PipeWriter::new(file)),
             Err(error) => {
                 tracing::warn!(?generation, %error, "a child's pipe could not join Core's port");
-                Writer::Unjoined
+                Writer::Broken
             }
         };
         let joined = matches!(writer, Writer::Pipe(_));
@@ -409,15 +423,18 @@ impl<W: Windows> CoreShell<W> {
     fn complete(&mut self, completion: &Completion) {
         let owner = self.table.owner(|writer| match writer {
             Writer::Pipe(writer) => writer.owns(completion),
-            Writer::Unjoined => false,
+            Writer::Broken => false,
         });
-        let Some((generation, Writer::Pipe(writer))) = owner else {
+        let Some((generation, slot)) = owner else {
             tracing::error!(target: DEFECT_TARGET, key = completion.key,
                 "a completion for no child's pipe");
             return;
         };
-        if let Err(error) = writer.complete(completion) {
+        if let Writer::Pipe(writer) = slot
+            && let Err(error) = writer.complete(completion)
+        {
             tracing::debug!(?generation, %error, "a write to a child failed");
+            *slot = Writer::Broken;
         }
         self.table.settle(generation);
     }
@@ -566,6 +583,48 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>
 
 #[cfg(test)]
 mod tests {
+    /// Counts the events logged on the defect target.
+    struct Defects(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == verbatim_model::DEFECT_TARGET {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// A child's pipe that breaks: the first write fails, and every later
+    /// one is dropped with no defect, since the child's end reaches the
+    /// driver by its pipe's read end (`Unsent::Ended` is a defect only
+    /// after Core closed the pipe, which the table refuses).
+    #[test]
+    fn a_broken_pipe_takes_later_writes_with_no_defect() {
+        use tracing_subscriber::layer::SubscriberExt;
+        use verbatim_process::overlapped::{End, Flow, pipe};
+        let count = std::sync::Arc::default();
+        let subscriber =
+            tracing_subscriber::registry().with(Defects(std::sync::Arc::clone(&count)));
+        let mut port = RootPort::<()>::new().expect("a port");
+        let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let mut writer = Writer::Pipe(PipeWriter::new(port.associate(ours).expect("joined")));
+        drop(theirs);
+        let generation = PeerGeneration(verbatim_model::peer::RequestNumber(
+            std::num::NonZeroU64::MIN,
+        ));
+        tracing::subscriber::with_default(subscriber, || {
+            for _ in 0..2 {
+                super::write(&mut writer, generation, vec![0; 8]);
+            }
+        });
+        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert!(writer.settled(), "a failed writer holds no write");
+    }
+
     use verbatim_core_rewrite::{InUse, Input};
     use verbatim_model::peer::RequestNumber;
     use verbatim_model::peer::{PeerGeneration, ProcessRun};
@@ -573,7 +632,7 @@ mod tests {
     use verbatim_process::arguments::OutpostOptions;
     use verbatim_process::held::IgnoredProcesses;
 
-    use super::{CoreShell, ToCore};
+    use super::{CoreShell, PipeWriter, RootPort, Settles, ToCore, Writer};
     use crate::launch::Launcher;
     use crate::windows::Windows;
 

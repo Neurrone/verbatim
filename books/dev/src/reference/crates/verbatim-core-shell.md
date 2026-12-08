@@ -72,8 +72,10 @@ step's, as a `Say` after a `Cut` meant to stop it would. These are
   Windows reports hung, a ghost taken as the window it stands for, is not
   written and is answered `RefusedHung`. Otherwise the message is encoded
   and given to the child's `PipeWriter`. A failed write is logged and
-  nothing else: the pipe's end, which the I/O thread reads, is the one
-  path by which a child's end reaches the driver.
+  leaves the entry's writer `Broken`, which drops every later message
+  unwritten, so a message after a broken pipe is no defect: the pipe's
+  end, which the I/O thread reads, is the one path by which a child's end
+  reaches the driver.
 - `Launch(generation, kind)`: a launch thread makes the child's two
   overlapped pipes of `EVENT_PIPE_BUFFER`, its job, with the 200 MB memory
   cap and no kill on close (`verbatim_process::launch_kept`), and its log
