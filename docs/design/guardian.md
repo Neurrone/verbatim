@@ -77,7 +77,7 @@ One Verbatim runs per user and session, and its guardian holds the session's **i
 
 - **The name is `\\.\pipe\Verbatim-<session id>-<user SID>`.** Pipe names are one list for the whole system ([Pipe Names](https://learn.microsoft.com/en-us/windows/win32/ipc/pipe-names)), so the session id (`ProcessIdToSessionId`) and the user's SID make it one per user and session; a copy under another account, such as the secure desktop's in the installation phase, has its own.
 - **The guardian creates it with `FILE_FLAG_FIRST_PIPE_INSTANCE` and one instance.** "If you attempt to create multiple instances of a pipe with this flag, creation of the first instance succeeds, but creation of the next instance fails with `ERROR_ACCESS_DENIED`" ([`CreateNamedPipeW`](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-createnamedpipew)), so exactly one of any number of launches creates it. Reason: creation is the atomic test-and-take that a mutex gave, with no second object to keep in step.
-- **The guardian holds it until its process ends**, never closing it earlier. "An instance of a named pipe is always deleted when the last handle to the instance of the named pipe is closed" (the same page), so the name frees exactly when the guardian ends, whether it exits, crashes or is terminated, and no launch can take it while the guardian's generation lives. Reason: the name's lifetime is its holder's, with no creator separate from the holder.
+- **The guardian holds it until its process ends**, never closing it earlier. "An instance of a named pipe is always deleted when the last handle to the instance of the named pipe is closed" (the same page), and "an instance of a named pipe may have more than one handle associated with it" (the same page): a client's handle is one too. So a launch closes its own handle before it waits for the holder's exit (section 3.3), and the guardian's is then the instance's last handle: the name frees when the guardian ends, whether it exits, crashes or is terminated, and no launch can take it while the guardian's generation lives. Reason: the name's lifetime is its holder's, with no creator separate from the holder.
 - **One instance, so one request at a time.** A launch finding it connected gets `ERROR_PIPE_BUSY` ([Named Pipe Client](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-client)).
 - **Its security descriptor** grants read and write to the guardian's user only, and its SACL carries a mandatory label at the guardian's own integrity level with `SYSTEM_MANDATORY_LABEL_NO_WRITE_UP` and `SYSTEM_MANDATORY_LABEL_NO_READ_UP`: "A principal with a lower mandatory level than the object cannot write to the object" and "cannot read the object" ([`SYSTEM_MANDATORY_LABEL_ACE`](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-system_mandatory_label_ace)). So a lower-integrity process can neither send a request nor read an answer, and cannot stop a higher-integrity Verbatim through it. It is created with `PIPE_REJECT_REMOTE_CLIENTS`, "Connections from remote clients are automatically rejected" (`CreateNamedPipeW`). The build's tests show a lower-level launch refused, since that the creator may label its object at its own level is taken from [Mandatory Integrity Control](https://learn.microsoft.com/en-us/windows/win32/secauthz/mandatory-integrity-control) ("objects you create receive your integrity level") rather than stated for an explicit label.
 - **The answer goes back on the connection that asked**, so it reaches only the launch that asked, and a launch that dies takes its connection, and any answer to it, with it. Reason: no answer outlives its request, so none can answer a later one.
@@ -93,7 +93,7 @@ The guardian's instance pipe is one value, `Instance` (section 13):
 - `Asked { deadline }`: the request read is decided by the phase (section 3.3), into `Declined` or `HandingOver`.
 - `Declined { deadline }`: the answer is written, and the guardian waits for the launch to close its end.
 - At the launch's close, a failed read, or the deadline, from `Asked` or `Declined`, it calls `DisconnectNamedPipe` and `ConnectNamedPipe` again, which the reuse of an instance requires (the same page), and is `Listening`. Reason: the deadline bounds a launch that connects and never writes or never closes, so one stuck launch cannot hold the one instance; it is acted on when it passes, as the disconnect.
-- `HandingOver`: after `Replacing`, the connection is kept with a read pending until the guardian exits, so the guardian sees the launch's death in order (section 3.3). Its break makes it `Listening` again.
+- `HandingOver { launch }`: before it answers `Replacing`, the guardian reads the launch's pid with `GetNamedPipeClientProcessId`, documented for a handle `CreateNamedPipe` made ([`GetNamedPipeClientProcessId`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientprocessid)), opens it for `SYNCHRONIZE`, and keeps it only if it was created before the connection, as a launch checks its holder. It then disconnects and does not listen again, so the launch's close leaves nothing to delete but the guardian's handle, and a later launch's open fails by one of step 2's paths. The launch's process handle is in the guardian's wait, so the guardian sees the launch's death in order (section 3.3); its exit makes the instance `Listening` again. A launch whose process cannot be opened is answered `Declined`, since its death could not be seen.
 
 ### 3.3 Launch rules
 
@@ -108,7 +108,7 @@ A launch, in order:
 3. **Learn the holder's process.** It reads the server's pid with `GetNamedPipeServerProcessId` on its handle, opens the process for `SYNCHRONIZE`, `PROCESS_TERMINATE` and `PROCESS_QUERY_LIMITED_INFORMATION`, and keeps the handle only if the process's creation time is before the recorded time, since a pid freed after the open can only name a process made later. Microsoft's page describes its handle as one `CreateNamedPipe` made ([`GetNamedPipeServerProcessId`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid)), so the build's first test is this call on a client's handle; if the pid cannot be had, the launch still asks, but cannot end an unresponsive holder (step 5).
 4. **Ask.** It writes `Replace` and reads the answer:
    - `Declined`: it logs that a Verbatim is starting and exits.
-   - `Replacing`: it waits on the holder's process handle; at its exit, it starts again at step 1, its crash count at zero.
+   - `Replacing`: it closes its pipe handle, since `Answer::Replacing` consumes its `Client`, so it holds only the holder's process handle; it waits on that, and at the holder's exit starts again at step 1, its crash count at zero. Reason: a handle it kept would keep the old instance alive past the old guardian, and its own create at step 1 would fail.
    - The connection closed with no answer: the holder ended, or dropped a request it was too slow to read; it starts again at step 1.
 5. **An unresponsive holder.** If neither an answer and then the holder's exit come within the replacing limit (section 12), the launch terminates the holder, whose kill-on-close job ends everything left, waits 2 seconds for its exit, and starts again at step 1. A holder it cannot end, or holds no handle to, gets NVDA's message box that the running copy could not be ended, and the launch exits.
 
@@ -118,7 +118,7 @@ The running guardian decides `Replace` by its phase (section 8 names the phases)
 - **Running**: `Replacing`, and the instance is `HandingOver`. It sets `stop_replaced` and becomes `Stopping { then: Restart }`, the restart uncounted: Core stops with no exit sound, closes its children's pipes and exits, and the guardian waits out the generation (section 7).
 - **Stopping, ending a dead generation, or awaiting the end of the session**: `Replacing`, and the instance is `HandingOver`; the phase is unchanged.
 
-One rule decides at a generation's end (Claude, 2026-12-08): while the instance is `HandingOver`, the guardian clears the screen reader flag and exits, whatever the phase's `then`; otherwise it does what `then` says. So whether a launch is taking over is the instance's fact alone, and what to do if none does is the phase's alone. If the `HandingOver` connection breaks before the guardian exits, the launch that asked has died; the instance is `Listening` again, and the phase's `then` holds: after a replacement from `Running`, a new Core, uncounted. A launch that dies after the guardian has exited leaves no Verbatim, as any crash at start does.
+One rule decides at a generation's end (Claude, 2026-12-08): while the instance is `HandingOver`, the guardian clears the screen reader flag and exits, whatever the phase's `then`; otherwise it does what `then` says. So whether a launch is taking over is the instance's fact alone, and what to do if none does is the phase's alone. If the launch's process exits while `HandingOver`, the launch that asked has died; the instance is `Listening` again, and the phase's `then` holds: after a replacement from `Running`, a new Core, uncounted. A launch that dies after the guardian has exited leaves no Verbatim, as any crash at start does.
 
 So every old process is gone before the new Core starts: the name frees only at the old guardian's end, which comes after its generation's (section 7).
 
@@ -127,18 +127,22 @@ So every old process is gone before the new Core starts: the name frees only at 
 - **Two launches at once, none running.** Both create; exactly one succeeds. The other opens it, or waits while it is busy, and asks; the new guardian is `Starting` and declines. One Verbatim.
 - **Two launches while one runs.** The first connects and is told `Replacing`; the second gets `ERROR_PIPE_BUSY` and waits. At the old guardian's end both start again at step 1: one creates, and the other's request reaches a `Starting` guardian and is declined. One Verbatim, a new one.
 - **A launch while the guardian changes phase.** The guardian's one thread takes the request and the phase change in some order from its one wait, and decides by the phase it holds at the request's turn; either order is a reachable answer, and no answer is read between two writes.
-- **A launcher dying mid-request.** Before the request is read, the read fails and the guardian listens again. After `Declined`, the write or the read fails and it listens again. After `Replacing`, the `HandingOver` connection breaks, and the phase's `then` restarts Core once the generation is gone. No answer is left for a later launch.
+- **A launcher dying mid-request.** Before the request is read, the read fails and the guardian listens again. After `Declined`, the write or the read fails and it listens again. After `Replacing`, its process's exit, in the guardian's wait, ends `HandingOver`, and the phase's `then` restarts Core once the generation is gone. No answer is left for a later launch.
 - **A medium and an elevated launch.** Medium running and an elevated launch: the elevated launch may write to a medium object, so it asks and replaces it. Elevated running and a medium launch: the medium open fails with `ERROR_ACCESS_DENIED`, and the launch logs why and exits. Both at once with none running: whichever creates first runs, and an elevated launch that loses declines as any other.
-- **The creator exiting.** The creator is the holder, and the name frees at its end; there is no namespace to outlive or orphan.
+- **The creator exiting.** The creator is the holder, and the launch it answered `Replacing` has closed its handle, so the instance is deleted with the holder and the launch's create at step 1 succeeds.
 
 ### 3.5 The end of the session
 
 The guardian owns a **hidden top-level window**, because a message-only window "does not receive broadcast messages" ([Window Features](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features)). It raises the screen reader flag at its start and clears it at its exit, and takes over `crates/verbatim-app/src/screen_reader_flag.rs`'s reading of `WM_ENDSESSION`, which reads only `wParam` today. Its session mark is one value, `Going | MayEnd`:
 
-- **`WM_QUERYENDSESSION`**: it answers yes and becomes `MayEnd`. While `MayEnd`, a Core exit is neither counted nor restarted: its generation is waited out (section 7) and the guardian awaits the session.
+The mark is the one record that the session may be ending; nothing else holds it. It is read twice: at Core's exit, where a crash while `MayEnd` is not counted, and at a generation's end, where `MayEnd` turns a `Restart` into `AwaitingSession`.
+
+- **`WM_QUERYENDSESSION`**: it answers yes and becomes `MayEnd`. While `MayEnd`, a Core exit is not counted, and its generation is waited out (section 7); at the generation's end the guardian awaits the session instead of starting a Core.
 - **`WM_ENDSESSION` with `wParam` true and `ENDSESSION_CLOSEAPP` clear in `lParam`**: the session is ending; "the session can end any time after all applications have returned from processing this message" ([`WM_ENDSESSION`](https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession)). It clears the flag and exits, whether or not Core still runs; kill-on-close ends the generation.
 - **`WM_ENDSESSION` with `wParam` true and `ENDSESSION_CLOSEAPP` set**: Restart Manager is closing it, "when the application is using a file that needs to be replaced, when it must service the system, or when system resources are exhausted", and "the application must shut down" (the same page, which says to test `lParam` "using a bit-wise operation"). It sets `stop_quit`, becomes `Stopping { then: Exit }`, waits out the generation and exits. "The application will be restarted if it has registered for restart using the `RegisterApplicationRestart` function" (the same page), so the guardian registers at its start with `RESTART_NO_CRASH`, `RESTART_NO_HANG` and `RESTART_NO_REBOOT`, leaving only the restart after an update; the system restarts it only "if it has been running for a minimum of 60 seconds" ([`RegisterApplicationRestart`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-registerapplicationrestart)) (Claude, 2026-12-08). Reason: a screen reader closed for an update must come back by itself, since its user may have no other way to start it.
-- **`WM_ENDSESSION` with `wParam` false**: the end was cancelled. It becomes `Going`; if it was awaiting the session, it starts a new Core, uncounted, because Windows ended the last one, once the generation is gone.
+- **`WM_ENDSESSION` with `wParam` false**: the end was cancelled. It becomes `Going`; if it is `AwaitingSession`, it starts a new Core, uncounted, because Windows ended the last one; if a generation is still ending, its `then` decides at its end, now reading `Going`.
+
+A crash just before a sign-out: Core crashes while the mark is `Going`, the crash is counted, and the phase becomes `Ending { then: Restart }`. `WM_QUERYENDSESSION` then makes the mark `MayEnd`. At the generation's end the guardian reads the mark, finds `MayEnd`, and becomes `AwaitingSession`, so no Core starts during the sign-out; `WM_ENDSESSION` then ends the guardian, or, cancelled, starts the Core.
 
 ## 4. The Core page
 
@@ -205,10 +209,10 @@ So a new Core never meets an old child, and no hold, event or table about old ch
 
 **The guardian's phase** is one value, `Phase` (section 13), and each exit is judged by it:
 
-- `Starting` and `Running`: an `Ended(Stopped)` is a quit from Core's menu or the control plane: `then` is `Exit`. `Ended(StartFailed)`: Verbatim fails to start: `Exit`, with no restart. Any other exit, while the session mark is `Going`, counts a crash in the breaker as it is taken: `Restart`, or `Exit` on the third. While `MayEnd`, any exit is `AwaitSession` (section 3.5).
+- `Starting` and `Running`: an `Ended(Stopped)` is a quit from Core's menu or the control plane: `then` is `Exit`. `Ended(StartFailed)`: Verbatim fails to start: `Exit`, with no restart. Any other exit, while the session mark is `Going`, counts a crash in the breaker as it is taken: `Restart`, or `Exit` on the third. While `MayEnd`, an exit is not counted, and `then` is `Restart`; the mark is read again at the generation's end (section 3.5).
 - `Stopping { then }`, entered as the guardian sets a stop event: any exit, whatever its code, keeps the `then` set when the stop was: `Exit` for a quit, `Restart` for a replacement, which counts nothing. Reason: a crash racing the stop is still an end the guardian asked for, so it is not counted, and no Core starts that the next launch would kill.
-- `Ending { then }`: Core gone and its generation waited out (section 7); at its end, the rule of section 3.3 decides, and then the guardian exits, starts a new Core, or is `AwaitingSession`.
-- `AwaitingSession`: the generation gone while `MayEnd`; `WM_ENDSESSION` decides (section 3.5).
+- `Ending { then }`: Core gone and its generation waited out (section 7). At its end, in order: while the instance is `HandingOver`, the guardian exits (section 3.3); on `Exit`, it exits; on `Restart`, it reads the session mark, and starts a new Core while `Going`, or is `AwaitingSession` while `MayEnd`.
+- `AwaitingSession`: a restart held at a generation's end while `MayEnd`; `WM_ENDSESSION` decides (section 3.5).
 
 **The restart breaker** counts abnormal exits over 120 seconds, NVDA's window:
 
@@ -264,12 +268,12 @@ The guardian, and what it adds to Core's shell, take the shell's patterns: a lif
 In the guardian's crate, `verbatim-guardian`:
 
 - **`Phase`**: `Starting { core: CoreRun, deadline }`, `Running { core: CoreRun }`, `Stopping { core: CoreRun, deadline, then: Then }`, `Ending { generation: DeadGeneration, then: Then }`, `AwaitingSession`. `CoreRun` holds Core's process handle, the Core page's view, Core's events and the three `StampWatch`es, so a phase with no Core holds none of them.
-- **`Then`**: `Restart`, `Exit`, `AwaitSession`: what the guardian does at the generation's end if no launch is taking over (section 3.3). A crash is counted in the breaker as Core's exit is taken, so `Then` carries no count.
+- **`Then`**: `Restart`, `Exit`: what the guardian does at the generation's end if no launch is taking over (section 3.3), the session mark read then. A crash is counted in the breaker as Core's exit is taken, so `Then` carries no count.
 - **`Breaker`**: the times of the abnormal exits within its 120-second window; the next start's arguments are read from it.
 - **`StampWatch`**, one per busy stamp: `Idle`, `Busy { value, since }`, `Confirming { value, wake: First | Second }`. Whether `woke` is in the wait is read from the three, never stored.
 - **`DeadGeneration`**: the job's handle and its wait, **`GenerationWait`**: `CoreExiting { core, bound }`, after the guardian terminated Core at a hang; `Clean { deadline, watched: Watched }`; `Terminated { bound, watched: Watched }`. `Watched` holds at most 56 process handles and the pids still to open. Its end is the only maker of `GenerationGone`.
 - **`Session`**: `Going`, `MayEnd`.
-- **`Instance`**, beside the pipe's handle and event: `Listening(Pending)`, `Asked { read: Pending, deadline }`, `Declined { deadline }`, `HandingOver { read: Pending }`. `Pending` owns an overlapped operation's `OVERLAPPED` and buffer.
+- **`Instance`**, beside the pipe's handle and event: `Listening(Pending)`, `Asked { read: Pending, deadline }`, `Declined { deadline }`, `HandingOver { launch: OwnedHandle }`. `Pending` owns an overlapped operation's `OVERLAPPED` and buffer.
 - **`SnapshotWanted`**: made when the wait returns on `snapshot_wanted`, consumed by the snapshot (section 13.5).
 
 In a launch, each step is a function whose result names every outcome: `Created`: `Instance(InstancePipe)`, `Held`, `Failed(io::Error)`; `Opened`: `Connected(Client)`, `HeldHigher`, `Busy`, `Gone`, `Failed(io::Error)`; `InstanceWait`: `Free`, `TimedOut`, `Gone`, `Failed(io::Error)`; `Holder`: `Known(OwnedHandle)`, `Unknown(HolderMiss)`, with `HolderMiss`: `PidUnread(io::Error)`, `Unopenable(io::Error)`, `MadeLater`; `Answer`: `Declined`, `Replacing`, `Closed`, `TimedOut`, `Failed(io::Error)`; `HolderEnd`: `Exited`, `Unresponsive`.
@@ -297,7 +301,6 @@ In Core's shell (`crates/verbatim-core-shell`):
 | A stamp is stored before `woke` is set | `StampWriter::woke`, the one method that does both, in that order; a run-time order inside one function, since no type orders two stores |
 | A stamp is 0 before every wait | `CoreShell::wait` is the one place that waits on Core's thread; run-time, for the same reason |
 | The guardian reads every stamp after each wake | one function at the top of each pass of its loop; run-time, since a wake's cause and the reads are separate events |
-| `Ending { then: AwaitSession }` never outlives `MayEnd` | `WM_ENDSESSION`'s handler changes both in one function, pinned by a scripted test; run-time, since the window's messages and Core's exit arrive separately |
 
 ### 13.3 Threads
 
@@ -317,9 +320,10 @@ Each is parsed once into a variant naming the miss; none is defaulted, and none 
 | Creating the pipe | `Created` | `Held`: the launch opens it; `Failed`: logged, the launch exits |
 | Opening the pipe | `Opened` | `HeldHigher` (`ERROR_ACCESS_DENIED`): logged, exit; `Busy` (`ERROR_PIPE_BUSY`): bounded wait, then again; `Gone` (`ERROR_FILE_NOT_FOUND`): again; `Failed`: logged, exit |
 | `WaitNamedPipeW` | `InstanceWait` | `TimedOut` or `Failed`: logged, exit; `Free` or `Gone`: again |
+| The launch's pid, open or creation time, in the guardian | `LaunchMiss`: `PidUnread(io::Error)`, `Unopenable(io::Error)`, `MadeLater` | the request is answered `Declined` and logged |
 | The holder's pid, open or creation time | `Holder::Unknown(HolderMiss)` | the launch asks, and cannot end an unresponsive holder: NVDA's message box at its limit |
 | `ConnectNamedPipe` | `Asked` on completion or `ERROR_PIPE_CONNECTED`; `Failed(io::Error)` otherwise | a failed connect is logged on the defect target and the instance listens again |
-| A read or write on a connection | `Closed`, or `Failed(io::Error)` | the launch is gone: disconnect and listen; from `HandingOver`, the phase's `then` |
+| A read or write on a connection | `Closed`, or `Failed(io::Error)` | the launch is gone: disconnect and listen |
 | `PssCaptureSnapshot` | `Taken(Snapshot)`, `Failed(code)` | logged on the defect target; `snapshot_taken` set; no dump |
 | The job's process list | `JobList`: `Read(pids)`, `Failed(io::Error)` | logged on the defect target; the job is ended and the bound waited with no handles, then the new Core starts |
 | `IsProcessInJob` | `InJob`: `Yes`, `No`, `Unknown(io::Error)` | `Unknown`: logged on the defect target, not waited on |
@@ -389,7 +393,8 @@ Each table holds only what this design adds or changes; the states, order, threa
 | Resource | Owner | Ends |
 |---|---|---|
 | The instance pipe | the guardian | at the guardian's process end |
-| A request's connection | the guardian's `Instance` | at the launch's close, a failed read, the 1-second deadline, or the guardian's end while `HandingOver` |
+| A request's connection | the guardian's `Instance` | at the launch's close, a failed read, the 1-second deadline, or the disconnect before `HandingOver` |
+| The replacing launch's process handle | `Instance::HandingOver` | at the launch's exit, or the guardian's |
 | The generation job | the guardian | after the generation's bound; kill-on-close at the guardian's death |
 | Each child's job | Core's shell table | at `Exited`, or with Core |
 | A generation's process handles | the guardian | at each one's exit, or at the bound, logged as a defect |
@@ -422,6 +427,7 @@ Measured before and after: the longest legitimate turn of Core's thread (a termi
 - A process of a dead Core's generation whose kernel I/O never completes or cancels outlives its termination; the new Core starts 2 seconds after it with that process still there, logged as a defect, and its later exit is not logged.
 - A fast-fail cannot be dumped from outside, so its threads and stacks are lost; its trace is kept.
 - A process of the same user that creates the instance pipe's name before Verbatim keeps Verbatim from starting: the launch asks it, gets no answer, and ends it only if it holds a handle to it; otherwise it shows the message box and exits.
+- A process of the same user that opens the instance pipe and keeps its handle keeps the instance alive past the guardian's end, so the next launch's create fails until that handle closes; the guardian's 1-second connection deadline disconnects it, but a disconnected client's handle still counts.
 - A busy spell that starts while the guardian is counting another is judged up to one step limit late (section 6.1).
 - A launch that dies after the old guardian has exited leaves no Verbatim running.
 - The guardian will need UIAccess when Core does (the installation phase).
