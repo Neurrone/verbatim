@@ -8,7 +8,7 @@ NVDA's default is simple review on, a filtered tree ([Focus and the navigator](.
 
 Verbatim: object navigation walks the full tree, as NVDA does with simple review off, and simple review is not offered.
 
-**Pending**: chosen 2026-07-16; who chose it is not recorded.
+**Ruled**: simple review is ported, as NVDA's default, with Core classifying each object and no new batch step, and the settings keys `simpleReviewMode` and `followFocus` added with NVDA's names and defaults when the review row builds them (Dickson, 2026-12-09). Until then this difference stands.
 
 ### Review after a silent re-take
 
