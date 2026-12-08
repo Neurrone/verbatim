@@ -51,10 +51,17 @@ const ROOTS: &[&str] = &["Core", "Features"];
 const OPEN: &[(&str, &[&str])] = &[
     ("features.rs", &["Job", "CommandName"]),
     ("probe.rs", &["Woke", "Focused"]),
+    // What speech reached is an input the shell steps (Claude, 2026-12-08).
     (
         "driver.rs",
         &[
-            "Input", "Effect", "Decision", "Defect", "WatchEnd", "NotKept",
+            "Input",
+            "Effect",
+            "Decision",
+            "Defect",
+            "WatchEnd",
+            "NotKept",
+            "SpeechProgress",
         ],
     ),
     ("event.rs", &["EventObject"]),
@@ -67,7 +74,9 @@ const OPEN: &[(&str, &[&str])] = &[
     ("what.rs", &["On", "What"]),
     ("announcement.rs", &["Change"]),
     ("failure.rs", &["KeyEffect"]),
-    ("links.rs", &["Peer"]),
+    // A program's integrity level is an input the shell steps as it opens
+    // the program (Claude, 2026-12-08).
+    ("links.rs", &["Peer", "Integrity"]),
     ("peers.rs", &["Job"]),
     ("work.rs", &["ShellWork", "WorkDone"]),
     // A command's scope, the line control it binds to, a user's map entry

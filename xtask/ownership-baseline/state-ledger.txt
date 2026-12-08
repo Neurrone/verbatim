@@ -212,6 +212,11 @@ Effect::Send.0: PeerGeneration -- owner
 Effect::Send.1: ToPeer -- owner
 Effect::Send.2: Option<WindowHandle> -- owner
 Effect::ClosePipe.0: PeerGeneration -- owner
+Effect::Launch.0: PeerGeneration -- owner
+Effect::Launch.1: ChildKind -- owner
+Effect::Open.0: PeerGeneration -- owner
+Effect::Open.1: ProcessRun -- owner
+Effect::EndChild.0: PeerGeneration -- owner
 Effect::Say.0: UtteranceId -- owner
 Effect::Say.1: KeySeq -- owner
 Effect::Say.2: Speech -- owner
@@ -242,7 +247,8 @@ Decision::GaveUp.2: GaveUp -- owner
 Decision::NotFocused.0: NotKept -- owner what was refused because the focus was no longer the handle's
 Decision::Ended.0: Peer -- owner
 Decision::Ended.1: PeerGeneration -- owner
-Decision::ServeEnded.0: PeerGeneration -- owner
+Decision::Exited.0: PeerGeneration -- owner
+Decision::Exited.1: ChildEnd -- owner
 Decision::ManyHeld.0: PeerGeneration -- owner
 Decision::ManyHeld.1: usize -- owner
 Decision::Entry.event: u32 -- owner the number in its job of the event an entry ran for
@@ -262,6 +268,8 @@ NotKept::Late.0: FocusSlot -- owner the slot of the late result refused
 WatchEnd::Unanswered.0: Unanswered -- owner why a watch ended unanswered
 Defect::Plan.0: RequestNumber -- owner
 Defect::Misread.0: RequestNumber -- owner
+Defect::WroteMalformed.0: PeerGeneration -- owner
+Defect::NeverExited.0: PeerGeneration -- owner
 Defect::Carried.0: &'static std::panic::Location<'static> -- owner
 Defect::Carried.1: Option<WaitPoint> -- owner
 Defect::DecidedLate.0: &'static std::panic::Location<'static> -- owner
@@ -273,6 +281,7 @@ Shared.notices: Receiver<Notice> -- handle
 Shared.check: check::Next -- owner
 Shared.wake_at: Option<Time> -- own-outbound-record
 Shared.effects: Vec<Effect> -- owner
+Shared.told_stack: Stack -- own-outbound-record the profile stack the speech root was last told
 Shared.disturbs: bool -- configuration
 Shared.calls: u32 -- owner
 
@@ -348,7 +357,9 @@ FocusHandle.node: Option<IdRef<Node>> -- handle the program's node of that commi
 AncestorNode.0: LineAt -- handle the line entry of an ancestor an event is about
 LineAt.of: FocusGeneration -- handle the commit whose line it names
 LineAt.place: usize -- handle the entry's place in that commit's line
-Job.0: Box<Event> -- owner the UI Automation focus event a focus job runs for
+Job.0: Kind -- owner the UI Automation focus event a focus job runs for, or the program whose detached focus it attaches again
+Kind::Gain.0: Box<Event> -- owner
+Kind::Reattach.0: ProcessRun -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
 Carry::InSayAll.0: SayAllMode -- owner the mode say-all read in as a modifier was pressed
@@ -369,11 +380,14 @@ Kind::Event.1: Option<MergeKey> -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/links.rs
 Peer::Outpost.0: ProcessRun -- owner
+Integrity::Level.0: u32 -- owner
+ChildFacts::Listener.0: ListenerTold -- owner
+ChildFacts::Assigned.0: AssignedOutpost -- owner
+ListenerTold.filters: Option<Filters> -- own-outbound-record
+AssignedOutpost.integrity: Integrity -- owner
 Owner::Front.0: Deliver<()> -- request-table
 Owner::Call.0: Deliver<Job> -- request-table
 Owner::Watch.0: Each -- request-table
-Owner::Serve.0: PeerGeneration -- request-table
-Owner::Listen.0: PeerGeneration -- request-table
 Owner::Ping.0: PeerGeneration -- request-table
 Owner::Desktop.0: PeerGeneration -- owner
 Owner::Filters.0: PeerGeneration -- owner
@@ -399,15 +413,28 @@ Generation.withdrawn: Vec<(RequestNumber, About)> -- request-table
 Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
-Kind::Speech.stack: Option<Stack> -- own-outbound-record the profile stack the speech process was last told
-Kind::Listener.filters: Option<Filters> -- own-outbound-record
-Kind::Outpost.0: ProcessRun -- owner
-State::Starting.waiting: Vec<Unsent> -- request-table
-State::Starting.due: Option<Due> -- handle
-State::Up.0: Generation -- owner
-Link.kind: Kind -- owner
-Link.state: State -- owner
-Links.links: BTreeMap<PeerGeneration, Link> -- request-table
+Address::Outpost.0: ProcessRun -- owner
+Child.generation: PeerGeneration -- owner
+Child.state: ChildState -- owner
+ChildState::Starting.requests: Vec<Unsent> -- request-table
+ChildState::Starting.deadline: Deadline -- owner
+ChildState::Starting.launch: Launch -- owner
+ChildState::Up.link: Generation -- owner
+ChildState::Up.child: Pid -- owner
+ChildState::Up.facts: ChildFacts -- owner
+ChildState::Ending.0: Closing -- owner
+Deadline.at: Time -- owner
+Deadline._timer: Due -- handle
+Launch::Pending.0: ChildFacts -- owner
+Launch::Launched.0: Box<Launched> -- owner
+Launched.child: Pid -- owner
+Launched.facts: ChildFacts -- owner
+Launched.link: Generation -- owner
+Closing.ended: Time -- owner
+Closing.bound: Bound -- owner
+Bound::Closed._until: Due -- handle
+Bound::Terminated._until: Due -- handle
+Links.children: BTreeMap<Address, Child> -- owner
 Links._not_send: NotSend -- handle
 Serving.state: ServingState -- owner
 Serving.since: Time -- owner
@@ -419,8 +446,9 @@ Peers._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/peers.rs
 Job.0: Became -- owner
-Became::Ended.0: Peer -- owner
-Became::Ended.1: PeerGeneration -- owner the generation of the reader that ended
+Became::Closed.0: PeerGeneration -- owner
+Became::Exited.0: Peer -- owner
+Became::Exited.1: Time -- owner
 Became::Gone.0: ProcessRun -- owner
 Became::WaitedOut.0: Peer -- owner
 
@@ -516,6 +544,8 @@ Due.drops: Sender<Notice> -- handle
 Timed::Job.0: Job -- owner
 Timed::Request.0: RequestNumber -- owner
 Timed::Silent.0: PeerGeneration -- owner
+Timed::Start.0: PeerGeneration -- owner
+Timed::Ending.0: PeerGeneration -- owner
 Timed::Key.0: KeySeq -- owner
 Timers.last: u64 -- owner
 Timers.waiting: BTreeMap<TimerNumber, (Time, Timed)> -- owner
@@ -1349,6 +1379,11 @@ BatchStep.step: S -- owner
 BatchStep.when: Option<S::Condition> -- owner
 Batch.steps: Vec<Op> -- owner
 
+## crates/verbatim-model/src/peer/end.rs
+ChildEnd::Deliberate.0: ReaderEnd -- owner
+ChildEnd::Crashed.0: u32 -- owner
+ChildEnd::Unknown.0: u32 -- owner
+
 ## crates/verbatim-model/src/peer/failure.rs
 StepFailed::Refused.0: StepRefusal -- owner why a reader refused a step
 NotRead::Unanswered.0: Unanswered -- owner why a read's request went unanswered
@@ -1384,14 +1419,14 @@ RequestNumber.0: NonZeroU64 -- owner
 ToPeer::Ask.0: Ask -- owner
 ToPeer::Cancel.0: Cancel -- owner
 ToPeer::HeldView.0: HeldView -- owner
+ToPeer::Assign.0: Assignment -- owner
 ToPeer::Watch.0: NonEmpty<ProcessRun> -- owner
 Ask.number: RequestNumber -- owner
 Ask.deadline: Option<Time> -- owner
 Ask.held: HeldView -- owner
 Ask.ask: Asked -- owner
+Assignment.program: ProcessRun -- owner
 Asked::Batch.0: Batch -- owner
-Asked::Serve.0: Role -- owner
-Role::Outpost.0: ProcessRun -- owner
 Cancel.cancelled: Vec<(RequestNumber, CancelReason)> -- owner
 Cancel.held: HeldView -- owner
 HeldView.handled: Handled -- owner
