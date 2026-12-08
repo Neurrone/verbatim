@@ -114,7 +114,10 @@ never returns from a job that goes on for ever without waiting.
   worker registers for them: the caret's moves, the changes of the properties NVDA
   follows on a focus, and for the extended group the text's.
 - Core's shell starts each reader at once, and gives each the messages of its
-  pair and state. It and the speech process keep the
+  pair and state. The listener (`Listening`) and each outpost
+  (`Outposting`) are kept apart, each given only its own pair's inputs, its
+  workers' outcomes and its registration thread's answers coming back to it
+  as a `Back` of its own pair, so no reader can be given the other kind's. It and the speech process keep the
   protocol's rules, through `verbatim-model`'s `fixtures::Side`.
 - Core's shell answers from the world which windows are hung and which are in
   use.
