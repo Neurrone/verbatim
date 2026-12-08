@@ -183,3 +183,74 @@ fn a_program_of_the_most_units_a_row_allows_fits_the_limit() {
     };
     assert!(length(&[shape]) <= LIMIT);
 }
+
+/// Whether a program takes a step at `of` of a first step of `shape`.
+fn takes_point(shape: Shape, of: Of) -> bool {
+    of.read_by(&shape)
+}
+
+/// Every point of a step before against every kind of step it can be: a
+/// point is taken only from a step that reads it.
+#[test]
+fn a_point_is_taken_only_from_a_step_that_reads_it() {
+    let movement = Movement {
+        unit: RangeUnit::Line,
+        count: 1,
+    };
+    let ends = Ends {
+        start: Spot::Start,
+        end: Spot::End,
+        through: None,
+    };
+    let caret = [Of::Caret, Of::SelectionStart, Of::SelectionEnd];
+    let kinds: [(Shape, &[Of]); 7] = [
+        (CARET, &caret),
+        (
+            Shape::ReadText {
+                at: Spot::Start,
+                movement: None,
+                reading: Reading::Units(RangeUnit::Line),
+                count: 1,
+                char_offset: false,
+            },
+            &[Of::ChunkStart, Of::ChunkEnd],
+        ),
+        (Shape::ReadRange(ends), &[]),
+        (Shape::Select(ends), &[]),
+        (Shape::Visible, &[Of::VisibleStart, Of::VisibleEnd]),
+        (
+            Shape::Move {
+                at: Spot::Start,
+                movement,
+                char_offset: false,
+            },
+            &[Of::Moved],
+        ),
+        (
+            Shape::ComparePoints {
+                point: Spot::Start,
+                than: Spot::End,
+            },
+            &[],
+        ),
+    ];
+    let every = [
+        Of::Caret,
+        Of::SelectionStart,
+        Of::SelectionEnd,
+        Of::ChunkStart,
+        Of::ChunkEnd,
+        Of::VisibleStart,
+        Of::VisibleEnd,
+        Of::Moved,
+    ];
+    for (shape, read) in kinds {
+        for of in every {
+            assert_eq!(
+                takes_point(shape, of),
+                read.contains(&of),
+                "{of:?} of {shape:?}"
+            );
+        }
+    }
+}

@@ -97,6 +97,33 @@ fn following() -> (Served, Id) {
     (served, node.id())
 }
 
+/// A caret event's element is kept in the window of the node its follow
+/// follows, in which Core may read its caret.
+#[test]
+fn a_caret_events_element_is_kept_in_its_nodes_window() {
+    let mut served = Served::new(0);
+    let node = served.focus(1);
+    served.follow(20, &node);
+    assert_eq!(
+        shape(&served.bench.did()),
+        ["Gave(0, Open(20))", "Registers(20)"]
+    );
+    served.heard(20, EventKind::UiaTextSelectionChanged);
+    let sent = served.bench.sent();
+    let [FromOutpost::Event { tell, .. }] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    let Told::Element { token, .. } = &tell.object else {
+        panic!("{tell:?}");
+    };
+    // A reference as it travels shows its id, then its window.
+    let window =
+        |reference: String| reference[reference.find("window:").expect("sent")..].to_owned();
+    let node_window = window(format!("{node:?}"));
+    assert!(node_window.starts_with("window: Some("), "{node_window}");
+    assert_eq!(window(format!("{token:?}")), node_window);
+}
+
 /// A follow registers its element with the nearest window the worker read,
 /// which its callbacks judge its events by, so that they make no call into
 /// the application to find it.

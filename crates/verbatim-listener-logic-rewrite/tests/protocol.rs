@@ -118,6 +118,15 @@ fn running(created: u64) -> Program {
     }
 }
 
+/// Nothing in front, as Windows says when no window is: NVDA's 0 from
+/// `getForegroundWindow` and `getAncestor` (`winUser.py` 560 to 562 and 626
+/// to 628).
+const NOTHING_IN_FRONT: Front = Front {
+    window: WindowHandle(0),
+    root_owner: WindowHandle(0),
+    active: WindowHandle(0),
+};
+
 /// A top-level window in front, with no owner.
 const fn front_of(window: WindowHandle) -> Front {
     Front {
@@ -261,6 +270,17 @@ impl Served {
         (window, object): (WindowHandle, i32),
         front: WindowHandle,
     ) {
+        self.object_before(kind, (window, object), front_of(front));
+    }
+
+    /// An MSAA event of an object of a window, with `front` in front as it
+    /// arrived.
+    fn object_before(
+        &mut self,
+        kind: EventKind,
+        (window, object): (WindowHandle, i32),
+        front: Front,
+    ) {
         let mut platform = self.bench.platform(self.now);
         let named = named_window(&mut platform, kind, Some(window));
         let (window, facts) = named.expect("a desktop");
@@ -271,7 +291,7 @@ impl Served {
                 child: 0,
             },
             window: facts,
-            front: front_of(front),
+            front,
         };
         let heard = Heard {
             about: self.about(kind),
@@ -776,6 +796,9 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
         panic!("{told:?}");
     };
     assert_eq!(facts.window.handle, WindowHandle(31));
+    // Its element is kept in the window its check found it in.
+    let window = IdRef::<Token>::sent(first.id(), Some(edit_node_read(0).window));
+    assert_eq!(format!("{first:?}"), format!("{window:?}"));
     assert_eq!(told.cached.0, Vec::new());
     let checked = told.checked.expect("its calls");
     let probe = Probe {
@@ -1169,6 +1192,40 @@ fn a_window_is_under_the_one_in_front_that_is_its_root() {
     assert_eq!(relations(&facts), (under, outside, under));
     front_of(TERMINAL).judge(&mut facts);
     assert_eq!(relations(&facts), (outside, equal, outside));
+    assert!(facts.root_owner_is_foregrounds);
+    // With nothing in front, no window stands to it, as none does to
+    // NVDA's 0 (`eventHandler.py` 537 and 544 to 553).
+    NOTHING_IN_FRONT.judge(&mut facts);
+    assert_eq!(relations(&facts), (outside, outside, outside));
+    assert!(!facts.root_owner_is_foregrounds);
+}
+
+/// With nothing in front, a foreground event waits for its window, as NVDA
+/// defers while `getForegroundWindow` gives 0, which is not the window
+/// (`IAccessibleHandler/internalWinEventHandler.py` 234 to 240).
+#[test]
+fn a_foreground_waits_while_nothing_is_in_front() {
+    let mut served = Served::listening(&[]);
+    served.object_before(EventKind::Foreground, (TERMINAL, -4), NOTHING_IN_FRONT);
+    served.now = FOREGROUND_HOLD_US - 1;
+    served.input(Input::Due(NOTHING_IN_FRONT));
+    let (kinds, rest) = served.kinds_and();
+    assert_eq!(kinds, Vec::new());
+    assert_eq!(rest, ["process 8120 created 1"]);
+    served.now = FOREGROUND_HOLD_US;
+    served.input(Input::Due(NOTHING_IN_FRONT));
+    let (kinds, rest) = served.kinds_and();
+    assert_eq!(kinds, [(EventKind::Foreground, 40)]);
+    assert_eq!(rest, [""; 0]);
+}
+
+/// With nothing in front, a window's own show is of no window in front: no
+/// window Windows names is the missing one.
+#[test]
+fn a_windows_own_show_is_not_told_with_nothing_in_front() {
+    let mut served = Served::listening(&[]);
+    served.object_before(EventKind::Show, (NOTEPAD, 0), NOTHING_IN_FRONT);
+    assert_eq!(served.bench.did(), []);
 }
 
 /// The first one's check runs as the second arrives.
