@@ -41,6 +41,7 @@
 // (`docs/design/lints-and-unsafe.md`, section 5).
 #![allow(unsafe_code)]
 
+use std::marker::PhantomData;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,8 +49,8 @@ use std::time::Duration;
 
 use tracing::{info, warn};
 use verbatim_audio::{
-    AudioDevice, AudioError, ClockReading, CondvarSignal, DeviceFormat, DeviceNotices, Signal,
-    Waker,
+    AudioDevice, AudioError, ClockReading, CondvarSignal, DeviceEvents, DeviceFormat,
+    DeviceNotices, MixerBuilder, Signal, Waker,
 };
 use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE};
 use windows::Win32::Media::Audio::{
@@ -288,47 +289,110 @@ fn open_error(context: &str, error: &windows::core::Error) -> OpenFailure {
     }
 }
 
+/// A mixer playing through the WASAPI device: its events made here, the
+/// device made by the mixer on its audio thread ([`MixerBuilder::new`]).
+///
+/// # Errors
+///
+/// Returns [`AudioError::Device`] when the wake event cannot be created.
+pub fn mixer() -> Result<MixerBuilder, AudioError> {
+    let events = WasapiEvents::new()?;
+    let device = events.clone();
+    Ok(MixerBuilder::new(Box::new(events), move || {
+        Box::new(WasapiDevice::new(&device))
+    }))
+}
+
+/// What the mixer's other threads need of the WASAPI device before it
+/// exists ([`DeviceEvents`]): the event that ends its wait, and whether an
+/// event for the mixer could not be made.
+#[derive(Clone)]
+pub struct WasapiEvents {
+    wake: Arc<Event>,
+    /// An event for the mixer could not be made, so a portable signal,
+    /// which takes a lock, stands in for it: the device then never opens,
+    /// and the mixer plays its silence, the one place such a signal is
+    /// expected.
+    signal_failed: Arc<AtomicBool>,
+}
+
+impl WasapiEvents {
+    /// The device's events.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AudioError::Device`] when the wake event cannot be created.
+    pub fn new() -> Result<Self, AudioError> {
+        Ok(Self {
+            wake: Arc::new(Event::new()?),
+            signal_failed: Arc::new(AtomicBool::new(false)),
+        })
+    }
+}
+
+impl DeviceEvents for WasapiEvents {
+    fn waker(&self) -> Waker {
+        waker(&self.wake)
+    }
+
+    /// A Windows auto-reset event. When Windows cannot make one, the
+    /// portable signal stands in, which takes a lock, and the device then
+    /// refuses to open, so the mixer plays silence rather than take a lock
+    /// on the audio thread while it plays to a device.
+    fn signal(&self) -> Arc<dyn Signal> {
+        match Event::new() {
+            Ok(event) => Arc::new(event),
+            Err(error) => {
+                warn!(target: "verbatim::audio", %error, "an event for the mixer could not be made; the audio device will not open");
+                self.signal_failed.store(true, Ordering::Relaxed);
+                Arc::new(CondvarSignal::default())
+            }
+        }
+    }
+}
+
 /// The WASAPI implementation of [`AudioDevice`].
 ///
 /// Constructing it opens nothing; the mixer's audio thread calls
-/// [`AudioDevice::open`], which initializes COM on that thread.
+/// [`AudioDevice::open`], which initializes COM on that thread. It is not
+/// `Send`: the mixer makes it on its audio thread, where it joins COM,
+/// registers with MMCSS and is dropped, and one made on another thread
+/// cannot be moved there:
+///
+/// ```compile_fail
+/// use verbatim_audio::{AudioDevice, MixerBuilder};
+/// use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
+///
+/// let events = WasapiEvents::new().unwrap();
+/// let device = WasapiDevice::new(&events);
+/// let _mixer = MixerBuilder::new(Box::new(events), move || {
+///     Box::new(device) as Box<dyn AudioDevice>
+/// });
+/// ```
 pub struct WasapiDevice {
     enumerator: Option<IMMDeviceEnumerator>,
     /// The notification client, once registered with `enumerator`.
     watcher: Option<IMMNotificationClient>,
     stream: Option<Stream>,
     notices: DeviceNotices,
-    wake: Arc<Event>,
-    /// An event for the mixer could not be made, so a portable signal,
-    /// which takes a lock, stands in for it: the device then never opens,
-    /// and the mixer plays its silence, the one place such a signal is
-    /// expected.
-    signal_failed: AtomicBool,
+    events: WasapiEvents,
+    /// Bound to the thread that made it, the mixer's audio thread.
+    _audio_thread: PhantomData<*const ()>,
 }
 
-// SAFETY: the MMDevice and audio client objects are free-threaded objects
-// created in the multithreaded apartment, so moving them to another thread
-// is allowed, provided they are used and released on a thread that has
-// joined COM; the mixer opens, uses, and drops the device on its audio
-// thread, which has. The struct is not `Sync`, so it is never shared.
-unsafe impl Send for WasapiDevice {}
-
 impl WasapiDevice {
-    /// A device that opens the default render endpoint when the mixer asks.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AudioError::Device`] when the wake event cannot be created.
-    pub fn new() -> Result<Self, AudioError> {
-        let wake = Arc::new(Event::new()?);
-        Ok(Self {
+    /// A device that opens the default render endpoint when the mixer asks,
+    /// woken by `events`' waker.
+    #[must_use]
+    pub fn new(events: &WasapiEvents) -> Self {
+        Self {
             enumerator: None,
             watcher: None,
             stream: None,
-            notices: DeviceNotices::new(waker(&wake)),
-            wake,
-            signal_failed: AtomicBool::new(false),
-        })
+            notices: DeviceNotices::new(waker(&events.wake)),
+            events: events.clone(),
+            _audio_thread: PhantomData,
+        }
     }
 
     /// The device enumerator, created on first use with the watcher for
@@ -524,7 +588,7 @@ impl AudioDevice for WasapiDevice {
         self.stop();
         self.stream = None;
         self.notices.opening();
-        if self.signal_failed.load(Ordering::Relaxed) {
+        if self.events.signal_failed.load(Ordering::Relaxed) {
             // Nothing Windows reports makes the events, so no reopen is
             // asked for.
             self.notices.failed(None);
@@ -690,7 +754,7 @@ impl AudioDevice for WasapiDevice {
                 // SAFETY: as above.
                 let _ = unsafe {
                     WaitForMultipleObjects(
-                        &[stream.event.raw(), self.wake.raw()],
+                        &[stream.event.raw(), self.events.wake.raw()],
                         false,
                         timeout_ms,
                     )
@@ -698,26 +762,7 @@ impl AudioDevice for WasapiDevice {
             }
             Some(_) | None => {
                 // SAFETY: as above.
-                let _ = unsafe { WaitForSingleObject(self.wake.raw(), timeout_ms) };
-            }
-        }
-    }
-
-    fn waker(&self) -> Waker {
-        waker(&self.wake)
-    }
-
-    /// A Windows auto-reset event. When Windows cannot make one, the
-    /// portable signal stands in, which takes a lock, and the device then
-    /// refuses to open, so the mixer plays silence rather than take a lock
-    /// on the audio thread while it plays to a device.
-    fn signal(&self) -> Arc<dyn Signal> {
-        match Event::new() {
-            Ok(event) => Arc::new(event),
-            Err(error) => {
-                warn!(target: "verbatim::audio", %error, "an event for the mixer could not be made; the audio device will not open");
-                self.signal_failed.store(true, Ordering::Relaxed);
-                Arc::new(CondvarSignal::default())
+                let _ = unsafe { WaitForSingleObject(self.events.wake.raw(), timeout_ms) };
             }
         }
     }

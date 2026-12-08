@@ -10,13 +10,12 @@
 //! sends no notification for ([`DeviceNotices`](crate::DeviceNotices)).
 //! Nothing here keeps a timer of its own.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use tracing::warn;
 
 use crate::silent::PERIOD as SILENT_PERIOD;
-use crate::{AudioDevice, AudioError, ClockReading, DeviceFormat, Signal, SilentDevice, Waker};
+use crate::{AudioDevice, AudioError, ClockReading, DeviceFormat, SilentDevice};
 
 /// The real device, with real-time silence in its place while it cannot be
 /// opened. Which plays is the real device's own record of whether its last
@@ -131,14 +130,6 @@ impl AudioDevice for Fallback {
         } else {
             self.device.wait(timeout);
         }
-    }
-
-    fn waker(&self) -> Waker {
-        self.device.waker()
-    }
-
-    fn signal(&self) -> Arc<dyn Signal> {
-        self.device.signal()
     }
 
     fn needs_reopen(&self) -> bool {

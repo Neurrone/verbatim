@@ -58,8 +58,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
-use verbatim_audio::{AudioDevice, Lane, MixerBuilder, SilentDevice, WavRecorder};
-use verbatim_audio_wasapi::WasapiDevice;
+use verbatim_audio::{Lane, MixerBuilder, WavRecorder};
 use verbatim_config::ConfigStore;
 use verbatim_control::protocol::{FocusReport, OutpostState, OutpostStatus, StatusInfo};
 use verbatim_control::server::{ControlServer, ServerHandlers};
@@ -681,7 +680,7 @@ fn load_locales(exe_dir: &std::path::Path, config: &ConfigStore) {
 /// observed by the latency ledger, and presenting speech with `theme`.
 /// `VERBATIM_TEST_AUDIO=null` is a
 /// test-only escape hatch (documented in books/dev/src/reference/crates/verbatim-audio.md) that
-/// adds the capture synth and plays through [`SilentDevice`] instead, which
+/// adds the capture synth and plays through [`verbatim_audio::SilentDevice`] instead, which
 /// takes real time but makes no sound.
 ///
 /// # Errors
@@ -716,13 +715,11 @@ fn build_speech_manager(
         );
         register_test_audio(&mut registry);
     }
-    let device: Box<dyn AudioDevice> = if test_audio {
-        Box::new(SilentDevice::new())
+    let mut mixer = if test_audio {
+        MixerBuilder::silent()
     } else {
-        Box::new(
-            WasapiDevice::new()
-                .map_err(|error| verbatim_speech::SynthError::Unavailable(error.to_string()))?,
-        )
+        verbatim_audio_wasapi::mixer()
+            .map_err(|error| verbatim_speech::SynthError::Unavailable(error.to_string()))?
     };
     // `VERBATIM_RECORD_AUDIO=<file.wav>` records everything Verbatim plays,
     // as heard, for the end-to-end harness's videos (decision D16).
@@ -731,7 +728,6 @@ fn build_speech_manager(
             .inspect_err(|error| tracing::warn!(%error, "cannot record audio"))
             .ok()
     });
-    let mut mixer = MixerBuilder::new(device);
     if let Some(recorder) = recorder {
         mixer.tap(Box::new(recorder));
     }
@@ -2730,7 +2726,7 @@ mod tests {
             registry,
             initial_synth: SynthId::new("capture"),
             settings: Box::new(NothingSaved),
-            mixer: MixerBuilder::new(Box::new(SilentDevice::new())),
+            mixer: MixerBuilder::silent(),
             events: Arc::clone(&endings) as Arc<dyn verbatim_speech::SpeechEvents>,
             // No sound files, so the exit sound is spoken.
             theme: verbatim_speech::ActiveTheme::new(

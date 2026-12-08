@@ -22,7 +22,7 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use verbatim_audio::{AudioTap, DeviceFormat, MixerBuilder, SilentDevice};
+use verbatim_audio::{AudioTap, DeviceFormat, MixerBuilder};
 use verbatim_model::{
     Earcon, Indication, IndicationSetting, Presentation, SegmentContent, SoundSource,
     SpeechPriority, TextFormat, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding,
@@ -176,7 +176,7 @@ fn harness() -> Harness {
         }),
     );
     let tap = Tap::default();
-    let mut mixer = MixerBuilder::new(Box::new(SilentDevice::new()));
+    let mut mixer = MixerBuilder::silent();
     mixer.tap(Box::new(tap.clone()));
     let recorder = Arc::new(Recorder::default());
     let (manager, token, _sounds) = SpeechManager::new(SpeechManagerConfig {

@@ -68,7 +68,10 @@ use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use crate::convert::Converter;
 use crate::fallback::Fallback;
 use crate::numbers::count_u64;
-use crate::{AudioDevice, AudioError, DeviceFormat, PcmFormat, Signal, Sound, Waker};
+use crate::{
+    AudioDevice, AudioError, DeviceEvents, DeviceFormat, PcmFormat, Signal, SilentDevice,
+    SilentWake, Sound, Waker,
+};
 use records::{NewVoice, Record};
 use run::{AudioLoop, LaneEnd, Pass};
 use store::SourceState;
@@ -252,13 +255,17 @@ pub struct SourceKey(usize);
 /// Builds the mixer: its sources, each thread's lane and the speech queue
 /// thread's control, all made before the audio thread starts.
 pub struct MixerBuilder {
-    device: Fallback,
+    events: Box<dyn DeviceEvents>,
+    make: MakeDevice,
     shared: Arc<Shared>,
     sources: Vec<BuiltSource>,
     lanes: Vec<LaneEnd>,
     tap: Option<Box<dyn AudioTap>>,
     on_delivery_thread: Option<Box<dyn FnOnce() + Send>>,
 }
+
+/// Makes the mixer's device, on the audio thread, first.
+type MakeDevice = Box<dyn FnOnce() -> Box<dyn AudioDevice> + Send>;
 
 struct BuiltSource {
     listener: PlaybackListener,
@@ -267,25 +274,44 @@ struct BuiltSource {
 }
 
 impl MixerBuilder {
-    /// A mixer to play through `device`, which it opens when it starts.
+    /// A mixer to play through the device `make` makes, which it runs
+    /// first on the audio thread, so the device is made, used and dropped
+    /// there, and opens when it starts. `events` are what its other threads
+    /// need of the device before it exists: its waker and its kind of event.
+    ///
+    /// A device made on another thread and moved in does not compile for a
+    /// device bound to the audio thread, such as the WASAPI one, which is
+    /// not `Send`.
     #[must_use]
-    pub fn new(device: Box<dyn AudioDevice>) -> Self {
-        let device = Fallback::new(device);
+    pub fn new(
+        events: Box<dyn DeviceEvents>,
+        make: impl FnOnce() -> Box<dyn AudioDevice> + Send + 'static,
+    ) -> Self {
         let shared = Arc::new(Shared {
-            waker: device.waker(),
+            waker: events.waker(),
             shutdown: AtomicBool::new(false),
             format: AtomicU64::new(0),
             buffer_frames: AtomicU64::new(0),
             underruns: AtomicU64::new(0),
         });
         Self {
-            device,
+            events,
+            make: Box::new(make),
             shared,
             sources: Vec::new(),
             lanes: Vec::new(),
             tap: None,
             on_delivery_thread: None,
         }
+    }
+
+    /// A mixer that plays real-time silence ([`SilentDevice`]).
+    #[must_use]
+    pub fn silent() -> Self {
+        let wake = SilentWake::default();
+        Self::new(Box::new(wake.clone()), move || {
+            Box::new(SilentDevice::waking(wake))
+        })
     }
 
     /// Adds a source whose playback events go to `listener`.
@@ -297,7 +323,7 @@ impl MixerBuilder {
                 cancel_generation: AtomicU64::new(0),
                 paused: AtomicBool::new(false),
                 released: AtomicU64::new(0),
-                room: self.device.signal(),
+                room: self.events.signal(),
                 #[cfg(feature = "faults")]
                 room_waits: room_waits::RoomWaits::default(),
             }),
@@ -396,7 +422,8 @@ impl MixerBuilder {
     /// Returns [`AudioError::Device`] when a thread cannot start.
     pub fn start(self) -> Result<Mixer, AudioError> {
         let Self {
-            mut device,
+            events,
+            make,
             shared,
             sources,
             lanes,
@@ -404,8 +431,8 @@ impl MixerBuilder {
             on_delivery_thread,
         } = self;
         let (out, ring) = RingBuffer::new(OUTBOUND);
-        let delivery = device.signal();
-        let tap_signal = device.signal();
+        let delivery = events.signal();
+        let tap_signal = events.signal();
         let listeners: Vec<PlaybackListener> = sources
             .iter()
             .map(|source| Arc::clone(&source.listener))
@@ -460,6 +487,7 @@ impl MixerBuilder {
             .name("verbatim-audio".to_owned())
             .spawn(move || {
                 let mut audio = audio;
+                let mut device = Fallback::new(make());
                 recover::open(&mut audio, &mut device, &tap_signal);
                 let _ = opened_tx.send(());
                 audio_thread(audio, &mut device, &tap_signal);

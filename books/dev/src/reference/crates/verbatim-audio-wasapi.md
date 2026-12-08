@@ -5,9 +5,14 @@ The WASAPI implementation of [verbatim-audio](verbatim-audio.md)'s
 is a separate crate so that the mixer, and everything coded against it,
 carries no Windows dependency.
 
-Public API: `WasapiDevice`, constructed with `new`, which opens nothing;
-the mixer's audio thread calls `open`, so COM and the stream live on that
-thread.
+Public API: `mixer()`, a `MixerBuilder` on the WASAPI device;
+`WasapiEvents`, the device's `DeviceEvents` (its wake event, and whether
+an event for the mixer could not be made); and `WasapiDevice`,
+constructed with `new(&events)`, which opens nothing. The mixer's audio
+thread makes the device and calls `open`, so COM, the MMCSS registration
+and the stream live on that thread, and the device is dropped there. The
+device is not `Send`, so one made on another thread does not compile as
+the mixer's (a `compile_fail` doctest on `WasapiDevice`).
 
 Implementation notes: an event-driven shared-mode stream on the default
 render endpoint (console role), in the endpoint's own mix rate and
@@ -25,7 +30,7 @@ render buffer, `start` starts the stream, and `stop` issues Stop plus
 Reset to discard everything queued, which is how speech interruption
 sounds instant. `wait` blocks on the stream's render event and a wake
 event that the mixer's `Waker` signals: every producer sets it after
-each push to the mixer, one `SetEvent`. `signal` makes another Windows
+each push to the mixer, one `SetEvent`. `WasapiEvents::signal` makes another Windows
 auto-reset event for the mixer's other threads (a producer's room, the
 delivery thread, the WAV tap's writer), whose set stays until the next
 wait takes it, so no wake is lost. When Windows cannot make one, the

@@ -28,9 +28,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, ClockReading, DeviceFormat, DeviceNotice, DeviceNotices,
-    Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, Sound, SourceControl, SpeechLane, Waker,
-    WavRecorder,
+    AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, DeviceFormat, DeviceNotice,
+    DeviceNotices, Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, Sound, SourceControl,
+    SpeechLane, Waker, WavRecorder,
 };
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 
@@ -294,6 +294,15 @@ impl ManualDevice {
     }
 }
 
+/// The manual device's waker is its own: a wake ends its wait as a play
+/// of nothing does.
+impl DeviceEvents for ManualDevice {
+    fn waker(&self) -> Waker {
+        let device = self.clone();
+        Arc::new(move || device.play(0))
+    }
+}
+
 impl AudioDevice for ManualDevice {
     fn open(&mut self) -> Result<DeviceFormat, AudioError> {
         self.reopen.store(false, Ordering::SeqCst);
@@ -369,11 +378,6 @@ impl AudioDevice for ManualDevice {
         state.in_wait = false;
     }
 
-    fn waker(&self) -> Waker {
-        let device = self.clone();
-        Arc::new(move || device.play(0))
-    }
-
     fn needs_reopen(&self) -> bool {
         self.reopen.load(Ordering::SeqCst) || self.notices.needs_reopen()
     }
@@ -424,7 +428,8 @@ fn harness() -> Harness {
 }
 
 fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -> Harness {
-    let mut builder = MixerBuilder::new(Box::new(device.clone()));
+    let made = device.clone();
+    let mut builder = MixerBuilder::new(Box::new(device.clone()), move || Box::new(made));
     let (speech_listener, events) = listener();
     let speech = builder.source(speech_listener);
     let control = builder.control(speech);

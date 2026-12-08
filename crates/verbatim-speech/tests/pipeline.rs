@@ -26,7 +26,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use verbatim_audio::{MixerBuilder, PcmFormat, PlaybackEvent, SilentDevice, SpeechLane};
+use verbatim_audio::{MixerBuilder, PcmFormat, PlaybackEvent, SpeechLane};
 use verbatim_model::{
     FocusNow, FocusValidity, KeySeq, NodeId, ObjectKey, Role, SegmentContent, SpeechMark,
     SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding, UtteranceId,
@@ -324,7 +324,7 @@ fn utterance(text: &str, priority: SpeechPriority) -> Utterance {
 }
 
 fn mixer() -> MixerBuilder {
-    MixerBuilder::new(Box::new(SilentDevice::new()))
+    MixerBuilder::silent()
 }
 
 type SavedStore = Arc<Mutex<Vec<(SynthId, Vec<(SettingId, SettingValue)>)>>>;

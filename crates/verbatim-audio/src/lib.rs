@@ -55,7 +55,7 @@ pub use mixer::{
     SpeechLane,
 };
 pub use notices::{DeviceNotice, DeviceNotices};
-pub use silent::SilentDevice;
+pub use silent::{SilentDevice, SilentWake};
 pub use sound::Sound;
 pub use wav::WavRecorder;
 
@@ -151,13 +151,32 @@ impl Signal for CondvarSignal {
     }
 }
 
-/// An output device, driven only by the mixer's audio thread.
+/// What the mixer's other threads need of a device before the device
+/// exists: the device is made on the audio thread
+/// ([`MixerBuilder::new`]), and these are made before it, on the thread
+/// that builds the mixer, and shared with the device by whoever makes both.
+pub trait DeviceEvents: Send + Sync {
+    /// A handle that ends the device's [`wait`](AudioDevice::wait) early.
+    fn waker(&self) -> Waker;
+
+    /// A new event of the device's kind, for the mixer's other threads to
+    /// wait on: a producer waiting for room, the delivery thread, a tap's
+    /// writer. A [`CondvarSignal`] by default.
+    fn signal(&self) -> Arc<dyn Signal> {
+        Arc::new(CondvarSignal::default())
+    }
+}
+
+/// An output device, driven only by the mixer's audio thread, which makes
+/// it, uses it and drops it ([`MixerBuilder::new`]). It need not be
+/// `Send`: a device holding objects bound to the audio thread, such as
+/// COM's, cannot be made on another thread and moved there.
 ///
 /// The device holds a queue of frames it is playing out. The mixer keeps it
 /// topped up from [`queued_frames`](Self::queued_frames) and
 /// [`write`](Self::write), and learns how far playback has got from how
 /// many of the frames it wrote are no longer queued.
-pub trait AudioDevice: Send {
+pub trait AudioDevice {
     /// Opens the device, or reopens it after an error or a request to, and
     /// returns the format the mixer must render. Nothing is queued after
     /// opening, and playback is stopped.
@@ -206,19 +225,9 @@ pub trait AudioDevice: Send {
     /// Stops playback and discards everything queued.
     fn stop(&mut self);
 
-    /// Blocks until the device has played some frames, the
-    /// [`waker`](Self::waker) is called, or `timeout` passes.
+    /// Blocks until the device has played some frames, its
+    /// [`DeviceEvents::waker`] is called, or `timeout` passes.
     fn wait(&mut self, timeout: Duration);
-
-    /// A handle that ends a [`wait`](Self::wait) early.
-    fn waker(&self) -> Waker;
-
-    /// A new event of the device's kind, for the mixer's other threads to
-    /// wait on: a producer waiting for room, the delivery thread, a tap's
-    /// writer. A [`CondvarSignal`] by default.
-    fn signal(&self) -> Arc<dyn Signal> {
-        Arc::new(CondvarSignal::default())
-    }
 
     /// Whether the device asks to be reopened, for example because the
     /// system's default output device changed, or because a device became

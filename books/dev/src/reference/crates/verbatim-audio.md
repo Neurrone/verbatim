@@ -16,15 +16,19 @@ Public API:
   frames the device can hold queued.
 - `AudioError` — `Device` (missing, failed, or must be reopened) and
   `Stream` (converting or writing failed).
-- `AudioDevice` — the device seam, driven only by the mixer's audio
-  thread: `open` (or reopen) returning the `DeviceFormat`, or an error
+- `DeviceEvents` — what the mixer's other threads need of a device
+  before the device exists, made on the thread that builds the mixer:
+  `waker` (a `Waker` handle that ends the device's `wait` early from any
+  thread: the audio thread's wake event) and `signal` (a new `Signal` of
+  the device's kind, for the mixer's other threads to wait on; a
+  `CondvarSignal` by default).
+- `AudioDevice` — the device seam, made, driven and dropped only by the
+  mixer's audio thread, so it need not be `Send`, and a device bound to
+  that thread cannot be made elsewhere and moved in: `open` (or reopen) returning the `DeviceFormat`, or an error
   after which the mixer plays silence until `needs_reopen` asks,
   `queued_frames` (written but not yet played), `write`, `start`, `stop`
   (which discards everything queued), `wait` (until frames play, the
-  waker is called, or a timeout passes), `waker` (a `Waker` handle that
-  ends a `wait` early from any thread: the audio thread's wake event),
-  `signal` (a new `Signal` of the device's kind, for the mixer's other
-  threads to wait on; a `CondvarSignal` by default), `needs_reopen` (for
+  waker is called, or a timeout passes), `needs_reopen` (for
   example after the system's default device changed, or a device became
   available after an open failed; defaults to `false`), `refuse` (the
   mixer cannot play the format the device opened in: the device stops and
@@ -60,7 +64,9 @@ Public API:
   from `needs_reopen` in its pass, so no thread decides a wake from a flag
   the other is changing.
 - `MixerBuilder` — everything the audio thread takes in is made before
-  it starts. `new(device)`; `source(listener)` adds a source, a stream of
+  it starts. `new(events, make)` takes the device's `DeviceEvents` and a
+  function that makes the device, which the audio thread runs first;
+  `silent()` is a mixer on a `SilentDevice`; `source(listener)` adds a source, a stream of
   utterances played one after another, returning its `SourceKey`;
   `control(source)` makes the source's `SourceControl`; `speech_lane(source)`
   makes the one `SpeechLane` that writes utterances to it; `lane(source)`
@@ -149,7 +155,8 @@ Public API:
   `played(samples, format)` is called on the audio thread with the
   interleaved frames that have just played, each call following the
   frames of the previous one, so it must not lock, wait or allocate.
-- `SilentDevice` — a device that plays at real-time speed into silence.
+- `SilentDevice` — a device that plays at real-time speed into silence,
+  `waking` on a `SilentWake`, its `DeviceEvents`.
 - `WavRecorder` — an `AudioTap` that writes what played to a WAV file in
   step with real time. `create(path)` creates the file and, beside it,
   `<path>.start`, holding the recorder's creation time as Unix time in

@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::numbers::{count_u64, float_to_u32, u64_to_f64};
-use crate::{AudioDevice, AudioError, DeviceFormat, Waker};
+use crate::{AudioDevice, AudioError, DeviceEvents, DeviceFormat, Waker};
 
 /// The silent device's rate and layout: the usual shared-mode mix format.
 const SAMPLE_RATE: u32 = 48_000;
@@ -26,19 +26,42 @@ pub(crate) const PERIOD: Duration = Duration::from_millis(10);
 pub struct SilentDevice {
     queued: f64,
     running_since: Option<Instant>,
-    wake: Arc<(Mutex<bool>, Condvar)>,
+    wake: SilentWake,
     /// Its format was refused since it last opened.
     refused: bool,
 }
 
+/// What ends a silent device's wait: a flag and a condition variable, made
+/// before the device so that the mixer can wake it ([`DeviceEvents`]).
+#[derive(Clone, Default)]
+pub struct SilentWake(Arc<(Mutex<bool>, Condvar)>);
+
+impl DeviceEvents for SilentWake {
+    fn waker(&self) -> Waker {
+        let wake = Arc::clone(&self.0);
+        Arc::new(move || {
+            let (flag, condvar) = &*wake;
+            *flag.lock().unwrap_or_else(PoisonError::into_inner) = true;
+            condvar.notify_all();
+        })
+    }
+}
+
 impl SilentDevice {
-    /// A stopped silent device with nothing queued.
+    /// A stopped silent device with nothing queued, woken by nothing but
+    /// its own period.
     #[must_use]
     pub fn new() -> Self {
+        Self::waking(SilentWake::default())
+    }
+
+    /// A stopped silent device with nothing queued, whose wait `wake` ends.
+    #[must_use]
+    pub fn waking(wake: SilentWake) -> Self {
         Self {
             queued: 0.0,
             running_since: None,
-            wake: Arc::new((Mutex::new(false), Condvar::new())),
+            wake,
             refused: false,
         }
     }
@@ -132,20 +155,11 @@ impl AudioDevice for SilentDevice {
         } else {
             timeout
         };
-        let (flag, condvar) = &*self.wake;
+        let (flag, condvar) = &*self.wake.0;
         let guard = flag.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut woken, _) = condvar
             .wait_timeout_while(guard, timeout, |woken| !*woken)
             .unwrap_or_else(PoisonError::into_inner);
         *woken = false;
-    }
-
-    fn waker(&self) -> Waker {
-        let wake = Arc::clone(&self.wake);
-        Arc::new(move || {
-            let (flag, condvar) = &*wake;
-            *flag.lock().unwrap_or_else(PoisonError::into_inner) = true;
-            condvar.notify_all();
-        })
     }
 }
