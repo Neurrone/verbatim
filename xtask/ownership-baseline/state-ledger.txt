@@ -1788,6 +1788,7 @@ Effect::End.1: Outcome<E> -- owner
 Effect::Abandon.0: WorkerId -- handle
 Effect::Await.0: ProcessRun -- owner
 Effect::Log.0: &'static str -- owner
+Effect::Defect.0: &'static str -- owner
 Reader.ids: Ids<E> -- owner
 Reader.stalled: bool -- owner
 Reader.crew: Crew<E, M> -- owner
