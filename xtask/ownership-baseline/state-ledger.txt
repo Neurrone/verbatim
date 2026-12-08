@@ -2167,6 +2167,7 @@ RowState.hash: u64 -- owner
 RowState.text: Text -- owner
 RowState.colours: Option<Vec<ColourRun>> -- owner
 RowState.line: Option<Box<LineState>> -- owner
+RowState.start: usize -- owner
 Caret.row: usize -- owner
 Caret.line: usize -- owner
 Caret.text: String -- owner
@@ -2174,7 +2175,6 @@ Caret.column: usize -- owner
 Caret.shown: String -- owner
 Caret.typing: usize -- owner
 Screen.rows: Vec<RowState> -- owner
-Screen.starts: Vec<usize> -- owner
 Screen.caret: Option<Caret> -- owner
 Screen.top: usize -- owner
 Screen.skipped: usize -- owner
