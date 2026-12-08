@@ -1,6 +1,6 @@
 # Guardian
 
-The design for the guardian, in [the skeleton phase](../roadmap/skeleton.md), over the rewrite's process roots ([the rewrite's design](rewrite/design.md)). A guardian process, `verbatim.exe`, starts Core and starts it again after it dies; Core takes one path on any panic; and the guardian owns the single instance, the end of the session, hang detection of Core, dumps of Core, the generations and the restart breaker. What each thread does on a panic, the hook's pass-through and watcher, and a reader's stalled threads are [containment](containment.md)'s. Decided with Dickson on 2026-11-05, after an adversarial review.
+The design for the guardian, in [the skeleton phase](../roadmap/skeleton.md), over the rewrite's process roots ([the rewrite's design](rewrite/design.md)). A guardian process, `verbatim.exe`, starts Core and starts it again after it dies; Core takes one path on any panic; and the guardian owns the single instance, the end of the session, hang detection of Core, dumps of Core, the generations and the restart breaker. What each thread does on a panic, the hook's pass-through, the count of the hook's removal and what judges a reader's threads are [containment](containment.md)'s. Decided with Dickson on 2026-11-05, after an adversarial review.
 
 Terms used here:
 
@@ -22,8 +22,8 @@ Nothing outside Core can restart it. A panic on Core's thread leaves Core runnin
 - **`verbatim.exe`** is built from a new crate, `crates/verbatim-guardian` (planned), classed as Windows-specific in `xtask/src/tiers.rs`. Its dependencies are `windows`, `verbatim-model`, `verbatim-process` and `tracing`: no COM, no UIA, no third-party native code. It has one thread, plus a short-lived thread per minidump. Its first act is `verbatim_process::clock::hand_on`, so the guardian, Core and every child share one clock offset.
 - **Core** is `verbatim-core-rewrite.exe`, built from `crates/verbatim-core-shell`; `verbatim-app` stays whole until the deletion's order moves it ([the crate guide](../../books/dev/src/reference/crates/verbatim-core-shell.md)). Core refuses to run without `--guardian` and tells the user to run `verbatim.exe`, so there is one code path; the refusal and the panic hook are in `crates/verbatim-core-shell/src/main.rs`.
 - The guardian passes Core its command line, environment and standard handles, inherited with no pipe, so no pipe can fill and block a thread that logs.
-- `--guardian` carries handles inherited through `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` only: the Core page; the trace ring's section (section 2.3); events Core sets, `started`, `exiting`, `snapshot_wanted` and `woke` (section 6); and events the guardian sets, `stop_quit`, `stop_replaced` and `snapshot_taken`. Core waits on each stop event with one threadpool wait, whose callback posts the stop to Core's inbox and nothing else, as an exit wait's does. `--extensions-off` is passed on the last restart only.
-- **`started`** is set by Core's thread just before it serves its first turn, after the shell and the reducer are made (`shell::run_core`, before `serve_to_end`). It does not wait for the reducer's `Ready` effect, which needs the keyboard hook and a committed focus ([the crate guide](../../books/dev/src/reference/crates/verbatim-core-shell.md), "The effects"), because a focus read waits on an application, and the guardian judges Core, not applications. So the guardian needs nothing of the hook's build (Claude, 2026-12-08).
+- `--guardian` carries handles inherited through `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` only: the Core page; the trace ring's section (section 2.3); events Core sets, `woke`, `exiting` and `snapshot_wanted` (section 6); and events the guardian sets, `stop_quit`, `stop_replaced` and `snapshot_taken`. Core waits on each stop event with one threadpool wait, whose callback posts the stop to Core's inbox and nothing else, as an exit wait's does. `--extensions-off` is passed on the last restart only.
+- **Core's start is its first `woke`** (section 6.1), set by Core's thread with its first stamp just before it serves its first turn, after the shell and the reducer are made (`shell::run_core`, before `serve_to_end`). Core's thread is `woke`'s one setter, so nothing sets it earlier, though the shell I/O thread starts first (`CoreShell::start`). It does not wait for the reducer's `Ready` effect, which needs the keyboard hook and a committed focus ([the crate guide](../../books/dev/src/reference/crates/verbatim-core-shell.md), "The effects"), because a focus read waits on an application, and the guardian judges Core, not applications. So the guardian needs nothing of the hook's build (Claude, 2026-12-08).
 - The guardian sets its own error mode to `SEM_NOGPFAULTERRORBOX` before it starts Core: "The system does not invoke Windows Error Reporting", and "A child process inherits the error mode of its parent process" ([`SetErrorMode`](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-seterrormode)), so Core and every child of Core inherit it (section 9).
 
 ## 2. Core's one panic path
@@ -32,7 +32,7 @@ Nothing outside Core can restart it. A panic on Core's thread leaves Core runnin
 
 ### 2.1 The busy stamp
 
-Core's thread writes `reducer_busy` in the Core page: the raw `QueryPerformanceCounter` value as each wait returns, and 0 just before its next wait, so the stamp covers the whole turn: every step, every effect the shell applies (`Open`, `Check`, `Send`, later `SendKeys`) and every `take`. Both stores are in `CoreShell::wait`; Core's thread also stores the stamp as it sets `started`, for its first turn. Reason: a turn's effects run on the same thread as its steps, so a stamp cleared before them would read 0 through a call stuck in an effect. Two relaxed stores per turn suffice, because no other data is published through it. The hook reads it to judge age ([containment](containment.md), section 3); the guardian reads it (section 6). It is the one record of Core's thread's liveness.
+Core's thread writes `reducer_busy` in the Core page: the raw `QueryPerformanceCounter` value as each wait returns, and 0 just before its next wait, so the stamp covers the whole turn: every step, every effect the shell applies (`Open`, `Check`, `Send`, later `SendKeys`) and every `take`. Both stores are in `CoreShell::wait`; Core's thread also stores the stamp before its first turn, as it sets its first `woke` (section 1). Reason: a turn's effects run on the same thread as its steps, so a stamp cleared before them would read 0 through a call stuck in an effect. Two relaxed stores per turn suffice, because no other data is published through it. The hook reads it to judge age ([containment](containment.md), section 3); the guardian reads it (section 6). It is the one record of Core's thread's liveness.
 
 ### 2.2 Ending Core
 
@@ -149,11 +149,9 @@ A crash just before a sign-out: Core crashes while the mark is `Going`, the cras
 It holds only what a kernel object cannot carry, each field with one writer:
 
 - **`reducer_busy`** (u64): written by Core's thread (section 2.1), read by the hook and the guardian. It is memory because the hook reads it on every key, and an event set on every turn would cost a system call on the event path; relaxed ordering suffices, since readers act only on its value or change.
-- **`io_busy`** (u64): the busy stamp of Core's shell I/O thread, set as its wait returns with a completion and cleared before it waits again; read by the guardian as it reads `reducer_busy`. Reason: no peer is always up to keep a beat, and a busy stamp needs no traffic.
-- **The speech root's busy stamp** (u64): written by the speech root, the root on its own thread in Core's process ([the protocol's design](protocol.md), change 11), the same way, and read by the guardian as it reads `reducer_busy`.
 - **The crash record**: the faulting thread's id, the address of the `EXCEPTION_POINTERS` or 0, and a reason code, written once by the thread that claims it through a process-local `OnceLock`, and read only after `snapshot_wanted` is signalled, whose `SetEvent` and wait order the write before the read.
 
-Nothing else is shared: Core's progress is the `started` and `exiting` events, commands are events, exits are process handles. The guardian uses the crash record only as an argument to `MiniDumpWriteDump`, so a corrupt page can at worst give a poor dump.
+Nothing else is shared: Core's progress is the `woke` and `exiting` events, commands are events, exits are process handles. The guardian uses the crash record only as an argument to `MiniDumpWriteDump`, so a corrupt page can at worst give a poor dump.
 
 ## 5. Jobs, and learning that processes have exited
 
@@ -167,35 +165,36 @@ From those exits it judges when the generation is gone, and so when the next Cor
 
 ## 6. Hang detection
 
-The guardian's wait is deadline-driven (Dickson), so it never times a wake it will not act on.
+The guardian's wait is deadline-driven (Dickson), so it never times a wake it will not act on. It judges Core's thread alone, from `reducer_busy` (Dickson, 2026-12-08): Core's thread makes no call into an application, its effects being window functions, pipe writes and posts (`crates/verbatim-core-shell/src/shell.rs`), so a stuck turn is a defect a restart alone recovers.
 
-- **What it remembers**: for each busy stamp (`reducer_busy`, `io_busy`, the speech root's), the value last read and when it was first seen, on `QueryUnbiasedInterruptTime`, which leaves out sleep and hibernation.
-- **When it sleeps until**: each nonzero stamp's deadline is its first-seen time plus its limit; a stamp of 0 has none, since an idle thread cannot be stuck. The guardian sleeps until the earliest deadline, with its other handles in the same wait. On waking it reads every stamp; a changed stamp is first seen now.
-- **Limits**: Core's thread's is Core's step limit, 1 second, the one limit the hook's bypass also applies ([containment](containment.md), section 3), so a turn longer than it is a defect, and a legitimate turn this build measures over it is reported as a budget overrun (Dickson, 2026-12-04); the shell I/O thread's and the speech root's are judged as Core's thread's is. This judgement is not turned on in normal use until the longest legitimate turns (a terminal flood's diff, the largest focus and text inputs) are measured under the limit, since the guardian cannot tell a slow turn from a stuck one (Dickson, 2026-12-08). The startup and exiting judgements are on in normal use, since their limits are not step lengths (Claude, 2026-12-08).
-- **Stuck** only after three observations of one value: at the deadline wake, then at two confirming wakes 1 second apart, so a hang is judged about two seconds after its limit: about 3 seconds for Core's thread (Dickson, 2026-12-04), and the same for the shell I/O thread and the speech root. A resume (`PBT_APMRESUMEAUTOMATIC`) discards confirmations under way and makes every stamp first seen now. Reason: the guardian judges only what it saw while awake, so a sleep, a paused virtual machine or Modern Standby's throttling gives a thread the confirmations' two seconds and a fresh limit.
-- **Starting**: Core not `started` within the startup limit of its creation is hung. Before `started`, Core reads one file, creates a port and starts one thread, none of which waits on another process; everything after is a turn, judged by the stamp. The limit is the longest start this build measures, plus a margin: about 14 seconds until then (Claude, 2026-12-08).
+- **What it remembers**: the stamp's value last read and when it was first seen, on `QueryUnbiasedInterruptTime`, which leaves out sleep and hibernation.
+- **When it sleeps until**: a nonzero stamp's deadline is its first-seen time plus Core's step limit; a stamp of 0 has none, since an idle thread cannot be stuck. The guardian sleeps until that deadline, with its other handles in the same wait. On waking it reads the stamp; a changed stamp is first seen now.
+- **The limit**: Core's step limit, 1 second, the one limit the hook's bypass also applies ([containment](containment.md), section 3), so a turn longer than it is a defect, and a legitimate turn this build measures over it is reported as a budget overrun (Dickson, 2026-12-04). This judgement is not turned on in normal use until the longest legitimate turns (a terminal flood's diff, the largest focus and text inputs) are measured under the limit, since the guardian cannot tell a slow turn from a stuck one (Dickson, 2026-12-08). The startup and exiting judgements are on in normal use, since their limits are not step lengths (Claude, 2026-12-08).
+- **Stuck** only after three observations of one value: at the deadline wake, then at two confirming wakes 1 second apart, so a hang is judged about 3 seconds after the turn began (Dickson, 2026-12-04). A resume (`PBT_APMRESUMEAUTOMATIC`) discards confirmations under way and makes the stamp first seen now. Reason: the guardian judges only what it saw while awake, so a sleep, a paused virtual machine or Modern Standby's throttling gives the thread the confirmations' two seconds and a fresh limit.
+- **Starting**: Core's first `woke` not set within the startup limit of its creation is a hung start. Before it, Core reads one file, creates a port and starts one thread, none of which waits on another process; everything after is a turn, judged by the stamp. The limit is the longest start this build measures, plus a margin: about 14 seconds until then (Claude, 2026-12-08).
 - **Exiting**: Core not exited within about 15 seconds of `exiting`, or of a stop event the guardian set, is hung.
 - **A debugger** attached to Core (`CheckRemoteDebuggerPresent`) suspends judging.
+- **Not judged**: Core's shell I/O thread, whose turn waits on nothing ([containment](containment.md), section 6), and the speech root, whose turn is posts to and from Core's shell and frames from its hosts ([the protocol's design](protocol.md), change 11). The thread that calls into an audio driver is the speech root's audio thread; the build measures how often a driver call stalls there, and a watch on that thread alone is designed only if the measurement shows stalls (Dickson, 2026-12-08).
 
 A hang means: snapshot Core, terminate it, count a crash and restart (section 8), then write the dump from the snapshot (section 9).
 
 ### 6.1 A hang that starts from idle
 
-**Core sets an event on its idle-to-busy change, and the guardian takes a deadline from it, so there is still no wake while idle** (Dickson, 2026-12-08). Without it, a guardian whose stamps all read 0 has no deadline, and never reads the stamp of a turn that then sticks.
+**Core sets an event on its idle-to-busy change, and the guardian takes a deadline from it, so there is still no wake while idle** (Dickson, 2026-12-08). Without it, a guardian whose stamp reads 0 has no deadline, and never reads the stamp of a turn that then sticks.
 
-- **Who sets it.** `woke`, one auto-reset event in the Core page's handles, is set by Core's thread, the shell I/O thread and the speech root, each as its own wait returns, after storing its stamp. Reason: the store before the `SetEvent` means a guardian woken by it reads the nonzero stamp.
+- **Who sets it.** `woke`, one auto-reset event in the Core page's handles, is set by Core's thread alone, as its wait returns, after storing its stamp (Dickson, 2026-12-08). Reason: the store before the `SetEvent` means a guardian woken by it reads the nonzero stamp.
 - **Who resets it.** The guardian's wait, which resets an auto-reset event as it returns on it. Nothing else resets it.
-- **When the guardian waits on it.** Only while every stamp it last read was 0. Woken by it, the guardian reads all three stamps, as a waiter on an event three setters share; each nonzero one is first seen now, and `woke` leaves its wait.
-- **A busy spell that starts while the guardian is already counting**, with some stamp's deadline pending, sets `woke` with no one waiting on it. The guardian reads every stamp at its next deadline wake, so the spell is first seen then, at most one step limit late, and judged from there. When it next reads all three 0, it puts `woke` back in its wait; a set left from the spells it counted wakes it once, it reads all 0 again, and waits.
+- **When the guardian waits on it.** While `Starting`, for Core's first `woke`, with the startup deadline; after that, only while the stamp it last read was 0. Woken by it, the guardian reads the stamp; a nonzero one is first seen now, and `woke` leaves its wait.
+- **A set while the guardian is counting**, which every turn after the first of a busy spell makes, wakes no one. When the guardian next reads 0, it puts `woke` back in its wait; a set left from the spell wakes it once, it reads 0 again, and waits.
 - **Why no spell is missed**: any stamp stored after the guardian's last read of 0 is followed by a `SetEvent` after that read, which either finds the guardian waiting on `woke` or leaves it signalled for when it waits.
-- **Its cost**: every wait's return is an idle-to-busy change, so it is one `SetEvent` per turn of each of the three threads, on the event path, accepted (Dickson, 2026-12-08). No flag tells a thread whether the guardian is waiting, since skipping the set safely would need hand-written ordering on a copy of the guardian's state. The build measures it against the event path's budget, and if it shows, the figures go to Dickson.
+- **Its cost**: one `SetEvent` per turn of Core's thread, on the event path, accepted (Dickson, 2026-12-08), paid also while the judgement is off in normal use. No flag tells the thread whether the guardian is waiting, since skipping the set safely would need hand-written ordering on a copy of the guardian's state. The build measures it against the event path's budget, and if it shows, the figures go to Dickson.
 
 ## 7. A dead Core's generation ends before the next Core starts
 
 An application's new outpost starts only after the old outpost serving it has exited, so two Verbatim processes never talk to one application through UIA, a timed-out request still queued in the application included (`books/dev/src/reference/uia-bugs.md`). So after Core's exit the guardian ends Core's whole generation and starts the next Core only once it is gone (Dickson, 2026-12-07):
 
 - **The clean wait.** Core's children's pipes close with Core's process, so each reader runs its ordinary clean shutdown ([containment](containment.md), section 5). The guardian waits until the generation job is empty or the readers' shutdown limit passes (section 12). The readers keep no limit of their own once Core is gone, so the guardian holds this one timer.
-- **The end.** It then calls `TerminateJobObject` on the generation job, waits on every process of it by handle (section 5), and starts the new Core only when all have exited, up to a bound of 2 seconds. Reason for the bound: `TerminateProcess` "stops execution of all threads within the process and requests cancellation of all pending I/O. The terminated process cannot exit until all pending I/O has been completed or canceled" ([`TerminateProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess)), so a process whose driver never completes an I/O stays unsignalled. At the bound the guardian logs each process still there, by pid and image, as a defect, closes its handle, and starts the new Core; no thread of it runs again, so it can neither call into an application nor touch a pipe. Reason for closing: a handle kept for a process that may never exit would have no ending. The same bound holds Core's own exit after the guardian terminates it at a hang.
+- **The end.** It then calls `TerminateJobObject` on the generation job, waits on every process of it by handle (section 5), and starts the new Core only when all have exited, up to a bound of 2 seconds, the same `TERMINATED_BOUND` Core applies to a child it ended (section 12). Reason for the bound: `TerminateProcess` "stops execution of all threads within the process and requests cancellation of all pending I/O. The terminated process cannot exit until all pending I/O has been completed or canceled" ([`TerminateProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess)), so a process whose driver never completes an I/O stays unsignalled. At the bound the guardian logs each process still there, by pid and image, as a defect, closes its handle, and starts the new Core; no thread of it runs again, so it can neither call into an application nor touch a pipe. Reason for closing: a handle kept for a process that may never exit would have no ending. The same bound holds Core's own exit after the guardian terminates it at a hang.
 - **Every end of a dead Core takes this path**: a crash, a hang (the guardian terminates Core first), a panic, an end from Task Manager, the breaker's last end, and a Core exit while the session may be ending, whose generation is waited out before a cancelled end of session restarts Core (section 3.5). The guardian's own death and a confirmed end of session are kill-on-close's (section 5).
 - **A clean exit takes the same path after Core's exit.** At a quit, a replacement or `CoreEnd::StartFailed`, Core closes its children's pipes and exits; the guardian waits for the job to empty under the same clean wait, then ends the job and waits it out as above. Reason: Core waiting out its children before its own exit would outlast the 15-second exiting limit (section 6) while the shutdown limit is 21 seconds, so a quit with a hung outpost would be judged a hang.
 
@@ -252,12 +251,12 @@ Decided by Dickson on 2026-11-05. The rule: every limit is longer than everythin
 
 - **One UIA request**: 10 seconds (`verbatim_uia::TRANSACTION_TIMEOUT`); the connection timeout stays 2 seconds.
 - **A request's due**: Core's own bound on its wait; a reader never times out a request ([the rewrite's design](rewrite/design.md), "Messages"). A due that ends Core's wait ends no call: the call runs on in a `Withdrawn` request, or in a worker abandoned at the foreground stop.
-- **A reader's clean shutdown**: up to 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then (`SHUTDOWN_LIMIT`). To fit, a program stops at its next call boundary; the MSAA call in flight is cancelled through COM (`CoCancelCall`, with cancellation enabled on each worker), as is the call of a worker abandoned at the foreground stop, so fewer threads stay inside a hung application; and abandoned workers are still joined, each now waiting on at most one 10-second request. The listener's clean shutdown has the same bound: its reads stop at their next call boundary and its abandoned reading workers are joined.
+- **A reader's clean shutdown**: up to 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then. It is one constant, `SHUTDOWN_LIMIT`, which moves from `crates/verbatim-core-rewrite/src/machinery/reducer.rs` to `verbatim_model::peer`, beside `MOST_ABANDONED`, and which Core's reducer and the guardian both read (Dickson, 2026-12-08). To fit, a program stops at its next call boundary; the MSAA call in flight is cancelled through COM (`CoCancelCall`, with cancellation enabled on each worker), as is the call of a worker abandoned at the foreground stop, so fewer threads stay inside a hung application; and abandoned workers are still joined, each now waiting on at most one 10-second request. The listener's clean shutdown has the same bound: its reads stop at their next call boundary and its abandoned reading workers are joined.
 - **The guardian's clean wait for a dead Core's generation**: the readers' shutdown limit, after which it ends the job (section 7).
-- **A terminated generation's exit**: 2 seconds, until the build measures the exit time after termination (Claude, 2026-12-07), after which the guardian logs what is left and starts the new Core (section 7).
+- **A terminated generation's exit**: 2 seconds, until the build measures the exit time after termination (Claude, 2026-12-07), one constant, `TERMINATED_BOUND`, which moves beside `SHUTDOWN_LIMIT` and which Core's shell and the guardian both read (Dickson, 2026-12-08), after which the guardian logs what is left and starts the new Core (section 7).
 - **A request's connection**: 1 second from its connection to the launch's close (section 3.2).
 - **Replacing a running instance**: the old guardian's longest path after it answers `Replacing`: the exiting limit (15 seconds), Core's termination bound (2), the clean wait (the shutdown limit) and the generation's bound (2), plus a margin of 5 for its dump threads and its own exit: about 45 seconds while the shutdown limit is 21 seconds, and 25 seconds when it is 1 second (section 3.3). A stuck Core's thread is inside it: the exiting limit judges Core whether or not the step-limit judgement is on.
-- **Startup judged hung**: Core's longest measured start to `started` plus a margin, about 14 seconds until it is measured (section 6). **Exiting judged hung**: about 15 seconds.
+- **Startup judged hung**: Core's longest measured start to its first `woke` plus a margin, about 14 seconds until it is measured (section 6). **Exiting judged hung**: about 15 seconds.
 
 ## 13. What the types hold
 
@@ -267,10 +266,10 @@ The guardian, and what it adds to Core's shell, take the shell's patterns: a lif
 
 In the guardian's crate, `verbatim-guardian`:
 
-- **`Phase`**: `Starting { core: CoreRun, deadline }`, `Running { core: CoreRun }`, `Stopping { core: CoreRun, deadline, then: Then }`, `Ending { generation: DeadGeneration, then: Then }`, `AwaitingSession`. `CoreRun` holds Core's process handle, the Core page's view, Core's events and the three `StampWatch`es, so a phase with no Core holds none of them.
+- **`Phase`**: `Starting { core: CoreRun, deadline }`, `Running { core: CoreRun }`, `Stopping { core: CoreRun, deadline, then: Then }`, `Ending { generation: DeadGeneration, then: Then }`, `AwaitingSession`. `CoreRun` holds Core's process handle, the Core page's view, Core's events and its one `StampWatch`, so a phase with no Core holds none of them.
 - **`Then`**: `Restart`, `Exit`: what the guardian does at the generation's end if no launch is taking over (section 3.3), the session mark read then. A crash is counted in the breaker as Core's exit is taken, so `Then` carries no count.
 - **`Breaker`**: the times of the abnormal exits within its 120-second window; the next start's arguments are read from it.
-- **`StampWatch`**, one per busy stamp: `Idle`, `Busy { value, since }`, `Confirming { value, wake: First | Second }`. Whether `woke` is in the wait is read from the three, never stored.
+- **`StampWatch`**, of `reducer_busy`: `Idle`, `Busy { value, since }`, `Confirming { value, wake: First | Second }`. Whether `woke` is in the wait is read from it and the phase, never stored: `Starting` and `Idle` wait on it.
 - **`DeadGeneration`**: the job's handle and its wait, **`GenerationWait`**: `CoreExiting { core, bound }`, after the guardian terminated Core at a hang; `Clean { deadline, watched: Watched }`; `Terminated { bound, watched: Watched }`. `Watched` holds at most 56 process handles and the pids still to open. Its end is the only maker of `GenerationGone`.
 - **`Session`**: `Going`, `MayEnd`.
 - **`Instance`**, beside the pipe's handle and event: `Listening(Pending)`, `Asked { read: Pending, deadline }`, `Declined { deadline }`, `HandingOver { launch: OwnedHandle }`. `Pending` owns an overlapped operation's `OVERLAPPED` and buffer.
@@ -284,7 +283,7 @@ In Core's shell (`crates/verbatim-core-shell`):
 - **The key line**: `Line`: `Whole(KeyLine)`, `Taken`, in the reducer.
 - **The crash handshake**: `CrashRecord::claim()` gives `Option<Claimed>`, `None` for a second crashing thread, which parks; `Claimed::ask(self)` fills the record, sets `snapshot_wanted` and gives `Asked`; `Asked::wait(self)` gives `Snapshot`: `Taken` or `NotTaken(WaitMiss)`, with `WaitMiss`: `TimedOut`, `Failed(io::Error)`.
 - **`ReleaseHeldKeys`**: an `Item` of Core's inbox carrying the panic's reason; taking it returns `Ended::Released`. It has no state of its own.
-- **`StampWriter`**, one per busy stamp (section 13.3).
+- **`StampWriter`**, of `reducer_busy` (section 13.3).
 
 ### 13.2 Order
 
@@ -300,14 +299,14 @@ In Core's shell (`crates/verbatim-core-shell`):
 | The crash record is written before `snapshot_wanted` is set, and the guardian answers once | `Claimed`, then `Asked`, each consumed; `SnapshotWanted` consumed or dropped |
 | A stamp is stored before `woke` is set | `StampWriter::woke`, the one method that does both, in that order; a run-time order inside one function, since no type orders two stores |
 | A stamp is 0 before every wait | `CoreShell::wait` is the one place that waits on Core's thread; run-time, for the same reason |
-| The guardian reads every stamp after each wake | one function at the top of each pass of its loop; run-time, since a wake's cause and the reads are separate events |
+| The guardian reads the stamp after each wake | one function at the top of each pass of its loop; run-time, since a wake's cause and the reads are separate events |
 
 ### 13.3 Threads
 
 - **The guardian's state**, `Guardian`, holds a `NotSend` marker and lives on the one thread `MayBlock::spawn` starts, the main thread only spawning and joining it. Every call that may block, its wait, `OpenProcess`, `TerminateJobObject`, `PssCaptureSnapshot` and a `Pending`'s cancellation, takes `&MayBlock` (`verbatim_win32::threads::MayBlock`).
 - **A `Snapshot`**, which owns the snapshot and frees it with `PssFreeSnapshot` at its drop, is `Send` and moves to its dump thread, also started with `MayBlock::spawn`; the guardian keeps each dump thread's `JoinHandle`.
 - **The reducer** is not `Send` (its `NotSend`), so `end`, which consumes it, runs on Core's thread.
-- **`StampWriter`s** are made once each when the Core page is opened, three values, neither `Clone` nor `Copy`, and each is moved to its thread at that thread's start, so each field has one writing value. Readers get a `StampReader`, which can only load.
+- **The `StampWriter`** is made once when the Core page is opened, neither `Clone` nor `Copy`, and moved to Core's thread at its start, so the stamp and `woke` have one writing value. Readers get a `StampReader`, which can only load.
 - **`OwnedHandle`** holds every handle: the Core page's section, the trace ring's section, every event, the generation job, every process handle, the instance pipe and a launch's pipe, and the holder's process handle; the mapped views are types that unmap at their drop.
 
 ### 13.4 Failures from Windows
@@ -330,7 +329,7 @@ Each is parsed once into a variant naming the miss; none is defaulted, and none 
 | Opening a listed process | `Process(OwnedHandle)`, `Failed(io::Error)` | logged; not waited on |
 | `TerminateJobObject` | `Result` | logged on the defect target; the bound still applies |
 | Core's exit code | `CoreExit` (section 8) | `Unread` is counted as a crash |
-| `SetEvent` in Core, for `woke`, `started` or `snapshot_wanted` | `Result` | Core ends with `CoreEnd::Defect`, as at a failed wait |
+| `SetEvent` in Core, for `woke` or `snapshot_wanted` | `Result` | Core ends with `CoreEnd::Defect`, as at a failed wait |
 | `SetEvent` in the guardian | `Result` | the guardian ends, as at its failed wait |
 | `--guardian`'s handles | parsed once at Core's start into `GuardianLink` | a missing or malformed one ends Core with `CoreEnd::StartFailed` |
 | A fast-fail in Core | an exit code in the crash range | `Crashed(code)`; no handler runs (section 9) |
@@ -353,10 +352,8 @@ Each table holds only what this design adds or changes; the states, order, threa
 | Fact | Owner and one writer | Readers |
 |---|---|---|
 | `reducer_busy` | Core's thread, at each wait's return and before each wait | the hook, the guardian |
-| `io_busy` | the shell I/O thread, the same way | the guardian |
-| The speech root's stamp | the speech root, the same way | the guardian |
-| `woke` | no fact: a wake only, set by each of the three threads after its own stamp's store | the guardian, which reads the stamps it wakes for |
-| `started`, `exiting`, `snapshot_wanted` | Core: Core's thread for `started`; the thread that begins the exit for `exiting`; the crash record's claimant for `snapshot_wanted` | the guardian |
+| `woke` | no fact but Core's start, its first set: a wake only, set by Core's thread alone after its stamp's store | the guardian, which reads the stamp it wakes for |
+| `exiting`, `snapshot_wanted` | Core: the thread that begins the exit for `exiting`; the crash record's claimant for `snapshot_wanted` | the guardian |
 | `stop_quit`, `stop_replaced`, `snapshot_taken` | the guardian | Core, through threadpool waits that post to its inbox; the crashing thread for `snapshot_taken` |
 | The crash record | the thread that claims it through the `OnceLock` | the guardian, after `snapshot_wanted` |
 | The key line, `Whole(line) or Taken` | the reducer, on Core's thread | `end`, which consumes the reducer |
@@ -369,8 +366,8 @@ Each table holds only what this design adds or changes; the states, order, threa
 
 | Decision | Decider | Facts | Seen in order? |
 |---|---|---|---|
-| A thread of Core is hung | the guardian | the three stamps, `woke` | yes: every stamp change after its last read of 0 sets `woke` after that read (section 6.1) |
-| Core's start is hung | the guardian | Core's creation, `started` | yes: both are its own handles |
+| Core's thread is hung | the guardian | `reducer_busy`, `woke` | yes: every stamp change after its last read of 0 sets `woke` after that read (section 6.1) |
+| Core's start is hung | the guardian | Core's creation, the first `woke` | yes: both are its own handles |
 | Core's exit is hung | the guardian | `exiting` or its own stop event, Core's process handle | yes |
 | Keys pass while Core is stale | the hook | `reducer_busy` and the performance counter, per key | yes; the stamp now covers the turn's effects |
 | Accept or decline a launch's request | the running guardian | its own phase, on its own thread | yes |
@@ -383,8 +380,8 @@ Each table holds only what this design adds or changes; the states, order, threa
 
 | Mechanism | Measurement |
 |---|---|
-| Busy stamps in memory, not events per turn | ruled for the hook's per-key read; the build measures the turn's two stores |
-| `woke`, set on every turn, and waited on only while all stamps read 0 | ruled (Dickson, 2026-12-08); the build measures the `SetEvent` per turn against the event path's budget, and the guardian's idle wakes |
+| A busy stamp in memory, not an event per turn | ruled for the hook's per-key read; the build measures the turn's two stores |
+| `woke`, set on every turn, and waited on only while starting or while the stamp reads 0 | ruled (Dickson, 2026-12-08); the build measures the `SetEvent` per turn against the event path's budget, and the guardian's idle wakes |
 | The dump written after the restart, on its own thread | the dump's time against the 1-second budget, measured in the build |
 
 ### Lifetimes
@@ -401,19 +398,19 @@ Each table holds only what this design adds or changes; the states, order, threa
 
 ### Test tools
 
-- **Scripted unit tests** over the guardian's pure logic, its phase, instance, breaker, generation wait and `woke` rule, with exact postconditions after every step, cover each case: a job that empties within the clean wait, one that does not, a process still there at the bound, a request in each phase, a replacer's death, a spell starting while counting. They can script a `woke` with every stamp 0, which reality gives as a stale set; nothing they script is unreal. They cannot produce integrity levels, pid reuse, a real fast-fail, Restart Manager's close, or a hang from idle. No test generates sequences (Dickson, 2026-12-08).
+- **Scripted unit tests** over the guardian's pure logic, its phase, instance, breaker, generation wait and `woke` rule, with exact postconditions after every step, cover each case: a job that empties within the clean wait, one that does not, a process still there at the bound, a request in each phase, a replacer's death, a spell starting while counting, the first `woke` before and after the startup deadline. They can script a `woke` with the stamp 0, which reality gives as a stale set; nothing they script is unreal. They cannot produce integrity levels, pid reuse, a real fast-fail, Restart Manager's close, or a hang from idle. No test generates sequences (Dickson, 2026-12-08).
 - **Integration tests** over real processes: a medium guardian and a launch at low integrity, refused; two launches at once; a launch killed mid-request; `GetNamedPipeServerProcessId` on a client's handle; `IsProcessInJob` for a launched child; Restart Manager closing the guardian.
 - **End-to-end fault scenarios** of section 11: a panic, a crash, a fast-fail, and a hang injected while Core is idle.
 
 ## Costs
 
-- **Event path**: two relaxed stores per turn of each of Core's three judged threads, and one `SetEvent` per turn of each (section 6.1). No lock.
-- **Idle**: no wake of the guardian, since every stamp is 0 and `woke` unset while its threads wait, to be measured. Children add nothing.
+- **Event path**: two relaxed stores and one `SetEvent` per turn of Core's thread (section 6.1). No lock, and nothing on the shell I/O thread or the speech path.
+- **Idle**: no wake of the guardian, since the stamp is 0 and `woke` unset while Core's thread waits, to be measured. Children add nothing.
 - **Calls into other processes**: none on any path; after a death, the guardian reads the job list, opens each old process and reads its image name and exit code.
 - **Memory**: the guardian's working set, expected at 1 to 2 MB; the Core page under 64 bytes.
 - **Disk**: each dump of Core is kept with the trace ring's used part, at most 64 MiB, so the 10 kept can take about 700 MB.
 
-Measured before and after: the longest legitimate turn of Core's thread (a terminal flood's diff, the largest focus and text inputs), checked against Core's step limit of 1 second and reported as a budget overrun if over it; the longest start to `started`, which sets the startup limit; the `SetEvent` per turn of each judged thread, against the event path's budget; idle wake-ups of the guardian and Core over 10 minutes; cold start and restart to the focus's first frame, 20 runs each on x64 and ARM64, with and without a hung background application; an injected panic to the process's end, with and without held keys; `PssCaptureSnapshot`'s time and the dump's size with its trace; whether the performance counter runs through sleep; the old children's exit after a Core death, with and without a call abandoned in a hung mockapp. The guardian's idle wake-ups go into `books/dev/src/reference/performance.md`.
+Measured before and after: the longest legitimate turn of Core's thread (a terminal flood's diff, the largest focus and text inputs), checked against Core's step limit of 1 second and reported as a budget overrun if over it; the longest start to the first `woke`, which sets the startup limit; the `SetEvent` per turn of Core's thread, against the event path's budget; on the speech root's audio thread, the time of each call into the audio client and of each wait for the device's buffer event while a stream plays, with every one past 100 ms logged at warning with its call (Claude, 2026-12-08), to decide whether that thread needs a watch; idle wake-ups of the guardian and Core over 10 minutes; cold start and restart to the focus's first frame, 20 runs each on x64 and ARM64, with and without a hung background application; an injected panic to the process's end, with and without held keys; `PssCaptureSnapshot`'s time and the dump's size with its trace; whether the performance counter runs through sleep; the old children's exit after a Core death, with and without a call abandoned in a hung mockapp. The guardian's idle wake-ups go into `books/dev/src/reference/performance.md`.
 
 ## Limitations
 
@@ -426,7 +423,8 @@ Measured before and after: the longest legitimate turn of Core's thread (a termi
 - A fast-fail cannot be dumped from outside, so its threads and stacks are lost; its trace is kept.
 - A squatter on the instance pipe's name that the launch cannot end, such as one at a higher level, keeps Verbatim from starting: the launch shows the message box and exits.
 - A process of the same user that opens the instance pipe and keeps its handle keeps the instance alive past the guardian's end, so the next launch's create fails until that handle closes; the guardian's 1-second connection deadline disconnects it, but a disconnected client's handle still counts. Step 3's check does not reach it: the launch's open fails or finds a pipe whose server has ended, and no call names a client to the launch, only the server, so there is no process to check or end.
-- A busy spell that starts while the guardian is counting another is judged up to one step limit late (section 6.1).
+- A loop inside a turn of Core's shell I/O thread or of the speech root is not judged a hang: Core stays up and mute, with every reader ended by liveness and logged, or speech stopped, until Verbatim is restarted.
+- An audio thread stuck in a driver is not judged; its stalls are measured (section 6).
 - A launch that dies after the old guardian has exited leaves no Verbatim running.
 - The guardian will need UIAccess when Core does (the installation phase).
 
@@ -436,8 +434,9 @@ Accepted risks (Dickson): the guardian's dumps of Core contain user text, as tra
 
 - The guardian launches Core alone: Core's shell launches, holds and ends its children, and speech is a root on its own thread in Core's process, so a panic there restarts Core (Dickson, 2026-12-07; [the protocol's design](protocol.md)).
 - At a dead Core's exit the guardian lets the children shut down cleanly, then ends the generation and starts the next Core only once it is gone (Dickson, 2026-12-07; section 7).
-- Core sets `woke` on each judged thread's idle-to-busy change, one `SetEvent` per turn of each, and the guardian takes a deadline from it, with no wake while idle (Dickson, 2026-12-08; section 6.1).
+- Core's thread sets `woke` on its idle-to-busy change, one `SetEvent` per turn, as its one setter, and the guardian takes a deadline from it, with no wake while idle; Core's first `woke` is its start (Dickson, 2026-12-08; section 6.1).
 - A launch checks the holder's image before trusting any answer: its own `verbatim.exe` path is a genuine Verbatim at any level, replaced as before; any other image is a squatter, ended and its name taken (Dickson, 2026-12-08; section 3.3).
 - Restart Manager's close exits as a quit, with no restart registration, as NVDA does (Dickson, 2026-12-08; section 3.5).
-- The guardian judges Core's shell I/O thread by the `io_busy` stamp, and the speech root by its own busy stamp, as it judges Core's thread (Claude, 2026-12-07).
-- Recorded as Claude's (2026-12-08), for Dickson to reverse: the instance pipe in place of a private namespace and its events, and its 1-second connection deadline (section 3); `started` set before Core's first turn, in place of readiness and a startup counter; the startup and exiting judgements on in normal use; `CoreEnd` and `CoreExit` with the codes as built; a stop's `then` kept whatever Core's exit code, and the instance's `HandingOver` deciding exit at a generation's end; the types of section 13; `end` consuming the reducer, with no reply or bound on `ReleaseHeldKeys`; a native exception ending Core with its own code and no key line; Windows Error Reporting kept away by the guardian's inherited error mode; a lingering process's handle closed at the bound; process handles refilled as each exits.
+- The guardian judges Core's thread alone; the shell I/O thread and the speech root carry no busy stamp, and the audio thread's driver stalls are measured before any watch of it is designed (Dickson, 2026-12-08).
+- The readers' shutdown limit and the terminated bound are one constant each in `verbatim_model::peer`, read by Core and the guardian (Dickson, 2026-12-08).
+- Recorded as Claude's (2026-12-08), for Dickson to reverse: the instance pipe in place of a private namespace and its events, and its 1-second connection deadline (section 3); Core's start judged from its first turn, in place of readiness and a startup counter; the startup and exiting judgements on in normal use; `CoreEnd` and `CoreExit` with the codes as built; a stop's `then` kept whatever Core's exit code, and the instance's `HandingOver` deciding exit at a generation's end; the types of section 13; `end` consuming the reducer, with no reply or bound on `ReleaseHeldKeys`; a native exception ending Core with its own code and no key line; Windows Error Reporting kept away by the guardian's inherited error mode; a lingering process's handle closed at the bound; process handles refilled as each exits.
