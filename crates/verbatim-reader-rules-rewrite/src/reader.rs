@@ -1,45 +1,40 @@
 //! What both readers' roots are made of: their workers, the objects Core
 //! holds ids of, and their messages to Core.
 
+use std::fmt::Debug;
+
 use verbatim_model::peer::batch::{Results, Vitals};
 use verbatim_model::peer::{
-    CancelReason, HeldView, Id, NamesIds, Outcome as Ending, ProcessRun, RequestNumber,
+    CancelReason, HeldView, Id, IdRef, NamesIds, Outcome as Ending, RequestNumber, Token,
 };
 
 use crate::arena::Names;
 use crate::crew::{Crew, Posted, Slot, WorkerId};
-use crate::ids::Ids;
-use crate::outbox::{Outbox, Outgoing};
+use crate::ids::{Ids, Kept, Released};
+use crate::outbox::Outbox;
 use crate::platform::Transit;
-use crate::registration::Registering;
+use crate::role::Role;
 use crate::run::Run;
 use crate::worker::{Job, Outcome};
 
-/// What a root asks of its process, which writes Core messages `M`.
+/// What a root asks of its process, which writes Core messages `M`, its
+/// role.
 #[derive(Debug)]
-pub enum Effect<E, M> {
+pub enum Effect<E: Debug, M: Role<E>> {
     /// Send Core a message.
     Send(M),
     /// Start a worker.
     Start(WorkerId),
     /// Give an idle worker a job, with the elements the root lends it.
-    Job(Posted, Job<E>, Names<E>),
-    /// End a worker, which releases this and then all it keeps.
-    End(WorkerId, Outcome<E>),
+    Job(Posted, Job<E, M>, Names<E>),
+    /// End a worker, which lets go of this and then all it keeps.
+    End(WorkerId, Outcome<E, M>),
     /// The root has abandoned this worker to a call that has not returned:
     /// once that call returns, its job makes no further call into the
     /// application. Its `End` still follows, and no job.
     Abandon(WorkerId),
-    /// Report when a process exits: at once for one that has, even when its
-    /// id is another's now.
-    Await(ProcessRun),
-    /// Have the registration thread register for events, after everything
-    /// asked of it before, and answer once it has, with the registration's
-    /// one answer.
-    Register(Registering<E>),
-    /// Have the registration thread remove a follow's registration, after
-    /// everything asked of it before, with no answer.
-    Unregister(RequestNumber),
+    /// Ask what only this reader asks of its process.
+    Own(M::Asks),
     /// Have the registration thread release elements that no worker keeps
     /// and no worker of their application can take: it may block, and is
     /// never abandoned.
@@ -60,9 +55,9 @@ pub struct Dump {
     pub vitals: Vitals,
 }
 
-/// The parts of a reader's root, which writes Core messages `M`.
+/// The parts of a reader's root, which writes Core messages `M`, its role.
 #[derive(Debug)]
-pub struct Reader<E, M> {
+pub struct Reader<E: Debug, M: Role<E>> {
     /// The objects Core holds ids of.
     pub ids: Ids<E>,
     /// Whether a thread of the process that must not stall has.
@@ -72,7 +67,7 @@ pub struct Reader<E, M> {
     outbox: Outbox<M>,
 }
 
-impl<E, M> Default for Reader<E, M> {
+impl<E: Debug, M: Role<E>> Default for Reader<E, M> {
     fn default() -> Self {
         Self {
             ids: Ids::default(),
@@ -83,7 +78,7 @@ impl<E, M> Default for Reader<E, M> {
     }
 }
 
-impl<E: Clone, M: Outgoing> Reader<E, M> {
+impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     /// Takes what Core holds, as each of its messages says.
     pub fn held(&mut self, view: &HeldView) {
         self.outbox.handled(view.handled);
@@ -93,6 +88,11 @@ impl<E: Clone, M: Outgoing> Reader<E, M> {
     /// Tells Core `message`, in place of the event it supersedes.
     pub fn send(&mut self, message: M) {
         self.outbox.add(message, &mut self.ids);
+    }
+
+    /// Sends the message that tells `kept`, made from its reference.
+    pub fn send_kept(&mut self, kept: Kept, message: impl FnOnce(IdRef<Token>) -> M) {
+        self.send(message(kept.into_token()));
     }
 
     /// Gives a request of steps its one ending.
@@ -153,14 +153,17 @@ impl<E: Clone, M: Outgoing> Reader<E, M> {
         while let Some(answer) = self.outbox.next(&mut self.ids) {
             self.effect(Effect::Send(answer));
         }
-        for (slot, release) in self.ids.take_released() {
+        for (slot, released) in self.ids.take_released() {
+            let release = match released {
+                Released::Kept(id) => Job::Release(vec![id], Vec::new()),
+                Released::Lent(element) => Job::Release(Vec::new(), vec![element]),
+            };
             self.crew.give(slot, release);
         }
         let ids = &self.ids;
         self.crew.dispatch(|job| match job {
-            Job::Steps(run) | Job::Look(run, _) => ids.lent(run.ids()),
-            Job::Open(opening) => ids.lent(opening.ids()),
-            Job::Check(check) => ids.kept(&check.runtime_id),
+            Job::Steps(run) => ids.lent(run.ids()),
+            Job::Own(own) => M::lent(own, ids),
             Job::Release(..) => Names::new(),
         });
         std::mem::take(&mut self.crew.effects)

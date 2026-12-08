@@ -23,6 +23,12 @@ root crates/verbatim-listener/src/listener.rs Listener
 root crates/verbatim-listener-logic/src/kept.rs KeptElements
 root crates/verbatim-outpost-logic-rewrite/src/lib.rs Outpost
 root crates/verbatim-listener-logic-rewrite/src/lib.rs Listener
+root crates/verbatim-reader-rules-rewrite/src/event.rs EventCheck
+root crates/verbatim-reader-rules-rewrite/src/event.rs CheckedEvent
+root crates/verbatim-reader-rules-rewrite/src/role.rs ListenerAsks
+root crates/verbatim-reader-rules-rewrite/src/worker.rs OutpostJob
+root crates/verbatim-reader-rules-rewrite/src/worker.rs OpenedFollow
+root crates/verbatim-reader-rules-rewrite/src/role.rs OutpostAsks
 root crates/verbatim-supervisor/src/owner.rs Owner
 root crates/verbatim-gui/src/lib.rs GuiCore
 root crates/verbatim-gui/src/lifecycle.rs Lifecycle
@@ -1758,11 +1764,11 @@ Stage::Running.0: RequestNumber -- request-table
 Stage::Withdrawn.0: RequestNumber -- request-table
 Post.worker: WorkerId -- handle
 Post.stage: Stage -- owner
-Post.jobs: VecDeque<Job<E>> -- request-table
+Post.jobs: VecDeque<Job<E, M>> -- request-table
 Post.closing: bool -- owner
 Crew.most_abandoned: Option<usize> -- configuration
 Crew.next: u64 -- owner
-Crew.posts: BTreeMap<Slot, Post<E>> -- owner
+Crew.posts: BTreeMap<Slot, Post<E, M>> -- owner
 Crew.abandoned: BTreeMap<WorkerId, Slot> -- owner
 Crew.effects: Vec<Effect<E, M>> -- owner
 
@@ -1793,6 +1799,8 @@ Unanswered::Refused.0: StepRefusal -- owner
 Unanswered::NotThere.0: Missing -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/ids.rs
+Released::Kept.0: Id -- owner
+Released::Lent.0: Transit<E> -- handle
 Backing::Kept.0: Slot -- handle
 Backing::Kept.1: Option<NodeWindow> -- cache-of-application-data
 Backing::Lent.0: Slot -- handle
@@ -1804,7 +1812,7 @@ Object.sent: Option<Position> -- own-outbound-record
 Object.pins: u32 -- owner
 Ids.objects: BTreeMap<Id, Object<E>> -- owner
 Ids.kept: u64 -- owner
-Ids.released: Vec<(Slot, Job<E>)> -- owner
+Ids.released: Vec<(Slot, Released<E>)> -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/node.rs
 AnswerPrograms.0: BTreeMap<Pid, Option<Program>> -- cache-of-application-data one answer's reads of each process, dropped with the answer
@@ -1815,20 +1823,19 @@ Outbox.handled: Handled -- owner
 Outbox.waiting: VecDeque<M> -- own-outbound-record
 
 ## crates/verbatim-reader-rules-rewrite/src/platform.rs
-Transit.0: E -- handle
+Transit.element: Option<E> -- handle
+Transit.stray: fn(E) -- handle
 
 ## crates/verbatim-reader-rules-rewrite/src/reader.rs
 Effect::Send.0: M -- owner
 Effect::Start.0: WorkerId -- handle
 Effect::Job.0: Posted -- handle
-Effect::Job.1: Job<E> -- owner
+Effect::Job.1: Job<E, M> -- owner
 Effect::Job.2: Names<E> -- handle
 Effect::End.0: WorkerId -- handle
-Effect::End.1: Outcome<E> -- owner
+Effect::End.1: Outcome<E, M> -- owner
 Effect::Abandon.0: WorkerId -- handle
-Effect::Await.0: ProcessRun -- owner
-Effect::Register.0: Registering<E> -- owner
-Effect::Unregister.0: RequestNumber -- owner
+Effect::Own.0: M::Asks -- owner
 Effect::ReleaseOnRegistration.0: Vec<Transit<E>> -- handle
 Effect::Log.0: &'static str -- owner
 Effect::Defect.0: &'static str -- owner
@@ -1838,9 +1845,14 @@ Reader.crew: Crew<E, M> -- owner
 Reader.outbox: Outbox<M> -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/registration.rs
-Registering::Follow.number: RequestNumber -- owner
-Registering::Follow.elements: Vec<FollowedElement<E>> -- owner
-Registering::Follow.group: FollowGroup -- owner
+Following.number: RequestNumber -- owner
+Following.elements: Vec<FollowedElement<E>> -- owner
+Following.group: FollowGroup -- owner
+
+## crates/verbatim-reader-rules-rewrite/src/role.rs
+ListenerAsks::Await.0: ProcessRun -- owner
+OutpostAsks::Register.0: Following<E> -- owner
+OutpostAsks::Unregister.0: RequestNumber -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/run.rs
 Found.nodes: Vec<Id> -- handle
@@ -1862,21 +1874,21 @@ Owners::Read.0: Programs -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/worker.rs
 Job::Steps.0: Run -- owner
-Job::Look.0: Run -- owner
-Job::Look.1: Look -- owner
-Job::Check.0: Box<EventCheck<E>> -- owner
-Job::Open.0: Opening -- owner
+Job::Own.0: M::Job -- owner
 Job::Release.0: Vec<Id> -- handle
 Job::Release.1: Vec<Transit<E>> -- handle
+OutpostJob::Look.0: Run -- owner
+OutpostJob::Look.1: Look -- owner
+OutpostJob::Open.0: Opening -- owner
 Opening.number: RequestNumber -- owner
 Opening.follow: Follow -- owner
 Opening.ids: Vec<Id> -- handle
 Look.word: bool -- owner
 Look.last: bool -- owner
 Outcome::Ran.0: Run -- owner
-Outcome::Checked.0: Box<CheckedEvent<E>> -- owner
-Outcome::Opened.0: RequestNumber -- owner
-Outcome::Opened.1: Result<Opened<E>, Unanswered> -- owner
+Outcome::Own.0: M::Done -- owner
+OpenedFollow.number: RequestNumber -- owner
+OpenedFollow.opened: Result<Opened<E>, Unanswered> -- owner
 
 ## crates/verbatim-speech/src/host.rs
 Mirror.state: Mutex<Description> -- owner

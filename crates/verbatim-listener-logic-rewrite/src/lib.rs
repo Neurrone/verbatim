@@ -25,6 +25,7 @@
 mod foreground;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
@@ -41,9 +42,9 @@ use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
 };
-use verbatim_reader_rules_rewrite::platform::{CallError, Transit};
+use verbatim_reader_rules_rewrite::platform::{Call, CallError, Transit};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
-use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
+use verbatim_reader_rules_rewrite::role::ListenerAsks;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
@@ -56,17 +57,21 @@ const MOST_ABANDONED_EACH: usize = 2;
 
 /// What the listener takes.
 #[derive(Debug)]
-pub enum Input<E> {
+pub enum Input<E: Debug> {
     /// A message from Core.
     Core(ToListener),
     /// What a worker's job gave.
-    Completed(WorkerId, Outcome<E>),
+    Completed(WorkerId, Outcome<E, FromListener>),
     /// Whether a registration was made.
-    Registered(Registered),
+    Registered(Call<()>),
     /// An event.
     Heard(Heard<E>),
     /// A watched run exited, or was gone as its watch opened.
     Exited(ProcessRun),
+    /// A watched run that cannot be opened to wait on, which is watched no
+    /// more and whose exit is never told, as an `Unopenable` program's is
+    /// not (`docs/design/protocol.md`, change 4).
+    Unopenable(ProcessRun),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
     /// What was due is, with what is in front.
@@ -129,7 +134,7 @@ fn unreachable(run: &Run) -> Ending<verbatim_model::peer::batch::Results> {
 /// The listener's root: always listening, from its start to its end
 /// (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
-pub struct Listener<E> {
+pub struct Listener<E: Debug> {
     reader: Reader<E, FromListener>,
     /// The processes whose events and programs are never told, from the
     /// launch line, the same for the whole run (change 5).
@@ -210,7 +215,7 @@ const fn hang_tested(kind: EventKind) -> bool {
     )
 }
 
-impl<E: Clone> Listener<E> {
+impl<E: Clone + Debug> Listener<E> {
     /// A listener that never tells of the processes `ignored`, its launch
     /// line's `--ignore-pids`, with what it does at its start: it has its
     /// desktop handlers registered before it answers anything, the
@@ -220,7 +225,7 @@ impl<E: Clone> Listener<E> {
     pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
         let mut reader = Reader::default();
         reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
-        reader.effect(Effect::Register(Registering::Desktop));
+        reader.effect(Effect::Own(ListenerAsks::RegisterDesktop));
         let mut listener = Self {
             reader,
             ignored,
@@ -254,17 +259,15 @@ impl<E: Clone> Listener<E> {
                     self.completed(slot, outcome, now);
                 }
             }
-            Input::Registered(Registered::Desktop(Ok(()))) => self.registered(),
-            Input::Registered(Registered::Desktop(Err(
-                CallError::Gone | CallError::Failed | CallError::Refused,
-            ))) => return Err(StartFailed),
-            // An outpost's: the listener registers no follow.
-            Input::Registered(Registered::Follow(..)) => {
-                let outposts = "a follow's registration";
-                self.reader.effect(Effect::Defect(outposts));
+            Input::Registered(Ok(())) => self.registered(),
+            Input::Registered(Err(CallError::Gone | CallError::Failed | CallError::Refused)) => {
+                return Err(StartFailed);
             }
             Input::Heard(heard) => self.heard(heard, now),
             Input::Exited(process) => self.exited(process),
+            Input::Unopenable(run) => {
+                self.watched.remove(&run);
+            }
             Input::Stalled(stalled) => self.reader.stalled = stalled,
             Input::Due(front) => {
                 let due = self.pending.due(now);
@@ -329,7 +332,7 @@ impl<E: Clone> Listener<E> {
                 for run in runs.iter() {
                     // A second watch of a run does nothing.
                     if self.watched.insert(*run) {
-                        self.reader.effect(Effect::Await(*run));
+                        self.reader.effect(Effect::Own(ListenerAsks::Await(*run)));
                     }
                 }
             }
@@ -405,15 +408,10 @@ impl<E: Clone> Listener<E> {
         }
     }
 
-    fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) {
+    fn completed(&mut self, slot: Slot, outcome: Outcome<E, FromListener>, now: Time) {
         match outcome {
             Outcome::Ran(run) => self.advance(slot, run),
-            Outcome::Checked(checked) => self.checked(slot, *checked, now),
-            // An outpost's: the listener gives no job that answers it.
-            Outcome::Opened(..) => {
-                let outposts = "an outpost's outcome";
-                self.reader.effect(Effect::Defect(outposts));
-            }
+            Outcome::Own(checked) => self.checked(slot, *checked, now),
             Outcome::Done => {}
         }
     }
@@ -559,7 +557,9 @@ impl<E: Clone> Listener<E> {
             keyboard_focus,
             kept,
         } = checked;
-        let passes = self.passes(about.kind, about.process);
+        // Judged before its element is kept, as `tell` judges it, so that no
+        // element is kept for a message not sent.
+        let passes = self.passes(about.kind, about.process) && !self.root_ignored(&window);
         let app = self.apps.get_mut(&about.process);
         let app = app.and_then(|app| Some((app.key, app.workers.as_mut()?)));
         // One that has exited since has other workers, or none, as has one
@@ -575,15 +575,7 @@ impl<E: Clone> Listener<E> {
         workers.probes.extend(probed);
         // A progress bar's change is spoken from what came with it.
         let of = of.filter(|_| about.kind != EventKind::UiaProgress);
-        let object = if let Some(window) = of {
-            let lent = Lent { element, window };
-            let ids = &mut self.reader.ids;
-            let token = ids.keep(workers.reading, lent, runtime_id.clone());
-            Told::Element { token, runtime_id }
-        } else {
-            self.reader.crew.release(slot, vec![element]);
-            Told::Followed { runtime_id }
-        };
+        let reading = workers.reading;
         // One released since is no one's last focus.
         let kept = kept.into_iter();
         let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
@@ -594,10 +586,23 @@ impl<E: Clone> Listener<E> {
             kept,
         };
         self.know_programs(programs);
-        self.tell(Tell {
-            checked: Some(checked),
-            ..about.tell(key, object, window)
-        });
+        let tell = |object| {
+            FromListener::Event(Box::new(Tell {
+                checked: Some(checked),
+                ..about.tell(key, object, window)
+            }))
+        };
+        // Told whenever it is checked: `passes` judged it as `tell` would,
+        // and its process's record is the run it names.
+        if let Some(window) = of {
+            let lent = Lent { element, window };
+            let kept = self.reader.ids.keep(reading, lent, runtime_id.clone());
+            self.reader
+                .send_kept(kept, |token| tell(Told::Element { token, runtime_id }));
+        } else {
+            self.reader.crew.release(slot, vec![element]);
+            self.reader.send(tell(Told::Followed { runtime_id }));
+        }
     }
 
     /// Tells Core an event, unless the run it names is no longer the one its
@@ -609,15 +614,19 @@ impl<E: Clone> Listener<E> {
             .apps
             .get(&pid)
             .is_some_and(|app| app.key == tell.process);
-        let root_ignored = match &tell.window {
+        if self.passes(tell.kind, pid) && current && !self.root_ignored(&tell.window) {
+            self.reader.send(FromListener::Event(Box::new(tell)));
+        }
+    }
+
+    /// Whether an event's window's top-level window is an ignored process's.
+    fn root_ignored(&self, window: &TellWindow) -> bool {
+        match window {
             TellWindow::Found(facts) => facts
                 .root
                 .process
                 .is_some_and(|root| self.ignored.contains(&root)),
             _ => false,
-        };
-        if self.passes(tell.kind, pid) && current && !root_ignored {
-            self.reader.send(FromListener::Event(Box::new(tell)));
         }
     }
 

@@ -27,7 +27,6 @@
     )
 )]
 
-use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{
     Assignment, FromOutpost, ProcessRun, Time, ToAssignedOutpost, ToUnassignedOutpost,
@@ -40,7 +39,7 @@ use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_windows::events::Delivered;
+use verbatim_reader_windows::events::FollowHeard;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::programs::Remote;
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
@@ -116,29 +115,18 @@ impl Root for OutpostRoot {
 
     fn step(
         &mut self,
-        input: ShellInput,
+        input: ShellInput<FromOutpost>,
         now: Time,
         _: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromOutpost>>, ReaderEnd> {
         let input = match input {
             ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
-            ShellInput::Registered(registered) => Input::Registered(registered),
-            ShellInput::Delivered(Delivered::Element(number, window, heard)) => {
-                Input::Heard(number, window, heard)
-            }
-            ShellInput::Delivered(Delivered::Desktop(heard)) => {
-                tracing::error!(target: DEFECT_TARGET, ?heard,
-                    "an outpost heard the listener's kind of event");
-                // It may hold an element, which the main thread never
-                // releases: it is kept until the process ends.
-                std::mem::forget(heard);
-                return Ok(Vec::new());
-            }
-            ShellInput::Exited(process) => {
-                tracing::error!(target: DEFECT_TARGET, ?process,
-                    "an outpost was told of an exit it never asked for");
-                return Ok(Vec::new());
-            }
+            ShellInput::Answered(registered) => Input::Registered(registered),
+            ShellInput::Delivered(FollowHeard {
+                number,
+                window,
+                heard,
+            }) => Input::Heard(number, window, heard),
             ShellInput::Due => Input::Due,
         };
         Ok(self.outpost.step(input, now))

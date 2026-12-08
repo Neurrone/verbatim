@@ -8,7 +8,7 @@ when that one is deleted. Its parts are
 `Outpost::step` takes one `Input` and returns `Effect`s; `next_due` says when
 it is next to be stepped with no input, and `dump` gives what a simulation
 checks. It has one worker, which reads; a follow is registered by the
-process's registration thread (`Effect::Register`), so a registration never
+process's registration thread (`OutpostAsks::Register`), so a registration never
 holds up a read, and the elements of the events it tells are released on the
 reading worker, which also keeps the caret's element.
 

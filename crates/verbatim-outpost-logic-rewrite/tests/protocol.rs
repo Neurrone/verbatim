@@ -19,9 +19,7 @@
 mod served;
 
 use served::{Served, focus, shape};
-use verbatim_model::Pid;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Time;
 use verbatim_model::peer::batch::{
     BatchStep, Done, Missing, Op, Read, Related, Relation, Results, StepOutcome, Subject, Vitals,
     WindowOf,
@@ -30,19 +28,15 @@ use verbatim_model::peer::fixtures::{ended, outpost, request, result, text};
 use verbatim_model::peer::{
     Answer, CancelReason, FromOutpost, Id, IdRef, Keeper, Outcome, OutpostAsk, OutpostResult, Told,
 };
-use verbatim_model::property::PropertyValues;
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
-use verbatim_model::tell::Payload;
 use verbatim_model::tell::TellWindow;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given};
-use verbatim_reader_rules_rewrite::event::{About, CheckedEvent, Programs, acceptance};
-use verbatim_reader_rules_rewrite::platform::Transit;
+use verbatim_reader_rules_rewrite::event::acceptance;
 use verbatim_reader_rules_rewrite::platform::{CallError, Platform};
-use verbatim_reader_rules_rewrite::registration::Registered;
-use verbatim_reader_rules_rewrite::worker::Outcome as WorkerOutcome;
+use verbatim_reader_rules_rewrite::role::FollowRegistered;
 
 /// The reading worker, and the first to replace it.
 const READING: u64 = 0;
@@ -526,61 +520,12 @@ fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
     assert_eq!(served.bench.did(), []);
 }
 
-/// The desktop's registration answer, which the outpost never asks for, is
-/// a defect, logged and dropped, and the follow's registration stays owed.
-#[test]
-fn the_desktops_registration_is_a_defect() {
-    let mut served = come_to(Stage::Registers);
-    served.input(Input::Registered(Registered::Desktop(Ok(()))));
-    assert_eq!(
-        served.bench.did(),
-        [Did::Defect("the desktop's registration")]
-    );
-    served.work();
-    assert_eq!(served.bench.did(), []);
-    served.heard(20, EventKind::UiaTextChanged);
-    let told = ["sent 20 item", "Gave(0, Release(0, 1))"];
-    assert_eq!(shape(&served.bench.did()), told);
-}
-
-/// An event check's outcome, the listener's, which the outpost gives no job
-/// for, is a defect, logged and dropped, its element released.
-#[test]
-fn the_listeners_outcome_is_a_defect() {
-    let mut served = Served::new(0);
-    let node = served.focus(1);
-    served.send(2, vec![read(&node)]);
-    let (worker, _) = served.bench.run(0).expect("a read");
-    assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(2))]);
-    let mut platform = served.bench.platform(0);
-    let element = platform.focused(&[]).expect("a focus");
-    let checked = CheckedEvent {
-        about: About {
-            kind: EventKind::UiaFocus,
-            process: Pid(8120),
-            program: platform.program(Pid(8120)),
-            at: Time(0),
-            hung: None,
-            cached: PropertyValues::default(),
-            payload: Payload::None,
-        },
-        runtime_id: RuntimeId(vec![42, 31]),
-        element: Transit::of(element),
-        place: None,
-        programs: Programs::new(),
-        window: TellWindow::NoWindow,
-        probe: None,
-        keyboard_focus: None,
-        kept: Vec::new(),
-    };
-    served.input(Input::Completed(
-        worker,
-        WorkerOutcome::Checked(Box::new(checked)),
-    ));
-    let listeners = Did::Defect("the listener's outcome");
-    // Its element is released off the root's thread.
-    let released = Did::ReleasesOnRegistration(1);
-    assert_eq!(served.bench.did(), [listeners, released]);
+/// A follow's registration answered as made.
+fn made(number: u64) -> FollowRegistered {
+    FollowRegistered {
+        number: request(number),
+        made: Ok(()),
+    }
 }
 
 /// A registration's answer is given once, while it is made: a second, for
@@ -588,7 +533,7 @@ fn the_listeners_outcome_is_a_defect() {
 #[test]
 fn a_second_answer_to_a_registration_is_a_defect() {
     let mut served = come_to(Stage::Open);
-    served.input(Input::Registered(Registered::Follow(request(20), Ok(()))));
+    served.input(Input::Registered(made(20)));
     let twice = "a registration's answer for no registration";
     assert_eq!(served.bench.did(), [Did::Defect(twice)]);
 }
@@ -596,9 +541,12 @@ fn a_second_answer_to_a_registration_is_a_defect() {
 #[test]
 fn a_follow_that_cannot_be_registered_ends() {
     let mut served = come_to(Stage::Registers);
-    let made = served.bench.register(0);
-    assert_eq!(made, Some(Registered::Follow(request(20), Ok(()))));
-    let failed = Registered::Follow(request(20), Err(CallError::Failed));
+    let answered = served.bench.register(0);
+    assert_eq!(answered, Some(made(20)));
+    let failed = FollowRegistered {
+        made: Err(CallError::Failed),
+        ..made(20)
+    };
     served.input(Input::Registered(failed));
     let over = Outcome::Ended;
     assert_eq!(served.bench.did(), [Did::Unregisters(20), ending(20, over)]);

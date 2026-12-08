@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use windows::Win32::UI::Accessibility::IUIAutomationTextRange;
 
+use crate::common::{Job, Outcome};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
@@ -29,7 +30,7 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
+use verbatim_reader_rules_rewrite::worker::Worker;
 use verbatim_reader_windows::platform::{Programs, WinPlatform};
 use verbatim_reader_windows::programs::{self, Next, Ran, RemoteCache};
 use verbatim_uia::Mta;

@@ -144,7 +144,7 @@ impl<M: Programs> WinPlatform<M> {
     /// on the process's shared client, with empty call caches, as a
     /// callback's and the root's are, so that no client is made per event.
     #[must_use]
-    pub fn shared(mta: Mta, hearing: &Hearing, programs: M) -> Self {
+    pub fn shared<D>(mta: Mta, hearing: &Hearing<D>, programs: M) -> Self {
         let uia = hearing.client(&mta);
         Self::with_client(mta, uia, programs)
     }
@@ -280,6 +280,17 @@ impl<M: Programs> Platform for WinPlatform<M> {
     type Element = Element;
     type Range = IUIAutomationTextRange;
     type Object = Object;
+
+    /// Logs the defect, and has the registration thread release the
+    /// element, which may block, after everything asked of it before: the
+    /// dropping thread may be one that must not block, a root's or a
+    /// callback's.
+    fn stray(element: Element) {
+        tracing::error!(target: DEFECT_TARGET,
+            thread = ?std::thread::current().name(),
+            "an element in transit was dropped on its way; the registration thread releases it");
+        verbatim_uia::Registration::release_queued(Box::new(element));
+    }
 
     fn now(&mut self) -> Time {
         Time(verbatim_process::clock::now_us())

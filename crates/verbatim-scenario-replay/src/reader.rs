@@ -12,7 +12,7 @@ use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::Front;
-use verbatim_reader_rules_rewrite::registration::Registered;
+use verbatim_reader_rules_rewrite::role::{FollowRegistered, ListenerAnswer};
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
 use verbatim_world::format::{Event, EventKind};
@@ -26,11 +26,35 @@ pub(crate) enum Given {
     /// A message from Core, of its pair's.
     Message(ToChild),
     /// What a worker's calls gave.
-    Completed(WorkerId, Outcome<Element>),
-    /// Whether the registration thread made a registration.
-    Registered(Registered),
+    Completed(Worked),
+    /// The registration thread's answer.
+    Answered(Answered),
     /// What was due is.
     Due,
+}
+
+/// What a worker's calls gave, the outcome of its reader's kind.
+#[derive(Debug)]
+pub(crate) enum Worked {
+    Listener(WorkerId, Outcome<Element, FromListener>),
+    Outpost(WorkerId, Outcome<Element, FromOutpost>),
+}
+
+impl Worked {
+    /// Whether the job only let go of objects, which takes no call.
+    pub(crate) const fn let_go(&self) -> bool {
+        matches!(
+            self,
+            Self::Listener(_, Outcome::Done) | Self::Outpost(_, Outcome::Done)
+        )
+    }
+}
+
+/// The registration thread's answer, of its reader's kind.
+#[derive(Debug)]
+pub(crate) enum Answered {
+    Listener(ListenerAnswer),
+    Outpost(FollowRegistered),
 }
 
 /// A reader's root with its bench, which writes its pair's messages.
@@ -61,9 +85,9 @@ pub(crate) struct Done {
     /// Every other effect, as text for the trace.
     pub(crate) did: Vec<String>,
     /// What its workers' calls gave.
-    pub(crate) completed: Vec<(WorkerId, Outcome<Element>)>,
+    pub(crate) completed: Vec<Worked>,
     /// What its registration thread made.
-    pub(crate) registered: Vec<Registered>,
+    pub(crate) registered: Vec<Answered>,
 }
 
 /// Why a reader cannot go on as it would live.
@@ -126,10 +150,22 @@ impl Reader {
                     Given::Message(message) => {
                         return Err(format!("the listener was sent {message:?}"));
                     }
-                    Given::Completed(worker, outcome) => {
+                    Given::Completed(Worked::Listener(worker, outcome)) => {
                         listener::Input::Completed(worker, outcome)
                     }
-                    Given::Registered(registered) => listener::Input::Registered(registered),
+                    Given::Answered(Answered::Listener(ListenerAnswer::Registered(made))) => {
+                        listener::Input::Registered(made)
+                    }
+                    Given::Answered(Answered::Listener(ListenerAnswer::Exited(run))) => {
+                        listener::Input::Exited(run)
+                    }
+                    Given::Answered(Answered::Listener(ListenerAnswer::Unopenable(run))) => {
+                        listener::Input::Unopenable(run)
+                    }
+                    Given::Completed(Worked::Outpost(..))
+                    | Given::Answered(Answered::Outpost(_)) => {
+                        return Err(format!("the listener was given an outpost's {given:?}"));
+                    }
                     Given::Due => listener::Input::Due(Front::read(&mut bench.platform(now.0))),
                 };
                 let effects = stepping(|| root.step(input, at));
@@ -146,13 +182,17 @@ impl Reader {
                     Given::Message(message) => {
                         return Err(format!("an outpost was sent {message:?}"));
                     }
-                    Given::Completed(worker, outcome) => {
+                    Given::Completed(Worked::Outpost(worker, outcome)) => {
                         let input = outpost::Input::Completed(worker, outcome);
                         Ok(stepping(|| root.step(input, at)))
                     }
-                    Given::Registered(registered) => {
+                    Given::Answered(Answered::Outpost(registered)) => {
                         let input = outpost::Input::Registered(registered);
                         Ok(stepping(|| root.step(input, at)))
+                    }
+                    Given::Completed(Worked::Listener(..))
+                    | Given::Answered(Answered::Listener(_)) => {
+                        return Err(format!("an outpost was given the listener's {given:?}"));
                     }
                     Given::Due => Ok(stepping(|| root.step(outpost::Input::Due, at))),
                 };
@@ -200,10 +240,18 @@ impl Reader {
     /// as `id`'s.
     pub(crate) fn work(&mut self, id: PeerGeneration, now: SimTime) -> Done {
         match &mut self.root {
-            Root::Listener { bench, .. } => {
-                done(bench, now, |message| Input::Listener(id, message))
-            }
-            Root::Outpost { bench, .. } => done(bench, now, |message| Input::Outpost(id, message)),
+            Root::Listener { bench, .. } => done(
+                bench,
+                now,
+                (|message| Input::Listener(id, message), Worked::Listener),
+                Answered::Listener,
+            ),
+            Root::Outpost { bench, .. } => done(
+                bench,
+                now,
+                (|message| Input::Outpost(id, message), Worked::Outpost),
+                Answered::Outpost,
+            ),
         }
     }
 }
@@ -211,10 +259,18 @@ impl Reader {
 fn done<M: verbatim_reader_rules_rewrite::bench::Pair>(
     bench: &mut Bench<M>,
     now: SimTime,
-    input: impl Fn(M) -> Input,
+    (input, worked): (
+        impl Fn(M) -> Input,
+        impl Fn(WorkerId, Outcome<Element, M>) -> Worked,
+    ),
+    answered: impl Fn(M::Answer) -> Answered,
 ) -> Done {
-    let completed: Vec<_> = std::iter::from_fn(|| bench.run(now.0)).collect();
-    let registered: Vec<_> = std::iter::from_fn(|| bench.register(now.0)).collect();
+    let completed = std::iter::from_fn(|| bench.run(now.0));
+    let completed: Vec<_> = completed
+        .map(|(worker, outcome)| worked(worker, outcome))
+        .collect();
+    let registered = std::iter::from_fn(|| bench.register(now.0));
+    let registered: Vec<_> = registered.map(answered).collect();
     let mut sent = Vec::new();
     let mut did = Vec::new();
     for each in bench.did() {

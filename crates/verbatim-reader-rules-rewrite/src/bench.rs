@@ -30,17 +30,31 @@ use verbatim_world::{LoadError, Server, SimTime, World};
 use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::outbox::Outgoing;
-use crate::platform::{Call, Transit};
+use crate::platform::Transit;
 use crate::reader::Effect;
-use crate::registration::{Registered, Registering};
-use crate::worker::{Job, Outcome, Worker};
-use crate::world::{Element, WorldPlatform};
+use crate::registration::Following;
+use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
+use crate::worker::{Job, Outcome, OutpostJob, Worker};
+use crate::world::{Element, WorldPlatform, unstrayed};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
-/// and reads its answers.
-pub trait Pair: Outgoing {
+/// and reads its answers, with what its process does for its role alone.
+pub trait Pair: Role<Element> {
     /// What Core writes the reader.
     type To: std::fmt::Debug;
+
+    /// A registration its root asks for, which the registration thread
+    /// makes.
+    type Registration: std::fmt::Debug;
+
+    /// A job of its own, as a test compares it.
+    fn given(job: &Self::Job) -> Given;
+
+    /// Does what its root asks of its process alone, and says what it did.
+    fn ask(bench: &mut Bench<Self>, asks: Self::Asks) -> Did<Self>;
+
+    /// Makes a registration at `now`, and gives its answer.
+    fn make(bench: &mut Bench<Self>, registration: Self::Registration, now: u64) -> Self::Answer;
 
     /// A request of steps.
     fn ask_steps(ask: Ask<Batch>) -> Self::To;
@@ -63,6 +77,59 @@ pub trait Pair: Outgoing {
 
 impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
+    type Registration = Following<Element>;
+
+    fn given(job: &Self::Job) -> Given {
+        match job {
+            OutpostJob::Look(run, _) => Given::Look(run.number.0.get()),
+            OutpostJob::Open(opening) => Given::Open(opening.number.0.get()),
+        }
+    }
+
+    fn ask(bench: &mut Bench<Self>, asks: OutpostAsks<Element>) -> Did<Self> {
+        match asks {
+            OutpostAsks::Register(following) => {
+                let did = Did::Registers(following.number.0.get());
+                bench.registry.push_back(Registry::Register(following));
+                did
+            }
+            OutpostAsks::Unregister(number) => {
+                bench.registry.push_back(Registry::Unregister(number));
+                Did::Unregisters(number.0.get())
+            }
+        }
+    }
+
+    /// Registers on each element, as the registration thread does: a
+    /// registration on an element is a call to it, and one that fails stops
+    /// the registration there.
+    fn make(bench: &mut Bench<Self>, following: Following<Element>, now: u64) -> FollowRegistered {
+        let Following {
+            number,
+            elements,
+            group,
+        } = following;
+        // Each arrives here, the registration thread, before any call.
+        let elements: Vec<_> = elements
+            .into_iter()
+            .map(|followed| (followed.element.arrive(), followed.window))
+            .collect();
+        let platform = bench.platform(now);
+        let mut made = Ok(());
+        for (element, window) in elements {
+            match platform.registers_on(&element) {
+                Ok(on) => {
+                    let on = (on, window, group);
+                    bench.registered.entry(number).or_default().push(on);
+                }
+                Err(error) => {
+                    made = Err(error);
+                    break;
+                }
+            }
+        }
+        FollowRegistered { number, made }
+    }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
         ToAssignedOutpost::Ask(Ask {
@@ -104,6 +171,27 @@ impl Pair for FromOutpost {
 
 impl Pair for FromListener {
     type To = ToListener;
+    /// The desktop's.
+    type Registration = ();
+
+    fn given(_: &Self::Job) -> Given {
+        Given::Check
+    }
+
+    fn ask(bench: &mut Bench<Self>, asks: ListenerAsks) -> Did<Self> {
+        match asks {
+            ListenerAsks::RegisterDesktop => {
+                bench.registry.push_back(Registry::Register(()));
+                Did::RegistersDesktop
+            }
+            ListenerAsks::Await(process) => Did::Awaits(process),
+        }
+    }
+
+    fn make(bench: &mut Bench<Self>, (): (), _: u64) -> ListenerAnswer {
+        bench.desktop = true;
+        ListenerAnswer::Registered(Ok(()))
+    }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
         let batch = ask.ask.try_into().expect("a listener's batch");
@@ -197,21 +285,20 @@ impl<M: std::fmt::Debug> PartialEq for Did<M> {
 }
 
 impl Given {
-    fn of(job: &Job<Element>) -> Self {
+    fn of<M: Pair>(job: &Job<Element, M>) -> Self {
         match job {
             Job::Steps(run) => Self::Steps(run.number.0.get()),
-            Job::Look(run, _) => Self::Look(run.number.0.get()),
-            Job::Check(_) => Self::Check,
-            Job::Open(opening) => Self::Open(opening.number.0.get()),
+            Job::Own(own) => M::given(own),
             Job::Release(ids, elements) => Self::Release(ids.len(), elements.len()),
         }
     }
 }
 
-/// What the registration thread is asked, in order.
+/// What the registration thread is asked, in order, of a reader whose
+/// registrations are `R`.
 #[derive(Debug)]
-enum Registry {
-    Register(Registering<Element>),
+enum Registry<R> {
+    Register(R),
     Unregister(RequestNumber),
     Release(Vec<Transit<Element>>),
 }
@@ -223,7 +310,7 @@ pub type RegisteredOn = (ElementId, WindowHandle, FollowGroup);
 /// A reader's workers and its registration thread, and what its root asked
 /// for, which writes Core messages `M`.
 #[derive(Debug)]
-pub struct Bench<M> {
+pub struct Bench<M: Pair> {
     /// The world.
     pub server: Rc<RefCell<Server>>,
     /// What the test's next message says Core holds.
@@ -235,9 +322,9 @@ pub struct Bench<M> {
     /// ([`WorldPlatform::connections`]).
     connections: Rc<Cell<u32>>,
     workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
-    jobs: VecDeque<(WorkerId, Job<Element>, Names<Element>)>,
+    jobs: VecDeque<(WorkerId, Job<Element, M>, Names<Element>)>,
     /// What the registration thread is asked and has not made.
-    registry: VecDeque<Registry>,
+    registry: VecDeque<Registry<M::Registration>>,
     /// The follows' registrations made: each element's, with its nearest
     /// window and group.
     registered: BTreeMap<RequestNumber, Vec<RegisteredOn>>,
@@ -294,10 +381,15 @@ impl<M: Pair> Bench<M> {
         self.connections.get()
     }
 
-    /// Does what a root asked.
+    /// Does what a root asked, dropping no element on its way.
+    #[track_caller]
     pub fn take(&mut self, effects: Vec<Effect<Element, M>>) {
+        unstrayed(|| self.take_each(effects));
+    }
+
+    fn take_each(&mut self, effects: Vec<Effect<Element, M>>) {
         for effect in effects {
-            self.did.push(match effect {
+            let did = match effect {
                 Effect::Send(answer) => Did::Sent(answer),
                 Effect::Start(id) => {
                     let worker = Worker::new(id, self.platform(0));
@@ -310,24 +402,14 @@ impl<M: Pair> Bench<M> {
                     self.jobs.push_back((id, job, names));
                     Did::Gave(id.get(), given)
                 }
-                Effect::End(id, _) => {
+                Effect::End(id, outcome) => {
+                    // The worker lets go of it, then of all it keeps.
+                    outcome.let_go();
                     self.workers.remove(&id);
                     Did::Ended(id.get())
                 }
                 Effect::Abandon(id) => Did::Abandoned(id.get()),
-                Effect::Await(process) => Did::Awaits(process),
-                Effect::Register(registering) => {
-                    let did = match &registering {
-                        Registering::Desktop => Did::RegistersDesktop,
-                        Registering::Follow { number, .. } => Did::Registers(number.0.get()),
-                    };
-                    self.registry.push_back(Registry::Register(registering));
-                    did
-                }
-                Effect::Unregister(number) => {
-                    self.registry.push_back(Registry::Unregister(number));
-                    Did::Unregisters(number.0.get())
-                }
+                Effect::Own(asks) => M::ask(self, asks),
                 Effect::ReleaseOnRegistration(elements) => {
                     let count = elements.len();
                     self.registry.push_back(Registry::Release(elements));
@@ -335,7 +417,8 @@ impl<M: Pair> Bench<M> {
                 }
                 Effect::Log(what) => Did::Logged(what),
                 Effect::Defect(what) => Did::Defect(what),
-            });
+            };
+            self.did.push(did);
         }
     }
 
@@ -353,52 +436,44 @@ impl<M: Pair> Bench<M> {
         &self.did
     }
 
-    /// Runs the job given first, at `now`, and says what its worker posts.
-    pub fn run(&mut self, now: u64) -> Option<(WorkerId, Outcome<Element>)> {
-        let (id, job, names) = self.jobs.pop_front()?;
-        let worker = self.workers.get_mut(&id)?;
-        worker.platform.now = SimTime(now);
-        Some((id, worker.run(job, names)))
+    /// Runs the job given first, at `now`, and says what its worker posts,
+    /// dropping no element on its way.
+    #[track_caller]
+    pub fn run(&mut self, now: u64) -> Option<(WorkerId, Outcome<Element, M>)> {
+        unstrayed(|| {
+            let (id, job, names) = self.jobs.pop_front()?;
+            let worker = self.workers.get_mut(&id)?;
+            worker.platform.now = SimTime(now);
+            Some((id, worker.run(job, names)))
+        })
     }
 
     /// Has the registration thread make what it was asked, in order, at
     /// `now`, until it makes a registration, whose answer it says; `None`
     /// once it was asked nothing more. A registration on an element is a
     /// call to it, and one that fails stops the registration there, as the
-    /// registration thread stops at an element's failure.
-    pub fn register(&mut self, now: u64) -> Option<Registered> {
-        while let Some(asked) = self.registry.pop_front() {
-            match asked {
-                Registry::Register(registering) => {
-                    let made = self.make(&registering, now);
-                    return Some(registering.answered(made));
+    /// registration thread stops at an element's failure. Every element it
+    /// takes arrives on it.
+    #[track_caller]
+    pub fn register(&mut self, now: u64) -> Option<M::Answer> {
+        unstrayed(|| {
+            while let Some(asked) = self.registry.pop_front() {
+                match asked {
+                    Registry::Register(registration) => {
+                        return Some(M::make(self, registration, now));
+                    }
+                    Registry::Unregister(number) => {
+                        self.registered.remove(&number);
+                    }
+                    Registry::Release(elements) => {
+                        for element in elements {
+                            drop(element.arrive());
+                        }
+                    }
                 }
-                Registry::Unregister(number) => {
-                    self.registered.remove(&number);
-                }
-                Registry::Release(elements) => drop(elements),
             }
-        }
-        None
-    }
-
-    fn make(&mut self, registering: &Registering<Element>, now: u64) -> Call<()> {
-        let Registering::Follow {
-            number,
-            elements,
-            group,
-        } = registering
-        else {
-            self.desktop = true;
-            return Ok(());
-        };
-        let platform = self.platform(now);
-        for followed in elements {
-            let element = followed.element.clone().arrive();
-            let on = (platform.registers_on(&element)?, followed.window, *group);
-            self.registered.entry(*number).or_default().push(on);
-        }
-        Ok(())
+            None
+        })
     }
 
     /// Each element the registration thread is registered on, with its

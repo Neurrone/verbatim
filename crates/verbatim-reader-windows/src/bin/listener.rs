@@ -27,7 +27,6 @@
 )]
 
 use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
-use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromListener, Time, ToListener};
 use verbatim_process::arguments::rewrite::ListenerLine;
@@ -37,7 +36,7 @@ use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
 use verbatim_reader_rules_rewrite::event::Front;
 use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_windows::events::Delivered;
+use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 
@@ -68,23 +67,16 @@ impl Root for ListenerRoot {
 
     fn step(
         &mut self,
-        input: ShellInput,
+        input: ShellInput<FromListener>,
         now: Time,
         platform: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
         let input = match input {
             ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
-            ShellInput::Registered(registered) => Input::Registered(registered),
-            ShellInput::Delivered(Delivered::Desktop(heard)) => Input::Heard(heard),
-            ShellInput::Delivered(other) => {
-                tracing::error!(target: DEFECT_TARGET, ?other,
-                    "the listener heard an outpost's kind of event");
-                // It may hold an element, which the main thread never
-                // releases: it is kept until the process ends.
-                std::mem::forget(other);
-                return Ok(Vec::new());
-            }
-            ShellInput::Exited(process) => Input::Exited(process),
+            ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
+            ShellInput::Answered(ListenerAnswer::Exited(process)) => Input::Exited(process),
+            ShellInput::Answered(ListenerAnswer::Unopenable(run)) => Input::Unopenable(run),
+            ShellInput::Delivered(heard) => Input::Heard(heard),
             ShellInput::Due => Input::Due(Front::read(platform)),
         };
         // Only the desktop's registration, made at its start, fails it.

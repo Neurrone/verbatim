@@ -1,6 +1,7 @@
 use std::sync::mpsc;
 
 use verbatim_model::WindowHandle;
+use verbatim_model::peer::FromListener;
 use verbatim_model::peer::batch::{Batch, Op, Read, Redirect, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::property::PropertyId;
@@ -14,7 +15,7 @@ use super::{Done, Lease, ToWorker, spawn};
 use crate::platform::CallsOnly;
 
 /// Two reads of the desktop window's client object's name.
-fn reads() -> Job<crate::platform::Element> {
+fn reads() -> Job<crate::platform::Element, FromListener> {
     const OBJID_CLIENT: i32 = -4;
     let ids = MsaaIds {
         window: WindowHandle::from(verbatim_win32::window::desktop_window()),

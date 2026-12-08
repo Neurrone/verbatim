@@ -164,7 +164,7 @@ fn measure_a_followed_events_local_calls() {
 
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");
-        let hearing = Hearing::new(&mta, Arc::new(|_| {})).expect("a shared client");
+        let hearing = Hearing::<()>::new(&mta, Arc::new(|()| {})).expect("a shared client");
         let mut platform = WinPlatform::shared(mta, &hearing, CallsOnly);
         let front = verbatim_win32::window::gui_thread(0)
             .and_then(|thread| thread.focus)
