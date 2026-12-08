@@ -105,14 +105,21 @@ pub fn desktop_window() -> isize {
 /// The window's class name, empty when it has none or names no window.
 #[must_use]
 pub fn window_class_name(handle: isize) -> String {
+    // The old pipeline's readers take a miss as an empty class.
+    class_name(handle).unwrap_or_default()
+}
+
+/// The window's class name; `None` when `GetClassNameW` gives none, as it
+/// does for a handle that names no window. Every class has a name, so an
+/// empty answer is that miss.
+#[must_use]
+pub fn class_name(handle: isize) -> Option<String> {
     let mut buffer = [0u16; 256];
     // SAFETY: GetClassNameW writes at most the local buffer's length and
     // returns the count written, zero for an invalid handle.
     let len = unsafe { GetClassNameW(hwnd(handle), &mut buffer) };
-    let Ok(len) = usize::try_from(len) else {
-        return String::new();
-    };
-    String::from_utf16_lossy(buffer.get(..len).unwrap_or(&buffer))
+    let len = usize::try_from(len).ok().filter(|len| *len != 0)?;
+    buffer.get(..len).map(String::from_utf16_lossy)
 }
 
 /// The window of the drop-down list of combo box `handle`, by
@@ -743,6 +750,16 @@ mod tests {
         destroy_window(window);
         assert_eq!(readability(window), Readability::Gone);
         assert!(!readability(window).is_hung());
+    }
+
+    /// A window's class is read as long as it lives, and none after.
+    #[test]
+    fn a_destroyed_windows_class_is_none() {
+        let window = create_window();
+        assert_eq!(class_name(window).as_deref(), Some("Static"));
+        destroy_window(window);
+        assert_eq!(class_name(window), None);
+        assert_eq!(class_name(0), None);
     }
 
     #[test]

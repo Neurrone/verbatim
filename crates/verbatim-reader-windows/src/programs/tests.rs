@@ -8,7 +8,7 @@ use verbatim_reader_rules_rewrite::platform::RangeUnit;
 use verbatim_uia_rops::{Builder, kind};
 
 use super::emit;
-use super::shape::{Ends, Movement, Of, Reading, Shape, Spot};
+use super::shape::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 use super::table::{self, LIMIT, TABLE};
 
 /// The length of the program of `shapes`, its element and one imported
@@ -17,7 +17,12 @@ fn length(shapes: &[Shape]) -> u32 {
     let mut b = Builder::new();
     let element = b.new_null().assume::<kind::Element>();
     let range = b.new_null().assume::<kind::TextRange>();
-    let _ = emit::program(&mut b, element, &[range], shapes);
+    let mut all = Shapes::new();
+    for shape in shapes {
+        all.push(*shape)
+            .expect("each point of a step before is one it reads");
+    }
+    let _ = emit::program(&mut b, element, &[range], &all);
     u32::try_from(b.finish().len()).expect("a short program")
 }
 
@@ -182,4 +187,111 @@ fn a_program_of_the_most_units_a_row_allows_fits_the_limit() {
         char_offset: true,
     };
     assert!(length(&[shape]) <= LIMIT);
+}
+
+/// Whether a program takes a step at `of` of a first step of `shape`.
+fn takes_point(shape: Shape, of: Of) -> bool {
+    let mut shapes = Shapes::new();
+    shapes
+        .push(shape)
+        .expect("a first step names no step before it");
+    let at = Shape::Move {
+        at: Spot::Step(0, of),
+        movement: Movement {
+            unit: RangeUnit::Character,
+            count: 1,
+        },
+        char_offset: false,
+    };
+    let taken = shapes.push(at).is_ok();
+    if taken {
+        // The emitter finds the point in the step's read: `Of::read_by`,
+        // which `push` judges by, and `Gathered::point`, which `at_spot`
+        // reads, agree on it.
+        length(&[shape, at]);
+    }
+    taken
+}
+
+/// A point of a step not before it is never taken.
+#[test]
+fn a_point_of_no_step_before_is_not_taken() {
+    let mut shapes = Shapes::new();
+    let at = |step| Shape::ReadText {
+        at: Spot::Step(step, Of::Caret),
+        movement: None,
+        reading: Reading::Units(RangeUnit::Line),
+        count: 1,
+        char_offset: false,
+    };
+    assert_eq!(shapes.push(at(0)), Err(at(0)));
+    shapes.push(CARET).expect("a caret names no point");
+    assert_eq!(shapes.push(at(1)), Err(at(1)));
+    assert_eq!(shapes.push(at(0)), Ok(()));
+}
+
+/// Every point of a step before against every kind of step it can be: a
+/// point is taken only from a step that reads it.
+#[test]
+fn a_point_is_taken_only_from_a_step_that_reads_it() {
+    let movement = Movement {
+        unit: RangeUnit::Line,
+        count: 1,
+    };
+    let ends = Ends {
+        start: Spot::Start,
+        end: Spot::End,
+        through: None,
+    };
+    let caret = [Of::Caret, Of::SelectionStart, Of::SelectionEnd];
+    let kinds: [(Shape, &[Of]); 7] = [
+        (CARET, &caret),
+        (
+            Shape::ReadText {
+                at: Spot::Start,
+                movement: None,
+                reading: Reading::Units(RangeUnit::Line),
+                count: 1,
+                char_offset: false,
+            },
+            &[Of::ChunkStart, Of::ChunkEnd],
+        ),
+        (Shape::ReadRange(ends), &[]),
+        (Shape::Select(ends), &[]),
+        (Shape::Visible, &[Of::VisibleStart, Of::VisibleEnd]),
+        (
+            Shape::Move {
+                at: Spot::Start,
+                movement,
+                char_offset: false,
+            },
+            &[Of::Moved],
+        ),
+        (
+            Shape::ComparePoints {
+                point: Spot::Start,
+                than: Spot::End,
+            },
+            &[],
+        ),
+    ];
+    let every = [
+        Of::Caret,
+        Of::SelectionStart,
+        Of::SelectionEnd,
+        Of::ChunkStart,
+        Of::ChunkEnd,
+        Of::VisibleStart,
+        Of::VisibleEnd,
+        Of::Moved,
+    ];
+    for (shape, read) in kinds {
+        for of in every {
+            assert_eq!(
+                takes_point(shape, of),
+                read.contains(&of),
+                "{of:?} of {shape:?}"
+            );
+        }
+    }
 }

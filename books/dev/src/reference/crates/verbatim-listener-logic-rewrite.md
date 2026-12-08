@@ -33,7 +33,7 @@ checks.
 - Core is likewise told of a window's owner (`NodeWindow::program`) before the
   first event or answer that names the window, a console window's owner being
   its client, which may never be an event's process. A worker reads each owner's
-  key and name as it reads the window (`Programs`), and the root learns each
+  key and name as it reads the window (`Programs`), and the reducer learns each
   key under the record rules above.
 - An event from a hung window is dropped and reported, as an event of the kind
   `HungWindow`, except those that end something.

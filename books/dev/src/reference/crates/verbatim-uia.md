@@ -64,7 +64,7 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   crate's wrappers of one (the sealed `Apartment`), is `Send`, and is made
   and opened only with a
   thread's `&verbatim_win32::threads::Mta`, so an element passes between the threads of the
-  apartment as it is: a reader's root, workers and UIA's callback threads.
+  apartment as it is: a reader's reducer, workers and UIA's callback threads.
   It rests on the setup's hold, which making a client takes first, so `release_mta_usage` comes only once no
   `InMta` is left. Its drop, in debug builds, ends the process on a
   thread marked by `verbatim_win32::calls::forbid_com` (a reader's main
@@ -419,7 +419,7 @@ subscriptions".
   than by a value the caller keeps; and answers `reply` once. A `Reply`
   dropped unanswered, as when the thread ends first, answers that it ended,
   so a registration has one answer path; one not sent keeps its objects
-  unreleased. `start_registering_thread` starts it before a reader's root
+  unreleased. `start_registering_thread` starts it before a reader's reducer
   runs. `open` is the waiting form, and `close_key(key)` and
   `close_every_key()` wait for the removal. A key opened again holds both
   registrations.

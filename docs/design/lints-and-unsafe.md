@@ -76,7 +76,7 @@ Moved in from the security fixes (the security model's U2 to U4), because a size
 
 - **Walks** have a hop cap, a time budget and, where identity exists, repeat detection: a walk stops at an element it already visited, keyed by runtime id for UIA, and by window handle, object id and child id for an MSAA object with an address of its own. The remote operation's search for a window above the walk gets a cap of its own.
 - **Lists are capped before they are fetched**, since the provider decides how much it returns and the cost is paid on fetching.
-- **Strings are capped where they are read, and a cut is known**: each property at the outpost, and grapheme clusters in length during segmentation. How a cut is spoken is the product phase's speech root's.
+- **Strings are capped where they are read, and a cut is known**: each property at the outpost, and grapheme clusters in length during segmentation. How a cut is spoken is the product phase's speech reducer's.
 
 Test: a hostile `mockapp` mode (a self-parent, a parent cycle, a very deep chain, a million children, a 30 MB name), each asserting the exact speech and that another application keeps speaking within a stated time.
 

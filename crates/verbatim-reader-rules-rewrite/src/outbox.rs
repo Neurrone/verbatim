@@ -150,6 +150,7 @@ impl<M: Outgoing> Outbox<M> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::collections::BTreeSet;
     use std::num::NonZeroU64;
 
@@ -243,6 +244,25 @@ mod tests {
         assert_eq!(text(&reader.finish()), text(&rest));
     }
 
+    /// A kept element dropped before the message that tells it is sent
+    /// strays, as an element dropped on its way does, as it is dropped.
+    #[test]
+    fn a_kept_element_dropped_untold_strays() {
+        thread_local!(static STRAYED: Cell<u32> = const { Cell::new(0) });
+        let mut reader = Reader::<String, FromOutpost>::default();
+        let slot = reader.crew.open();
+        let element = UnopenedElement::straying("kept".to_owned(), |_| {
+            STRAYED.with(|strayed| strayed.set(strayed.get() + 1));
+        });
+        let kept = reader
+            .ids
+            .keep(slot, Lent::new(element, window(1)), RuntimeId(vec![42, 1]));
+        drop(kept);
+        assert_eq!(STRAYED.with(Cell::get), 1);
+        assert_eq!(reader.ids.all().count(), 0, "its id is never held");
+        drop(reader.finish());
+    }
+
     #[test]
     fn a_merged_event_releases_its_element_to_its_slot() {
         let mut reader = Reader::<String, FromOutpost>::default();
@@ -250,10 +270,7 @@ mod tests {
         let start = [Effect::<String, FromOutpost>::Start(WorkerId::mint(0))];
         assert_eq!(text(&reader.finish()), text(&start));
         let mut keep = |element: &str| {
-            let lent = Lent {
-                element: transit(element),
-                window: window(1),
-            };
+            let lent = Lent::new(transit(element), window(1));
             {
                 let kept = reader.ids.keep(slot, lent, RuntimeId(vec![42, 1]));
                 reader.ids.hold(kept)
@@ -280,10 +297,7 @@ mod tests {
         let mut reader = Reader::<String, FromOutpost>::default();
         let slot = reader.crew.open();
         drop(reader.finish());
-        let lent = |element: &str| Lent {
-            element: transit(element),
-            window: window(1),
-        };
+        let lent = |element: &str| Lent::new(transit(element), window(1));
         let first = {
             let kept = reader.ids.keep(slot, lent("first"), RuntimeId(vec![42, 1]));
             reader.ids.hold(kept)

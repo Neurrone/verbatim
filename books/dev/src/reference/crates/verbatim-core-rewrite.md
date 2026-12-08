@@ -397,13 +397,13 @@ judges every subject against the line it has just written, in
 `Core::commit`: a subject is current while it is the focus or one of its
 ancestors, or is an MSAA menu item, the focus just replaced, under the MSAA
 popup menu now focused. The focus job sends `Effect::DropStaleSpeech` of the rest before
-any list runs, and the speech root drops each it still holds and posts its
+any list runs, and the speech reducer drops each it still holds and posts its
 one `SpeechProgress::Ended`, an input of the reducer's, as it posts each mark
 reached (`docs/design/protocol.md`, change 11). An utterance dropped as stale and judged again before its `Ended` is named
 again. An utterance's record is either a plain one's marks or a focus
 one's subject, never both; `Dump::subjects` counts the subjects, and a replay
 stops if one is left once no speech is due at its end. A `Span` is one
-part, such as a name, a state or a position, which the speech root puts into
+part, such as a name, a state or a position, which the speech reducer puts into
 words. A feature that needs another kind adds its constructor to
 `machinery/speech.rs`. Only `Speech::at_mark` and `Marked::then_mark` make a
 mark, each with its job.
@@ -672,7 +672,7 @@ nothing. Only the commit writes the hold.
 `Cx::set_setting::<S>(value, &Pressed)` writes into the stack's newest
 layer, or the base when none is in force, and writes nothing when the stack
 already gives the value, so no profile takes a copy of a lower layer's.
-`Shared::tell_stack` is the one path that tells the speech root the
+`Shared::tell_stack` is the one path that tells the speech reducer the
 stack: it derives the stack and, when it differs from the one last told
 (the reducer's `told_stack`, Core's starting stack until it changes), emits
 `Effect::Profiles`. It runs at the end of every acting

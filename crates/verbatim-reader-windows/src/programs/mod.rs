@@ -36,7 +36,7 @@ use verbatim_reader_rules_rewrite::values::Object;
 use verbatim_uia_rops::{Error, Import, ProgramCache};
 
 use self::emit::Registers;
-use self::shape::{Ends, Movement, Of, Reading, Shape, Spot};
+use self::shape::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 use crate::platform::{Programs, WinPlatform};
 
 /// An outpost's platform: runs of text steps as programs.
@@ -65,7 +65,7 @@ impl Programs for Remote {
 /// thread, so that a reused handle costs calls at most.
 #[derive(Default)]
 pub struct RemoteCache {
-    programs: ProgramCache<Vec<Shape>, Registers>,
+    programs: ProgramCache<Shapes, Registers>,
     classic: HashMap<WindowHandle, NonZeroU32>,
 }
 
@@ -366,7 +366,7 @@ fn same(one: &Subject, other: &Subject) -> bool {
 /// The steps a program takes, as it is planned.
 struct Plan {
     first: usize,
-    shapes: Vec<Shape>,
+    shapes: Shapes,
     ranges: Vec<IUIAutomationTextRange>,
     cost: u32,
 }
@@ -375,7 +375,7 @@ impl Plan {
     const fn new(first: usize) -> Self {
         Self {
             first,
-            shapes: Vec::new(),
+            shapes: Shapes::new(),
             ranges: Vec::new(),
             cost: 0,
         }
@@ -395,9 +395,10 @@ impl Plan {
         let shape = self.shape(platform, segment, of, fused);
         let cost = shape.map(|shape| self.cost.saturating_add(row.worst(shape.units())));
         match (shape, cost) {
-            (Some(shape), Some(cost)) if cost <= table::LIMIT => {
+            (Some(shape), Some(cost))
+                if cost <= table::LIMIT && self.shapes.push(shape).is_ok() =>
+            {
                 self.cost = cost;
-                self.shapes.push(shape);
                 true
             }
             _ => {
@@ -489,11 +490,8 @@ impl Plan {
             Point::Of(place, point_of) => {
                 // A point of a step before the program's first is imported.
                 if let Some(index) = usize::from(place.0).checked_sub(self.first) {
-                    let point_of = Of::from(*point_of);
-                    let shape = self.shapes.get(index)?;
-                    return point_of
-                        .read_by(shape)
-                        .then_some(Spot::Step(index, point_of));
+                    // `Shapes::push` takes it only of a step that reads it.
+                    return Some(Spot::Step(index, Of::from(*point_of)));
                 }
             }
             Point::Held { .. } => {}

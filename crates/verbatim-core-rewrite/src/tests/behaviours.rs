@@ -6,10 +6,11 @@
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{Outcome, fixtures};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds};
-use verbatim_model::tell::{TellWindow, WindowFacet};
+use verbatim_model::tell::WindowFacet;
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 
 use super::Did;

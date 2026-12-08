@@ -8,17 +8,53 @@ use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{Id, Keeper};
 
 use crate::crew::WorkerId;
+use crate::ids::KeptNode;
 use crate::platform::{Platform, UnopenedElement};
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
-/// drops none: it sends each to a worker to release.
+/// drops none: it sends each to a worker to release. Its window is one of
+/// two: the one the check that found the element found it in
+/// ([`crate::event::CheckedElement`]), or the one a kept node was read in,
+/// for an element its follow heard ([`Lent::of_kept`]).
+///
+/// No other window can be given it:
+///
+/// ```compile_fail
+/// use verbatim_reader_rules_rewrite::arena::Lent;
+/// use verbatim_reader_rules_rewrite::platform::UnopenedElement;
+/// use verbatim_model::peer::NodeWindow;
+///
+/// fn pair<E>(element: UnopenedElement<E>, window: NodeWindow) -> Lent<E> {
+///     Lent { element, window }
+/// }
+/// ```
 #[derive(Clone, Debug)]
 pub struct Lent<E> {
     /// The element.
-    pub element: UnopenedElement<E>,
+    pub(crate) element: UnopenedElement<E>,
     /// Its nearest window.
-    pub window: NodeWindow,
+    pub(crate) window: NodeWindow,
+}
+
+impl<E> Lent<E> {
+    /// `element` in `window`, as one read found them.
+    pub(crate) const fn new(element: UnopenedElement<E>, window: NodeWindow) -> Self {
+        Self { element, window }
+    }
+
+    /// `element`, heard by the follow of `node`, in the window `node` was
+    /// read in.
+    #[must_use]
+    pub fn of_kept(element: UnopenedElement<E>, node: &KeptNode) -> Self {
+        Self::new(element, node.window())
+    }
+
+    /// Its element, let go of its window.
+    #[must_use]
+    pub fn into_element(self) -> UnopenedElement<E> {
+        self.element
+    }
 }
 
 /// The elements a batch names that its root lends.

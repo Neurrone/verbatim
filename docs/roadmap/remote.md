@@ -1,13 +1,13 @@
 # Remote
 
-Remote lets one Verbatim control another across a network: the controlling machine's keys go to the controlled one, and the controlled machine's speech, sounds and braille come back. It also carries Verbatim inside a Remote Desktop or Citrix session through the product's own virtual channel. It depends on the skeleton's keyboard hook, Core's queue and the speech root; its braille forwarding waits for the braille phase.
+Remote lets one Verbatim control another across a network: the controlling machine's keys go to the controlled one, and the controlled machine's speech, sounds and braille come back. It also carries Verbatim inside a Remote Desktop or Citrix session through the product's own virtual channel. It depends on the skeleton's keyboard hook, Core's queue and the speech reducer; its braille forwarding waits for the braille phase.
 
 NVDA's behaviour is described in [Remote access](../nvda/remote-access.md).
 
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
-- [The state plan](../porting/state.md): the planned records this phase builds (`Leading` and `Link`; the transport's root is not yet shaped); a record the plan lacks is shaped there first.
+- [The state plan](../porting/state.md): the planned records this phase builds (`Leading` and `Link`; the transport's reducer is not yet shaped); a record the plan lacks is shaped there first.
 - [The rewrite's design](../design/rewrite/design.md): "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
 - [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
 - CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.

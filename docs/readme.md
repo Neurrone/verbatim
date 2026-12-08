@@ -147,6 +147,10 @@ captures and troubleshooting.
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
     alignment and fuzzing.
+  - [speech-reducer.md](design/speech-reducer.md) — the product phase: the speech
+    reducer's handing on, stopping, resumption and endings, feeding the
+    audio thread without waiting, synthesizer hosts, one path to change a
+    speech setting, and what the audio side tells it.
   - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for the
     product phase's terminal reader rebuilt on NVDA's loop, with Dickson's
     rulings on which terminal features it keeps.

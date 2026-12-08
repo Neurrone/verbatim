@@ -10,12 +10,12 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::step::Found;
+use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
     Unanswered, fixtures, step,
 };
 use verbatim_model::request::FollowGroup;
-use verbatim_model::tell::TellWindow;
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
 use super::Did;

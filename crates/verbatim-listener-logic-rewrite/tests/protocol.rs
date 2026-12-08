@@ -27,6 +27,7 @@ use verbatim_model::peer::batch::{
     Subject, Vitals, WalkEnd,
 };
 use verbatim_model::peer::fixtures::{self, request, text};
+use verbatim_model::peer::window::{TellWindow, WindowFacts};
 use verbatim_model::peer::{
     Answer, AppName, Ask, CancelReason, FromListener, Id, IdRef, Keeper, ListenerAsk,
     ListenerResult, NodeWindow, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf,
@@ -35,15 +36,13 @@ use verbatim_model::peer::{
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId};
 use verbatim_model::request::ProviderAnswer;
 use verbatim_model::request::{MsaaIds, Probe};
-use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
+use verbatim_model::tell::{Payload, Read as Answered, Relation};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::bench::Given;
 use verbatim_reader_rules_rewrite::event::{
     About, Front, Heard, Msaa, Object, acceptance, named_window,
 };
 use verbatim_reader_rules_rewrite::platform::{Platform, UnopenedElement};
-use verbatim_reader_rules_rewrite::reader::Reader;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform, stepping};
@@ -118,12 +117,21 @@ fn running(created: u64) -> Program {
     }
 }
 
+/// Nothing in front, as Windows says when no window is: NVDA's 0 from
+/// `getForegroundWindow` and `getAncestor` (`winUser.py` 560 to 562 and 626
+/// to 628).
+const NOTHING_IN_FRONT: Front = Front {
+    window: None,
+    root_owner: None,
+    active: None,
+};
+
 /// A top-level window in front, with no owner.
 const fn front_of(window: WindowHandle) -> Front {
     Front {
-        window,
-        root_owner: window,
-        active: window,
+        window: Some(window),
+        root_owner: Some(window),
+        active: Some(window),
     }
 }
 
@@ -261,6 +269,17 @@ impl Served {
         (window, object): (WindowHandle, i32),
         front: WindowHandle,
     ) {
+        self.object_before(kind, (window, object), front_of(front));
+    }
+
+    /// An MSAA event of an object of a window, with `front` in front as it
+    /// arrived.
+    fn object_before(
+        &mut self,
+        kind: EventKind,
+        (window, object): (WindowHandle, i32),
+        front: Front,
+    ) {
         let mut platform = self.bench.platform(self.now);
         let named = named_window(&mut platform, kind, Some(window));
         let (window, facts) = named.expect("a desktop");
@@ -271,7 +290,7 @@ impl Served {
                 child: 0,
             },
             window: facts,
-            front: front_of(front),
+            front,
         };
         let heard = Heard {
             about: self.about(kind),
@@ -776,6 +795,9 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
         panic!("{told:?}");
     };
     assert_eq!(facts.window.handle, WindowHandle(31));
+    // Its element is kept in the window its check found it in.
+    let window = IdRef::<Token>::sent(first.id(), Some(edit_node_read(0).window));
+    assert_eq!(format!("{first:?}"), format!("{window:?}"));
     assert_eq!(told.cached.0, Vec::new());
     let checked = told.checked.expect("its calls");
     let probe = Probe {
@@ -1102,7 +1124,7 @@ fn a_foreground_that_never_comes_is_told_after_its_wait() {
 /// shapes.
 #[track_caller]
 #[must_use = "a test asserts every effect"]
-fn judged(served: &mut Served, others: &[&str]) -> Vec<(WindowHandle, Relation, Relation)> {
+fn judged(served: &mut Served, others: &[&str]) -> Vec<(Option<WindowHandle>, Relation, Relation)> {
     let (told, rest) = served.told_and();
     assert_eq!(rest, others);
     let told = told.into_iter().map(|tell| match tell.window {
@@ -1119,7 +1141,7 @@ fn judged(served: &mut Served, others: &[&str]) -> Vec<(WindowHandle, Relation, 
 
 #[test]
 fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
-    let in_terminal = (TERMINAL, Relation::Equal, Relation::Equal);
+    let in_terminal = (Some(TERMINAL), Relation::Equal, Relation::Equal);
     for by_event in [true, false] {
         let mut served = Served::listening(&[]);
         served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
@@ -1158,7 +1180,7 @@ fn a_window_is_under_the_one_in_front_that_is_its_root() {
     let TellWindow::Found(mut facts) = acceptance(&mut bench.platform(0), WindowHandle(31)) else {
         panic!("the window is there");
     };
-    let relations = |facts: &AcceptanceFacts| {
+    let relations = |facts: &WindowFacts| {
         let to_front = (facts.window_to_foreground, facts.root_owner_to_foreground);
         (to_front.0, to_front.1, facts.window_to_active)
     };
@@ -1169,6 +1191,40 @@ fn a_window_is_under_the_one_in_front_that_is_its_root() {
     assert_eq!(relations(&facts), (under, outside, under));
     front_of(TERMINAL).judge(&mut facts);
     assert_eq!(relations(&facts), (outside, equal, outside));
+    assert!(facts.root_owner_is_foregrounds);
+    // With nothing in front, no window stands to it, as none does to
+    // NVDA's 0 (`eventHandler.py` 537 and 544 to 553).
+    NOTHING_IN_FRONT.judge(&mut facts);
+    assert_eq!(relations(&facts), (outside, outside, outside));
+    assert!(!facts.root_owner_is_foregrounds);
+}
+
+/// With nothing in front, a foreground event waits for its window, as NVDA
+/// defers while `getForegroundWindow` gives 0, which is not the window
+/// (`IAccessibleHandler/internalWinEventHandler.py` 234 to 240).
+#[test]
+fn a_foreground_waits_while_nothing_is_in_front() {
+    let mut served = Served::listening(&[]);
+    served.object_before(EventKind::Foreground, (TERMINAL, -4), NOTHING_IN_FRONT);
+    served.now = FOREGROUND_HOLD_US - 1;
+    served.input(Input::Due(NOTHING_IN_FRONT));
+    let (kinds, rest) = served.kinds_and();
+    assert_eq!(kinds, Vec::new());
+    assert_eq!(rest, ["process 8120 created 1"]);
+    served.now = FOREGROUND_HOLD_US;
+    served.input(Input::Due(NOTHING_IN_FRONT));
+    let (kinds, rest) = served.kinds_and();
+    assert_eq!(kinds, [(EventKind::Foreground, 40)]);
+    assert_eq!(rest, [""; 0]);
+}
+
+/// With nothing in front, a window's own show is of no window in front: no
+/// window Windows names is the missing one.
+#[test]
+fn a_windows_own_show_is_not_told_with_nothing_in_front() {
+    let mut served = Served::listening(&[]);
+    served.object_before(EventKind::Show, (NOTEPAD, 0), NOTHING_IN_FRONT);
+    assert_eq!(served.bench.did(), []);
 }
 
 /// The first one's check runs as the second arrives.
@@ -1638,23 +1694,14 @@ fn an_effect_never_taken_fails_the_test() {
     served.work();
 }
 
-/// A kept element bound to a name and dropped before the message that tells
-/// it is sent strays, as an element dropped on its way does, and the world
-/// fails the step that dropped it.
+/// An element dropped on its way strays, and the world fails the step that
+/// dropped it; a kept element dropped untold is one
+/// (`verbatim-reader-rules-rewrite`'s `a_kept_element_dropped_untold_strays`).
 #[test]
 #[should_panic(expected = "unopened elements were dropped on their way")]
-fn a_kept_element_dropped_untold_fails_its_step() {
+fn an_element_dropped_on_its_way_fails_its_step() {
     let bench = Bench::new(WORLD).expect("the world loads");
     let mut platform = bench.platform(0);
     let element = platform.focused(&[uia::NATIVE_WINDOW]).expect("a focus");
-    let mut reader = Reader::<Element, FromListener>::default();
-    let slot = reader.crew.open();
-    stepping(|| {
-        let lent = Lent {
-            element: UnopenedElement::of::<WorldPlatform>(element),
-            window: fixtures::window(1),
-        };
-        let kept = reader.ids.keep(slot, lent, RuntimeId(vec![42, 31]));
-        drop(kept);
-    });
+    stepping(|| drop(UnopenedElement::of::<WorldPlatform>(element)));
 }

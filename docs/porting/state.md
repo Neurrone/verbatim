@@ -99,7 +99,7 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
 - Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
-- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers, the user's choice and `enum Hold { FromLine, Held { names: Vec<AppName>, say_all: bool } }`; the stack is derived at each read, never stored. A program's name is `enum AppName { Told(Executable), NotTold }`. The order, the hold and the write rule are the crate guide's ["Settings"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings). Per-profile speech values are the speech root's.
+- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers, the user's choice and `enum Hold { FromLine, Held { names: Vec<AppName>, say_all: bool } }`; the stack is derived at each read, never stored. A program's name is `enum AppName { Told(Executable), NotTold }`. The order, the hold and the write rule are the crate guide's ["Settings"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings). Per-profile speech values are the speech reducer's.
 - Settings: the file parses into `enum Loaded { File(Config), Missing, Unreadable(ParseError) }`; a key absent from the file is the schema's stated default, chosen by the schema, never by the reader of the value.
 - The press tally: `core.presses`, a `Presses` holding a `Tally`, written only by the machinery (["Commands"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#commands)); a command reads it as `Core::press_count`.
 - Extensions:
@@ -217,7 +217,7 @@ enum Runs { Round, Of { of: Awaited, before: EntryId } }   // Of: the focus job'
 
 The pending facts are predicates over `waiting`, read as `Core::focus_waits` and `Core::command_waits`; the caps are planned as constants. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The planned last queued focus is the reducer's arrival bookkeeping, the one record it will write in `Queue` out of turn besides the line itself.
 
-## Core's process: its other roots
+## Core's process: its other reducers
 
 - The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`; and its line of the places it held or deferred, cleared as each sent stroke comes back through the hook, so it defers only behind a key it holds (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)).
 - The GUI: `enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }`; the box count is `boxes.len()`. `shell_list` is the list dialog's own state, its window and the row chosen, told to Core when the user chooses; the walk, its items and the click are the shell list's record in `Features` ([the design](../design/rewrite/design.md#who-owns-a-request)).
@@ -233,7 +233,7 @@ The pending facts are predicates over `waiting`, read as `Core::focus_waits` and
 
 ## An outpost
 
-- The root's life: `enum Life { Serving, Releasing { until: Due }, Stopping { reason: StopReason } }`.
+- The reducer's life: `enum Life { Serving, Releasing { until: Due }, Stopping { reason: StopReason } }`.
 - `Request`: its states are in [the design](../design/rewrite/design.md#an-outpost).
 - An element:
   ```rust
@@ -251,9 +251,9 @@ The pending facts are predicates over `waiting`, read as `Core::focus_waits` and
 - An extension host's lane: `Idle | Computing { call } | Suspended { call, wants } | Importing { call }`.
 - A braille driver host: `Idle | Writing { job } | AwaitingAck { until: Due, next: Option<Cells> }`; `next` is a genuine optional value.
 
-## The speech root
+## The speech reducer
 
-One root on its own thread in Core's process, with its own audio thread, and one current utterance by type:
+One reducer on its own thread in Core's process, with its own audio thread, and one current utterance by type:
 
 ```rust
 struct SpeechRoot { queues: [VecDeque<Utterance>; PRIORITIES], output: Output, synth: Synth, settings: SpeechSettings, ducking: Ducking }
@@ -299,4 +299,4 @@ Nest enums inside the feature module that owns them, as each behaviour's facts i
 
 ## Not yet shaped
 
-The sound split, the Remote transport's root and the injection helper's reducer have no design; a port that needs one stops and reports rather than shaping it alone.
+The sound split, the Remote transport's reducer and the injection helper's reducer have no design; a port that needs one stops and reports rather than shaping it alone.

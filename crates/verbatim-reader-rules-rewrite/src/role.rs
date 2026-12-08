@@ -133,7 +133,7 @@ impl<E: Debug> Role<E> for FromListener {
     }
 
     fn let_go(checked: Self::Done, may_block: &impl Opens<E>) {
-        drop(checked.element.open(may_block));
+        drop(checked.element.into_element().open(may_block));
     }
 }
 

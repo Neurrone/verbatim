@@ -8,11 +8,12 @@ use super::identity::Identity;
 use super::ids::{IdRef, Node, Token, names_no_ids};
 use super::message::Time;
 use super::program::ProcessKey;
+use super::window::TellWindow;
 use crate::WindowHandle;
 use crate::event_kind::{EventKind, Merge};
 use crate::property::{PropertyId, PropertyValues, RuntimeId};
 use crate::request::{MsaaIds, Probe};
-use crate::tell::{Payload, Read, TellWindow};
+use crate::tell::{Payload, Read};
 
 /// An event a reader heard.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]

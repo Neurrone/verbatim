@@ -1,15 +1,15 @@
 # Containment
 
-The design for containment, in [the skeleton phase](../roadmap/skeleton.md), over the rewrite's process roots ([the rewrite's design](rewrite/design.md), "Records, per process" and "Reader reducers and workers"). It decides what a panic or a native crash does in each process and on each thread, how the keyboard hook keeps keys flowing while Core's thread is stuck, how often Windows removes the hook in real use is measured, and how a reader's callbacks are kept, by type, from calling into an application. Restarting Core, Core's one panic path, the busy stamp, the Core page and the processes of a generation are [the guardian](guardian.md)'s, which this design builds on. Decided with Dickson on 2026-11-05, after an adversarial review.
+The design for containment, in [the skeleton phase](../roadmap/skeleton.md), over the rewrite's process reducers ([the rewrite's design](rewrite/design.md), "Records, per process" and "Reader reducers and workers"). It decides what a panic or a native crash does in each process and on each thread, how the keyboard hook keeps keys flowing while Core's thread is stuck, how often Windows removes the hook in real use is measured, and how a reader's callbacks are kept, by type, from calling into an application. Restarting Core, Core's one panic path, the busy stamp, the Core page and the processes of a generation are [the guardian](guardian.md)'s, which this design builds on. Decided with Dickson on 2026-11-05, after an adversarial review.
 
-Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, worker generation) and the guardian's (Core page, busy stamp, turn, generation):
+Terms used here, besides the rewrite's design's "Terms" (reducer, worker, worker generation) and the guardian's (Core page, busy stamp, turn, generation):
 
 - **Containment**: catching a panic at the edge of a thread or a callback, so that one fault ends no more than it must.
 - **Edge**: a function that the operating system, COM, UI Automation or a thread's start calls into Rust: an `extern "system"` or `extern "C"` function defined in Rust, a COM `_Impl` method, or a thread's body.
 - **Catching thread**: a thread while it runs inside `panics::catching` (section 1.2), where a panic unwinds to that call.
 - **Core's thread**: the thread that runs `Reducer::step` ([the guardian](guardian.md), "Terms"). It is **stale** while `reducer_busy` is nonzero and older than Core's step limit, 1 second ([the guardian](guardian.md), section 6).
 - **Reader**: the listener or an outpost, the processes that hold connections to applications.
-- **Main thread**: a reader's thread that runs its root and does all its I/O with Core: it reads Core's command pipe and writes its message pipe on one completion port (`crates/verbatim-reader-windows/src/shell.rs`). A reader has no other pipe thread.
+- **Main thread**: a reader's thread that runs its reducer and does all its I/O with Core: it reads Core's command pipe and writes its message pipe on one completion port (`crates/verbatim-reader-windows/src/shell.rs`). A reader has no other pipe thread.
 - **Core's shell I/O**: the one thread of Core's that reads every child's pipe; Core's thread writes them, so they go out in the order of its effects (`crates/verbatim-core-shell/src/shell.rs`; Dickson, 2026-12-08).
 
 ## The problem
@@ -46,7 +46,7 @@ Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, w
   - in a host: each worker around each job;
   - in the guardian: each pass of its loop.
 - **On the keyboard hook thread the panic hook captures no backtrace and runs no handshake**, on any of its edges, the procedure's and the loop's, since either would hold every key system-wide while the hook is installed. The thread is known by a thread-local mark set once at the thread's start by the `KeyHookThread` token, which only `hook_thread` makes and which is not `Send`; a run-time read, since the panic hook is one process-wide function. The thread's handshake runs later, from `core_exit::restart` once it has unhooked (section 3.3).
-- **Locks** are `CheckedLock` (`crates/verbatim-win32/src/held_locks.rs`), which takes a poisoned lock as it is, so a caught panic poisons nothing for the next taker. A root holds no lock: the shared-state ratchet keeps the logic crates and Core at zero.
+- **Locks** are `CheckedLock` (`crates/verbatim-win32/src/held_locks.rs`), which takes a poisoned lock as it is, so a caught panic poisons nothing for the next taker. A reducer holds no lock: the shared-state ratchet keeps the logic crates and Core at zero.
 - **Arithmetic that could panic** is refused by Clippy's `arithmetic_side_effects`, denied in every shipped crate (`Cargo.toml`, `[workspace.lints.clippy]`; [lints and unsafe](lints-and-unsafe.md), section 2).
 - **A native exception** in a child is handled by an unhandled-exception filter, which "supersede[s] the top-level exception handler of each thread of a process" and "is executed in the context of the thread that caused the fault" ([`SetUnhandledExceptionFilter`](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-setunhandledexceptionfilter)). It ends the process with `TerminateProcess` and the exception's own code, so Core's shell parses the exit as `ChildEnd::Crashed` (section 1.6). No dump is written, and the trace window is written by a short-lived thread of Core's shell, whose ending is in the Threads and Lifetimes tables (section "Decided"). Windows Error Reporting never runs for any child, since each inherits the guardian's `SEM_NOGPFAULTERRORBOX` ([the guardian](guardian.md), section 1): "The default behavior is for the new process to inherit the error mode of the caller" unless `CREATE_DEFAULT_ERROR_MODE` is given ([Process Creation Flags](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags)), which no launch in `crates/verbatim-process` gives. A child's trace ring is in a section its parent created ([the rewrite's design](rewrite/design.md), "The trace"), so its trace outlives it with no hand-off.
 
@@ -67,21 +67,21 @@ A reader's exit code is its one end report, a `ReaderEnd` ([the protocol's desig
 
 ### 1.4 Startup and exit
 
-- **No synthesizer at startup** is the speech root's (section 1.5).
+- **No synthesizer at startup** is the speech reducer's (section 1.5).
 - **wxWidgets fails to initialize: Verbatim fails to start** (Dickson). Core logs the error and exits with `CoreEnd::StartFailed` ([the guardian](guardian.md), section 8), which the guardian takes as a failure to start, with no restart, since a toolkit that cannot start will not start on a retry.
 - **No `process::exit` outside the exit paths**: Clippy's `exit` lint is denied, and every exit of Core goes through the guardian's `end` or `core_exit`, every exit of a reader through `end_without_detach`.
 - **Loading the settings never panics** (Dickson), since the saved settings are read on every start, the guardian's last restart included. As built, a file that cannot be read gives the defaults with its error logged (`crates/verbatim-core-shell/src/main.rs`, `read_settings`); a value a consumer cannot use is clamped or refused with a warning by that consumer, which is the configurability phase's.
 
 ### 1.5 Speech, and the processes that hold no connection to an application
 
-- **The speech root**, a root on its own thread in Core's process with its own audio thread ([the protocol's design](protocol.md), change 11): a panic on either is a panic in Core, which restarts Core. Its start tries the configured synthesizer, then eSpeak NG, then OneCore, each attempt bounded, through `Synth::Starting { trying, left }` ([the state plan](../porting/state.md), "The speech root"). Only at `Synth::Failed` does it post Core, which exits with `CoreEnd::NoSpeech`. A press's cancel of speech goes from the hook straight to the speech queue's port (`KeyPorts`, `crates/verbatim-input-windows/src/ports.rs`), not through the reducer's `StopAllSpeech`, so it works while Core's thread is stale (section 3).
-- **A synthesizer host**, launched by Core's shell for the speech root: a panic in one utterance is caught around it, that `Speak` request is answered `Outcome::Ended`, and the host goes on with the next. Any other panic, or a native crash in an engine, ends the host; the speech root sees its end, and its `Synth` record judges it as a failed driver. The host's backoff and its fallback to another synthesizer are the extensions phase's.
+- **The speech reducer**, a reducer on its own thread in Core's process with its own audio thread ([the protocol's design](protocol.md), change 11): a panic on either is a panic in Core, which restarts Core. Its start tries the configured synthesizer, then eSpeak NG, then OneCore, each attempt bounded, through `Synth::Starting { trying, left }` ([the state plan](../porting/state.md), "The speech reducer"). Only at `Synth::Failed` does it post Core, which exits with `CoreEnd::NoSpeech`. A press's cancel of speech goes from the hook straight to the speech queue's port (`KeyPorts`, `crates/verbatim-input-windows/src/ports.rs`), not through the reducer's `StopAllSpeech`, so it works while Core's thread is stale (section 3).
+- **A synthesizer host**, launched by Core's shell for the speech reducer: a panic in one utterance is caught around it, that `Speak` request is answered `Failed`, and the host goes on with the next. Any other panic, or a native crash in an engine, ends the host; the speech reducer sees its pipe end, starts the same synthesizer again and hands the utterances it had on again from their last marks, once each ([the speech reducer](speech-reducer.md), section 7). The host's backoff and its fallback to another synthesizer are the extensions phase's.
 - **An extension host**: a panic in a lane's job ends that lane's instance as a trap does, `Ended(Trapped)`, which the extension breaker counts, because a store unwound in the middle of a call cannot be trusted ([the extensions design](rewrite/extensions-design.md)). Any other panic ends the host, whose end takes the extensions design's path for a host's end.
 
 ### 1.6 What a child's end causes
 
 - **A reader's end** closes its pipe to Core, and Core's reducer ends the reader's generation at that end of file, after every message the reader wrote before it; its exit code, read by Core's shell on the process handle it holds and parsed once into `ChildEnd` (`ChildEnd::parse`, `crates/verbatim-core-shell/src/shell.rs`, `exit_input`), says why, and the reducer's records decide its replacement as for any end ([the protocol's design](protocol.md), changes 1 and 6). Core ends a reader that has not exited at the shutdown limit through its job (`Effect::EndChild`).
-- **A host's end** is its asker's to judge: Core's for an extension host, the speech root's for a synthesizer host.
+- **A host's end** is its asker's to judge: Core's for an extension host, the speech reducer's for a synthesizer host.
 
 ## 2. The GUI thread
 
@@ -135,7 +135,7 @@ Windows removes a low-level keyboard hook whose procedure runs past its timeout,
 
 No thread of a reader carries a busy stamp, and the answer to `Ping` reports no stall (Dickson, 2026-12-08). Each thread is judged by what already exists, or cannot stall on an application by its type:
 
-- **The main thread** runs the root and all I/O with Core, so a stalled main thread sends nothing, and Core's liveness rule ends it ([the rewrite's design](rewrite/design.md), "Liveness").
+- **The main thread** runs the reducer and all I/O with Core, so a stalled main thread sends nothing, and Core's liveness rule ends it ([the rewrite's design](rewrite/design.md), "Liveness").
 - **The workers**: a request's due, the abandonment at a foreground stop and the abandonment limit, which the answer to `Ping` reports as `Vitals { abandoned }` (`crates/verbatim-model/src/peer/batch.rs`).
 - **The registration thread** absorbs an application's slow registration by design ([the protocol's design](protocol.md), change 10).
 - **The callbacks**, UI Automation's handlers and the WinEvent procedure, hold a platform that can read only caches and windows, by type (Claude, 2026-12-08):
@@ -157,13 +157,13 @@ No thread of a reader carries a busy stamp, and the answer to `Ping` reports no 
     | `message`, left out | `SendMessageTimeoutW` | yes |
   - **The cached properties.** An event kind's cached set becomes a list of `CachedId`, a type whose variants are only the properties read from a cache, with a total conversion into `PropertyId`; `ParentAutomationId`, `TextSummary` and `Suggestions` have no `CachedId`, so no kind can name them. `ParentAutomationId` leaves the focus kinds' cached set (`UIA_FOCUS_CACHED`, `crates/verbatim-model/src/event_kind.rs`), since the check worker already reads it for the task switcher's item (`focus_reads`, `crates/verbatim-reader-rules-rewrite/src/event.rs`) and adds it to the focus's tell, where Core reads it; the test that pins it in the cached set (`a_uia_focus_carries_what_the_overrides_read`) moves to the check's answer. The shared reader of an element's values (`crates/verbatim-reader-rules-rewrite/src/values.rs`, `Uia`) splits into a cached part over `CacheReads` and a worker part over `Platform`, which keeps the three conversions; the run-time filter in `uia_cached` goes.
 
-  A callback can then wait only on its post to the root, which does not block, and on the brief `CheckedLock` of the shared client (`crates/verbatim-reader-windows/src/events.rs`). The WinEvent thread's refusing gate stays, now behind the type.
+  A callback can then wait only on its post to the reducer, which does not block, and on the brief `CheckedLock` of the shared client (`crates/verbatim-reader-windows/src/events.rs`). The WinEvent thread's refusing gate stays, now behind the type.
 
 `Vitals.stalled`, `Reader::stalled` and both logic crates' `Input::Stalled`, which nothing sets outside a test, are removed with it, and Core's judge reads `abandoned` alone.
 
 ### 5.2 The clean shutdown
 
-It is the path taken when Core's pipe closes, a frame does not decode, a write fails, the root ends the reader, or the main thread panics (`Shell::end`, `crates/verbatim-reader-windows/src/shell.rs`): no new step; every worker sent its end and joined, abandoned ones included; every registration closed, which waits for running callbacks; the hooks removed; the exit waits cancelled; then `end_without_detach` with the ending's code, which releases nothing the root holds. A program stops at its next call boundary, and the MSAA call in flight is cancelled through COM ([the guardian](guardian.md), section 12). Reason: ending at once could kill a UI Automation client mid-call, the leading suspect in the Windows Terminal crash. Core ends a reader that has not exited at the shutdown limit through its job: 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then. After Core's death the guardian holds that limit and then ends the generation ([the guardian](guardian.md), section 7).
+It is the path taken when Core's pipe closes, a frame does not decode, a write fails, the reducer ends the reader, or the main thread panics (`Shell::end`, `crates/verbatim-reader-windows/src/shell.rs`): no new step; every worker sent its end and joined, abandoned ones included; every registration closed, which waits for running callbacks; the hooks removed; the exit waits cancelled; then `end_without_detach` with the ending's code, which releases nothing the reducer holds. A program stops at its next call boundary, and the MSAA call in flight is cancelled through COM ([the guardian](guardian.md), section 12). Reason: ending at once could kill a UI Automation client mid-call, the leading suspect in the Windows Terminal crash. Core ends a reader that has not exited at the shutdown limit through its job: 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then. After Core's death the guardian holds that limit and then ends the generation ([the guardian](guardian.md), section 7).
 
 ## 6. Core's shell I/O
 
@@ -203,7 +203,7 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | The catching mark is restored after each catch | `catching` is the one writer, and restores it after `catch_unwind` returns; run-time, inside one function |
 | A worker answers each job once, and takes no job after a panic | `serve` returns at a panic, and `await_end` has no job path but the defect (typestate by function) |
 | A worker is retired once, and ended or abandoned once | `retire` is keyed by the worker and acts only while a post holds it; a worker at no post takes `completed`'s path, which removes it from `abandoned`, so a second answer of it finds neither; run-time, inside one function |
-| A panicked reader's root is not stepped again | `Shell::end(self)` consumes the shell after `Ending::Panicked` (typestate) |
+| A panicked reader's reducer is not stepped again | `Shell::end(self)` consumes the shell after `Ending::Panicked` (typestate) |
 | Nothing is released on a reader's main thread during an unwind | elements cross it only as `UnopenedElement`, whose drop strays to the registration thread; a raw element is caught by the debug-build abort, run-time, since a drop's thread is not in its type |
 | The hook procedure's fallback reads what this call posted | `Posted` is a local of the call (scope) |
 | A retired worker's ids are lost before any later batch is routed | `Reader::retire` calls the crew and `lose_worker` together; run-time, inside one function |
@@ -233,12 +233,12 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 | `RegisterRawInputDevices` | `Result` | logged on the defect target; the hook runs uncounted |
 | `GetRawInputData` | `Result` | logged at warning once per failure kind; the transition is not counted |
 | A replacement worker's thread that cannot start | `Result` | the reader ends `StartFailed`, as built |
-| A worker channel closed when the root ends a worker | as built, `defect_holding` | the reader ends `Defect`; after this design only a defect can close it, since a panicked worker waits for its end |
+| A worker channel closed when the reducer ends a worker | as built, `defect_holding` | the reader ends `Defect`; after this design only a defect can close it, since a panicked worker waits for its end |
 
 ### 8.5 One answer path per request
 
 - **A job's request**: answered once, by its outcome, by `Outcome::Ended` at `retire(slot, Panicked)`, by its withdrawal, or by the reader's end (`ReaderEnded`, Core's), never two of them, since the crew takes the job from its post at the first.
-- **A worker's end**: the root's one `Effect::End` or `Effect::Abandon`, which a panicked worker waits for.
+- **A worker's end**: the reducer's one `Effect::End` or `Effect::Abandon`, which a panicked worker waits for.
 - **A `Ping`**: answered by the root in the step that reads it, as built, with `Vitals { abandoned }`.
 
 ## Tables
@@ -254,10 +254,10 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | Core's turn as the hook sees it, `CoreTurn` | no stored fact: read per key from `reducer_busy` | the decision machine, for that key |
 | The machine's line, `keys_down` and modifiers | the hook thread's machine, as built; Core's `Line` also holds the line's transitions to send, as before this design | the hook thread |
 | Raw input's key transitions since the hook's last call | the hook thread | the hook thread, which logs a crossing |
-| `Vitals { abandoned }` | the reader's root, in the `Ping`'s answer | Core's reducer |
-| Whether each of Core's ids is backed by a worker, `Ids`' `Backing` | the reader's root; `lose_worker` at each retirement | the root, routing each batch |
+| `Vitals { abandoned }` | the reader's reducer, in the `Ping`'s answer | Core's reducer |
+| Whether each of Core's ids is backed by a worker, `Ids`' `Backing` | the reader's reducer; `lose_worker` at each retirement | the reducer, routing each batch |
 | Whether the thread is the keyboard hook's | the hook thread, once, by `KeyHookThread` | the panic hook on that thread |
-| A panicked worker | the worker's `Done::Panicked`, posted as `Item::Panicked`, then `Reader::retire` | the root |
+| A panicked worker | the worker's `Done::Panicked`, posted as `Item::Panicked`, then `Reader::retire` | the reducer |
 
 ### Decisions made outside Core's running job
 
@@ -265,7 +265,7 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 |---|---|---|---|
 | Pass a key while Core is stale | the hook | `reducer_busy`, the performance counter, the machine's line | yes: one load per key, and the line is its own |
 | Log that the hook appears removed | the hook thread | the counter | yes: the procedure's calls and `WM_INPUT` are one thread's messages |
-| A job panicked, answered `Ended`; a worker retired | the reader's root | the worker's `Done::Panicked` or Core's `Cancel(ForegroundStop)`, and the crew's post | yes |
+| A job panicked, answered `Ended`; a worker retired | the reader's reducer | the worker's `Done::Panicked` or Core's `Cancel(ForegroundStop)`, and the crew's post | yes |
 | End the reader at a panic | the panic hook or the main thread's catch | the thread's catching mark, the process's policy | yes: both the thread's own |
 
 ### Mechanisms added to save calls, wake-ups or time
@@ -282,7 +282,7 @@ Each holds only what this design adds or changes; the guardian's tables hold the
 | The keyboard hook | the hook thread | at `WM_QUIT`, at a restart (unhooked first) |
 | The raw-input window and its registration | the hook thread | at its `WM_QUIT`, which destroys the window |
 | A crashed child's trace-writing thread | Core's shell, which keeps its `JoinHandle` in its resource table | at its write's end, joined by the shell; at Core's end, with Core's process |
-| A panicked worker's thread | the reader's shell table | at the root's `Effect::End`, then joined |
+| A panicked worker's thread | the reader's shell table | at the reducer's `Effect::End`, then joined |
 | A replacement worker | its slot in the crew | as any worker |
 | A reader after a main-thread panic | Core's job | at its clean end, or at the shutdown limit |
 
@@ -310,7 +310,7 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 - A loop inside Core's shell I/O thread's turn is not detected as a hang: Core stays up and mute, with every reader ended by liveness and logged.
 - A panic a reader's worker or callback absorbs drops the request or event it was handling and whatever it would have spoken; a dropped focus event leaves the old focus until the next one. A panic that recurs on every job of an application starts a new worker for each.
 - A panic on a reader's WinEvent loop or exit-wait callback ends the reader at once, possibly with a worker inside an application's call.
-- A panic on the speech root or the audio thread costs a Core restart, about a second of silence, and their faults, WASAPI's and an audio driver's included, land in Core's process. An audio thread stuck in a driver is not judged; the guardian's design measures how often it happens.
+- A panic on the speech reducer or the audio thread costs a Core restart, about a second of silence, and their faults, WASAPI's and an audio driver's included, land in Core's process. An audio thread stuck in a driver is not judged; the guardian's design measures how often it happens.
 - Other code in Core's process, such as an input method or another program's global hook DLL, that registers keyboard raw input takes the registration from the hook thread's window in silence, and the count stops with no failure seen.
 - A double panic or a fast-fail skips every handler; the guardian's inherited error mode keeps Windows Error Reporting's dialog away ([the guardian](guardian.md), section 9).
 - Core loads third-party native code through its GUI thread and its message-pumping threads (section 2).
