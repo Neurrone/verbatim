@@ -16,6 +16,7 @@
 //! foreground hold ends.
 
 use std::cell::Cell;
+use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 #[cfg(feature = "sync-marker")]
@@ -71,11 +72,20 @@ pub struct EventHandlers {
 /// ([`EventHandlers::timer`]). A thread timer goes off again and again
 /// until it is stopped, so its owner stops it when no wait needs it;
 /// stopping it leaves a `WM_TIMER` already posted, which the handler
-/// meets as a stale one. Made on the event thread and never sent from it.
+/// meets as a stale one. Made on the event thread and never sent from it:
+/// `KillTimer` with no window stops only a timer the calling thread set,
+/// so it is not `Send`.
+///
+/// ```compile_fail
+/// let timer = verbatim_ia2::event_thread::ThreadTimer::default();
+/// std::thread::spawn(move || timer.disarm());
+/// ```
 #[derive(Debug, Default)]
 pub struct ThreadTimer {
     /// The timer's id while it is set, `None` when it is not.
     id: Cell<Option<NonZeroUsize>>,
+    /// Bound to the thread that made it.
+    _thread: PhantomData<*const ()>,
 }
 
 impl ThreadTimer {

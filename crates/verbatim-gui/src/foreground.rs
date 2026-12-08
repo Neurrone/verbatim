@@ -25,6 +25,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, ShowWindow,
 };
 
+use crate::bridge::GuiThread;
+
 /// The native window handle the C++ layer reported as an integer, or
 /// `None` for 0, the window not existing.
 pub(crate) fn hwnd_of(handle: usize) -> Option<HWND> {
@@ -97,8 +99,9 @@ fn nudge_foreground_lock() {
 /// foreground thread's makes Windows treat the two as one for foreground
 /// purposes, so the call is then permitted. The attachment is undone
 /// immediately — leaving it in place would tie our input state to another
-/// process.
-pub(crate) fn force_foreground(hwnd: HWND) {
+/// process. Only the thread that owns the window can attach its input so,
+/// so it takes the GUI thread's token.
+pub(crate) fn force_foreground(_gui: GuiThread, hwnd: HWND) {
     nudge_foreground_lock();
     // Plain Win32 window calls on a window this process created (the
     // hidden frame or one of its dialogs), its handle read fresh by the

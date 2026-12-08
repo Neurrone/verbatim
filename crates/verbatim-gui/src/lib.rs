@@ -428,7 +428,7 @@ impl GuiCore {
     fn pre_popup(&self) {
         self.gui.show_frame();
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
-            foreground::force_foreground(hwnd);
+            foreground::force_foreground(self.gui, hwnd);
         }
     }
 
@@ -564,7 +564,7 @@ impl GuiCore {
     fn focus_foreground(&self, dialog: ffi::DialogKind) {
         self.gui.raise_dialog(dialog);
         if let Some(hwnd) = foreground::hwnd_of(self.gui.dialog_handle(dialog)) {
-            foreground::force_foreground(hwnd);
+            foreground::force_foreground(self.gui, hwnd);
         }
         self.gui.focus_dialog(dialog);
     }
@@ -933,7 +933,7 @@ trait Act {
 impl Act for GuiCore {
     fn focus_message_boxes(&self) {
         if let Some(newest) = foreground::hwnd_of(self.gui.raise_message_boxes()) {
-            foreground::force_foreground(newest);
+            foreground::force_foreground(self.gui, newest);
         }
     }
 
