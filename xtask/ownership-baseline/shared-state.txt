@@ -101,8 +101,14 @@ crates/verbatim-uia/src/registry.rs 2
 crates/verbatim-uia/src/shape/mod.rs 1
 crates/verbatim-uia/src/shape/shapes.rs 2
 crates/verbatim-uia/src/subscribe.rs 8
-crates/verbatim-win32/src/calls.rs 2
-crates/verbatim-win32/src/held_locks.rs 1
+# NO_COM marks, for the thread's life, a thread that must stay responsive,
+# set by that thread and read only on it by a COM release's debug check:
+# the thread's own fact, which no other record holds.
+crates/verbatim-win32/src/calls.rs 3
+# CheckedLock's mutex is the lock its users hold, recorded in HELD as it is
+# taken; it is the one lock type the rewrite's locks share, and copies no
+# fact.
+crates/verbatim-win32/src/held_locks.rs 2
 crates/verbatim-win32/src/integrity.rs 1
 crates/verbatim-win32/src/window.rs 3
 crates/verbatim-win32/src/window_facts.rs 2

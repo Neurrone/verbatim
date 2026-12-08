@@ -12,7 +12,7 @@ use verbatim_model::request::FollowGroup;
 
 use crate::event::Programs;
 use crate::node::AnswerPrograms;
-use crate::platform::Transit;
+use crate::platform::UnopenedElement;
 
 /// What a later step may name of a step.
 #[derive(Clone, Debug, Default)]
@@ -30,7 +30,7 @@ pub(crate) struct Found {
 #[derive(Debug)]
 pub struct FollowedElement<E> {
     /// The element.
-    pub element: Transit<E>,
+    pub element: UnopenedElement<E>,
     /// Its nearest window.
     pub window: WindowHandle,
 }

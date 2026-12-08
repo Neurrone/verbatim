@@ -106,6 +106,29 @@ pub fn check() -> Result<(), CallError> {
 }
 
 thread_local! {
+    /// Whether this thread releases no COM object ([`forbid_com`]).
+    static NO_COM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Marks this thread as one that must stay responsive and so releases no
+/// COM object of an application's, since a final release can call into a
+/// hung application and wait for it (`CLAUDE.md`, "Design principles"):
+/// set beside the refusing gate, on a reader's main thread and its hook
+/// thread. `verbatim-uia`'s `InMta` reads it as it is dropped, and ends the
+/// process in debug builds on such a thread. The mark lasts for the
+/// thread's life.
+pub fn forbid_com() {
+    NO_COM.with(|no| no.set(true));
+}
+
+/// Whether this thread was marked by [`forbid_com`]; false while its
+/// thread-local storage is being torn down.
+#[must_use]
+pub fn com_forbidden() -> bool {
+    NO_COM.try_with(Cell::get).unwrap_or(false)
+}
+
+thread_local! {
     /// This thread's calls since the last [`take`].
     static COUNTS: Cell<CallCounts> = const {
         Cell::new(CallCounts {
@@ -213,6 +236,22 @@ mod tests {
         })
         .join()
         .expect("the gated thread");
+    }
+
+    /// A thread is marked as one that releases no COM object only once it
+    /// asks, and only that thread.
+    #[test]
+    fn forbidding_com_marks_only_this_thread() {
+        std::thread::spawn(|| {
+            assert!(!com_forbidden());
+            forbid_com();
+            assert!(com_forbidden());
+            std::thread::spawn(|| assert!(!com_forbidden()))
+                .join()
+                .expect("an unmarked thread");
+        })
+        .join()
+        .expect("the marked thread");
     }
 
     /// A thread's calls are counted by kind, taken once, and its own.

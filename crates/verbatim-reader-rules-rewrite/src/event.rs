@@ -18,7 +18,9 @@ use verbatim_model::{Pid, Role, WindowHandle};
 
 use crate::arena::Names;
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
-use crate::platform::{Access, Ancestor, CallError, Condition, Platform, Transit, Value, Walk};
+use crate::platform::{
+    Access, Ancestor, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
+};
 use crate::values::{self, Unread, uia};
 
 /// An event, as the callback that heard it posts it. The callback reads
@@ -112,7 +114,7 @@ pub enum Object<E> {
     /// A UI Automation element.
     Uia {
         /// It.
-        element: Transit<E>,
+        element: UnopenedElement<E>,
         /// Its runtime id, from the event's cache.
         runtime_id: RuntimeId,
     },
@@ -243,7 +245,7 @@ pub fn uia_heard<P: Platform>(
     // Put on its way only once it is heard, so that no path drops it in
     // transit.
     let object = Object::Uia {
-        element: Transit::of::<P>(sender),
+        element: UnopenedElement::of::<P>(sender),
         runtime_id,
     };
     Ok(Heard { about, object })
@@ -346,7 +348,7 @@ pub struct EventCheck<E> {
     /// The event.
     pub about: About,
     /// The element it names.
-    pub element: Transit<E>,
+    pub element: UnopenedElement<E>,
     /// Its runtime id.
     pub runtime_id: RuntimeId,
     /// The application's probes of the last half second, by window.
@@ -361,7 +363,7 @@ pub struct CheckedEvent<E> {
     /// The runtime id of the element it names.
     pub runtime_id: RuntimeId,
     /// The element.
-    pub element: Transit<E>,
+    pub element: UnopenedElement<E>,
     /// Its nearest window, in which its root can keep it.
     pub place: Option<NodeWindow>,
     /// That window's owner ([`Programs`]).
@@ -393,6 +395,7 @@ impl<E: Clone> EventCheck<E> {
         self,
         platform: &mut P,
         kept: &Names<E>,
+        may_block: &impl Opens<E>,
     ) -> CheckedEvent<E> {
         let Self {
             about,
@@ -400,12 +403,12 @@ impl<E: Clone> EventCheck<E> {
             runtime_id,
             probes,
         } = self;
-        // It arrives on the worker, which hands a copy back to its root.
-        let element = element.arrive();
+        // It is opened on the worker, which hands a copy back to its root.
+        let element = element.open(may_block);
         let notification = about.kind == EventKind::UiaNotification;
         let focus = matches!(about.kind, EventKind::UiaFocus | EventKind::UiaMenuOpened);
         let mut found = CheckedEvent {
-            element: Transit::of::<P>(element.clone()),
+            element: UnopenedElement::of::<P>(element.clone()),
             place: None,
             programs: Programs::new(),
             window: TellWindow::NoWindow,
@@ -430,8 +433,10 @@ impl<E: Clone> EventCheck<E> {
         }
         if focus {
             let kept = kept.iter();
-            let kept =
-                kept.map(|(id, kept)| (*id, has_focus(platform, &kept.element.clone().arrive())));
+            let kept = kept.map(|(id, kept)| {
+                let element = kept.element.clone().open(may_block);
+                (*id, has_focus(platform, &element))
+            });
             found.kept = kept.collect();
         }
         found.window = acceptance(platform, window);

@@ -30,12 +30,12 @@ use verbatim_world::{LoadError, Server, SimTime, World};
 use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::outbox::Outgoing;
-use crate::platform::Transit;
+use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::registration::Following;
 use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
 use crate::worker::{Job, Outcome, OutpostJob, Worker};
-use crate::world::{Element, WorldPlatform, unstrayed};
+use crate::world::{Element, WorldMayBlock, WorldPlatform, unstrayed};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
@@ -109,10 +109,10 @@ impl Pair for FromOutpost {
             elements,
             group,
         } = following;
-        // Each arrives here, the registration thread, before any call.
+        // Each is opened here, the registration thread, before any call.
         let elements: Vec<_> = elements
             .into_iter()
-            .map(|followed| (followed.element.arrive(), followed.window))
+            .map(|followed| (followed.element.open(&WorldMayBlock), followed.window))
             .collect();
         let platform = bench.platform(now);
         let mut made = Ok(());
@@ -300,7 +300,7 @@ impl Given {
 enum Registry<R> {
     Register(R),
     Unregister(RequestNumber),
-    Release(Vec<Transit<Element>>),
+    Release(Vec<UnopenedElement<Element>>),
 }
 
 /// An element's registration: the element, its nearest window and its
@@ -392,7 +392,7 @@ impl<M: Pair> Bench<M> {
             let did = match effect {
                 Effect::Send(answer) => Did::Sent(answer),
                 Effect::Start(id) => {
-                    let worker = Worker::new(id, self.platform(0));
+                    let worker = Worker::new(id, self.platform(0), WorldMayBlock);
                     self.workers.insert(id, worker);
                     Did::Started(id.get())
                 }
@@ -404,7 +404,7 @@ impl<M: Pair> Bench<M> {
                 }
                 Effect::End(id, outcome) => {
                     // The worker lets go of it, then of all it keeps.
-                    outcome.let_go();
+                    outcome.let_go(&WorldMayBlock);
                     self.workers.remove(&id);
                     Did::Ended(id.get())
                 }
@@ -453,7 +453,7 @@ impl<M: Pair> Bench<M> {
     /// once it was asked nothing more. A registration on an element is a
     /// call to it, and one that fails stops the registration there, as the
     /// registration thread stops at an element's failure. Every element it
-    /// takes arrives on it.
+    /// takes is opened on it.
     #[track_caller]
     pub fn register(&mut self, now: u64) -> Option<M::Answer> {
         unstrayed(|| {
@@ -467,7 +467,7 @@ impl<M: Pair> Bench<M> {
                     }
                     Registry::Release(elements) => {
                         for element in elements {
-                            drop(element.arrive());
+                            drop(element.open(&WorldMayBlock));
                         }
                     }
                 }

@@ -10,7 +10,7 @@ use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::execute::{self, Segment, Unanswered, of_worker};
-use crate::platform::{Platform, Transit};
+use crate::platform::{Opens, Platform, UnopenedElement};
 use crate::role::Role;
 use crate::run::{Found, Opened, Run};
 
@@ -22,7 +22,7 @@ pub enum Job<E: Debug, M: Role<E>> {
     /// A job only this reader gives.
     Own(M::Job),
     /// Release the worker's objects, and elements no worker keeps.
-    Release(Vec<Id>, Vec<Transit<E>>),
+    Release(Vec<Id>, Vec<UnopenedElement<E>>),
 }
 
 /// The jobs only an outpost gives.
@@ -91,10 +91,10 @@ pub enum Outcome<E: Debug, M: Role<E>> {
 impl<E: Debug, M: Role<E>> Outcome<E, M> {
     /// Lets go of what it holds, on its worker's thread, as an abandoned
     /// worker's outcome is let go at its end.
-    pub fn let_go(self) {
+    pub fn let_go(self, may_block: &impl Opens<E>) {
         match self {
             Self::Ran(_) | Self::Done => {}
-            Self::Own(done) => M::let_go(done),
+            Self::Own(done) => M::let_go(done, may_block),
         }
     }
 }
@@ -118,13 +118,18 @@ pub struct Worker<P: Platform> {
 }
 
 impl<P: Platform> Worker<P> {
-    /// A worker that keeps nothing yet.
+    /// A worker that keeps nothing yet, on a thread that may block.
     #[must_use]
-    pub const fn new(id: WorkerId, platform: P) -> Self {
+    pub const fn new(id: WorkerId, platform: P, may_block: P::MayBlock) -> Self {
         Self {
             platform,
-            arena: Arena::new(id),
+            arena: Arena::new(id, may_block),
         }
+    }
+
+    /// Its thread's proof that it may block.
+    pub(crate) const fn may_block(&self) -> &P::MayBlock {
+        self.arena.may_block()
     }
 
     /// Ends the worker: lets go of every object it keeps, here, and gives
@@ -143,7 +148,7 @@ impl<P: Platform> Worker<P> {
 
     /// Runs a job, which is lent `names`. A hung call never returns from
     /// it. Every element lent for it, and every element it releases,
-    /// arrives here and is let go here, as the last reference to one may
+    /// is opened here and is let go here, as the last reference to one may
     /// be, and that calls its application.
     pub fn run<M: Role<P::Element>>(
         &mut self,
@@ -156,13 +161,13 @@ impl<P: Platform> Worker<P> {
             Job::Release(ids, elements) => {
                 self.arena.release(&ids);
                 for element in elements {
-                    drop(element.arrive());
+                    drop(element.open(self.may_block()));
                 }
                 Outcome::Done
             }
         };
         for lent in names.into_values() {
-            drop(lent.element.arrive());
+            drop(lent.element.open(self.may_block()));
         }
         outcome
     }

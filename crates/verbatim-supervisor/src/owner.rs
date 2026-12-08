@@ -51,6 +51,7 @@ use super::{EndReason, EventSink, OutpostMessage, SPARES, Sealed, Undelivered, W
 use verbatim_core::supervisor::Received;
 use verbatim_process::arguments::ListenerArguments;
 use verbatim_process::held::{IgnoredProcesses, NotHeld, Target};
+use verbatim_win32::threads::MayBlock;
 
 /// The relay thread's priority: it reads each of the listener's tells and
 /// hands it on, reads each outpost's frame and hands it on, finishes
@@ -1479,18 +1480,16 @@ impl Owner {
     fn retire_child<M: ToChild>(&mut self, child: Child<M>, label: String, why: String) {
         let limit = self.shutdown_limit;
         let own_tx = self.own_tx.clone();
-        let spawned = thread::Builder::new()
-            .name("verbatim-retire".to_owned())
-            .spawn(move || {
-                // A panic while ending the child leaves it to its job
-                // handle, closed as the thread unwinds: it was killed, which
-                // the report says as it drops.
-                let mut report = Retirement {
-                    own_tx,
-                    ending: Ending::KilledOnFailure,
-                };
-                report.ending = retire(child, &label, &why, limit);
-            });
+        let spawned = MayBlock::spawn("verbatim-retire", move |may_block| {
+            // A panic while ending the child leaves it to its job
+            // handle, closed as the thread unwinds: it was killed, which
+            // the report says as it drops.
+            let mut report = Retirement {
+                own_tx,
+                ending: Ending::KilledOnFailure,
+            };
+            report.ending = retire(child, &label, &why, limit, may_block);
+        });
         match spawned {
             Ok(_) => self.retiring += 1,
             // The child went with the closure; dropping it closed its job

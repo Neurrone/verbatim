@@ -11,8 +11,8 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
-use verbatim_uia::Mta;
 use verbatim_win32::calls::{self, Charge};
+use verbatim_win32::threads::{MayBlock, Mta};
 
 use crate::platform::{Element, Programs, WinPlatform};
 use crate::shell::Served;
@@ -80,9 +80,10 @@ pub fn spawn<R: Served, M: Programs + Send + 'static>(
     jobs: Receiver<ToWorker<R>>,
     done: impl Fn(WorkerId, Done<R>) + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
-    std::thread::Builder::new()
-        .name(format!("verbatim-worker-{}", id.get()))
-        .spawn(move || run(id, programs, leased, &jobs, &done))
+    let name = format!("verbatim-worker-{}", id.get());
+    MayBlock::spawn(name, move |may_block| {
+        run(id, programs, leased, &jobs, &done, may_block);
+    })
 }
 
 /// The worker's thread. One that cannot join UI Automation tells the root
@@ -94,6 +95,7 @@ fn run<R: Served, M: Programs>(
     leased: Leased,
     jobs: &Receiver<ToWorker<R>>,
     done: &impl Fn(WorkerId, Done<R>),
+    may_block: &MayBlock,
 ) {
     let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs));
     let platform = match platform {
@@ -104,7 +106,7 @@ fn run<R: Served, M: Programs>(
         }
     };
     calls::install(Arc::new(leased));
-    let mut worker = Worker::new(id, platform);
+    let mut worker = Worker::new(id, platform, may_block.clone());
     while let Ok(message) = jobs.recv() {
         match message {
             ToWorker::Job(job, names) => {
@@ -115,7 +117,7 @@ fn run<R: Served, M: Programs>(
             }
             // What the root lets go of is released here, off its thread.
             ToWorker::End(outcome) => {
-                outcome.let_go();
+                outcome.let_go(may_block);
                 break;
             }
         }

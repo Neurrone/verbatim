@@ -1558,7 +1558,8 @@ Request::Following.0: Id -- request-table
 Request::Following.1: Follow -- owner
 Outpost.reader: Reader<E, FromOutpost> -- owner
 Outpost.reading: Slot -- handle
-Outpost.stage: Stage -- owner
+Outpost.program: Program<R> -- owner
+Program::Assigned.run: R -- handle
 Outpost.requests: BTreeMap<RequestNumber, Request> -- request-table
 
 ## crates/verbatim-outpost-logic-rewrite/src/watch.rs
@@ -1760,7 +1761,7 @@ TextSupport.supported: Attributes -- owner
 TextSupport.colours_at: Option<(u32, u32)> -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/arena.rs
-Lent.element: Transit<E> -- handle
+Lent.element: UnopenedElement<E> -- handle
 Lent.window: NodeWindow -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/crew.rs
@@ -1787,12 +1788,12 @@ About.hung: Option<Box<AcceptanceFacts>> -- cache-of-application-data
 About.cached: PropertyValues -- cache-of-application-data
 About.payload: Payload -- owner
 EventCheck.about: About -- owner
-EventCheck.element: Transit<E> -- handle
+EventCheck.element: UnopenedElement<E> -- handle
 EventCheck.runtime_id: RuntimeId -- owner
 EventCheck.probes: BTreeMap<WindowHandle, Probe> -- ordered-snapshot ListenedApp.probes, as the check was given
 CheckedEvent.about: About -- owner
 CheckedEvent.runtime_id: RuntimeId -- owner
-CheckedEvent.element: Transit<E> -- handle
+CheckedEvent.element: UnopenedElement<E> -- handle
 CheckedEvent.place: Option<NodeWindow> -- cache-of-application-data
 CheckedEvent.programs: Programs -- cache-of-application-data
 CheckedEvent.window: TellWindow -- cache-of-application-data
@@ -1806,7 +1807,7 @@ Unanswered::NotThere.0: Missing -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/ids.rs
 Released::Kept.0: Id -- owner
-Released::Lent.0: Transit<E> -- handle
+Released::Lent.0: UnopenedElement<E> -- handle
 Backing::Kept.0: Slot -- handle
 Backing::Kept.1: Option<NodeWindow> -- cache-of-application-data
 Backing::Lent.0: Slot -- handle
@@ -1829,8 +1830,8 @@ Outbox.handled: Handled -- owner
 Outbox.waiting: VecDeque<M> -- own-outbound-record
 
 ## crates/verbatim-reader-rules-rewrite/src/platform.rs
-Transit.element: Option<E> -- handle
-Transit.stray: fn(E) -- handle
+UnopenedElement.element: Option<E> -- handle
+UnopenedElement.stray: fn(E) -- handle
 
 ## crates/verbatim-reader-rules-rewrite/src/reader.rs
 Effect::Send.0: M -- owner
@@ -1842,7 +1843,7 @@ Effect::End.0: WorkerId -- handle
 Effect::End.1: Outcome<E, M> -- owner
 Effect::Abandon.0: WorkerId -- handle
 Effect::Own.0: M::Asks -- owner
-Effect::ReleaseOnRegistration.0: Vec<Transit<E>> -- handle
+Effect::ReleaseOnRegistration.0: Vec<UnopenedElement<E>> -- handle
 Effect::Log.0: &'static str -- owner
 Effect::Defect.0: &'static str -- owner
 Reader.ids: Ids<E> -- owner
@@ -1864,7 +1865,7 @@ OutpostAsks::Unregister.0: RequestNumber -- owner
 Found.nodes: Vec<Id> -- handle
 Found.points: Vec<(PointOf, Id)> -- handle
 Found.holds: bool -- owner
-FollowedElement.element: Transit<E> -- handle
+FollowedElement.element: UnopenedElement<E> -- handle
 FollowedElement.window: WindowHandle -- cache-of-application-data the nearest window the follow's read found, carried to its registration so the callback judges by it with no call
 Opened.elements: Vec<FollowedElement<E>> -- handle
 Opened.group: FollowGroup -- owner
@@ -1882,7 +1883,7 @@ Owners::Read.0: Programs -- cache-of-application-data
 Job::Steps.0: Run -- owner
 Job::Own.0: M::Job -- owner
 Job::Release.0: Vec<Id> -- handle
-Job::Release.1: Vec<Transit<E>> -- handle
+Job::Release.1: Vec<UnopenedElement<E>> -- handle
 OutpostJob::Look.0: Run -- owner
 OutpostJob::Look.1: Look -- owner
 OutpostJob::Open.0: Opening -- owner

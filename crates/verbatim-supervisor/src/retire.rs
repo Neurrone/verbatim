@@ -12,6 +12,7 @@ use verbatim_process::Waited;
 
 use super::owner::Child;
 use super::writer::{Outgoing, ToChild};
+use verbatim_win32::threads::MayBlock;
 
 /// How long a child has to exit after the shutdown message before it is
 /// killed through its job.
@@ -67,12 +68,14 @@ pub(super) enum Ending {
 /// `limit` for it to exit; kills it through its job if it has not. Logs
 /// how it ended, and every kill with `why` and what it was waiting for, as
 /// a warning. `label` names the child in the log. Blocks until the child
-/// has ended, so the owner runs it on a thread of its own.
+/// has ended, so the owner runs it on a thread of its own, where blocking
+/// is allowed.
 pub(super) fn retire<M: ToChild>(
     child: Child<M>,
     label: &str,
     why: &str,
     limit: Duration,
+    may_block: &MayBlock,
 ) -> Ending {
     let started = Instant::now();
     let Child { process, writer } = child;
@@ -110,7 +113,7 @@ pub(super) fn retire<M: ToChild>(
         );
         Ending::Killed
     };
-    if let Err(error) = contained.kill() {
+    if let Err(error) = contained.kill(may_block) {
         tracing::error!(label, %process_id, %error, "could not be killed; its job handle is closed instead");
     }
     ending

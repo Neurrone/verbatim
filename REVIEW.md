@@ -9,17 +9,24 @@ The reviewer gets the diff and the item it implements, not the author's reasonin
 - Work outside the item's scope: a change the item does not call for.
 - A claim about NVDA that its pinned source or a capture contradicts.
 - A spoken expectation with no capture or cited source line behind it.
-- A test that accepts two outcomes, waits on time rather than evidence, runs a copy of Verbatim's own code, or passes when the behaviour it names is removed (`books/dev/src/reference/testing.md`). A check, simulator rule or tool is held to the same: it has been seen failing on the fault it is for, because 24 of the rewrite's first 189 bugs were checks that missed their fault or failed good work (Dickson, 2026-12-04).
+- A test that accepts two outcomes, waits on time rather than evidence, runs a copy of Verbatim's own code, or passes when the behaviour it names is removed (`books/dev/src/reference/testing.md`). A check, simulator rule or tool is held to the same: it has been seen failing on the fault it is for (Dickson, 2026-12-04).
 - A race hidden by a retry, a sleep or a bound added for one failure.
 - A wake-up, call into another process, lock or timer added on the event or speech path that the change does not account for.
 - State in the code that its design's state table does not list, or a flag or optional field that stands in for a state.
 - An addition to shared machinery (a kind of request or reply, a queue hook, a copied fact) that the change does not need.
 - A document that describes removed code, or a decision attributed to Dickson that he did not take.
 - A removal that something still depends on.
-- An ending nobody planned for. For each process, wait, watch, held key or file the change starts, the reviewer names what ends it on success, on failure, at its time limit, when its owner exits and when the user leaves; a missing one is a must-fix, because missed endings were the largest group of the rewrite's first 189 bugs, at 37 (Dickson, 2026-12-04).
+- An ending nobody planned for. For each process, wait, watch, held key or file the change starts, the reviewer names what ends it on success, on failure, at its time limit, when its owner exits and when the user leaves; a missing one is a must-fix (Dickson, 2026-12-04).
 - A fact the change writes, copies or judges whose other writers and readers are not accounted for. The reviewer lists them with a grep, inside the diff and outside it, and gives one sequence through each. A holder of the same fact that the change does not update is a must-fix, because 15 of 18 recent defects in the 2026-11-27 audit came from a reader or writer outside the diff.
 - A default (`unwrap_or`, `unwrap_or_default`, 0, the first index, an empty string) on a value that can be missing for a reason outside Verbatim's code: another process, the system, a file or the user.
 - A rule that decides a fact another function already decides. The change calls that function or replaces both.
+- An invalid value a new type can hold, or a defect log, catch-all arm or run-time check that a plain type could remove: a per-state enum, a token with a private constructor, consuming `self` or a `!Send` marker. A run-time check stays only for a value from another process, the system or a file.
+- An ordering rule (before, exactly once, never after) kept by a comment where a type or a consumed token could keep it.
+- A resource used, blocked on or dropped on a thread its rule forbids: a COM object, a handle, a lock, a window, a buffer in flight, or a call that may block.
+- A resource whose owner, or the moment it ends, is not one value: a writer dropped with a write in flight, a handle with two closers.
+- A failure from Windows or another process turned into no input, or logged at debug level.
+- A test tool that can produce a sequence no recording shows, or cannot produce one that real use makes.
+- The builder's `cargo xtask selfcheck` answers: the reviewer reads each prompt's answer and runs it over the diff again.
 
 In a port of NVDA behaviour, the reviewer treats the change as subtly wrong despite its passing tests, and also looks for:
 
@@ -38,7 +45,16 @@ In a port of NVDA behaviour, the reviewer treats the change as subtly wrong desp
 
 ## Reviewing a design
 
-A design carries three tables, and a design without them is returned unreviewed: every fact it adds or changes, in every process, with its one owner, its writers and its readers; every decision made outside Core's running job, with each fact it depends on and whether the deciding process sees that fact, in order; and every mechanism added to save calls, round trips, wake-ups or time, with the measurement that justifies it. The reviewer checks each row by grep against the design and the code, then looks for:
+A design carries these tables, and a design without them is returned unreviewed: every fact it adds or changes, in every process, with its one owner, its writers and its readers; every decision made outside Core's running job, with each fact it depends on and whether the deciding process sees that fact, in order; every mechanism added to save calls, round trips, wake-ups or time, with the measurement that justifies it; and six tables of what its types must hold (Dickson, 2026-12-08):
+
+- **States:** the invalid values each new type can hold, and why a type cannot remove each.
+- **Order:** each rule of the form before, exactly once or never after, and what keeps it: a typestate, a consumed token, or a run-time check with its reason.
+- **Threads:** for each resource (a COM object, a handle, a lock, a window, a buffer in flight, a call that may block), the threads that may use it, block on it and drop it.
+- **Lifetimes:** who owns each resource, and until when.
+- **Failures:** each failure from Windows or another process, and the input or variant it becomes.
+- **Test tools:** the sequences each test tool can produce that reality cannot, and the real ones it cannot produce.
+
+The tables carry only rows the design adds or changes. The reviewer checks each row by grep against the design and the code, then looks for:
 
 - A fact with two owners or two writers, or a decision made by a process that does not see a fact it depends on, in order. Each is a must-fix whatever sequences pass, because the caret key sent by an outpost passed its named sequences while Core and the outpost each decided the order of keys, and failed three review rounds (2026-12-04).
 - A mechanism added for speed with no measurement showing the simpler design misses a budget. The fix is its removal.

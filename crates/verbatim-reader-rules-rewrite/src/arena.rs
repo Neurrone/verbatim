@@ -8,7 +8,7 @@ use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{Id, Keeper};
 
 use crate::crew::WorkerId;
-use crate::platform::{Platform, Transit};
+use crate::platform::{Platform, UnopenedElement};
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
@@ -16,7 +16,7 @@ use crate::values::Object;
 #[derive(Clone, Debug)]
 pub struct Lent<E> {
     /// The element.
-    pub element: Transit<E>,
+    pub element: UnopenedElement<E>,
     /// Its nearest window.
     pub window: NodeWindow,
 }
@@ -155,6 +155,9 @@ impl<P: Platform> Clone for Held<P> {
 #[derive(Debug)]
 pub struct Arena<P: Platform> {
     worker: WorkerId,
+    /// The worker's thread's proof that it may block, which opens what it
+    /// is lent.
+    may_block: P::MayBlock,
     held: BTreeMap<Id, Held<P>>,
     next: u64,
 }
@@ -162,9 +165,10 @@ pub struct Arena<P: Platform> {
 impl<P: Platform> Arena<P> {
     /// A worker's arena, with nothing in it.
     #[must_use]
-    pub const fn new(worker: WorkerId) -> Self {
+    pub const fn new(worker: WorkerId, may_block: P::MayBlock) -> Self {
         Self {
             worker,
+            may_block,
             held: BTreeMap::new(),
             next: 0,
         }
@@ -180,13 +184,18 @@ impl<P: Platform> Arena<P> {
         id
     }
 
+    /// Its worker's thread's proof that it may block.
+    pub(crate) const fn may_block(&self) -> &P::MayBlock {
+        &self.may_block
+    }
+
     /// What an id names: an object it keeps, or one of `names`.
     pub(crate) fn get(&self, id: Id, names: &Names<P::Element>) -> Option<Held<P>> {
         if let Some(held) = self.held.get(&id) {
             return Some(held.clone());
         }
         let lent = names.get(&id)?;
-        let element = lent.element.clone().arrive();
+        let element = lent.element.clone().open(&self.may_block);
         Some(Held::Node(Node::lent(element, lent.window.clone())))
     }
 

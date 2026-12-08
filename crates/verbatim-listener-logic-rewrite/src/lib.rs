@@ -42,7 +42,7 @@ use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
 };
-use verbatim_reader_rules_rewrite::platform::{Call, CallError, Transit};
+use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::role::ListenerAsks;
 use verbatim_reader_rules_rewrite::run::Run;
@@ -418,7 +418,7 @@ impl<E: Clone + Debug> Listener<E> {
 
     /// Releases an element of an event not checked: on its application's
     /// check worker, or on the registration thread when it has none.
-    fn release(&mut self, process: Pid, element: Transit<E>) {
+    fn release(&mut self, process: Pid, element: UnopenedElement<E>) {
         let workers = self.apps.get(&process).and_then(|app| app.workers.as_ref());
         if let Some(workers) = workers {
             self.reader.crew.release(workers.check, vec![element]);
@@ -524,7 +524,7 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// Has the calls made that NVDA's handler for an event makes.
-    fn check(&mut self, about: About, element: Transit<E>, runtime_id: RuntimeId) {
+    fn check(&mut self, about: About, element: UnopenedElement<E>, runtime_id: RuntimeId) {
         let crew = &mut self.reader.crew;
         let Some(app) = self.apps.get_mut(&about.process) else {
             let unkept = Effect::ReleaseOnRegistration(vec![element]);

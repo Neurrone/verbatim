@@ -21,19 +21,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use windows::Win32::UI::Accessibility::IUIAutomationTextRange;
 
-use crate::common::{Job, Outcome};
+use crate::common::{Job, OnWorker, Outcome};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::ids::NamesIds;
-use verbatim_reader_rules_rewrite::arena::Names;
-use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::worker::Worker;
+
 use verbatim_reader_windows::platform::{Programs, WinPlatform};
 use verbatim_reader_windows::programs::{self, Next, Ran, RemoteCache};
-use verbatim_uia::Mta;
 use verbatim_uia::text::{Endpoint, TextRangeExt};
 use verbatim_uia_rops::counting;
 
@@ -242,31 +239,25 @@ fn same(
     }
 }
 
-/// A worker on the test's thread that runs programs as [`Contract`].
+/// A worker on a thread of its own that runs programs as [`Contract`].
 struct Reader {
-    worker: Option<Worker<WinPlatform<Contract>>>,
+    worker: OnWorker,
     seen: Arc<Mutex<Seen>>,
 }
 
 impl Reader {
     fn new() -> Self {
-        let mta = Mta::join().expect("the thread joins the apartment");
         let seen = Arc::new(Mutex::new(Seen::default()));
         let programs = Contract(Arc::clone(&seen));
-        let platform = WinPlatform::new(mta, programs).expect("a platform");
         Self {
-            worker: Some(Worker::new(WorkerId::mint(1), platform)),
+            worker: OnWorker::start(programs),
             seen,
         }
     }
 
-    fn worker(&mut self) -> &mut Worker<WinPlatform<Contract>> {
-        self.worker.as_mut().expect("held until dropped")
-    }
-
     fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
         let job = Job::Steps(Run::new(request(1), None, batch(steps)));
-        match self.worker().run(job, Names::new()) {
+        match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
             outcome => panic!("a batch's job gave {outcome:?}"),
         }
@@ -277,17 +268,8 @@ impl Reader {
         for outcomes in sets.iter_mut() {
             outcomes.names_ids(&mut |named| ids.push(named.id()));
         }
-        self.worker()
-            .run(Job::Release(ids, Vec::new()), Names::new());
-        assert_eq!(self.worker().kept(), 0, "the worker's arena after the test");
-    }
-}
-
-impl Drop for Reader {
-    fn drop(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            worker.end().end().leave();
-        }
+        let (_, kept) = self.worker.run(Job::Release(ids, Vec::new()));
+        assert_eq!(kept, 0, "the worker's arena after the test");
     }
 }
 

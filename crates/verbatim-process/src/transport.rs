@@ -45,7 +45,8 @@ use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 use crate::event::Event;
 use crate::overlapped::{
-    Completion, Completions, EventFile, PipeIo, Port, PortFile, Started, win32_error,
+    Completion, Completions, EventFile, InFlight, PipeIo, Port, PortFile, Reads, Started, Writes,
+    win32_error,
 };
 
 /// The largest frame, its body and raw section together, its header aside:
@@ -578,10 +579,25 @@ const READS_PER_TURN: usize = 16;
 /// it is an error, never a message.
 pub struct PortReader {
     file: PortFile,
-    slot: PipeIo,
+    slot: ReadSlot<PortFile>,
     /// Bytes read and not yet handed out: the start of a frame whose rest
     /// has not arrived.
     pending: Vec<u8>,
+}
+
+/// A reader's one slot, by what it is doing.
+enum ReadSlot<F> {
+    /// No read in flight.
+    Idle(PipeIo),
+    /// A read in flight.
+    Reading(InFlight<F, Reads>),
+    /// The reading ended: the slot is dropped, and nothing more is read.
+    Ended,
+}
+
+/// The error of a reader asked to read after its reading ended.
+fn reading_ended() -> io::Error {
+    io::Error::other("the reading had already ended")
 }
 
 /// What became of a [`PortReader`] in a turn.
@@ -606,7 +622,7 @@ impl PortReader {
     pub fn new(file: PortFile) -> Self {
         Self {
             file,
-            slot: PipeIo::new(read_size()),
+            slot: ReadSlot::Idle(PipeIo::new(read_size())),
             pending: Vec::new(),
         }
     }
@@ -622,28 +638,34 @@ impl PortReader {
     /// kept until [`settle`](Self::settle) takes it. A reader with no read
     /// in flight may be dropped at once.
     pub fn cancel(&mut self) -> bool {
-        self.slot
-            .cancel_read_on_port(&self.file)
-            .unwrap_or_else(|error| {
-                // A reader only reads, so this is a defect; the write in
-                // flight still completes through the port, so the reader
-                // is kept until `settle` takes it.
-                tracing::error!(target: verbatim_model::DEFECT_TARGET, %error, "a reader's slot had a write in flight");
+        match &self.slot {
+            ReadSlot::Reading(reading) => {
+                reading.cancel(&self.file);
                 true
-            })
+            }
+            ReadSlot::Idle(_) | ReadSlot::Ended => false,
+        }
     }
 
     /// Takes `completion`, the cancelled read's, dropping whatever it read:
-    /// whether it was this reader's read, after which nothing is in flight
-    /// and the reader may be dropped.
+    /// whether it was this reader's read, after which nothing is in flight,
+    /// the reading has ended, and the reader may be dropped.
     pub fn settle(&mut self, completion: &Completion) -> bool {
-        if !(self.slot.in_flight() && self.slot.owns(completion)) {
-            return false;
+        match std::mem::replace(&mut self.slot, ReadSlot::Ended) {
+            // Cancelled or completed first, the read is over either way,
+            // and what it brought belongs to a pipe no longer read.
+            ReadSlot::Reading(reading) => match reading.complete(&self.file, completion) {
+                Ok(_) => true,
+                Err(reading) => {
+                    self.slot = ReadSlot::Reading(reading);
+                    false
+                }
+            },
+            other => {
+                self.slot = other;
+                false
+            }
         }
-        // Cancelled or completed first, the read is over either way, and
-        // what it brought belongs to a pipe no longer read.
-        let _ = self.slot.complete(&self.file, completion);
-        true
     }
 
     /// Takes a turn on `completion`, carrying this reader's key: its read's
@@ -659,26 +681,31 @@ impl PortReader {
         port: &Port,
         mut frame: impl FnMut(Parts<'_>) -> io::Result<()>,
     ) -> Reading {
-        let mut done = if completion.is_posted() {
-            if self.slot.in_flight() {
+        let (mut slot, mut done) = match std::mem::replace(&mut self.slot, ReadSlot::Ended) {
+            ReadSlot::Reading(reading) if completion.is_posted() => {
+                self.slot = ReadSlot::Reading(reading);
                 return Reading::Waiting;
             }
-            None
-        } else if self.slot.in_flight() && self.slot.owns(completion) {
-            Some(self.slot.complete(&self.file, completion))
-        } else {
-            tracing::error!(target: verbatim_model::DEFECT_TARGET,
-                key = completion.key,
-                "a completion that is not this reader's"
-            );
-            return Reading::Waiting;
+            ReadSlot::Reading(reading) => match reading.complete(&self.file, completion) {
+                Ok((slot, done)) => (slot, Some(done)),
+                Err(reading) => {
+                    self.slot = ReadSlot::Reading(reading);
+                    return Self::foreign(completion);
+                }
+            },
+            ReadSlot::Idle(slot) if completion.is_posted() => (slot, None),
+            ReadSlot::Idle(slot) => {
+                self.slot = ReadSlot::Idle(slot);
+                return Self::foreign(completion);
+            }
+            ReadSlot::Ended => return Reading::Ended(Err(reading_ended())),
         };
         let mut reads = 0;
         loop {
             if let Some(done) = done.take() {
                 let handed = match done {
                     Ok(0) => return Reading::Ended(self.end()),
-                    Ok(_) => self.hand_out(&mut frame),
+                    Ok(_) => self.hand_out(&slot, &mut frame),
                     Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
                         return Reading::Ended(self.end());
                     }
@@ -690,17 +717,40 @@ impl PortReader {
             }
             if reads == READS_PER_TURN {
                 return match port.post(self.file.key()) {
-                    Ok(()) => Reading::Yielded,
+                    Ok(()) => {
+                        self.slot = ReadSlot::Idle(slot);
+                        Reading::Yielded
+                    }
                     Err(error) => Reading::Ended(Err(error)),
                 };
             }
             reads = reads.saturating_add(1);
-            match self.slot.read_up_to(&self.file, self.wanted()) {
-                Started::Pending => return Reading::Waiting,
-                Started::Done(moved) => done = Some(Ok(moved)),
-                Started::Failed(error) => done = Some(Err(error)),
+            let wanted = self.wanted();
+            match slot.read_up_to(&self.file, wanted) {
+                Started::Pending(reading) => {
+                    self.slot = ReadSlot::Reading(reading);
+                    return Reading::Waiting;
+                }
+                Started::Done(idle, moved) => {
+                    slot = idle;
+                    done = Some(Ok(moved));
+                }
+                Started::Failed(idle, error) => {
+                    slot = idle;
+                    done = Some(Err(error));
+                }
             }
         }
+    }
+
+    /// A completion that is not this reader's read's, logged as a defect;
+    /// the reader is left as it was.
+    fn foreign(completion: &Completion) -> Reading {
+        tracing::error!(target: verbatim_model::DEFECT_TARGET,
+            key = completion.key,
+            "a completion that is not this reader's"
+        );
+        Reading::Waiting
     }
 
     /// How much the next read asks for: the rest of the frame begun, when
@@ -717,8 +767,12 @@ impl PortReader {
 
     /// Hands out every frame the last read completed, each lent, keeping
     /// the start of the next.
-    fn hand_out(&mut self, frame: &mut impl FnMut(Parts<'_>) -> io::Result<()>) -> io::Result<()> {
-        let data = self.slot.data()?;
+    fn hand_out(
+        &mut self,
+        slot: &PipeIo,
+        frame: &mut impl FnMut(Parts<'_>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let data = slot.data()?;
         if self.pending.is_empty() {
             let rest = whole_frames(data, frame)?;
             self.pending.extend_from_slice(rest);
@@ -823,7 +877,7 @@ fn frame_bounds(bytes: &[u8]) -> io::Result<Option<(usize, Lengths)>> {
 /// what lets a small pipe pace its writer.
 pub struct EventReader {
     file: EventFile,
-    slot: PipeIo,
+    slot: ReadSlot<EventFile>,
     read_size: usize,
     /// Bytes read and not yet handed out: the start of a frame whose rest
     /// has not arrived.
@@ -857,7 +911,7 @@ impl EventReader {
     pub fn new(pipe: OwnedHandle, read_size: usize) -> io::Result<Self> {
         Ok(Self {
             file: EventFile::new(pipe)?,
-            slot: PipeIo::new(read_size),
+            slot: ReadSlot::Idle(PipeIo::new(read_size)),
             read_size,
             pending: Vec::new(),
         })
@@ -876,22 +930,31 @@ impl EventReader {
     /// error.
     pub fn take(&mut self, mut frame: impl FnMut(Parts<'_>) -> io::Result<()>) -> Taken {
         loop {
-            let done = if self.slot.in_flight() {
-                match self.slot.poll(&self.file) {
-                    None => return Taken::Waiting,
-                    Some(done) => done,
-                }
-            } else {
-                match self.slot.read_up_to(&self.file, self.wanted()) {
-                    Started::Pending => return Taken::Waiting,
-                    Started::Done(moved) => Ok(moved),
-                    Started::Failed(error) => Err(error),
-                }
+            let (slot, done) = match std::mem::replace(&mut self.slot, ReadSlot::Ended) {
+                ReadSlot::Reading(reading) => match reading.poll(&self.file) {
+                    Err(reading) => {
+                        self.slot = ReadSlot::Reading(reading);
+                        return Taken::Waiting;
+                    }
+                    Ok(ended) => ended,
+                },
+                ReadSlot::Idle(slot) => match slot.read_up_to(&self.file, self.wanted()) {
+                    Started::Pending(reading) => {
+                        self.slot = ReadSlot::Reading(reading);
+                        return Taken::Waiting;
+                    }
+                    Started::Done(slot, moved) => (slot, Ok(moved)),
+                    Started::Failed(slot, error) => (slot, Err(error)),
+                },
+                ReadSlot::Ended => return Taken::Ended(Err(reading_ended())),
             };
             match done {
                 Ok(0) => return Taken::Ended(self.end()),
-                Ok(_) => match self.slot.data() {
-                    Ok(data) => self.pending.extend_from_slice(data),
+                Ok(_) => match slot.data() {
+                    Ok(data) => {
+                        self.pending.extend_from_slice(data);
+                        self.slot = ReadSlot::Idle(slot);
+                    }
                     Err(error) => return Taken::Ended(Err(error)),
                 },
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
@@ -942,12 +1005,14 @@ impl EventReader {
 impl Drop for EventReader {
     fn drop(&mut self) {
         // A read loses nothing by being cancelled; waiting for it to end
-        // lets the slot's memory be freed.
-        if let Err(error) = self.slot.cancel_read(&self.file) {
-            // A reader only reads, so this is a defect; the slot, dropped
-            // with its write in flight, leaks its memory rather than free
-            // it under the kernel.
-            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error, "a reader's slot had a write in flight");
+        // lets the slot's memory be freed. A wait that fails leaves the
+        // read in flight, whose memory is leaked rather than freed under
+        // the kernel.
+        if let ReadSlot::Reading(reading) = std::mem::replace(&mut self.slot, ReadSlot::Ended) {
+            reading.cancel(&self.file);
+            if let Err((_, error)) = reading.wait(&self.file) {
+                tracing::warn!(%error, "a cancelled read could not be waited for; its slot is leaked");
+            }
         }
     }
 }
@@ -962,9 +1027,47 @@ impl Drop for EventReader {
 /// than free it, as [`PipeIo`] does.
 pub struct EventWriter {
     file: EventFile,
-    slot: PipeIo,
-    /// The length of the write in flight.
-    writing: usize,
+    slot: WriteSlot,
+}
+
+/// An [`EventWriter`]'s one slot, by what it is doing.
+enum WriteSlot {
+    /// No write in flight.
+    Idle(PipeIo),
+    /// A write of `length` bytes in flight.
+    Writing {
+        writing: InFlight<EventFile, Writes>,
+        length: usize,
+    },
+    /// A write failed: the slot is dropped, and nothing more is written.
+    Failed,
+}
+
+/// The error of a writer asked to write after a write failed.
+fn writer_failed() -> io::Error {
+    io::Error::new(io::ErrorKind::BrokenPipe, "an earlier write failed")
+}
+
+/// The error of a writer asked to start a write while one is in flight.
+fn write_in_flight() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ResourceBusy,
+        "a write is in flight: one write at a time",
+    )
+}
+
+/// A finished write of `length` bytes moved every byte: a write to a
+/// byte-mode pipe that waits finishes only once the pipe has taken all of
+/// it.
+fn check_moved(length: usize, moved: usize) -> io::Result<()> {
+    if moved == length {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::WriteZero,
+            format!("a write of {length} bytes moved {moved}"),
+        ))
+    }
 }
 
 impl EventWriter {
@@ -977,8 +1080,7 @@ impl EventWriter {
     pub fn new(pipe: OwnedHandle) -> io::Result<Self> {
         Ok(Self {
             file: EventFile::new(pipe)?,
-            slot: PipeIo::new(0),
-            writing: 0,
+            slot: WriteSlot::Idle(PipeIo::new(0)),
         })
     }
 
@@ -991,58 +1093,99 @@ impl EventWriter {
     /// Whether a write is in flight.
     #[must_use]
     pub fn in_flight(&self) -> bool {
-        self.slot.in_flight()
+        matches!(self.slot, WriteSlot::Writing { .. })
     }
 
     /// Starts one write of the frames `put` appends ([`put_frame`]), with
     /// one `WriteFile`: `true` when it completed at once, `false` when it
     /// is in flight, to be finished by [`poll`](Self::poll) or
-    /// [`finish`](Self::finish).
+    /// [`finish`](Self::finish). A write that fails fails the writer, which
+    /// writes nothing more.
     ///
     /// # Errors
     ///
-    /// Returns `put`'s error, with nothing written, or the write's.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a write is in flight.
+    /// Returns `put`'s error, with nothing written, or the write's; an
+    /// error when a write is in flight, or an earlier one failed.
     pub fn start(&mut self, put: impl FnOnce(&mut Vec<u8>) -> io::Result<()>) -> io::Result<bool> {
+        let slot = match std::mem::replace(&mut self.slot, WriteSlot::Failed) {
+            WriteSlot::Idle(slot) => slot,
+            writing @ WriteSlot::Writing { .. } => {
+                self.slot = writing;
+                return Err(write_in_flight());
+            }
+            WriteSlot::Failed => return Err(writer_failed()),
+        };
         let mut length = 0;
-        let started = self.slot.write_with(&self.file, |buffer| {
+        let started = slot.write_with(&self.file, |buffer| {
             put(buffer)?;
             length = buffer.len();
             Ok::<(), io::Error>(())
-        })?;
-        self.writing = length;
+        });
         match started {
-            Started::Done(moved) => self.check(moved).map(|()| true),
-            Started::Pending => Ok(false),
-            Started::Failed(error) => Err(error),
+            Err((slot, error)) => {
+                self.slot = WriteSlot::Idle(slot);
+                Err(error)
+            }
+            Ok(Started::Done(slot, moved)) => {
+                check_moved(length, moved)?;
+                self.slot = WriteSlot::Idle(slot);
+                Ok(true)
+            }
+            Ok(Started::Pending(writing)) => {
+                self.slot = WriteSlot::Writing { writing, length };
+                Ok(false)
+            }
+            Ok(Started::Failed(_, error)) => Err(error),
         }
     }
 
     /// Whether the write in flight has finished, with a zero wait: `None`
     /// while it runs, and its outcome once it has.
-    ///
-    /// # Panics
-    ///
-    /// Panics if no write is in flight.
     pub fn poll(&mut self) -> Option<io::Result<()>> {
-        let done = self.slot.poll(&self.file)?;
-        Some(done.and_then(|moved| self.check(moved)))
+        match std::mem::replace(&mut self.slot, WriteSlot::Failed) {
+            WriteSlot::Writing { writing, length } => match writing.poll(&self.file) {
+                Err(writing) => {
+                    self.slot = WriteSlot::Writing { writing, length };
+                    None
+                }
+                Ok((slot, moved)) => Some(self.ended(slot, length, moved)),
+            },
+            WriteSlot::Idle(slot) => {
+                self.slot = WriteSlot::Idle(slot);
+                Some(Err(io::Error::other("no write is in flight")))
+            }
+            WriteSlot::Failed => Some(Err(writer_failed())),
+        }
     }
 
     /// Waits for the write in flight, if any, to finish.
     ///
     /// # Errors
     ///
-    /// Returns the write's error.
+    /// Returns the write's error, or the wait's, the write still in flight.
     pub fn finish(&mut self) -> io::Result<()> {
-        if !self.slot.in_flight() {
-            return Ok(());
+        match std::mem::replace(&mut self.slot, WriteSlot::Failed) {
+            WriteSlot::Writing { writing, length } => match writing.wait(&self.file) {
+                Err((writing, error)) => {
+                    self.slot = WriteSlot::Writing { writing, length };
+                    Err(error)
+                }
+                Ok((slot, moved)) => self.ended(slot, length, moved),
+            },
+            WriteSlot::Idle(slot) => {
+                self.slot = WriteSlot::Idle(slot);
+                Ok(())
+            }
+            WriteSlot::Failed => Err(writer_failed()),
         }
-        let moved = self.slot.wait(&self.file)?;
-        self.check(moved)
+    }
+
+    /// The end of a write of `length` bytes, which moved `moved`: the slot
+    /// idle again, or the writer failed.
+    fn ended(&mut self, slot: PipeIo, length: usize, moved: io::Result<usize>) -> io::Result<()> {
+        check_moved(length, moved?)?;
+        self.slot = WriteSlot::Idle(slot);
+        Ok(())
     }
 
     /// Writes the frames `put` appends and waits until the write has
@@ -1056,19 +1199,6 @@ impl EventWriter {
             Ok(())
         } else {
             self.finish()
-        }
-    }
-
-    /// A finished write moved every byte: a write to a byte-mode pipe that
-    /// waits finishes only once the pipe has taken all of it.
-    fn check(&self, moved: usize) -> io::Result<()> {
-        if moved == self.writing {
-            Ok(())
-        } else {
-            Err(io::Error::new(
-                io::ErrorKind::WriteZero,
-                format!("a write of {} bytes moved {moved}", self.writing),
-            ))
         }
     }
 }
@@ -1153,9 +1283,19 @@ struct Shared<B: Backlog> {
 struct State<B: Backlog> {
     backlog: B,
     /// The one write slot.
-    slot: PipeIo,
+    slot: SenderSlot,
     /// Where the sender is in its life, with the pipe while it has one.
     stage: Stage,
+}
+
+/// A [`Sender`]'s one write slot, by what it is doing.
+enum SenderSlot {
+    /// No write in flight.
+    Idle(PipeIo),
+    /// A write in flight.
+    Writing(InFlight<PortFile, Writes>),
+    /// A write failed: the slot is dropped, and nothing more is written.
+    Failed,
 }
 
 /// Where a [`Sender`] is in its life.
@@ -1251,7 +1391,7 @@ impl<B: Backlog> Sender<B> {
             shared: Arc::new(Shared {
                 state: Mutex::new(State {
                     backlog,
-                    slot: PipeIo::new(0),
+                    slot: SenderSlot::Idle(PipeIo::new(0)),
                     stage: Stage::Open(pipe),
                 }),
                 port,
@@ -1319,14 +1459,8 @@ impl<B: Backlog> Sender<B> {
     /// everything is written. A posted wake-up is only looked at.
     pub fn complete(&self, completion: &Completion) {
         let mut state = self.lock();
-        let State { slot, stage, .. } = &mut *state;
-        if let Some(pipe) = stage.pipe()
-            && !completion.is_posted()
-            && slot.owns(completion)
-            && let Err(error) = slot.complete(pipe, completion)
-        {
-            tracing::debug!(%error, "a write failed; the pipe is closed");
-            state.fail();
+        if !completion.is_posted() {
+            state.complete(completion);
         }
         state.drain();
         self.settle(&mut state);
@@ -1343,7 +1477,7 @@ impl<B: Backlog> Sender<B> {
     /// waits, and wakes a finishing thread of its own to see it.
     fn settle(&self, state: &mut State<B>) {
         let written = matches!(state.stage, Stage::Closing(_))
-            && !state.slot.in_flight()
+            && !matches!(state.slot, SenderSlot::Writing(_))
             && state.backlog.is_empty();
         if written {
             state.stage = Stage::Finished;
@@ -1355,15 +1489,31 @@ impl<B: Backlog> Sender<B> {
 }
 
 impl<B: Backlog> State<B> {
+    /// Takes `completion`, if it is the write in flight's: the slot idle
+    /// again, or the pipe failed.
+    fn complete(&mut self, completion: &Completion) {
+        let Some(pipe) = self.stage.pipe() else {
+            return;
+        };
+        match std::mem::replace(&mut self.slot, SenderSlot::Failed) {
+            SenderSlot::Writing(writing) => match writing.complete(pipe, completion) {
+                Err(writing) => self.slot = SenderSlot::Writing(writing),
+                Ok((slot, Ok(_))) => self.slot = SenderSlot::Idle(slot),
+                Ok((_, Err(error))) => {
+                    tracing::debug!(%error, "a write failed; the pipe is closed");
+                    self.fail();
+                }
+            },
+            other => self.slot = other,
+        }
+    }
+
     /// Writes `item`. Returns false when the pipe has failed, the sender
     /// being closed and its backlog dropped.
-    fn write(&mut self, item: B::Item) -> bool {
-        let Self {
-            backlog,
-            slot,
-            stage,
-        } = self;
+    fn write(&mut self, slot: PipeIo, item: B::Item) -> bool {
+        let Self { backlog, stage, .. } = self;
         let Some(pipe) = stage.pipe() else {
+            self.slot = SenderSlot::Idle(slot);
             return false;
         };
         let mut length = 0;
@@ -1372,16 +1522,16 @@ impl<B: Backlog> State<B> {
             length = buffer.len();
             Ok::<(), io::Error>(())
         });
-        self.started(started, length)
-    }
-
-    /// What became of a write of `length` bytes, started or not: false when
-    /// the pipe has failed.
-    fn started(&mut self, started: io::Result<Started>, length: usize) -> bool {
         match started {
-            Ok(Started::Done(moved)) if moved == length => true,
-            Ok(Started::Pending) => true,
-            Ok(Started::Done(moved)) => {
+            Ok(Started::Done(slot, moved)) if moved == length => {
+                self.slot = SenderSlot::Idle(slot);
+                true
+            }
+            Ok(Started::Pending(writing)) => {
+                self.slot = SenderSlot::Writing(writing);
+                true
+            }
+            Ok(Started::Done(_, moved)) => {
                 tracing::warn!(
                     moved,
                     length,
@@ -1390,12 +1540,13 @@ impl<B: Backlog> State<B> {
                 self.fail();
                 false
             }
-            Ok(Started::Failed(error)) => {
+            Ok(Started::Failed(_, error)) => {
                 tracing::debug!(%error, "a write failed; the pipe is closed");
                 self.fail();
                 false
             }
-            Err(error) => {
+            Err((slot, error)) => {
+                self.slot = SenderSlot::Idle(slot);
                 tracing::warn!(target: verbatim_model::DEFECT_TARGET, %error, "a frame could not be encoded and is skipped");
                 true
             }
@@ -1411,15 +1562,24 @@ impl<B: Backlog> State<B> {
     /// Writes waiting items until one pends or none is left: false when a
     /// write failed, the pipe having failed.
     fn drain(&mut self) -> bool {
-        while !self.slot.in_flight() {
+        loop {
+            let slot = match std::mem::replace(&mut self.slot, SenderSlot::Failed) {
+                SenderSlot::Idle(slot) => slot,
+                writing @ SenderSlot::Writing(_) => {
+                    self.slot = writing;
+                    return true;
+                }
+                // Its backlog was dropped with the failure.
+                SenderSlot::Failed => return true,
+            };
             let Some(item) = self.backlog.pop() else {
+                self.slot = SenderSlot::Idle(slot);
                 return true;
             };
-            if !self.write(item) {
+            if !self.write(slot, item) {
                 return false;
             }
         }
-        true
     }
 }
 

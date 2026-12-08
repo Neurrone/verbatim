@@ -56,8 +56,10 @@ Public API:
   up to `timeout` for it to and says whether it exited or the time ran
   out (`Waited`), or returns the error when the wait itself fails, and
   `wait_for_exit(timeout)` says only whether it exited; `exit_code()` reads its exit code once
-  it has; and `kill()` ends everything in its job with
-  `KILLED_EXIT_CODE` and returns once the child has ended, so a kill made
+  it has; and `kill(&MayBlock)` ends everything in its job with
+  `KILLED_EXIT_CODE` and returns once the child has ended, however long
+  that takes, so it is made only on a thread where blocking is allowed
+  (`verbatim_win32::threads::MayBlock`); a kill made
   on purpose, the supervisor's fallback when a child does not shut down in
   time, says so in the exit code, apart from a clean exit (0) or a crash
   (an exception code).
@@ -102,24 +104,34 @@ Public API:
   inheritable. `Port` is an I/O completion port: `associate(handle,
   key)` joins a handle and skips the port for operations that complete at
   once, `post(key)` wakes the waiting thread, and `wait` takes
-  completions into `Completions`. `PipeIo` is one operation slot, a read
-  (`read`, of its read size, or `read_up_to` a size given) or a write
-  (`write`, or `write_with`, which puts the bytes in the slot's buffer
-  and, when it puts none, writes nothing and is done at once) at a
-  time, whose `OVERLAPPED` and buffer stay put, untouched
-  and not freed, while its operation is in flight. The buffer is reused
-  from one operation to the next; once a write is done, a buffer larger
-  than `WRITE_KEPT_BYTES` (64 KiB) is given back down to it, so a large
+  completions into `Completions`. `PipeIo` is one operation slot with
+  nothing in flight, whose `OVERLAPPED` and buffer stay put. Starting an
+  operation consumes it: a read (`read`, of its read size, or
+  `read_up_to` a size given) or a write (`write`, or `write_with`, which
+  puts the bytes in the slot's buffer and, when it puts none, writes
+  nothing and is done at once; when `put` fails it gives the slot back
+  with the error) answers `Started`: `Done` with the slot and the bytes
+  moved, `Failed` with the slot and the error, or `Pending` with an
+  `InFlight<F, W>`, the operation in flight on file `F` moving bytes the
+  way `W` says (`Reads` or `Writes`). An `InFlight` holds only the
+  slot's address: it has no buffer to read (`data` is the slot's) and
+  starts nothing, so a second operation or a look at the buffer in
+  flight does not compile, and dropped it leaks the slot's memory rather
+  than free it under the kernel. It ends only by its own end, which gives
+  the slot back with the bytes moved or the error: `complete(file,
+  completion)` on a `PortFile`, whose operations that wait finish through
+  its port, which gives the operation back when the completion is not
+  its own (`owns`); and on an `EventFile` (`EventFile::new(handle)`),
+  whose operations set its event as they finish, for a thread that waits
+  on events rather than on a port, `poll`, which asks with a zero wait
+  and gives the operation back while it runs, and `wait`. Only a read is
+  ever cancelled (`InFlight<F, Reads>::cancel`, which asks it to end
+  without waiting); a write has no cancel. The buffer is reused from one
+  operation to the next; once a write is done, a buffer larger than
+  `WRITE_KEPT_BYTES` (64 KiB) is given back down to it, so a large
   message, such as a terminal's whole document, is not held until the
-  next. A slot runs its
-  operations on any `OverlappedFile`: a `PortFile`, whose operations that
-  wait finish through its port (`complete`), or an `EventFile`
-  (`EventFile::new(handle)`), whose operations set its event as they
-  finish, for a thread that waits on events rather than on a port; on
-  one of those, `poll` asks with a zero wait whether the operation has
-  finished, `wait` waits for it, and `cancel_read` cancels a read in
-  flight and waits for it to end (only a read is ever cancelled).
-  `transport` uses it.
+  next. `transport` and `link` use it, each owner keeping its slot in a
+  state enum of its own (idle, in flight, and its end).
 - `event` —
   `Event`, an unnamed manual-reset event (`new`, `set`, `reset`,
   `is_set`), and `wait_any(events, timeout)`, which waits until any of
@@ -235,7 +247,8 @@ Public API:
   writes the frames `put` appends with one `WriteFile`, answering
   whether it completed at once; `poll()` and `finish()` ask, or wait,
   for one in flight, and `write(put)` does both. A write once started is
-  never cancelled. These carry the synthesizer host's pipes, in both
+  never cancelled, and a write that fails fails the writer, which writes
+  nothing more. These carry the synthesizer host's pipes, in both
   processes.
   `PortReader::new(file)` reads an end associated with a `Port`, for the
   thread serving the port: `take(completion, port, frame)`, given its
@@ -246,7 +259,8 @@ Public API:
   waits on the port), or the reading ends (`Reading::Ended`, `Ok` for the
   writer closing between frames, an error for a pipe that failed, ended
   inside a frame or brought something that is not one, or a frame
-  `frame` refused). A read asks for 64 KiB while the next frame's length
+  `frame` refused); once its reading has ended, a reader reads no more,
+  and a later `take` answers `Reading::Ended` with an error. A read asks for 64 KiB while the next frame's length
   is unknown and for the whole rest of a frame once it is, so a large
   frame is read in one read into a buffer of its size; that buffer is
   given back once the frame is handed out. Every frame's parts are lent

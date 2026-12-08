@@ -13,7 +13,7 @@ use crate::arena::Names;
 use crate::event::{CheckedEvent, EventCheck};
 use crate::ids::Ids;
 use crate::outbox::Outgoing;
-use crate::platform::{Call, Platform};
+use crate::platform::{Call, Opens, Platform};
 use crate::registration::Following;
 use crate::run::Run;
 use crate::worker::{OpenedFollow, Outcome, OutpostJob, Worker};
@@ -52,7 +52,7 @@ pub trait Role<E: Debug>: Outgoing + Sized {
         E: Clone;
 
     /// Lets go of what a job of its own gave, on its worker's thread.
-    fn let_go(done: Self::Done);
+    fn let_go(done: Self::Done, may_block: &impl Opens<E>);
 }
 
 /// What only the listener asks of its process.
@@ -128,11 +128,12 @@ impl<E: Debug> Role<E> for FromListener {
     where
         E: Clone,
     {
-        Outcome::Own(Box::new(check.run(&mut worker.platform, names)))
+        let may_block = worker.may_block().clone();
+        Outcome::Own(Box::new(check.run(&mut worker.platform, names, &may_block)))
     }
 
-    fn let_go(checked: Self::Done) {
-        drop(checked.element.arrive());
+    fn let_go(checked: Self::Done, may_block: &impl Opens<E>) {
+        drop(checked.element.open(may_block));
     }
 }
 
@@ -181,10 +182,10 @@ impl<E: Debug> Role<E> for FromOutpost {
         }
     }
 
-    fn let_go(opened: Self::Done) {
+    fn let_go(opened: Self::Done, may_block: &impl Opens<E>) {
         if let Ok(opened) = opened.opened {
             for followed in opened.elements {
-                drop(followed.element.arrive());
+                drop(followed.element.open(may_block));
             }
         }
     }

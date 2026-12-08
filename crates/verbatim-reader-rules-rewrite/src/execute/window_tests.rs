@@ -95,7 +95,7 @@ impl Reader {
             faults: Rc::clone(&faults),
         };
         Self {
-            worker: Worker::new(WorkerId::mint(1), platform),
+            worker: Worker::new(WorkerId::mint(1), platform, crate::world::WorldMayBlock),
             faults,
             asked: 0,
         }
@@ -448,6 +448,7 @@ impl Platform for Faulty {
     type Element = Element;
     type Range = Range;
     type Object = Object;
+    type MayBlock = crate::world::WorldMayBlock;
 
     fn stray(element: Element) {
         WorldPlatform::stray(element);

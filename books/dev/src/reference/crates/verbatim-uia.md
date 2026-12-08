@@ -60,15 +60,17 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   `nearest_window_handle`; a thread that used them calls it before it
   exits, since a thread-local destructor runs under the loader lock, where
   COM work must not run.
-- `Mta::join()` joins the apartment once UIA's setup holds it for the
-  process, and gives the thread a token that is not `Send`; `Mta::leave`
-  takes it back. `InMta<T>` holds only a COM interface or one of the
+- `InMta<T>` holds only a COM interface or one of the
   crate's wrappers of one (the sealed `Apartment`), is `Send`, and is made
   and opened only with a
-  thread's `&Mta`, so an element passes between the threads of the
+  thread's `&verbatim_win32::threads::Mta`, so an element passes between the threads of the
   apartment as it is: a reader's root, workers and UIA's callback threads.
-  It rests on the setup's hold, so `release_mta_usage` comes only once no
-  `InMta` is left.
+  It rests on the setup's hold, which making a client takes first, so `release_mta_usage` comes only once no
+  `InMta` is left. Its drop, in debug builds, ends the process on a
+  thread marked by `verbatim_win32::calls::forbid_com` (a reader's main
+  and hook threads) unless it holds a client (`Uia`), UI Automation's own
+  object in this process: the last release of an application's object can
+  call into the application and wait for it.
 
 ## Fetching elements
 
@@ -404,10 +406,13 @@ subscriptions".
   `EventCallback`, `NotificationCallback`, `ActiveTextPositionCallback`,
   and `FocusCallback`.
 - `Registration::open_answering(key, prepare, reply)`,
-  `close_key_queued(key)` and `release_queued(objects)`: what the
+  `close_key_queued(key)` and `release_queued(release)`: what the
   rewrite's readers ask of the registering thread without waiting, so that
   their main thread makes no UI Automation call and releases no COM object
-  (`docs/design/protocol.md`, change 10). The thread runs `prepare` on
+  (`docs/design/protocol.md`, change 10). The thread is started through
+  `verbatim_win32::threads::MayBlock::spawn`, and hands its `&MayBlock` to
+  what it runs for a caller: `prepare` and a `Release`, which open and
+  release a caller's objects there. The thread runs `prepare` on
   itself, after everything asked before, to make the registrations' parts
   and agile references from the objects it holds, which it releases there;
   registers each `Keyed` under the caller's key, held by the thread rather
@@ -523,7 +528,12 @@ subscriptions".
   not answer at the connection timeout, and what is asked after it waits
   for it. `release_mta_usage` ends the thread, calling
   `RemoveAllEventHandlers`, and every registration still open then hears
-  nothing more; a later registration starts the thread again. A
+  nothing more; a later registration starts the thread again, once the
+  old one has ended. While it ends, which waits for any callback in
+  progress, the thread's slot says so without being locked, and a
+  registration or release asked for then is not sent, as to an ended
+  thread, so no caller waits on an application under the slot's lock and
+  two threads never add and remove handlers at once. A
   registration's first command is sent while the thread's slot is locked,
   so an end never falls between the thread's start and that command.
   `registering_thread_runs()` answers whether the thread runs.

@@ -98,6 +98,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{PCWSTR, PWSTR};
 
+use verbatim_win32::threads::MayBlock;
+
 // Every target Verbatim builds for has a `usize` at least as wide as a
 // `u32`, which `usize_from` relies on.
 const _: () = assert!(usize::BITS >= u32::BITS);
@@ -217,12 +219,13 @@ impl Contained {
     /// and waits for the system to finish ending the child, so the kill is
     /// over when this returns. Dropping a `Contained` kills it too, but
     /// with whatever exit code the system gives a job closed under it; a
-    /// kill made on purpose says so in the exit code.
+    /// kill made on purpose says so in the exit code. The wait has no
+    /// bound, so it is made only on a thread where blocking is allowed.
     ///
     /// # Errors
     ///
     /// Returns the error if the job cannot be terminated.
-    pub fn kill(&self) -> io::Result<()> {
+    pub fn kill(&self, _: &MayBlock) -> io::Result<()> {
         // SAFETY: the job handle this value owns, open for its life.
         unsafe { TerminateJobObject(HANDLE(self.job.as_raw_handle()), KILLED_EXIT_CODE) }
             .map_err(io::Error::other)?;

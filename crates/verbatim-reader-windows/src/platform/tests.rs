@@ -3,8 +3,9 @@ use std::sync::Arc;
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Platform, Value};
-use verbatim_uia::{Mta, Variant};
+use verbatim_uia::Variant;
 use verbatim_win32::calls;
+use verbatim_win32::threads::Mta;
 
 use super::{CallsOnly, WinPlatform, value_of};
 use crate::events::Hearing;

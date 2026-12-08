@@ -21,6 +21,21 @@ Windows-specific crate and depends on `verbatim-model`,
 
 Public API:
 
+- `threads` — proofs of what a thread is, each not `Send` and made only by
+  what makes the thread so. `MayBlock` says that work that may block is
+  allowed on the thread: only `MayBlock::spawn(name, body)` makes one,
+  inside the thread it starts, and hands `body` a reference. Two kinds of
+  work that may block ask for one, so they do not compile on a thread that
+  must stay responsive: opening a reader's element on its way to a worker
+  (`UnopenedElement::open`), and `verbatim-process`'s `Contained::kill`.
+  A UI Automation registration's close, which waits for its callbacks, does
+  not ask for one, and the drop of an application's COM object held some
+  other way is caught only in debug builds, by the abort on a thread
+  `forbid_com` marks. A clone stays on its thread, so a worker may keep
+  one. `Mta::join()` joins the multithreaded
+  apartment and gives the thread a token, which `Mta::leave` takes back.
+  It does not hold the apartment for the process; UI Automation's setup
+  does, before any client is made (`verbatim-uia`'s `InMta`).
 - `calls` — the call gate an outpost's worker installs on its thread,
   bound to its charge (`calls::install`, the `calls::Charge` trait), and
   uninstalls as its thread ends (`calls::uninstall`), so the charge is
@@ -36,10 +51,17 @@ Public API:
   window by its handle; `take()` returns the thread's `CallCounts` since
   the last take and resets them, and `peek()` returns them without
   resetting. An outpost's worker takes them once around each entry.
+  `forbid_com()` marks the calling thread, for its life, as one that
+  must stay responsive and so releases no COM object of an
+  application's; `com_forbidden()` reads the mark, which
+  `verbatim-uia`'s `InMta` checks as it is dropped.
 - `held_locks` — the debug-build lock check: `hold(location)` records in
   the calling thread's eight slots that it holds a lock taken there,
   returning a `Held` whose drop empties that slot, so the record is right
-  whatever order guards drop in; `check(what)` fails when any slot is
+  whatever order guards drop in; `CheckedLock<T>` is a lock that records
+  itself so as it is taken, the one the rewrite's locks use (UI
+  Automation's setup and registering thread, a registration's commands,
+  and a reader's shared client); `check(what)` fails when any slot is
   filled, writing a message naming `what`, its place and every lock's
   place to standard error and the log, then panicking with a
   `LockHeldAcrossCall` payload; a ninth lock held at once fails the same

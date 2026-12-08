@@ -39,8 +39,8 @@ use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::{
-    Follow, Id, ListenerAsk, OutpostAsk, PeerGeneration, ProcessRun, Time, ToAssignedOutpost,
-    ToListener,
+    Follow, FromListener, FromOutpost, Id, ListenerAsk, OutpostAsk, PeerGeneration, ProcessRun,
+    Time, ToAssignedOutpost, ToListener,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
@@ -50,7 +50,7 @@ use verbatim_world::format::{EventKind as Recorded, ReaderEvent};
 use verbatim_world::{Due, LoadError, Miss, Server, SimTime, What, World};
 
 pub use self::keys::Keyboard;
-use self::reader::{Answered, Given, Reader, Worked};
+use self::reader::{Back, Done, ListenerGiven, Listening, OutpostGiven, Outposting};
 pub use self::speaker::SpeechMiss;
 use self::speaker::{Recording, Speaker, Spoken};
 
@@ -82,10 +82,11 @@ enum Coming {
     Core(Input),
     /// A message to a reader.
     Message(PeerGeneration, ToChild),
-    /// What the calls of a reader's worker gave.
-    Completed(PeerGeneration, Worked),
-    /// Whether a reader's registration thread made a registration.
-    Registered(PeerGeneration, Answered),
+    /// What the listener's own threads gave back: its worker's calls, or
+    /// its registration thread.
+    ListenerBack(PeerGeneration, Back<FromListener>),
+    /// What an outpost's own threads gave back.
+    OutpostBack(PeerGeneration, Back<FromOutpost>),
 }
 
 /// What comes next. Of those due together, the first here does.
@@ -153,7 +154,9 @@ pub struct Replay {
     /// How many were sent.
     sent: usize,
     wake_at: Option<Time>,
-    readers: BTreeMap<PeerGeneration, Reader>,
+    /// The listeners, of which one runs at a time.
+    listeners: BTreeMap<PeerGeneration, Listening>,
+    outposts: BTreeMap<PeerGeneration, Outposting>,
     /// When the recording's last release was.
     released: SimTime,
 }
@@ -210,7 +213,8 @@ impl Replay {
             coming: BTreeMap::new(),
             sent: 0,
             wake_at: None,
-            readers: BTreeMap::new(),
+            listeners: BTreeMap::new(),
+            outposts: BTreeMap::new(),
             released: now,
         };
         replay.send(now, Coming::Core(Input::Time));
@@ -258,12 +262,12 @@ impl Replay {
                     };
                     match coming {
                         Coming::Core(input) => self.core(input),
-                        Coming::Message(to, message) => self.reader(to, Given::Message(message)),
-                        Coming::Registered(of, registered) => {
-                            self.reader(of, Given::Answered(registered));
+                        Coming::Message(to, message) => self.deliver(to, message),
+                        Coming::ListenerBack(of, back) => {
+                            self.listener(of, ListenerGiven::Back(back));
                         }
-                        Coming::Completed(of, worked) => {
-                            self.reader(of, Given::Completed(worked));
+                        Coming::OutpostBack(of, back) => {
+                            self.outpost(of, OutpostGiven::Back(back));
                         }
                     }
                 }
@@ -271,7 +275,7 @@ impl Replay {
                     self.wake_at = None;
                     self.core(Input::Time);
                 }
-                Next::Reader(reader) => self.reader(reader, Given::Due),
+                Next::Reader(reader) => self.due(reader),
                 Next::Speech => {
                     let Some(reached) = self.speaker.reached(at) else {
                         self.stop("no mark or end was due");
@@ -322,7 +326,8 @@ impl Replay {
         let elements = core.features.probe.elements().iter();
         needed.extend(elements.filter_map(|(token, _)| Some((token.object()?.of(), token.id()))));
         drop(core);
-        let generations: Vec<PeerGeneration> = self.readers.keys().copied().collect();
+        let listeners = self.listeners.keys().copied();
+        let generations = Vec::from_iter(listeners.chain(self.outposts.keys().copied()));
         for generation in generations {
             let Some((view, held)) = self.driver.held_view(generation) else {
                 continue;
@@ -334,8 +339,11 @@ impl Replay {
                     "Core holds {held:?} of {generation:?}, where its focus needs {needs:?}"
                 ));
             }
-            self.reader(generation, Given::Message(view));
-            let kept = self.readers.get(&generation).map(Reader::kept);
+            self.deliver(generation, view);
+            let kept = match self.listeners.get(&generation) {
+                Some(listener) => Some(listener.kept()),
+                None => self.outposts.get(&generation).map(Outposting::kept),
+            };
             if kept.as_ref() != Some(&held) {
                 self.stop(format_args!(
                     "{generation:?} keeps {kept:?}, where Core holds {held:?}"
@@ -347,9 +355,12 @@ impl Replay {
     /// What comes next, and when.
     fn next(&self) -> (SimTime, Next) {
         let coming = self.coming.first_key_value();
-        let readers = self.readers.iter();
-        let readers = readers.filter_map(|(id, reader)| Some((reader.next_due()?, *id)));
-        let reader = readers.min();
+        let listeners = self.listeners.iter();
+        let listeners = listeners.map(|(id, reader)| (reader.next_due(), *id));
+        let outposts = self.outposts.iter();
+        let outposts = outposts.map(|(id, reader)| (reader.next_due(), *id));
+        let readers = listeners.chain(outposts);
+        let reader = readers.filter_map(|(due, id)| Some((due?, id))).min();
         let release = self.server.borrow_mut().next_due(self.now);
         // While it has more to release, it goes on.
         let last = match release {
@@ -423,64 +434,125 @@ impl Replay {
             }
             win @ Recorded::Win { .. } => self.note(format_args!("released {win:?}")),
         }
-        for id in Vec::from_iter(self.readers.keys().copied()) {
-            let Some(reader) = self.readers.get_mut(&id) else {
+        let listeners = self.listeners.keys().copied();
+        let mut readers = Vec::from_iter(listeners.chain(self.outposts.keys().copied()));
+        readers.sort_unstable();
+        for id in readers {
+            if let Some(listener) = self.listeners.get_mut(&id) {
+                if let Err(stopped) = listener.hear((*number, event), self.now) {
+                    self.stop(stopped);
+                }
+                self.work_listener(id);
+            } else if let Some(outpost) = self.outposts.get_mut(&id) {
+                outpost.hear((*number, event), self.now);
+                self.work_outpost(id);
+            } else {
                 self.stop(format_args!("{id:?} ended"));
-            };
-            if let Err(stopped) = reader.hear((*number, event), self.now) {
-                self.stop(stopped);
             }
-            self.work(id);
         }
     }
 
-    /// Steps a reader, and does what it asks for.
-    fn reader(&mut self, id: PeerGeneration, given: Given) {
-        match &given {
-            Given::Message(ToChild::Listener(ToListener::Ask(ask))) => {
-                if let ListenerAsk::SetFilters(filters) = &ask.ask {
-                    self.filters(id, filters);
+    /// Delivers a message of Core's to the reader of its pair.
+    fn deliver(&mut self, to: PeerGeneration, message: ToChild) {
+        match message {
+            ToChild::Listener(message) => {
+                if let ToListener::Ask(ask) = &message
+                    && let ListenerAsk::SetFilters(filters) = &ask.ask
+                {
+                    self.filters(to, filters);
                 }
+                self.listener(to, ListenerGiven::Message(message));
             }
-            Given::Message(ToChild::Assigned(ToAssignedOutpost::Ask(ask))) => {
-                if let OutpostAsk::Follow(follow) = &ask.ask {
+            ToChild::Unassigned(message) => self.outpost(to, OutpostGiven::Unassigned(message)),
+            ToChild::Assigned(message) => {
+                if let ToAssignedOutpost::Ask(ask) = &message
+                    && let OutpostAsk::Follow(follow) = &ask.ask
+                {
                     self.follows(follow);
                 }
+                self.outpost(to, OutpostGiven::Assigned(message));
             }
-            _ => {}
         }
-        let Some(reader) = self.readers.get_mut(&id) else {
-            self.stop(format_args!("{id:?} ended"));
-        };
-        if let Err(stopped) = reader.step(given, self.now) {
-            self.stop(stopped);
-        }
-        self.work(id);
     }
 
-    /// Makes the calls a reader asks for, and sends its messages.
-    fn work(&mut self, id: PeerGeneration) {
-        let now = self.now;
-        let Some(reader) = self.readers.get_mut(&id) else {
+    /// Steps the reader whose due it is.
+    fn due(&mut self, id: PeerGeneration) {
+        if self.listeners.contains_key(&id) {
+            self.listener(id, ListenerGiven::Due);
+        } else {
+            self.outpost(id, OutpostGiven::Due);
+        }
+    }
+
+    /// Steps the listener, and does what it asks for.
+    fn listener(&mut self, id: PeerGeneration, given: ListenerGiven) {
+        let Some(listener) = self.listeners.get_mut(&id) else {
+            self.stop(format_args!(
+                "{id:?}, no running listener, was given {given:?}"
+            ));
+        };
+        if let Err(stopped) = listener.step(given, self.now) {
+            self.stop(stopped);
+        }
+        self.work_listener(id);
+    }
+
+    /// Steps an outpost, and does what it asks for.
+    fn outpost(&mut self, id: PeerGeneration, given: OutpostGiven) {
+        let Some(outpost) = self.outposts.get_mut(&id) else {
+            self.stop(format_args!(
+                "{id:?}, no running outpost, was given {given:?}"
+            ));
+        };
+        if let Err(stopped) = outpost.step(given, self.now) {
+            self.stop(stopped);
+        }
+        self.work_outpost(id);
+    }
+
+    /// Makes the calls the listener asks for, and sends its messages.
+    fn work_listener(&mut self, id: PeerGeneration) {
+        let Some(listener) = self.listeners.get_mut(&id) else {
             self.stop(format_args!("{id:?} ended"));
         };
-        let done = reader.work(id, now);
+        let done = listener.work(id, self.now);
+        self.done(id, done, |back| Coming::ListenerBack(id, back));
+    }
+
+    /// Makes the calls an outpost asks for, and sends its messages.
+    fn work_outpost(&mut self, id: PeerGeneration) {
+        let Some(outpost) = self.outposts.get_mut(&id) else {
+            self.stop(format_args!("{id:?} ended"));
+        };
+        let done = outpost.work(id, self.now);
+        self.done(id, done, |back| Coming::OutpostBack(id, back));
+    }
+
+    /// Sends what a reader did: its messages to Core, and its own threads'
+    /// answers back to it.
+    fn done<M: verbatim_reader_rules_rewrite::bench::Pair>(
+        &mut self,
+        id: PeerGeneration,
+        done: Done<M>,
+        back: impl Fn(Back<M>) -> Coming,
+    ) {
+        let now = self.now;
         for did in done.did {
             self.note(format_args!("{id:?} {did}"));
         }
         for message in done.sent {
             self.send(now, Coming::Core(message));
         }
-        for worked in done.completed {
+        for (let_go, worked) in done.completed {
             // A worker that only let go of objects made no call that takes time.
-            let calls = if worked.let_go() { 0 } else { CALLS };
+            let calls = if let_go { 0 } else { CALLS };
             let at = SimTime(now.0.saturating_add(calls));
-            self.send(at, Coming::Completed(id, worked));
+            self.send(at, back(worked));
         }
         // A registration is a call into the application, as a job's is.
         let at = SimTime(now.0.saturating_add(CALLS));
         for registered in done.registered {
-            self.send(at, Coming::Registered(id, registered));
+            self.send(at, back(registered));
         }
     }
 
@@ -496,8 +568,8 @@ impl Replay {
         if let Some(kind) = unsupported {
             self.stop(kind);
         }
-        if let Some(reader) = self.readers.get_mut(&id) {
-            reader.hook(&filters.kinds);
+        if let Some(listener) = self.listeners.get_mut(&id) {
+            listener.hook(&filters.kinds);
         }
     }
 
@@ -666,15 +738,21 @@ impl Replay {
     /// process.
     fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) {
         let generation = ticket.generation();
-        let reader = match kind {
-            ChildKind::Listener => Reader::listener(&self.server),
-            ChildKind::Outpost => Reader::outpost(&self.server),
-        };
         let Ok(pid) = u32::try_from(generation.0.0.get()) else {
             self.stop(format_args!("{generation:?} has no process id"));
         };
-        self.readers.insert(generation, reader);
-        self.reader(generation, Given::Due);
+        match kind {
+            ChildKind::Listener => {
+                let listener = Listening::new(&self.server);
+                self.listeners.insert(generation, listener);
+                self.listener(generation, ListenerGiven::Due);
+            }
+            ChildKind::Outpost => {
+                let outpost = Outposting::new(&self.server);
+                self.outposts.insert(generation, outpost);
+                self.outpost(generation, OutpostGiven::Due);
+            }
+        }
         let launched = Input::Launched(ticket.launched(), Pid(pid));
         self.send(self.now, Coming::Core(launched));
     }

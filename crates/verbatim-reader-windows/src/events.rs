@@ -12,7 +12,7 @@
 //! by the registration's handler (`verbatim_uia`'s `com::guarded`), which
 //! logs it and drops the event.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -33,13 +33,15 @@ use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
     Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
 };
-use verbatim_reader_rules_rewrite::platform::{Call, Transit, Value};
+use verbatim_reader_rules_rewrite::platform::{Call, UnopenedElement, Value};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_uia::{
-    ById, Group, InMta, Keyed, Mta, Part, Registration, Reply, Scope, Subscription, Uia,
+    ById, Group, InMta, Keyed, Part, Registration, Reply, Scope, Subscription, Uia,
 };
 use verbatim_win32::calls::{self, Charge};
+use verbatim_win32::held_locks::CheckedLock;
+use verbatim_win32::threads::{MayBlock, Mta};
 
 use crate::platform::{CallsOnly, Element, WinPlatform, uia};
 
@@ -64,7 +66,7 @@ pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
 /// where it hands what it heard, the reader's own kind of delivery.
 pub struct Hearing<D> {
     /// The shared client, locked only to take another hold on it.
-    shared: Arc<Mutex<InMta<Uia>>>,
+    shared: Arc<CheckedLock<InMta<Uia>>>,
     deliver: Deliver<D>,
 }
 
@@ -93,14 +95,14 @@ impl<D> Hearing<D> {
     pub fn new(mta: &Mta, deliver: Deliver<D>) -> windows::core::Result<Self> {
         let shared = InMta::new(mta, Uia::new()?);
         Ok(Self {
-            shared: Arc::new(Mutex::new(shared)),
+            shared: Arc::new(CheckedLock::new(shared)),
             deliver,
         })
     }
 
     /// Another hold on the shared client, for this thread of the apartment.
     pub(crate) fn client(&self, mta: &Mta) -> Uia {
-        let shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let shared = self.shared.lock();
         shared.get(mta).share()
     }
 
@@ -128,9 +130,12 @@ impl Charge for Refusing {
     }
 }
 
-/// Installs the refusing gate ([`Refusing`]) on this thread.
+/// Installs the refusing gate ([`Refusing`]) on this thread, and marks it
+/// as one that releases no COM object of an application's
+/// (`calls::forbid_com`).
 pub fn refuse_calls() {
     calls::install(Arc::new(Refusing));
+    calls::forbid_com();
 }
 
 /// Whom a UI Automation handler's events are about, which names what its
@@ -395,7 +400,7 @@ pub fn register_desktop(
     let reply = Reply::new(move |made: windows::core::Result<()>| {
         answer(made.map_err(|error| uia(&error)));
     });
-    let prepare = move |_: &Mta| {
+    let prepare = move |_: &Mta, _: &MayBlock| {
         let parts = desktop_parts(&hearing);
         let (scope, group) = (Scope::Desktop, Group::Base);
         Ok(vec![Keyed {
@@ -412,7 +417,7 @@ pub fn register_desktop(
 /// of it before, without waiting, and gives its one answer to `answer`
 /// (`docs/design/protocol.md`, change 10). The registration thread takes
 /// every followed element before it makes any agile reference, so that
-/// one that fails leaves none in transit, and releases them, so the
+/// one that fails leaves none unopened, and releases them, so the
 /// calling thread makes no UI Automation call and releases no object.
 pub fn register_follow(
     hearing: &Hearing<FollowHeard>,
@@ -431,10 +436,10 @@ pub fn register_follow(
             made: made.map_err(|error| uia(&error)),
         });
     });
-    let prepare = move |mta: &Mta| {
+    let prepare = move |mta: &Mta, may_block: &MayBlock| {
         let arrived: Vec<_> = elements
             .into_iter()
-            .map(|followed| (followed.window, followed.element.arrive()))
+            .map(|followed| (followed.window, followed.element.open(may_block)))
             .collect();
         let each = arrived.into_iter().map(|(window, element)| {
             let agile = AgileReference::new(element.of(mta).element())?;
@@ -457,9 +462,12 @@ pub fn unregister(number: RequestNumber) {
 
 /// Has the registration thread release `elements`, which no worker keeps,
 /// after everything asked of it before, without waiting.
-pub fn release(elements: Vec<Transit<Element>>) {
-    let elements: Vec<Element> = elements.into_iter().map(Transit::arrive).collect();
-    Registration::release_queued(Box::new(elements));
+pub fn release(elements: Vec<UnopenedElement<Element>>) {
+    Registration::release_queued(Box::new(move |may_block: &MayBlock| {
+        for element in elements {
+            drop(element.open(may_block));
+        }
+    }));
 }
 
 /// The `WinEvent` kinds the listener hooks: every kind it tells Core of
@@ -564,7 +572,60 @@ fn heard_win(platform: &mut WinPlatform<CallsOnly>, event: &WinEvent) -> Option<
 mod tests {
     use verbatim_ia2::{LISTENER_SUBSCRIPTIONS, WinEvent, tell_kind};
 
-    use super::{FOLLOWED, LISTENER_KINDS};
+    use super::{FOLLOWED, LISTENER_KINDS, refuse_calls};
+    use crate::platform::Element;
+
+    /// The environment variable that makes the test below its own child.
+    const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
+
+    /// An element released on a thread under the refusing gate, as a
+    /// reader's main thread is, ends the process in a debug build, with
+    /// why on standard error; the same release on a thread without the
+    /// gate, before it is installed, does not. The test runs itself as its
+    /// child, which makes the release.
+    #[test]
+    fn an_element_released_on_a_refusing_thread_ends_the_process() {
+        if std::env::var_os(RELEASING).is_some() {
+            let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
+            let uia = verbatim_uia::Uia::new().expect("a client");
+            let root = uia.root_element().expect("the desktop's root");
+            let first = Element::new(&mta, verbatim_uia::ById::delivered(root, &[]));
+            let second = first.clone();
+            drop(first);
+            refuse_calls();
+            drop(second);
+            println!("the release was let through");
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+            .args([
+                "--exact",
+                "events::tests::an_element_released_on_a_refusing_thread_ends_the_process",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(RELEASING, "1")
+            .output()
+            .expect("the child ran");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if cfg!(debug_assertions) {
+            // `std::process::abort` ends the process by a fast fail.
+            assert_eq!(
+                output.status.code(),
+                Some(0xC000_0409_u32.cast_signed()),
+                "{stdout}{stderr}"
+            );
+            assert!(
+                stderr.lines().any(|line| line
+                    == "a COM object was released on the thread \"events::tests::an_element_released_on_a_refusing_thread_ends_the_process\", which must stay responsive"),
+                "{stderr}"
+            );
+            assert!(!stdout.contains("the release was let through"), "{stdout}");
+        } else {
+            assert!(output.status.success(), "{stdout}{stderr}");
+        }
+    }
 
     /// The outpost follows the focus's properties UI Automation's own list
     /// names, in its order.

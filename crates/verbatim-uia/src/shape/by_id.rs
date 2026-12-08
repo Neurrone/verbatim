@@ -202,7 +202,8 @@ mod tests {
     use windows::Win32::Foundation::E_INVALIDARG;
     use windows::Win32::System::Variant::VT_BSTR;
 
-    use crate::{Mta, Uia};
+    use crate::Uia;
+    use verbatim_win32::threads::Mta;
 
     const NAME: i32 = 30005;
     const NATIVE_WINDOW: i32 = 30020;

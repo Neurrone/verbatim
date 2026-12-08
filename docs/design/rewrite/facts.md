@@ -95,7 +95,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Per program: its key and name, worker slots, the probes begun in the last half second | `ListenedApp` | the root, made at its `Process`; a watched run's exit ends it | the root | "The listener"; the protocol's design, change 4 |
 | Which runs the listener waits on, and the wait on each | the root's set of watched runs decides; the shell's table of waits, keyed by the run, holds each thread-pool wait | the root, at `Watch`; the shell, at the root's `Await`, removed when its exit is told | the root; the shell | the protocol's design, change 17 |
 | A program's start, exit and its windows' destruction | the listener | its thread-pool waits on the runs Core has it `Watch`, and its hooks | Core, in order on one pipe | the protocol's design, change 8 |
-| An event's hang state at arrival | the event's `Transit` | the callback | the root, for that event only | "The listener" |
+| An event's hang state at arrival | the event's `UnopenedElement` | the callback | the root, for that event only | "The listener" |
 
 ### An outpost
 

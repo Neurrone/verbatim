@@ -162,14 +162,14 @@ mod tests {
 
     use crate::arena::{Lent, Names};
     use crate::crew::{Posted, WorkerId};
-    use crate::platform::Transit;
+    use crate::platform::UnopenedElement;
     use crate::reader::{Effect, Reader};
     use crate::worker::Job;
 
     /// A stand-in element on its way, which these tests drop freely: they
     /// check what is sent and released, not where.
-    fn transit(element: &str) -> Transit<String> {
-        Transit::straying(element.to_owned(), drop)
+    fn transit(element: &str) -> UnopenedElement<String> {
+        UnopenedElement::straying(element.to_owned(), drop)
     }
 
     /// An event of follow 1 that is never merged.
@@ -254,10 +254,10 @@ mod tests {
                 element: transit(element),
                 window: window(1),
             };
-            reader
-                .ids
-                .keep(slot, lent, RuntimeId(vec![42, 1]))
-                .into_token()
+            {
+                let kept = reader.ids.keep(slot, lent, RuntimeId(vec![42, 1]));
+                reader.ids.hold(kept)
+            }
         };
         let older = keep("older");
         let newer = keep("newer");
@@ -284,18 +284,20 @@ mod tests {
             element: transit(element),
             window: window(1),
         };
-        let first = reader
-            .ids
-            .keep(slot, lent("first"), RuntimeId(vec![42, 1]))
-            .into_token();
-        let second = reader
-            .ids
-            .keep(slot, lent("second"), RuntimeId(vec![42, 1]))
-            .into_token();
-        let third = reader
-            .ids
-            .keep(slot, lent("third"), RuntimeId(vec![42, 1]))
-            .into_token();
+        let first = {
+            let kept = reader.ids.keep(slot, lent("first"), RuntimeId(vec![42, 1]));
+            reader.ids.hold(kept)
+        };
+        let second = {
+            let kept = reader
+                .ids
+                .keep(slot, lent("second"), RuntimeId(vec![42, 1]));
+            reader.ids.hold(kept)
+        };
+        let third = {
+            let kept = reader.ids.keep(slot, lent("third"), RuntimeId(vec![42, 1]));
+            reader.ids.hold(kept)
+        };
         reader.send(name_change(&first));
         reader.end(request(2), Outcome::NotThere);
         reader.send(name_change(&second));

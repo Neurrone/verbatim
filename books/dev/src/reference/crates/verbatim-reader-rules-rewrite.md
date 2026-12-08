@@ -31,8 +31,12 @@ each idle worker its next job.
   steps read, each by an id of its own; abandoning it loses them. An
   event's element is kept by the root and lent to whichever worker reads it,
   so no worker's end loses it (Claude, 2026-12-04). Keeping it gives a
-  `Kept`, which only sending the message that tells it ends
-  (`Reader::send_kept`), so no element is kept for a message not sent. An object is released
+  `Kept<E>`, which holds the element and its minted id; only sending the
+  message that tells it (`Reader::send_kept`) records it among the ids, so
+  no element is kept for a message not sent. A `Kept` dropped untold
+  drops its element in transit, which strays like any other: a defect its
+  platform reports (the world counts it and fails the step), with the
+  element released on the registration thread and its id never held. An object is released
   when a held view leaves it out and nothing waits to bring it.
 - `outbox` sends messages in order, 64 at most beyond what Core has stepped.
   While messages wait, a newer event replaces an older one it merges with, by
@@ -156,10 +160,14 @@ it finds the kind and the sender.
 ## The platform
 
 `Platform` is the calls themselves, as UI Automation, MSAA and the window
-functions make them. Workers hold elements; a root holds a `Transit`, which
-only a worker can open, so a root can make no call. A `Transit` leaves only
-by `arrive`, on the thread that makes its calls, a worker's or the
-registration thread's. One dropped on its way strays (`Platform::stray`):
+functions make them. Workers hold elements; a root holds an `UnopenedElement`, which
+only a worker can open, so a root can make no call. An `UnopenedElement` leaves only
+by `open`, on the thread that makes its calls, a worker's or the
+registration thread's, which takes the thread's proof that it may block,
+the platform's `MayBlock` (an `Opens` of its elements): a `Worker` is made
+with one, and the Windows platform's is `verbatim_win32::threads::MayBlock`,
+which only such a thread has, so a root or a callback cannot open one. The
+world's `WorldMayBlock` opens only the world's elements. One dropped on its way strays (`Platform::stray`):
 the Windows platform logs a defect and has the registration thread release
 the element, never the dropping thread; the world's counts it, and a root's
 step and the bench's workers and registration thread fail a test that

@@ -1,6 +1,7 @@
 //! What the matrix's tests share: mockapp started over the matrix's
-//! fixture, a worker on the test's own thread, and a worker on a thread of
-//! its own for a test that abandons it while its call is held.
+//! fixture, a worker on a thread of its own the test hands jobs to, and a
+//! product's worker on a thread of its own for a test that abandons it
+//! while its call is held.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -28,9 +29,10 @@ use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{Look, OpenedFollow, Opening, OutpostJob, Worker};
 use verbatim_reader_windows::events::{self, FollowHeard, Hearing};
+use verbatim_reader_windows::platform::Programs;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
-use verbatim_uia::Mta;
+use verbatim_win32::threads::{MayBlock, Mta};
 
 /// A job of an outpost's worker, the only reader the matrix runs.
 pub type Job = verbatim_reader_rules_rewrite::worker::Job<Element, FromOutpost>;
@@ -213,14 +215,78 @@ fn mockapp_exe() -> PathBuf {
         })
 }
 
-/// A worker on the test's thread, in the multithreaded apartment, which
-/// runs each batch as one job and then releases everything its answer
-/// named, so that each test ends with the worker's arena empty; and the
-/// process's registration thread, whose registrations' callbacks share
-/// its hearing.
+/// A job given to an [`OnWorker`], with the way its outcome and the count
+/// of objects kept after come back.
+type Given = (Job, mpsc::Sender<(Outcome, usize)>);
+
+/// A worker on a thread of its own where blocking is allowed, in the
+/// multithreaded apartment, as a reader's are: the test's thread hands it
+/// each job and waits for what it gave, and how many objects it keeps
+/// after.
+pub struct OnWorker {
+    jobs: Option<mpsc::Sender<Given>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl OnWorker {
+    /// A worker that keeps nothing yet, reading through `programs`.
+    ///
+    /// # Panics
+    ///
+    /// When its thread cannot start or join the apartment.
+    pub fn start<M: Programs + Send + 'static>(programs: M) -> Self {
+        let (jobs, received) = mpsc::channel::<Given>();
+        let thread = MayBlock::spawn("verbatim-matrix-worker", move |may_block| {
+            let mta = Mta::join().expect("the thread joins the apartment");
+            let platform = WinPlatform::new(mta, programs).expect("a platform");
+            let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
+            while let Ok((job, answer)) = received.recv() {
+                let outcome = worker.run(job, Names::new());
+                let _ = answer.send((outcome, worker.kept()));
+            }
+            worker.end().end().leave();
+        });
+        Self {
+            jobs: Some(jobs),
+            thread: Some(thread.expect("the worker's thread")),
+        }
+    }
+
+    /// Runs `job` on the worker, and says what it gave and how many
+    /// objects the worker keeps after.
+    ///
+    /// # Panics
+    ///
+    /// When the worker's thread has ended.
+    pub fn run(&self, job: Job) -> (Outcome, usize) {
+        let (answer, answered) = mpsc::channel();
+        let jobs = self.jobs.as_ref().expect("held until dropped");
+        jobs.send((job, answer)).expect("the worker runs");
+        answered.recv().expect("the worker answers")
+    }
+}
+
+impl Drop for OnWorker {
+    fn drop(&mut self) {
+        drop(self.jobs.take());
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+            && !std::thread::panicking()
+        {
+            panic!("the worker's thread panicked");
+        }
+    }
+}
+
+/// A worker on a thread of its own ([`OnWorker`]), which runs each batch
+/// as one job and then releases everything its answer named, so that each
+/// test ends with the worker's arena empty; and the process's registration
+/// thread, whose registrations' callbacks share its hearing, made on the
+/// test's thread, in the apartment.
 pub struct Reader {
-    worker: Option<Worker<WinPlatform<CallsOnly>>>,
-    hearing: Hearing<FollowHeard>,
+    worker: OnWorker,
+    hearing: Option<Hearing<FollowHeard>>,
+    mta: Option<Mta>,
 }
 
 impl Reader {
@@ -238,10 +304,10 @@ impl Reader {
     fn hearing(hearing: impl FnOnce(&Mta) -> Hearing<FollowHeard>) -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
         let hearing = hearing(&mta);
-        let platform = WinPlatform::new(mta, CallsOnly).expect("a platform");
         Self {
-            worker: Some(Worker::new(WorkerId::mint(1), platform)),
-            hearing,
+            worker: OnWorker::start(CallsOnly),
+            hearing: Some(hearing),
+            mta: Some(mta),
         }
     }
 
@@ -249,7 +315,8 @@ impl Reader {
     /// the shell does, and gives the way its one answer comes.
     pub fn registers(&self, opened: Outcome) -> mpsc::Receiver<FollowRegistered> {
         let (answered, answer) = mpsc::channel();
-        events::register_follow(&self.hearing, registering(opened), move |registered| {
+        let hearing = self.hearing.as_ref().expect("held until dropped");
+        events::register_follow(hearing, registering(opened), move |registered| {
             let _ = answered.send(registered);
         });
         answer
@@ -265,7 +332,7 @@ impl Reader {
 
     /// Runs `job` on the worker.
     pub fn run(&mut self, job: Job) -> Outcome {
-        self.worker().run(job, Names::new())
+        self.worker.run(job).0
     }
 
     /// Looks once for a caret key's effect, the wait that is `steps`'
@@ -279,15 +346,11 @@ impl Reader {
         }
     }
 
-    fn worker(&mut self) -> &mut Worker<WinPlatform<CallsOnly>> {
-        self.worker.as_mut().expect("held until dropped")
-    }
-
     /// Runs `steps` as one batch, keeping what their answers name until
     /// [`Self::release`].
     pub fn keep(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
         let job = Job::Steps(Run::new(request(1), None, batch(steps)));
-        match self.worker().run(job, Names::new()) {
+        match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
             outcome => panic!("a batch's job gave {outcome:?}"),
         }
@@ -306,16 +369,16 @@ impl Reader {
         for outcomes in sets.iter_mut() {
             outcomes.names_ids(&mut |named| ids.push(named.id()));
         }
-        self.worker()
-            .run(Job::Release(ids, Vec::new()), Names::new());
-        assert_eq!(self.worker().kept(), 0, "the worker's arena after the test");
+        let (_, kept) = self.worker.run(Job::Release(ids, Vec::new()));
+        assert_eq!(kept, 0, "the worker's arena after the test");
     }
 }
 
 impl Drop for Reader {
     fn drop(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            worker.end().end().leave();
+        drop(self.hearing.take());
+        if let Some(mta) = self.mta.take() {
+            mta.leave();
         }
     }
 }

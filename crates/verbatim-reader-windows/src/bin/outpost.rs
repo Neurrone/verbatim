@@ -31,7 +31,7 @@ use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{
     Assignment, FromOutpost, ProcessRun, Time, ToAssignedOutpost, ToUnassignedOutpost,
 };
-use verbatim_outpost_logic_rewrite::{Input, Outpost, Stage, Untaken};
+use verbatim_outpost_logic_rewrite::{Input, Outpost, Refused, Stage, Untaken};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
 use verbatim_process::child::init_tracing;
@@ -45,13 +45,11 @@ use verbatim_reader_windows::programs::Remote;
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
 use verbatim_win32::process::{Hold, RunHeld, hold_run};
 
-/// The outpost's root, as the shell steps it, with its program's run once
-/// it is assigned one.
+/// The outpost's root, as the shell steps it, which holds its program's
+/// run from its `Assign` for its life, so that the run's id names no other
+/// process.
 struct OutpostRoot {
-    outpost: Outpost<Element>,
-    /// Held for the outpost's life from its `Assign`, so that its id names
-    /// no other process.
-    program: Option<RunHeld>,
+    outpost: Outpost<Element, RunHeld>,
 }
 
 impl OutpostRoot {
@@ -61,13 +59,10 @@ impl OutpostRoot {
     /// another process while the outpost starts; `StartFailed` when it
     /// cannot be opened, since Core opened the same run just before and it
     /// may still run (`docs/design/protocol.md`, change 6).
-    fn hold(&mut self, assignment: &Assignment) -> Result<(), Stop> {
+    fn hold(assignment: &Assignment) -> Result<RunHeld, Stop> {
         let ProcessRun { pid, created } = assignment.program;
         match hold_run(pid.0, created) {
-            Hold::Held(held) => {
-                self.program = Some(held);
-                Ok(())
-            }
+            Hold::Held(held) => Ok(held),
             Hold::Gone => Err(Stop::Ends(ReaderEnd::ProgramGone)),
             Hold::Refused => {
                 tracing::warn!(?assignment, "the program refused its opening");
@@ -93,24 +88,25 @@ impl Root for OutpostRoot {
         now: Time,
         _: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromOutpost>>, Stop> {
-        let taken = match self.outpost.stage() {
-            Stage::Unassigned => {
-                let message = decode::<ToUnassignedOutpost>(parts)?;
-                if let ToUnassignedOutpost::Assign(assignment) = &message {
-                    self.hold(assignment)?;
-                }
-                self.outpost.unassigned(&message, now)
-            }
-            Stage::Assigned => {
-                let message = decode::<ToAssignedOutpost>(parts)?;
-                self.outpost.assigned(message, now)
-            }
-        };
-        taken.map_err(|Untaken(stage)| {
+        let untaken = |Untaken(stage)| {
             Stop::Undecoded(Undecoded(format!(
                 "a message its {stage:?} state cannot take"
             )))
-        })
+        };
+        match self.outpost.stage() {
+            Stage::Unassigned => {
+                let message = decode::<ToUnassignedOutpost>(parts)?;
+                let taken = self.outpost.unassigned(&message, now, Self::hold);
+                taken.map_err(|refused| match refused {
+                    Refused::Untaken(refused) => untaken(refused),
+                    Refused::Unheld(stop) => stop,
+                })
+            }
+            Stage::Assigned => {
+                let message = decode::<ToAssignedOutpost>(parts)?;
+                self.outpost.assigned(message, now).map_err(untaken)
+            }
+        }
     }
 
     fn step(
@@ -170,7 +166,6 @@ fn main() {
     // The root and the callbacks make plain calls whatever the mode.
     let root = OutpostRoot {
         outpost: Outpost::default(),
-        program: None,
     };
     match Mode::of(line.options) {
         Mode::Remote => shell::run(root, pipes, || Remote),

@@ -77,10 +77,10 @@
 //! and the next move waits for it.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::E_FAIL;
@@ -105,6 +105,8 @@ use windows_core::Interface;
 use crate::client::Uia;
 use crate::focus::{FocusCallback, FocusHandler};
 use crate::shape::{Cached, Ungated, delivered};
+use verbatim_win32::held_locks::CheckedLock;
+use verbatim_win32::threads::{MayBlock, Mta};
 
 /// Invoked on a UIA callback thread for a property change, with the cached
 /// element and the changed property id.
@@ -472,7 +474,7 @@ pub struct Registration {
     id: u64,
     /// The way to the registering thread, until [`Registration::close`]
     /// takes it.
-    commands: Mutex<Option<mpsc::Sender<Command>>>,
+    commands: CheckedLock<Option<mpsc::Sender<Command>>>,
     /// The failed cached reads its callbacks have made, on UIA's threads
     /// ([`crate::calls`]).
     failed_reads: Arc<AtomicU32>,
@@ -493,7 +495,19 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// The process's registering thread, from its first use until
 /// [`end_registering_thread`].
-static REGISTRAR: Mutex<Option<Registrar>> = Mutex::new(None);
+static REGISTRAR: CheckedLock<Slot> = CheckedLock::new(Slot::Idle);
+
+/// Where the process's registering thread is in its life.
+enum Slot {
+    /// None runs: the next registration starts one.
+    Idle,
+    /// It was started, and runs unless it has ended by itself.
+    Started(Registrar),
+    /// [`end_registering_thread`] waits for it to end, without the slot's
+    /// lock, since its end waits for UI Automation's callbacks: nothing is
+    /// sent to it, and none is started, until it has ended.
+    Ending,
+}
 
 /// The process's registering thread, as the registrations reach it.
 struct Registrar {
@@ -513,7 +527,7 @@ struct Registrar {
 fn send_to_registrar(
     command: Command,
 ) -> Result<mpsc::Sender<Command>, (windows::core::Error, Box<Command>)> {
-    let mut registrar = REGISTRAR.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut registrar = REGISTRAR.lock();
     let commands = match running_registrar(&mut registrar) {
         Ok(commands) => commands,
         Err(error) => return Err((error, Box::new(command))),
@@ -533,27 +547,26 @@ fn send_to_registrar(
 ///
 /// The COM error when the thread or its client cannot be made.
 pub fn start_registering_thread() -> windows::core::Result<()> {
-    let mut registrar = REGISTRAR.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut registrar = REGISTRAR.lock();
     running_registrar(&mut registrar).map(drop)
 }
 
 /// The way to the running registering thread, started now if it does not
 /// run, while its slot is locked.
-fn running_registrar(
-    registrar: &mut Option<Registrar>,
-) -> windows::core::Result<mpsc::Sender<Command>> {
-    let commands = match registrar.as_ref() {
-        Some(running) if !running.join.is_finished() => running.commands.clone(),
-        _ => {
+fn running_registrar(registrar: &mut Slot) -> windows::core::Result<mpsc::Sender<Command>> {
+    let commands = match registrar {
+        Slot::Started(running) if !running.join.is_finished() => running.commands.clone(),
+        Slot::Ending => return Err(ended()),
+        Slot::Idle | Slot::Started(_) => {
             let (commands, received) = mpsc::channel::<Command>();
             let (ready_tx, ready) = mpsc::channel::<windows::core::Result<()>>();
-            let join = thread::Builder::new()
-                .name("verbatim-uia-registrations".to_owned())
-                .spawn(move || serve(&ready_tx, &received))
-                .map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+            let join = MayBlock::spawn("verbatim-uia-registrations", move |may_block| {
+                serve(&ready_tx, &received, may_block);
+            })
+            .map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
             match ready.recv() {
                 Ok(Ok(())) => {
-                    *registrar = Some(Registrar {
+                    *registrar = Slot::Started(Registrar {
                         commands: commands.clone(),
                         join,
                     });
@@ -577,11 +590,8 @@ fn running_registrar(
 /// registration and not ended since ([`end_registering_thread`]).
 #[must_use]
 pub fn registering_thread_runs() -> bool {
-    REGISTRAR
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .is_some_and(|running| !running.join.is_finished())
+    let registrar = REGISTRAR.lock();
+    matches!(&*registrar, Slot::Started(running) if !running.join.is_finished())
 }
 
 /// Ends the process's registering thread, if it runs, and returns once it
@@ -593,15 +603,28 @@ pub fn registering_thread_runs() -> bool {
 /// good, which [`crate::release_mta_usage`] says: a registration still
 /// open then hears nothing more, and moving, settling, or closing it does
 /// nothing. A later registration starts the thread again, but only once
-/// this one has ended: the registering thread's slot stays locked until
-/// it has, so a registration asked for meanwhile waits and then starts a
-/// fresh thread, and two threads never add and remove handlers at once.
+/// this one has ended: until it has, the slot says it is ending, and a
+/// registration or release asked for meanwhile is not sent, as to a thread
+/// that has ended, so two threads never add and remove handlers at once.
+/// The slot's lock is not held while it waits, since the wait lasts as long
+/// as a callback in progress.
 pub(crate) fn end_registering_thread() {
-    let mut registrar = REGISTRAR.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(Registrar { commands, join }) = registrar.take() {
+    let ending = {
+        let mut registrar = REGISTRAR.lock();
+        match std::mem::replace(&mut *registrar, Slot::Ending) {
+            Slot::Started(running) => Some(running),
+            // Another end waits for it, or none runs.
+            other @ (Slot::Ending | Slot::Idle) => {
+                *registrar = other;
+                None
+            }
+        }
+    };
+    if let Some(Registrar { commands, join }) = ending {
         let _ = commands.send(Command::End);
         drop(commands);
         let _ = join.join();
+        *REGISTRAR.lock() = Slot::Idle;
     }
 }
 
@@ -714,7 +737,7 @@ impl Registration {
         }
         result.map(|()| Self {
             id,
-            commands: Mutex::new(Some(commands)),
+            commands: CheckedLock::new(Some(commands)),
             failed_reads,
         })
     }
@@ -818,8 +841,10 @@ impl Registration {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<mpsc::Sender<Command>>> {
-        self.commands.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(
+        &self,
+    ) -> verbatim_win32::held_locks::CheckedLockGuard<'_, Option<mpsc::Sender<Command>>> {
+        self.commands.lock()
     }
 
     /// Subscribes to every one of `parts` over `scope`, its elements given
@@ -847,7 +872,7 @@ impl Registration {
             scope,
             group,
         };
-        Self::open_answering(key, move |_| Ok(vec![keyed]), reply);
+        Self::open_answering(key, move |_, _| Ok(vec![keyed]), reply);
         // The reply answers once, even unmade.
         ready.recv().unwrap_or_else(|mpsc::RecvError| Err(ended()))
     }
@@ -873,7 +898,7 @@ impl Registration {
     /// or released, since its objects may not be released on this thread.
     pub fn open_answering(
         key: u64,
-        prepare: impl FnOnce(&crate::Mta) -> windows::core::Result<Vec<Keyed>> + Send + 'static,
+        prepare: impl FnOnce(&Mta, &MayBlock) -> windows::core::Result<Vec<Keyed>> + Send + 'static,
         reply: Reply,
     ) {
         let command = Command::Open {
@@ -917,14 +942,9 @@ impl Registration {
     }
 
     fn close_keyed(key: Option<u64>, waits: bool) {
-        let commands = REGISTRAR
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .filter(|running| !running.join.is_finished())
-            .map(|running| running.commands.clone());
-        let Some(commands) = commands else {
-            return;
+        let commands = match &*REGISTRAR.lock() {
+            Slot::Started(running) if !running.join.is_finished() => running.commands.clone(),
+            Slot::Idle | Slot::Started(_) | Slot::Ending => return,
         };
         let (done_tx, done_rx) = mpsc::channel();
         let done = waits.then_some(done_tx);
@@ -936,14 +956,14 @@ impl Registration {
         }
     }
 
-    /// Has the registering thread release `objects`, after everything
-    /// asked of it before, without waiting: for objects of the apartment
-    /// that a thread which must stay responsive holds, since a release can
-    /// call into a slow application, and the registering thread may block.
-    /// When the thread does not run and cannot be started, they are kept
-    /// unreleased.
-    pub fn release_queued(objects: Box<dyn Send>) {
-        if let Err((error, command)) = send_to_registrar(Command::Release(objects)) {
+    /// Has the registering thread run `release`, which releases objects,
+    /// after everything asked of it before, without waiting: for objects of
+    /// the apartment that a thread which must stay responsive holds, since
+    /// a release can call into a slow application, and the registering
+    /// thread may block. When the thread does not run and cannot be
+    /// started, they are kept unreleased.
+    pub fn release_queued(release: Release) {
+        if let Err((error, command)) = send_to_registrar(Command::Release(release)) {
             tracing::warn!(%error,
                 "objects to release were not sent to the UIA registering thread; they are kept");
             std::mem::forget(command);
@@ -1028,7 +1048,7 @@ enum Command {
         done: Option<mpsc::Sender<()>>,
     },
     /// Release these objects on this thread.
-    Release(Box<dyn Send>),
+    Release(Release),
     /// End the thread ([`end_registering_thread`]).
     End,
 }
@@ -1287,7 +1307,11 @@ struct Follower {
 /// could, then makes what it is asked, in order, until it is ended
 /// ([`end_registering_thread`]). It waits on its commands and wakes for
 /// nothing else.
-fn serve(ready: &mpsc::Sender<windows::core::Result<()>>, received: &mpsc::Receiver<Command>) {
+fn serve(
+    ready: &mpsc::Sender<windows::core::Result<()>>,
+    received: &mpsc::Receiver<Command>,
+    may_block: &MayBlock,
+) {
     let (client, mta) = match joined() {
         Ok(joined) => joined,
         Err(error) => {
@@ -1358,11 +1382,11 @@ fn serve(ready: &mpsc::Sender<windows::core::Result<()>>, received: &mpsc::Recei
                     reply.answer(open_prepared(
                         &client,
                         &mut keys,
-                        (key, prepare, &mta),
+                        (key, prepare, &mta, may_block),
                         held,
                     ));
                 }
-                Command::Release(objects) => drop(objects),
+                Command::Release(release) => release(may_block),
                 Command::CloseKeyed { key, done } => {
                     let ids: Vec<u64> = match key {
                         Some(key) => keys.remove(&key).unwrap_or_default(),
@@ -1493,11 +1517,11 @@ fn start(
 
 /// The registering thread's client, and its proof of the apartment the
 /// client joined it to, which a keyed open's objects are of.
-fn joined() -> windows::core::Result<(Client, crate::Mta)> {
+fn joined() -> windows::core::Result<(Client, Mta)> {
     let uia = Uia::new()?;
     let client = uia.client().cast()?;
     let client = Client { uia, client };
-    match crate::Mta::join() {
+    match Mta::join() {
         Ok(mta) => Ok((client, mta)),
         Err(error) => {
             drop(client);
@@ -1508,18 +1532,21 @@ fn joined() -> windows::core::Result<(Client, crate::Mta)> {
 }
 
 /// What a keyed open registers, made on the registering thread.
-type Prepare = Box<dyn FnOnce(&crate::Mta) -> windows::core::Result<Vec<Keyed>> + Send>;
+type Prepare = Box<dyn FnOnce(&Mta, &MayBlock) -> windows::core::Result<Vec<Keyed>> + Send>;
+
+/// What releases objects on the registering thread, which may block.
+pub type Release = Box<dyn FnOnce(&MayBlock) + Send>;
 
 /// Opens each registration `prepare` gives, run here, under the caller's
 /// `key`, until one fails.
 fn open_prepared(
     client: &Client,
     keys: &mut BTreeMap<u64, Vec<u64>>,
-    (key, prepare, mta): (u64, Prepare, &crate::Mta),
+    (key, prepare, mta, may_block): (u64, Prepare, &Mta, &MayBlock),
     (followers, unremoved): (&mut Vec<Follower>, &mut Vec<Follower>),
 ) -> windows::core::Result<()> {
     let started = Instant::now();
-    let opened = prepare(mta).and_then(|keyed| {
+    let opened = prepare(mta, may_block).and_then(|keyed| {
         keyed.into_iter().try_for_each(|keyed| {
             let held = (&mut *followers, &mut *unremoved);
             open(client, keys, key, keyed, held)
@@ -2184,6 +2211,20 @@ mod handlers {
 #[cfg(test)]
 mod tests {
     use super::{Command, Group, Holders, Scope, Target, plan_keep, superseded};
+    use verbatim_win32::threads::MayBlock;
+
+    /// While the registering thread ends, which waits for any callback in
+    /// progress without the slot's lock, a registration asked for is not
+    /// sent and starts no second thread. A slot of the test's own, so no
+    /// other test's registering thread is touched.
+    #[test]
+    fn nothing_starts_a_registering_thread_while_one_ends() {
+        use super::{Slot, running_registrar};
+
+        let mut slot = Slot::Ending;
+        assert!(running_registrar(&mut slot).is_err(), "refused");
+        assert!(matches!(slot, Slot::Ending), "no thread started");
+    }
 
     /// Each group holds the parts it should, as (extended only, text
     /// events): the group without text events holds the base parts and the
@@ -2377,7 +2418,7 @@ mod tests {
         });
         Registration::open_answering(
             KEY,
-            move |_| {
+            move |_, _| {
                 drop(held);
                 let parts = Vec::new();
                 let (scope, group) = (Scope::Nothing, Group::Base);
@@ -2392,7 +2433,8 @@ mod tests {
         assert_eq!(answers.recv(), Ok(true));
         assert_eq!(answers.recv().ok(), None, "answered once");
         Registration::close_key_queued(KEY);
-        Registration::release_queued(Box::new(Named(named)));
+        let named = Named(named);
+        Registration::release_queued(Box::new(move |_: &MayBlock| drop(named)));
         let threads: Vec<String> = dropped.iter().take(2).collect();
         assert_eq!(
             threads,

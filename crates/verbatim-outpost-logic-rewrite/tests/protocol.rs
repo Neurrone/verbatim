@@ -789,7 +789,8 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
             deadline: None,
             handled,
         };
-        let effects = outpost.unassigned(&ping, Time(0));
+        let effects =
+            outpost.unassigned(&ping, Time(0), verbatim_outpost_logic_rewrite::hold_nothing);
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
             outcome: Outcome::Result(OutpostResult::Pong(vitals(0))),
@@ -811,7 +812,7 @@ fn an_outpost_takes_only_what_its_state_can() {
     use verbatim_model::peer::{
         Ask, Assignment, Handled, HeldView, Time, ToAssignedOutpost, ToUnassignedOutpost,
     };
-    use verbatim_outpost_logic_rewrite::{Outpost, Stage, Untaken};
+    use verbatim_outpost_logic_rewrite::{Outpost, Refused, Stage, Untaken, hold_nothing};
     use verbatim_reader_rules_rewrite::reader::Effect;
     use verbatim_reader_rules_rewrite::world::Element;
 
@@ -837,7 +838,7 @@ fn an_outpost_takes_only_what_its_state_can() {
         deadline: None,
         handled: Handled::NoneYet,
     };
-    let replies = outpost.unassigned(&unassigned_ping, Time(0));
+    let replies = outpost.unassigned(&unassigned_ping, Time(0), hold_nothing);
     let answer = FromOutpost::Answer(Answer {
         number: request(2),
         outcome: Outcome::Result(OutpostResult::Pong(vitals(0))),
@@ -849,11 +850,18 @@ fn an_outpost_takes_only_what_its_state_can() {
             program: served::PROGRAM,
         })
     };
-    assert_eq!(outpost.unassigned(&assign(), Time(0)).map(|_| ()), Ok(()));
+    assert_eq!(
+        outpost
+            .unassigned(&assign(), Time(0), hold_nothing)
+            .map(|_| ()),
+        Ok(())
+    );
     assert_eq!(outpost.stage(), Stage::Assigned);
     assert_eq!(
-        outpost.unassigned(&assign(), Time(0)).map(|_| ()),
-        Err(Untaken(Stage::Assigned))
+        outpost
+            .unassigned(&assign(), Time(0), hold_nothing)
+            .map(|_| ()),
+        Err(Refused::Untaken(Untaken(Stage::Assigned)))
     );
     assert_eq!(outpost.assigned(ping(), Time(0)).map(|_| ()), Ok(()));
 }

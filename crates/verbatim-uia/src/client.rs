@@ -1053,7 +1053,8 @@ enum Setup {
 
 /// The process's UIA setup; its lock is held while the setup runs, so no
 /// other thread uses UIA until it has finished.
-static SETUP: std::sync::Mutex<Setup> = std::sync::Mutex::new(Setup::NotDone);
+static SETUP: verbatim_win32::held_locks::CheckedLock<Setup> =
+    verbatim_win32::held_locks::CheckedLock::new(Setup::NotDone);
 
 /// Gives back the process's hold on COM's multithreaded apartment, which
 /// the first use of UIA took so the apartment, and UIA's setup with it,
@@ -1068,9 +1069,7 @@ static SETUP: std::sync::Mutex<Setup> = std::sync::Mutex::new(Setup::NotDone);
 /// up again. Does nothing when UIA was never used.
 pub fn release_mta_usage() {
     crate::subscribe::end_registering_thread();
-    let mut setup = SETUP
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut setup = SETUP.lock();
     if let Setup::Done { mta_usage } = std::mem::replace(&mut *setup, Setup::NotDone) {
         give_back_mta_usage(mta_usage);
     }
@@ -1117,9 +1116,7 @@ fn give_back_mta_usage(cookie: usize) {
     reason = "the setup thread's panic payload was already printed by the panic hook; the join's error says only that it panicked"
 )]
 pub(crate) fn ensure_ready() -> windows::core::Result<()> {
-    let mut setup = SETUP
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut setup = SETUP.lock();
     if matches!(*setup, Setup::NotDone) {
         let thread = std::thread::Builder::new()
             .name("verbatim-uia-setup".to_owned())
