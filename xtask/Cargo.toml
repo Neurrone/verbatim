@@ -26,6 +26,8 @@ verbatim-scenario.workspace = true
 verbatim-model.workspace = true
 # A folder of its own for each test and each recording's log.
 verbatim-test-temp.workspace = true
+# uia-facts' comparison of its copied settings, read on every host.
+toml.workspace = true
 
 # Everything else is used only by the Windows-only commands, which
 # `src/main.rs` gates on `cfg(windows)`; on any other host xtask builds only
