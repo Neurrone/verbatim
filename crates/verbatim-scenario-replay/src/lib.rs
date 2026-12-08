@@ -44,16 +44,13 @@ use verbatim_model::peer::{
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
-use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform};
-use verbatim_reader_rules_rewrite::registration::Registered;
-use verbatim_reader_rules_rewrite::worker::Outcome;
-use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform};
+use verbatim_reader_rules_rewrite::world::WorldPlatform;
 use verbatim_world::format::{EventKind as Recorded, ReaderEvent};
 use verbatim_world::{Due, LoadError, Miss, Server, SimTime, What, World};
 
 pub use self::keys::Keyboard;
-use self::reader::{Given, Reader};
+use self::reader::{Answered, Given, Reader, Worked};
 pub use self::speaker::SpeechMiss;
 use self::speaker::{Recording, Speaker, Spoken};
 
@@ -86,9 +83,9 @@ enum Coming {
     /// A message to a reader.
     Message(PeerGeneration, ToChild),
     /// What the calls of a reader's worker gave.
-    Completed(PeerGeneration, WorkerId, Outcome<Element>),
+    Completed(PeerGeneration, Worked),
     /// Whether a reader's registration thread made a registration.
-    Registered(PeerGeneration, Registered),
+    Registered(PeerGeneration, Answered),
 }
 
 /// What comes next. Of those due together, the first here does.
@@ -263,10 +260,10 @@ impl Replay {
                         Coming::Core(input) => self.core(input),
                         Coming::Message(to, message) => self.reader(to, Given::Message(message)),
                         Coming::Registered(of, registered) => {
-                            self.reader(of, Given::Registered(registered));
+                            self.reader(of, Given::Answered(registered));
                         }
-                        Coming::Completed(of, worker, outcome) => {
-                            self.reader(of, Given::Completed(worker, outcome));
+                        Coming::Completed(of, worked) => {
+                            self.reader(of, Given::Completed(worked));
                         }
                     }
                 }
@@ -438,15 +435,11 @@ impl Replay {
         for message in done.sent {
             self.send(now, Coming::Core(message));
         }
-        for (worker, outcome) in done.completed {
+        for worked in done.completed {
             // A worker that only let go of objects made no call that takes time.
-            let calls = if matches!(outcome, Outcome::Done) {
-                0
-            } else {
-                CALLS
-            };
+            let calls = if worked.let_go() { 0 } else { CALLS };
             let at = SimTime(now.0.saturating_add(calls));
-            self.send(at, Coming::Completed(id, worker, outcome));
+            self.send(at, Coming::Completed(id, worked));
         }
         // A registration is a call into the application, as a job's is.
         let at = SimTime(now.0.saturating_add(CALLS));

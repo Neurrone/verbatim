@@ -238,12 +238,14 @@ pub fn uia_heard<P: Platform>(
             },
         )?;
     let payload = change.map(|change| property_changed(platform, (&sender, nearest), change));
-    let object = Object::Uia {
-        element: Transit::of(sender),
-        runtime_id,
-    };
     let about =
         stamped(platform, kind, (process, window), cached, payload).ok_or(NotHeard::NoProcess)?;
+    // Put on its way only once it is heard, so that no path drops it in
+    // transit.
+    let object = Object::Uia {
+        element: Transit::of::<P>(sender),
+        runtime_id,
+    };
     Ok(Heard { about, object })
 }
 
@@ -392,19 +394,23 @@ impl<E: Clone> EventCheck<E> {
         platform: &mut P,
         kept: &Names<E>,
     ) -> CheckedEvent<E> {
-        let element = self.element.clone().arrive();
-        let notification = self.about.kind == EventKind::UiaNotification;
-        let focus = matches!(
-            self.about.kind,
-            EventKind::UiaFocus | EventKind::UiaMenuOpened
-        );
+        let Self {
+            about,
+            element,
+            runtime_id,
+            probes,
+        } = self;
+        // It arrives on the worker, which hands a copy back to its root.
+        let element = element.arrive();
+        let notification = about.kind == EventKind::UiaNotification;
+        let focus = matches!(about.kind, EventKind::UiaFocus | EventKind::UiaMenuOpened);
         let mut found = CheckedEvent {
-            element: self.element.clone(),
+            element: Transit::of::<P>(element.clone()),
             place: None,
             programs: Programs::new(),
             window: TellWindow::NoWindow,
-            about: self.about.clone(),
-            runtime_id: self.runtime_id.clone(),
+            about: about.clone(),
+            runtime_id,
             probe: None,
             keyboard_focus: None,
             kept: Vec::new(),
@@ -420,7 +426,7 @@ impl<E: Clone> EventCheck<E> {
             }
         };
         if !notification {
-            found.probe = self.probe(platform, window);
+            found.probe = standing_probe(&probes, platform, window);
         }
         if focus {
             let kept = kept.iter();
@@ -430,7 +436,7 @@ impl<E: Clone> EventCheck<E> {
         }
         found.window = acceptance(platform, window);
         // The event's process was read as it was stamped.
-        let mut reads = AnswerPrograms::seeded(self.about.process, self.about.program.clone());
+        let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
         found.place = place(platform, &mut reads, window)
             .ok()
             .map(|(window, _)| window);
@@ -438,69 +444,73 @@ impl<E: Clone> EventCheck<E> {
             named_programs(&mut found.programs, place);
         }
         if focus {
-            self.focus_reads(platform, &element, &mut found);
+            focus_reads(&about, platform, &element, &mut found);
         }
         found
     }
+}
 
-    /// The reads NVDA's focus handler makes once it has accepted the window:
-    /// what chooses the element's class, then its own keyboard focus.
-    fn focus_reads<P: Platform<Element = E>>(
-        &self,
-        platform: &mut P,
-        element: &E,
-        found: &mut CheckedEvent<E>,
-    ) {
-        let cached = |id| {
-            self.about
-                .cached
-                .answer(id)
-                .and_then(|answer| answer.value.as_ref())
+/// The reads NVDA's focus handler makes once it has accepted the window:
+/// what chooses the element's class, then its own keyboard focus.
+fn focus_reads<P: Platform>(
+    about: &About,
+    platform: &mut P,
+    element: &P::Element,
+    found: &mut CheckedEvent<P::Element>,
+) {
+    let cached = |id| {
+        about
+            .cached
+            .answer(id)
+            .and_then(|answer| answer.value.as_ref())
+    };
+    let is = |role| cached(PropertyId::Role) == Some(&PropertyValue::Role(role));
+    let class =
+        |name: &str| cached(PropertyId::ClassName) == Some(&PropertyValue::Text(name.to_owned()));
+    let unnamed = cached(PropertyId::Name).is_none();
+    if is(Role::MenuItem) && class("NetUITWMenuItem") && unnamed {
+        let sibling = platform.walk(element, Walk::Previous, &Condition::Raw, &[]);
+        let sibling = match sibling {
+            Ok(sibling) => Read::Answered(sibling.is_some()),
+            Err(_) => Read::Failed,
         };
-        let is = |role| cached(PropertyId::Role) == Some(&PropertyValue::Role(role));
-        let class = |name: &str| {
-            cached(PropertyId::ClassName) == Some(&PropertyValue::Text(name.to_owned()))
-        };
-        let unnamed = cached(PropertyId::Name).is_none();
-        if is(Role::MenuItem) && class("NetUITWMenuItem") && unnamed {
-            let sibling = platform.walk(element, Walk::Previous, &Condition::Raw, &[]);
-            let sibling = match sibling {
-                Ok(sibling) => Read::Answered(sibling.is_some()),
-                Err(_) => Read::Failed,
-            };
-            // NVDA's placeholder, whose focus is allowed with no read.
-            if sibling != Read::Answered(true) {
-                return;
-            }
+        // NVDA's placeholder, whose focus is allowed with no read.
+        if sibling != Read::Answered(true) {
+            return;
         }
-        // The task switcher's item is told by its parent.
-        if is(Role::ListItem) && class("ListViewItem") {
-            let parent = values::parent_automation_id(platform, element);
-            let answers = &mut found.about.cached.0;
-            answers.retain(|answer| answer.id != PropertyId::ParentAutomationId);
-            answers.push(PropertyAnswer {
-                id: PropertyId::ParentAutomationId,
-                // As NVDA's, a parent that cannot be read is no switcher.
-                value: parent.ok().flatten().map(PropertyValue::Text),
-            });
-        }
-        found.keyboard_focus = Some(has_focus(platform, element));
     }
+    // The task switcher's item is told by its parent.
+    if is(Role::ListItem) && class("ListViewItem") {
+        let parent = values::parent_automation_id(platform, element);
+        let answers = &mut found.about.cached.0;
+        answers.retain(|answer| answer.id != PropertyId::ParentAutomationId);
+        answers.push(PropertyAnswer {
+            id: PropertyId::ParentAutomationId,
+            // As NVDA's, a parent that cannot be read is no switcher.
+            value: parent.ok().flatten().map(PropertyValue::Text),
+        });
+    }
+    found.keyboard_focus = Some(has_focus(platform, element));
+}
 
-    /// The probe of a window its class does not decide: one begun in the
-    /// last half second stands, as NVDA's `isUIAWindow` keeps its answers.
-    fn probe<P: Platform>(&self, platform: &mut P, window: WindowHandle) -> Option<Probe> {
-        if backend_by_class(platform, window).is_some() {
-            return None;
-        }
-        let began_us = platform.now().0;
-        let standing = self.probes.get(&window);
-        let standing = standing.filter(|probe| probe_stands(probe.began_us, began_us));
-        if let Some(standing) = standing {
-            return Some(*standing);
-        }
-        probe(platform, window).ok()
+/// The probe of a window its class does not decide: one of `probes` begun
+/// in the last half second stands, as NVDA's `isUIAWindow` keeps its
+/// answers.
+fn standing_probe<P: Platform>(
+    probes: &BTreeMap<WindowHandle, Probe>,
+    platform: &mut P,
+    window: WindowHandle,
+) -> Option<Probe> {
+    if backend_by_class(platform, window).is_some() {
+        return None;
     }
+    let began_us = platform.now().0;
+    let standing = probes.get(&window);
+    let standing = standing.filter(|probe| probe_stands(probe.began_us, began_us));
+    if let Some(standing) = standing {
+        return Some(*standing);
+    }
+    probe(platform, window).ok()
 }
 
 fn has_focus<P: Platform>(platform: &mut P, element: &P::Element) -> Read<bool> {

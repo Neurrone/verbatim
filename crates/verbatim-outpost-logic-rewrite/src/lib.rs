@@ -25,6 +25,7 @@
 mod watch;
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Op;
@@ -39,20 +40,21 @@ use verbatim_reader_rules_rewrite::event::{Heard, Object};
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::CallError;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
-use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
+use verbatim_reader_rules_rewrite::registration::Following;
+use verbatim_reader_rules_rewrite::role::{FollowRegistered, OutpostAsks};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
-use verbatim_reader_rules_rewrite::worker::{Job, Opening, Outcome};
+use verbatim_reader_rules_rewrite::worker::{Job, OpenedFollow, Opening, Outcome, OutpostJob};
 
 use self::watch::Watch;
 
 /// What an outpost takes besides Core's messages, which it takes by its
 /// state ([`Outpost::unassigned`], [`Outpost::assigned`]).
 #[derive(Debug)]
-pub enum Input<E> {
+pub enum Input<E: Debug> {
     /// What a worker's job gave.
-    Completed(WorkerId, Outcome<E>),
-    /// Whether a registration was made.
-    Registered(Registered),
+    Completed(WorkerId, Outcome<E, FromOutpost>),
+    /// Whether a follow's registration was made.
+    Registered(FollowRegistered),
     /// An event of a follow, with the facts of its window.
     Heard(RequestNumber, TellWindow, Heard<E>),
     /// Whether a thread of the process that must not stall has.
@@ -109,7 +111,7 @@ pub struct Untaken(pub Stage);
 
 /// An outpost's root.
 #[derive(Debug)]
-pub struct Outpost<E> {
+pub struct Outpost<E: Debug> {
     reader: Reader<E, FromOutpost>,
     reading: Slot,
     stage: Stage,
@@ -118,7 +120,7 @@ pub struct Outpost<E> {
     requests: BTreeMap<RequestNumber, Request>,
 }
 
-impl<E: Clone> Default for Outpost<E> {
+impl<E: Clone + Debug> Default for Outpost<E> {
     fn default() -> Self {
         let mut reader = Reader::default();
         Self {
@@ -130,7 +132,7 @@ impl<E: Clone> Default for Outpost<E> {
     }
 }
 
-impl<E: Clone> Outpost<E> {
+impl<E: Clone + Debug> Outpost<E> {
     /// Takes an input, and says what to do.
     pub fn step(&mut self, input: Input<E>, now: Time) -> Vec<Effect<E, FromOutpost>> {
         match input {
@@ -248,7 +250,9 @@ impl<E: Clone> Outpost<E> {
                         let following = Request::Following(follow.node.id(), Follow::Opening);
                         self.requests.insert(number, following);
                         let opening = Opening::new(number, follow);
-                        self.reader.crew.give(self.reading, Job::Open(opening));
+                        self.reader
+                            .crew
+                            .give(self.reading, Job::Own(OutpostJob::Open(opening)));
                     }
                     OutpostAsk::Ping => self.pong(number),
                     OutpostAsk::Barrier => {
@@ -289,7 +293,7 @@ impl<E: Clone> Outpost<E> {
 
     /// Registers a follow on what the worker found, or ends it with why it
     /// found nothing.
-    fn opened(&mut self, number: RequestNumber, opened: Result<Opened<E>, Unanswered>) {
+    fn opened(&mut self, OpenedFollow { number, opened }: OpenedFollow<E>) {
         let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
             if let Ok(Opened { elements, .. }) = opened {
                 let elements = elements.into_iter().map(|followed| followed.element);
@@ -302,12 +306,13 @@ impl<E: Clone> Outpost<E> {
             Ok(Opened { elements, .. }) if elements.is_empty() => *follow = Follow::Unheard,
             Ok(Opened { elements, group }) => {
                 *follow = Follow::Registering;
-                let registering = Registering::Follow {
+                let following = Following {
                     number,
                     elements,
                     group,
                 };
-                self.reader.effect(Effect::Register(registering));
+                self.reader
+                    .effect(Effect::Own(OutpostAsks::Register(following)));
             }
             Err(outcome) => {
                 self.requests.remove(&number);
@@ -355,14 +360,16 @@ impl<E: Clone> Outpost<E> {
                 let look = watch.look(now);
                 let step = run.place();
                 self.requests.insert(number, Request::Looking(watch, step));
-                self.reader.crew.give(self.reading, Job::Look(*run, look));
+                self.reader
+                    .crew
+                    .give(self.reading, Job::Own(OutpostJob::Look(*run, look)));
             }
         }
     }
 
-    fn completed(&mut self, outcome: Outcome<E>, now: Time) {
+    fn completed(&mut self, outcome: Outcome<E, FromOutpost>, now: Time) {
         match outcome {
-            Outcome::Opened(number, opened) => self.opened(number, opened),
+            Outcome::Own(opened) => self.opened(opened),
             Outcome::Ran(run) => match self.requests.remove(&run.number) {
                 // The key has shown no effect yet.
                 Some(Request::Looking(watch, step)) if run.place() == step => {
@@ -373,24 +380,12 @@ impl<E: Clone> Outpost<E> {
                 _ => self.advance(run, now),
             },
             Outcome::Done => {}
-            // The listener's: the outpost gives no job that answers it. Its
-            // element is released off the root's thread.
-            Outcome::Checked(checked) => {
-                let listeners = "the listener's outcome";
-                self.reader.effect(Effect::Defect(listeners));
-                let unkept = Effect::ReleaseOnRegistration(vec![checked.element]);
-                self.reader.effect(unkept);
-            }
         }
     }
 
     /// A follow's registration is made, or failed, which ends the follow;
     /// one that has ended since owes its `Unregister` already.
-    fn registered(&mut self, registered: Registered) {
-        let Registered::Follow(number, made) = registered else {
-            let listeners = "the desktop's registration";
-            return self.reader.effect(Effect::Defect(listeners));
-        };
+    fn registered(&mut self, FollowRegistered { number, made }: FollowRegistered) {
         let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
             return;
         };
@@ -419,7 +414,8 @@ impl<E: Clone> Outpost<E> {
             let owed = matches!(follow, Follow::Registering | Follow::Registered);
             self.requests.remove(&number);
             if owed {
-                self.reader.effect(Effect::Unregister(number));
+                self.reader
+                    .effect(Effect::Own(OutpostAsks::Unregister(number)));
             }
         }
     }

@@ -41,12 +41,10 @@ use verbatim_reader_rules_rewrite::bench::Given;
 use verbatim_reader_rules_rewrite::event::{
     About, Front, Heard, Msaa, Object, acceptance, named_window,
 };
-use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
-use verbatim_reader_rules_rewrite::registration::Registered;
+use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::values::uia;
-use verbatim_reader_rules_rewrite::worker::Outcome as Worked;
-use verbatim_reader_rules_rewrite::world::{Element, stepping};
+use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform, stepping};
 
 const WORLD: &str = include_str!("../../verbatim-reader-rules-rewrite/tests/worlds/readers.jsonl");
 
@@ -189,8 +187,11 @@ impl Served {
         loop {
             if let Some((worker, outcome)) = self.bench.run(self.now) {
                 self.input(Input::Completed(worker, outcome));
-            } else if let Some(registered) = self.bench.register(self.now) {
-                self.input(Input::Registered(registered));
+            } else if let Some(answer) = self.bench.register(self.now) {
+                self.input(match answer {
+                    ListenerAnswer::Registered(made) => Input::Registered(made),
+                    ListenerAnswer::Exited(run) => Input::Exited(run),
+                });
             } else {
                 break;
             }
@@ -237,7 +238,7 @@ impl Served {
         let heard = Heard {
             about: self.about(kind),
             object: Object::Uia {
-                element: Transit::of(element),
+                element: Transit::of::<WorldPlatform>(element),
                 runtime_id: RuntimeId(vec![42, 31]),
             },
         };
@@ -462,37 +463,14 @@ fn a_failed_desktop_registration_fails_the_start() {
     let mut served = Served::new(&[]);
     served.set_filters(2, KINDS);
     let made = served.bench.register(0);
-    assert_eq!(made, Some(Registered::Desktop(Ok(()))));
+    assert_eq!(made, Some(ListenerAnswer::Registered(Ok(()))));
     assert_eq!(served.bench.did(), []);
     let failed = Err(verbatim_reader_rules_rewrite::platform::CallError::Failed);
     let step = stepping(|| {
-        let registered = Input::Registered(Registered::Desktop(failed));
+        let registered = Input::Registered(failed);
         served.listener.step(registered, Time(0))
     });
     assert_eq!(step.err(), Some(StartFailed));
-}
-
-/// An outpost's outcome, which no job of the listener's answers, is a
-/// defect, logged and dropped.
-#[test]
-fn an_outposts_outcome_is_a_defect() {
-    let mut served = Served::listening(&[]);
-    served.uia(EventKind::UiaFocus);
-    assert_eq!(shape(&served.bench.did()), FIRST_EVENT);
-    let (worker, _) = served.bench.run(0).expect("the check");
-    let opened = Worked::Opened(request(9), Err(Unanswered::Failed));
-    served.input(Input::Completed(worker, opened));
-    assert_eq!(served.bench.did(), [Did::Defect("an outpost's outcome")]);
-}
-
-/// A follow's registration answer, which the listener never asks for, is
-/// a defect, logged and dropped.
-#[test]
-fn a_follows_registration_is_a_defect() {
-    let mut served = Served::listening(&[]);
-    let follow = Registered::Follow(request(9), Ok(()));
-    served.input(Input::Registered(follow));
-    assert_eq!(served.bench.did(), [Did::Defect("a follow's registration")]);
 }
 
 /// Before the first `SetFilters` no event is told but a window's
@@ -1462,7 +1440,7 @@ fn a_hung_windows_event_is_dropped_and_reported() {
             ..served.about(EventKind::UiaFocus)
         },
         object: Object::Uia {
-            element: Transit::of(element),
+            element: Transit::of::<WorldPlatform>(element),
             runtime_id: RuntimeId(vec![42, 31]),
         },
     };

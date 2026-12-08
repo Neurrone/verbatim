@@ -166,6 +166,12 @@ mod tests {
     use crate::reader::{Effect, Reader};
     use crate::worker::Job;
 
+    /// A stand-in element on its way, which these tests drop freely: they
+    /// check what is sent and released, not where.
+    fn transit(element: &str) -> Transit<String> {
+        Transit::straying(element.to_owned(), drop)
+    }
+
     /// An event of follow 1 that is never merged.
     fn unmerged() -> FromOutpost {
         FromOutpost::Event {
@@ -245,7 +251,7 @@ mod tests {
         assert_eq!(text(&reader.finish()), text(&start));
         let mut keep = |element: &str| {
             let lent = Lent {
-                element: Transit::of(element.to_owned()),
+                element: transit(element),
                 window: window(1),
             };
             reader.ids.keep(slot, lent, RuntimeId(vec![42, 1]))
@@ -254,7 +260,7 @@ mod tests {
         let newer = keep("newer");
         reader.send(name_change(&older));
         reader.send(name_change(&newer));
-        let release = Job::Release(Vec::new(), vec![Transit::of("older".to_owned())]);
+        let release = Job::Release(Vec::new(), vec![transit("older")]);
         let effects = [
             Effect::Send(name_change(&newer)),
             Effect::Job(Posted::at(WorkerId::mint(0)), release, Names::new()),
@@ -272,7 +278,7 @@ mod tests {
         let slot = reader.crew.open();
         drop(reader.finish());
         let lent = |element: &str| Lent {
-            element: Transit::of(element.to_owned()),
+            element: transit(element),
             window: window(1),
         };
         let first = reader.ids.keep(slot, lent("first"), RuntimeId(vec![42, 1]));

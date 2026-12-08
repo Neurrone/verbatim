@@ -15,7 +15,7 @@ use verbatim_model::peer::batch::{
     Related, Relation, Sealed, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{IdRef, Node as NodeKind, Program, Time};
+use verbatim_model::peer::{FromOutpost, IdRef, Node as NodeKind, Program, Time};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
@@ -105,7 +105,8 @@ impl Reader {
         self.asked += 1;
         let batch = Batch::new(steps).expect("a well-formed batch");
         let run = Run::new(request(self.asked), None, batch);
-        let Outcome::Ran(run) = self.worker.run(Job::Steps(run), Names::new()) else {
+        let job = Job::<_, FromOutpost>::Steps(run);
+        let Outcome::Ran(run) = self.worker.run(job, Names::new()) else {
             panic!("the steps ran");
         };
         run.finish()
@@ -447,6 +448,10 @@ impl Platform for Faulty {
     type Element = Element;
     type Range = Range;
     type Object = Object;
+
+    fn stray(element: Element) {
+        WorldPlatform::stray(element);
+    }
 
     fn now(&mut self) -> Time {
         self.world.now()

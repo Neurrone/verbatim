@@ -9,7 +9,16 @@ use verbatim_model::property::RuntimeId;
 
 use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};
-use crate::worker::Job;
+use crate::platform::Transit;
+
+/// An object let go, which its slot's worker releases.
+#[derive(Debug)]
+pub(crate) enum Released<E> {
+    /// One the worker keeps, by its id.
+    Kept(Id),
+    /// An element the root lent.
+    Lent(Transit<E>),
+}
 
 /// Where an id's object is, with its nearest window: one that a root lends
 /// always has one.
@@ -61,13 +70,11 @@ impl<E> Object<E> {
     }
 
     /// Takes its object, `id`, away, as the job that releases it.
-    fn lose(&mut self, id: Id) -> Option<(Slot, Job<E>)> {
+    fn lose(&mut self, id: Id) -> Option<(Slot, Released<E>)> {
         let window = self.backing.window().cloned();
         match std::mem::replace(&mut self.backing, Backing::Lost(window)) {
-            Backing::Kept(slot, _) => Some((slot, Job::Release(vec![id], Vec::new()))),
-            Backing::Lent(slot, lent, _) => {
-                Some((slot, Job::Release(Vec::new(), vec![lent.element])))
-            }
+            Backing::Kept(slot, _) => Some((slot, Released::Kept(id))),
+            Backing::Lent(slot, lent, _) => Some((slot, Released::Lent(lent.element))),
             Backing::Lost(_) => None,
         }
     }
@@ -90,7 +97,7 @@ pub struct Ids<E> {
     /// How many elements the root has kept.
     kept: u64,
     /// The releases to be given.
-    released: Vec<(Slot, Job<E>)>,
+    released: Vec<(Slot, Released<E>)>,
 }
 
 impl<E> Default for Ids<E> {
@@ -243,7 +250,7 @@ impl<E: Clone> Ids<E> {
         }
     }
 
-    pub(crate) fn take_released(&mut self) -> Vec<(Slot, Job<E>)> {
+    pub(crate) fn take_released(&mut self) -> Vec<(Slot, Released<E>)> {
         std::mem::take(&mut self.released)
     }
 }

@@ -9,8 +9,8 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::property::PropertyId;
 use verbatim_model::tell::{Payload, TellWindow};
-use verbatim_reader_rules_rewrite::registration::Registered;
-use verbatim_reader_windows::events::{self, Delivered};
+use verbatim_reader_rules_rewrite::role::FollowRegistered;
+use verbatim_reader_windows::events::{self, FollowHeard};
 
 use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, node_of, reached};
 
@@ -30,14 +30,22 @@ fn value() {
     let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
     let opened = reader.run(follow(&node));
     let registered = reader.register(opened);
-    assert_eq!(registered, Registered::Follow(request(FOLLOW), Ok(())));
+    assert_eq!(
+        registered,
+        FollowRegistered {
+            number: request(FOLLOW),
+            made: Ok(())
+        }
+    );
     app.apply("set-name notes Renamed");
     let delivered = heard
         .recv_timeout(WAIT)
         .expect("the change reaches the root");
-    let Delivered::Element(number, window, heard) = delivered else {
-        panic!("not the follow's event: {delivered:?}");
-    };
+    let FollowHeard {
+        number,
+        window,
+        heard,
+    } = delivered;
     assert_eq!(number, request(FOLLOW));
     let TellWindow::Found(facts) = window else {
         panic!("the node's window was not found: {window:?}");
@@ -71,7 +79,13 @@ fn gone() {
     let registered = reader.register(opened);
     events::unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
-    assert_eq!(registered, Registered::Follow(request(FOLLOW), Ok(())));
+    assert_eq!(
+        registered,
+        FollowRegistered {
+            number: request(FOLLOW),
+            made: Ok(())
+        }
+    );
 }
 
 /// The follow's registration is made on the registration thread, so the
@@ -96,5 +110,11 @@ fn hang() {
     reader.release_all(&mut [&mut kept]);
     assert_eq!(held, "FragmentRoot");
     assert_eq!(unanswered, Err(mpsc::TryRecvError::Empty));
-    assert_eq!(registered, Registered::Follow(request(FOLLOW), Ok(())));
+    assert_eq!(
+        registered,
+        FollowRegistered {
+            number: request(FOLLOW),
+            made: Ok(())
+        }
+    );
 }

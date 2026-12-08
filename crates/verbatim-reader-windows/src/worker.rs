@@ -9,11 +9,13 @@ use std::thread::JoinHandle;
 
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
+
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_uia::Mta;
 use verbatim_win32::calls::{self, Charge};
 
 use crate::platform::{Element, Programs, WinPlatform};
+use crate::shell::Served;
 
 /// The root's hold on a worker: while the root keeps it, the worker's calls
 /// are made; once the root drops it, at the worker's abandonment or end,
@@ -46,9 +48,9 @@ impl Charge for Leased {
 
 /// What a worker tells the root.
 #[derive(Debug)]
-pub enum Done {
+pub enum Done<R: Served> {
     /// A job's outcome.
-    Ran(Outcome<Element>),
+    Ran(Outcome<Element, R>),
     /// The worker could not start, with why: its first and only word, after
     /// which its thread ends.
     Unstarted(String),
@@ -56,11 +58,11 @@ pub enum Done {
 
 /// What the root sends a worker.
 #[derive(Debug)]
-pub enum ToWorker {
+pub enum ToWorker<R: Served> {
     /// A job, with the elements lent for it.
-    Job(Job<Element>, Names<Element>),
+    Job(Job<Element, R>, Names<Element>),
     /// The end, with the outcome the root lets go of here.
-    End(Outcome<Element>),
+    End(Outcome<Element, R>),
 }
 
 /// Starts worker `id`'s thread, which runs each job it is sent, with its
@@ -71,12 +73,12 @@ pub enum ToWorker {
 /// # Errors
 ///
 /// When the thread cannot be started.
-pub fn spawn<M: Programs + Send + 'static>(
+pub fn spawn<R: Served, M: Programs + Send + 'static>(
     id: WorkerId,
     programs: M,
     leased: Leased,
-    jobs: Receiver<ToWorker>,
-    done: impl Fn(WorkerId, Done) + Send + 'static,
+    jobs: Receiver<ToWorker<R>>,
+    done: impl Fn(WorkerId, Done<R>) + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name(format!("verbatim-worker-{}", id.get()))
@@ -86,12 +88,12 @@ pub fn spawn<M: Programs + Send + 'static>(
 /// The worker's thread. One that cannot join UI Automation tells the root
 /// so as its first word, and the shell ends the reader with `StartFailed`
 /// (`docs/design/protocol.md`, change 6).
-fn run<M: Programs>(
+fn run<R: Served, M: Programs>(
     id: WorkerId,
     programs: M,
     leased: Leased,
-    jobs: &Receiver<ToWorker>,
-    done: &impl Fn(WorkerId, Done),
+    jobs: &Receiver<ToWorker<R>>,
+    done: &impl Fn(WorkerId, Done<R>),
 ) {
     let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs));
     let platform = match platform {
@@ -111,8 +113,9 @@ fn run<M: Programs>(
                 tracing::trace!(worker = id.get(), ?counts, "a job ran");
                 done(id, Done::Ran(outcome));
             }
+            // What the root lets go of is released here, off its thread.
             ToWorker::End(outcome) => {
-                drop(outcome);
+                outcome.let_go();
                 break;
             }
         }

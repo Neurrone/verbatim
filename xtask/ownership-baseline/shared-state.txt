@@ -67,9 +67,10 @@ crates/verbatim-process/src/transport.rs 1
 # their new connections to it together.
 crates/verbatim-reader-rules-rewrite/src/bench.rs 2
 # reason: the same.
-# The simulated world's check that a root releases no element as it steps,
-# which a drop can be told only through the thread.
-crates/verbatim-reader-rules-rewrite/src/world.rs 3
+# The simulated world's checks that a root releases no element as it steps,
+# and that no element in transit is dropped on its way, which a drop can be
+# told only through the thread.
+crates/verbatim-reader-rules-rewrite/src/world.rs 4
 crates/verbatim-reader-rules/src/text/mod.rs 3
 # reason: the process's shared UI Automation client, which each callback
 # holds again (an AddRef) under the lock for its call; the lock hands the

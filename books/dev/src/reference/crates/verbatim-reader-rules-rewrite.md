@@ -44,13 +44,21 @@ hands the run back at the one step the root answers, `WaitForCaret`. It also
 hands it back before a step that acts on the application, so that a `Cancel`
 is seen before the act. A follow's `Open` job finds what it registers on
 (`execute::open`). No worker registers: a root asks the process's registration
-thread with an effect, `Register` with a `registration::Registering` (the
-listener's desktop, once at its start, or an outpost's follow and its
-elements), `Unregister` by a follow's number, or `ReleaseOnRegistration`
-for elements no worker keeps, and is answered once with a
-`registration::Registered` (`docs/design/protocol.md`, change 10). The
-bench makes them in order, on its own queue beside the jobs
-(`Bench::register`). An act past its
+thread with an effect, its own kind's (`Effect::Own`): the listener's
+desktop registration, once at its start, or an outpost's follow and its
+elements (`registration::Following`) and, by a follow's number, its end.
+`ReleaseOnRegistration`, shared by both, releases elements no worker keeps.
+Each registration is answered once, with the reader's own kind of answer
+(`Role::Answer`) (`docs/design/protocol.md`, change 10). The bench makes them
+in order, on its own queue beside the jobs (`Bench::register`).
+
+What only one reader does is typed by its role, the message type it writes
+Core (`role::Role`, for `FromListener` and `FromOutpost`): a worker's job of
+its own (`Job::Own`), its outcome (`Outcome::Own`) and what it asks the
+process (`Effect::Own`). The listener's own job is an event's check; the
+outpost's, a look for a caret key's effect and a follow's opening. So no
+root is handed another reader's outcome or answer, and none has an arm for
+one. An act past its
 request's `deadline` fails with the steps after it. A step is `Skipped` only for its
 condition, so one that names the answer of a step not run is "not there".
 A step the root answers takes no condition but `WaitForCaret`'s, which tests
@@ -147,7 +155,13 @@ it finds the kind and the sender.
 
 `Platform` is the calls themselves, as UI Automation, MSAA and the window
 functions make them. Workers hold elements; a root holds a `Transit`, which
-only a worker can open, so a root can make no call.
+only a worker can open, so a root can make no call. A `Transit` leaves only
+by `arrive`, on the thread that makes its calls, a worker's or the
+registration thread's. One dropped on its way strays (`Platform::stray`):
+the Windows platform logs a defect and has the registration thread release
+the element, never the dropping thread; the world's counts it, and a root's
+step and the bench's workers and registration thread fail a test that
+dropped one (`world::unstrayed`).
 
 With the feature `world`, `WorldPlatform` answers the same calls from
 [verbatim-world](verbatim-world.md), and `Bench` runs a root's workers for a

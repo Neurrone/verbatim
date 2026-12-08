@@ -1,31 +1,39 @@
 //! A worker: the jobs it runs, one at a time, over its own arena and
-//! platform. It decides nothing.
+//! platform. It decides nothing. Every worker runs a batch's steps and
+//! releases; the jobs only one reader gives are its role's ([`Role`]).
+
+use std::fmt::Debug;
 
 use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
 use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
-use crate::event::{CheckedEvent, EventCheck};
 use crate::execute::{self, Segment, Unanswered, of_worker};
 use crate::platform::{Platform, Transit};
+use crate::role::Role;
 use crate::run::{Found, Opened, Run};
 
-/// A job.
+/// A job of a reader whose role is `M`.
 #[derive(Debug)]
-pub enum Job<E> {
+pub enum Job<E: Debug, M: Role> {
     /// Run a batch's next steps.
     Steps(Run),
+    /// A job only this reader gives.
+    Own(M::Job<E>),
+    /// Release the worker's objects, and elements no worker keeps.
+    Release(Vec<Id>, Vec<Transit<E>>),
+}
+
+/// The jobs only an outpost gives.
+#[derive(Debug)]
+pub enum OutpostJob {
     /// Look for a key's effect, which the batch's next step waits for, and
     /// run the steps after it once it shows.
     Look(Run, Look),
-    /// Make the calls an event's handler makes at its delivery.
-    Check(Box<EventCheck<E>>),
     /// Find what a follow registers on, which the registration thread
     /// registers ([`crate::registration`]).
     Open(Opening),
-    /// Release the worker's objects, and elements no worker keeps.
-    Release(Vec<Id>, Vec<Transit<E>>),
 }
 
 /// A follow to open: what it follows, and the ids it names, which the root
@@ -69,17 +77,36 @@ pub struct Look {
     pub last: bool,
 }
 
-/// What a job gave.
+/// What a job of a reader whose role is `M` gave.
 #[derive(Debug)]
-pub enum Outcome<E> {
+pub enum Outcome<E: Debug, M: Role> {
     /// A batch, some steps further on.
     Ran(Run),
-    /// An event's facts.
-    Checked(Box<CheckedEvent<E>>),
-    /// What a follow found to register on, or how it ended.
-    Opened(RequestNumber, Result<Opened<E>, Unanswered>),
+    /// What a job only this reader gives gave.
+    Own(M::Done<E>),
     /// Nothing to tell.
     Done,
+}
+
+impl<E: Debug, M: Role> Outcome<E, M> {
+    /// Lets go of what it holds, on its worker's thread, as an abandoned
+    /// worker's outcome is let go at its end.
+    pub fn let_go(self) {
+        match self {
+            Self::Ran(_) | Self::Done => {}
+            Self::Own(done) => M::let_go(done),
+        }
+    }
+}
+
+/// What a follow found to register on, or how it ended: an outpost's
+/// opening's outcome.
+#[derive(Debug)]
+pub struct OpenedFollow<E> {
+    /// The follow's request.
+    pub number: RequestNumber,
+    /// What it found.
+    pub opened: Result<Opened<E>, Unanswered>,
 }
 
 /// A worker.
@@ -115,42 +142,62 @@ impl<P: Platform> Worker<P> {
     }
 
     /// Runs a job, which is lent `names`. A hung call never returns from
-    /// it. Every element lent for it is let go here, as the last reference to
-    /// one may be, and that calls its application.
-    #[expect(clippy::needless_pass_by_value, reason = "they are let go here")]
-    pub fn run(&mut self, job: Job<P::Element>, names: Names<P::Element>) -> Outcome<P::Element> {
-        match job {
+    /// it. Every element lent for it, and every element it releases,
+    /// arrives here and is let go here, as the last reference to one may
+    /// be, and that calls its application.
+    pub fn run<M: Role>(
+        &mut self,
+        job: Job<P::Element, M>,
+        names: Names<P::Element>,
+    ) -> Outcome<P::Element, M> {
+        let outcome = match job {
             Job::Steps(run) => Outcome::Ran(self.steps(run, &names)),
-            Job::Look(mut run, look) => {
-                let segment = Segment {
-                    run: &mut run,
-                    arena: &mut self.arena,
-                    names: &names,
-                };
-                if let Some(waited) = segment.look(&mut self.platform, look) {
-                    let found = Found {
-                        holds: matches!(
-                            waited,
-                            StepOutcome::Done(Done::WaitForCaret(Waited::Effect))
-                        ),
-                        ..Found::default()
-                    };
-                    run.answer_with(waited, found);
-                    run = self.steps(run, &names);
-                }
-                Outcome::Ran(run)
-            }
-            Job::Check(check) => Outcome::Checked(Box::new(check.run(&mut self.platform, &names))),
-            Job::Open(opening) => {
-                let opened =
-                    execute::open(&mut self.platform, &self.arena, &names, &opening.follow);
-                Outcome::Opened(opening.number, opened)
-            }
+            Job::Own(job) => M::run(self, job, &names),
             Job::Release(ids, elements) => {
                 self.arena.release(&ids);
-                drop(elements);
+                for element in elements {
+                    drop(element.arrive());
+                }
                 Outcome::Done
             }
+        };
+        for lent in names.into_values() {
+            drop(lent.element.arrive());
+        }
+        outcome
+    }
+
+    /// Looks for a key's effect, and runs the steps after it once it shows.
+    pub(crate) fn look(&mut self, mut run: Run, look: Look, names: &Names<P::Element>) -> Run {
+        let segment = Segment {
+            run: &mut run,
+            arena: &mut self.arena,
+            names,
+        };
+        if let Some(waited) = segment.look(&mut self.platform, look) {
+            let found = Found {
+                holds: matches!(
+                    waited,
+                    StepOutcome::Done(Done::WaitForCaret(Waited::Effect))
+                ),
+                ..Found::default()
+            };
+            run.answer_with(waited, found);
+            run = self.steps(run, names);
+        }
+        run
+    }
+
+    /// Finds what a follow registers on.
+    pub(crate) fn open(
+        &mut self,
+        opening: &Opening,
+        names: &Names<P::Element>,
+    ) -> OpenedFollow<P::Element> {
+        let opened = execute::open(&mut self.platform, &self.arena, names, &opening.follow);
+        OpenedFollow {
+            number: opening.number,
+            opened,
         }
     }
 

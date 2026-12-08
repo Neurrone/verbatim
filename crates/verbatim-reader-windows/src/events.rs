@@ -33,8 +33,9 @@ use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
     Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
 };
-use verbatim_reader_rules_rewrite::platform::{Transit, Value};
-use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
+use verbatim_reader_rules_rewrite::platform::{Call, Transit, Value};
+use verbatim_reader_rules_rewrite::registration::Following;
+use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_uia::{
     ById, Group, InMta, Keyed, Mta, Part, Registration, Reply, Scope, Subscription, Uia,
 };
@@ -42,43 +43,54 @@ use verbatim_win32::calls::{self, Charge};
 
 use crate::platform::{CallsOnly, Element, WinPlatform, uia};
 
-/// What a callback hands the root.
+/// What an outpost's callback hands its root: an event of an element it
+/// follows under request `number`, with the facts of its nearest window.
+/// The listener's callbacks hand the event alone.
 #[derive(Debug)]
-pub enum Delivered {
-    /// An event of the desktop's registration or the listener's hooks.
-    Desktop(Heard<Element>),
-    /// An event of an element an outpost follows under request `number`,
-    /// with the facts of its nearest window.
-    Element(RequestNumber, TellWindow, Heard<Element>),
+pub struct FollowHeard {
+    /// The follow's request.
+    pub number: RequestNumber,
+    /// The facts of the followed element's nearest window.
+    pub window: TellWindow,
+    /// The event.
+    pub heard: Heard<Element>,
 }
 
-/// Where callbacks hand what they heard: the root's inbox.
-pub type Deliver = Arc<dyn Fn(Delivered) + Send + Sync>;
+/// Where callbacks hand what they heard, `D`: the root's inbox.
+pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
 
 /// What every callback of a process shares: the process's one shared
 /// client, which each callback holds again for its call (an `AddRef`), and
-/// where it hands what it heard.
-#[derive(Clone)]
-pub struct Hearing {
+/// where it hands what it heard, the reader's own kind of delivery.
+pub struct Hearing<D> {
     /// The shared client, locked only to take another hold on it.
     shared: Arc<Mutex<InMta<Uia>>>,
-    deliver: Deliver,
+    deliver: Deliver<D>,
 }
 
-impl std::fmt::Debug for Hearing {
+impl<D> Clone for Hearing<D> {
+    fn clone(&self) -> Self {
+        Self {
+            shared: Arc::clone(&self.shared),
+            deliver: Arc::clone(&self.deliver),
+        }
+    }
+}
+
+impl<D> std::fmt::Debug for Hearing<D> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("Hearing").finish_non_exhaustive()
     }
 }
 
-impl Hearing {
+impl<D> Hearing<D> {
     /// The process's shared client, made on this thread of the apartment,
     /// with callbacks handing what they hear to `deliver`.
     ///
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
-    pub fn new(mta: &Mta, deliver: Deliver) -> windows::core::Result<Self> {
+    pub fn new(mta: &Mta, deliver: Deliver<D>) -> windows::core::Result<Self> {
         let shared = InMta::new(mta, Uia::new()?);
         Ok(Self {
             shared: Arc::new(Mutex::new(shared)),
@@ -93,7 +105,7 @@ impl Hearing {
     }
 
     /// Hands `delivered` to the root.
-    pub fn deliver(&self, delivered: Delivered) {
+    pub fn deliver(&self, delivered: D) {
         (self.deliver)(delivered);
     }
 }
@@ -121,14 +133,64 @@ pub fn refuse_calls() {
     calls::install(Arc::new(Refusing));
 }
 
-/// Whom a UI Automation handler's events are about.
+/// Whom a UI Automation handler's events are about, which names what its
+/// callback hands the root.
+trait Of: Copy + Send + Sync + 'static {
+    /// What the callback hands the root.
+    type Delivered;
+
+    /// Builds what was heard of `sender`, on the callback's thread.
+    fn heard(
+        self,
+        platform: &mut WinPlatform<CallsOnly>,
+        kind: EventKind,
+        sender: Element,
+        change: Option<(PropertyId, Value)>,
+    ) -> Result<Self::Delivered, NotHeard>;
+}
+
+/// The desktop's registration, the listener's.
 #[derive(Clone, Copy, Debug)]
-enum Of {
-    /// The desktop's registration, the listener's.
-    Desktop,
-    /// An outpost's follow, by its request, of an element in this nearest
-    /// window.
-    Follow(RequestNumber, WindowHandle),
+struct Desktop;
+
+impl Of for Desktop {
+    type Delivered = Heard<Element>;
+
+    fn heard(
+        self,
+        platform: &mut WinPlatform<CallsOnly>,
+        kind: EventKind,
+        sender: Element,
+        change: Option<(PropertyId, Value)>,
+    ) -> Result<Heard<Element>, NotHeard> {
+        uia_heard(platform, kind, (sender, None), change)
+    }
+}
+
+/// An outpost's follow, by its request, of an element in this nearest
+/// window.
+#[derive(Clone, Copy, Debug)]
+struct Follow(RequestNumber, WindowHandle);
+
+impl Of for Follow {
+    type Delivered = FollowHeard;
+
+    fn heard(
+        self,
+        platform: &mut WinPlatform<CallsOnly>,
+        kind: EventKind,
+        sender: Element,
+        change: Option<(PropertyId, Value)>,
+    ) -> Result<FollowHeard, NotHeard> {
+        let Self(number, window) = self;
+        let facts = acceptance(platform, window);
+        let heard = uia_heard(platform, kind, (sender, Some(window)), change)?;
+        Ok(FollowHeard {
+            number,
+            window: facts,
+            heard,
+        })
+    }
 }
 
 /// The properties an outpost follows on the focus, each by UI Automation's
@@ -174,9 +236,9 @@ fn cache(kind: EventKind, changed: &[PropertyId]) -> Arc<[i32]> {
 /// to the root. It makes no call into the application: the sender's
 /// properties come from the event's cache, and a follow's window is the
 /// one its registration was given, whose facts are window functions'.
-fn heard_uia(
-    hearing: &Hearing,
-    of: Of,
+fn heard_uia<O: Of>(
+    hearing: &Hearing<O::Delivered>,
+    of: O,
     (kind, ids): (EventKind, &[i32]),
     raw: &IUIAutomationElement,
     change: Option<(PropertyId, Value)>,
@@ -191,16 +253,7 @@ fn heard_uia(
     };
     let mut platform = WinPlatform::shared(mta, hearing, CallsOnly);
     let sender = platform.element(ById::delivered(raw.clone(), ids));
-    let delivered = match of {
-        Of::Desktop => {
-            uia_heard(&mut platform, kind, (sender, None), change).map(Delivered::Desktop)
-        }
-        Of::Follow(number, window) => {
-            let facts = acceptance(&mut platform, window);
-            let heard = uia_heard(&mut platform, kind, (sender, Some(window)), change);
-            heard.map(|heard| Delivered::Element(number, facts, heard))
-        }
-    };
+    let delivered = of.heard(&mut platform, kind, sender, change);
     platform.end().leave();
     match delivered {
         Ok(delivered) => hearing.deliver(delivered),
@@ -221,7 +274,7 @@ fn heard_uia(
 }
 
 /// A part that hears automation event `kind`.
-fn event_part(hearing: &Hearing, of: Of, kind: EventKind) -> Option<Part> {
+fn event_part<O: Of>(hearing: &Hearing<O::Delivered>, of: O, kind: EventKind) -> Option<Part> {
     let event = uia_event(kind)?;
     let ids = cache(kind, &[]);
     let hearing = hearing.clone();
@@ -241,7 +294,7 @@ fn event_part(hearing: &Hearing, of: Of, kind: EventKind) -> Option<Part> {
 // TODO(port): the global group's notifications and progress bars' range
 // values, whose payloads the shared builder makes none of yet, as the
 // replay tells none of them (the slices after the focus slice).
-fn desktop_parts(hearing: &Hearing) -> Vec<Part> {
+fn desktop_parts(hearing: &Hearing<Heard<Element>>) -> Vec<Part> {
     let mut parts = Vec::new();
     let focus_ids = cache(EventKind::UiaFocus, &[]);
     let focused = hearing.clone();
@@ -250,7 +303,7 @@ fn desktop_parts(hearing: &Hearing) -> Vec<Part> {
         callback: Arc::new(move |element: &IUIAutomationElement| {
             heard_uia(
                 &focused,
-                Of::Desktop,
+                Desktop,
                 (EventKind::UiaFocus, &cached),
                 element,
                 None,
@@ -263,7 +316,7 @@ fn desktop_parts(hearing: &Hearing) -> Vec<Part> {
         .filter(|entry| entry.teller == Teller::ListenerGlobalGroup)
         .filter(|entry| matches!(entry.source, KindSource::Uia(_)))
         .filter(|entry| entry.kind != EventKind::UiaNotification);
-    parts.extend(global.filter_map(|entry| event_part(hearing, Of::Desktop, entry.kind)));
+    parts.extend(global.filter_map(|entry| event_part(hearing, Desktop, entry.kind)));
     parts
 }
 
@@ -272,8 +325,12 @@ fn desktop_parts(hearing: &Hearing) -> Vec<Part> {
 /// caret's, and the text's, which only the extended groups hold.
 // TODO(port): a terminal's signals (`Source::TerminalSignals`), with the
 // terminal phase.
-fn follow_parts(hearing: &Hearing, number: RequestNumber, window: WindowHandle) -> Vec<Part> {
-    let of = Of::Follow(number, window);
+fn follow_parts(
+    hearing: &Hearing<FollowHeard>,
+    number: RequestNumber,
+    window: WindowHandle,
+) -> Vec<Part> {
+    let of = Follow(number, window);
     let changed: Vec<PropertyId> = FOLLOWED.iter().map(|(_, property)| *property).collect();
     let ids = cache(EventKind::UiaPropertyChanged, &changed);
     let heard = hearing.clone();
@@ -326,63 +383,70 @@ const fn group(group: FollowGroup) -> Group {
 /// no follow's, whose request numbers are never 0.
 const DESKTOP_KEY: u64 = 0;
 
-/// Has the process's registration thread make `registering`, after
-/// everything asked of it before, without waiting, and gives its one
-/// answer to `answer` (`docs/design/protocol.md`, change 10): the desktop's
-/// registration, the listener's, by its key, or an outpost's follow by its
-/// number, each element with its nearest window. The registration thread
-/// takes each followed element, makes its agile reference and releases it,
-/// so the calling thread makes no UI Automation call and releases no
-/// object.
-pub fn register(
-    hearing: &Hearing,
-    registering: Registering<Element>,
-    answer: impl FnOnce(Registered) + Send + 'static,
+/// Has the process's registration thread make the desktop's registration,
+/// the listener's, by its key, after everything asked of it before,
+/// without waiting, and gives its one answer to `answer`
+/// (`docs/design/protocol.md`, change 10).
+pub fn register_desktop(
+    hearing: &Hearing<Heard<Element>>,
+    answer: impl FnOnce(Call<()>) + Send + 'static,
 ) {
     let hearing = hearing.clone();
-    match registering {
-        Registering::Desktop => {
-            let reply = Reply::new(move |made: windows::core::Result<()>| {
-                answer(Registered::Desktop(made.map_err(|error| uia(&error))));
-            });
-            let prepare = move |_: &Mta| {
-                let parts = desktop_parts(&hearing);
-                let (scope, group) = (Scope::Desktop, Group::Base);
-                Ok(vec![Keyed {
-                    parts,
-                    scope,
-                    group,
-                }])
-            };
-            Registration::open_answering(DESKTOP_KEY, prepare, reply);
-        }
-        Registering::Follow {
+    let reply = Reply::new(move |made: windows::core::Result<()>| {
+        answer(made.map_err(|error| uia(&error)));
+    });
+    let prepare = move |_: &Mta| {
+        let parts = desktop_parts(&hearing);
+        let (scope, group) = (Scope::Desktop, Group::Base);
+        Ok(vec![Keyed {
+            parts,
+            scope,
+            group,
+        }])
+    };
+    Registration::open_answering(DESKTOP_KEY, prepare, reply);
+}
+
+/// Has the process's registration thread make an outpost's follow by its
+/// number, each element with its nearest window, after everything asked
+/// of it before, without waiting, and gives its one answer to `answer`
+/// (`docs/design/protocol.md`, change 10). The registration thread takes
+/// every followed element before it makes any agile reference, so that
+/// one that fails leaves none in transit, and releases them, so the
+/// calling thread makes no UI Automation call and releases no object.
+pub fn register_follow(
+    hearing: &Hearing<FollowHeard>,
+    following: Following<Element>,
+    answer: impl FnOnce(FollowRegistered) + Send + 'static,
+) {
+    let hearing = hearing.clone();
+    let Following {
+        number,
+        elements,
+        group: followed,
+    } = following;
+    let reply = Reply::new(move |made: windows::core::Result<()>| {
+        answer(FollowRegistered {
             number,
-            elements,
-            group: followed,
-        } => {
-            let reply = Reply::new(move |made: windows::core::Result<()>| {
-                answer(Registered::Follow(
-                    number,
-                    made.map_err(|error| uia(&error)),
-                ));
-            });
-            let prepare = move |mta: &Mta| {
-                let each = elements.into_iter().map(|element| {
-                    let window = element.window;
-                    let element = element.element.arrive();
-                    let agile = AgileReference::new(element.of(mta).element())?;
-                    Ok(Keyed {
-                        parts: follow_parts(&hearing, number, window),
-                        scope: Scope::Elements(vec![agile]),
-                        group: group(followed),
-                    })
-                });
-                each.collect()
-            };
-            Registration::open_answering(number.0.get(), prepare, reply);
-        }
-    }
+            made: made.map_err(|error| uia(&error)),
+        });
+    });
+    let prepare = move |mta: &Mta| {
+        let arrived: Vec<_> = elements
+            .into_iter()
+            .map(|followed| (followed.window, followed.element.arrive()))
+            .collect();
+        let each = arrived.into_iter().map(|(window, element)| {
+            let agile = AgileReference::new(element.of(mta).element())?;
+            Ok(Keyed {
+                parts: follow_parts(&hearing, number, window),
+                scope: Scope::Elements(vec![agile]),
+                group: group(followed),
+            })
+        });
+        each.collect()
+    };
+    Registration::open_answering(number.0.get(), prepare, reply);
 }
 
 /// Has the registration thread remove the follow `number`'s registration,
@@ -394,6 +458,7 @@ pub fn unregister(number: RequestNumber) {
 /// Has the registration thread release `elements`, which no worker keeps,
 /// after everything asked of it before, without waiting.
 pub fn release(elements: Vec<Transit<Element>>) {
+    let elements: Vec<Element> = elements.into_iter().map(Transit::arrive).collect();
     Registration::release_queued(Box::new(elements));
 }
 
@@ -448,7 +513,7 @@ impl Hooks {
     /// # Errors
     ///
     /// The hooks' error when they cannot be installed.
-    pub fn start(hearing: &Hearing) -> Result<Self, String> {
+    pub fn start(hearing: &Hearing<Heard<Element>>) -> Result<Self, String> {
         let hearing = hearing.clone();
         let make = Arc::new(move || {
             let hearing = hearing.clone();
@@ -467,7 +532,7 @@ impl Hooks {
                     return;
                 };
                 if let Some(heard) = heard_win(&mut platform.borrow_mut(), &event) {
-                    hearing.deliver(Delivered::Desktop(heard));
+                    hearing.deliver(heard);
                 }
             });
             verbatim_ia2::event_thread::EventHandlers {

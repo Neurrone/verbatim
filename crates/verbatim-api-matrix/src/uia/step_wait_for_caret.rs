@@ -2,10 +2,11 @@
 //! effect on a node of mockapp's fixture, against the selection a caret
 //! step held.
 
+use crate::common::{Job, Outcome};
 use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
 use verbatim_model::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::worker::{Job, Look, Outcome};
+use verbatim_reader_rules_rewrite::worker::{Look, OutpostJob};
 
 use crate::common::{
     Api, Child, MockApp, Reader, abandoned, again, baseline, batch, caret, reached, wait_for_caret,
@@ -77,7 +78,7 @@ fn hang() {
             word: false,
             last: true,
         };
-        Job::Look(Run::new(request(2), None, wait), look)
+        Job::Own(OutpostJob::Look(Run::new(request(2), None, wait), look))
     });
     assert_eq!(held, "FragmentRoot");
     let Outcome::Ran(run) = outcome else {

@@ -11,6 +11,7 @@ use std::time::Duration;
 use verbatim_model::WindowHandle;
 use verbatim_model::batch::{EffectTest, MAX_BOUND_US, MIN_POLL_US};
 use verbatim_model::peer::Follow;
+use verbatim_model::peer::FromOutpost;
 use verbatim_model::peer::batch::{
     Ancestors, Batch, Caret, CaretWait, Done as StepDone, Op, Point, Read, ReadText, Redirect,
     Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd, WindowOf,
@@ -22,13 +23,23 @@ use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
+use verbatim_reader_rules_rewrite::registration::Following;
+use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
-use verbatim_reader_rules_rewrite::worker::{Job, Look, Opening, Outcome, Worker};
-use verbatim_reader_windows::events::{self, Deliver, Hearing};
+use verbatim_reader_rules_rewrite::worker::{Look, OpenedFollow, Opening, OutpostJob, Worker};
+use verbatim_reader_windows::events::{self, FollowHeard, Hearing};
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_uia::Mta;
+
+/// A job of an outpost's worker, the only reader the matrix runs.
+pub type Job = verbatim_reader_rules_rewrite::worker::Job<Element, FromOutpost>;
+
+/// What an outpost's worker's job gave.
+pub type Outcome = verbatim_reader_rules_rewrite::worker::Outcome<Element, FromOutpost>;
+
+/// Where an outpost's callbacks hand what they heard.
+pub type Deliver = events::Deliver<FollowHeard>;
 
 /// The longest a test waits for mockapp to answer.
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -209,7 +220,7 @@ fn mockapp_exe() -> PathBuf {
 /// its hearing.
 pub struct Reader {
     worker: Option<Worker<WinPlatform<CallsOnly>>>,
-    hearing: Hearing,
+    hearing: Hearing<FollowHeard>,
 }
 
 impl Reader {
@@ -224,7 +235,7 @@ impl Reader {
         Self::hearing(|mta| Hearing::new(mta, deliver).expect("a shared client"))
     }
 
-    fn hearing(hearing: impl FnOnce(&Mta) -> Hearing) -> Self {
+    fn hearing(hearing: impl FnOnce(&Mta) -> Hearing<FollowHeard>) -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
         let hearing = hearing(&mta);
         let platform = WinPlatform::new(mta, CallsOnly).expect("a platform");
@@ -236,16 +247,16 @@ impl Reader {
 
     /// Has the registration thread register what a follow's job found, as
     /// the shell does, and gives the way its one answer comes.
-    pub fn registers(&self, opened: Outcome<Element>) -> mpsc::Receiver<Registered> {
+    pub fn registers(&self, opened: Outcome) -> mpsc::Receiver<FollowRegistered> {
         let (answered, answer) = mpsc::channel();
-        events::register(&self.hearing, registering(opened), move |registered| {
+        events::register_follow(&self.hearing, registering(opened), move |registered| {
             let _ = answered.send(registered);
         });
         answer
     }
 
     /// The same, waiting for its answer.
-    pub fn register(&self, opened: Outcome<Element>) -> Registered {
+    pub fn register(&self, opened: Outcome) -> FollowRegistered {
         let answer = self.registers(opened);
         answer
             .recv_timeout(WAIT)
@@ -253,7 +264,7 @@ impl Reader {
     }
 
     /// Runs `job` on the worker.
-    pub fn run(&mut self, job: Job<Element>) -> Outcome<Element> {
+    pub fn run(&mut self, job: Job) -> Outcome {
         self.worker().run(job, Names::new())
     }
 
@@ -262,7 +273,7 @@ impl Reader {
     pub fn look(&mut self, steps: Vec<Op>, last: bool) -> Vec<StepOutcome> {
         let run = Run::new(request(1), None, batch(steps));
         let look = Look { word: false, last };
-        match self.run(Job::Look(run, look)) {
+        match self.run(Job::Own(OutpostJob::Look(run, look))) {
             Outcome::Ran(run) => run.finish(),
             outcome => panic!("a look's job gave {outcome:?}"),
         }
@@ -361,7 +372,7 @@ impl Child {
 
 /// A shared client whose callbacks hand their events to no one, for a
 /// worker that registers nothing.
-fn quiet(mta: &Mta) -> Hearing {
+fn quiet(mta: &Mta) -> Hearing<FollowHeard> {
     Hearing::new(mta, std::sync::Arc::new(|_| {})).expect("a shared client")
 }
 
@@ -549,17 +560,17 @@ pub fn hung(app: &mut MockApp, child: Child, op: impl Fn(Subject) -> Op) -> (Str
 pub fn abandoned(
     app: &mut MockApp,
     child: Child,
-    job: impl FnOnce(&dyn Fn(Job<Element>) -> Outcome<Element>, Subject) -> Job<Element>,
-) -> (String, Outcome<Element>) {
+    job: impl FnOnce(&dyn Fn(Job) -> Outcome, Subject) -> Job,
+) -> (String, Outcome) {
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
-    let send = move |_: WorkerId, done: Done| match done {
+    let send = move |_: WorkerId, done: Done<FromOutpost>| match done {
         Done::Ran(outcome) => answers.send(outcome).expect("the test waits"),
         Done::Unstarted(error) => panic!("the worker did not start: {error}"),
     };
     let thread = spawn(WorkerId::mint(2), CallsOnly, leased, jobs, send).expect("a worker thread");
-    let run = |job: Job<Element>| {
+    let run = |job: Job| {
         to.send(ToWorker::Job(job, Names::new()))
             .expect("the worker waits");
         answered.recv_timeout(WAIT).expect("the worker answers")
@@ -800,17 +811,21 @@ pub fn node_of(
 
 /// The job that finds what a follow of `node` for the base group's events
 /// registers on.
-pub fn follow(node: &IdRef<Node>) -> Job<Element> {
+pub fn follow(node: &IdRef<Node>) -> Job {
     let follow = Follow::of(node, FollowGroup::Base);
-    Job::Open(Opening::new(request(FOLLOW), follow))
+    Job::Own(OutpostJob::Open(Opening::new(request(FOLLOW), follow)))
 }
 
 /// The registration of what a follow's job found.
-pub fn registering(outcome: Outcome<Element>) -> Registering<Element> {
-    let Outcome::Opened(number, Ok(Opened { elements, group })) = outcome else {
+pub fn registering(outcome: Outcome) -> Following<Element> {
+    let Outcome::Own(OpenedFollow {
+        number,
+        opened: Ok(Opened { elements, group }),
+    }) = outcome
+    else {
         panic!("the follow's job gave {outcome:?}");
     };
-    Registering::Follow {
+    Following {
         number,
         elements,
         group,

@@ -69,14 +69,19 @@ pub fn open<P: Platform>(
         if let Reached::Node(node) = reach(&mut finder, held)?
             && let (Object::Uia(element), window) = node.into_object()
         {
-            elements.push(FollowedElement {
-                element: Transit::of(element),
-                window: window.handle,
-            });
+            elements.push((element, window.handle));
         }
     }
+    // Put on their way only once all are found, so that a failure drops
+    // none in transit.
+    let elements = elements
+        .into_iter()
+        .map(|(element, window)| FollowedElement {
+            element: Transit::of::<P>(element),
+            window,
+        });
     Ok(Opened {
-        elements,
+        elements: elements.collect(),
         group: follow.group,
     })
 }

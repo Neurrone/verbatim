@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
+use verbatim_model::peer::{FromListener, FromOutpost};
 use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, encode};
@@ -32,35 +33,158 @@ use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{Parts, PortReader, Reading};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules_rewrite::event::Heard;
 use verbatim_reader_rules_rewrite::reader::Effect;
-use verbatim_reader_rules_rewrite::registration::Registered;
+use verbatim_reader_rules_rewrite::role::{ListenerAnswer, ListenerAsks, OutpostAsks, Role};
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_uia::{Mta, Registration};
 use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
 
-use crate::events::{self, Delivered, Hearing, Hooks, refuse_calls};
+use crate::events::{self, FollowHeard, Hearing, Hooks, refuse_calls};
 use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
 use crate::worker::{self, Done, Lease, ToWorker};
 
 /// What a root takes besides Core's messages ([`Root::message`]).
 #[derive(Debug)]
-pub enum ShellInput {
+pub enum ShellInput<S: Served> {
     /// What a worker's job gave.
-    Completed(WorkerId, Outcome<Element>),
-    /// Whether a registration was made.
-    Registered(Registered),
+    Completed(WorkerId, Outcome<Element, S>),
+    /// The process's answer to what the root asked of it beyond the
+    /// shared effects: a registration made, or a process's exit.
+    Answered(S::Answer),
     /// What a callback heard.
-    Delivered(Delivered),
-    /// A process exited.
-    Exited(ProcessRun),
+    Delivered(S::Heard),
     /// What the root said is due is.
     Due,
 }
 
+/// A reader's own part of the shell, named by what it writes Core: what
+/// its callbacks hand the root, and how the process makes what only that
+/// reader asks ([`Role::Asks`]).
+pub trait Served:
+    Role<Job<Element>: Send, Done<Element>: Send, Asks<Element>: Send, Answer: Send>
+    + serde::Serialize
+    + Sized
+    + 'static
+{
+    /// What a callback hands the root.
+    type Heard: std::fmt::Debug + Send + 'static;
+
+    /// Makes what the root asked, without waiting: its answer comes to the
+    /// inbox.
+    fn ask(process: &mut Process<Self>, asks: Self::Asks<Element>);
+
+    /// Takes an answer as it comes from the inbox, before the root does:
+    /// nothing by default.
+    fn arrived(_: &mut Process<Self>, _: &Self::Answer) {}
+}
+
+/// What the shell's own part of a reader reaches: the process's hearing,
+/// the main thread's inbox, and the wait on each process whose exit the
+/// root awaits, until it is told; its drop cancels it.
+pub struct Process<S: Served> {
+    hearing: Hearing<S::Heard>,
+    inbox: Inbox<Item<S>>,
+    exits: BTreeMap<ProcessRun, ExitWait>,
+}
+
+impl<S: Served> Process<S> {
+    /// Hands an answer to the root by the inbox, from whichever thread
+    /// makes it; the main thread may have ended, which steps nothing more.
+    fn answering(&self) -> impl Fn(S::Answer) + Send + 'static {
+        let inbox = self.inbox.clone();
+        move |answer| {
+            let _ = inbox.send(Item::Answered(answer));
+        }
+    }
+}
+
+impl Process<FromListener> {
+    /// Tells the root when `run`'s process exits: at once for one that has,
+    /// or whose id names a later process now; otherwise by a wait on
+    /// Windows' thread pool, which posts the exit to the inbox.
+    fn await_exit(&mut self, run: ProcessRun) {
+        let exiting = match open_to_wait(run.pid.0, run.created) {
+            Opened::Running(exiting) => exiting,
+            Opened::Exited => {
+                let _ = self.inbox.send(Item::Answered(ListenerAnswer::Exited(run)));
+                return;
+            }
+            Opened::Refused => {
+                tracing::debug!(
+                    pid = run.pid.0,
+                    "a process to wait for cannot be opened now"
+                );
+                return;
+            }
+            // It may run, so its exit is not told; it is not waited on.
+            Opened::Failed(error) => {
+                tracing::warn!(pid = run.pid.0, %error,
+                    "a process to wait for could not be opened");
+                return;
+            }
+        };
+        let inbox = self.inbox.clone();
+        match ExitWait::start(exiting, move || {
+            let _ = inbox.send(Item::Answered(ListenerAnswer::Exited(run)));
+        }) {
+            Ok(wait) => {
+                // The root awaits each run once, while it is watched, so a
+                // run already waited on is a defect of the root's.
+                if self.exits.insert(run, wait).is_some() {
+                    tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
+                        "a run already waited on was awaited again");
+                }
+            }
+            // A failure of Windows' pool, such as no memory, outside
+            // Verbatim's code: the run's exit is not told.
+            Err(error) => tracing::warn!(pid = run.pid.0, %error,
+                "a process's exit cannot be waited for"),
+        }
+    }
+}
+
+impl Served for FromListener {
+    type Heard = Heard<Element>;
+
+    fn ask(process: &mut Process<Self>, asks: ListenerAsks) {
+        match asks {
+            ListenerAsks::RegisterDesktop => {
+                let answer = process.answering();
+                events::register_desktop(&process.hearing, move |made| {
+                    answer(ListenerAnswer::Registered(made));
+                });
+            }
+            ListenerAsks::Await(run) => process.await_exit(run),
+        }
+    }
+
+    fn arrived(process: &mut Process<Self>, answer: &ListenerAnswer) {
+        if let ListenerAnswer::Exited(run) = answer {
+            // Its wait has called back, so its drop waits on no more than
+            // that call's return.
+            drop(process.exits.remove(run));
+        }
+    }
+}
+
+impl Served for FromOutpost {
+    type Heard = FollowHeard;
+
+    fn ask(process: &mut Process<Self>, asks: OutpostAsks<Element>) {
+        match asks {
+            OutpostAsks::Register(following) => {
+                events::register_follow(&process.hearing, following, process.answering());
+            }
+            OutpostAsks::Unregister(number) => events::unregister(number),
+        }
+    }
+}
+
 /// A reader's root, as its executable adapts it.
 pub trait Root {
-    /// What it writes Core.
-    type Sent: serde::Serialize;
+    /// What it writes Core, which names its part of the shell.
+    type Sent: Served;
 
     /// What it does at its start, before any input: none by default.
     fn start(&mut self) -> Vec<Effect<Element, Self::Sent>> {
@@ -90,7 +214,7 @@ pub trait Root {
     /// The root ends the reader, with this end.
     fn step(
         &mut self,
-        input: ShellInput,
+        input: ShellInput<Self::Sent>,
         now: Time,
         platform: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, Self::Sent>>, ReaderEnd>;
@@ -116,16 +240,15 @@ impl From<Undecoded> for Stop {
 
 /// What other threads send the main thread.
 #[derive(Debug)]
-enum Item {
-    Completed(WorkerId, Outcome<Element>),
+enum Item<S: Served> {
+    Completed(WorkerId, Outcome<Element, S>),
     /// A worker that could not start, with why.
     Unstarted(WorkerId, String),
-    /// The registration thread's answer to a registration.
-    Registered(Registered),
-    Delivered(Delivered),
-    /// A process's exit, told by its wait, or by the main thread itself for
-    /// one that had exited.
-    Exited(ProcessRun),
+    /// The process's answer to what the root asked: the registration
+    /// thread's to a registration, or a process's exit, told by its wait,
+    /// or by the main thread itself for one that had exited.
+    Answered(S::Answer),
+    Delivered(S::Heard),
 }
 
 /// Why the reader ends.
@@ -148,8 +271,8 @@ enum Ending {
 }
 
 /// A live worker, as the main thread reaches it.
-struct Live {
-    jobs: Sender<ToWorker>,
+struct Live<S: Served> {
+    jobs: Sender<ToWorker<S>>,
     lease: Leased,
     join: JoinHandle<()>,
 }
@@ -193,6 +316,13 @@ pub fn start_failed() -> ! {
     end_without_detach(ReaderEnd::StartFailed.code())
 }
 
+/// Ends the process for a defect as [`defect`] does, with `held`, which
+/// holds elements, kept unreleased: the process ends without dropping it.
+fn defect_holding<T>(held: T, what: &str) -> ! {
+    let _held = held;
+    defect(what)
+}
+
 /// Ends the process for a defect, logged first, rather than release what
 /// the root holds on the main thread.
 fn defect(what: &str) -> ! {
@@ -214,7 +344,7 @@ pub fn run<R: Root, M: Programs + Send + 'static>(
 
 /// Runs `root` as [`run`] does, with the listener's hooks over the desktop
 /// installed on a hook thread before its start.
-pub fn run_listener<R: Root, M: Programs + Send + 'static>(
+pub fn run_listener<R: Root<Sent = FromListener>, M: Programs + Send + 'static>(
     root: R,
     pipes: (OwnedHandle, OwnedHandle),
     programs: impl Fn() -> M,
@@ -223,10 +353,10 @@ pub fn run_listener<R: Root, M: Programs + Send + 'static>(
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
-fn start<M: Programs + Send + 'static, F: Fn() -> M>(
+fn start<S: Served, M: Programs + Send + 'static, F: Fn() -> M>(
     (commands, messages): (OwnedHandle, OwnedHandle),
     programs: F,
-) -> Shell<M, F> {
+) -> Shell<S, M, F> {
     prioritize_role("main", ThreadPriority::Highest);
     match Shell::new((commands, messages), programs) {
         Ok(shell) => shell,
@@ -238,27 +368,29 @@ fn start<M: Programs + Send + 'static, F: Fn() -> M>(
 }
 
 /// The main thread's resources.
-struct Shell<M, F> {
-    port: RootPort<Item>,
-    inbox: Inbox<Item>,
+struct Shell<S: Served, M, F> {
+    port: RootPort<Item<S>>,
+    process: Process<S>,
     reader: PortReader,
     writer: PipeWriter,
-    workers: BTreeMap<WorkerId, Live>,
+    workers: BTreeMap<WorkerId, Live<S>>,
     /// The threads of workers sent their end and not yet joined.
     ended: Vec<JoinHandle<()>>,
-    /// The wait on each process whose exit the root awaits, until it is
-    /// told; its drop cancels it.
-    exits: BTreeMap<ProcessRun, ExitWait>,
-    /// The inbox's items not stepped when the reader came to its end, kept
-    /// unreleased until the process ends.
-    left: Vec<Item>,
-    hearing: Hearing,
+    left: Left<S>,
     platform: WinPlatform<CallsOnly>,
     programs: F,
     _programs: std::marker::PhantomData<fn() -> M>,
 }
 
-impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
+/// The inbox's items not stepped, and the root's effects not made, when
+/// the reader came to its end, kept unreleased until the process ends:
+/// they hold elements, which the main thread does not release.
+struct Left<S: Served> {
+    items: Vec<Item<S>>,
+    effects: Vec<Effect<Element, S>>,
+}
+
+impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
     fn new((commands, messages): (OwnedHandle, OwnedHandle), programs: F) -> std::io::Result<Self> {
         let mta = Mta::join().map_err(std::io::Error::other)?;
         refuse_calls();
@@ -279,14 +411,19 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         let platform = WinPlatform::shared(mta, &hearing, CallsOnly);
         Ok(Self {
             port,
-            inbox,
             reader,
             writer,
             workers: BTreeMap::new(),
             ended: Vec::new(),
-            exits: BTreeMap::new(),
-            left: Vec::new(),
-            hearing,
+            left: Left {
+                items: Vec::new(),
+                effects: Vec::new(),
+            },
+            process: Process {
+                hearing,
+                inbox,
+                exits: BTreeMap::new(),
+            },
             platform,
             programs,
             _programs: std::marker::PhantomData,
@@ -294,23 +431,20 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     }
 
     /// Serves until the clean end.
-    fn serve<R: Root>(
+    fn serve<R: Root<Sent = S>>(
         mut self,
         mut root: R,
-        install: impl FnOnce(&Hearing) -> Result<Option<Hooks>, String>,
+        install: impl FnOnce(&Hearing<S::Heard>) -> Result<Option<Hooks>, String>,
     ) -> ! {
-        let hooks = match install(&self.hearing) {
+        let hooks = match install(&self.process.hearing) {
             Ok(hooks) => hooks,
             Err(error) => {
                 tracing::error!(%error, "the reader's hooks could not be installed");
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         };
-        let started = root
-            .start()
-            .into_iter()
-            .try_for_each(|effect| self.effect(effect));
-        let ending = match started {
+        let started = root.start();
+        let ending = match self.make(started) {
             Err(ending) => ending,
             Ok(()) => loop {
                 if let Err(ending) = self.turn(&mut root) {
@@ -322,7 +456,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     }
 
     /// Waits for one wake, and steps the root with what it brought.
-    fn turn<R: Root>(&mut self, root: &mut R) -> Result<(), Ending> {
+    fn turn<R: Root<Sent = S>>(&mut self, root: &mut R) -> Result<(), Ending> {
         let now = verbatim_process::clock::now_us();
         let timeout = root
             .next_due()
@@ -335,23 +469,20 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                     let input = match item {
                         Item::Completed(worker, outcome) => ShellInput::Completed(worker, outcome),
                         Item::Unstarted(worker, error) => {
-                            self.left.extend(items);
+                            self.left.items.extend(items);
                             return Err(Ending::WorkerUnstarted(worker, error));
                         }
-                        Item::Registered(registered) => ShellInput::Registered(registered),
-                        Item::Delivered(delivered) => ShellInput::Delivered(delivered),
-                        Item::Exited(key) => {
-                            // Its wait has called back, so its drop waits on
-                            // no more than that call's return.
-                            drop(self.exits.remove(&key));
-                            ShellInput::Exited(key)
+                        Item::Answered(answer) => {
+                            S::arrived(&mut self.process, &answer);
+                            ShellInput::Answered(answer)
                         }
+                        Item::Delivered(delivered) => ShellInput::Delivered(delivered),
                     };
                     if let Err(ending) = self.step(root, input) {
                         // What is left holds elements, which the root
                         // thread does not release: they are kept, unstepped,
                         // until the process ends, as the root's own are.
-                        self.left.extend(items);
+                        self.left.items.extend(items);
                         return Err(ending);
                     }
                 }
@@ -367,7 +498,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     /// Steps `Due` when the root's due has passed, so that no stream of
     /// other input holds it back: the replay steps a reader at its due in
     /// time order.
-    fn due_if_passed<R: Root>(&mut self, root: &mut R) -> Result<(), Ending> {
+    fn due_if_passed<R: Root<Sent = S>>(&mut self, root: &mut R) -> Result<(), Ending> {
         let now = verbatim_process::clock::now_us();
         if root.next_due().is_some_and(|due| due.0 <= now) {
             self.step(root, ShellInput::Due)?;
@@ -376,7 +507,11 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     }
 
     /// Takes a completion of the writer's or the reader's.
-    fn io<R: Root>(&mut self, root: &mut R, completion: &Completion) -> Result<(), Ending> {
+    fn io<R: Root<Sent = S>>(
+        &mut self,
+        root: &mut R,
+        completion: &Completion,
+    ) -> Result<(), Ending> {
         if self.writer.owns(completion) {
             return self
                 .writer
@@ -420,7 +555,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
 
     /// Steps the root with a frame of Core's, after its due if that has
     /// passed, and makes its effects in order.
-    fn message<R: Root>(&mut self, root: &mut R, body: &[u8]) -> Result<(), Ending> {
+    fn message<R: Root<Sent = S>>(&mut self, root: &mut R, body: &[u8]) -> Result<(), Ending> {
         self.due_if_passed(root)?;
         let now = Time(verbatim_process::clock::now_us());
         let parts = Parts { body, raw: None };
@@ -430,15 +565,16 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 Stop::Undecoded(Undecoded(error)) => Ending::Undecoded(error),
                 Stop::Ends(end) => Ending::Root(end),
             })?;
-        for effect in effects {
-            self.effect(effect)?;
-        }
-        Ok(())
+        self.make(effects)
     }
 
     /// Steps the root with `input`, after its due if that has passed, and
     /// makes its effects in order.
-    fn step<R: Root>(&mut self, root: &mut R, input: ShellInput) -> Result<(), Ending> {
+    fn step<R: Root<Sent = S>>(
+        &mut self,
+        root: &mut R,
+        input: ShellInput<S>,
+    ) -> Result<(), Ending> {
         if !matches!(input, ShellInput::Due) {
             self.due_if_passed(root)?;
         }
@@ -446,13 +582,23 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         let effects = root
             .step(input, now, &mut self.platform)
             .map_err(Ending::Root)?;
-        for effect in effects {
-            self.effect(effect)?;
+        self.make(effects)
+    }
+
+    /// Makes `effects` in order; at one that ends the reader, the rest are
+    /// kept unmade, never dropped on this thread.
+    fn make(&mut self, effects: Vec<Effect<Element, S>>) -> Result<(), Ending> {
+        let mut effects = effects.into_iter();
+        while let Some(effect) = effects.next() {
+            if let Err(ending) = self.effect(effect) {
+                self.left.effects.extend(effects);
+                return Err(ending);
+            }
         }
         Ok(())
     }
 
-    fn effect<S: serde::Serialize>(&mut self, effect: Effect<Element, S>) -> Result<(), Ending> {
+    fn effect(&mut self, effect: Effect<Element, S>) -> Result<(), Ending> {
         match effect {
             Effect::Send(answer) => {
                 let frame = encode(&answer).map_err(Ending::WriteFailed)?;
@@ -467,15 +613,19 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 let Some(live) = self.workers.get(&posted.worker()) else {
                     defect("a job for a worker the shell has no channel for");
                 };
-                if live.jobs.send(ToWorker::Job(job, names)).is_err() {
-                    defect("a job for a worker whose thread has ended");
+                if let Err(unsent) = live.jobs.send(ToWorker::Job(job, names)) {
+                    defect_holding(unsent, "a job for a worker whose thread has ended");
                 }
             }
             Effect::End(id, outcome) => {
                 let Some(live) = self.workers.remove(&id) else {
                     defect("the end of a worker the shell has no channel for");
                 };
-                let _ = live.jobs.send(ToWorker::End(outcome));
+                // A worker's thread ends only at its end, or at a panic,
+                // which ends the process.
+                if let Err(unsent) = live.jobs.send(ToWorker::End(outcome)) {
+                    defect_holding(unsent, "the end of a worker whose thread has ended");
+                }
                 self.ended.push(live.join);
                 self.join_finished();
             }
@@ -483,16 +633,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 Some(live) => live.lease = Leased::Dropped,
                 None => defect("the abandonment of a worker the shell has no channel for"),
             },
-            Effect::Await(run) => self.await_exit(run),
-            Effect::Register(registering) => {
-                let inbox = self.inbox.clone();
-                events::register(&self.hearing, registering, move |registered| {
-                    // The main thread may have ended, which steps nothing
-                    // more.
-                    let _ = inbox.send(Item::Registered(registered));
-                });
-            }
-            Effect::Unregister(number) => events::unregister(number),
+            Effect::Own(asks) => S::ask(&mut self.process, asks),
             Effect::ReleaseOnRegistration(elements) => events::release(elements),
             Effect::Log(what) => tracing::debug!(what, "the root dropped something"),
             Effect::Defect(what) => {
@@ -500,49 +641,6 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             }
         }
         Ok(())
-    }
-
-    /// Tells the root when `run`'s process exits: at once for one that has,
-    /// or whose id names a later process now; otherwise by a wait on
-    /// Windows' thread pool, which posts the exit to the inbox.
-    fn await_exit(&mut self, run: ProcessRun) {
-        let exiting = match open_to_wait(run.pid.0, run.created) {
-            Opened::Running(exiting) => exiting,
-            Opened::Exited => {
-                let _ = self.inbox.send(Item::Exited(run));
-                return;
-            }
-            Opened::Refused => {
-                tracing::debug!(
-                    pid = run.pid.0,
-                    "a process to wait for cannot be opened now"
-                );
-                return;
-            }
-            // It may run, so its exit is not told; it is not waited on.
-            Opened::Failed(error) => {
-                tracing::warn!(pid = run.pid.0, %error,
-                    "a process to wait for could not be opened");
-                return;
-            }
-        };
-        let inbox = self.inbox.clone();
-        match ExitWait::start(exiting, move || {
-            let _ = inbox.send(Item::Exited(run));
-        }) {
-            Ok(wait) => {
-                // The root awaits each run once, while it is watched, so a
-                // run already waited on is a defect of the root's.
-                if self.exits.insert(run, wait).is_some() {
-                    tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
-                        "a run already waited on was awaited again");
-                }
-            }
-            // A failure of Windows' pool, such as no memory, outside
-            // Verbatim's code: the run's exit is not told.
-            Err(error) => tracing::warn!(pid = run.pid.0, %error,
-                "a process's exit cannot be waited for"),
-        }
     }
 
     /// Joins each ended worker's thread that has finished, which does not
@@ -561,7 +659,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     fn start(&mut self, id: WorkerId) {
         let (lease, leased) = Lease::new();
         let (jobs, taken) = mpsc::channel();
-        let inbox = self.inbox.clone();
+        let inbox = self.process.inbox.clone();
         let done = move |worker, done| {
             let _ = inbox.send(match done {
                 Done::Ran(outcome) => Item::Completed(worker, outcome),
@@ -599,7 +697,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         }
         Registration::close_every_key();
         drop(hooks);
-        drop(std::mem::take(&mut self.exits));
+        drop(std::mem::take(&mut self.process.exits));
         end_without_detach(code)
     }
 }
@@ -662,7 +760,9 @@ mod tests {
 
     use super::{Ending, Item, Parts, Root, Shell, ShellInput, Stop, Undecoded, exit_code};
     use crate::platform::{CallsOnly, Element, WinPlatform};
+    use verbatim_model::peer::FromListener;
     use verbatim_reader_rules_rewrite::crew::WorkerId;
+    use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 
     /// A root whose due has passed until it is stepped with `Due`, which
     /// writes down each input's kind.
@@ -672,29 +772,29 @@ mod tests {
     }
 
     impl Root for Overdue {
-        type Sent = ();
+        type Sent = FromListener;
 
         fn message(
             &mut self,
             _: Parts<'_>,
             _: Time,
             _: &mut WinPlatform<CallsOnly>,
-        ) -> Result<Vec<Effect<Element, ()>>, Stop> {
+        ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
             self.stepped.push("other");
             Ok(Vec::new())
         }
 
         fn step(
             &mut self,
-            input: ShellInput,
+            input: ShellInput<FromListener>,
             _: Time,
             _: &mut WinPlatform<CallsOnly>,
-        ) -> Result<Vec<Effect<Element, ()>>, ReaderEnd> {
+        ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
             self.stepped.push(match input {
                 ShellInput::Due => "due",
-                ShellInput::Exited(_) => "exited",
+                ShellInput::Answered(ListenerAnswer::Exited(_)) => "exited",
                 ShellInput::Completed(..)
-                | ShellInput::Registered(_)
+                | ShellInput::Answered(ListenerAnswer::Registered(_))
                 | ShellInput::Delivered(_) => "other",
             });
             Ok(Vec::new())
@@ -718,7 +818,11 @@ mod tests {
                 pid: Pid(4),
                 created: 1,
             };
-            shell.inbox.send(Item::Exited(run)).expect("queued");
+            shell
+                .process
+                .inbox
+                .send(Item::Answered(ListenerAnswer::Exited(run)))
+                .expect("queued");
             let mut root = Overdue::default();
             while !root.stepped.contains(&"exited") {
                 shell.turn(&mut root).expect("a turn");
@@ -737,7 +841,7 @@ mod tests {
     }
 
     impl Root for Counting {
-        type Sent = ();
+        type Sent = FromListener;
 
         /// Takes only the frame `ok`.
         fn message(
@@ -745,7 +849,7 @@ mod tests {
             parts: Parts<'_>,
             _: Time,
             _: &mut WinPlatform<CallsOnly>,
-        ) -> Result<Vec<Effect<Element, ()>>, Stop> {
+        ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
             if parts.body != b"ok" {
                 return Err(Stop::Undecoded(Undecoded("not ok".to_owned())));
             }
@@ -755,10 +859,10 @@ mod tests {
 
         fn step(
             &mut self,
-            _: ShellInput,
+            _: ShellInput<FromListener>,
             _: Time,
             _: &mut WinPlatform<CallsOnly>,
-        ) -> Result<Vec<Effect<Element, ()>>, ReaderEnd> {
+        ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
             self.stepped += 1;
             Ok(Vec::new())
         }
@@ -816,19 +920,23 @@ mod tests {
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
             let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
             let unstarted = Item::Unstarted(WorkerId::mint(3), "no apartment".to_owned());
-            shell.inbox.send(unstarted).expect("queued");
+            shell.process.inbox.send(unstarted).expect("queued");
             let run = ProcessRun {
                 pid: Pid(4),
                 created: 1,
             };
-            shell.inbox.send(Item::Exited(run)).expect("queued");
+            shell
+                .process
+                .inbox
+                .send(Item::Answered(ListenerAnswer::Exited(run)))
+                .expect("queued");
             let mut root = Counting::default();
             let ending = loop {
                 if let Err(ending) = shell.turn(&mut root) {
                     break ending;
                 }
             };
-            (ending, root.stepped, shell.left.len())
+            (ending, root.stepped, shell.left.items.len())
         })
         .join()
         .expect("the shell's thread");

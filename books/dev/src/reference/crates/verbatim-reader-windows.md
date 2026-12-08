@@ -98,9 +98,16 @@ UI Automation core and compares the program's `Raw` with the calls'.
 
 ## Callbacks and hooks
 
-The `events` module holds what Windows' callbacks give a root, as
-`Delivered`: an event of the desktop, or an event of a followed element
-with its nearest window's facts. Each UI Automation
+The `events` module holds what Windows' callbacks give a root, each
+reader's own kind (`shell::Served::Heard`): the listener's an event of the
+desktop, and an outpost's an event of a followed element with its nearest
+window's facts (`FollowHeard`). The shell is typed by the root's role
+(`Served`), which makes what only that reader asks the process: the
+listener's desktop registration and exit waits, and an outpost's follow
+registrations. The main thread drops no element: at an effect that ends the
+reader, the effects after it, and the inbox's items, are kept unreleased
+until the process ends; a job or an end that cannot reach its worker ends
+the process at a defect with it held. Each UI Automation
 handler builds what it heard with the shared builder
 (`verbatim_reader_rules_rewrite::event`) on its callback thread, with a
 platform made for the call from the shared client, and hands it to the root;

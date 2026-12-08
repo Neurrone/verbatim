@@ -93,6 +93,28 @@ fn property(id: i32) -> String {
 thread_local! {
     /// How many element references have been released on this thread.
     static RELEASED: Cell<u64> = const { Cell::new(0) };
+    /// How many elements in transit were dropped on their way on this
+    /// thread ([`WorldPlatform::stray`]).
+    static STRAYED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Runs `run`, checking that it drops no element in transit on its way: the
+/// test hook of [`crate::platform::Transit`]'s drop, which a root's step
+/// ([`stepping`]) and the bench's workers and registration thread are run
+/// under. A test's end drops what its reader holds, as a reader's process
+/// ends without releasing anything, and is not checked.
+///
+/// # Panics
+///
+/// When it dropped one.
+#[track_caller]
+pub fn unstrayed<T>(run: impl FnOnce() -> T) -> T {
+    let before = STRAYED.get();
+    let ran = run();
+    // The count is modular by intent: only its change is read.
+    let strayed = STRAYED.get().wrapping_sub(before);
+    assert_eq!(strayed, 0, "elements in transit were dropped on their way");
+    ran
 }
 
 /// Steps a root, on whose thread no element reference may be let go: a
@@ -101,10 +123,11 @@ thread_local! {
 ///
 /// # Panics
 ///
-/// When the step released one.
+/// When the step released one, or dropped one in transit.
+#[track_caller]
 pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
     let before = RELEASED.get();
-    let stepped = step();
+    let stepped = unstrayed(step);
     // The count is modular by intent: only its change is read.
     let released = RELEASED.get().wrapping_sub(before);
     assert_eq!(released, 0, "elements were released on the main thread");
@@ -340,6 +363,14 @@ impl Platform for WorldPlatform {
     type Element = Element;
     type Range = Range;
     type Object = Object;
+
+    /// Counts the stray for [`unstrayed`], and keeps its reference, as the
+    /// world has no registration thread to release it on.
+    fn stray(element: Element) {
+        // The count is modular by intent: only whether it moved is read.
+        STRAYED.set(STRAYED.get().wrapping_add(1));
+        std::mem::forget(element);
+    }
 
     fn now(&mut self) -> Time {
         Time(self.now.0)

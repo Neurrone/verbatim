@@ -235,6 +235,11 @@ pub trait Platform: Sized {
     /// An MSAA object.
     type Object: Clone + Debug;
 
+    /// Takes an element dropped in transit rather than arrived
+    /// ([`Transit`]): a defect, which it reports, and it releases the
+    /// element on a thread that may block, never the dropping one.
+    fn stray(element: Self::Element);
+
     /// The time now.
     fn now(&mut self) -> Time;
 
@@ -370,17 +375,107 @@ pub trait Platform: Sized {
 /// makes its calls: the worker that takes it into its arena, or the
 /// registration thread that registers on it or releases it. A root is
 /// generic over its elements, so it passes one on and makes no call on it.
-#[derive(Clone, Debug)]
-pub struct Transit<E>(E);
+///
+/// Its ways out are [`Transit::arrive`], on the thread that makes its calls,
+/// and the registration thread's release, which arrives it there. A drop
+/// anywhere else would release the element on the dropping thread, which
+/// may be one that must not block: it is a defect, which the drop hands to
+/// its platform's [`Platform::stray`], which reports it and releases the
+/// element on a thread that may block.
+pub struct Transit<E> {
+    /// The element, until it arrives or strays: only [`Transit::arrive`]
+    /// and the drop take it, and each ends the transit.
+    element: Option<E>,
+    /// Where it goes when dropped on its way: its platform's.
+    stray: fn(E),
+}
 
 impl<E> Transit<E> {
-    /// Puts an element on its way.
-    pub const fn of(element: E) -> Self {
-        Self(element)
+    /// Puts an element of platform `P` on its way.
+    pub const fn of<P: Platform<Element = E>>(element: E) -> Self {
+        Self {
+            element: Some(element),
+            stray: P::stray,
+        }
+    }
+
+    /// An element on its way that strays to `stray`, for a unit test whose
+    /// elements are no platform's.
+    #[cfg(test)]
+    pub(crate) const fn straying(element: E, stray: fn(E)) -> Self {
+        Self {
+            element: Some(element),
+            stray,
+        }
     }
 
     /// The element, on the thread that makes its calls.
-    pub fn arrive(self) -> E {
-        self.0
+    ///
+    /// # Panics
+    ///
+    /// Never: the element is taken only here and at the drop, each of which
+    /// ends the transit.
+    #[expect(
+        clippy::expect_used,
+        reason = "only this and the drop take the element, and each ends the transit"
+    )]
+    pub fn arrive(mut self) -> E {
+        self.element.take().expect("an element in transit")
+    }
+}
+
+impl<E> Drop for Transit<E> {
+    fn drop(&mut self) {
+        if let Some(element) = self.element.take() {
+            (self.stray)(element);
+        }
+    }
+}
+
+impl<E: Clone> Clone for Transit<E> {
+    fn clone(&self) -> Self {
+        Self {
+            element: self.element.clone(),
+            stray: self.stray,
+        }
+    }
+}
+
+impl<E: Debug> Debug for Transit<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut tuple = formatter.debug_tuple("Transit");
+        if let Some(element) = &self.element {
+            tuple.field(element);
+        }
+        tuple.finish()
+    }
+}
+
+#[cfg(test)]
+mod transit_tests {
+    use std::cell::RefCell;
+
+    use super::Transit;
+
+    thread_local! {
+        static STRAYED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn stray(element: String) {
+        STRAYED.with_borrow_mut(|strayed| strayed.push(element));
+    }
+
+    /// An element arrived does not stray; one dropped on its way, or a copy
+    /// dropped beside the one arrived, strays to its platform's way.
+    #[test]
+    fn only_a_transit_dropped_on_its_way_strays() {
+        let arrived = Transit::straying("arrived".to_owned(), stray).arrive();
+        assert_eq!(arrived, "arrived");
+        let copied = Transit::straying("copied".to_owned(), stray);
+        assert_eq!(copied.clone().arrive(), "copied");
+        drop(copied);
+        drop(Transit::straying("dropped".to_owned(), stray));
+        let strayed = STRAYED.with_borrow_mut(std::mem::take);
+        assert_eq!(strayed, ["copied", "dropped"]);
     }
 }

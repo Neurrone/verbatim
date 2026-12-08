@@ -2,14 +2,16 @@
 //! slot in order. It alone knows where a request's job is.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::fmt::Debug;
 
 use verbatim_model::peer::batch::MOST_ABANDONED;
-use verbatim_model::peer::{CancelReason, RequestNumber};
+use verbatim_model::peer::{CancelReason, FromListener, RequestNumber};
 
 use crate::arena::Names;
 use crate::event::EventCheck;
 use crate::platform::Transit;
 use crate::reader::Effect;
+use crate::role::Role;
 use crate::run::Run;
 use crate::worker::{Job, Outcome};
 
@@ -52,30 +54,30 @@ enum Stage {
 }
 
 #[derive(Debug)]
-struct Post<E> {
+struct Post<E: Debug, M: Role> {
     worker: WorkerId,
     stage: Stage,
-    jobs: VecDeque<Job<E>>,
+    jobs: VecDeque<Job<E, M>>,
     /// Whether its worker ends once its jobs are done.
     closing: bool,
 }
 
-/// A reader's workers.
+/// A reader's workers, of a reader whose role is `M`.
 #[derive(Debug)]
-pub struct Crew<E, M> {
+pub struct Crew<E: Debug, M: Role> {
     /// How many workers of a slot may be abandoned, for a reader of many
     /// applications, which one of them must not end. `None` for a reader
     /// that Core replaces once it has abandoned [`MOST_ABANDONED`].
     pub most_abandoned: Option<usize>,
     next: u64,
     /// The slots that have a worker.
-    posts: BTreeMap<Slot, Post<E>>,
+    posts: BTreeMap<Slot, Post<E, M>>,
     /// Those whose calls have not returned, with the slots they were at.
     abandoned: BTreeMap<WorkerId, Slot>,
     pub(crate) effects: Vec<Effect<E, M>>,
 }
 
-impl<E, M> Default for Crew<E, M> {
+impl<E: Debug, M: Role> Default for Crew<E, M> {
     fn default() -> Self {
         Self {
             most_abandoned: None,
@@ -87,15 +89,15 @@ impl<E, M> Default for Crew<E, M> {
     }
 }
 
-const fn request<E>(job: &Job<E>) -> Option<RequestNumber> {
+fn request<E: Debug, M: Role>(job: &Job<E, M>) -> Option<RequestNumber> {
     match job {
-        Job::Steps(run) | Job::Look(run, _) => Some(run.number),
-        Job::Open(opening) => Some(opening.number),
-        _ => None,
+        Job::Steps(run) => Some(run.number),
+        Job::Own(own) => M::request(own),
+        Job::Release(..) => None,
     }
 }
 
-impl<E, M> Crew<E, M> {
+impl<E: Debug, M: Role> Crew<E, M> {
     fn start(&mut self) -> WorkerId {
         let worker = WorkerId::mint(self.next);
         // Each worker's number is unique: a u64 counted once per worker
@@ -138,7 +140,7 @@ impl<E, M> Crew<E, M> {
 
     /// Gives a slot a job, the rest of a batch that has begun before the
     /// others. One whose worker has ended gets another for it.
-    pub fn give(&mut self, slot: Slot, job: Job<E>) {
+    pub fn give(&mut self, slot: Slot, job: Job<E, M>) {
         if !self.posts.contains_key(&slot) {
             let worker = self.start();
             self.man(slot, worker, true);
@@ -150,25 +152,6 @@ impl<E, M> Crew<E, M> {
                 post.jobs.push_back(job);
             }
         }
-    }
-
-    /// Gives a slot the calls of an event, in place of those that wait of an
-    /// event it replaces.
-    pub fn check(&mut self, slot: Slot, check: EventCheck<E>) {
-        let key = check.merge_key();
-        if key.is_some() {
-            let jobs = self.posts.get_mut(&slot).map(|post| &mut post.jobs);
-            let older = jobs.and_then(|jobs| {
-                let older =
-                    |job: &Job<E>| matches!(job, Job::Check(older) if older.merge_key() == key);
-                let place = jobs.iter().position(older)?;
-                jobs.remove(place)
-            });
-            if let Some(Job::Check(older)) = older {
-                self.release(slot, vec![older.element]);
-            }
-        }
-        self.give(slot, Job::Check(Box::new(check)));
     }
 
     /// Releases elements no one keeps.
@@ -218,10 +201,15 @@ impl<E, M> Crew<E, M> {
             let place = jobs.position(|job| request(job) == Some(number))?;
             Some((*slot, post.jobs.remove(place)))
         })?;
-        // A job taken back before it ran: a follow's opening holds nothing
-        // yet.
+        // A job taken back before it ran, which only a request's is: its
+        // batch is discarded.
         if let Some(job) = waiting {
-            if let Job::Steps(run) | Job::Look(run, _) = job {
+            let run = match job {
+                Job::Steps(run) => Some(run),
+                Job::Own(own) => M::taken_back(own),
+                Job::Release(..) => None,
+            };
+            if let Some(run) = run {
                 self.discard(slot, run);
             }
             return None;
@@ -266,8 +254,8 @@ impl<E, M> Crew<E, M> {
     pub fn completed(
         &mut self,
         worker: WorkerId,
-        outcome: Outcome<E>,
-    ) -> Option<(Slot, Outcome<E>)> {
+        outcome: Outcome<E, M>,
+    ) -> Option<(Slot, Outcome<E, M>)> {
         let mut posts = self.posts.iter_mut();
         let Some((slot, post)) = posts.find(|(_, post)| post.worker == worker) else {
             self.abandoned.remove(&worker);
@@ -289,7 +277,7 @@ impl<E, M> Crew<E, M> {
 
     /// Gives each idle worker its next job, with what `names` says it is
     /// lent.
-    pub(crate) fn dispatch(&mut self, names: impl Fn(&Job<E>) -> Names<E>) {
+    pub(crate) fn dispatch(&mut self, names: impl Fn(&Job<E, M>) -> Names<E>) {
         let effects = &mut self.effects;
         self.posts.retain(|_, post| {
             if post.stage != Stage::Idle {
@@ -305,5 +293,27 @@ impl<E, M> Crew<E, M> {
             }
             true
         });
+    }
+}
+
+impl<E: Debug> Crew<E, FromListener> {
+    /// Gives a slot the calls of an event, in place of those that wait of an
+    /// event it replaces.
+    pub fn check(&mut self, slot: Slot, check: EventCheck<E>) {
+        let key = check.merge_key();
+        if key.is_some() {
+            let jobs = self.posts.get_mut(&slot).map(|post| &mut post.jobs);
+            let older = jobs.and_then(|jobs| {
+                let older = |job: &Job<E, FromListener>| {
+                    matches!(job, Job::Own(older) if older.merge_key() == key)
+                };
+                let place = jobs.iter().position(older)?;
+                jobs.remove(place)
+            });
+            if let Some(Job::Own(older)) = older {
+                self.release(slot, vec![older.element]);
+            }
+        }
+        self.give(slot, Job::Own(Box::new(check)));
     }
 }

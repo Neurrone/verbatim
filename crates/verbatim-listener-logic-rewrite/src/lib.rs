@@ -25,6 +25,7 @@
 mod foreground;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
@@ -41,9 +42,9 @@ use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
     About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
 };
-use verbatim_reader_rules_rewrite::platform::{CallError, Transit};
+use verbatim_reader_rules_rewrite::platform::{Call, CallError, Transit};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
-use verbatim_reader_rules_rewrite::registration::{Registered, Registering};
+use verbatim_reader_rules_rewrite::role::ListenerAsks;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
@@ -56,13 +57,13 @@ const MOST_ABANDONED_EACH: usize = 2;
 
 /// What the listener takes.
 #[derive(Debug)]
-pub enum Input<E> {
+pub enum Input<E: Debug> {
     /// A message from Core.
     Core(ToListener),
     /// What a worker's job gave.
-    Completed(WorkerId, Outcome<E>),
+    Completed(WorkerId, Outcome<E, FromListener>),
     /// Whether a registration was made.
-    Registered(Registered),
+    Registered(Call<()>),
     /// An event.
     Heard(Heard<E>),
     /// A watched run exited, or was gone as its watch opened.
@@ -129,7 +130,7 @@ fn unreachable(run: &Run) -> Ending<verbatim_model::peer::batch::Results> {
 /// The listener's root: always listening, from its start to its end
 /// (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
-pub struct Listener<E> {
+pub struct Listener<E: Debug> {
     reader: Reader<E, FromListener>,
     /// The processes whose events and programs are never told, from the
     /// launch line, the same for the whole run (change 5).
@@ -210,7 +211,7 @@ const fn hang_tested(kind: EventKind) -> bool {
     )
 }
 
-impl<E: Clone> Listener<E> {
+impl<E: Clone + Debug> Listener<E> {
     /// A listener that never tells of the processes `ignored`, its launch
     /// line's `--ignore-pids`, with what it does at its start: it has its
     /// desktop handlers registered before it answers anything, the
@@ -220,7 +221,7 @@ impl<E: Clone> Listener<E> {
     pub fn new(ignored: BTreeSet<Pid>) -> (Self, Vec<Effect<E, FromListener>>) {
         let mut reader = Reader::default();
         reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
-        reader.effect(Effect::Register(Registering::Desktop));
+        reader.effect(Effect::Own(ListenerAsks::RegisterDesktop));
         let mut listener = Self {
             reader,
             ignored,
@@ -254,14 +255,9 @@ impl<E: Clone> Listener<E> {
                     self.completed(slot, outcome, now);
                 }
             }
-            Input::Registered(Registered::Desktop(Ok(()))) => self.registered(),
-            Input::Registered(Registered::Desktop(Err(
-                CallError::Gone | CallError::Failed | CallError::Refused,
-            ))) => return Err(StartFailed),
-            // An outpost's: the listener registers no follow.
-            Input::Registered(Registered::Follow(..)) => {
-                let outposts = "a follow's registration";
-                self.reader.effect(Effect::Defect(outposts));
+            Input::Registered(Ok(())) => self.registered(),
+            Input::Registered(Err(CallError::Gone | CallError::Failed | CallError::Refused)) => {
+                return Err(StartFailed);
             }
             Input::Heard(heard) => self.heard(heard, now),
             Input::Exited(process) => self.exited(process),
@@ -329,7 +325,7 @@ impl<E: Clone> Listener<E> {
                 for run in runs.iter() {
                     // A second watch of a run does nothing.
                     if self.watched.insert(*run) {
-                        self.reader.effect(Effect::Await(*run));
+                        self.reader.effect(Effect::Own(ListenerAsks::Await(*run)));
                     }
                 }
             }
@@ -405,15 +401,10 @@ impl<E: Clone> Listener<E> {
         }
     }
 
-    fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) {
+    fn completed(&mut self, slot: Slot, outcome: Outcome<E, FromListener>, now: Time) {
         match outcome {
             Outcome::Ran(run) => self.advance(slot, run),
-            Outcome::Checked(checked) => self.checked(slot, *checked, now),
-            // An outpost's: the listener gives no job that answers it.
-            Outcome::Opened(..) => {
-                let outposts = "an outpost's outcome";
-                self.reader.effect(Effect::Defect(outposts));
-            }
+            Outcome::Own(checked) => self.checked(slot, *checked, now),
             Outcome::Done => {}
         }
     }

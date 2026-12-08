@@ -41,7 +41,7 @@ checks.
   after it until the window is, for 20 ms at most (`Pending`). Each is then told
   with what is in front as it is released. UI Automation events are not held.
 - It listens from its start: `Listener::new` asks the registration thread
-  for the desktop's registration (`Effect::Register`), and takes the
+  for the desktop's registration (`ListenerAsks::RegisterDesktop`), and takes the
   processes it ignores, from its launch line. A `SetFilters` is answered
   `FiltersSet` once that registration is made, and changes which events it
   tells; programs, exits and destructions are told whatever the filters. A
