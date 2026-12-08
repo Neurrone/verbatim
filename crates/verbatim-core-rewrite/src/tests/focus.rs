@@ -609,7 +609,9 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
 fn other_run() -> ProcessRun {
     match OTHER {
         Peer::Outpost(run) => run,
-        Peer::Listener => panic!("the other application has an outpost"),
+        Peer::Listener | Peer::UnassignedOutpost => {
+            panic!("the other application has an outpost")
+        }
     }
 }
 
@@ -719,6 +721,7 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
         let serves: &[&str] = match ends {
             Peer::Listener => &["launch Listener"],
             Peer::Outpost(_) => &["open 50", "launch Outpost"],
+            Peer::UnassignedOutpost => panic!("no outpost of the pool runs"),
         };
         let passed = rig.pass(std::time::Duration::ZERO);
         assert_eq!(passed, serves, "{ends:?}");

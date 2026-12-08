@@ -15,6 +15,7 @@ mod keys;
 mod kinds;
 mod msaa;
 mod peers;
+mod pool;
 mod programs;
 mod pump;
 mod queue;
@@ -67,6 +68,16 @@ const CHILD: Pid = Pid(1000);
 /// The integrity level Core's shell reads of every program.
 const INTEGRITY: u32 = 0x2000;
 
+/// Core's own process, whose outpost runs from its start.
+const OWN: ProcessRun = ProcessRun {
+    pid: Pid(7),
+    created: 1,
+};
+
+/// A listener up has Core's own process watched, the one program Core
+/// knows from its start (`docs/design/protocol.md`, change 4).
+const WATCHES_OWN: &str = "watch Listener 7 created 1";
+
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(fixtures::RUN);
 const OTHER: Peer = Peer::Outpost(ProcessRun {
@@ -108,6 +119,11 @@ struct Rig {
     /// The children whose exit the shell does not step by itself once their
     /// pipe is closed.
     lingering: BTreeSet<PeerGeneration>,
+    /// The outposts launched with no program, whose launch the shell steps
+    /// by itself unless `hold_pool`.
+    pooled: BTreeSet<PeerGeneration>,
+    /// Whether the shell leaves the pool's launches unstepped.
+    hold_pool: bool,
     /// What the last batch sent names, and the window it is judged by.
     named: Vec<Id>,
     judged: Option<WindowHandle>,
@@ -134,9 +150,40 @@ struct Rig {
 }
 
 impl Rig {
+    /// Core as it starts, whose shell finds its own program gone as it
+    /// opens it, so that no outpost of its own runs and it keeps no outposts
+    /// with no program: the tests of anything but the pool and readiness
+    /// see only the children they run.
     fn new() -> Self {
-        let mut rig = Self {
-            driver: Driver::new(Time(0), &ReaderSettings::default()),
+        let mut rig = Self::starting();
+        rig.unopenable.insert(OWN.pid.0);
+        let did = ["launch Listener", "open 7"];
+        assert_eq!(rig.step(Input::Time), did);
+        let own = Decision::Ended(Peer::Outpost(OWN), PeerGeneration(fixtures::request(3)));
+        assert_eq!(std::mem::take(&mut rig.decisions), [own]);
+        rig
+    }
+
+    /// Core as it starts, its own outpost and its two outposts with no
+    /// program up, each ready as it is launched.
+    fn pooled() -> Self {
+        let mut rig = Self::starting();
+        let did = [
+            "launch Listener",
+            "open 7",
+            "launch Outpost",
+            "assign 7",
+            "launch Outpost",
+            "launch Outpost",
+        ];
+        assert_eq!(rig.step(Input::Time), did);
+        assert_eq!(rig.driver.pool(), (2, 2));
+        rig
+    }
+
+    fn starting() -> Self {
+        Self {
+            driver: Driver::new(Time(0), &ReaderSettings::default(), OWN),
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),
@@ -153,6 +200,8 @@ impl Rig {
             shell: VecDeque::new(),
             unopenable: BTreeSet::new(),
             lingering: BTreeSet::new(),
+            pooled: BTreeSet::new(),
+            hold_pool: false,
             named: Vec::new(),
             judged: None,
             deadlines: Vec::new(),
@@ -165,10 +214,7 @@ impl Rig {
             stalled: false,
             fence: KeySeq::NONE_YET,
             front: None,
-        };
-        let did = ["launch Listener"];
-        assert_eq!(rig.step(Input::Time), did);
-        rig
+        }
     }
 
     /// What the step under way did.
@@ -296,7 +342,7 @@ impl Rig {
             | Effect::Launch(..)
             | Effect::Open(..)
             | Effect::EndChild(_)) => self.child(effect),
-            Effect::Cut => "cut".to_owned(),
+            Effect::Cut | Effect::Ready => format!("{effect:?}").to_lowercase(),
             Effect::Cull(utterances) => culled(&utterances),
             Effect::Profiles(stack) => profiles(&stack),
             Effect::Say(_, fence, speech) => {
@@ -349,13 +395,14 @@ impl Rig {
     }
 
     fn name(&self, generation: PeerGeneration) -> String {
-        let peers = [Peer::Listener, APP, OTHER];
+        let peers = [Peer::Listener, APP, OTHER, Peer::Outpost(OWN)];
         let peer = peers
             .into_iter()
             .find(|peer| self.driver.serving(*peer) == Some(generation));
         match peer {
             Some(Peer::Outpost(run)) => run.pid.0.to_string(),
             Some(peer) => format!("{peer:?}"),
+            None if self.pooled.contains(&generation) => "unassigned".to_owned(),
             None => "gone".to_owned(),
         }
     }
@@ -372,7 +419,17 @@ impl Rig {
                 }
                 format!("close {}", self.name(peer))
             }
-            Effect::Launch(_, kind) => format!("launch {kind:?}"),
+            Effect::Launch(generation, kind) => {
+                let own = self.driver.serving(Peer::Outpost(OWN)) == Some(generation);
+                let pooled = self.driver.pooled(generation);
+                if pooled {
+                    self.pooled.insert(generation);
+                }
+                if own || (pooled && !self.hold_pool) {
+                    self.shell.push_back(Input::Launched(generation, CHILD));
+                }
+                format!("launch {kind:?}")
+            }
             Effect::Open(generation, run) => {
                 let opened = if self.unopenable.contains(&run.pid.0) {
                     Input::Unopened(generation)
@@ -499,16 +556,32 @@ impl Rig {
     }
 
     /// Has Core's shell run `peer`, ready at once: an application's outpost
-    /// is opened, launched and assigned its program, and the listener,
-    /// launched at the start, opens its watch on the desktop, which only a
-    /// listener that answers no change of filters by itself shows.
+    /// is opened, launched and assigned its program, or given an outpost of
+    /// the pool, which is replaced; and the listener, launched at the start,
+    /// opens its watch on the desktop, which only a listener that answers
+    /// no change of filters by itself shows.
     #[track_caller]
     fn up(&mut self, peer: Peer) {
         self.doing(move |cx| cx.serve(peer));
-        let launched = Input::Launched(self.generation(peer), CHILD);
+        let generation = self.generation(peer);
+        if self.pooled.contains(&generation) {
+            let Peer::Outpost(run) = peer else {
+                panic!("only a program is given an outpost of the pool");
+            };
+            let pid = run.pid.0;
+            let taken = [
+                format!("open {pid}"),
+                format!("assign {pid}"),
+                "launch Outpost".to_owned(),
+            ];
+            assert_eq!(self.done(), taken);
+            return;
+        }
+        let launched = Input::Launched(generation, CHILD);
         self.run(launched);
         let did = self.done();
         match peer {
+            Peer::UnassignedOutpost => panic!("the pool's rule runs the pool"),
             Peer::Outpost(run) => {
                 let pid = run.pid.0;
                 let did_start = [
@@ -524,10 +597,11 @@ impl Rig {
                 let watch = [
                     format!("ask Listener Desktop {{ filters: {filters} }}"),
                     format!("ask Listener Filters({filters})"),
+                    WATCHES_OWN.to_owned(),
                 ];
                 assert_eq!(did, watch);
             }
-            Peer::Listener => did.nothing(),
+            Peer::Listener => assert_eq!(did, [WATCHES_OWN]),
         }
     }
 

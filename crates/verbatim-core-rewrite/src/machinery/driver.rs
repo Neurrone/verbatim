@@ -37,7 +37,7 @@ use super::kinds::Kind;
 use super::links::{
     self, AssignedOutpost, Bound, Child, ChildFacts, ChildKind, ChildState, Closing, Deadline,
     Delivered, Each, Ending, Generation, Halt, Integrity, Launch, Launched, Life, ListenerTold,
-    MOST_HELD, Names, Out, Owner, Peer, Posed, Unsent,
+    MOST_HELD, Names, Out, Owner, Peer, Posed, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, Running, WaitPoint, Waits};
@@ -98,6 +98,9 @@ pub enum Input {
     Unopened(PeerGeneration),
     /// A child's process exited, for this reason.
     Exited(PeerGeneration, ChildEnd),
+    /// The keyboard hook is installed, a fact of Core's readiness
+    /// (`docs/design/protocol.md`, change 2).
+    Hooked,
     /// A key was pressed, and this is what it comes to, found as it arrived
     /// ([`commands::resolve`](crate::commands::resolve)). A command's job
     /// owns the key if the hook held it.
@@ -185,6 +188,11 @@ pub enum Effect {
     AbandonWork(RequestNumber),
     /// Wake the driver once, at this time, and at no other.
     WakeAt(Option<Time>),
+    /// Core is ready, said once: its keyboard hook is installed, its
+    /// listener's first filters are set, its first focus is committed, and
+    /// Verbatim's own outpost and two unassigned outposts are up
+    /// (`docs/design/protocol.md`, change 2).
+    Ready,
     /// Log a decision.
     Log(Decision),
 }
@@ -324,12 +332,32 @@ pub(super) struct Shared {
     /// The profile stack the speech root was last told, which it starts
     /// with Core's own.
     told_stack: Stack,
+    /// Core's own process, whose outpost runs from Core's start.
+    own: ProcessRun,
+    /// Whether Core has said it is ready, and the facts of its readiness
+    /// that only an input gives.
+    readiness: Readiness,
     /// Whether what jobs have read is changed as each pumps.
     #[cfg(feature = "sim")]
     disturbs: bool,
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
+}
+
+/// How many outposts with no program Core keeps ready (ADR 0001, "Spare
+/// outposts").
+const POOL: usize = 2;
+
+/// Whether Core has said it is ready (`docs/design/protocol.md`, change 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Readiness {
+    /// Not yet: whether its keyboard hook is installed, and whether a
+    /// listener has answered its first filters. Its other facts are read
+    /// from Core's records as it is checked.
+    Waiting { hooked: bool, filtered: bool },
+    /// It has.
+    Said,
 }
 
 /// Which kind of request carries an item: what decides which items it may
@@ -463,9 +491,11 @@ impl std::fmt::Debug for Driver {
 }
 
 impl Driver {
-    /// Core as it starts, launching the listener.
+    /// Core as it starts, its own process `own`: it launches the listener,
+    /// and opens its own program's outpost, which is recorded as any other
+    /// (`docs/design/protocol.md`, changes 2 and 4).
     #[must_use]
-    pub fn new(now: Time, settings: &ReaderSettings) -> Self {
+    pub fn new(now: Time, settings: &ReaderSettings, own: ProcessRun) -> Self {
         let (notice, notices) = channel();
         let core = Core::new(now, Timers::new(notice), settings);
         // The speech root starts with the stack Core starts with.
@@ -477,12 +507,21 @@ impl Driver {
             wake_at: None,
             effects: Vec::new(),
             told_stack,
+            own,
+            readiness: Readiness::Waiting {
+                hooked: false,
+                filtered: false,
+            },
             #[cfg(feature = "sim")]
             disturbs: false,
             #[cfg(feature = "sim")]
             calls: 0,
         };
+        shared.core.peers.served(Peer::UnassignedOutpost, now);
         shared.run_peer(Peer::Listener);
+        let recorded = applications::Job(applications::Told::Started(ProcessKey::Run(own)));
+        shared.queue(recorded.into());
+        shared.run_peer(Peer::Outpost(own));
         Self {
             cx: Cx::new(Rc::new(RefCell::new(shared))),
             jobs: Vec::new(),
@@ -507,8 +546,21 @@ impl Driver {
     pub fn integrity(&self, run: ProcessRun) -> Option<Integrity> {
         match self.core().links.facts(Peer::Outpost(run))? {
             ChildFacts::Assigned(outpost) => Some(outpost.integrity()),
-            ChildFacts::Listener(_) => None,
+            ChildFacts::Listener(_) | ChildFacts::Unassigned(_) => None,
         }
+    }
+
+    /// Whether the child of `generation` is an outpost with no program.
+    #[cfg(test)]
+    pub(crate) fn pooled(&self, generation: PeerGeneration) -> bool {
+        self.core().links.pooled(generation)
+    }
+
+    /// How many outposts with no program Core holds, in any state, and how
+    /// many of them are up.
+    #[must_use]
+    pub fn pool(&self) -> (usize, usize) {
+        self.core().links.pool()
     }
 
     /// How many of Core's children are starting or ending, which the
@@ -623,6 +675,11 @@ impl Shared {
             Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
             Input::Unopened(generation) => self.unopened(generation),
             Input::Exited(generation, end) => self.exited(generation, end),
+            Input::Hooked => {
+                if let Readiness::Waiting { hooked, .. } = &mut self.readiness {
+                    *hooked = true;
+                }
+            }
             Input::Pressed(press, job) => self.pressed(press, job),
             Input::Deferred { stroke, pressed } => {
                 let sent = self.core.keys.defer(stroke, pressed);
@@ -1060,7 +1117,11 @@ impl Shared {
                 self.log(Decision::WatchEnded(number, how));
             }
             Owner::Ping(probed) => self.judge(probed, ending),
-            Owner::Filters(_) if changed(&ending) => {}
+            Owner::Filters(_) if changed(&ending) => {
+                if let Readiness::Waiting { filtered, .. } = &mut self.readiness {
+                    *filtered = true;
+                }
+            }
             Owner::Desktop(listener) | Owner::Filters(listener) => {
                 self.watch_failed(listener, &ending);
             }
@@ -1266,8 +1327,8 @@ impl Shared {
         if self.core.links.holds(peer) {
             return;
         }
-        let generation = PeerGeneration(self.core.mint());
         self.core.peers.served(peer, self.core.now);
+        let generation = PeerGeneration(self.core.mint());
         let launch = match peer {
             Peer::Listener => {
                 let facts = ChildFacts::Listener(ListenerTold::default());
@@ -1279,6 +1340,8 @@ impl Shared {
                 self.effects.push(Effect::Open(generation, run));
                 Launch::Opening
             }
+            // The pool's rule launches them, at the end of the step.
+            Peer::UnassignedOutpost => return,
         };
         let state = ChildState::Starting {
             requests: Vec::new(),
@@ -1298,16 +1361,73 @@ impl Shared {
         }
     }
 
-    /// The program of the outpost `generation` was opened: it is launched,
-    /// its assignment owed.
+    /// The pool's rule, run at the end of every step: while Verbatim's own
+    /// outpost is up and the pool waits out no failure, it holds two
+    /// outposts with no program, an ending one counted until its exit
+    /// (`docs/design/protocol.md`, change 2).
+    fn fill_pool(&mut self) {
+        if !self.core.links.is_up(Peer::Outpost(self.own)) {
+            return;
+        }
+        while self.core.peers.runs(Peer::UnassignedOutpost) && self.core.links.pool().0 < POOL {
+            let generation = PeerGeneration(self.core.mint());
+            self.effects
+                .push(Effect::Launch(generation, ChildKind::Outpost));
+            let state = ChildState::Starting {
+                requests: Vec::new(),
+                deadline: self.start_deadline(generation),
+                launch: Launch::Pending(ChildFacts::Unassigned(UnassignedOutpost::default())),
+            };
+            let child = Child { generation, state };
+            self.core.links.start(Peer::UnassignedOutpost, child);
+        }
+    }
+
+    /// Says Core is ready, once, when every fact of its readiness holds;
+    /// checked at the end of every step, since children come up out of turn.
+    fn say_ready(&mut self) {
+        let Readiness::Waiting {
+            hooked: true,
+            filtered: true,
+        } = self.readiness
+        else {
+            return;
+        };
+        let links = &self.core.links;
+        let up = links.is_up(Peer::Outpost(self.own)) && links.pool().1 >= POOL;
+        if up && self.core.focus.committed() {
+            self.readiness = Readiness::Said;
+            self.effects.push(Effect::Ready);
+        }
+    }
+
+    /// The program of the outpost `generation` was opened: the oldest
+    /// outpost of the pool that is up is given it, or one is launched, its
+    /// assignment owed.
     fn opened(&mut self, generation: PeerGeneration, run: ProcessRun, integrity: Integrity) {
+        let opening = |child: &Child| {
+            matches!(
+                child.state,
+                ChildState::Starting {
+                    launch: Launch::Opening,
+                    ..
+                }
+            )
+        };
+        let held = self.core.links.child(generation);
+        if !held.is_some_and(|(peer, child)| peer == Peer::Outpost(run) && opening(child)) {
+            return;
+        }
+        if let Some(taken) = self.core.links.take_unassigned() {
+            return self.assign(generation, run, integrity, taken);
+        }
         let deadline = self.start_deadline(generation);
         let Some((
-            Peer::Outpost(of),
+            _,
             Child {
                 state:
                     ChildState::Starting {
-                        launch: launch @ Launch::Opening,
+                        launch,
                         deadline: due,
                         ..
                     },
@@ -1317,13 +1437,60 @@ impl Shared {
         else {
             return;
         };
-        if of != run {
-            return;
-        }
         *launch = Launch::Pending(ChildFacts::Assigned(AssignedOutpost::owed(integrity)));
         *due = deadline;
         self.effects
             .push(Effect::Launch(generation, ChildKind::Outpost));
+    }
+
+    /// Gives the program `run`, opened for the child `opening` with
+    /// `integrity`, the outpost `taken` from the pool, in one transition: it
+    /// becomes the program's child, is written its assignment and then what
+    /// waited for `opening`, which is dropped unlaunched.
+    fn assign(
+        &mut self,
+        opening: PeerGeneration,
+        run: ProcessRun,
+        integrity: Integrity,
+        taken: Child,
+    ) {
+        let Child { generation, state } = taken;
+        let ChildState::Up {
+            link,
+            child,
+            facts: ChildFacts::Unassigned(unassigned),
+        } = state
+        else {
+            // Only an outpost of the pool that is up is taken.
+            return self
+                .core
+                .links
+                .start(Peer::UnassignedOutpost, Child { generation, state });
+        };
+        let Some((
+            _,
+            Child {
+                state: ChildState::Starting { requests, .. },
+                ..
+            },
+        )) = self.core.links.remove(opening)
+        else {
+            return;
+        };
+        let (assigned, written) = unassigned.assign(generation, run, integrity);
+        self.effects.push(written);
+        let state = ChildState::Up {
+            link,
+            child,
+            facts: ChildFacts::Assigned(assigned),
+        };
+        self.core
+            .links
+            .start(Peer::Outpost(run), Child { generation, state });
+        for unsent in requests {
+            self.post(generation, unsent);
+        }
+        self.queue(focus::Job::reattach(run).into());
     }
 
     /// The program of the outpost `generation` could not be opened: it is
@@ -1551,7 +1718,19 @@ impl Shared {
         self.log(Decision::Ended(peer, generation));
         self.answer_all(child.state, why);
         let ended = self.core.now;
-        self.queue(peers::Job(Became::Exited(peer, ended)).into());
+        self.exited_at(peer, ended);
+    }
+
+    /// Queues the address's half of `peer`'s end, its pipe ended at `ended`.
+    /// The pool's own is decided at once, since no job reads the pool: its
+    /// rule would otherwise run before the job, and launch with no backoff.
+    fn exited_at(&mut self, peer: Peer, ended: Time) {
+        match peer {
+            Peer::UnassignedOutpost => self.peer_ended(peer, ended),
+            Peer::Listener | Peer::Outpost(_) => {
+                self.queue(peers::Job(Became::Exited(peer, ended)).into());
+            }
+        }
     }
 
     /// An ending child's time is up: it is ended, and then dropped as if it
@@ -1603,13 +1782,12 @@ impl Shared {
         let ChildState::Ending(Closing { ended, .. }) = child.state else {
             return;
         };
-        let became = match (peer, end) {
+        match (peer, end) {
             (Peer::Outpost(run), Some(ChildEnd::Deliberate(ReaderEnd::ProgramGone))) => {
-                Became::Gone(run)
+                self.queue(peers::Job(Became::Gone(run)).into());
             }
-            _ => Became::Exited(peer, ended),
-        };
-        self.queue(peers::Job(became).into());
+            _ => self.exited_at(peer, ended),
+        }
     }
 
     /// Answers every request of a child left in `state` with `why`. A job
@@ -1772,6 +1950,8 @@ impl Shared {
 
     /// Ends the step: sends what is owed the peers, and says when to wake.
     fn write(&mut self) {
+        self.fill_pool();
+        self.say_ready();
         self.tell_filters();
         for (generation, cancelled) in self.core.links.take_cancels() {
             let held = self.tell_held(generation);

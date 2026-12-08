@@ -436,6 +436,25 @@ answered `NotThere`. A question naming an object of a closed generation is
 answered `NotThere` whether or not its child has exited yet. A `Launched` for a generation Core no longer holds is
 answered `ClosePipe` and `EndChild`.
 
+`Driver::new` takes Core's own process: it records it as a program, as the
+listener's `Process` records any other, and opens its outpost beside the
+listener (`docs/design/protocol.md`, change 2). The outposts with no program,
+the pool, are children of their own map, by generation, whose facts are
+`ChildFacts::Unassigned`. One rule, run at the end of every step
+(`Shared::fill_pool`), launches one while the pool holds fewer than two,
+`Starting`, `Up` or `Ending`, Core's own outpost is up and `Peers` waits out
+no failure of the pool. A program opened (`Opened`) takes the oldest of the
+pool that is up in one transition: it moves to the program's address, is
+written `Assign` and then what waited for the program's opening child, which
+is dropped unlaunched, and the rule replaces it in the same step; with none
+up, the program's own outpost is launched. A pool outpost that ends counts a
+failure at its exit, decided at once rather than by a job, since no job reads
+the pool and the rule would otherwise relaunch it before the job ran. Core
+says `Effect::Ready` once, checked at the end of every step, when its
+keyboard hook is installed (`Input::Hooked`), a listener has set its first
+filters, a focus has been committed, and its own outpost and two of the pool
+are up.
+
 ## The half-second check
 
 While a request with a window or blocking work is out, `driver/check.rs` has

@@ -18,7 +18,9 @@ use verbatim_model::{HANDLING_DEADLINE, Pid};
 
 use super::Did;
 use super::requests::watch_node;
-use super::{APP, OTHER, Rig, activated, ask, at, changed, just_under, plan, says, vitals};
+use super::{
+    APP, OTHER, OWN, Rig, WATCHES_OWN, activated, ask, at, changed, just_under, plan, says, vitals,
+};
 use crate::machinery::driver::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
 use crate::machinery::tickets::after;
 use crate::probe;
@@ -54,7 +56,7 @@ fn what_waited_for_a_starting_peer_is_sent_in_the_order_it_was_asked() {
     let to = rig.generation(APP);
     let sent = rig.asked.iter().filter(|(peer, _)| *peer == to);
     let sent: Vec<_> = sent.map(|(_, number)| *number).collect();
-    assert_eq!(format!("{sent:?}"), "[RequestNumber(3), RequestNumber(5)]");
+    assert_eq!(format!("{sent:?}"), "[RequestNumber(4), RequestNumber(6)]");
 }
 
 #[test]
@@ -192,7 +194,8 @@ fn a_new_generation_starts_afresh() {
         rig.ready(Peer::Listener),
         [
             "ask Listener Desktop { filters: Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus}, ignored: {} } }",
-            "ask Listener Filters(Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus}, ignored: {} })"
+            "ask Listener Filters(Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus}, ignored: {} })",
+            WATCHES_OWN,
         ]
     );
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
@@ -303,7 +306,7 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    rig.ready(Peer::Listener).nothing();
+    assert_eq!(rig.ready(Peer::Listener), [WATCHES_OWN]);
     // The listener ends a question that names nothing of its own.
     let steps = vec![StepOutcome::NotThere(Missing::Id)];
     for (outcome, said) in [
@@ -551,21 +554,19 @@ fn change(filters: Filters) -> String {
 }
 
 /// The opening of the watch on the desktop, with the change behind it, and
-/// then the watch of the runs Core holds, `watched`, if any
+/// then the watch of the runs Core holds: its own, and `watched`
 /// (`docs/design/protocol.md`, change 4).
 pub(super) fn opening(filters: Filters, watched: &[ProcessRun]) -> Vec<String> {
     let watch = Followed::Desktop {
         filters: sent(filters.clone()),
     };
     let mut did = vec![format!("ask Listener {watch:?}"), change(filters)];
-    if !watched.is_empty() {
-        let runs = watched.iter();
-        let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
-        did.push(format!(
-            "watch Listener {}",
-            runs.collect::<Vec<_>>().join(", ")
-        ));
-    }
+    let runs = [OWN].into_iter().chain(watched.iter().copied());
+    let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
+    did.push(format!(
+        "watch Listener {}",
+        runs.collect::<Vec<_>>().join(", ")
+    ));
     did
 }
 
@@ -586,8 +587,8 @@ fn desktop_switches_and_focuses_are_told_though_no_feature_wants_them() {
         filters: filters.clone(),
     };
     let change = Followed::Filters(filters);
-    let opening = [watch, change].map(|it| format!("ask Listener {it:?}"));
-    assert_eq!(starts(&mut rig), opening);
+    let [watch, change] = [watch, change].map(|it| format!("ask Listener {it:?}"));
+    assert_eq!(starts(&mut rig), [watch, change, WATCHES_OWN.to_owned()]);
 }
 
 /// The listener that is starting becomes ready. What it is sent, which is left

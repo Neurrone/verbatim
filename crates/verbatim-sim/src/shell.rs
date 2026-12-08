@@ -108,13 +108,15 @@ impl Sim {
             // The simulator's speech process is not cut or culled: it ends
             // each utterance as it was told. No simulator job presses a chord, and
             // the simulator gains no rules (Dickson, 2026-12-05). Its speech
-            // process reads no profiles.
+            // process reads no profiles. Its Core runs no outpost of its own
+            // and has no keyboard hook, so it is never ready.
             Effect::Cut
             | Effect::Cull(_)
             | Effect::AbandonWork(_)
             | Effect::Log(_)
             | Effect::Press(_)
-            | Effect::Profiles(_) => {}
+            | Effect::Profiles(_)
+            | Effect::Ready => {}
         }
         None
     }

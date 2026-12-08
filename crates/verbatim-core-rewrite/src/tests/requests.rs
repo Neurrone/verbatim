@@ -298,7 +298,7 @@ fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     unheld(&mut rig, says("later")).nothing();
     let did = ["keys held 1", "say Ended(Command)", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    let aborted = Decision::Aborted(fixtures::request(11), AbortedBy::Command);
+    let aborted = Decision::Aborted(fixtures::request(12), AbortedBy::Command);
     assert_eq!(rig.decisions, [aborted]);
 }
 
@@ -479,7 +479,7 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     let told = format!("{:?}", rig.driver.core().features.probe.told());
     assert_eq!(
         told,
-        r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(3))") }]"#
+        r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
     );
     assert_eq!(rig.decisions, []);
     rig.answer(APP, Outcome::Ended(EndReason::FollowEnded))

@@ -9,12 +9,14 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use verbatim_model::peer::batch::{Batch, Filters, MAX_NODES, Malformed, Results};
+use verbatim_model::peer::message::Assignment;
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Asked, CancelReason, Counted, Handled, Id, NamesIds, NodeWindow, Object,
-    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Tell, Time, Unanswered,
+    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Tell, Time, ToPeer, Unanswered,
 };
 
+use super::driver::Effect;
 use super::tickets::{Due, Notice, Ticket, after};
 use crate::core::NotSend;
 use verbatim_model::Pid;
@@ -22,22 +24,26 @@ use verbatim_model::Pid;
 use crate::features::Job;
 
 /// A process Core asks, one of the children its shell launches
-/// (`docs/design/protocol.md`, change 1).
+/// (`docs/design/protocol.md`, changes 1 and 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Peer {
     /// The focus listener.
     Listener,
     /// The outpost of one run of an application.
     Outpost(ProcessRun),
+    /// An outpost kept ready with no program, to be given the next program
+    /// opened (ADR 0001, "Spare outposts").
+    UnassignedOutpost,
 }
 
 impl Peer {
     /// The program whose objects it reads, each in its turn; `None` for the
-    /// listener, which reads them all. It is not its window's process, which
-    /// differs for a console, so only a reader's peer and an event give one.
+    /// listener, which reads them all, and for an outpost with no program.
+    /// It is not its window's process, which differs for a console, so only
+    /// a reader's peer and an event give one.
     pub(super) const fn program(self) -> Option<ProcessKey> {
         match self {
-            Self::Listener => None,
+            Self::Listener | Self::UnassignedOutpost => None,
             Self::Outpost(run) => Some(ProcessKey::Run(run)),
         }
     }
@@ -68,6 +74,8 @@ pub enum Integrity {
 pub(crate) enum ChildFacts {
     /// The listener, with what it was last told.
     Listener(ListenerTold),
+    /// An outpost with no program.
+    Unassigned(UnassignedOutpost),
     /// An outpost Core writes its program to at its launch, or has written
     /// it to: the assignment is owed while it starts, and written as it runs.
     Assigned(AssignedOutpost),
@@ -78,6 +86,30 @@ pub(crate) enum ChildFacts {
 pub(crate) struct ListenerTold {
     /// Its filters, `None` until its watch on the desktop is opened.
     pub(super) filters: Option<Filters>,
+}
+
+/// An outpost with no program, in the pool: Core may ask it only whether it
+/// lives, and give it a program.
+#[derive(Debug, Default)]
+pub(crate) struct UnassignedOutpost {}
+
+impl UnassignedOutpost {
+    /// Gives the outpost `generation` the program `program`, opened with
+    /// `integrity`: the assignment is written now, before any request.
+    #[expect(
+        clippy::unused_self,
+        reason = "taking the unassigned state is what makes the outpost assigned once"
+    )]
+    pub(super) fn assign(
+        self,
+        generation: PeerGeneration,
+        program: ProcessRun,
+        integrity: Integrity,
+    ) -> (AssignedOutpost, Effect) {
+        let assign = ToPeer::Assign(Assignment { program });
+        let written = AssignedOutpost { integrity };
+        (written, Effect::Send(generation, assign, None))
+    }
 }
 
 /// An outpost with its program, whose run is its address.
@@ -379,10 +411,13 @@ enum Address {
 }
 
 impl Address {
-    const fn of(peer: Peer) -> Self {
+    /// The address of `peer`; `None` for an outpost of the pool, which has
+    /// none.
+    const fn of(peer: Peer) -> Option<Self> {
         match peer {
-            Peer::Listener => Self::Listener,
-            Peer::Outpost(run) => Self::Outpost(run),
+            Peer::Listener => Some(Self::Listener),
+            Peer::Outpost(run) => Some(Self::Outpost(run)),
+            Peer::UnassignedOutpost => None,
         }
     }
 
@@ -487,26 +522,39 @@ impl Child {
 }
 
 /// The driver's children: the listener and each program's outpost, by
-/// address, so that an address has at most one child by construction.
+/// address, so that an address has at most one child by construction, and
+/// the outposts with no program, the pool, by generation.
 #[derive(Debug, Default)]
 pub(crate) struct Links {
     children: BTreeMap<Address, Child>,
+    pool: BTreeMap<PeerGeneration, Child>,
     _not_send: NotSend,
 }
 
 impl Links {
-    /// Starts `child` at `peer`'s address, which the caller has found empty.
+    /// Starts `child` at `peer`'s address, which the caller has found empty,
+    /// or in the pool.
     pub(super) fn start(&mut self, peer: Peer, child: Child) {
-        self.children.insert(Address::of(peer), child);
+        match Address::of(peer) {
+            Some(address) => {
+                self.children.insert(address, child);
+            }
+            None => {
+                self.pool.insert(child.generation, child);
+            }
+        }
     }
 
     /// Whether `peer`'s address holds a child, in any state.
     pub(super) fn holds(&self, peer: Peer) -> bool {
-        self.children.contains_key(&Address::of(peer))
+        Address::of(peer).is_some_and(|address| self.children.contains_key(&address))
     }
 
     /// The child of `generation`, with its peer.
     pub(super) fn child(&mut self, generation: PeerGeneration) -> Option<(Peer, &mut Child)> {
+        if let Some(child) = self.pool.get_mut(&generation) {
+            return Some((Peer::UnassignedOutpost, child));
+        }
         let children = self.children.iter_mut();
         let mut found = children.filter(|(_, child)| child.generation == generation);
         found.next().map(|(address, child)| (address.peer(), child))
@@ -514,34 +562,66 @@ impl Links {
 
     /// Takes the child of `generation` out, with its peer.
     pub(super) fn remove(&mut self, generation: PeerGeneration) -> Option<(Peer, Child)> {
+        if let Some(child) = self.pool.remove(&generation) {
+            return Some((Peer::UnassignedOutpost, child));
+        }
         let (peer, _) = self.child(generation)?;
-        let child = self.children.remove(&Address::of(peer))?;
+        let child = self.children.remove(&Address::of(peer)?)?;
         Some((peer, child))
     }
 
+    /// Takes the oldest outpost of the pool that is up out of it, to be
+    /// given a program.
+    pub(super) fn take_unassigned(&mut self) -> Option<Child> {
+        let pool = self.pool.iter();
+        let mut up = pool.filter(|(_, child)| matches!(child.state, ChildState::Up { .. }));
+        let oldest = up.next().map(|(generation, _)| *generation)?;
+        self.pool.remove(&oldest)
+    }
+
+    /// Whether the child of `generation` is an outpost of the pool.
+    #[cfg(test)]
+    pub(super) fn pooled(&self, generation: PeerGeneration) -> bool {
+        self.pool.contains_key(&generation)
+    }
+
+    /// How many outposts the pool holds, in any state, and how many of them
+    /// are up.
+    pub(super) fn pool(&self) -> (usize, usize) {
+        let pool = self.pool.values();
+        let up = pool.filter(|child| matches!(child.state, ChildState::Up { .. }));
+        (self.pool.len(), up.count())
+    }
+
+    /// Whether `peer`'s child is up.
+    pub(super) fn is_up(&self, peer: Peer) -> bool {
+        let child = Address::of(peer).and_then(|address| self.children.get(&address));
+        child.is_some_and(|child| matches!(child.state, ChildState::Up { .. }))
+    }
+
     fn all(&self) -> impl Iterator<Item = &Child> {
-        self.children.values()
+        self.children.values().chain(self.pool.values())
     }
 
     fn all_mut(&mut self) -> impl Iterator<Item = &mut Child> {
-        self.children.values_mut()
+        self.children.values_mut().chain(self.pool.values_mut())
     }
 
     /// The generation of `peer` that is starting or up, not one ending.
     pub(super) fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
-        let child = self.children.get(&Address::of(peer))?;
+        let child = self.children.get(&Address::of(peer)?)?;
         (!child.ending()).then_some(child.generation)
     }
 
     /// Whether `peer`'s child is ending.
     pub(super) fn ends(&self, peer: Peer) -> bool {
-        let child = self.children.get(&Address::of(peer));
+        let child = Address::of(peer).and_then(|address| self.children.get(&address));
         child.is_some_and(Child::ending)
     }
 
     /// The process of `peer`'s child, once launched and until it ends.
     pub(super) fn pid(&self, peer: Peer) -> Option<Pid> {
-        match &self.children.get(&Address::of(peer))?.state {
+        match &self.children.get(&Address::of(peer)?)?.state {
             ChildState::Up { child, .. } => Some(*child),
             ChildState::Starting {
                 launch: Launch::Launched(launched),
@@ -553,7 +633,7 @@ impl Links {
 
     /// The facts of `peer`'s child, once it has them and until it ends.
     pub(super) fn facts(&self, peer: Peer) -> Option<&ChildFacts> {
-        match &self.children.get(&Address::of(peer))?.state {
+        match &self.children.get(&Address::of(peer)?)?.state {
             ChildState::Up { facts, .. }
             | ChildState::Starting {
                 launch: Launch::Pending(facts),
@@ -764,6 +844,12 @@ impl Peers {
     #[must_use]
     pub fn wants(&self, peer: Peer) -> bool {
         self.serving.contains_key(&peer)
+    }
+
+    /// Whether Core wants the peer run, and waits out no failure of it.
+    pub(super) fn runs(&self, peer: Peer) -> bool {
+        let serving = self.serving.get(&peer);
+        serving.is_some_and(|serving| matches!(serving.state, ServingState::Served))
     }
 
     /// The peer is run.
