@@ -33,13 +33,12 @@ pub fn a_focus_handler_on_one_window_is_refused() {
         )
     };
     let refused = added.expect_err("UIA refuses the registration");
-    assert_eq!(
-        (refused.code(), refused.message()),
-        (
-            E_INVALIDARG,
-            "Focus events must be registered using IUIAutomation::AddFocusChangedEventHandler"
-                .to_owned()
-        )
+    assert_eq!(refused.code(), E_INVALIDARG);
+    // Windows localizes the explanation but keeps the API name in it.
+    assert!(
+        refused
+            .message()
+            .contains("IUIAutomation::AddFocusChangedEventHandler")
     );
     app.quit();
 }

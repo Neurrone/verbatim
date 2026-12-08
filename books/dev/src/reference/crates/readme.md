@@ -35,6 +35,8 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-audio](verbatim-audio.md) — the mixer, the AudioDevice seam,
   and the silent device (D5, D17).
 - [verbatim-audio-wasapi](verbatim-audio-wasapi.md) — the WASAPI device.
+- [verbatim-braille](verbatim-braille.md) — Rust braille translation and cell
+  windows, currently used only by its terminal diagnostic.
 - [verbatim-speech](verbatim-speech.md) — priority lanes, synth threads,
   themes (D12), the settings host, and the synthesizer host protocol
   (D18).

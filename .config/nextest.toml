@@ -11,6 +11,10 @@
 # - The unit tests of `verbatim-agent`, `verbatim-ia2`, `verbatim-listener`
 #   and `verbatim-win32`, which make windows of their own on the desktop
 #   the run was started from, which may be in use.
+# - `mockapp::terminal`'s two `backspace_says_what_it_deleted` cases,
+#   whose typing setup needs a real UIA snapshot within the ruled 300 ms
+#   echo window. Parallel load delayed one classic snapshot to 345 ms;
+#   Core correctly dropped that late echo. Keep the limit and speech checks.
 
 # The version `cargo xtask ci` runs, the one GitHub Actions installs
 # (`.github/workflows/ci.yml`): an older one refuses to run.

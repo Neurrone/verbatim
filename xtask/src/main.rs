@@ -211,6 +211,7 @@ mod trace;
 /// (`books/dev/src/reference/crates/readme.md`). Every crate here
 /// must build on Linux, which GitHub's `ci-linux` job proves.
 const LINUX_CRATES: &[&str] = &[
+    "verbatim-braille",
     "verbatim-model",
     "verbatim-names-ids",
     "verbatim-core",
@@ -841,6 +842,7 @@ const SERIAL_TESTS: &str = concat!(
     " | binary_id(verbatim-audio::mixer)",
     " | binary_id(verbatim-agent) | binary_id(verbatim-ia2)",
     " | binary_id(verbatim-listener) | binary_id(verbatim-win32)",
+    " | (binary_id(mockapp::terminal) & test(backspace_says_what_it_deleted))",
 );
 
 /// The filter of the unit tests that run many at once: every test but

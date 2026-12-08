@@ -3,13 +3,17 @@ resolver = "3"
 members = ["crates/*", "xtask"]
 # uia-facts/ is a Cargo workspace of its own (uia-facts/readme.md), so that
 # its programs never join this workspace's build or checks.
-exclude = ["uia-facts"]
+exclude = ["uia-facts", "third_party/louis-rs"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
+
+[patch.crates-io]
+# C-compatible context/pass and match-pattern fixes, documented with the source.
+louis-rs = { path = "third_party/louis-rs" }
 
 [workspace.dependencies]
 # External dependencies.
@@ -60,6 +64,8 @@ toml = "1"
 # A theme's exported manifest gets its id replaced with the author's
 # comments and key order kept (verbatim-config).
 toml_edit = "0.25"
+# Pure Rust braille translation through the patched louis-rs engine.
+louis = { package = "louis-rs", version = "=0.4.2" }
 # The VT parser under the simulated terminal of the tests (verbatim-term-sim).
 vte = "0.15"
 # Random streams for the terminal oracle's tests (verbatim-term-sim).

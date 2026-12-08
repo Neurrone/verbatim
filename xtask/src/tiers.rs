@@ -81,6 +81,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         &[
             // GPL so that NVDA-core behaviour may be ported into it
             // (Dickson, 2026-11-28).
+            "verbatim-braille",
             "verbatim-core",
             "verbatim-core-rewrite",
             "verbatim-reader-rules",

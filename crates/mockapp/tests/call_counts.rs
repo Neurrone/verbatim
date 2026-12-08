@@ -1485,154 +1485,171 @@ fn the_listener_makes_no_connection() {
     clippy::too_many_lines,
     reason = "each read's calls and the parent's, pinned in full for both placements and paths"
 )]
-fn uia_focus_chains_stop_below_the_process_boundary() {
-    for (owned, remote) in [(false, true), (false, false), (true, true), (true, false)] {
-        let path = match (owned, remote) {
-            (false, true) => "child, remote",
-            (false, false) => "child, classic",
-            (true, true) => "owned, remote",
-            (true, false) => "owned, classic",
-        };
-        let label = path.replace(", ", "-");
-        let (parent_app, parent) = spawn_parent(&label, owned);
-        let title = common::unique_title(&format!("mockapp-boundary-child-{label}"));
-        let mut app = common::spawn_visible("counts.json", "uia", &title);
-        let hwnd = common::find_window(&title);
-        let under_test = UiaUnderTest::new(hwnd);
-        // Made while the child is still a top-level window, which it finds
-        // by its title, and reads as the foreground window.
-        let outpost = OutpostUnderTest::on_frozen_time_with_options(
-            &app,
-            OutpostOptions {
-                remote_operations: remote,
-            },
-        );
-        place_below(hwnd, parent, owned);
-        app.send("set-focus first");
-        let focused = under_test.focused(hwnd);
+fn check_uia_process_boundary(owned: bool, remote: bool) {
+    let path = match (owned, remote) {
+        (false, true) => "child, remote",
+        (false, false) => "child, classic",
+        (true, true) => "owned, remote",
+        (true, false) => "owned, classic",
+    };
+    let label = path.replace(", ", "-");
+    let (parent_app, parent) = spawn_parent(&label, owned);
+    let title = common::unique_title(&format!("mockapp-boundary-child-{label}"));
+    let mut app = common::spawn_visible("counts.json", "uia", &title);
+    let hwnd = common::find_window(&title);
+    // Made while the child is still a top-level window, which it finds
+    // by its title, and reads as the foreground window.
+    let outpost = OutpostUnderTest::on_frozen_time_with_options(
+        &app,
+        OutpostOptions {
+            remote_operations: remote,
+        },
+    );
+    place_below(hwnd, parent, owned);
+    // Connect UIA only once the fixture's real window hierarchy is set.
+    let under_test = UiaUnderTest::new(hwnd);
+    app.send("set-focus first");
+    let focused = under_test.focused(hwnd);
 
-        common::reset_hits(parent);
-        // Core asks the listener's read of the focus, naming the nearest
-        // window the check's walk found at delivery.
-        let (read, listener_calls) = outpost.listener_focus(&focused);
-        // As a cold focus in a top-level window: the read refreshes the
-        // element's cache and takes two steps, to the group and to the
-        // child's window, and none to the desktop's root, where a
-        // top-level window's walk takes three. The check's two calls
-        // before it, the nearest window and the keyboard focus, are
-        // pinned by `uia_focus_changes_cost_exactly_remote`.
-        assert_eq!(
-            listener_calls,
-            calls(3, 0, 0),
-            "the listener's calls ({path})"
-        );
-        // UIA's client side sends a parent window 2 `WM_GETOBJECT`s as the
-        // child window's element is handed back, and an owner none.
-        let expected_hits: &[(&str, u32)] = if owned { &[] } else { &[("WM_GETOBJECT", 2)] };
-        assert_eq!(
-            common::read_hits(parent),
-            expected_hits,
-            "the parent's calls while the listener read ({path})"
-        );
-        // A child's walk ends below the boundary; an owned window is
-        // top-level, its parent the desktop's root, and its owner is
-        // reached by the completion alone.
-        let end = if owned {
-            RouteEnd::Root
+    common::reset_hits(parent);
+    // Core asks the listener's read of the focus, naming the nearest
+    // window the check's walk found at delivery.
+    let (read, listener_calls) = outpost.listener_focus(&focused);
+    // As a cold focus in a top-level window: the read refreshes the
+    // element's cache and takes two steps, to the group and to the
+    // child's window, and none to the desktop's root, where a
+    // top-level window's walk takes three. The check's two calls
+    // before it, the nearest window and the keyboard focus, are
+    // pinned by `uia_focus_changes_cost_exactly_remote`.
+    assert_eq!(
+        listener_calls,
+        calls(3, 0, 0),
+        "the listener's calls ({path})"
+    );
+    // UIA's client side sends a parent window 2 `WM_GETOBJECT`s as the
+    // child window's element is handed back, and an owner none.
+    let expected_hits: &[(&str, u32)] = if owned { &[] } else { &[("WM_GETOBJECT", 2)] };
+    assert_eq!(
+        common::read_hits(parent),
+        expected_hits,
+        "the parent's calls while the listener read ({path})"
+    );
+    // A child's walk ends below the boundary; an owned window is
+    // top-level, its parent the desktop's root, and its owner is
+    // reached by the completion alone.
+    let end = if owned {
+        RouteEnd::Root
+    } else {
+        RouteEnd::ProcessBoundary
+    };
+    assert_eq!(
+        listener_chain(&read),
+        (
+            vec![Some("Settings"), Some("Mockapp Counts Fixture")],
+            Some(end)
+        ),
+        "the listener's chain and where its walk ended ({path})"
+    );
+
+    common::reset_hits(parent);
+    let (outcome, outpost_calls) = outpost.complete_focus(read);
+    let reported = Focused::of(outcome, outpost_calls);
+    // The parent or owner as a plain window, with no call into the
+    // other process. UIA's client side still sends a parent its
+    // connection message as the outpost's read of the focus returns
+    // the child window's element, once by the remote program and twice
+    // classically, as it does for the listener (decision 13); an owner
+    // receives none.
+    let connection_messages = match (owned, remote) {
+        (true, _) => 0,
+        (false, true) => 1,
+        (false, false) => 2,
+    };
+    assert_eq!(
+        common::read_get_objects(parent),
+        get_objects(connection_messages, 0, &[]),
+        "the parent's WM_GETOBJECTs while the outpost read ({path})"
+    );
+    // The completion's own calls, in its own application, as for a
+    // focus in a top-level window
+    // (`uia_focus_changes_cost_exactly_remote`): the window's element,
+    // the walk down the route, one call by the remote program and one
+    // per step classically, and the states' read. The child's window
+    // is judged by Core's verdict, which the request carries: before
+    // the completion took it, the outpost probed the window again with
+    // its own arbitrator, one window message more, to judge whether
+    // the chain went on above it through UI Automation.
+    assert_eq!(
+        reported.calls,
+        if remote {
+            connected(3, 0, 0)
         } else {
-            RouteEnd::ProcessBoundary
-        };
-        assert_eq!(
-            listener_chain(&read),
-            (
-                vec![Some("Settings"), Some("Mockapp Counts Fixture")],
-                Some(end)
-            ),
-            "the listener's chain and where its walk ended ({path})"
-        );
+            connected(6, 0, 0)
+        },
+        "the outpost's calls ({path})"
+    );
+    let parent_title = parent_app.title.clone();
+    let expected_chain = [
+        Some(parent_title.as_str()),
+        Some("Mockapp Counts Fixture"),
+        Some("Settings"),
+        Some("First"),
+    ];
+    assert_eq!(
+        reported.chain(),
+        expected_chain,
+        "the outpost's chain ({path})"
+    );
 
-        common::reset_hits(parent);
-        let (outcome, outpost_calls) = outpost.complete_focus(read);
-        let reported = Focused::of(outcome, outpost_calls);
-        // The parent or owner as a plain window, with no call into the
-        // other process. UIA's client side still sends a parent its
-        // connection message as the outpost's read of the focus returns
-        // the child window's element, once by the remote program and twice
-        // classically, as it does for the listener (decision 13); an owner
-        // receives none.
-        let connection_messages = match (owned, remote) {
-            (true, _) => 0,
-            (false, true) => 1,
-            (false, false) => 2,
-        };
-        assert_eq!(
-            common::read_get_objects(parent),
-            get_objects(connection_messages, 0, &[]),
-            "the parent's WM_GETOBJECTs while the outpost read ({path})"
-        );
-        // The completion's own calls, in its own application, as for a
-        // focus in a top-level window
-        // (`uia_focus_changes_cost_exactly_remote`): the window's element,
-        // the walk down the route, one call by the remote program and one
-        // per step classically, and the states' read. The child's window
-        // is judged by Core's verdict, which the request carries: before
-        // the completion took it, the outpost probed the window again with
-        // its own arbitrator, one window message more, to judge whether
-        // the chain went on above it through UI Automation.
-        assert_eq!(
-            reported.calls,
-            if remote {
-                connected(3, 0, 0)
-            } else {
-                connected(6, 0, 0)
-            },
-            "the outpost's calls ({path})"
-        );
-        let parent_title = parent_app.title.clone();
-        let expected_chain = [
-            Some(parent_title.as_str()),
-            Some("Mockapp Counts Fixture"),
-            Some("Settings"),
-            Some("First"),
-        ];
-        assert_eq!(
-            reported.chain(),
-            expected_chain,
-            "the outpost's chain ({path})"
-        );
+    // Core's read of the current focus gives the same chain, the
+    // parent or owner a plain window: the remote program and the classic read
+    // (`uia_ancestors`) both stop below the boundary, and neither calls
+    // into the other process.
+    outpost.settled();
+    outpost.read_focus_as(focused.live().element());
+    // Core's read of the current focus at its start, with no
+    // ancestor known.
+    outpost.forget_focus();
+    common::reset_hits(parent);
+    let (outcome, now_calls) = outpost.current_focus();
+    let now = Focused::of(outcome, now_calls);
+    outpost.settled();
+    assert_eq!(
+        common::read_hits(parent),
+        FOCUS_NOW_PARENT_HITS[usize::from(owned)],
+        "the parent's calls during the current focus's read ({path})"
+    );
+    assert_eq!(
+        common::read_get_objects(parent),
+        get_objects(u32::from(!owned), 0, &[]),
+        "the parent's WM_GETOBJECTs during the current focus's read ({path})"
+    );
+    assert_eq!(
+        now.chain(),
+        expected_chain,
+        "the current focus's chain ({path})"
+    );
+    drop(outpost);
+    drop(focused);
+    drop(under_test);
+    app.quit();
+    parent_app.quit();
+}
 
-        // Core's read of the current focus gives the same chain, the
-        // parent or owner a plain window: the remote program and the classic read
-        // (`uia_ancestors`) both stop below the boundary, and neither calls
-        // into the other process.
-        outpost.settled();
-        outpost.read_focus_as(focused.live().element());
-        // Core's read of the current focus at its start, with no
-        // ancestor known.
-        outpost.forget_focus();
-        common::reset_hits(parent);
-        let (outcome, now_calls) = outpost.current_focus();
-        let now = Focused::of(outcome, now_calls);
-        outpost.settled();
-        assert_eq!(
-            common::read_hits(parent),
-            FOCUS_NOW_PARENT_HITS[usize::from(owned)],
-            "the parent's calls during the current focus's read ({path})"
-        );
-        assert_eq!(
-            common::read_get_objects(parent),
-            get_objects(u32::from(!owned), 0, &[]),
-            "the parent's WM_GETOBJECTs during the current focus's read ({path})"
-        );
-        assert_eq!(
-            now.chain(),
-            expected_chain,
-            "the current focus's chain ({path})"
-        );
-        drop(outpost);
-        app.quit();
-        parent_app.quit();
-    }
+// Every placement/path gets a process of its own from the harness. UIA's
+// connection and MTA state outlive local clients, so a preceding remote
+// case must not warm or tear down the classic case's connection graph.
+fn uia_focus_chains_stop_below_the_process_boundary() {
+    check_uia_process_boundary(false, true);
+}
+fn uia_child_classic_focus_stops_below_the_process_boundary() {
+    check_uia_process_boundary(false, false);
+}
+fn uia_owned_remote_focus_stops_below_the_process_boundary() {
+    check_uia_process_boundary(true, true);
+}
+fn uia_owned_classic_focus_stops_below_the_process_boundary() {
+    check_uia_process_boundary(true, false);
 }
 
 /// The classic walk from a window's own element held without its handle,
@@ -1753,98 +1770,105 @@ const FOCUS_NOW_PARENT_HITS: [&[(&str, u32)]; 2] = [&[("WM_GETOBJECT", 1)], &[]]
 /// of the current focus, by the remote program and classically. With the parent read
 /// through MSAA, as before the plain window, its standard proxy's
 /// `WM_GETOBJECT`s show.
+fn check_uia_provider_parent(remote: bool) {
+    let path = if remote { "remote" } else { "classic" };
+    let parent_title = common::unique_title(&format!("mockapp-boundary-uia-parent-{path}"));
+    let parent_app = common::spawn_visible("small.json", "uia", &parent_title);
+    let parent = common::find_window(&parent_title);
+    let title = common::unique_title(&format!("mockapp-boundary-uia-child-{path}"));
+    let mut app = common::spawn_visible("counts.json", "uia", &title);
+    let hwnd = common::find_window(&title);
+    let outpost = OutpostUnderTest::on_frozen_time_with_options(
+        &app,
+        OutpostOptions {
+            remote_operations: remote,
+        },
+    );
+    place_below(hwnd, parent, false);
+    let under_test = UiaUnderTest::new(hwnd);
+    app.send("set-focus first");
+    let focused = under_test.focused(hwnd);
+    let (read, _) = outpost.listener_focus(&focused);
+    common::reset_hits(parent);
+    let (outcome, outpost_calls) = outpost.complete_focus(read);
+    let reported = Focused::of(outcome, outpost_calls);
+    // The parent a plain window, named by its title, with no call.
+    let expected_chain = [
+        Some(parent_title.as_str()),
+        Some("Mockapp Counts Fixture"),
+        Some("Settings"),
+        Some("First"),
+    ];
+    // As in `uia_focus_chains_stop_below_the_process_boundary`, the
+    // child's window judged by Core's verdict.
+    assert_eq!(
+        reported.calls,
+        if remote {
+            connected(3, 0, 0)
+        } else {
+            connected(6, 0, 0)
+        },
+        "the outpost's calls ({path})"
+    );
+    assert_eq!(
+        reported.chain(),
+        expected_chain,
+        "the outpost's chain ({path})"
+    );
+    // As the outpost's read returns the child window's element, UIA's
+    // client side connects to the parent's provider, once by the
+    // remote program and twice classically, as it does for the
+    // listener (decision 13), and nothing else reaches the parent.
+    let connections = if remote { 1 } else { 2 };
+    assert_eq!(
+        common::read_get_objects(parent),
+        get_objects(connections, connections, &[]),
+        "the parent's WM_GETOBJECTs while the outpost read ({path})"
+    );
+    assert_eq!(
+        beyond_connection(common::read_hits(parent)),
+        [],
+        "the parent's calls while the outpost read ({path})"
+    );
+    outpost.settled();
+    outpost.read_focus_as(focused.live().element());
+    // Core's read of the current focus at its start, with no ancestor
+    // known.
+    outpost.forget_focus();
+    common::reset_hits(parent);
+    let (outcome, now_calls) = outpost.current_focus();
+    let now = Focused::of(outcome, now_calls);
+    outpost.settled();
+    assert_eq!(
+        now.chain(),
+        expected_chain,
+        "the current focus's chain ({path})"
+    );
+    // The read connects to the parent's provider once, as the
+    // child window's element is returned, by either path, and nothing
+    // else reaches the parent.
+    assert_eq!(
+        common::read_get_objects(parent),
+        get_objects(1, 1, &[]),
+        "the parent's WM_GETOBJECTs during the current focus's read ({path})"
+    );
+    assert_eq!(
+        beyond_connection(common::read_hits(parent)),
+        [],
+        "the parent's calls during the current focus's read ({path})"
+    );
+    drop(outpost);
+    drop(focused);
+    drop(under_test);
+    app.quit();
+    parent_app.quit();
+}
+
 fn uia_focus_chains_name_a_parent_with_a_provider_as_a_plain_window() {
-    for remote in [true, false] {
-        let path = if remote { "remote" } else { "classic" };
-        let parent_title = common::unique_title(&format!("mockapp-boundary-uia-parent-{path}"));
-        let parent_app = common::spawn_visible("small.json", "uia", &parent_title);
-        let parent = common::find_window(&parent_title);
-        let title = common::unique_title(&format!("mockapp-boundary-uia-child-{path}"));
-        let mut app = common::spawn_visible("counts.json", "uia", &title);
-        let hwnd = common::find_window(&title);
-        let under_test = UiaUnderTest::new(hwnd);
-        let outpost = OutpostUnderTest::on_frozen_time_with_options(
-            &app,
-            OutpostOptions {
-                remote_operations: remote,
-            },
-        );
-        place_below(hwnd, parent, false);
-        app.send("set-focus first");
-        let focused = under_test.focused(hwnd);
-        let (read, _) = outpost.listener_focus(&focused);
-        common::reset_hits(parent);
-        let (outcome, outpost_calls) = outpost.complete_focus(read);
-        let reported = Focused::of(outcome, outpost_calls);
-        // The parent a plain window, named by its title, with no call.
-        let expected_chain = [
-            Some(parent_title.as_str()),
-            Some("Mockapp Counts Fixture"),
-            Some("Settings"),
-            Some("First"),
-        ];
-        // As in `uia_focus_chains_stop_below_the_process_boundary`, the
-        // child's window judged by Core's verdict.
-        assert_eq!(
-            reported.calls,
-            if remote {
-                connected(3, 0, 0)
-            } else {
-                connected(6, 0, 0)
-            },
-            "the outpost's calls ({path})"
-        );
-        assert_eq!(
-            reported.chain(),
-            expected_chain,
-            "the outpost's chain ({path})"
-        );
-        // As the outpost's read returns the child window's element, UIA's
-        // client side connects to the parent's provider, once by the
-        // remote program and twice classically, as it does for the
-        // listener (decision 13), and nothing else reaches the parent.
-        let connections = if remote { 1 } else { 2 };
-        assert_eq!(
-            common::read_get_objects(parent),
-            get_objects(connections, connections, &[]),
-            "the parent's WM_GETOBJECTs while the outpost read ({path})"
-        );
-        assert_eq!(
-            beyond_connection(common::read_hits(parent)),
-            [],
-            "the parent's calls while the outpost read ({path})"
-        );
-        outpost.settled();
-        outpost.read_focus_as(focused.live().element());
-        // Core's read of the current focus at its start, with no ancestor
-        // known.
-        outpost.forget_focus();
-        common::reset_hits(parent);
-        let (outcome, now_calls) = outpost.current_focus();
-        let now = Focused::of(outcome, now_calls);
-        outpost.settled();
-        assert_eq!(
-            now.chain(),
-            expected_chain,
-            "the current focus's chain ({path})"
-        );
-        // The read connects to the parent's provider once, as the
-        // child window's element is returned, by either path, and nothing
-        // else reaches the parent.
-        assert_eq!(
-            common::read_get_objects(parent),
-            get_objects(1, 1, &[]),
-            "the parent's WM_GETOBJECTs during the current focus's read ({path})"
-        );
-        assert_eq!(
-            beyond_connection(common::read_hits(parent)),
-            [],
-            "the parent's calls during the current focus's read ({path})"
-        );
-        drop(outpost);
-        app.quit();
-        parent_app.quit();
-    }
+    check_uia_provider_parent(true);
+}
+fn uia_classic_focus_names_a_provider_parent_as_a_plain_window() {
+    check_uia_provider_parent(false);
 }
 
 /// `hits` without the calls UIA's client side makes of a window's provider
@@ -2291,7 +2315,8 @@ fn spawn_parent(label: &str, owner: bool) -> (common::MockApp, HWND) {
 /// (`GWLP_HWNDPARENT`), which `GetWindow` with `GW_OWNER` then answers.
 fn place_below(hwnd: HWND, parent: HWND, owned: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{
-        GW_OWNER, GWLP_HWNDPARENT, GetWindow, SetParent, SetWindowLongPtrW,
+        GW_OWNER, GWL_STYLE, GWLP_HWNDPARENT, GetWindow, GetWindowLongPtrW, SetParent,
+        SetWindowLongPtrW, WS_CHILD, WS_POPUP,
     };
     if owned {
         // SAFETY: two live windows of other processes; the call changes
@@ -2305,6 +2330,16 @@ fn place_below(hwnd: HWND, parent: HWND, owned: bool) {
             "the child takes the other process's window as its owner"
         );
     } else {
+        // SetParent deliberately preserves WS_CHILD/WS_POPUP. Follow its
+        // documented transition from a desktop window to a child before
+        // reparenting, so UIA sees a child rather than a top-level window
+        // with a contradictory parent handle.
+        let popup = isize::try_from(WS_POPUP.0).expect("the popup style fits this Windows target");
+        let child = isize::try_from(WS_CHILD.0).expect("the child style fits this Windows target");
+        // SAFETY: hwnd is the live test window; this only reads its style.
+        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
+        // SAFETY: hwnd is the live test window; only its style is changed.
+        unsafe { SetWindowLongPtrW(hwnd, GWL_STYLE, (style & !popup) | child) };
         // SAFETY: two live windows of other processes; the call only
         // changes the first one's parent.
         unsafe { SetParent(hwnd, Some(parent)) }
@@ -4716,12 +4751,28 @@ fn main() {
             uia_focus_chains_stop_below_the_process_boundary,
         ),
         (
+            "uia_child_classic_focus_stops_below_the_process_boundary",
+            uia_child_classic_focus_stops_below_the_process_boundary,
+        ),
+        (
+            "uia_owned_remote_focus_stops_below_the_process_boundary",
+            uia_owned_remote_focus_stops_below_the_process_boundary,
+        ),
+        (
+            "uia_owned_classic_focus_stops_below_the_process_boundary",
+            uia_owned_classic_focus_stops_below_the_process_boundary,
+        ),
+        (
             "uia_walk_from_a_window_element_held_without_its_handle_stops_below_the_boundary",
             uia_walk_from_a_window_element_held_without_its_handle_stops_below_the_boundary,
         ),
         (
             "uia_focus_chains_name_a_parent_with_a_provider_as_a_plain_window",
             uia_focus_chains_name_a_parent_with_a_provider_as_a_plain_window,
+        ),
+        (
+            "uia_classic_focus_names_a_provider_parent_as_a_plain_window",
+            uia_classic_focus_names_a_provider_parent_as_a_plain_window,
         ),
         (
             "the_listener_makes_no_connection",

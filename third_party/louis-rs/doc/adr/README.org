@@ -1,0 +1,44 @@
+#+title: Architecture Decision Records
+#+language: en
+
+One decision per file, numbered in the order they were first written.
+To add one, copy [[file:0000-template.org][0000-template.org]] to the next free number;
+a revised ADR keeps its number.
+
+When you add a record or change its status, update its row in the table below too.
+
+| ADR      | Title                                                                                                | Status     |
+|----------+------------------------------------------------------------------------------------------------------+------------|
+| [[file:0001-word-boundaries.org][ADR-0001]] | Handle word boundaries                                                                               | ACCEPTED   |
+| [[file:0002-hyphenation.org][ADR-0002]] | Hyphenation                                                                                          | ACCEPTED   |
+| [[file:0003-regexps-duplicate-character-transitions.org][ADR-0003]] | Regexps duplicate character transitions                                                              | SUPERSEDED |
+| [[file:0004-unicode-normalization.org][ADR-0004]] | Normalize input text and translation rules to a canonical Unicode form                               | DRAFT      |
+| [[file:0005-precomputed-indication-events.org][ADR-0005]] | Pre-compute indication events before translation                                                     | ACCEPTED   |
+| [[file:0006-backward-indication-events.org][ADR-0006]] | Backward-translation indication with pre-computed events                                             | ACCEPTED   |
+| [[file:0007-hand-rolled-regexp-vm.org][ADR-0007]] | Hand-rolled regexp VM instead of the ~regex~/~regex-automata~ crates                                 | ACCEPTED   |
+| [[file:0008-match-rule-candidate-selection.org][ADR-0008]] | Match-rule candidate selection: weight vs. table-definition order                                    | DRAFT      |
+| [[file:0009-capsletter-vs-begcapsword.org][ADR-0009]] | Isolated single-letter capitalization: capsletter vs. begcapsword tier selection                     | PROPOSED   |
+| [[file:0010-class-constraint-boundary-checks.org][ADR-0010]] | Unify word/number-boundary checks onto class-constraint lookaround                                   | ACCEPTED   |
+| [[file:0011-regexp-find-inline-bitset.org][ADR-0011]] | Give ~CompiledRegexp::find~ an inline bitset and fixed-capacity thread buffer, swapped by reference  | ACCEPTED   |
+| [[file:0012-unimplemented-opcodes.org][ADR-0012]] | Opcodes deliberately not implemented: ~uplow~, ~locale~, ~backmatch~, ~compdots~, ~nobreak~, ~macro~ | ACCEPTED   |
+| [[file:0013-no-inferred-display-entries.org][ADR-0013]] | Don't infer ~DisplayTable~ entries from a table's own character definitions                          | ACCEPTED   |
+| [[file:0014-rule-level-coverage-tool.org][ADR-0014]] | A rule-level coverage tool for the YAML test suite                                                   | ACCEPTED   |
+| [[file:0015-table-lookup.org][ADR-0015]] | Table lookup: a distinct ~LOUIS_TABLE_PATH~, and which liblouis resolution steps we skip             | ACCEPTED   |
+| [[file:0016-rule-selection-by-rank.org][ADR-0016]] | Rule selection ranks by what the rules say, then by definition order                                 | ACCEPTED   |
+| [[file:0017-braille-formatter.org][ADR-0017]] | A braille formatter on top of louis-rs, as a replacement for liblouisutdml                           | DRAFT      |
+| [[file:0018-parity-or-migration-path.org][ADR-0018]] | Every deliberate difference from liblouis needs parity or a migration path                           | ACCEPTED   |
+| [[file:0019-library-cli-workspace-split.org][ADR-0019]] | Split the library and the CLI into a two-crate workspace                                             | ACCEPTED   |
+| [[file:0020-repword.org][ADR-0020]] | Implement ~repword~ and ~rependword~ with a constrainer, the trie and ~trace~                         | ACCEPTED   |
+| [[file:0021-base-rule-vs-character-definition.org][ADR-0021]] | A ~base~ rule that conflicts with a character definition                                            | DRAFT      |
+| [[file:0022-hyphenate-chartodots-dotstochar.org][ADR-0022]] | Wait with ~lou_hyphenate~, ~lou_charToDots~ and ~lou_dotsToChar~, and where they go when they come | ACCEPTED   |
+| [[file:0023-c-api.org][ADR-0023]] | A C API of its own, and a ~lou_*~ compatibility layer only on request                          | ACCEPTED   |
+| [[file:0024-lookback-as-lookaround.org][ADR-0024]] | Model ~_N~ as a look-behind and a look-ahead, and reject it anywhere else                      | ACCEPTED   |
+| [[file:0025-negation.org][ADR-0025]] | Negation in ~match~ and ~context~ patterns, and no negated strings of more than one character in ~context~ | ACCEPTED   |
+| [[file:0026-indication-order.org][ADR-0026]] | The order of indications at one position: closing innermost first, opening outermost first | ACCEPTED   |
+| [[file:0027-backward-undefined-cells.org][ADR-0027]] | Spell an undefined cell as its dots in back-translation | ACCEPTED   |
+| [[file:0028-by-order-attributes.org][ADR-0028]] | Warn about ~$w~ to ~$z~ until the tables no longer use them | ACCEPTED   |
+| [[file:0029-shipping-tables.org][ADR-0029]] | Ship the liblouis tables as a separate data crate, read through an in-memory table provider | PROPOSED   |
+| [[file:0030-license.org][ADR-0030]] | The LGPL and statically linked Rust code, and whether louis-rs can change its licence | DRAFT      |
+| [[file:0031-indication-runs.org][ADR-0031]] | Emphasis, capitals and modes as one model of runs, words and passages | ACCEPTED   |
+| [[file:0032-backward-number-mode.org][ADR-0032]] | Back-translated number mode from the rules applied | ACCEPTED   |
+| [[file:0033-backward-capitals-scopes.org][ADR-0033]] | Back-translated capitals as scopes of the indicators applied | ACCEPTED   |

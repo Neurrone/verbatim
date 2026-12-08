@@ -20,6 +20,12 @@ Each row is a gesture or feature with a gap still open. Its tests today are list
 
 ## Shell and input
 
+Braille's translation and buffer foundation is covered by `verbatim-braille`'s
+map validation, routing, generation, end-caret, Rust translation and encoding
+unit tests. Translation uses only the Rust engine. No braille
+product integration or hardware test exists yet; see the
+[crate guide](crates/verbatim-braille.md).
+
 | Item | What it does | Unit | Mockapp | E2E |
 |---|---|---|---|---|
 | Show menu (Verbatim+V) | Opens Verbatim's menu, with Settings and Exit | verbatim-input `verbatim_v_is_not_in_either_table`; verbatim-gui lifecycle `the_menu_is_popped_once_at_a_time`, `a_dialog_opened_from_the_menu_keeps_the_frame`; verbatim-core `the_time_is_said_on_a_first_press_and_the_date_on_a_second`, `a_focus_in_a_window_the_hidden_frame_owns_takes_the_frame_as_its_foreground`, `a_focus_in_the_hidden_frames_popup_menu_with_no_owner_says_the_frames_title`, `a_focused_dialog_the_hidden_frame_owns_is_not_its_own_ancestor`; verbatim-win32 `a_window_owned_by_the_hidden_frame_carries_the_mark_and_the_frame_its_own`, `the_hidden_frames_popup_menu_with_no_owner_carries_the_mark` | n/a | `menu_and_settings_dialog`, `second_application_and_verbatim_menu`, `verbatim_lifecycle` |
