@@ -64,19 +64,15 @@ pub(crate) fn hide_window_handle() {
 /// The root's provider, as a fragment: a [`RootProvider`], or a
 /// [`CountingRootProvider`] around one when registrations are counted.
 pub(crate) fn root_fragment(tree: SharedTree, hwnd: HWND) -> IRawElementProviderFragment {
-    let root: IRawElementProviderFragment = RootProvider {
+    let root = windows_core::ComObject::new(RootProvider {
         tree,
         hwnd,
         index: 0,
-    }
-    .into();
+    });
     if !COUNT_REGISTRATIONS.load(std::sync::atomic::Ordering::Relaxed) {
-        return root;
+        return root.to_interface();
     }
-    match CountingRootProvider::around(&root) {
-        Ok(counting) => counting,
-        Err(_) => root,
-    }
+    CountingRootProvider::around(&root)
 }
 
 /// The window whose own root provider fails `ProviderOptions`
@@ -1411,14 +1407,14 @@ mod handler {
         /// A counting provider answering through `root`, a
         /// [`RootProvider`].
         pub(crate) fn around(
-            root: &IRawElementProviderFragment,
-        ) -> WinResult<IRawElementProviderFragment> {
-            Ok(Self {
-                simple: root.cast()?,
-                fragment: root.clone(),
-                root: root.cast()?,
+            root: &windows_core::ComObject<RootProvider>,
+        ) -> IRawElementProviderFragment {
+            Self {
+                simple: root.to_interface(),
+                fragment: root.to_interface(),
+                root: root.to_interface(),
             }
-            .into())
+            .into()
         }
     }
 
