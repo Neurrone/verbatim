@@ -47,10 +47,7 @@ impl Entry for Job {
                 Became::Gone(program) => shared.core.peers.gone(program),
                 // The pool is filled by its rule, at the end of the step.
                 Became::WaitedOut(Peer::UnassignedOutpost) => {
-                    shared
-                        .core
-                        .peers
-                        .served(Peer::UnassignedOutpost, shared.core.now);
+                    shared.core.peers.waited_out(Peer::UnassignedOutpost);
                 }
                 Became::WaitedOut(peer) => shared.run_anew(peer),
             });

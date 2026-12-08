@@ -785,7 +785,9 @@ impl Links {
             .count()
     }
 }
-/// Core's view of whether a peer is served, changed only in turn.
+/// Core's view of whether a peer is served, changed only in turn, but for
+/// the pool's: its failure is counted at its child's exit, in the step, since
+/// only the driver's pool rule reads it (Claude, 2026-12-08).
 #[derive(Debug)]
 pub struct Serving {
     state: ServingState,
@@ -862,6 +864,14 @@ impl Peers {
             _not_send: NotSend::default(),
         };
         self.serving.insert(peer, serving);
+    }
+
+    /// The peer's wait is out: it is run again, its failures still counted
+    /// from when it was last run. Nothing of its record is read.
+    pub(super) fn waited_out(&mut self, peer: Peer) {
+        if let Some(serving) = self.serving.get_mut(&peer) {
+            serving.state = ServingState::Served;
+        }
     }
 
     /// This program is gone.

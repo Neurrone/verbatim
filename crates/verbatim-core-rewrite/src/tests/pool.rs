@@ -114,3 +114,20 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     rig.change(commit).nothing();
     assert_eq!(rig.ready(Peer::Listener), [super::WATCHES_OWN, "ready"]);
 }
+
+/// With every other fact true, Core is not ready while fewer than two
+/// outposts of the pool are up, and is once the second is.
+#[test]
+fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
+    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
+    let mut rig = Rig::pooled();
+    let ends = pooled(&rig)[0];
+    rig.lingering.insert(ends);
+    assert_eq!(rig.step(Input::PipeEnded(ends)), ["close unassigned"]);
+    assert_eq!(rig.driver.pool(), (2, 1));
+    rig.listening();
+    rig.step(Input::Hooked).nothing();
+    rig.change(commit).nothing();
+    let exited = Input::Exited(ends, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
+    assert_eq!(rig.step(exited), ["launch Outpost", "ready"]);
+}
