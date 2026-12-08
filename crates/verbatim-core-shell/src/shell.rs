@@ -48,9 +48,27 @@ pub enum Item {
     Exited(PeerGeneration),
 }
 
-impl From<Arrived<Answer>> for Item {
+/// What arrives in Core's inbox: an item to take, or the end of the shell
+/// I/O thread.
+#[derive(Debug)]
+pub enum ToCore {
+    /// An item Core's thread takes in turn.
+    Item(Item),
+    /// The shell I/O thread's wait failed, and nothing reads the children's
+    /// pipes: Core's wait fails with it, so that both failed waits end the
+    /// process on one path (`docs/design/guardian.md`).
+    IoFailed(std::io::Error),
+}
+
+impl From<Item> for ToCore {
+    fn from(item: Item) -> Self {
+        Self::Item(item)
+    }
+}
+
+impl From<Arrived<Answer>> for ToCore {
     fn from(arrived: Arrived<Answer>) -> Self {
-        Self::Arrived(arrived)
+        Self::Item(Item::Arrived(arrived))
     }
 }
 
@@ -105,8 +123,8 @@ pub struct Start {
 
 /// Core's shell, on Core's thread.
 pub struct CoreShell<W> {
-    port: RootPort<Item>,
-    inbox: Inbox<Item>,
+    port: RootPort<ToCore>,
+    inbox: Inbox<ToCore>,
     /// The I/O thread's inbox.
     io: Inbox<ReadControl>,
     table: Table<Writer, Kept, ExitWait>,
@@ -158,7 +176,7 @@ impl<W: Windows> CoreShell<W> {
         ignored: IgnoredProcesses,
         windows: W,
     ) -> std::io::Result<Self> {
-        let port = RootPort::<Item>::new()?;
+        let port = RootPort::<ToCore>::new()?;
         let inbox = port.inbox();
         let io = start_io(inbox.clone())?;
         Ok(Self {
@@ -225,7 +243,7 @@ impl<W: Windows> CoreShell<W> {
         let closed = self.table.close(generation, |child| {
             let waited = child.process.try_clone().and_then(|process| {
                 ExitWait::start(Exiting::new(process), move || {
-                    let _ = inbox.send(Item::Exited(generation));
+                    let _ = inbox.send(Item::Exited(generation).into());
                 })
             });
             match waited {
@@ -423,7 +441,13 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             Duration::from_micros(at.0.saturating_sub(now))
         });
         Ok(match self.port.wait(timeout)? {
-            Woke::Inbox(items) => items.into_iter().map(Woken::Item).collect(),
+            Woke::Inbox(items) => items
+                .into_iter()
+                .map(|item| match item {
+                    ToCore::Item(item) => Ok(Woken::Item(item)),
+                    ToCore::IoFailed(error) => Err(error),
+                })
+                .collect::<std::io::Result<_>>()?,
             Woke::Io(completion) => vec![Woken::Io(completion)],
             Woke::Due => vec![Woken::Due],
         })
@@ -466,7 +490,7 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
 
 /// Starts the shell I/O thread, which reads every child's message pipe and
 /// hands what it reads to `core`, and returns its inbox.
-fn start_io(core: Inbox<Item>) -> std::io::Result<Inbox<ReadControl>> {
+fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl>> {
     let (made, port) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("verbatim-core-io".to_owned())
@@ -482,10 +506,53 @@ fn start_io(core: Inbox<Item>) -> std::io::Result<Inbox<ReadControl>> {
             if made.send(Ok(io.inbox())).is_err() {
                 return;
             }
-            if let Err(error) = ReadSet::<Answer, Item>::new(core).serve(&mut io) {
+            if let Err(error) = ReadSet::<Answer, ToCore>::new(core.clone()).serve(&mut io) {
                 tracing::error!(target: DEFECT_TARGET, %error, "the shell I/O thread's wait failed");
+                // Core gone too means the process is already ending.
+                let _ = core.send(ToCore::IoFailed(error));
             }
         })?;
     port.recv()
         .map_err(|ended| std::io::Error::other(format!("the shell I/O thread ended: {ended}")))?
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_core_rewrite::InUse;
+    use verbatim_model::WindowHandle;
+    use verbatim_process::arguments::OutpostOptions;
+    use verbatim_process::held::IgnoredProcesses;
+
+    use super::{CoreShell, ToCore};
+    use crate::launch::Launcher;
+    use crate::windows::Windows;
+
+    struct NoWindows;
+
+    impl Windows for NoWindows {
+        fn hung(&self, _: WindowHandle) -> bool {
+            false
+        }
+
+        fn in_use(&self) -> Option<InUse> {
+            None
+        }
+    }
+
+    /// The shell I/O thread's failed wait, posted to Core's inbox, fails
+    /// Core's wait with its error, so the process ends as at Core's own.
+    #[test]
+    fn the_io_threads_failed_wait_fails_cores_wait() {
+        let launcher =
+            Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
+        let mut shell = CoreShell::start(launcher, IgnoredProcesses::default(), NoWindows)
+            .expect("the shell starts");
+        let failed = std::io::Error::other("the I/O thread's wait failed");
+        shell
+            .inbox
+            .send(ToCore::IoFailed(failed))
+            .expect("Core's inbox takes it");
+        let error = crate::Shell::wait(&mut shell).expect_err("Core's wait fails");
+        assert_eq!(error.to_string(), "the I/O thread's wait failed");
+    }
 }

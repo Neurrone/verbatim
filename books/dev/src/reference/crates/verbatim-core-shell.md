@@ -36,7 +36,10 @@ any thread runs.
   generation to Core's inbox and nothing else.
 
 A panic on any of the shell's threads ends the process with a reader's
-panic code, after a line on the defect target.
+panic code, after a line on the defect target. A failed wait of Core's
+port, or of the shell I/O thread's, which posts its error to Core's inbox
+and so fails Core's wait, ends it the same way with the `Defect` code: the
+restart path of `docs/design/guardian.md`.
 
 ## Core's loop
 
@@ -135,8 +138,6 @@ tested without processes.
   so neither its busy stamp nor the I/O thread's `io_busy` is written; a
   crash of Core is not restarted; and the children are in no generation
   job, so a reader stuck in a call outlives Core until its call returns.
-- A failed wait of the I/O thread's port is logged as a defect and ends
-  that thread; nothing then reads the children's pipes.
 - No child gets a trace ring section yet: the trace's item adds it to the
   launch.
 
@@ -145,6 +146,8 @@ tested without processes.
 `src/tests.rs` runs Core's loop over a stand-in shell: the listener's
 launch is applied before the first wait, an inline result is stepped
 after the rest of its list, and `Time` is stepped first when due.
+`shell`'s test fails Core's wait with the shell I/O thread's failed wait,
+which then ends the process as Core's own failed wait does.
 `table`'s tests hold an entry until both its write's completion and its
 exit have come, in either order. `tests/children.rs` runs the shell with
 the real listener and outpost executables over real pipes, with no
@@ -155,4 +158,7 @@ with `PipeClosed`, its resources released; a missing executable is told
 is hung is refused and never written; and a program opens with its level
 only while its run runs, not when ignored, of another creation time, or
 exited with its handle held. Build the readers first:
-`cargo build -p verbatim-reader-windows --bins`.
+`cargo build -p verbatim-reader-windows --bins`. `cargo xtask check` on a
+change that reaches only this crate does not rebuild them, so its run
+uses whatever reader executables the target already holds, which may be
+stale; `cargo xtask ci` builds every package's executables first.

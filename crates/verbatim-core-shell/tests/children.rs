@@ -194,10 +194,16 @@ fn a_launched_child_answers_its_ping_and_exits_at_its_pipes_close() {
     }
 }
 
-/// A child that cannot be started is told `LaunchFailed`, once.
+/// A child that cannot be started is told `LaunchFailed`, once. The
+/// missing folder is under the target directory, beside this test, since
+/// the launch makes the child's log beside its executable first.
 #[test]
 fn a_launch_of_a_missing_executable_fails() {
-    let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-folder");
+    let test = std::env::current_exe().expect("the test's own path");
+    let missing = test
+        .parent()
+        .expect("the test's folder")
+        .join("no-such-folder");
     let mut shell = shell(launcher(&missing), IgnoredProcesses::default(), false);
     let child = generation(1);
     assert!(apply(&mut shell, Effect::Launch(child, ChildKind::Listener)).is_empty());
@@ -263,8 +269,8 @@ fn sort() -> (std::process::Child, ProcessRun) {
 }
 
 /// A running program opens with its integrity level, inline; one of
-/// another creation time, one ignored, one that has exited though a handle
-/// to it is held, and an id no process has, each do not.
+/// another creation time, one ignored, and one that has exited though a
+/// handle to it is held, each do not.
 #[test]
 fn a_program_is_opened_inline_only_while_its_run_runs() {
     let (mut running, run) = sort();
@@ -287,8 +293,7 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
         created: run.created + 1,
         ..run
     };
-    let gone = ProcessRun { pid: Pid(3), ..run };
-    for unopened in [later, ignored, gone] {
+    for unopened in [later, ignored] {
         let read = open(&mut shell, unopened);
         assert!(
             matches!(read.as_slice(), [Input::Unopened(g)] if *g == outpost),

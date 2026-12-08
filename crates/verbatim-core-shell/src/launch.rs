@@ -19,7 +19,7 @@ use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::EVENT_PIPE_BUFFER;
 use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
 
-use crate::shell::Item;
+use crate::shell::{Item, ToCore};
 
 /// Each child's memory cap: past it a leaking reader's allocations fail and
 /// it ends.
@@ -64,7 +64,7 @@ impl Launcher {
 
     /// Launches a child of `kind` as `generation` on a thread of its own,
     /// which answers on `inbox`.
-    pub fn launch(&self, generation: PeerGeneration, kind: ChildKind, inbox: Inbox<Item>) {
+    pub fn launch(&self, generation: PeerGeneration, kind: ChildKind, inbox: Inbox<ToCore>) {
         let reply = Reply {
             generation,
             inbox: Some(inbox),
@@ -139,7 +139,7 @@ struct Reply {
     generation: PeerGeneration,
     /// Taken by the answer, so that the drop answers only an unanswered
     /// reply.
-    inbox: Option<Inbox<Item>>,
+    inbox: Option<Inbox<ToCore>>,
 }
 
 impl Reply {
@@ -147,7 +147,7 @@ impl Reply {
     fn launched(mut self, resources: Resources) {
         if let Some(inbox) = self.inbox.take() {
             // Core's thread has gone only as the process ends.
-            let _ = inbox.send(Item::Launched(self.generation, resources));
+            let _ = inbox.send(Item::Launched(self.generation, resources).into());
         }
     }
 }
@@ -155,7 +155,7 @@ impl Reply {
 impl Drop for Reply {
     fn drop(&mut self) {
         if let Some(inbox) = self.inbox.take() {
-            let _ = inbox.send(Item::LaunchFailed(self.generation));
+            let _ = inbox.send(Item::LaunchFailed(self.generation).into());
         }
     }
 }
