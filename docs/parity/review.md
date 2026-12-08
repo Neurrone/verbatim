@@ -6,9 +6,7 @@ Deliberate differences in object navigation, the navigator and review cursor, an
 
 NVDA's default is simple review on, a filtered tree ([Focus and the navigator](../nvda/focus-and-navigator.md)).
 
-Verbatim: object navigation walks the full tree, as NVDA does with simple review off, and simple review is not offered.
-
-**Pending**: chosen 2026-07-16; who chose it is not recorded.
+Verbatim: simple review is off by default, where NVDA's is on; both the full tree and simple review are ported, chosen by `simpleReviewMode` with NVDA's name, and next and previous in flow use the simple tree in either setting, as NVDA's do. Core classifies each object, with no new batch step, and `followFocus` comes with NVDA's name and default when the review row builds them (Dickson, 2026-12-09).
 
 ### Review after a silent re-take
 
