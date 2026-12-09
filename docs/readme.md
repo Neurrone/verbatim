@@ -117,13 +117,8 @@ captures and troubleshooting.
     [rewrite/facts.md](design/rewrite/facts.md), the fact tables with
     their failing rows, and what they rest on,
     described in [rewrite/readme.md](design/rewrite/readme.md):
-    [extensions first](design/rewrite/extensions-first.md),
-    [the extension API draft](design/rewrite/extension-api-additions.md),
-    the NVDA inventory of [the core loop](design/rewrite/nvda-inventory/core.md),
-    [objects](design/rewrite/nvda-inventory/objects.md),
-    [handlers](design/rewrite/nvda-inventory/handlers.md),
-    [speech](design/rewrite/nvda-inventory/speech.md) and
-    [text](design/rewrite/nvda-inventory/text.md).
+    [extensions first](design/rewrite/extensions-first.md) and
+    [the extension API draft](design/rewrite/extension-api-additions.md).
   - [security-model.md](design/security-model.md) — the threat model
     (assets, trust boundaries, adversaries and classes of threat), the
     architectural mitigations for each class, the gaps in today's code,

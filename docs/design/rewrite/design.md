@@ -8,7 +8,7 @@ Elsewhere, and not repeated here:
 - How each NVDA pattern is written over this design, the planned Rust shape of every record, and the NVDA mechanisms replaced rather than ported: [the porting guide](../../porting/readme.md), with [the state plan](../../porting/state.md) and [the don't-translate list](../../porting/dont-translate.md).
 - Every fact's owner, writers and readers, every decision made outside Core's running job with the facts it sees, and every mechanism added for speed with its measurement: [the fact tables](facts.md).
 - The work of each phase, the prototype's steps and every tool the rewrite replaces: [the roadmap](../../roadmap.md) and its phase files, above all [the skeleton phase](../../roadmap/skeleton.md).
-- The evidence: [the NVDA inventory](nvda-inventory/core.md) (five files classing NVDA's source by what replaying it needs), [the oracle experiments](../../../experiments/nvda-oracle/readme.md), and the feature walks, pattern audit (`patterns.md`) and adversarial reviews, in git at commit be4abe82f.
+- The evidence: the feature walks, pattern audit (`patterns.md`) and adversarial reviews, in git at commit be4abe82f.
 
 ## Goals
 

@@ -14,5 +14,3 @@ The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, w
 
 - [extensions-first.md](extensions-first.md): the line between Core and extensions, the hot path and the cost of crossing to an extension.
 - [extension-api-additions.md](extension-api-additions.md): the first draft of the interfaces built-in extensions need.
-- The NVDA inventory, every part of NVDA's source classed by what replaying it needs: [the core loop and input](nvda-inventory/core.md), [object classes and app modules](nvda-inventory/objects.md), [the accessibility handlers](nvda-inventory/handlers.md), [speech, braille and audio](nvda-inventory/speech.md), and [text, documents and terminals](nvda-inventory/text.md).
-- The oracle experiments are in [experiments/nvda-oracle](../../../experiments/nvda-oracle/readme.md).
