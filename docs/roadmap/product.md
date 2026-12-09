@@ -594,6 +594,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] The watchdog: the keyboard hook lets keys through while Core is stalled past one second, since the 150 ms release runs on Core's thread.
 - [ ] A dead key typed behind a held key composes its character as it does with no screen reader running.
 - [ ] Core's shell reads the foreground window's process integrity level, at its outpost's `Open`, which the guard on held keys judges (Dickson, 2026-12-07).
+- [ ] Caps Lock, Num Lock and Scroll Lock announced as on or off after the key, as NVDA's `_reportToggleKey` does (`nvda/source/keyboardHandler.py` 494 and 740 to 752) (Dickson, 2026-12-09).
 - [ ] NVDA's Caps Lock lowercase beep (`keyboard.beepForLowercaseWithCapslock` above), not built today.
 - [ ] Typed characters echoed from the application's typed-character event, as NVDA does, rather than from the hook, so a letter typed within about 40 ms of Tab is echoed (Dickson, 2026-10-10).
 - [ ] Tab into a protected field followed at once by a character: NVDA captured first, then matched (Dickson, 2026-11-10).
