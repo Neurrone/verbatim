@@ -5,14 +5,13 @@
 //! [`Cx::read_event`]: crate::Cx::read_event
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::batch::Malformed;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    Checked, IdRef, Identity, ProcessKey, Tell, ThreadId, Time, Token, Told,
+    Checked, IdRef, Identity, Payload, ProcessKey, PropertyReads, Tell, ThreadId, Time, Token, Told,
 };
-use verbatim_model::property::PropertyValues;
 use verbatim_model::request::MsaaIds;
-use verbatim_model::tell::Payload;
 
 /// An event as told, about its object `O`.
 #[derive(Debug)]
@@ -21,7 +20,7 @@ pub struct Event<O = EventObject> {
     program: ProcessKey,
     window: TellWindow,
     at: Time,
-    cached: PropertyValues,
+    cached: PropertyReads,
     payload: Payload,
     object: O,
     /// What the listener found at delivery, which Core's acceptance judges.
@@ -94,7 +93,7 @@ impl<O> Event<O> {
 
     /// The values cached with it.
     #[must_use]
-    pub const fn cached(&self) -> &PropertyValues {
+    pub const fn cached(&self) -> &PropertyReads {
         &self.cached
     }
 
@@ -156,10 +155,12 @@ impl Event {
             return Err(Malformed::Kind);
         }
         match &tell.window {
-            TellWindow::Found(facts) if ThreadId::new(facts.window.thread).is_none() => {
+            Ok(Some(facts)) if ThreadId::new(facts.window.thread).is_none() => {
                 Err(Malformed::Window)
             }
-            TellWindow::Found(_) | TellWindow::NoWindow | TellWindow::Failed => Ok(()),
+            Ok(Some(_) | None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
+                Ok(())
+            }
         }
     }
 

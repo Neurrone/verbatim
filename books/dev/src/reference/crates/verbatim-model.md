@@ -407,8 +407,25 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   examples on `BatchStep`, `IsOneOf`'s `Candidates` (at least one node) and
   the peer's own `WindowOf` (no class path) pin these.
 - `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
-- A `Tell` is judged by its own `peer::window::TellWindow`, found with its
-  `WindowFacts`, none, or failed. Each miss in the facts is a variant: no
+- A failed call into an application is decoded once, where the reader made
+  it, into `AppFailure` (`failure.rs`):
+  `TimedOut`, `Unreadable` (an answer of the wrong shape) or
+  `Code(FailureCode)`, a nonzero `HRESULT` that names itself in `Debug`
+  when it is one of `NAMED`. A message that could not be read says why as
+  `NoAnswer`: `Gone`, `Failed(AppFailure)` or `Defect`, Verbatim's own
+  bug. A reader's own refusal of a call never crosses the pipe. A step's
+  failure is `Failure`: `Call(AppFailure)`, `PastDue`, `NoUnit` or
+  `Defect`, carried by `StepOutcome::Failed` and `StepFailed::Failed`.
+- A read's answer is `PropertyReads`, each `PropertyRead` holding
+  `Result<Option<PropertyValue>, AppFailure>` (`read.rs`): no value and a
+  failed read stay apart up to Core, which empties a failure only through
+  its `or_empty`. A `PropertySet` parses `PropertyReads`, refusing
+  (`SetMismatch`) a missing, repeated, unasked or mistyped property, and
+  keeps each field's `Result`.
+- A `Tell` is judged by its own `peer::window::TellWindow`,
+  `Result<Option<Box<WindowFacts>>, NoAnswer>`: found, none, or why its walk
+  had no answer. Its payload is `peer::Payload`, whose changed value is a
+  `Reading`, the same `Result` a read holds. Each miss in the facts is a variant: no
   foreground window, root owner or active window is `None`, never Windows'
   null handle, and no parent is a `parent_class` of `None`, never an empty
   class. No window stands to a missing one, as none does to NVDA's 0 for it.

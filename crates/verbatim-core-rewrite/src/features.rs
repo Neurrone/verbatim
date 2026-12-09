@@ -19,6 +19,7 @@ use verbatim_model::peer::{Identity, property_set, props};
 use crate::core::Core;
 use crate::machinery::commands::{self, Command};
 use crate::machinery::cx::Cx;
+use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::{applications, events as handling, peers};
@@ -57,17 +58,19 @@ impl ControlRead {
     /// the `identity` it was read with.
     #[must_use]
     pub fn split(&self, identity: Option<&Identity>) -> (FocusRead, behaviours::ClassRead) {
+        // What is kept is kept as it was read, a failure with it, so that
+        // a later rule could tell it from none.
         let kept = FocusRead::new(FocusReadFields {
-            name: self.name().cloned(),
-            role: self.role().copied(),
-            value: self.value().cloned(),
-            states: self.states().copied(),
-            description: self.description().cloned(),
+            name: self.name().map(<Option<&_>>::cloned),
+            role: self.role().map(<Option<&_>>::copied),
+            value: self.value().map(<Option<&_>>::cloned),
+            states: self.states().map(<Option<&_>>::copied),
+            description: self.description().map(<Option<&_>>::cloned),
         });
         let class = behaviours::ClassRead::new(
-            self.role().copied(),
-            self.window_class().cloned(),
-            self.text_pattern().copied(),
+            self.role().or_empty().copied(),
+            self.window_class().or_empty().cloned(),
+            self.text_pattern().or_empty().copied(),
             identity.and_then(Identity::msaa_ids),
         );
         (kept, class)

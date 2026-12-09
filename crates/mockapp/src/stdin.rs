@@ -418,6 +418,10 @@ pub(crate) enum Command {
     /// window of the application on another thread than the host's, which
     /// the user can move on to while the host's thread is slow.
     ThreadWindow,
+    /// `close-thread-window <hwnd>`: asks the window `thread-window` made,
+    /// by its decimal handle, to close, as its close button does, which
+    /// destroys it on its own thread, and acknowledges once it is gone.
+    CloseThreadWindow(isize),
     /// `child-client-identity`: the client area of the child window
     /// `child-window` made answers as `client-identity` makes the host's
     /// answer, `IAccIdentity` with its address and `accParent` with the
@@ -721,6 +725,7 @@ pub(crate) fn parse_command(line: &str) -> Option<Command> {
         "child-window" => Some(Command::ChildWindow),
         "destroy-child-window" => Some(Command::DestroyChildWindow),
         "thread-window" => Some(Command::ThreadWindow),
+        "close-thread-window" => rest.trim().parse().ok().map(Command::CloseThreadWindow),
         "child-client-identity" => Some(Command::ChildClientIdentity),
         "window-focus" => Some(Command::WindowFocus),
         "fail-window-element" => Some(Command::FailWindowElement),

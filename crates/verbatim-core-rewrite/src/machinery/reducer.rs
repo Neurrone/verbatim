@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::Payload;
 use verbatim_model::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::plan::Prepared;
@@ -21,7 +22,6 @@ use verbatim_model::peer::{
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, Probe};
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::tell::Payload;
 use verbatim_model::{
     CallerUtteranceId, HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle,
 };

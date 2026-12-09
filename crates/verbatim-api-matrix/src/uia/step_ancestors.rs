@@ -1,8 +1,8 @@
 //! `step Ancestors` through UI Automation: the walk up from a node of
 //! mockapp's fixture.
 
+use verbatim_model::Role;
 use verbatim_model::peer::batch::WalkEnd;
-use verbatim_model::{Role, WindowHandle};
 
 use crate::common::{
     Api, Child, MockApp, after_gone, ancestors, ancestry, answer, hung, role, text,
@@ -44,13 +44,9 @@ fn hang() {
     let (held, outcome) = hung(&mut app, Child::Notes, ancestors);
     assert_eq!(held, "FragmentRoot");
     // The held call was the first parent's; the call after it is refused,
-    // and the walk ends there, going on by the window's parent.
-    let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
-    assert_eq!(
-        ancestry(&outcome),
-        (
-            vec![vec![text("Matrix Window"), role(Role::Window)]],
-            WalkEnd::ContinueFrom(desktop)
-        )
+    // which stops the run there.
+    assert!(
+        outcome.is_none(),
+        "the run stops at the held step: {outcome:?}"
     );
 }

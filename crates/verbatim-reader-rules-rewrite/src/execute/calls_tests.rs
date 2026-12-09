@@ -10,7 +10,8 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{
-    AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program, ThreadId, Time,
+    AppFailure, AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program,
+    ThreadId, Time,
 };
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId, RuntimeId};
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
@@ -21,7 +22,7 @@ use crate::crew::WorkerId;
 use crate::event::{uia_cache, uia_heard};
 use crate::platform::{CallError, Field, Value, WindowFacts};
 use crate::run::Run;
-use crate::scripted::{MayBlock, Named, Scripted};
+use crate::scripted::{MayBlock, Named, Scripted, logged};
 use crate::values::cache_for;
 use crate::worker::{Job, Outcome, Worker};
 
@@ -119,15 +120,27 @@ impl Reader {
     /// it is made.
     #[track_caller]
     pub(super) fn ask_due(&mut self, steps: Vec<Op>, deadline: Option<Time>) -> Vec<StepOutcome> {
+        let Outcome::Ran(run) = self.outcome(steps, deadline) else {
+            panic!("the steps ran");
+        };
+        run.finish()
+    }
+
+    /// Runs `steps` as one batch due by `deadline`, and gives the worker's
+    /// outcome: every call scripted for it is made.
+    #[track_caller]
+    pub(super) fn outcome(
+        &mut self,
+        steps: Vec<Op>,
+        deadline: Option<Time>,
+    ) -> Outcome<Named, FromOutpost> {
         self.asked += 1;
         let batch = Batch::new(steps).expect("a well-formed batch");
         let run = Run::new(request(self.asked), deadline, batch);
         let job = Job::<_, FromOutpost>::Steps(run);
-        let Outcome::Ran(run) = self.worker.run(job, Names::new()) else {
-            panic!("the steps ran");
-        };
+        let outcome = self.worker.run(job, Names::new());
         assert!(self.worker.platform.done(), "{:?}", self.worker.platform);
-        run.finish()
+        outcome
     }
 
     /// Keeps the tree's window, read with no property, and gives its name.
@@ -226,14 +239,18 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
 }
 
 /// A kept window's client object that is gone is not the subject; one
-/// whose fetch was refused or failed compared nothing, so it fails the
-/// step rather than answering "not that one".
+/// whose fetch failed compared nothing, so it fails the step, with the
+/// failure's kind, rather than answering "not that one"; one refused stops
+/// the run, which no step answers.
 #[test]
 fn a_kept_windows_fetch_error_is_its_steps() {
     let cases = [
-        (CallError::Gone, "[Done(IsOneOf(None))]"),
-        (CallError::Refused, "[Failed]"),
-        (CallError::Failed, "[Failed]"),
+        (CallError::Gone, Some("[Done(IsOneOf(None))]")),
+        (
+            CallError::Failed(AppFailure::TimedOut),
+            Some("[Failed(Call(TimedOut))]"),
+        ),
+        (CallError::Refused, None),
     ];
     for (error, answer) in cases {
         let mut reader = Reader::new();
@@ -243,20 +260,28 @@ fn a_kept_windows_fetch_error_is_its_steps() {
         reader
             .script()
             .then("object(33, -4, 0)", Err::<Named, _>(error));
-        let outcomes = reader.ask(vec![is_one_of(fruit(), tree)]);
-        assert_eq!(format!("{outcomes:?}"), answer, "{error:?}");
+        match (reader.outcome(vec![is_one_of(fruit(), tree)], None), answer) {
+            (Outcome::Ran(run), Some(answer)) => {
+                assert_eq!(format!("{:?}", run.finish()), answer, "{error:?}");
+            }
+            (Outcome::Abandoned(_), None) => {}
+            (outcome, answer) => panic!("{error:?}: {outcome:?}, not {answer:?}"),
+        }
     }
 }
 
 /// A step on a window kept in its own batch fetches the window's object,
-/// and the fetch's error is the step's: gone is not there, and refused or
-/// failed fails it.
+/// and the fetch's error is the step's: gone is not there, a failure fails
+/// it with its kind, and a defect fails it as one.
 #[test]
 fn a_fetch_for_a_step_on_a_window_kept_in_its_batch_answers_its_error() {
     let cases = [
         (CallError::Gone, "NotThere(Object)"),
-        (CallError::Refused, "Failed"),
-        (CallError::Failed, "Failed"),
+        (
+            CallError::Failed(AppFailure::Unreadable),
+            "Failed(Call(Unreadable))",
+        ),
+        (CallError::Defect, "Failed(Defect)"),
     ];
     for (error, answer) in cases {
         let mut reader = Reader::new();
@@ -336,19 +361,19 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     script.then("object_ids(folders)", CLIENT);
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
     let fetched = reader.ask(vec![read(tree(), set)]);
-    let address = "PropertyAnswer { id: MsaaAddress, value: Some(MsaaAddress(HeldIds { \
+    let address = "PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { \
                    event: Some(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }), \
-                   held_child: 0 })) }";
-    let probe = "PropertyAnswer { id: UiaProvider, value: Some(Probe(Probe { \
-                 window: WindowHandle(33), thread: 8124, answer: NoProvider, began_us: 0 })) }";
+                   held_child: 0 }))) }";
+    let probe = "PropertyRead { id: UiaProvider, value: Ok(Some(Probe(Probe { \
+                 window: WindowHandle(33), thread: 8124, answer: NoProvider, began_us: 0 }))) }";
     let unfetched_values = format!(
-        "PropertyValues([{probe}, PropertyAnswer {{ id: RuntimeId, value: None }}, {address}])"
+        "PropertyReads([{probe}, PropertyRead {{ id: RuntimeId, value: Ok(None) }}, {address}])"
     );
     assert_eq!(values(&unfetched), unfetched_values);
-    let name = "PropertyAnswer { id: Name, value: Some(Text(\"Folders\")) }";
+    let name = "PropertyRead { id: Name, value: Ok(Some(Text(\"Folders\"))) }";
     assert_eq!(
         values(&fetched),
-        format!("PropertyValues([{name}, {address}])")
+        format!("PropertyReads([{name}, {address}])")
     );
 }
 
@@ -415,6 +440,48 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
         }
     }
     assert!(asked > 0);
+}
+
+/// A runtime id is read by a call of its own, which UI Automation answers
+/// live: one that failed, or whose element has gone, is no identity, the
+/// rest of the read as read, and a failure is logged once, at debug.
+#[test]
+fn a_runtime_id_whose_call_failed_is_no_identity() {
+    let cases = [
+        (CallError::Failed(AppFailure::TimedOut), 1),
+        (CallError::Gone, 0),
+    ];
+    for (error, lines_logged) in cases {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        script.then("focused([30020])", Ok::<_, CallError>(Named("document")));
+        script.caches("document", 30020, Value::I4(31));
+        place(script, IN_EDIT, true);
+        let document = Ok::<_, CallError>(Named("document"));
+        script.then("refresh(document, [30020])", document);
+        let kept = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), Vec::new())]);
+        let [StepOutcome::Done(document)] = kept.as_slice() else {
+            panic!("{kept:?}");
+        };
+        let document = node(document);
+        let set = vec![PropertyId::RuntimeId, PropertyId::Name];
+        let cache = cache_for(&set);
+        let script = reader.script();
+        let refreshed = Ok::<_, CallError>(Named("document"));
+        script.then(format!("refresh(document, {cache:?})"), refreshed);
+        script.then("runtime_id(document)", Err::<RuntimeId, _>(error));
+        script.caches("document", 30005, Value::Text("fruit".to_owned()));
+        let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
+        let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        assert_eq!(
+            format!("{:?}", read.values),
+            r#"PropertyReads([PropertyRead { id: RuntimeId, value: Ok(None) }, PropertyRead { id: Name, value: Ok(Some(Text("fruit"))) }])"#,
+            "{error:?}"
+        );
+        assert_eq!(lines.len(), lines_logged, "{error:?}: {lines:?}");
+    }
 }
 
 /// The field an MSAA read of a property calls first.
@@ -537,4 +604,58 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(walk))]);
     let ended = "[Done(Ancestors(Ancestry { ancestors: [], end: Met(0), probes: [] }))]";
     assert_eq!(format!("{outcomes:?}"), ended);
+}
+
+/// Scripts the read of "Fruit"'s name and description, its name's call
+/// answered `name`.
+fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {
+    reader.fetches_fruit(true);
+    let script = reader.script();
+    script.then("field(fruit, Name)", name);
+    vec![read(
+        fruit(),
+        vec![PropertyId::Name, PropertyId::Description],
+    )]
+}
+
+/// A property whose call failed is sent as failed, with its kind, logged
+/// once at debug where the read takes it; the rest of the read is sent as
+/// read.
+#[test]
+fn a_failed_property_is_sent_failed_and_logged_once() {
+    let mut reader = Reader::new();
+    let steps = reads_fruit(&mut reader, Err(CallError::Failed(AppFailure::TimedOut)));
+    let described = Ok::<_, CallError>(Value::Text("ripe".to_owned()));
+    reader.script().then("field(fruit, Description)", described);
+    let (outcomes, lines) = logged(|| reader.ask(steps));
+    let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(
+        format!("{:?}", read.values),
+        r#"PropertyReads([PropertyRead { id: Name, value: Err(TimedOut) }, PropertyRead { id: Description, value: Ok(Some(Text("ripe"))) }])"#
+    );
+    assert_eq!(lines, [(false, tracing::Level::DEBUG)]);
+}
+
+/// A gone object fails the whole read as not there, logging nothing; a
+/// defect fails the step, logged by its maker, not here; a refused call
+/// stops the run, which no step answers.
+#[test]
+fn a_read_gone_refused_or_broken_fails_whole() {
+    let mut reader = Reader::new();
+    let steps = reads_fruit(&mut reader, Err(CallError::Gone));
+    let (outcomes, lines) = logged(|| reader.ask(steps));
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+    assert_eq!(lines, []);
+    let mut reader = Reader::new();
+    let steps = reads_fruit(&mut reader, Err(CallError::Defect));
+    let (outcomes, lines) = logged(|| reader.ask(steps));
+    assert_eq!(format!("{outcomes:?}"), "[Failed(Defect)]");
+    assert_eq!(lines, []);
+    let mut reader = Reader::new();
+    let steps = reads_fruit(&mut reader, Err(CallError::Refused));
+    let (outcome, lines) = logged(|| reader.outcome(steps, None));
+    assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
+    assert_eq!(lines, []);
 }

@@ -465,7 +465,9 @@ fn window(hwnd: isize) -> HWND {
 pub(crate) fn message_error(unanswered: Unanswered, what: &str, msg: u32) -> EditError {
     match unanswered {
         Unanswered::Gone => EditError::Gone,
-        Unanswered::Failed => EditError::Failed(format!("{what} did not answer message {msg:#x}")),
+        Unanswered::Failed(code) => {
+            EditError::Failed(format!("{what} did not answer message {msg:#x}: {code:?}"))
+        }
         Unanswered::Abandoned => EditError::Abandoned,
     }
 }

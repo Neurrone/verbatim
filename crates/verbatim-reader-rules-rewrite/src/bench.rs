@@ -563,7 +563,7 @@ impl<M: Pair> Bench<M> {
             StepOutcome::Done(done) => done,
             missed @ (StepOutcome::Refused(_)
             | StepOutcome::NotThere(_)
-            | StepOutcome::Failed
+            | StepOutcome::Failed(_)
             | StepOutcome::Skipped) => panic!("{missed:?}"),
         });
         (done.collect(), rest)

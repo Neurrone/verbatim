@@ -5,10 +5,10 @@ use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::Payload;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::{Time, fixtures, step};
 use verbatim_model::stroke::{HeldStroke, Stroke};
-use verbatim_model::tell::Payload;
 use verbatim_model::{GestureId, KeySeq};
 
 use super::Did;

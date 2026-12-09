@@ -6,6 +6,7 @@ use std::marker::PhantomData;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::PropertyReads;
 use verbatim_model::peer::batch::{
     Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
 };
@@ -13,9 +14,7 @@ use verbatim_model::peer::{
     AbortedBy, Checked, Id, IdRef, Keeper, NoPlace, NotRead, Outcome, Plan, RequestNumber,
     ToAssignedOutpost, Unanswered, WINDOW, fixtures, step,
 };
-use verbatim_model::property::PropertyValues;
 use verbatim_model::request::FollowGroup;
-use verbatim_model::tell::Read;
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 
 use super::Did;
@@ -33,7 +32,7 @@ use verbatim_model::peer::fixtures::Of;
 
 /// The read of `node`.
 fn read(node: u64) -> StepOutcome {
-    let read = fixtures::node_read(node, 1, PropertyValues::default());
+    let read = fixtures::node_read(node, 1, PropertyReads::default());
     StepOutcome::Done(Done::Read(read))
 }
 
@@ -313,7 +312,7 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
     let mut tell = fixtures::tell(EventKind::UiaFocus, 1);
     tell.checked = Some(Checked {
         probe: None,
-        keyboard_focus: Some(Read::Answered(false)),
+        keyboard_focus: Some(Ok(false)),
         kept: std::iter::empty().collect(),
     });
     rig.heard(tell).nothing();
@@ -817,7 +816,7 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
         }),
         ["ask 40 Read"]
     );
-    let read = fixtures::node_read(1, 2, PropertyValues::default());
+    let read = fixtures::node_read(1, 2, PropertyReads::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
         rig.answer(APP, super::answered(steps)),
@@ -907,7 +906,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
     let nodes = u64::from(MAX_NODES);
     for read in 0..6 {
         let nodes = (0..nodes).map(|node| nodes * read + node);
-        let nodes = nodes.map(|node| fixtures::node_read(node, 1, PropertyValues::default()));
+        let nodes = nodes.map(|node| fixtures::node_read(node, 1, PropertyReads::default()));
         let steps = vec![StepOutcome::Done(Done::Related(nodes.collect()))];
         assert_eq!(rig.answer(APP, super::answered(steps)), ["ask 40 Related"]);
         // Logged once, as the count first passes the most.
@@ -960,7 +959,7 @@ fn answers_read_through_another_plans_handle_are_a_defect() {
         ["ask 40 Activate"]
     );
     rig.defects = vec![Defect::Misread(rig.last(APP))];
-    assert_eq!(rig.answer(APP, activated()), ["say Err(NotThere)"]);
+    assert_eq!(rig.answer(APP, activated()), ["say Err(Failed(Defect))"]);
     assert_eq!(rig.defects, []);
 }
 

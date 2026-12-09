@@ -42,7 +42,7 @@ fn contract() {
             StepOutcome::Done(_)
             | StepOutcome::Refused(_)
             | StepOutcome::NotThere(_)
-            | StepOutcome::Failed
+            | StepOutcome::Failed(_)
             | StepOutcome::Skipped => None,
         })
         .collect();

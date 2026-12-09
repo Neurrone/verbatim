@@ -15,20 +15,22 @@ pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit
 
 use std::sync::Arc;
 
+use verbatim_model::DEFECT_TARGET;
 use verbatim_model::matcher::Matcher;
+use verbatim_model::peer::AppFailure;
 use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::Point;
 use verbatim_model::peer::batch::{
     Ancestry, Batch, Descendant, Descended, Done, Holds, Missing, NodeRead, Op, Order, StepOutcome,
     StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When,
 };
-use verbatim_model::peer::{Follow, Id, IdRef, NamesIds};
-use verbatim_model::property::{PropertyId, PropertyValues};
+use verbatim_model::peer::{Failure, Follow, Id, IdRef, NamesIds, PropertyReads};
+use verbatim_model::property::PropertyId;
 
 use crate::arena::{Arena, Held, Names, Node, WindowNode};
 use crate::event::named_programs;
 use crate::node::{AnswerPrograms, Crossing, Finder, Reached};
-use crate::platform::{self, CallError, Platform, UnopenedElement};
+use crate::platform::{self, Abandoned, CallError, Platform, UnopenedElement};
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 
 use crate::text::Miss;
@@ -95,7 +97,9 @@ pub fn open<P: Platform>(
 fn reach<P: Platform>(finder: &mut Finder<'_, P>, held: Option<Held<P>>) -> Answered<Reached<P>> {
     let kept = |error| match error {
         CallError::Gone => GONE,
-        CallError::Failed | CallError::Refused => Unanswered::Failed,
+        error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect) => {
+            Unanswered::from(error)
+        }
     };
     Ok(match held {
         Some(Held::Node(node)) => {
@@ -151,13 +155,15 @@ impl<P: Platform> Imported<P> {
 }
 
 /// Why a run's subject or point was not found for a remote program
-/// ([`Segment::import`]): the outcome its step would have.
+/// ([`Segment::import`]): why its step would have no answer.
 #[derive(Clone, Copy, Debug)]
 pub struct Unfound(Unanswered);
 
-impl From<Unfound> for StepOutcome {
-    fn from(unfound: Unfound) -> Self {
-        unfound.0.into()
+impl Unfound {
+    /// Why the step would have no answer.
+    #[must_use]
+    pub const fn why(self) -> Unanswered {
+        self.0
     }
 }
 
@@ -275,17 +281,40 @@ pub enum Unanswered {
     Refused(StepRefusal),
     /// What it names is not there.
     NotThere(Missing),
-    /// A call failed.
-    Failed,
+    /// It failed, so.
+    Failed(Failure),
     /// Its condition does not hold, or tests a step that has no answer.
     Skipped,
+    /// A call was refused, since its worker was abandoned: the run stops,
+    /// and no step answers it, since no message carries it
+    /// (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform").
+    Abandoned,
+}
+
+impl Unanswered {
+    /// The step's outcome.
+    ///
+    /// # Errors
+    ///
+    /// [`Abandoned`] for a refused call, which no outcome carries.
+    pub const fn outcome(self) -> Result<StepOutcome, Abandoned> {
+        Ok(match self {
+            Self::Refused(refusal) => StepOutcome::Refused(refusal),
+            Self::NotThere(missing) => StepOutcome::NotThere(missing),
+            Self::Failed(why) => StepOutcome::Failed(why),
+            Self::Skipped => StepOutcome::Skipped,
+            Self::Abandoned => return Err(Abandoned),
+        })
+    }
 }
 
 impl From<CallError> for Unanswered {
     fn from(error: CallError) -> Self {
         match error {
             CallError::Gone => Self::NotThere(Missing::Object),
-            CallError::Failed | CallError::Refused => Self::Failed,
+            CallError::Failed(why) => Self::Failed(Failure::Call(why)),
+            CallError::Refused => Self::Abandoned,
+            CallError::Defect => Self::Failed(Failure::Defect),
         }
     }
 }
@@ -294,18 +323,8 @@ impl From<Miss> for Unanswered {
     fn from(miss: Miss) -> Self {
         match miss {
             Miss::NoSuchUnit => Self::Refused(StepRefusal::NoSuchUnit),
+            Miss::NoText => Self::Refused(StepRefusal::NoText),
             Miss::Call(error) => error.into(),
-        }
-    }
-}
-
-impl From<Unanswered> for StepOutcome {
-    fn from(unanswered: Unanswered) -> Self {
-        match unanswered {
-            Unanswered::Refused(refusal) => Self::Refused(refusal),
-            Unanswered::NotThere(missing) => Self::NotThere(missing),
-            Unanswered::Failed => Self::Failed,
-            Unanswered::Skipped => Self::Skipped,
         }
     }
 }
@@ -347,41 +366,62 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// Answers them by ordinary calls.
-    pub fn by_calls(mut self, platform: &mut P) {
+    ///
+    /// # Errors
+    ///
+    /// [`Abandoned`] when a call was refused, since its worker was
+    /// abandoned: the run stops at that step.
+    pub fn by_calls(mut self, platform: &mut P) -> Result<(), Abandoned> {
         let count = self.steps().count();
-        self.calls(platform, count);
+        self.calls(platform, count)
     }
 
     /// Answers by ordinary calls its steps up to and through the one at
     /// `through`, a place in its batch; none when the next is past it.
-    pub fn run_calls(&mut self, platform: &mut P, through: usize) {
+    ///
+    /// # Errors
+    ///
+    /// [`Abandoned`] when a call was refused: the run stops at that step.
+    pub fn run_calls(&mut self, platform: &mut P, through: usize) -> Result<(), Abandoned> {
         let to_go = through.saturating_add(1).saturating_sub(self.run.place());
         let count = self.steps().count().min(to_go);
-        self.calls(platform, count);
+        self.calls(platform, count)
     }
 
     /// Answers its next `count` steps by calls. A step that acts once its
-    /// request's due has passed fails it and every step after it.
-    fn calls(&mut self, platform: &mut P, count: usize) {
+    /// request's due has passed fails it and every step after it; a
+    /// refused call stops the run.
+    fn calls(&mut self, platform: &mut P, count: usize) -> Result<(), Abandoned> {
         let batch = Arc::clone(&self.run.batch);
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(count) {
             if acts(step) && !self.may_act(platform) {
-                self.run.fail_rest();
-                return;
+                tracing::debug!(
+                    step = self.run.place(),
+                    "an act past its due; it and every step after it fail"
+                );
+                self.run.fail_rest(Failure::PastDue);
+                return Ok(());
             }
             let mut found = Found::default();
             let outcome = match self.step(platform, step, &mut found) {
                 Ok(done) => StepOutcome::Done(done),
-                Err(unanswered) => unanswered.into(),
+                Err(unanswered) => unanswered.outcome()?,
             };
             self.answer(outcome, found);
         }
+        Ok(())
     }
 
     /// Gives the next step its outcome, gathering the programs of the
-    /// windows it names for a run that tells them.
+    /// windows it names for a run that tells them. It takes the step's
+    /// failure, so logs it: a defect was logged where it was found.
     fn answer(&mut self, mut outcome: StepOutcome, found: Found) {
+        if let StepOutcome::Failed(why) = &outcome
+            && *why != Failure::Defect
+        {
+            tracing::debug!(?why, step = self.run.place(), "a step failed");
+        }
         if let Owners::Read(programs) = &mut self.run.owners {
             outcome.names_ids(&mut |named| {
                 if let Some(window) = named.window() {
@@ -442,7 +482,7 @@ impl<P: Platform> Segment<'_, P> {
             let mut found = Found::default();
             let outcome = match self.assemble(step, of.0.window.clone(), raw, &mut found) {
                 Ok(done) => StepOutcome::Done(done),
-                Err(unanswered) => unanswered.into(),
+                Err(unassembled) => unassembled.outcome(),
             };
             self.answer(outcome, found);
         }
@@ -808,7 +848,7 @@ impl<P: Platform> Segment<'_, P> {
     fn read_window(
         &mut self,
         window: WindowNode,
-        values: PropertyValues,
+        values: PropertyReads,
         found: &mut Found,
     ) -> NodeRead {
         let place = window.window.clone();
@@ -823,10 +863,6 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// Visits a node and what is under it.
-    #[expect(
-        clippy::map_err_ignore,
-        reason = "a place past `u32` is all a `TryFromIntError` says"
-    )]
     fn descend(
         &mut self,
         platform: &mut P,
@@ -868,7 +904,11 @@ impl<P: Platform> Segment<'_, P> {
             None => true,
         };
         if matched && (at.depth > 0 || walk.include_subject) {
-            let place = u32::try_from(down.nodes.len()).map_err(|_| Unanswered::Failed)?;
+            // The batch's parse bounds the nodes by `MAX_NODES`.
+            let Ok(place) = u32::try_from(down.nodes.len()) else {
+                tracing::error!(target: DEFECT_TARGET, "a walk's nodes past `u32`");
+                return Err(Unanswered::Failed(Failure::Defect));
+            };
             down.nodes.push(Descendant {
                 node: self.read_cached(platform, node.clone(), down.set, found)?,
                 parent: at.parent,
@@ -916,10 +956,20 @@ impl<P: Platform> Segment<'_, P> {
     }
 }
 
-fn matches(matcher: &Matcher, values: &PropertyValues) -> Answered<bool> {
+/// Whether `values` match `matcher`: a property whose read failed has no
+/// value for it, as NVDA's getters empty a failed read. The read was made
+/// for the matcher, with every property it names, so one missing is a
+/// defect.
+fn matches(matcher: &Matcher, values: &PropertyReads) -> Answered<bool> {
     matcher.evaluate(&mut |id| {
-        let answer = values.answer(id).ok_or(Unanswered::Failed)?;
-        Ok(answer.value.clone())
+        let Some(answer) = values.answer(id) else {
+            tracing::error!(target: DEFECT_TARGET, ?id, "a matcher's property was not read");
+            return Err(Unanswered::Failed(Failure::Defect));
+        };
+        Ok(match &answer.value {
+            Ok(value) => value.clone(),
+            Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)) => None,
+        })
     })
 }
 

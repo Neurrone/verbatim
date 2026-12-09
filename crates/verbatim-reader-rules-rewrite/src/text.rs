@@ -4,6 +4,8 @@
 
 use std::cmp::Ordering;
 
+use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::AppFailure;
 use verbatim_model::property::TextSummary;
 use verbatim_model::{
     LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, TextMovement, TextUnit,
@@ -17,6 +19,8 @@ use crate::values::uia;
 pub enum Miss {
     /// The text has no such unit.
     NoSuchUnit,
+    /// The element has no text pattern: a miss, not a failure.
+    NoText,
     /// A call failed.
     Call(CallError),
 }
@@ -178,9 +182,9 @@ impl<P: Platform> Text<'_, P> {
     }
 
     /// The text's start or end.
-    pub fn edge(&mut self, end: End) -> Call<P::Range> {
-        let document = self.platform.document(self.element)?;
-        self.at(&document, end)
+    pub fn edge(&mut self, end: End) -> Result<P::Range, Miss> {
+        let document = self.platform.document(self.element)?.ok_or(Miss::NoText)?;
+        Ok(self.at(&document, end)?)
     }
 
     /// Where `one` lies by `other`.
@@ -201,8 +205,8 @@ impl<P: Platform> Text<'_, P> {
     /// The caret and the selection, as `UIATextInfo` takes them
     /// (`NVDAObjects/UIA/__init__.py` 488 to 498): `None` when the provider
     /// gives no selection, so the text has no caret.
-    pub fn selected(&mut self) -> Call<Option<Selected<P::Range>>> {
-        let selection = self.platform.selection(self.element)?;
+    pub fn selected(&mut self) -> Result<Option<Selected<P::Range>>, Miss> {
+        let selection = self.platform.selection(self.element)?.ok_or(Miss::NoText)?;
         let Some(range) = selection.into_iter().next() else {
             return Ok(None);
         };
@@ -316,7 +320,7 @@ impl<P: Platform> Text<'_, P> {
     }
 
     /// How many characters lie before a point.
-    pub fn char_offset(&mut self, at: &P::Range) -> Call<u32> {
+    pub fn char_offset(&mut self, at: &P::Range) -> Result<u32, Miss> {
         let start = self.edge(End::Start)?;
         let before = self.between(&start, at)?;
         // PERF(port): the text before the point crosses to be counted, by
@@ -328,11 +332,10 @@ impl<P: Platform> Text<'_, P> {
 
     /// The point just past `passed`, the text from `from`. A provider's
     /// character may be a UTF-16 unit, a code point or a grapheme cluster,
-    /// so each count is tried until the text passed is the one asked.
-    #[expect(
-        clippy::map_err_ignore,
-        reason = "a count past `i32` is all a `TryFromIntError` says"
-    )]
+    /// so each count is tried until the text passed is the one asked; a
+    /// provider that gives none of them answers what the reader cannot
+    /// use. `passed` is a prefix of a chunk the reader holds, so its count
+    /// fits an `i32`, and one that does not is a defect.
     pub fn past(&mut self, from: &P::Range, passed: &str) -> Call<P::Range> {
         if passed.is_empty() {
             return Ok(from.clone());
@@ -342,14 +345,17 @@ impl<P: Platform> Text<'_, P> {
         let mut counts = vec![units.len(), passed.chars().count(), clusters];
         counts.dedup();
         for count in counts {
-            let count = i32::try_from(count).map_err(|_| CallError::Failed)?;
+            let Ok(count) = i32::try_from(count) else {
+                tracing::error!(target: DEFECT_TARGET, count, "a passed text's count past `i32`");
+                return Err(CallError::Defect);
+            };
             let range = self.platform.extend(from, count)?;
             let most = TextLength::most(units.len().saturating_add(1))?;
             if self.platform.text(&range, most)? == units {
                 return self.at(&range, End::Finish);
             }
         }
-        Err(CallError::Failed)
+        Err(CallError::Failed(AppFailure::Unreadable))
     }
 }
 
@@ -360,18 +366,22 @@ pub(crate) fn summary<P: Platform>(
     platform: &mut P,
     element: &P::Element,
 ) -> Call<Option<TextSummary>> {
-    let mut text = Text { platform, element };
+    match read_summary(&mut Text { platform, element }) {
+        Ok(summary) => Ok(Some(summary)),
+        // A text with no pattern, or no line, says nothing.
+        Err(Miss::NoSuchUnit | Miss::NoText) => Ok(None),
+        Err(Miss::Call(error)) => Err(error),
+    }
+}
+
+fn read_summary<P: Platform>(text: &mut Text<'_, P>) -> Result<TextSummary, Miss> {
     let at = match text.selected()? {
         Some(selected) if selected.empty => selected.caret,
         Some(selected) => {
             let (selection, _) = text.range(&selected.range)?;
-            return Ok(Some(TextSummary::Selected(selection)));
+            return Ok(TextSummary::Selected(selection));
         }
         None => text.edge(End::Start)?,
     };
-    match text.unit_at(&at, TextUnit::Line) {
-        Ok(line) => Ok(Some(TextSummary::Line(line.text))),
-        Err(Miss::NoSuchUnit) => Ok(None),
-        Err(Miss::Call(error)) => Err(error),
-    }
+    Ok(TextSummary::Line(text.unit_at(&at, TextUnit::Line)?.text))
 }

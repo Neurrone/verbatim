@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use verbatim_model::peer::batch::Sealed;
-use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     FromListener, Id, IdRef, Keeper, Node, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
     ProgramOf, ServedBy, Tell, Told, fixtures, step,
@@ -42,7 +41,7 @@ fn event(reader: PeerGeneration, object: Told) -> Event {
 /// The same, as told.
 fn told(reader: PeerGeneration, object: Told) -> Tell {
     let mut tell = fixtures::foreground(7);
-    if let TellWindow::Found(facts) = &mut tell.window {
+    if let Ok(Some(facts)) = &mut tell.window {
         facts.root.handle = WindowHandle(8);
         facts.root_owner.handle = WindowHandle(9);
     }
@@ -87,7 +86,7 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
             runtime_id: RuntimeId(Vec::new()),
         },
     );
-    nowhere.window = TellWindow::NoWindow;
+    nowhere.window = Ok(None);
     let nowhere = Event::parse(nowhere).expect("an event of the desktop's follow");
     for (about, peer, window) in [
         (Thing::from(&node), APP.peer(), Some(2)),

@@ -6,9 +6,9 @@ use std::any::Any;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::WalkEnd;
+use verbatim_model::peer::{AppFailure, Payload, PropertyRead, PropertyReads};
 use verbatim_model::peer::{NoPlace, RequestNumber, Unanswered, fixtures, step};
-use verbatim_model::property::{Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
-use verbatim_model::tell::Payload;
+use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet};
 
 use super::Did;
@@ -395,9 +395,11 @@ fn a_rewrite_makes_the_diff_again() {
 #[track_caller]
 pub(super) fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) -> Did {
     let mut tell = fixtures::tell(EventKind::StateChange, 7);
-    tell.cached = PropertyValues(vec![PropertyAnswer {
+    tell.cached = PropertyReads(vec![PropertyRead {
         id: PropertyId::States,
-        value: Some(PropertyValue::States(states.iter().copied().collect())),
+        value: Ok(Some(PropertyValue::States(
+            states.iter().copied().collect(),
+        ))),
     }]);
     rig.followed(super::APP, watch, tell)
 }
@@ -446,13 +448,13 @@ fn told_now(
     (property, value): (PropertyId, PropertyValue),
 ) -> Did {
     let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 7);
-    tell.cached = PropertyValues(vec![PropertyAnswer {
+    tell.cached = PropertyReads(vec![PropertyRead {
         id: PropertyId::HasValuePattern,
-        value: has_value.map(PropertyValue::Flag),
+        value: Ok(has_value.map(PropertyValue::Flag)),
     }]);
     tell.payload = Payload::PropertyChanged {
         property,
-        value: Some(value),
+        value: Ok(Some(value)),
     };
     rig.followed(super::APP, watch, tell)
 }
@@ -521,6 +523,34 @@ fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
     did.push(told_now(&mut rig, watch, None, range()));
     let said = [r#"say value Some("medium")"#; 3];
     assert_eq!(did, said);
+}
+
+/// A change whose new value the listener could not read is said as a value
+/// of none, as an empty one is: Core empties the failure, which the
+/// listener logged as it took it.
+#[test]
+fn a_value_told_as_failed_is_said_as_none() {
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
+    let watch = rig.last(super::APP);
+    let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
+    probe::script([says; 4]);
+    let mut told = |value| {
+        let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 7);
+        tell.payload = Payload::PropertyChanged {
+            property: PropertyId::Value,
+            value,
+        };
+        rig.followed(super::APP, watch, tell)
+    };
+    let on = || Ok(Some(PropertyValue::Text("on".to_owned())));
+    let mut did = told(on());
+    did.push(told(Ok(None)));
+    did.push(told(on()));
+    did.push(told(Err(AppFailure::TimedOut)));
+    let said = [r#"say value Some("on")"#, "say value None"];
+    assert_eq!(did, [said, said].concat());
+    assert_eq!(rig.decided(), [""; 0]);
 }
 
 #[test]

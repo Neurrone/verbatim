@@ -307,7 +307,8 @@ A failure taken by `.ok()`, `is_err()`, `unwrap_or` or a catch-all arm, found by
 | `node.rs` 749 | a failed role read is not a window | unchanged, as 532; logged |
 | `node.rs` 798 | a failed probe is no probe | unchanged; logged |
 | `node.rs` 970 | fields that cannot be read compare as equal-if-both-failed | unchanged: NVDA's `_isEqual` compares emptied values (906 to 959); logged |
-| `values.rs` 293 to 297 | a failed cached read is `Absent` | `Defect` (below): a read from a cache its request filled is local, `GetCachedPropertyValueEx` with no call into the application, and `ById::cached` fails without a read only for an id its request did not hold (`verbatim-uia/src/shape/by_id.rs` 185 to 197), which is the reader asking what it did not request. The API-matrix test of section 8 shows the cached read of a requested property succeeds on an element whose window has gone |
+| `values.rs` 293 to 297 | a failed cached read is `Absent` | `Defect` (below): a read from a cache its request filled is local, `GetCachedPropertyValueEx` with no call into the application, and `ById::cached` fails without a read only for an id its request did not hold (`verbatim-uia/src/shape/by_id.rs` 185 to 197), which is the reader asking what it did not request. The API-matrix test of section 8 shows the cached read of a requested property succeeds on an element whose window has gone. The platform's `cached` answers only from the cache, on both platforms: the runtime id, which UI Automation answers live (`GetRuntimeId`), is its own call, `Platform::runtime_id`, decoded at the boundary like any call |
+| `values.rs` the runtime id conversion | the runtime id read through `cached`, which both platforms answered with a live `GetRuntimeId`, a failure `Absent` | `Platform::runtime_id`: a failure or a gone element is no identity, logged at debug where the read takes it; a refusal stops the run |
 | `values.rs` 599 to 605 | a failed window read is no window | unchanged, as above; logged |
 | `verbatim-reader-windows/src/platform.rs` 570 to 574 | a process read that failed is `Unopenable` | unchanged (Claude, 2026-12-07); already logged at warn |
 | `verbatim-reader-windows/src/platform.rs` 660 to 680 | identity, address and sameness of MSAA objects give `Option` and `bool` | the identity read's failure is decoded and logged at the boundary (section 3), then taken as none, as NVDA's identity read (798 to 801); `canonical`'s folds unchanged |
@@ -372,6 +373,7 @@ A tell's other failures in Core: the window at `machinery/event.rs` 159 to 162, 
 | Sequence | Today | After |
 |---|---|---|
 | A UI Automation focus whose element's cached read fails | name absent (`values.rs` 296) | cannot happen for a requested property (section 5, the cached read); a defect fails the read, and the job gives up as for any failed read |
+| A UI Automation focus whose element closes as its runtime id is read | no identity, spoken | unchanged: no identity, spoken; the failure is logged once at debug |
 | An MSAA focus whose `accName` call fails, as Notepad's menu item whose server is busy | read as no name, the rest said | `Err(Code(RPC_E_CALL_REJECTED))` or another code; `or_empty`, the same speech; one debug line in the outpost's log naming the code |
 | A UI Automation state change whose states read from the cache fails | payload none, states said as none | `Err(kind)`, `To(None)`: the same |
 | A tell whose walk to its window fails | `TellWindow::Failed`: no behaviours chosen, not native | `Err(..)`, the same arms |
@@ -413,7 +415,7 @@ The API matrix (`crates/verbatim-api-matrix`): a real UI Automation read of an e
 The rewrite's own types: after the build,
 
 ```
-rg -lUP "PropertyAnswer|(?<!Subscription::)\bPropertyValues\b|tell::\{[^}]*\b(Payload|Read)\b|tell::(Payload|Read)\b|property::\{[^}]*\b(SetMismatch|answers_in_order)\b|property::(SetMismatch|answers_in_order)\b" crates/verbatim-core-rewrite crates/verbatim-reader-rules-rewrite crates/verbatim-outpost-logic-rewrite crates/verbatim-listener-logic-rewrite crates/verbatim-reader-windows crates/verbatim-model/src/peer
+rg -lUP "PropertyAnswer|(?<!Subscription::)\bPropertyValues\b|(crate|verbatim_model)::tell::\{[^}]*\b(Payload|Read)\b|(crate|verbatim_model)::tell::(Payload|Read)\b|property::\{[^}]*\b(SetMismatch|answers_in_order)\b|property::(SetMismatch|answers_in_order)\b" crates/verbatim-core-rewrite crates/verbatim-reader-rules-rewrite crates/verbatim-outpost-logic-rewrite crates/verbatim-listener-logic-rewrite crates/verbatim-reader-windows crates/verbatim-model/src/peer
 ```
 
 finds no file. Today it finds 29, which shows it fails; `Subscription::PropertyValues` (`verbatim-reader-windows/src/events.rs` 368) is a variant of `verbatim-uia`'s and is excluded.
@@ -500,6 +502,8 @@ No resource is added. A failure is a `Copy` value that lives in its message.
 |---|---|---|
 | The world platform | `Defect` for a read the recording lacks, which the replay already fails on | a refusal (no gate in a replay): a recorded `E_ABORT` decodes to `Code`, as a live worker's would |
 | The scripted platform | any `CallError` for any call, a failure on a requested cached read included, which the API-matrix test shows cannot happen | — |
+| The world platform | every recorded call | "no text pattern": a recording has no fact for a missing pattern, so the world answers every text pattern read `Some`; the scripted platform's tests cover the miss |
+| The API matrix's direct calls (`verbatim-api-matrix/src/common.rs`, `on_platform`) | nothing: each is a real call on mockapp's real window | an application's own way of going: mockapp disconnects a node or destroys its child window, and real applications' are the end-to-end scenarios' |
 | Core's rig | a property `Err` for a property the reader never fails (the probe), which Core answers as malformed | — |
 
 ## 10. Checks against the rules
@@ -533,7 +537,7 @@ The rewrite's messages get their own `PropertyRead`, `PropertyReads`, `Payload`,
 | `StepFailed::NotThere` for a misread or a skipped step with no condition | `plan.rs` 236 to 245, 395 | `Failed(Defect)`, `Malformed::Kind` |
 | `WalkEnd::ContinueFrom`, `DepthLimit` | `node.rs` 306, 1287 to 1292; Core `focus.rs` 2088 to 2090; `verbatim-api-matrix/src/uia/step_ancestors.rs` 53 | `ParentFailed` |
 | `text_pattern`'s `Ok(None) => Err(Failed)` | `document`, `selection`, `visible` and their takers in `text.rs` and `execute/text.rs` | `Call<Option<_>>`, `Refused(NoText)` |
-| The cached read's `unwrap_or(Value::Absent)` | `values.rs` `Uia::text` and the reads through it | `Defect`, after the API-matrix test |
+| The cached read's `unwrap_or(Value::Absent)` | `values.rs` `Uia::text` and the reads through it | `Defect`, after the API-matrix test; the runtime id leaves `cached` for `Platform::runtime_id`, a failure no identity |
 
 Each relied-on behaviour has a test today that passes on the old code (the listed tests), or is added in section 8 before the change.
 
@@ -565,6 +569,7 @@ About 610 production lines and 400 test lines, against about 90 lines of NVDA fo
 | The gate is asked by a query that logs nothing | Claude, 2026-12-10 (ruling) | the refusing gate logs in `is_dead` |
 | "Logged once" is tested with a counting subscriber | Claude, 2026-12-10 (ruling) | review alone cannot hold it |
 | A failed cached read is a defect, shown by an API-matrix test | Claude, 2026-12-10 (ruling) | a read from a filled cache makes no call |
+| The platform's `cached` answers only from the cache: the runtime id, answered live, is its own call, whose failure is no identity | Claude, 2026-12-10 (amendment, after the build's review) | both platforms answered the runtime id through `cached` with a live `GetRuntimeId`, so the ruling above made a focus whose element closed mid-read a defect, given up unspoken, where it had been spoken |
 | `StepFailed::NotThere`'s misread fold is a defect, its unconditioned-skip fold malformed, its `Missing` fold kept | Claude, 2026-12-10 | each stood for a bug or a fact no rule tells apart |
 | The window message's failure carries its `HRESULT`, read before `IsWindow` | Claude, 2026-12-10 (ruling) | `IsWindow` may overwrite the last error |
 | Failures are logged at debug by their taker, defects on the defect target where found | Claude, 2026-12-10 | the item's "every place that takes a failure logs it"; debug is the old code's level and keeps an event to no line at info |

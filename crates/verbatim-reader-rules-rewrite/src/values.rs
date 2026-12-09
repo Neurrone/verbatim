@@ -2,9 +2,10 @@
 //! table's conversions (`verbatim_model::property`), with NVDA's rules for
 //! roles and states.
 
+use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::{PropertyRead, PropertyReads};
 use verbatim_model::property::{
-    MsaaRead, Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
-    UiaConversion, WindowRead,
+    MsaaRead, Number, PropertyId, PropertyValue, RuntimeId, UiaConversion, WindowRead,
 };
 use verbatim_model::request::HeldIds;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
@@ -137,8 +138,8 @@ impl<P: Platform> Clone for Source<'_, P> {
 
 impl<P: Platform> Copy for Source<'_, P> {}
 
-/// The properties of `source` in `window`. A property whose read fails has
-/// no value.
+/// The properties of `source` in `window`. A property whose read fails
+/// carries its failure.
 ///
 /// # Errors
 ///
@@ -147,7 +148,7 @@ pub fn read<P: Platform>(
     platform: &mut P,
     window: WindowHandle,
     source: Source<'_, P>,
-) -> Call<PropertyValues> {
+) -> Call<PropertyReads> {
     let read = match source {
         Source::Object(object, set) => answers(set.iter().map(|&id| (id, id)), |id| match object {
             Object::Uia(element) => Uia {
@@ -187,7 +188,7 @@ pub fn read_element<P: Platform>(
     element: &P::Element,
     nearest: Option<WindowHandle>,
     set: &[PropertyId],
-) -> Result<PropertyValues, Unread> {
+) -> Result<PropertyReads, Unread> {
     answers(set.iter().map(|&id| (id, id)), |id| {
         Uia {
             platform: &mut *platform,
@@ -199,13 +200,16 @@ pub fn read_element<P: Platform>(
 }
 
 /// Why a set of properties was not read: a property whose read merely
-/// failed has no value instead.
+/// failed carries its failure instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unread {
     /// What was read is no longer there ([`CallError::Gone`]).
     Gone,
     /// A call was not made ([`CallError::Refused`]).
     Refused,
+    /// The reader broke its own rule ([`CallError::Defect`]), logged where
+    /// it was found.
+    Defect,
 }
 
 impl From<Unread> for CallError {
@@ -213,28 +217,34 @@ impl From<Unread> for CallError {
         match unread {
             Unread::Gone => Self::Gone,
             Unread::Refused => Self::Refused,
+            Unread::Defect => Self::Defect,
         }
     }
 }
 
-/// Each property's value by `value`: a read that fails has none, and one
-/// not made fails the whole.
+/// Each property's value by `value`: a read that fails carries its
+/// failure, logged here with the property's id, its taker; one gone, not
+/// made, or a defect fails the whole (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform").
 fn answers<T>(
     items: impl IntoIterator<Item = (PropertyId, T)>,
     mut value: impl FnMut(T) -> Call<Option<PropertyValue>>,
-) -> Result<PropertyValues, Unread> {
+) -> Result<PropertyReads, Unread> {
     let mut values = Vec::new();
     for (id, item) in items {
         let value = match value(item) {
-            Ok(value) => value,
-            Err(CallError::Failed) => None,
+            Ok(value) => Ok(value),
+            Err(CallError::Failed(why)) => {
+                tracing::debug!(?id, ?why, "a property's read failed; it is sent as failed");
+                Err(why)
+            }
             // A call not made says nothing of the value: the read fails.
             Err(CallError::Gone) => return Err(Unread::Gone),
             Err(CallError::Refused) => return Err(Unread::Refused),
+            Err(CallError::Defect) => return Err(Unread::Defect),
         };
-        values.push(PropertyAnswer { id, value });
+        values.push(PropertyRead { id, value });
     }
-    Ok(PropertyValues(values))
+    Ok(PropertyReads(values))
 }
 
 /// A set read through MSAA of a window's own object whose every property
@@ -289,15 +299,28 @@ struct Uia<'a, P: Platform> {
 }
 
 impl<P: Platform> Uia<'_, P> {
-    fn cached(&mut self, property: i32) -> Value {
-        // What is not in a cache has no value; no call is made.
-        self.platform
-            .cached(self.element, property, Access::IgnoreDefault)
-            .unwrap_or(Value::Absent)
+    /// A property from the element's cache ([`cached`]).
+    fn cached(&mut self, property: i32) -> Call<Value> {
+        cached(self.platform, self.element, property)
     }
 
-    fn text(&mut self, property: i32) -> Option<String> {
-        match self.cached(property) {
+    /// The element's runtime id, read by a call of its own, which UI
+    /// Automation answers live rather than from the cache: one that failed,
+    /// or whose element has gone, is no identity, logged here as taken, and
+    /// a refusal stops the run.
+    fn runtime_id(&mut self) -> Call<Option<RuntimeId>> {
+        match self.platform.runtime_id(self.element) {
+            Ok(id) => Ok(Some(id)),
+            Err(CallError::Refused) => Err(CallError::Refused),
+            Err(error @ (CallError::Gone | CallError::Failed(_) | CallError::Defect)) => {
+                error.log_taken("a runtime id read, taken as no identity");
+                Ok(None)
+            }
+        }
+    }
+
+    fn text(&mut self, property: i32) -> Call<Option<String>> {
+        Ok(match self.cached(property)? {
             Value::Text(text) if !text.is_empty() => Some(text),
             Value::Absent
             | Value::Bool(_)
@@ -307,11 +330,11 @@ impl<P: Platform> Uia<'_, P> {
             | Value::I4s(_)
             | Value::R8s(_)
             | Value::Mixed => None,
-        }
+        })
     }
 
-    fn number(&mut self, property: i32) -> Option<i32> {
-        match self.cached(property) {
+    fn number(&mut self, property: i32) -> Call<Option<i32>> {
+        Ok(match self.cached(property)? {
             Value::I4(number) => Some(number),
             Value::Absent
             | Value::Bool(_)
@@ -320,11 +343,11 @@ impl<P: Platform> Uia<'_, P> {
             | Value::I4s(_)
             | Value::R8s(_)
             | Value::Mixed => None,
-        }
+        })
     }
 
-    fn flag(&mut self, property: i32) -> Option<bool> {
-        match self.cached(property) {
+    fn flag(&mut self, property: i32) -> Call<Option<bool>> {
+        Ok(match self.cached(property)? {
             Value::Bool(flag) => Some(flag),
             Value::Absent
             | Value::I4(_)
@@ -333,18 +356,37 @@ impl<P: Platform> Uia<'_, P> {
             | Value::I4s(_)
             | Value::R8s(_)
             | Value::Mixed => None,
-        }
+        })
     }
 
-    fn count(&mut self, property: i32) -> Option<u32> {
-        self.number(property)
-            .and_then(|count| u32::try_from(count).ok())
+    /// Whether a flag is set: false when it is clear or has no value.
+    fn set(&mut self, property: i32) -> Call<bool> {
+        Ok(self.flag(property)? == Some(true))
+    }
+
+    fn count(&mut self, property: i32) -> Call<Option<u32>> {
+        let number = self.number(property)?;
+        Ok(number.and_then(|count| u32::try_from(count).ok()))
+    }
+
+    /// `first`'s count, and `second`'s when there is one.
+    fn counts(&mut self, first: i32, second: Option<i32>) -> Call<(Option<u32>, Option<u32>)> {
+        let first = self.count(first)?;
+        let second = match second {
+            Some(second) => self.count(second)?,
+            None => None,
+        };
+        Ok((first, second))
     }
 
     fn read(&mut self, id: PropertyId) -> Call<Option<PropertyValue>> {
         let Some(entry) = id.entry().uia else {
             return Ok(None);
         };
+        // The one conversion that reads nothing from the cache.
+        if entry.conversion == UiaConversion::RuntimeId {
+            return Ok(self.runtime_id()?.map(PropertyValue::RuntimeId));
+        }
         let [first, rest @ ..] = entry.cached else {
             return Ok(None);
         };
@@ -352,27 +394,32 @@ impl<P: Platform> Uia<'_, P> {
         let second = rest.first().copied();
         Ok(match entry.conversion {
             UiaConversion::Text if id == PropertyId::Value => {
-                self.value(first).map(PropertyValue::Text)
+                self.value(first)?.map(PropertyValue::Text)
             }
-            UiaConversion::Text => self.text(first).map(PropertyValue::Text),
-            UiaConversion::FirstText => self
-                .text(first)
-                .or_else(|| second.and_then(|second| self.text(second)))
-                .map(PropertyValue::Text),
+            UiaConversion::Text => self.text(first)?.map(PropertyValue::Text),
+            UiaConversion::FirstText => {
+                let text = match (self.text(first)?, second) {
+                    (Some(text), _) => Some(text),
+                    (None, Some(second)) => self.text(second)?,
+                    (None, None) => None,
+                };
+                text.map(PropertyValue::Text)
+            }
             UiaConversion::Shortcut => {
-                let keys = [Some(first), second];
-                let keys = keys.into_iter().flatten().filter_map(|key| self.text(key));
-                let keys: Vec<_> = keys.collect();
+                let mut keys = Vec::new();
+                for key in [Some(first), second].into_iter().flatten() {
+                    keys.extend(self.text(key)?);
+                }
                 (!keys.is_empty()).then(|| PropertyValue::Text(keys.join("  ")))
             }
-            UiaConversion::ControlTypeToRole => Some(PropertyValue::Role(self.role())),
-            UiaConversion::States => Some(PropertyValue::States(self.states())),
+            UiaConversion::ControlTypeToRole => Some(PropertyValue::Role(self.role()?)),
+            UiaConversion::States => Some(PropertyValue::States(self.states()?)),
             UiaConversion::Count => {
-                let count = self.count(first).filter(|count| *count != 0);
+                let count = self.count(first)?.filter(|count| *count != 0);
                 count.map(PropertyValue::Count)
             }
-            UiaConversion::Flag => self.flag(first).map(PropertyValue::Flag),
-            UiaConversion::Rect => match self.cached(first) {
+            UiaConversion::Flag => self.flag(first)?.map(PropertyValue::Flag),
+            UiaConversion::Rect => match self.cached(first)? {
                 Value::R8s(sides) => rect(&sides).map(PropertyValue::Rect),
                 Value::Absent
                 | Value::Bool(_)
@@ -382,21 +429,13 @@ impl<P: Platform> Uia<'_, P> {
                 | Value::I4s(_)
                 | Value::Mixed => None,
             },
-            UiaConversion::Window => self.own_window().map(PropertyValue::Window),
+            UiaConversion::Window => self.own_window()?.map(PropertyValue::Window),
             UiaConversion::Process => self
-                .count(first)
+                .count(first)?
                 .map(|pid| PropertyValue::Process(Pid(pid))),
-            UiaConversion::RuntimeId => match self.cached(first) {
-                Value::I4s(id) => Some(PropertyValue::RuntimeId(RuntimeId(id))),
-                Value::Absent
-                | Value::Bool(_)
-                | Value::I4(_)
-                | Value::R8(_)
-                | Value::Text(_)
-                | Value::R8s(_)
-                | Value::Mixed => None,
-            },
-            UiaConversion::Number => match self.cached(first) {
+            // Read above, before the cached ids.
+            UiaConversion::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
+            UiaConversion::Number => match self.cached(first)? {
                 Value::R8(number) => Some(PropertyValue::Number(Number(number))),
                 Value::Absent
                 | Value::Bool(_)
@@ -406,19 +445,17 @@ impl<P: Platform> Uia<'_, P> {
                 | Value::R8s(_)
                 | Value::Mixed => None,
             },
-            UiaConversion::Cell => {
-                match (self.count(first), second.and_then(|at| self.count(at))) {
-                    (Some(row), Some(column)) => Some(PropertyValue::Cell(CellPosition {
-                        row: row.saturating_add(1),
-                        column: column.saturating_add(1),
-                        // TODO(port): the table it is in (the tables phase).
-                        table: None,
-                    })),
-                    _ => None,
-                }
-            }
+            UiaConversion::Cell => match self.counts(first, second)? {
+                (Some(row), Some(column)) => Some(PropertyValue::Cell(CellPosition {
+                    row: row.saturating_add(1),
+                    column: column.saturating_add(1),
+                    // TODO(port): the table it is in (the tables phase).
+                    table: None,
+                })),
+                (None, _) | (_, None) => None,
+            },
             UiaConversion::TableCounts => {
-                let (rows, columns) = (self.count(first), second.and_then(|at| self.count(at)));
+                let (rows, columns) = self.counts(first, second)?;
                 (rows.is_some() || columns.is_some()).then(|| {
                     // A count not reported is 0 by the property's contract.
                     PropertyValue::TableCounts(TableCounts {
@@ -428,7 +465,7 @@ impl<P: Platform> Uia<'_, P> {
                 })
             }
             UiaConversion::TextSummary => {
-                if self.flag(first) == Some(true) {
+                if self.set(first)? {
                     let text = text::summary(self.platform, self.element)?;
                     text.map(PropertyValue::TextSummary)
                 } else {
@@ -436,15 +473,14 @@ impl<P: Platform> Uia<'_, P> {
                 }
             }
             UiaConversion::ValueFromSelection => Some(PropertyValue::Flag({
-                let class = self.text(uia::CLASS_NAME);
+                let class = self.text(uia::CLASS_NAME)?;
                 let looping = class.is_some_and(|class| class.contains("LoopingSelector"));
-                let role = self.role();
-                self.flag(30043) != Some(true)
-                    && (role == Role::ComboBox || (role == Role::List && looping))
+                let role = self.role()?;
+                !self.set(30043)? && (role == Role::ComboBox || (role == Role::List && looping))
             })),
             UiaConversion::Suggestions => {
-                let id = self.text(uia::AUTOMATION_ID);
-                let field = self.flag(uia::HAS_TEXT) == Some(true)
+                let id = self.text(uia::AUTOMATION_ID)?;
+                let field = self.set(uia::HAS_TEXT)?
                     || matches!(id.as_deref(), Some("SearchTextBox" | "TextBox"));
                 if field {
                     let open = self.platform.elements(self.element, uia::CONTROLLER_FOR)?;
@@ -465,20 +501,24 @@ impl<P: Platform> Uia<'_, P> {
                 parent_automation_id(self.platform, self.element)?.map(PropertyValue::Text)
             }
             UiaConversion::ControlAndContent => Some(PropertyValue::Flag(
-                self.flag(first) == Some(true)
-                    && second.is_some_and(|second| self.flag(second) == Some(true)),
+                self.set(first)?
+                    && match second {
+                        Some(second) => self.set(second)?,
+                        None => false,
+                    },
             )),
             // TODO(port): the drop-down list of a Windows Forms combo box.
             UiaConversion::WinFormsComboBoxList => None,
         })
     }
 
-    fn own_window(&mut self) -> Option<WindowHandle> {
-        own_window(self.platform, self.element)
+    /// The window the element is, from its cache.
+    fn own_window(&mut self) -> Call<Option<WindowHandle>> {
+        own_window_read(self.platform, self.element)
     }
 
     /// `NVDAObjects/UIA/__init__.py` `_get_role` and `_get_isDialog`.
-    fn role(&mut self) -> Role {
+    fn role(&mut self) -> Call<Role> {
         const DIALOGS: [&str; 6] = [
             "#32770",
             "NUIDialog",
@@ -487,45 +527,41 @@ impl<P: Platform> Uia<'_, P> {
             "Shell_Flyout",
             "Shell_SystemDialog",
         ];
-        let class = self.text(uia::CLASS_NAME);
+        let class = self.text(uia::CLASS_NAME)?;
         let class = class.as_deref();
         let named = class.is_some_and(|class| DIALOGS.contains(&class));
-        if self.flag(uia::IS_DIALOG) == Some(true) || (named && self.own_window().is_some()) {
-            return Role::Dialog;
+        if self.set(uia::IS_DIALOG)? || (named && self.own_window()?.is_some()) {
+            return Ok(Role::Dialog);
         }
         if matches!(class, Some("TermControl" | "WPFTermControl")) {
-            return Role::Terminal;
+            return Ok(Role::Terminal);
         }
         let role = self
-            .number(uia::CONTROL_TYPE)
+            .number(uia::CONTROL_TYPE)?
             .map_or(Role::Unknown, role_of_type);
-        if role == Role::Button && self.number(uia::TOGGLE_STATE).is_some() {
-            Role::ToggleButton
-        } else {
-            role
-        }
+        Ok(
+            if role == Role::Button && self.number(uia::TOGGLE_STATE)?.is_some() {
+                Role::ToggleButton
+            } else {
+                role
+            },
+        )
     }
 
     /// `NVDAObjects/UIA/__init__.py` `_get_states`.
-    fn states(&mut self) -> StateSet {
-        let role = self.role();
+    fn states(&mut self) -> Call<StateSet> {
+        let role = self.role()?;
         let mut states = StateSet::new();
         let mut set = |state, holds| {
             if holds {
                 states.insert(state);
             }
         };
-        set(
-            State::Focused,
-            self.flag(uia::HAS_KEYBOARD_FOCUS) == Some(true),
-        );
-        set(
-            State::Focusable,
-            self.flag(uia::IS_KEYBOARD_FOCUSABLE) == Some(true),
-        );
-        set(State::Disabled, self.flag(uia::IS_ENABLED) == Some(false));
-        set(State::Offscreen, self.flag(uia::IS_OFFSCREEN) == Some(true));
-        if let Some(toggle) = self.number(uia::TOGGLE_STATE) {
+        set(State::Focused, self.set(uia::HAS_KEYBOARD_FOCUS)?);
+        set(State::Focusable, self.set(uia::IS_KEYBOARD_FOCUSABLE)?);
+        set(State::Disabled, self.flag(uia::IS_ENABLED)? == Some(false));
+        set(State::Offscreen, self.set(uia::IS_OFFSCREEN)?);
+        if let Some(toggle) = self.number(uia::TOGGLE_STATE)? {
             let button = role == Role::ToggleButton;
             set(State::Checkable, !button && role != Role::CheckBox);
             set(
@@ -538,10 +574,10 @@ impl<P: Platform> Uia<'_, P> {
             );
             set(State::Mixed, toggle == 2);
         }
-        let expand = self.number(uia::EXPAND_STATE);
+        let expand = self.number(uia::EXPAND_STATE)?;
         set(State::Collapsed, expand == Some(0));
         set(State::Expanded, expand == Some(1));
-        if let Some(selected) = self.flag(uia::IS_SELECTED) {
+        if let Some(selected) = self.flag(uia::IS_SELECTED)? {
             let radio = role == Role::RadioButton;
             set(
                 if radio {
@@ -560,49 +596,89 @@ impl<P: Platform> Uia<'_, P> {
                 selected,
             );
         }
-        set(State::Protected, self.flag(uia::IS_PASSWORD) == Some(true));
-        set(State::Required, self.flag(uia::IS_REQUIRED) == Some(true));
+        set(State::Protected, self.set(uia::IS_PASSWORD)?);
+        set(State::Required, self.set(uia::IS_REQUIRED)?);
         set(
             State::InvalidEntry,
-            self.flag(uia::IS_DATA_VALID) == Some(false),
+            self.flag(uia::IS_DATA_VALID)? == Some(false),
         );
-        set(
-            State::ReadOnly,
-            self.flag(uia::VALUE_IS_READ_ONLY) == Some(true),
-        );
+        set(State::ReadOnly, self.set(uia::VALUE_IS_READ_ONLY)?);
         // TODO(port): a menu item's checked state in its legacy MSAA state.
-        states
+        Ok(states)
     }
 
     /// The `Value` pattern's value, else the `RangeValue` pattern's as a
     /// whole number; none for File Explorer's items, whose value is their
     /// name again (NVDA's `UIItem`).
-    fn value(&mut self, value: i32) -> Option<String> {
-        if self.text(uia::CLASS_NAME).as_deref() == Some("UIItem") {
-            return None;
+    fn value(&mut self, value: i32) -> Call<Option<String>> {
+        if self.text(uia::CLASS_NAME)?.as_deref() == Some("UIItem") {
+            return Ok(None);
         }
-        self.text(value)
-            .or_else(|| match self.cached(uia::RANGE_VALUE) {
-                Value::R8(number) => Some(format!("{}", number.round())),
-                Value::Absent
-                | Value::Bool(_)
-                | Value::I4(_)
-                | Value::Text(_)
-                | Value::I4s(_)
-                | Value::R8s(_)
-                | Value::Mixed => None,
-            })
+        if let Some(text) = self.text(value)? {
+            return Ok(Some(text));
+        }
+        Ok(match self.cached(uia::RANGE_VALUE)? {
+            Value::R8(number) => Some(format!("{}", number.round())),
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
+        })
     }
 }
 
-/// The window an element is, from its cache.
+/// A window handle as UI Automation's native window property gives it,
+/// `None` for its 0.
+fn window_of(handle: i32) -> Option<WindowHandle> {
+    (handle != 0).then(|| WindowHandle(u64::from(handle.cast_unsigned())))
+}
+
+/// The window an element is, from its cache, as an event's callback reads
+/// its sender: `None` when it is none, or its read failed, which is logged.
 pub fn own_window<P: Platform>(platform: &mut P, element: &P::Element) -> Option<WindowHandle> {
-    match platform.cached(element, uia::NATIVE_WINDOW, Access::IgnoreDefault) {
-        Ok(Value::I4(handle)) if handle != 0 => {
-            Some(WindowHandle(u64::from(handle.cast_unsigned())))
+    match own_window_read(platform, element) {
+        Ok(window) => window,
+        // Logged on the defect target where it was read.
+        Err(CallError::Defect) => None,
+        Err(error @ (CallError::Gone | CallError::Failed(_) | CallError::Refused)) => {
+            error.log_taken("an element's own window read is none");
+            None
         }
-        _ => None,
     }
+}
+
+/// The one read of the window an element is, from its cache.
+fn own_window_read<P: Platform>(
+    platform: &mut P,
+    element: &P::Element,
+) -> Call<Option<WindowHandle>> {
+    Ok(match cached(platform, element, uia::NATIVE_WINDOW)? {
+        Value::I4(handle) => window_of(handle),
+        Value::Absent
+        | Value::Bool(_)
+        | Value::R8(_)
+        | Value::Text(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Mixed => None,
+    })
+}
+
+/// A property from an element's cache, which its request filled: a local
+/// read, with no call into the application, that fails only for a
+/// property the request did not hold, which is the reader asking what it
+/// did not request, a defect logged here.
+fn cached<P: Platform>(platform: &mut P, element: &P::Element, property: i32) -> Call<Value> {
+    platform
+        .cached(element, property, Access::IgnoreDefault)
+        .map_err(|error| {
+            tracing::error!(target: DEFECT_TARGET, property, ?error,
+                "a read of an element's cache failed");
+            CallError::Defect
+        })
 }
 
 /// The automation id of an element's raw-view parent.

@@ -14,6 +14,7 @@ pub mod message;
 pub mod plan;
 pub mod position;
 mod program;
+mod read;
 pub mod set;
 pub mod step;
 pub mod tell;
@@ -22,7 +23,9 @@ pub mod window;
 #[cfg(test)]
 mod tests;
 
-pub use failure::{NotRead, StepFailed, Unanswered};
+pub use failure::{
+    AppFailure, Failure, FailureCode, NAMED, NoAnswer, NotAFailure, NotRead, StepFailed, Unanswered,
+};
 pub use identity::Identity;
 pub use ids::{
     Anchor, Baseline, Id, IdRef, Keeper, NamesIds, Node, Object, PeerGeneration, Reference,
@@ -39,5 +42,6 @@ pub use program::{
     AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf,
     ServedBy, ThreadId,
 };
+pub use read::{PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use set::{PropertySet, property_set, props};
-pub use tell::{Checked, Kept, MergeKey, Merged, Tell, Told};
+pub use tell::{Checked, Kept, MergeKey, Merged, Payload, Tell, Told};

@@ -11,7 +11,7 @@ use super::batch::{
     Batch, CaretWait, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed,
     StepOutcome, StepPlace, Subject, Verdict, WindowOf,
 };
-use super::failure::{NotRead, StepFailed, Unanswered};
+use super::failure::{Failure, NotRead, StepFailed, Unanswered};
 use super::ids::{IdRef, Token};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
@@ -242,7 +242,7 @@ impl Answers {
         };
         answer.map(|answer| *answer).ok_or_else(|| {
             (self.misread)();
-            StepFailed::NotThere
+            StepFailed::Failed(Failure::Defect)
         })
     }
 }
@@ -389,10 +389,10 @@ fn outcome<S: Step>(
         StepOutcome::Done(done) => Ok(S::parse(done)?),
         StepOutcome::Refused(refusal) => Err(StepFailed::Refused(refusal)),
         StepOutcome::NotThere(_missing) => Err(StepFailed::NotThere),
-        StepOutcome::Failed => Err(StepFailed::Failed),
+        StepOutcome::Failed(why) => Err(StepFailed::Failed(why)),
         StepOutcome::Skipped => match tested {
             Some(why) => Err(why),
-            None => S::skipped().ok_or(StepFailed::NotThere),
+            None => Ok(S::skipped().ok_or(Malformed::Kind)?),
         },
     })
 }

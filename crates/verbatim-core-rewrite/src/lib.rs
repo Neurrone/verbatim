@@ -783,7 +783,7 @@ pub use machinery::events::{
     Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
     Refocused, RuleId, Ruling, Start, Verdict,
 };
-pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, WorkFailed};
+pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
 pub use machinery::focus::{
     AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
     KeptNode, KeptPlan, Review,

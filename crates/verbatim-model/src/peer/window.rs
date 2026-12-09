@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::failure::NoAnswer;
 use crate::WindowHandle;
 use crate::tell::{Relation, WindowFacet};
 
@@ -59,16 +60,8 @@ pub struct WindowFacts {
 }
 
 /// The window a tell is judged by, parsed at the boundary: found with its
-/// facts, or why there is none. For a UI Automation event it is the
-/// nearest window the check's walk found; for a `WinEvent`, the event's
-/// window, which the listener makes the desktop window when the event names
-/// none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TellWindow {
-    /// Found, with its facts.
-    Found(Box<WindowFacts>),
-    /// The walk found no window.
-    NoWindow,
-    /// The walk failed.
-    Failed,
-}
+/// facts, `Ok(None)` when the walk found no window, or why the walk has no
+/// answer. For a UI Automation event it is the nearest window the check's
+/// walk found; for a `WinEvent`, the event's window, which the listener
+/// makes the desktop window when the event names none.
+pub type TellWindow = Result<Option<Box<WindowFacts>>, NoAnswer>;

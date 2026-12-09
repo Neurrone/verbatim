@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 
 use verbatim_model::peer::batch::{
     CaretAt, Chunk, Chunks, Done, HeldSelection, Missing, Moved, Op, Order, Point, PointOf,
-    RangeText, StepRefusal, Through, VisibleText,
+    RangeText, StepOutcome, StepRefusal, Through, VisibleText,
 };
 use verbatim_model::peer::{Id, IdRef, Time};
 use verbatim_model::peer::{NodeWindow, NonEmpty};
@@ -14,10 +14,16 @@ use verbatim_model::{TerminalText, TextUnit};
 
 use super::{Answered, GONE, Segment, UNSUPPORTED, Unanswered};
 use crate::arena::{Held, Node};
-use crate::platform::{End, Platform};
+use crate::platform::{CallError, End, Platform};
 use crate::run::Found;
 use crate::text::{Text, Unit, small};
 use crate::values::Object;
+use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::Failure;
+
+/// A text step's subject has no text: an MSAA object, or an element with
+/// no text pattern.
+const NO_TEXT: Unanswered = Unanswered::Refused(StepRefusal::NoText);
 
 /// A node's text.
 pub(crate) fn text_of<'a, P: Platform>(
@@ -27,7 +33,22 @@ pub(crate) fn text_of<'a, P: Platform>(
     match node.object() {
         Object::Uia(element) => Ok(Text { platform, element }),
         // TODO(port): an edit control's text (the product phase).
-        Object::Msaa(_) => Err(Unanswered::Refused(StepRefusal::NoText)),
+        Object::Msaa(_) => Err(NO_TEXT),
+    }
+}
+
+/// Whether an element's whole text was read, which a `Caret` that may
+/// adopt another node asks: one with no text pattern, gone, or whose read
+/// failed, has none, so the step adopts. A failure is taken here, so
+/// logged here; gone is a race, not logged.
+fn has_document<P: Platform>(platform: &mut P, element: &P::Element) -> bool {
+    match platform.document(element) {
+        Ok(Some(_)) => true,
+        Ok(None) | Err(CallError::Gone) => false,
+        Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
+            error.log_taken("a document read; the caret's step adopts");
+            false
+        }
     }
 }
 
@@ -118,6 +139,38 @@ pub struct MoveRead<R> {
     pub char_offset: Option<u32>,
 }
 
+/// Why an assembly, which makes no call, gives its step no answer: an
+/// object not there or a failure, with no refusal to carry, each the
+/// step's outcome as it stands.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Unassembled {
+    /// A caret read found no caret: its object is not there.
+    NotThere(Missing),
+    /// A text read found no unit (`docs/design/protocol.md`, the text
+    /// read's units), or a read was of another step's kind, a defect
+    /// logged where it was found.
+    Failed(Failure),
+}
+
+impl Unassembled {
+    /// The step's outcome.
+    pub(super) const fn outcome(self) -> StepOutcome {
+        match self {
+            Self::NotThere(missing) => StepOutcome::NotThere(missing),
+            Self::Failed(why) => StepOutcome::Failed(why),
+        }
+    }
+}
+
+impl From<Unassembled> for Unanswered {
+    fn from(unassembled: Unassembled) -> Self {
+        match unassembled {
+            Unassembled::NotThere(missing) => Self::NotThere(missing),
+            Unassembled::Failed(why) => Self::Failed(why),
+        }
+    }
+}
+
 impl<P: Platform> Segment<'_, P> {
     pub(super) fn text_step(
         &mut self,
@@ -126,7 +179,7 @@ impl<P: Platform> Segment<'_, P> {
         found: &mut Found,
     ) -> Answered<Done> {
         let (node, raw) = self.gather(platform, op)?;
-        self.assemble(op, node.window, raw, found)
+        Ok(self.assemble(op, node.window, raw, found)?)
     }
 
     /// Reads by calls what a text step needs, with the node whose text it
@@ -141,7 +194,7 @@ impl<P: Platform> Segment<'_, P> {
                 let mut node = self.one(platform, &step.subject)?;
                 if let Some(adopt) = &step.adopt
                     && let Ok(text) = text_of(platform, &node)
-                    && text.platform.document(text.element).is_err()
+                    && !has_document(text.platform, text.element)
                 {
                     node = self.node_by_id(platform, adopt)?;
                 }
@@ -161,7 +214,7 @@ impl<P: Platform> Segment<'_, P> {
                 } else {
                     text.units(&at, step.unit, step.count)?
                 };
-                let first = units.first().ok_or(Unanswered::Failed)?;
+                let first = units.first().ok_or(Unanswered::Failed(Failure::NoUnit))?;
                 let end = text.at(&first.range, End::Finish)?;
                 let char_offset = step.char_offset.then(|| text.char_offset(&first.start));
                 let char_offset = char_offset.transpose()?;
@@ -243,15 +296,17 @@ impl<P: Platform> Segment<'_, P> {
         window: NodeWindow,
         raw: Raw<P::Range>,
         found: &mut Found,
-    ) -> Answered<Done> {
+    ) -> Result<Done, Unassembled> {
         Ok(match (op, raw) {
             (Op::Caret(_), Raw::Caret(read)) => {
-                let read = read.ok_or(Unanswered::NotThere(Missing::Object))?;
+                let read = read.ok_or(Unassembled::NotThere(Missing::Object))?;
                 Done::Caret(self.caret_at(window, read, found))
             }
             (Op::ReadText(step), Raw::ReadText(read)) => {
-                // A read that found no unit fails.
-                let mut units = NonEmpty::new(read.units).ok_or(Unanswered::Failed)?;
+                // A read that found no unit fails (`docs/design/protocol.md`, the
+                // text read's units).
+                let mut units =
+                    NonEmpty::new(read.units).ok_or(Unassembled::Failed(Failure::NoUnit))?;
                 let start = units.first().start.clone();
                 let padded = step.trim.then(|| units.iter_mut().flat_map(trim).collect());
                 for (of, at) in [(PointOf::ChunkStart, start), (PointOf::ChunkEnd, read.end)] {
@@ -314,7 +369,13 @@ impl<P: Platform> Segment<'_, P> {
             (Op::ComparePoints(_), Raw::ComparePoints(order)) => {
                 Done::ComparePoints(order_of(order))
             }
-            _ => return Err(Unanswered::Failed),
+            // The calls read each step's own kind, and a program's reads
+            // are parsed against their steps first.
+            _ => {
+                tracing::error!(target: DEFECT_TARGET, kind = ?op.kind(),
+                    "a text step's read is of another step's kind");
+                return Err(Unassembled::Failed(Failure::Defect));
+            }
         })
     }
 
@@ -384,13 +445,13 @@ impl<P: Platform> Segment<'_, P> {
     /// Reads what is shown of a text.
     fn visible(platform: &mut P, node: &Node<P>) -> Answered<VisibleRead<P::Range>> {
         let mut text = text_of(platform, node)?;
-        let shown = text.platform.visible(text.element)?;
+        let shown = text.platform.visible(text.element)?.ok_or(NO_TEXT)?;
         let range = match (shown.first(), shown.last()) {
             (Some(first), Some(last)) => {
                 text.platform
                     .set_end(first, End::Finish, last, End::Finish)?
             }
-            _ => text.platform.document(text.element)?,
+            _ => text.platform.document(text.element)?.ok_or(NO_TEXT)?,
         };
         let top = text.edge(End::Start)?;
         let (start, end) = (text.at(&range, End::Start)?, text.at(&range, End::Finish)?);
@@ -444,7 +505,14 @@ impl<P: Platform> Segment<'_, P> {
             Point::Of(step, of) => {
                 let mut points = self.earlier(*step)?.points.iter();
                 let id = points.find_map(|(point, id)| (point == of).then_some(*id));
-                (id.ok_or(Unanswered::Failed)?, 0)
+                // The batch's parse names only a point of the earlier step's
+                // kind, and a done step keeps every point of its kind.
+                let Some(id) = id else {
+                    tracing::error!(target: DEFECT_TARGET, ?of,
+                        "an earlier step did not keep a point of its kind");
+                    return Err(Unanswered::Failed(Failure::Defect));
+                };
+                (id, 0)
             }
         };
         let Some(Held::Point {

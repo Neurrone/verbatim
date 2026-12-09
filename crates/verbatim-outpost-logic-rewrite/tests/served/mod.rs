@@ -19,15 +19,15 @@ use verbatim_model::peer::batch::{
     StepOutcome, Subject, Vitals, WaitForCaret, Waited,
 };
 use verbatim_model::peer::fixtures::{RUN, ended, outpost, program, request, tell, window};
-use verbatim_model::peer::window::{TellWindow, WindowFacts};
+use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{
     Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled, HeldView, Id,
-    IdRef, Keeper, Node, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Position, Time,
-    ToAssignedOutpost, ToUnassignedOutpost, Told, WorkerId,
+    IdRef, Keeper, Node, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Payload, Position,
+    PropertyReads, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, WorkerId,
 };
-use verbatim_model::property::{PropertyValues, RuntimeId};
+use verbatim_model::property::RuntimeId;
 use verbatim_model::request::FollowGroup;
-use verbatim_model::tell::Payload;
+
 use verbatim_model::{Pid, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost, hold_nothing};
 use verbatim_reader_rules_rewrite::event::{About, Heard, Object};
@@ -134,7 +134,7 @@ pub fn node_read(id: Id) -> NodeRead {
     NodeRead {
         node: reference(id),
         window: window(NODE_WINDOW),
-        values: PropertyValues::default(),
+        values: PropertyReads::default(),
     }
 }
 
@@ -184,6 +184,15 @@ pub fn chunks(start: Id) -> Chunks {
 pub const fn missing(missing: verbatim_model::peer::batch::Missing) -> Step {
     Step {
         outcome: StepOutcome::NotThere(missing),
+        kept: Vec::new(),
+        holds: false,
+    }
+}
+
+/// A step whose call failed, for `why`.
+pub const fn failed(why: verbatim_model::peer::Failure) -> Step {
+    Step {
+        outcome: StepOutcome::Failed(why),
         kept: Vec::new(),
         holds: false,
     }
@@ -273,7 +282,7 @@ pub fn hang(follow: u64, at: u64, facts: &WindowFacts) -> Did<FromOutpost> {
             object: 0,
             child: 0,
         }),
-        window: TellWindow::Found(Box::new(facts.clone())),
+        window: Ok(Some(Box::new(facts.clone()))),
         ..tell(EventKind::HungWindow, 0)
     };
     Did::Sent(FromOutpost::Event {
@@ -574,7 +583,7 @@ impl Served {
             program: Some(program(RUN)),
             at: Time(self.now),
             hung,
-            cached: PropertyValues::default(),
+            cached: PropertyReads::default(),
             payload: Payload::None,
         };
         let object = Object::Uia {
@@ -582,7 +591,7 @@ impl Served {
             runtime_id: runtime_id(),
         };
         let heard = Heard { about, object };
-        self.input(Input::Heard(request(follow), TellWindow::NoWindow, heard));
+        self.input(Input::Heard(request(follow), Ok(None), heard));
     }
 
     /// Reads the focus as request `number`, which the reading worker finds

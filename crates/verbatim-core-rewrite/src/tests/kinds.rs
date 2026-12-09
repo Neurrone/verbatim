@@ -2,9 +2,9 @@
 
 use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::Payload;
 use verbatim_model::peer::{AbortedBy, Outcome, PeerGeneration, Tell, Told, fixtures, step};
 use verbatim_model::property::{PropertyId, RuntimeId};
-use verbatim_model::tell::Payload;
 
 use super::Did;
 use super::{
@@ -219,7 +219,7 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
     let changed = |property| {
         let payload = Payload::PropertyChanged {
             property,
-            value: None,
+            value: Ok(None),
         };
         Tell {
             payload,
@@ -255,7 +255,7 @@ fn an_event_of_an_element_with_an_empty_runtime_id_replaces_none() {
         let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 1);
         tell.payload = Payload::PropertyChanged {
             property: PropertyId::Name,
-            value: None,
+            value: Ok(None),
         };
         tell.object = Told::Element {
             token: fixtures::sent(1, 1),

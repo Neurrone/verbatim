@@ -4,16 +4,17 @@
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
+use super::failure::NoAnswer;
 use super::identity::Identity;
 use super::ids::{IdRef, Node, Token, names_no_ids};
 use super::message::Time;
 use super::program::ProcessKey;
+use super::read::{PropertyReads, Reading};
 use super::window::TellWindow;
-use crate::WindowHandle;
 use crate::event_kind::{EventKind, Merge};
-use crate::property::{PropertyId, PropertyValues, RuntimeId};
+use crate::property::{PropertyId, RuntimeId};
 use crate::request::{MsaaIds, Probe};
-use crate::tell::{Payload, Read};
+use crate::{NotificationKind, NotificationProcessing, Percent, WindowHandle};
 
 /// An event a reader heard.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
@@ -28,7 +29,7 @@ pub struct Tell {
     /// The object it names.
     pub object: Told,
     /// The values cached with it.
-    pub cached: PropertyValues,
+    pub cached: PropertyReads,
     /// What its kind brings beyond them.
     pub payload: Payload,
     /// The window it is judged by, with the facts it is judged on.
@@ -159,8 +160,9 @@ impl Tell {
 pub struct Checked {
     /// The provider probe of its nearest window, when one was needed.
     pub probe: Option<Probe>,
-    /// Whether the element has the keyboard focus, when read.
-    pub keyboard_focus: Option<Read<bool>>,
+    /// Whether the element has the keyboard focus, when read, or why the
+    /// read has no answer.
+    pub keyboard_focus: Option<Result<bool, NoAnswer>>,
     /// Of the elements kept with the event's runtime id.
     pub kept: Kept,
 }
@@ -169,22 +171,64 @@ pub struct Checked {
 /// still has the keyboard focus. Some came with other events than a focus, and
 /// a runtime id can be used again, so each answers for itself alone.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct Kept(Vec<(IdRef<Token>, Read<bool>)>);
+pub struct Kept(Vec<(IdRef<Token>, Result<bool, NoAnswer>)>);
 
 impl Kept {
-    /// Whether `element` still has the keyboard focus; `None` for one not
-    /// among them.
+    /// Whether `element` still has the keyboard focus, or why its read has
+    /// no answer; `None` for one not among them.
     #[must_use]
-    pub fn of(&self, element: &IdRef<Token>) -> Option<Read<bool>> {
+    pub fn of(&self, element: &IdRef<Token>) -> Option<Result<bool, NoAnswer>> {
         let mut kept = self.0.iter();
         kept.find_map(|(each, focused)| each.is(element).then_some(*focused))
     }
 }
 
-impl FromIterator<(IdRef<Token>, Read<bool>)> for Kept {
-    fn from_iter<T: IntoIterator<Item = (IdRef<Token>, Read<bool>)>>(kept: T) -> Self {
+impl FromIterator<(IdRef<Token>, Result<bool, NoAnswer>)> for Kept {
+    fn from_iter<T: IntoIterator<Item = (IdRef<Token>, Result<bool, NoAnswer>)>>(kept: T) -> Self {
         Self(kept.into_iter().collect())
     }
 }
 
-names_no_ids!(Time, Read<bool>);
+/// What a kind of event brings beyond its object and cached properties.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Payload {
+    /// Nothing more.
+    None,
+    /// A property changed, to the value it carries.
+    PropertyChanged {
+        /// The property.
+        property: PropertyId,
+        /// Its new value, `Ok(None)` when it has none, or why its read
+        /// failed.
+        value: Reading,
+    },
+    /// A UI Automation notification.
+    Notification {
+        /// Its text.
+        text: String,
+        /// Its kind.
+        kind: NotificationKind,
+        /// How it asks to be processed.
+        processing: NotificationProcessing,
+        /// Its activity id.
+        activity: String,
+    },
+    /// A UI Automation progress bar's range value changed, as its event's
+    /// cache gave it: parsed once by the listener's callback, which tells
+    /// only an on-screen progress bar whose range is a number.
+    Progress {
+        /// Its percentage.
+        percent: Percent,
+        /// The centre of its rectangle, by which its last percentage is
+        /// kept; (0, 0) when it reports none.
+        place: (i32, i32),
+    },
+    /// The input desktop changed.
+    DesktopSwitch {
+        /// Whether the new input desktop can be opened: the user's, not a
+        /// secure one.
+        input_desktop_open: bool,
+    },
+}
+
+names_no_ids!(Time, Payload);

@@ -561,8 +561,9 @@ shapes, are described in `books/dev/src/reference/crates/verbatim-outpost.md`.
   setup first. `raw_probe_verdict(sent, answer, last_error)` reads the
   outcome, a pure function: exactly `0x10000` is `RawProbe::Provider`;
   any other answer is `Answered` (no provider); a failure is `TimedOut`
-  (or judged hung), `AccessDenied` (a window of higher integrity),
-  `Gone`, or `Failed` with its error; `Abandoned` when an abandoned
+  (or judged hung),
+  `Gone`, or `Failed` with its error, a window of higher integrity's
+  denial among them; `Abandoned` when an abandoned
   worker's gate refused it, no fact about the window, which the
   arbitrator records nothing for. `RawProbe::answer` parses it into the
   model's `ProviderAnswer` (a provider, none, a timeout, or a failed

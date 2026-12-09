@@ -6,10 +6,9 @@
 use std::sync::{Arc, mpsc};
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::Payload;
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::window::TellWindow;
 use verbatim_model::property::PropertyId;
-use verbatim_model::tell::Payload;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_windows::events::{self, FollowHeard};
 
@@ -48,7 +47,7 @@ fn value() {
         heard,
     } = delivered;
     assert_eq!(number, request(FOLLOW));
-    let TellWindow::Found(facts) = window else {
+    let Ok(Some(facts)) = window else {
         panic!("the node's window was not found: {window:?}");
     };
     assert_eq!(facts.window.handle, app.window());
@@ -59,7 +58,7 @@ fn value() {
         heard.about.payload,
         Payload::PropertyChanged {
             property: PropertyId::Name,
-            value: None,
+            value: Ok(None),
         }
     );
     verbatim_uia::Registration::close_key(request(FOLLOW).0.get());

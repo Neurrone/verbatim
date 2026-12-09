@@ -228,7 +228,7 @@ fn unidentified(number: u64) -> NodeRead {
     let mut read = control(number, 1);
     for answer in &mut read.values.0 {
         if answer.id == PropertyId::RuntimeId {
-            answer.value = None;
+            answer.value = Ok(None);
         }
     }
     read

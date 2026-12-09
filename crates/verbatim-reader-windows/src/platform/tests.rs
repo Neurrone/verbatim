@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
+use verbatim_model::peer::{AppFailure, FailureCode, NAMED};
 use verbatim_model::request::MsaaIds;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Platform, Value};
 use verbatim_uia::Variant;
 use verbatim_win32::calls;
 use verbatim_win32::threads::Mta;
 
-use super::{CallsOnly, WinPlatform, value_of};
+use super::{CallsOnly, UIA, WinPlatform, failure, value_of};
 use crate::events::Hearing;
 use crate::worker::Lease;
 
@@ -54,7 +55,8 @@ fn a_variant_is_the_traits_value_or_a_failed_read() {
     );
     assert_eq!(value_of(Variant::R8s(vec![1.5])), Ok(Value::R8s(vec![1.5])));
     // VT_DATE.
-    assert_eq!(value_of(Variant::Other(7)), Err(CallError::Failed));
+    let unreadable = Err(CallError::Failed(AppFailure::Unreadable));
+    assert_eq!(value_of(Variant::Other(7)), unreadable);
 }
 
 /// Windows' 0 for no window, and a process no one has, are the trait's
@@ -96,7 +98,8 @@ fn a_running_process_is_told_by_its_executable() {
     });
 }
 
-/// A message that is not one of integers is never sent.
+/// A message that is not one of integers is never sent: asking for one is
+/// the reader's defect.
 #[test]
 fn a_message_that_is_not_of_integers_is_not_sent() {
     const WM_GETTEXT: u32 = 0x000d;
@@ -104,7 +107,7 @@ fn a_message_that_is_not_of_integers_is_not_sent() {
         let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
         assert_eq!(
             platform.message(desktop, WM_GETTEXT, 0, 0),
-            Err(CallError::Failed)
+            Err(CallError::Defect)
         );
     });
 }
@@ -133,6 +136,145 @@ fn a_call_of_an_abandoned_worker_is_refused() {
         assert!(calls::take().is_empty());
         calls::uninstall();
     });
+}
+
+/// Each code the logs name is the number of Windows' own constant of that
+/// name, so a typed number cannot drift from the headers.
+#[test]
+fn each_named_code_is_windows_own() {
+    use windows::Win32::Foundation as F;
+    use windows::Win32::UI::Accessibility as A;
+    let hresults = [
+        ("E_ABORT", F::E_ABORT),
+        ("E_ACCESSDENIED", F::E_ACCESSDENIED),
+        ("E_FAIL", F::E_FAIL),
+        ("E_INVALIDARG", F::E_INVALIDARG),
+        ("E_NOINTERFACE", F::E_NOINTERFACE),
+        ("E_NOTIMPL", F::E_NOTIMPL),
+        ("CO_E_OBJNOTCONNECTED", F::CO_E_OBJNOTCONNECTED),
+        ("RPC_E_CALL_CANCELED", F::RPC_E_CALL_CANCELED),
+        ("RPC_E_CALL_REJECTED", F::RPC_E_CALL_REJECTED),
+        ("RPC_E_DISCONNECTED", F::RPC_E_DISCONNECTED),
+        ("RPC_E_SERVER_DIED", F::RPC_E_SERVER_DIED),
+        ("RPC_E_SERVER_DIED_DNE", F::RPC_E_SERVER_DIED_DNE),
+        // The RPC status constants are in a module the workspace's
+        // `windows` features leave out: their Win32 numbers are typed, and
+        // only their `HRESULT` form is checked.
+        ("RPC_S_CALL_FAILED", F::WIN32_ERROR(1726).to_hresult()),
+        ("RPC_S_CALL_FAILED_DNE", F::WIN32_ERROR(1727).to_hresult()),
+        (
+            "RPC_S_SERVER_UNAVAILABLE",
+            F::WIN32_ERROR(1722).to_hresult(),
+        ),
+        ("ERROR_TIMEOUT", F::ERROR_TIMEOUT.to_hresult()),
+    ];
+    let uia = [
+        ("UIA_E_TIMEOUT", A::UIA_E_TIMEOUT),
+        ("UIA_E_ELEMENTNOTAVAILABLE", A::UIA_E_ELEMENTNOTAVAILABLE),
+    ];
+    let windows: Vec<(i32, &str)> = hresults
+        .into_iter()
+        .map(|(name, code)| (code.0, name))
+        .chain(uia.map(|(name, code)| (code.cast_signed(), name)))
+        .collect();
+    for (code, name) in NAMED {
+        let own = windows.iter().find(|(_, own)| own == name);
+        assert_eq!(own, Some(&(*code, *name)), "{name}");
+    }
+    assert_eq!(NAMED.len(), windows.len(), "a constant is not in the list");
+}
+
+/// The gate's `E_ABORT` is a refusal only once this thread's gate is dead,
+/// since an application may answer `E_ABORT` itself; an element gone is
+/// gone; any other failure is the application's, by its code.
+#[test]
+fn an_abort_is_a_refusal_only_from_a_dead_gate() {
+    use windows::Win32::Foundation::{E_ABORT, E_ACCESSDENIED};
+    use windows::Win32::UI::Accessibility::{UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT};
+    let error = |code: i32| windows::core::Error::from_hresult(windows::core::HRESULT(code));
+    let code = |code: windows::core::HRESULT| {
+        let code = FailureCode::try_from(code.0).expect("a failure");
+        CallError::Failed(AppFailure::Code(code))
+    };
+    std::thread::spawn(move || {
+        let abort = error(E_ABORT.0);
+        // No gate, as a callback thread has none.
+        assert_eq!(failure(UIA, &abort), code(E_ABORT));
+        let (lease, leased) = Lease::new();
+        calls::install(Arc::new(leased));
+        assert_eq!(failure(UIA, &abort), code(E_ABORT), "a live gate");
+        drop(lease);
+        assert_eq!(failure(UIA, &abort), CallError::Refused);
+        // A dead gate's thread may still meet another failure.
+        let gone = error(UIA_E_ELEMENTNOTAVAILABLE.cast_signed());
+        assert_eq!(failure(UIA, &gone), CallError::Gone);
+        let denied = error(E_ACCESSDENIED.0);
+        assert_eq!(failure(UIA, &denied), code(E_ACCESSDENIED));
+        let timeout = error(UIA_E_TIMEOUT.cast_signed());
+        assert_eq!(
+            failure(UIA, &timeout),
+            CallError::Failed(AppFailure::TimedOut)
+        );
+        calls::uninstall();
+    })
+    .join()
+    .expect("the gated thread");
+}
+
+/// Counts the lines logged on the defect target and elsewhere.
+#[derive(Default)]
+struct Counted {
+    defects: std::sync::atomic::AtomicUsize,
+    others: std::sync::atomic::AtomicUsize,
+}
+
+impl Counted {
+    fn counts(&self) -> (usize, usize) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (self.defects.load(Relaxed), self.others.load(Relaxed))
+    }
+}
+
+impl tracing::Subscriber for Counted {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let count = if event.metadata().target() == DEFECT_TARGET {
+            &self.defects
+        } else {
+            &self.others
+        };
+        count.fetch_add(1, Relaxed);
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// Asking the refusing gate of a thread that must stay responsive whether
+/// it is dead, as the decode does, writes no line; a call it refuses
+/// writes one defect line.
+#[test]
+fn the_refusing_gate_logs_a_refusal_once() {
+    std::thread::spawn(|| {
+        calls::install(Arc::new(crate::events::Refusing));
+        let lines = Arc::new(Counted::default());
+        tracing::subscriber::with_default(Arc::clone(&lines), || {
+            assert!(calls::abandoned());
+            assert_eq!(lines.counts(), (0, 0), "asking logs nothing");
+            assert!(calls::check().is_err());
+            assert_eq!(lines.counts(), (1, 0), "a refusal logs one defect");
+        });
+        calls::uninstall();
+    })
+    .join()
+    .expect("the gated thread");
 }
 
 /// The mean time of `work` over 20,000 runs after 1,000 to warm up.

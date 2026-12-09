@@ -3,7 +3,7 @@
 //! step held.
 
 use crate::common::{Job, Outcome};
-use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
+use verbatim_model::peer::batch::{Done, StepOutcome, StepRefusal, Waited};
 use verbatim_model::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Look, OutpostJob};
@@ -43,7 +43,7 @@ fn value() {
 }
 
 /// UI Automation answers a gone element's text pattern as none, so the
-/// wait's last look fails as on an element with no text.
+/// wait's last look is refused as on an element with no text.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
@@ -53,7 +53,10 @@ fn gone() {
     let mut held = reader.keep(vec![caret(again(&subject))]);
     app.apply("disconnect notes");
     let mut looked = reader.look(vec![wait_for_caret(subject, baseline(&held[0]))], true);
-    assert!(matches!(looked[..], [StepOutcome::Failed]), "{looked:?}");
+    assert!(
+        matches!(looked[..], [StepOutcome::Refused(StepRefusal::NoText)]),
+        "{looked:?}"
+    );
     reader.release_all(&mut [&mut looked, &mut held, &mut kept]);
 }
 
@@ -71,7 +74,7 @@ fn hang() {
         ));
         let at = match run(job) {
             Outcome::Ran(run) => run.finish(),
-            other @ (Outcome::Own(_) | Outcome::Done) => {
+            other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
                 panic!("the caret's job gave {other:?}")
             }
         };
@@ -83,9 +86,11 @@ fn hang() {
         Job::Own(OutpostJob::Look(Run::new(request(2), None, wait), look))
     });
     assert_eq!(held, "FragmentRoot");
-    let Outcome::Ran(run) = outcome else {
+    // The call after the held one is refused, which stops the look with
+    // no step answered.
+    let Outcome::Abandoned(run) = outcome else {
         panic!("the look's job gave {outcome:?}");
     };
-    let looked = run.finish();
-    assert!(matches!(looked[..], [StepOutcome::Failed]), "{looked:?}");
+    let answered = run.finish();
+    assert!(answered.is_empty(), "no step is answered: {answered:?}");
 }

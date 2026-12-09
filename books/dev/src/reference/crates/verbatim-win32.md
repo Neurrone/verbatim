@@ -43,7 +43,12 @@ Public API:
   `check()`, which every call the backends count makes first, fails with
   `CallError::Abandoned` once the worker's generation is abandoned, so
   the call is not made, its error `E_ABORT` (`ABANDONED`, `is_abandoned`)
-  never read as a fact about the application. A thread with no gate makes
+  never read as a fact about the application. Each refusal is told to the
+  charge (`Charge::refused`), which logs it where every refusal is a
+  defect, as the refusing gate of a thread that must stay responsive does;
+  `abandoned()` says, with
+  no line, whether this thread's gate is dead, so that a decode tells an
+  abort the gate made from one an application gave. A thread with no gate makes
   every call. Beside the gate is the one per-thread count of the calls
   both backends make: `count(kind)` counts one once `check()` lets it
   through, and runs the debug-build lock check first;

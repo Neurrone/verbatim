@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{Batch, Condition, Op, PointOf, StepOutcome, StepPlace};
-use verbatim_model::peer::{Id, NamesIds, RequestNumber, Time};
+use verbatim_model::peer::{Failure, Id, NamesIds, RequestNumber, Time};
 use verbatim_model::request::FollowGroup;
 
 use crate::event::Programs;
@@ -210,10 +210,10 @@ impl Run {
         self.answered.push((outcome, found));
     }
 
-    /// Fails every step still to run.
-    pub fn fail_rest(&mut self) {
+    /// Fails every step still to run, so.
+    pub fn fail_rest(&mut self, why: Failure) {
         while self.next().is_some() {
-            self.answer(StepOutcome::Failed);
+            self.answer(StepOutcome::Failed(why));
         }
     }
 
@@ -263,7 +263,7 @@ const fn holds(outcome: &StepOutcome, found: bool) -> Option<bool> {
     match outcome {
         StepOutcome::Done(_) => Some(found),
         StepOutcome::NotThere(_) => Some(false),
-        StepOutcome::Refused(_) | StepOutcome::Failed | StepOutcome::Skipped => None,
+        StepOutcome::Refused(_) | StepOutcome::Failed(_) | StepOutcome::Skipped => None,
     }
 }
 
@@ -277,6 +277,7 @@ pub(crate) fn lets_run(holds: Option<bool>, negated: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use verbatim_model::peer::batch::{Done, Missing, StepOutcome};
+    use verbatim_model::peer::{AppFailure, Failure};
 
     use super::{holds, lets_run};
 
@@ -289,11 +290,12 @@ mod tests {
     fn a_step_runs_only_for_a_condition_known_to_hold() {
         let done = StepOutcome::Done(Done::IsOneOf(None));
         let not_there = StepOutcome::NotThere(Missing::Object);
+        let failed = StepOutcome::Failed(Failure::Call(AppFailure::TimedOut));
         let cases = [
             (&done, true, [true, false]),
             (&done, false, [false, true]),
             (&not_there, true, [false, true]),
-            (&StepOutcome::Failed, true, [false, false]),
+            (&failed, true, [false, false]),
             (&StepOutcome::Skipped, true, [false, false]),
         ];
         for (outcome, found, runs) in cases {

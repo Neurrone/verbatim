@@ -11,7 +11,6 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::step::Found;
-use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
     fixtures, step,
@@ -966,7 +965,7 @@ fn an_event_whose_found_window_names_no_thread_is_refused() {
     assert_eq!(rig.decided(), [""; 0]);
     let listener = rig.generation(Peer::Listener);
     let mut threadless = fixtures::tell(EventKind::UiaFocus, 9);
-    let TellWindow::Found(facts) = &mut threadless.window else {
+    let Ok(Some(facts)) = &mut threadless.window else {
         unreachable!("a UI Automation focus's fixture names its window");
     };
     facts.window.thread = 0;
@@ -1026,7 +1025,7 @@ fn a_focus_naming_an_object_of_another_api_is_refused() {
         let listener = rig.generation(Peer::Listener);
         let tell = verbatim_model::peer::Tell {
             object,
-            window: fixtures::window_of_class(9, class),
+            window: Ok(Some(fixtures::window_of_class(9, class))),
             ..fixtures::tell(kind, 7)
         };
         rig.heard(tell).nothing();

@@ -51,10 +51,8 @@ use verbatim_model::peer::{
     PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Tell, Time,
     ToAssignedOutpost, ToListener, ToUnassignedOutpost, fixtures, step,
 };
-use verbatim_model::peer::{Checked, PropertySet, Told};
-use verbatim_model::property::{
-    PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
-};
+use verbatim_model::peer::{Checked, PropertyRead, PropertyReads, PropertySet, Told};
+use verbatim_model::property::{PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::request::{Probe, ProviderAnswer};
@@ -1364,6 +1362,9 @@ impl fmt::Display for Asked {
         }
     }
 }
+/// A failed call's failure, as a reader answers a timed-out call.
+const TIMED_OUT: verbatim_model::peer::Failure =
+    verbatim_model::peer::Failure::Call(verbatim_model::peer::AppFailure::TimedOut);
 
 /// A reader's answer of `steps`, in order.
 fn answered(steps: impl IntoIterator<Item = StepOutcome>) -> Outcome<Results> {
@@ -1385,32 +1386,35 @@ fn walk(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
 /// What a reader answers a read of the set `S` with: each of `given`, and
 /// no value for every other property of the set, in the set's order, so
 /// that a test's read is always one the set parses.
-fn answers<S: PropertySet>(given: impl IntoIterator<Item = PropertyAnswer>) -> PropertyValues {
+fn answers<S: PropertySet>(given: impl IntoIterator<Item = PropertyRead>) -> PropertyReads {
     let mut given: Vec<_> = given.into_iter().collect();
     let values = S::PROPERTIES.iter().map(|id| {
         let place = given.iter().position(|answer| answer.id == *id);
         place.map_or(
-            PropertyAnswer {
+            PropertyRead {
                 id: *id,
-                value: None,
+                value: Ok(None),
             },
             |place| given.remove(place),
         )
     });
-    let values = PropertyValues(values.collect());
+    let values = PropertyReads(values.collect());
     assert_eq!(given, [], "values the set does not read");
     values
 }
 
 /// A property's answer with a value.
-fn has(id: PropertyId, value: PropertyValue) -> PropertyAnswer {
+fn has(id: PropertyId, value: PropertyValue) -> PropertyRead {
     let value = Some(value);
-    PropertyAnswer { id, value }
+    PropertyRead {
+        id,
+        value: Ok(value),
+    }
 }
 
 /// The application's control `number`, named after it, as a reader answers
 /// its read of [`ControlRead`]: with `given`, and no value for the rest.
-fn control_of(number: u64, given: impl IntoIterator<Item = PropertyAnswer>) -> PropertyValues {
+fn control_of(number: u64, given: impl IntoIterator<Item = PropertyRead>) -> PropertyReads {
     let name = has(PropertyId::Name, PropertyValue::Text(format!("c{number}")));
     answers::<ControlRead>(std::iter::once(name).chain(given))
 }
@@ -1430,21 +1434,21 @@ fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
     };
     for answer in &mut read.values.0 {
         if answer.id == PropertyId::RuntimeId {
-            answer.value = None;
+            answer.value = Ok(None);
         } else if answer.id == PropertyId::MsaaAddress {
-            answer.value = Some(PropertyValue::MsaaAddress(held));
+            answer.value = Ok(Some(PropertyValue::MsaaAddress(held)));
         }
     }
     read
 }
 
 /// The read of control `number`, its `values` then its identity.
-fn identified(number: u64, window: u64, values: PropertyValues) -> NodeRead {
+fn identified(number: u64, window: u64, values: PropertyReads) -> NodeRead {
     let mut read = fixtures::node_read(number, window, values);
     let runtime_id = RuntimeId(vec![42, runtime(number)]);
     for answer in &mut read.values.0 {
         if answer.id == PropertyId::RuntimeId {
-            answer.value = Some(PropertyValue::RuntimeId(runtime_id.clone()));
+            answer.value = Ok(Some(PropertyValue::RuntimeId(runtime_id.clone())));
         }
     }
     read
@@ -1519,7 +1523,7 @@ fn hears(rig: &mut Rig, number: u64, window: u64, ancestors: &[u64], end: WalkEn
 /// its node numbered 100 more.
 #[track_caller]
 fn finds(rig: &mut Rig, number: u64, window: u64) -> Did {
-    let mut read = identified(number, window, PropertyValues::default());
+    let mut read = identified(number, window, PropertyReads::default());
     read.node = fixtures::sent(number + 100, window);
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     rig.answer(APP, answered(steps))
@@ -1565,7 +1569,7 @@ const JOINED: [&str; 4] = [
 ];
 /// The read of node `number` in window 1, with no identity.
 fn node_found(number: u64) -> Outcome<Results> {
-    let read = fixtures::node_read(number, 1, PropertyValues::default());
+    let read = fixtures::node_read(number, 1, PropertyReads::default());
     answered(vec![StepOutcome::Done(Done::Read(read))])
 }
 

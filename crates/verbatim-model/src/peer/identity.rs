@@ -1,7 +1,9 @@
 //! Which object an event or a read is about.
 
 use super::batch::{Known, Malformed};
-use crate::property::{PropertyId, PropertyValue, PropertyValues, RuntimeId};
+use super::failure::AppFailure;
+use super::read::PropertyReads;
+use crate::property::{PropertyId, PropertyValue, RuntimeId};
 use crate::request::{HeldIds, MsaaIds};
 
 /// Which object an event or a read is about. An object that nothing tells
@@ -64,24 +66,31 @@ impl Identity {
     ///
     /// [`Malformed::Properties`] unless `values` answer both of its
     /// properties.
-    pub(super) fn take(values: &mut PropertyValues) -> Result<Option<Self>, Malformed> {
+    pub(super) fn take(values: &mut PropertyReads) -> Result<Option<Self>, Malformed> {
         let [runtime_id, held] = Self::PROPERTIES.map(|id| {
             let place = values.0.iter().position(|answer| answer.id == id);
             place.map(|place| values.0.remove(place).value)
         });
+        // A failed read gives no identity, as none does: a node whose
+        // runtime id could not be read is told from no other, as a value
+        // read as empty is.
         let element = match runtime_id {
-            Some(Some(PropertyValue::RuntimeId(id))) => Self::element(id),
-            Some(None) => None,
+            Some(Ok(Some(PropertyValue::RuntimeId(id)))) => Self::element(id),
+            Some(
+                Ok(None) | Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)),
+            ) => None,
             _ => return Err(Malformed::Properties),
         };
         let object = match held {
-            Some(Some(PropertyValue::MsaaAddress(HeldIds { event, held_child }))) => {
+            Some(Ok(Some(PropertyValue::MsaaAddress(HeldIds { event, held_child })))) => {
                 event.map(|ids| {
                     let held_child = Some(held_child);
                     Self(Which::Object { ids, held_child })
                 })
             }
-            Some(None) => None,
+            Some(
+                Ok(None) | Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)),
+            ) => None,
             _ => return Err(Malformed::Properties),
         };
         Ok(element.or(object))

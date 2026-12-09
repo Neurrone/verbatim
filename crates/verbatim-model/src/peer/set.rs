@@ -2,8 +2,9 @@
 //! type its answer parses into (`docs/design/rewrite/design.md`,
 //! "Properties").
 
+pub use super::read::{PropertyRead, PropertyReads, SetMismatch, answers_in_order};
 pub use crate::peer_property_set as property_set;
-pub use crate::property::{PropertyId, PropertyValues, SetMismatch, answers_in_order, props};
+pub use crate::property::{PropertyId, props};
 
 /// A set of properties, declared with [`property_set!`].
 pub trait PropertySet: Sized + Send + 'static {
@@ -16,21 +17,22 @@ pub trait PropertySet: Sized + Send + 'static {
     ///
     /// [`SetMismatch`] unless `values` answer every property of the set
     /// once, with a value of its type, and nothing else.
-    fn parse(values: PropertyValues) -> Result<Self, SetMismatch>;
+    fn parse(values: PropertyReads) -> Result<Self, SetMismatch>;
 }
 
 /// The set that reads nothing.
 impl PropertySet for () {
     const PROPERTIES: &'static [PropertyId] = &[];
 
-    fn parse(values: PropertyValues) -> Result<Self, SetMismatch> {
+    fn parse(values: PropertyReads) -> Result<Self, SetMismatch> {
         answers_in_order(Self::PROPERTIES, values).map(|_none| ())
     }
 }
 
 /// Declares a set of properties as a sealed struct: its fields are read
 /// through one accessor each, and it is built by `new` from a struct of
-/// named fields, the type named after it.
+/// named fields, the type named after it. Each field is the property's
+/// value, `Ok(None)` when the object has none, or why its read failed.
 ///
 /// ```
 /// use verbatim_model::peer::set::{property_set, props};
@@ -40,9 +42,9 @@ impl PropertySet for () {
 ///     pub struct Button, ButtonFields { name: props::Name, value: props::Value }
 /// }
 ///
-/// let button = Button::new(ButtonFields { name: Some("Save".to_owned()), value: None });
-/// assert_eq!(button.name().map(String::as_str), Some("Save"));
-/// assert_eq!(button.value(), None);
+/// let button = Button::new(ButtonFields { name: Ok(Some("Save".to_owned())), value: Ok(None) });
+/// assert_eq!(button.name().map(|name| name.map(String::as_str)), Ok(Some("Save")));
+/// assert_eq!(button.value(), Ok(None));
 /// ```
 ///
 /// A property the set does not name cannot be read:
@@ -55,7 +57,7 @@ impl PropertySet for () {
 ///     pub struct Button, ButtonFields { name: props::Name }
 /// }
 ///
-/// let button = Button::new(ButtonFields { name: None });
+/// let button = Button::new(ButtonFields { name: Ok(None) });
 /// button.value();
 /// ```
 #[macro_export]
@@ -71,9 +73,13 @@ macro_rules! peer_property_set {
         $vis struct $fields {
             $(
                 $(#[$field_doc])*
-                #[doc = ::core::concat!("`", ::core::stringify!($property), "`, `None` when the object has none.")]
-                pub $field: ::core::option::Option<
-                    <$property as $crate::property::Property>::Value
+                #[doc = ::core::concat!(
+                    "`", ::core::stringify!($property),
+                    "`, `Ok(None)` when the object has none, or why its read failed."
+                )]
+                pub $field: ::core::result::Result<
+                    ::core::option::Option<<$property as $crate::property::Property>::Value>,
+                    $crate::peer::AppFailure,
                 >,
             )+
         }
@@ -93,12 +99,23 @@ macro_rules! peer_property_set {
 
             $(
                 $(#[$field_doc])*
-                #[doc = ::core::concat!("`", ::core::stringify!($property), "`, `None` when the object has none.")]
+                #[doc = ::core::concat!(
+                    "`", ::core::stringify!($property),
+                    "`, `Ok(None)` when the object has none, or why its read failed."
+                )]
                 #[must_use]
                 $vis const fn $field(
                     &self,
-                ) -> ::core::option::Option<&<$property as $crate::property::Property>::Value> {
-                    self.fields.$field.as_ref()
+                ) -> ::core::result::Result<
+                    ::core::option::Option<&<$property as $crate::property::Property>::Value>,
+                    $crate::peer::AppFailure,
+                > {
+                    match &self.fields.$field {
+                        ::core::result::Result::Ok(value) => {
+                            ::core::result::Result::Ok(value.as_ref())
+                        }
+                        ::core::result::Result::Err(why) => ::core::result::Result::Err(*why),
+                    }
                 }
             )+
         }
@@ -109,10 +126,10 @@ macro_rules! peer_property_set {
             ];
 
             fn parse(
-                values: $crate::property::PropertyValues,
-            ) -> ::core::result::Result<Self, $crate::property::SetMismatch> {
+                values: $crate::peer::set::PropertyReads,
+            ) -> ::core::result::Result<Self, $crate::peer::set::SetMismatch> {
                 let mut answers =
-                    $crate::property::answers_in_order(Self::PROPERTIES, values)?.into_iter();
+                    $crate::peer::set::answers_in_order(Self::PROPERTIES, values)?.into_iter();
                 ::core::result::Result::Ok(Self::new($fields {
                     $( $field: $crate::peer::set::take::<$property>(answers.next())?, )+
                 }))
@@ -121,20 +138,23 @@ macro_rules! peer_property_set {
     };
 }
 
-/// The next answer of a set as the value of `P`.
+/// The next answer of a set as the value of `P`; a failed read is kept as
+/// it is.
 ///
 /// # Errors
 ///
 /// [`SetMismatch`] when there is none, or it is of another type.
 pub fn take<P: crate::property::Property>(
-    answer: Option<Option<crate::property::PropertyValue>>,
-) -> Result<Option<P::Value>, SetMismatch> {
-    let Some(value) = answer.ok_or(SetMismatch::Missing(P::ID))? else {
-        return Ok(None);
+    answer: Option<super::read::Reading>,
+) -> Result<Result<Option<P::Value>, super::AppFailure>, SetMismatch> {
+    let value = match answer.ok_or(SetMismatch::Missing(P::ID))? {
+        Ok(Some(value)) => value,
+        Ok(None) => return Ok(Ok(None)),
+        Err(why) => return Ok(Err(why)),
     };
     let found = value.kind();
     match P::take(value) {
-        Some(value) => Ok(Some(value)),
+        Some(value) => Ok(Ok(Some(value))),
         None => Err(SetMismatch::WrongKind { id: P::ID, found }),
     }
 }

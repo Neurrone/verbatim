@@ -4,20 +4,19 @@
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Checked;
+use verbatim_model::peer::PropertyReads;
 use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
-use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, Told, fixtures, step,
 };
-use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId};
-use verbatim_model::tell::Read;
+use verbatim_model::property::{PropertyId, RuntimeId};
 
-use super::Did;
 use super::things::asks;
 use super::{
     APP, FOUND, JOINED, OTHER, Rig, control, finds, first, focus_tell, focuses, gains, hears,
     identified, ids, reacted, runtime,
 };
+use super::{Did, TIMED_OUT};
 use crate::features::FocusSlot;
 use crate::machinery::focus::EntryFields;
 use crate::probe::{self, Focused};
@@ -67,12 +66,12 @@ pub(super) fn entry(number: u64, said: bool) -> EntryFields {
     } else {
         NEVER_SAID.to_owned()
     };
-    let unread = "role: None, value: None, states: None, description: None";
+    let unread = "role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None)";
     EntryFields {
         identity: Some(format!("Identity(Element(RuntimeId([42, {number}])))")),
         window: 1,
         app: "NotRead".to_owned(),
-        read: format!("FocusRead {{ fields: FocusReadFields {{ name: {name}, {unread} }} }}"),
+        read: format!("FocusRead {{ fields: FocusReadFields {{ name: Ok({name}), {unread} }} }}"),
         composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
         reported,
     }
@@ -80,7 +79,8 @@ pub(super) fn entry(number: u64, said: bool) -> EntryFields {
 
 /// What a fixture commit holds of its focus, which nothing was read of.
 pub(super) fn fixture_entry() -> EntryFields {
-    let unread = "name: None, role: None, value: None, states: None, description: None";
+    let unread =
+        "name: Ok(None), role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None)";
     EntryFields {
         identity: None,
         window: 1,
@@ -227,19 +227,22 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
     // What each pass logs, in order.
     let mut each_logged = [
         &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
-        &["gave up focus after waiting: GaveUp(Step(Failed))"] as &[&str],
-        &["gave up focus after waiting: GaveUp(Step(Failed))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
     ]
     .into_iter();
     let failures: [fn(&mut Rig) -> Did; 3] = [
         |rig| rig.answer(Peer::Listener, Outcome::NotThere),
         |rig| {
-            let steps = vec![StepOutcome::Failed, StepOutcome::Failed];
+            let steps = vec![
+                StepOutcome::Failed(TIMED_OUT),
+                StepOutcome::Failed(TIMED_OUT),
+            ];
             rig.answer(Peer::Listener, super::answered(steps))
         },
         |rig| {
             let element = StepOutcome::Done(Done::Read(control(4, 1)));
-            let steps = vec![element, StepOutcome::Failed];
+            let steps = vec![element, StepOutcome::Failed(TIMED_OUT)];
             rig.answer(Peer::Listener, super::answered(steps))
         },
     ];
@@ -275,20 +278,71 @@ fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
     );
 }
 
+/// A focus whose keyboard focus read had no answer is not known to lack
+/// the focus: it is read as any other, whatever why.
+#[test]
+fn a_focus_whose_keyboard_focus_read_failed_is_read() {
+    use verbatim_model::peer::{AppFailure, NoAnswer};
+    let whys = [
+        NoAnswer::Gone,
+        NoAnswer::Failed(AppFailure::Unreadable),
+        NoAnswer::Defect,
+    ];
+    for why in whys {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        let checked = Checked {
+            probe: None,
+            keyboard_focus: Some(Err(why)),
+            kept: std::iter::empty().collect(),
+        };
+        let tell = focus_tell(4, 1, Some(checked));
+        assert_eq!(rig.heard(tell), ["ask Listener Read Ancestors"], "{why:?}");
+    }
+}
+
+/// A focus whose name read failed is said as one with no name: Core
+/// empties the failure, which the reader logged as it took it.
+#[test]
+fn a_focus_whose_name_read_failed_is_said_unnamed() {
+    use verbatim_model::peer::AppFailure;
+    let mut reported = Vec::new();
+    for name in [Ok(None), Err(AppFailure::TimedOut)] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let mut read = super::control(1, 1);
+        for answer in &mut read.values.0 {
+            if answer.id == PropertyId::Name {
+                answer.value = name.clone();
+            }
+        }
+        let ancestry = super::walk(vec![super::control(2, 1)], WalkEnd::Top);
+        let steps = vec![
+            StepOutcome::Done(Done::Read(read)),
+            StepOutcome::Done(ancestry),
+        ];
+        let mut did = super::focuses(&mut rig, 1, 1);
+        did.push(rig.answer(Peer::Listener, super::answered(steps)));
+        did.push(super::finds(&mut rig, 1, 1));
+        assert_eq!(did, super::FOUND, "{name:?}");
+        let held = held(&mut rig);
+        reported.push(held.line[0].reported.clone());
+    }
+    let unnamed = "Reported { name: Was(None), value: Was(None), states: Was(StateSet(0)), description: Was(None) }";
+    assert_eq!(reported, [unnamed; 2]);
+}
+
 /// It never has its focus, or is a repeat of the last focus accepted.
 #[test]
 fn a_focus_that_is_not_accepted_is_dropped_unread() {
     let unfocused = Checked {
         probe: None,
-        keyboard_focus: Some(Read::Answered(false)),
+        keyboard_focus: Some(Ok(false)),
         kept: std::iter::empty().collect(),
     };
     let repeated = Checked {
         probe: None,
         keyboard_focus: None,
-        kept: [(fixtures::sent(1, 1), Read::Answered(true))]
-            .into_iter()
-            .collect(),
+        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
     };
     for (number, checked) in [(4, unfocused), (1, repeated)] {
         let mut rig = Rig::listening_with(&[APP]);
@@ -314,9 +368,7 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     let still = Checked {
         probe: None,
         keyboard_focus: None,
-        kept: [(fixtures::sent(1, 1), Read::Answered(true))]
-            .into_iter()
-            .collect(),
+        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
     };
     let back = focus_tell(1, 1, Some(still));
     rig.heard(back).nothing();
@@ -571,7 +623,7 @@ fn of_other(mut window: NodeWindow) -> NodeWindow {
 /// reads it, or, with no other property, as its program finds it focused.
 fn other_control(number: u64, found: bool) -> NodeRead {
     let mut read = if found {
-        identified(1, 5, PropertyValues::default())
+        identified(1, 5, PropertyReads::default())
     } else {
         control(1, 5)
     };
@@ -593,8 +645,8 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
         runtime_id: RuntimeId(vec![42, 1]),
     };
     tell.process = ProcessKey::Run(OTHER.run());
-    tell.window = fixtures::window_of_class(5, "RAIL_WINDOW");
-    if let TellWindow::Found(facts) = &mut tell.window {
+    tell.window = Ok(Some(fixtures::window_of_class(5, "RAIL_WINDOW")));
+    if let Ok(Some(facts)) = &mut tell.window {
         for facet in [&mut facts.window, &mut facts.root, &mut facts.root_owner] {
             facet.process = Some(OTHER.run().pid);
         }
@@ -858,7 +910,7 @@ fn an_item_of_the_focuss_watch_is_its_features_job() {
     let item = (
         verbatim_model::peer::Time(0),
         EventKind::ValueChange,
-        verbatim_model::tell::Payload::None,
+        verbatim_model::peer::Payload::None,
     );
     assert_eq!(watched, [item]);
 }
@@ -948,8 +1000,8 @@ fn the_listener_keeps_the_last_focus_accepteds_element_alone() {
 /// are the same object.
 #[test]
 fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
-    let unnamed = |number| fixtures::node_read(number, 1, PropertyValues::default());
-    let found = |number| identified(number, 1, PropertyValues::default());
+    let unnamed = |number| fixtures::node_read(number, 1, PropertyReads::default());
+    let found = |number| identified(number, 1, PropertyReads::default());
     let cases = [
         (true, Some(found(1)), true),
         (true, Some(found(2)), false),
@@ -964,7 +1016,7 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         if !identified_read {
             let id = PropertyId::RuntimeId;
             let each = element.values.0.iter_mut().filter(|answer| answer.id == id);
-            each.for_each(|answer| answer.value = None);
+            each.for_each(|answer| answer.value = Ok(None));
         }
         let steps = vec![
             StepOutcome::Done(Done::Read(element)),

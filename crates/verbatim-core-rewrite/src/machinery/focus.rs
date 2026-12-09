@@ -15,6 +15,7 @@ use std::num::NonZeroU64;
 
 use verbatim_model::class::by_class;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::NoAnswer;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::PropertySet;
 use verbatim_model::peer::Tell;
@@ -29,11 +30,10 @@ use verbatim_model::peer::{
     PeerGeneration, Plan, Token, Unanswered,
 };
 use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun, ProgramOf, Told};
-use verbatim_model::peer::{property_set, props};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_model::property::{PropertyAnswer, PropertyValues};
+use verbatim_model::peer::{PropertyRead, PropertyReads};
+use verbatim_model::peer::{property_set, props};
 use verbatim_model::request::{FollowGroup, MsaaIds};
-use verbatim_model::tell::Read;
 use verbatim_model::{Backend, Role, State, UtteranceId, WindowHandle};
 
 use super::commands::LineNode;
@@ -41,7 +41,7 @@ use super::commands::{self, SayAllAtPress};
 use super::cx::Cx;
 use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
-use super::failure::GaveUp;
+use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Each;
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
@@ -315,10 +315,10 @@ impl ReportedEntry {
 
     fn of(entry: &LineEntry) -> Self {
         Self {
-            role: entry.read.role().copied(),
-            name: entry.read.name().cloned(),
-            value: entry.read.value().cloned(),
-            states: entry.read.states().copied(),
+            role: entry.read.role().or_empty().copied(),
+            name: entry.read.name().or_empty().cloned(),
+            value: entry.read.value().or_empty().cloned(),
+            states: entry.read.states().or_empty().copied(),
             window: entry.window.clone(),
             app: entry.app.clone(),
         }
@@ -448,8 +448,9 @@ impl Focus {
         let focus = line.focus();
         let item = focus.identity.as_ref()?;
         let menu = new.identity.as_ref()?;
-        let is_item = focus.read.role() == Some(&Role::MenuItem) && item.msaa_ids().is_some();
-        let is_menu = new.read.role() == Some(&Role::Menu) && menu.msaa_ids().is_some();
+        let is_item =
+            focus.read.role().or_empty() == Some(&Role::MenuItem) && item.msaa_ids().is_some();
+        let is_menu = new.read.role().or_empty() == Some(&Role::Menu) && menu.msaa_ids().is_some();
         let mut ancestors = line.entries().skip(1);
         let under = ancestors.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(menu)));
         (is_item && is_menu && under).then(|| item.clone())
@@ -1205,7 +1206,7 @@ pub(in crate::machinery) fn dropped_on_arrival(tell: &Tell) -> bool {
 // which need a read of the element at receipt that the listener's check is
 // to gather into `Checked`.
 fn native(tell: &Tell) -> bool {
-    let TellWindow::Found(facts) = &tell.window else {
+    let Ok(Some(facts)) = &tell.window else {
         return false;
     };
     let api = by_class(&facts.window.class, &facts.root.class).or_else(|| {
@@ -1240,8 +1241,8 @@ fn standing_on(core: &Core, &window: &WindowHandle) -> Option<Backend> {
 /// the tell has no window.
 fn class_backend(window: &TellWindow) -> Option<Backend> {
     match window {
-        TellWindow::Found(facts) => by_class(&facts.window.class, &facts.root.class),
-        TellWindow::NoWindow | TellWindow::Failed => None,
+        Ok(Some(facts)) => by_class(&facts.window.class, &facts.root.class),
+        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
     }
 }
 
@@ -1252,7 +1253,7 @@ fn class_backend(window: &TellWindow) -> Option<Backend> {
 /// never counts it (`eventHandler.py` 90 to 106). It needs no fact of Core's,
 /// so the queue judges it at arrival.
 pub(in crate::machinery) fn unfocused(checked: Option<&Checked>) -> bool {
-    checked.and_then(|checked| checked.keyboard_focus) == Some(Read::Answered(false))
+    checked.and_then(|checked| checked.keyboard_focus) == Some(Ok(false))
 }
 
 /// Whether a UI Automation focus told with `checked` is dropped: its
@@ -1264,7 +1265,7 @@ fn drops(accepted: &Accept, checked: Option<&Checked>) -> bool {
         Accept::Element(token) => checked.and_then(|checked| checked.kept.of(token)),
         Accept::None | Accept::Object(_) => None,
     };
-    unfocused(checked) || repeated == Some(Read::Answered(true))
+    unfocused(checked) || repeated == Some(Ok(true))
 }
 
 /// Whether an MSAA focus whose object was read as `identity` repeats the
@@ -1473,11 +1474,11 @@ impl crate::Core {
         reach: Option<(IdRef<Node>, Ticket)>,
         window: NodeWindow,
     ) {
-        let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyAnswer {
+        let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyRead {
             id: *id,
-            value: None,
+            value: Ok(None),
         });
-        let read = ControlRead::parse(PropertyValues(nothing.collect()));
+        let read = ControlRead::parse(PropertyReads(nothing.collect()));
         let read = read.expect("every property answered");
         // Core holds no program's name, and no listener told this
         // window's: it names none.
@@ -1959,11 +1960,13 @@ async fn gain_object(mut cx: Cx, event: &Event<Focused>, ids: MsaaIds) -> Result
         let read = cx.ask(Thing::from(event), ReadStep::<ProviderRead>::of(subject));
         // The outpost answers the probe for every window, and fails
         // the read when the window has gone: an answer without it is
-        // malformed, and ends the job, as an exception raised in NVDA's
+        // malformed, as is a failed probe read, which the reader never
+        // sends, and ends the
+        // job, as an exception raised in NVDA's
         // check ends its event's handling (576). A probe that timed out
         // answers "no provider", as NVDA's cancelled check does
         // (`docs/parity/backends.md`, "The UIA provider probe").
-        let Some(&probe) = read.await?.provider() else {
+        let Ok(Some(&probe)) = read.await?.provider() else {
             return Err(Unanswered::Malformed.into());
         };
         // The reducer wrote it as the answer arrived, standing from its
@@ -1991,6 +1994,7 @@ async fn gain_object(mut cx: Cx, event: &Event<Focused>, ids: MsaaIds) -> Result
         // an ancestor is focused, read live.
         let focused = |read: &ControlRead| {
             read.states()
+                .or_empty()
                 .is_some_and(|states| states.contains(State::Focused))
         };
         let mut allowed = focused(&reached.object.read)
@@ -2046,6 +2050,7 @@ async fn focused_above(cx: &mut Cx, node: &IdRef<Node>) -> Result<bool, GaveUp> 
         found
             .read
             .states()
+            .or_empty()
             .is_some_and(|states| states.contains(State::Focused))
     }))
 }
@@ -2085,9 +2090,8 @@ fn met(end: WalkEnd, places: &[usize]) -> Result<Option<usize>, Unanswered> {
         WalkEnd::Top
         | WalkEnd::ProcessBoundary
         | WalkEnd::Msaa(_)
-        | WalkEnd::ContinueFrom(_)
-        | WalkEnd::PlainFrom(_)
-        | WalkEnd::DepthLimit => Ok(None),
+        | WalkEnd::ParentFailed { .. }
+        | WalkEnd::PlainFrom(_) => Ok(None),
     }
 }
 

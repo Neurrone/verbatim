@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
@@ -45,7 +46,7 @@ use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::role::ListenerAsks;
 use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
+use verbatim_reader_rules_rewrite::worker::{Completed, Job, Outcome};
 
 pub use self::foreground::FOREGROUND_HOLD_US;
 use self::foreground::Pending;
@@ -164,7 +165,7 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
     if kind == EventKind::Destroy {
         return of_window;
     }
-    let TellWindow::Found(facts) = &msaa.window else {
+    let Ok(Some(facts)) = &msaa.window else {
         return false;
     };
     let taken = match kind {
@@ -295,7 +296,9 @@ impl<E: Clone + Debug> Listener<E> {
                 }
             }
             Input::Registered(Ok(())) => self.registered(),
-            Input::Registered(Err(CallError::Gone | CallError::Failed | CallError::Refused)) => {
+            Input::Registered(Err(
+                CallError::Gone | CallError::Failed(_) | CallError::Refused | CallError::Defect,
+            )) => {
                 return Err(StartFailed);
             }
             Input::Heard(heard) => self.heard(heard, now),
@@ -443,11 +446,11 @@ impl<E: Clone + Debug> Listener<E> {
         }
     }
 
-    fn completed(&mut self, slot: Slot, outcome: Outcome<E, FromListener>, now: Time) {
+    fn completed(&mut self, slot: Slot, outcome: Completed<E, FromListener>, now: Time) {
         match outcome {
-            Outcome::Ran(run) => self.advance(slot, run),
-            Outcome::Own(checked) => self.checked(slot, *checked, now),
-            Outcome::Done => {}
+            Completed::Ran(run) => self.advance(slot, run),
+            Completed::Own(checked) => self.checked(slot, *checked, now),
+            Completed::Done => {}
         }
     }
 
@@ -663,11 +666,11 @@ impl<E: Clone + Debug> Listener<E> {
     /// Whether an event's window's top-level window is an ignored process's.
     fn root_ignored(&self, window: &TellWindow) -> bool {
         match window {
-            TellWindow::Found(facts) => facts
+            Ok(Some(facts)) => facts
                 .root
                 .process
                 .is_some_and(|root| self.ignored.contains(&root)),
-            TellWindow::NoWindow | TellWindow::Failed => false,
+            Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => false,
         }
     }
 
@@ -675,7 +678,7 @@ impl<E: Clone + Debug> Listener<E> {
     /// is over, judged by what is in front now.
     fn tell_held(&mut self, held: Vec<HeldEvent>, front: Front) {
         for (about, key, ids, mut window) in held {
-            if let TellWindow::Found(facts) = &mut window {
+            if let Ok(Some(facts)) = &mut window {
                 front.judge(facts);
             }
             self.tell(about.tell(key, Told::Msaa(ids), window));

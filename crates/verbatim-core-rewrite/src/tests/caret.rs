@@ -5,8 +5,7 @@
 use verbatim_model::TextUnit;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, StepOutcome, Waited};
-use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{AbortedBy, Outcome, Tell, fixtures};
+use verbatim_model::peer::{AbortedBy, AppFailure, NoAnswer, Outcome, Tell, fixtures};
 use verbatim_model::request::ProviderAnswer;
 
 use super::Did;
@@ -109,12 +108,16 @@ fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
 /// provider, or it has no found window.
 #[test]
 fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
-    let undecided = || fixtures::window_of_class(9, "Undecided");
-    for window in [undecided(), TellWindow::NoWindow, TellWindow::Failed] {
+    let undecided = || Ok(Some(fixtures::window_of_class(9, "Undecided")));
+    for window in [
+        undecided(),
+        Ok(None),
+        Err(NoAnswer::Failed(AppFailure::TimedOut)),
+    ] {
         let mut rig = waiting();
         let name = format!("{window:?}");
         // The listener's check makes no probe of a window it did not find.
-        let found = matches!(window, TellWindow::Found(_));
+        let found = matches!(window, Ok(Some(_)));
         let probe = found.then(|| super::probe(9, ProviderAnswer::NoProvider, rig.now.0));
         let tell = Tell {
             window,

@@ -177,7 +177,7 @@ impl<E: Debug> Role<E> for FromOutpost {
         E: Clone,
     {
         match job {
-            OutpostJob::Look(run, look) => Outcome::Ran(worker.look(run, look, names)),
+            OutpostJob::Look(run, look) => worker.look(run, look, names),
             OutpostJob::Open(opening) => Outcome::Own(worker.open(&opening, names)),
         }
     }

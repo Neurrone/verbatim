@@ -1123,7 +1123,7 @@ pub fn ancestor_chain_until(
         // window, which only finds it again as the same COM object. A parent
         // `WindowFromAccessibleObject` places in no window is no window's
         // own object, so its identity string is not asked for.
-        let identity = parent_window.map(|_| parent_acc.identity_string());
+        let identity = parent_window.map(|_| parent_acc.identity_string().ok().flatten());
         let address = identity
             .as_ref()
             .and_then(|identity| crate::accessible::decompose(identity.as_deref()?));
@@ -1761,6 +1761,8 @@ fn follow_acc_focus(
         let window = served_window(&next, hwnd, serves)?;
         (key, at_address) = match next
             .identity_string()
+            .ok()
+            .flatten()
             .and_then(|identity| crate::accessible::decompose(&identity))
         {
             Some(address) if address.0 == window && address.2 == CHILDID_SELF => (address, true),
@@ -2810,7 +2812,8 @@ fn node_for(
                     // A failed role read is an unknown role on either side,
                     // as NVDA's is.
                     role_from_msaa(object.role()) == role
-                        && object.identity_string() == acc.identity_string()
+                        && object.identity_string().ok().flatten()
+                            == acc.identity_string().ok().flatten()
                 }),
                 None => held_role.is_none_or(|held_role| held_role == role),
             };

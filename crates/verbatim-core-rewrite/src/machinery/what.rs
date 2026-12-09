@@ -6,16 +6,16 @@
 use std::pin::Pin;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Unanswered;
+use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::step::Read;
 use verbatim_model::peer::window::TellWindow;
-use verbatim_model::property::{Property, PropertyAnswer, PropertyId, PropertyValues, props};
-use verbatim_model::tell::Payload;
+use verbatim_model::peer::{AppFailure, Payload, PropertyRead, PropertyReads, Unanswered};
+use verbatim_model::property::{Property, PropertyId, props};
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
 use super::cx::Cx;
 use super::event::{Event, EventObject};
-use super::failure::GaveUp;
+use super::failure::{GaveUp, OrEmpty as _};
 use super::focus::{AncestorNode, FocusHandle, LineAt};
 use super::reducer::Decision;
 use crate::features::announcement::{self, Heard, Presented, Reported};
@@ -763,7 +763,7 @@ impl What {
         let mut told = event.cached().clone();
         if let Payload::PropertyChanged { property, value } = event.payload() {
             told.0.retain(|answer| answer.id != *property);
-            told.0.push(PropertyAnswer {
+            told.0.push(PropertyRead {
                 id: *property,
                 value: value.clone(),
             });
@@ -804,18 +804,18 @@ fn told_behaviours(cx: &Cx, event: &Event<On>) -> Judged {
 /// kind caches no role or text pattern, as an MSAA event's caches nothing, or
 /// its window's walk failed. A value Core cannot use is logged as the event's
 /// data is made, and leaves them unread.
-pub(crate) fn chosen_told(window: &TellWindow, told: &PropertyValues, rules: &Rules<'_>) -> Judged {
+pub(crate) fn chosen_told(window: &TellWindow, told: &PropertyReads, rules: &Rules<'_>) -> Judged {
     class_told(window, told).map_or(Judged::UNREAD, |class| {
         Judged::chosen(behaviours::of(&class, rules))
     })
 }
 
 /// What [`chosen_told`] chooses from, `None` when it is unread.
-fn class_told(window: &TellWindow, told: &PropertyValues) -> Option<ClassRead> {
+fn class_told(window: &TellWindow, told: &PropertyReads) -> Option<ClassRead> {
     let window_class = match window {
-        TellWindow::Found(facts) => Some(facts.window.class.clone()),
-        TellWindow::NoWindow => None,
-        TellWindow::Failed => return None,
+        Ok(Some(facts)) => Some(facts.window.class.clone()),
+        Ok(None) => None,
+        Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => return None,
     };
     // Only UI Automation caches a text pattern, and its element has no MSAA
     // ids.
@@ -831,7 +831,7 @@ fn class_told(window: &TellWindow, told: &PropertyValues) -> Option<ClassRead> {
 struct Uncached;
 
 /// The value of `P` cached in `told`.
-fn cached<P: Property>(told: &PropertyValues) -> Result<Option<P::Value>, Uncached> {
+fn cached<P: Property>(told: &PropertyReads) -> Result<Option<P::Value>, Uncached> {
     match value::<P>(told) {
         Ok(announcement::Change::To(value)) => Ok(value),
         Ok(announcement::Change::Keep) | Err(Unusable(_)) => Err(Uncached),
@@ -966,11 +966,11 @@ fn notification(payload: &Payload) -> Option<Notification> {
 /// A read with no property known.
 const fn nothing_read() -> FocusRead {
     FocusRead::new(FocusReadFields {
-        name: None,
-        role: None,
-        value: None,
-        states: None,
-        description: None,
+        name: Ok(None),
+        role: Ok(None),
+        value: Ok(None),
+        states: Ok(None),
+        description: Ok(None),
     })
 }
 
@@ -986,7 +986,7 @@ struct Carries {
 impl Carries {
     /// What `told` carries, logging each value Core cannot use, which keeps
     /// what was known of it.
-    fn of(cx: &Cx, told: &PropertyValues) -> Self {
+    fn of(cx: &Cx, told: &PropertyReads) -> Self {
         // A range value is the value only of a control with no Value
         // pattern, as NVDA's UIA `_get_value` rounds it only when `UIAValue`
         // is not supported (`NVDAObjects/UIA/__init__.py` 2370 to 2375). A
@@ -1013,15 +1013,27 @@ impl Carries {
         }
     }
 
-    /// `read`, with each property carried in place of its own.
+    /// `read`, with each property carried in place of its own, whatever
+    /// its own read held, a failure included.
     fn update(&self, read: &FocusRead) -> FocusRead {
         FocusRead::new(FocusReadFields {
-            name: self.name.clone().or(read.name().cloned()),
-            role: self.role.clone().or(read.role().copied()),
-            value: self.value.clone().or(read.value().cloned()),
-            states: self.states.clone().or(read.states().copied()),
-            description: self.description.clone().or(read.description().cloned()),
+            name: carried(&self.name, read.name()),
+            role: carried(&self.role, read.role()),
+            value: carried(&self.value, read.value()),
+            states: carried(&self.states, read.states()),
+            description: carried(&self.description, read.description()),
         })
+    }
+}
+
+/// The value `change` carries, or the read `kept` as it was.
+fn carried<T: Clone>(
+    change: &announcement::Change<Option<T>>,
+    kept: Result<Option<&T>, AppFailure>,
+) -> Result<Option<T>, AppFailure> {
+    match change {
+        announcement::Change::To(new) => Ok(new.clone()),
+        announcement::Change::Keep => kept.map(<Option<&_>>::cloned),
     }
 }
 
@@ -1043,12 +1055,12 @@ struct Unusable(PropertyId);
 /// What `told` carries for `P`: `Keep` when it carries none, and `To(None)`
 /// when the control has none.
 fn value<P: Property>(
-    told: &PropertyValues,
+    told: &PropertyReads,
 ) -> Result<announcement::Change<Option<P::Value>>, Unusable> {
     let Some(answer) = told.answer(P::ID) else {
         return Ok(announcement::Change::Keep);
     };
-    match answer.value.clone() {
+    match answer.value.clone().or_empty() {
         Some(value) => P::take(value)
             .map(|value| announcement::Change::To(Some(value)))
             .ok_or(Unusable(P::ID)),
@@ -1058,7 +1070,7 @@ fn value<P: Property>(
 
 /// The value a carried range value stands for: rounded half to even and
 /// written as a whole number, as Python's `f"{round(x)}"` writes it.
-fn range_value(told: &PropertyValues) -> Result<announcement::Change<Option<String>>, Unusable> {
+fn range_value(told: &PropertyReads) -> Result<announcement::Change<Option<String>>, Unusable> {
     Ok(match value::<props::RangeValue>(told)? {
         announcement::Change::To(Some(range)) => {
             let rounded = range.0.round_ties_even();

@@ -10,7 +10,7 @@ use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::execute::{self, Segment, Unanswered, of_worker};
-use crate::platform::{Opens, Platform, UnopenedElement};
+use crate::platform::{Abandoned, Opens, Platform, UnopenedElement};
 use crate::role::Role;
 use crate::run::{Found, Opened, Run};
 
@@ -86,6 +86,23 @@ pub enum Outcome<E: Debug, M: Role<E>> {
     Own(M::Done),
     /// Nothing to tell.
     Done,
+    /// A batch stopped at a call its worker's gate refused, since the
+    /// worker was abandoned: no step answers the refusal, and the crew
+    /// drops an abandoned worker's outcome. A live worker's is a defect,
+    /// whose steps still to run the crew fails (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform").
+    Abandoned(Run),
+}
+
+/// A live worker's outcome as the crew passes it on to its role: a refusal
+/// never leaves the crew ([`Outcome::Abandoned`]).
+#[derive(Debug)]
+pub enum Completed<E: Debug, M: Role<E>> {
+    /// A batch, some steps further on.
+    Ran(Run),
+    /// What a job only this reader gives gave.
+    Own(M::Done),
+    /// Nothing to tell.
+    Done,
 }
 
 impl<E: Debug, M: Role<E>> Outcome<E, M> {
@@ -93,7 +110,7 @@ impl<E: Debug, M: Role<E>> Outcome<E, M> {
     /// worker's outcome is let go at its end.
     pub fn let_go(self, may_block: &impl Opens<E>) {
         match self {
-            Self::Ran(_) | Self::Done => {}
+            Self::Ran(_) | Self::Done | Self::Abandoned(_) => {}
             Self::Own(done) => M::let_go(done, may_block),
         }
     }
@@ -156,7 +173,7 @@ impl<P: Platform> Worker<P> {
         names: Names<P::Element>,
     ) -> Outcome<P::Element, M> {
         let outcome = match job {
-            Job::Steps(run) => Outcome::Ran(self.steps(run, &names)),
+            Job::Steps(run) => self.steps(run, &names),
             Job::Own(job) => M::run(self, job, &names),
             Job::Release(ids, elements) => {
                 self.arena.release(&ids);
@@ -173,24 +190,32 @@ impl<P: Platform> Worker<P> {
     }
 
     /// Looks for a key's effect, and runs the steps after it once it shows.
-    pub(crate) fn look(&mut self, mut run: Run, look: Look, names: &Names<P::Element>) -> Run {
+    pub(crate) fn look<M: Role<P::Element>>(
+        &mut self,
+        mut run: Run,
+        look: Look,
+        names: &Names<P::Element>,
+    ) -> Outcome<P::Element, M> {
         let segment = Segment {
             run: &mut run,
             arena: &mut self.arena,
             names,
         };
-        if let Some(waited) = segment.look(&mut self.platform, look) {
-            let found = Found {
-                holds: matches!(
-                    waited,
-                    StepOutcome::Done(Done::WaitForCaret(Waited::Effect))
-                ),
-                ..Found::default()
-            };
-            run.answer_with(waited, found);
-            run = self.steps(run, names);
+        match segment.look(&mut self.platform, look) {
+            Ok(Some(waited)) => {
+                let found = Found {
+                    holds: matches!(
+                        waited,
+                        StepOutcome::Done(Done::WaitForCaret(Waited::Effect))
+                    ),
+                    ..Found::default()
+                };
+                run.answer_with(waited, found);
+                self.steps(run, names)
+            }
+            Ok(None) => Outcome::Ran(run),
+            Err(Abandoned) => Outcome::Abandoned(run),
         }
-        run
     }
 
     /// Finds what a follow registers on.
@@ -206,15 +231,28 @@ impl<P: Platform> Worker<P> {
         }
     }
 
-    fn steps(&mut self, mut run: Run, names: &Names<P::Element>) -> Run {
+    fn steps<M: Role<P::Element>>(
+        &mut self,
+        mut run: Run,
+        names: &Names<P::Element>,
+    ) -> Outcome<P::Element, M> {
         if run.next().is_some_and(of_worker) {
             let arena = &mut self.arena;
-            let run = &mut run;
-            self.platform.run_segment(Segment { run, arena, names });
+            let segment = Segment {
+                run: &mut run,
+                arena,
+                names,
+            };
+            if let Err(Abandoned) = self.platform.run_segment(segment) {
+                // No step runs after a refusal, so what no answer names is
+                // let go now, as at a run's end.
+                self.arena.release(&run.unnamed());
+                return Outcome::Abandoned(run);
+            }
         }
         if run.next().is_none() {
             self.arena.release(&run.unnamed());
         }
-        run
+        Outcome::Ran(run)
     }
 }

@@ -678,6 +678,13 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         }
         return true;
     }
+    if let Command::CloseThreadWindow(window) = command {
+        match close_thread_window(window) {
+            Ok(()) => acknowledge("applied"),
+            Err(error) => acknowledge(&format!("rejected: {error}")),
+        }
+        return true;
+    }
     let applied = match command {
         Command::ChildWindow => child_window(hwnd, context).map_err(|error| error.to_string()),
         Command::DestroyChildWindow => destroy_child_window(hwnd),
@@ -736,6 +743,7 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         | Command::AccFocusWindow(_)
         | Command::AccFocusStepwise
         | Command::ThreadWindow
+        | Command::CloseThreadWindow(_)
         | Command::ChildClientIdentity
         | Command::WindowFocus
         | Command::Hold
@@ -824,6 +832,7 @@ fn apply_to_tree(hwnd: HWND, context: &WindowContext, command: Command) -> Resul
         | Command::ChildWindow
         | Command::DestroyChildWindow
         | Command::ThreadWindow
+        | Command::CloseThreadWindow(_)
         | Command::ChildClientIdentity
         | Command::WindowFocus
         | Command::Hold
@@ -938,6 +947,30 @@ fn thread_window() -> Result<isize, String> {
     window
         .recv()
         .map_err(|_| "the window's thread ended before it made the window".to_owned())?
+}
+
+/// `close-thread-window`: sends `window`, which `thread-window` made, the
+/// close request its close button sends, which its thread handles by
+/// destroying it before the send returns.
+fn close_thread_window(window: isize) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowThreadProcessId, IsWindow, SendMessageW, WM_CLOSE,
+    };
+    let hwnd = HWND(window as *mut core::ffi::c_void);
+    let mut process = 0;
+    // SAFETY: reads the owner of any handle, writing only the local.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
+    if process != std::process::id() {
+        return Err(format!("{window} is not one of mockapp's windows"));
+    }
+    // SAFETY: a window of this process, whose thread pumps its messages;
+    // `WM_CLOSE` carries no pointer.
+    unsafe { SendMessageW(hwnd, WM_CLOSE, None, None) };
+    // SAFETY: tests any handle; always sound.
+    if unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return Err(format!("{window} did not close"));
+    }
+    Ok(())
 }
 
 /// Writes one acknowledgement line to stdout, where `ready` went, and

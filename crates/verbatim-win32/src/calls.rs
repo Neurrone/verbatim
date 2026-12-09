@@ -36,8 +36,14 @@ use verbatim_model::{CallCounts, CallKind};
 
 /// What a gate is bound to: an outpost worker's charge.
 pub trait Charge: Send + Sync {
-    /// Whether the worker's generation was abandoned.
+    /// Whether the worker's generation was abandoned. Asked by [`check`]
+    /// before each counted call and by [`abandoned`], so it logs nothing.
     fn is_dead(&self) -> bool;
+
+    /// Told that the gate refused a counted call, as [`check`] refuses it:
+    /// a gate whose every refusal is a defect logs it here, once per
+    /// refusal.
+    fn refused(&self) {}
 }
 
 thread_local! {
@@ -100,9 +106,24 @@ pub fn uninstall() {
 /// [`CallError::Abandoned`] once the worker was abandoned.
 pub fn check() -> Result<(), CallError> {
     GATE.with_borrow(|gate| match gate {
-        Some(charge) if charge.is_dead() => Err(CallError::Abandoned),
+        Some(charge) if charge.is_dead() => {
+            charge.refused();
+            Err(CallError::Abandoned)
+        }
         Some(_) | None => Ok(()),
     })
+}
+
+/// Whether this thread's gate refuses calls now: its worker was
+/// abandoned. Asked after a call failed with [`ABANDONED`], which an
+/// application may also answer, to tell the gate's refusal from the
+/// application's own; it logs nothing and refuses nothing. A gate never
+/// lets calls through again once dead, so a call that failed so on a gate
+/// dead now was refused or is answered by no one. False on a thread with
+/// no gate.
+#[must_use]
+pub fn abandoned() -> bool {
+    GATE.with_borrow(|gate| gate.as_ref().is_some_and(|charge| charge.is_dead()))
 }
 
 thread_local! {
@@ -216,6 +237,43 @@ mod tests {
             std::thread::spawn(|| assert_eq!(check(), Ok(())))
                 .join()
                 .expect("a thread with no gate");
+        })
+        .join()
+        .expect("the gated thread");
+    }
+
+    /// A charge that counts the refusals it is told of.
+    #[derive(Default)]
+    struct Counted {
+        dead: AtomicBool,
+        refusals: std::sync::atomic::AtomicU32,
+    }
+
+    impl Charge for Counted {
+        fn is_dead(&self) -> bool {
+            self.dead.load(Ordering::Relaxed)
+        }
+
+        fn refused(&self) {
+            self.refusals.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Asking whether the gate is dead refuses nothing and tells the charge
+    /// of no refusal; a refused call tells it of one. A thread with no gate
+    /// is not abandoned.
+    #[test]
+    fn asking_whether_a_gate_is_dead_tells_of_no_refusal() {
+        std::thread::spawn(|| {
+            assert!(!abandoned());
+            let charge = Arc::new(Counted::default());
+            install(Arc::clone(&charge) as Arc<dyn Charge>);
+            assert!(!abandoned());
+            charge.dead.store(true, Ordering::Relaxed);
+            assert!(abandoned());
+            assert_eq!(charge.refusals.load(Ordering::Relaxed), 0);
+            assert_eq!(check(), Err(CallError::Abandoned));
+            assert_eq!(charge.refusals.load(Ordering::Relaxed), 1);
         })
         .join()
         .expect("the gated thread");

@@ -46,5 +46,8 @@ fn hang() {
     let mut app = MockApp::start(Api::Msaa);
     let (held, outcome) = hung(&mut app, Child::Notes, ancestors);
     assert_eq!(held, "GetObject");
-    assert!(matches!(outcome, StepOutcome::Failed), "{outcome:?}");
+    assert!(
+        outcome.is_none(),
+        "the run stops at the held step: {outcome:?}"
+    );
 }

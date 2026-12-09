@@ -280,7 +280,6 @@ fn decide(
             None => Verdict::Uia,
         },
         verbatim_uia::RawProbe::Answered(_)
-        | verbatim_uia::RawProbe::AccessDenied
         | verbatim_uia::RawProbe::Gone
         | verbatim_uia::RawProbe::Failed(_) => Verdict::NotUia,
     };

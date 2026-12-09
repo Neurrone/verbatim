@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::PropertyReads;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
     FromListener, NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered,
     fixtures, step,
 };
-use verbatim_model::property::{PropertyValues, RuntimeId};
+use verbatim_model::property::RuntimeId;
 use verbatim_model::request::FollowGroup;
 
 use super::Did;
@@ -59,7 +60,7 @@ fn focus_of(rig: &mut Rig, app: AppOutpost, window: u64) -> Did {
         Ok(())
     });
     assert_eq!(asked, [format!("ask {} Read", run.pid.0)]);
-    let read = fixtures::node_read(1, window, PropertyValues::default());
+    let read = fixtures::node_read(1, window, PropertyReads::default());
     let done = verbatim_model::peer::batch::Done::Read(read);
     let step = verbatim_model::peer::batch::StepOutcome::Done(done);
     let steps = verbatim_model::peer::batch::Results { steps: vec![step] };

@@ -330,6 +330,15 @@ impl<T: NamesIds> NamesIds for Box<T> {
     }
 }
 
+impl<T: NamesIds, E: NamesIds> NamesIds for Result<T, E> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        match self {
+            Ok(item) => item.names_ids(seen),
+            Err(error) => error.names_ids(seen),
+        }
+    }
+}
+
 impl<A: NamesIds, B: NamesIds> NamesIds for (A, B) {
     fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
         self.0.names_ids(seen);
@@ -374,11 +383,12 @@ names_no_ids!(
     crate::event_kind::EventKind,
     crate::matcher::Matcher,
     crate::property::PropertyId,
-    crate::property::PropertyValues,
+    super::read::PropertyReads,
+    super::failure::NoAnswer,
+    super::failure::Failure,
     crate::property::RuntimeId,
     crate::request::FollowGroup,
     crate::request::MsaaIds,
     crate::request::Probe,
-    crate::tell::Payload,
-    super::window::TellWindow,
+    super::window::WindowFacts,
 );

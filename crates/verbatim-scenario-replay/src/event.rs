@@ -182,7 +182,7 @@ pub(crate) fn watched(
     let heard = heard(server, now, &kinds.collect(), event, Some(window))?;
     let platform = &mut WorldPlatform::new(Rc::clone(server));
     platform.now = now;
-    Some((acceptance(platform, window), heard))
+    Some((Ok(acceptance(platform, window)), heard))
 }
 
 /// Whether the recording says a window is hung.

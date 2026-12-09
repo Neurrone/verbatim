@@ -22,10 +22,15 @@ nothing.
 - An element is `Element`, an `InMta` of UI Automation's, so it crosses from
   the thread that heard it to the worker that reads it. A text range and an
   MSAA object never leave their worker.
-- A failed call is parsed once: refused by the call gate is `Refused`, a gone
-  element or disconnected object is `Gone`, and any other failure `Failed`. A
-  `VARIANT` is parsed into the trait's `Value`; an object or another type is
-  no value, and fails the read.
+- A failed call is decoded once, by `platform::failure` given the API's
+  test of gone (`UIA`, `element_is_gone`, or `MSAA`, `verbatim_ia2::is_gone`):
+  an abort from a thread whose gate is dead is `Refused`; a gone element or
+  disconnected object is `Gone`; any other failure is
+  `Failed(AppFailure::of_code(code))`, where UI Automation's timeout code
+  becomes `TimedOut`. A missing text pattern is no failure but `None`. A `VARIANT`
+  is parsed into the trait's `Value`; an object or another type is no
+  value, and fails the read as `Unreadable`. A window message's failure is
+  `Gone` when the window is gone, and otherwise the thread's last error.
 - Windows' 0 for no window and a process that has ended are the trait's
   `None`, read with `verbatim-win32`'s functions at this boundary.
 - A text range is changed on a copy, since the trait's range is one that no
@@ -48,7 +53,8 @@ since only an application's outpost connects to it anew.
 `programs::Remote` is an outpost's workers' `Programs`. Its `run_segment`
 asks `programs::next` what the segment does next, until it is answered: run
 the next step by calls (`Next::Calls`), or take what a program read
-(`Next::Program`, answered by `programs::answer`).
+(`Next::Program`, answered by `programs::answer`). Either gives
+`Err(Abandoned)` when a call was refused, which stops the segment.
 
 - A program is a run of fusable steps on one UI Automation text, the kinds
   of the emitter table, `programs/table.rs`: `Caret`, `ReadText`,

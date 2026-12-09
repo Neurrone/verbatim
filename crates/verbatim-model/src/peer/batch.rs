@@ -14,9 +14,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
+use super::failure::{AppFailure, Failure, NoAnswer};
 use super::ids::{Anchor, Baseline, IdRef, NamesIds, Node, SeenRef, Token, names_no_ids};
 use super::message::Time;
 use super::program::{NodeWindow, NonEmpty};
+use super::read::PropertyReads;
 pub use crate::batch::{
     Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
     MAX_FIND_MATCHES, MAX_NODES, MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, RangeText,
@@ -24,7 +26,7 @@ pub use crate::batch::{
 };
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
-use crate::property::{PropertyId, PropertyValue, PropertyValues, RuntimeId};
+use crate::property::{PropertyId, PropertyValue, RuntimeId};
 use crate::request::{MsaaIds, Probe};
 use crate::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
@@ -199,12 +201,17 @@ pub enum WalkEnd {
     /// At a window below the process boundary: the chain goes on by plain
     /// windows.
     ProcessBoundary,
-    /// At a failed step: the chain goes on from this window's object.
-    ContinueFrom(WindowHandle),
+    /// At a parent read that has no answer, so; the chain goes on from
+    /// this window's object, `None` when the walk found no window to go
+    /// on from.
+    ParentFailed {
+        /// Why the parent read has no answer.
+        why: NoAnswer,
+        /// The window to go on from.
+        from: Option<WindowHandle>,
+    },
     /// At its depth: the chain goes on by plain windows from this one.
     PlainFrom(WindowHandle),
-    /// At its depth, with no window to go on from.
-    DepthLimit,
     /// At a window read through MSAA, at which the listener's walk of a UI
     /// Automation focus stops: the program's outpost goes on from this
     /// window's client object (ADR 0003, "A UI Automation focus read").
@@ -658,7 +665,7 @@ pub struct NodeRead {
     /// Its nearest window.
     pub window: NodeWindow,
     /// The properties.
-    pub values: PropertyValues,
+    pub values: PropertyReads,
 }
 
 /// A [`Test`]'s answer.
@@ -1436,8 +1443,8 @@ pub enum StepOutcome {
     Refused(StepRefusal),
     /// What it names is not there.
     NotThere(Missing),
-    /// A call failed.
-    Failed,
+    /// It failed, so.
+    Failed(Failure),
     /// Not run, since its condition does not hold or tests a step that has no
     /// answer.
     Skipped,
@@ -1460,7 +1467,7 @@ impl Results {
             StepOutcome::Done(done) => Some(done),
             StepOutcome::Refused(_)
             | StepOutcome::NotThere(_)
-            | StepOutcome::Failed
+            | StepOutcome::Failed(_)
             | StepOutcome::Skipped => None,
         });
         done.flat_map(Done::probes).collect()
@@ -1505,17 +1512,14 @@ impl Done {
 impl NodeRead {
     /// Its read of [`PropertyId::UiaProvider`], when it made one.
     fn probe(&self) -> Option<Probe> {
-        // A value of another kind is malformed, which the read's own parse
-        // refuses for the job that asked it; it holds no probe to write.
-        let PropertyValue::Probe(probe) = self
-            .values
-            .answer(PropertyId::UiaProvider)?
-            .value
-            .as_ref()?
-        else {
-            return None;
-        };
-        Some(*probe)
+        // A value of another kind, or a failed read, is malformed, which the
+        // read's own parse refuses for the job that asked it; it holds no
+        // probe to write.
+        match &self.values.answer(PropertyId::UiaProvider)?.value {
+            Ok(Some(PropertyValue::Probe(probe))) => Some(*probe),
+            Ok(Some(_) | None)
+            | Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)) => None,
+        }
     }
 }
 

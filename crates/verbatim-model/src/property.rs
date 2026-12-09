@@ -230,7 +230,7 @@ pub enum Cost {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UiaRead {
     /// The UI Automation property ids cached, in the order the conversion
-    /// reads them.
+    /// reads them: none for the runtime id, which is a call of its own.
     pub cached: &'static [i32],
     /// How the cached values become the property's value.
     pub conversion: UiaConversion,
@@ -260,7 +260,8 @@ pub enum UiaConversion {
     Window,
     /// The process id.
     Process,
-    /// The runtime id.
+    /// The runtime id, read by a call of its own, never from the cache,
+    /// since UI Automation answers it live.
     RuntimeId,
     /// The one double.
     Number,
@@ -568,7 +569,6 @@ impl NodeDetailSet {
 /// UI Automation property ids, the numbers UI Automation's headers give
 /// them, so that this crate needs no Windows bindings.
 mod uia {
-    pub(super) const RUNTIME_ID: i32 = 30000;
     pub(super) const BOUNDING_RECTANGLE: i32 = 30001;
     pub(super) const PROCESS_ID: i32 = 30002;
     pub(super) const CONTROL_TYPE: i32 = 30003;
@@ -821,7 +821,7 @@ const RUNTIME_ID: PropertyEntry = PropertyEntry {
     name: "runtime id",
     kind: ValueKind::RuntimeId,
     uia: Some(UiaRead {
-        cached: &[uia::RUNTIME_ID],
+        cached: &[],
         conversion: UiaConversion::RuntimeId,
     }),
     msaa: None,
@@ -1702,8 +1702,10 @@ mod tests {
                 "{} is read by no interface",
                 entry.name
             );
+            // Only the runtime id, a call of its own, caches nothing.
             if let Some(read) = entry.uia {
-                assert!(!read.cached.is_empty(), "{} caches nothing", entry.name);
+                let live = read.conversion == UiaConversion::RuntimeId;
+                assert_eq!(read.cached.is_empty(), live, "{}", entry.name);
             }
         }
     }

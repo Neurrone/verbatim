@@ -143,7 +143,8 @@ Public API:
   `is_password`, each an `EditResult` whose `EditError` is `Gone` when the
   window no longer exists, `Abandoned` when the thread's call gate refused the message
   (`verbatim_win32::calls`), never a fact about the control, and `Failed`
-  otherwise. Offsets are the
+  otherwise, with the thread's last error (`Unanswered::Failed(HRESULT)`,
+  read before `IsWindow`, which may change it). Offsets are the
   control's UTF-16 code units. The line messages' answers are read as
   the 32-bit `int` they are, the low half of the message's result: the
   classic edit control sign-extends `EM_LINEINDEX`'s -1 for a line past
@@ -578,7 +579,8 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
     `navigate` (`accNavigate`), `focus` (`accFocus`), `child_object`
     (`accChild`, then a counted `QueryInterface`), `window`
     (`WindowFromAccessibleObject`), and
-    `identity_string` (a counted `QueryInterface` for `IAccIdentity`, then
+    `identity_string` (a counted `QueryInterface` for `IAccIdentity`, whose
+    `E_NOINTERFACE` is no identity and any other failure an error, then
     `GetIdentityString`).
   - `canonical` (the `IUnknown` identity) and `agile` (an agile reference
     for the registry) are local and not counted.

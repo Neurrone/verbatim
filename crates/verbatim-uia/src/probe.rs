@@ -52,8 +52,8 @@
 //! ([`design-raw-probe.md` at commit e29c8f3a](https://github.com/Neurrone/verbatim/blob/e29c8f3a/experiments/uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler/design-raw-probe.md)).
 
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, GetLastError, LPARAM,
-    SetLastError, WIN32_ERROR, WPARAM,
+    ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, GetLastError, LPARAM, SetLastError, WIN32_ERROR,
+    WPARAM,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETOBJECT,
@@ -88,12 +88,11 @@ pub enum RawProbe {
     /// The window did not answer within [`UIA_RAW_PROBE_TIMEOUT_MS`], or
     /// Windows judged its thread hung and did not wait.
     TimedOut,
-    /// The window is of a higher integrity level, which Windows does not
-    /// let this process send it messages.
-    AccessDenied,
     /// The window, or its thread, is gone.
     Gone,
-    /// The message failed with another error, or with none set.
+    /// The message failed with this Win32 error, or with none set (0): one
+    /// Windows refused, as it refuses a window of a higher integrity level
+    /// with `ERROR_ACCESS_DENIED`, or any other.
     Failed(u32),
     /// The worker making it was abandoned, so nothing was sent
     /// (`verbatim_win32::calls`): no fact about the window.
@@ -121,7 +120,7 @@ impl RawProbe {
             Self::Provider => ProviderAnswer::Provider,
             Self::Answered(_) => ProviderAnswer::NoProvider,
             Self::TimedOut => ProviderAnswer::TimedOut,
-            Self::AccessDenied | Self::Failed(_) => ProviderAnswer::Failed,
+            Self::Failed(_) => ProviderAnswer::Failed,
             Self::Gone => return Err(Unprobed::Gone),
             Self::Abandoned => return Err(Unprobed::Abandoned),
         })
@@ -142,7 +141,6 @@ pub fn raw_probe_verdict(sent: bool, answer: isize, last_error: u32) -> RawProbe
     }
     match WIN32_ERROR(last_error) {
         ERROR_TIMEOUT => RawProbe::TimedOut,
-        ERROR_ACCESS_DENIED => RawProbe::AccessDenied,
         ERROR_INVALID_WINDOW_HANDLE => RawProbe::Gone,
         _ => RawProbe::Failed(last_error),
     }
@@ -228,6 +226,7 @@ fn times_out(hwnd: isize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
 
     #[test]
     fn the_root_object_id_is_uias() {
@@ -247,7 +246,7 @@ mod tests {
     #[test]
     fn a_refused_message_is_a_failed_probe() {
         let verdict = raw_probe_verdict(false, 0, ERROR_ACCESS_DENIED.0);
-        assert_eq!(verdict, RawProbe::AccessDenied);
+        assert_eq!(verdict, RawProbe::Failed(ERROR_ACCESS_DENIED.0));
         assert_eq!(verdict.answer(), Ok(ProviderAnswer::Failed));
     }
 

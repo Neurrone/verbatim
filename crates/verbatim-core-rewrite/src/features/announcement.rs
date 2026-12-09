@@ -10,6 +10,7 @@ use verbatim_model::{Role, StateSet};
 use crate::features::FocusRead;
 use crate::features::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 use crate::machinery::cx::Cx;
+use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::On;
 
@@ -54,11 +55,11 @@ impl Presented {
     /// What `read` says, with nothing overridden.
     pub(crate) fn read(read: &FocusRead) -> Self {
         Self {
-            name: read.name().cloned(),
-            role: read.role().copied(),
-            value: read.value().cloned(),
-            states: read.states().copied().unwrap_or_default(),
-            description: read.description().cloned(),
+            name: read.name().or_empty().cloned(),
+            role: read.role().or_empty().copied(),
+            value: read.value().or_empty().cloned(),
+            states: read.states().or_empty().copied().unwrap_or_default(),
+            description: read.description().or_empty().cloned(),
         }
     }
 

@@ -37,7 +37,7 @@ fn reads() -> Job<crate::platform::Element, FromListener> {
 
 /// What worker 7 answers for the reads, with its lease held or let go
 /// before they run.
-fn ran(held: bool) -> Vec<StepOutcome> {
+fn ran(held: bool) -> Outcome<crate::platform::Element, FromListener> {
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
@@ -48,30 +48,31 @@ fn ran(held: bool) -> Vec<StepOutcome> {
         .expect("the worker waits");
     let (id, done) = answered.recv().expect("an answer");
     assert_eq!(id, WorkerId::mint(7));
-    let Done::Ran(Outcome::Ran(run)) = done else {
+    let Done::Ran(outcome) = done else {
         panic!("{done:?}");
     };
     to.send(ToWorker::End(Outcome::Done))
         .expect("the worker waits");
     thread.join().expect("the worker ends");
     drop(lease);
-    run.finish()
+    outcome
 }
 
 /// A worker whose lease the root let go of makes none of its job's calls:
-/// each step fails at its first, and the same job with the lease held
-/// reads the desktop's client object.
+/// its run stops at its first step's first call, which no step answers,
+/// and the same job with the lease held reads the desktop's client object.
 #[test]
 fn an_abandoned_worker_makes_no_further_call() {
     let refused = ran(false);
-    assert!(
-        matches!(
-            refused.as_slice(),
-            [StepOutcome::Failed, StepOutcome::Failed]
-        ),
-        "{refused:?}"
-    );
+    let Outcome::Abandoned(run) = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(run.place(), 0, "no step is answered");
     let held = ran(true);
+    let Outcome::Ran(run) = held else {
+        panic!("{held:?}");
+    };
+    let held = run.finish();
     assert!(
         held.iter().all(|step| matches!(step, StepOutcome::Done(_))),
         "{held:?}"

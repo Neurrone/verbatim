@@ -1,12 +1,13 @@
 //! Looking for a caret key's effect (`editableText.py` 121 to 152).
 
+use verbatim_model::peer::Failure;
 use verbatim_model::peer::batch::{CaretWait, Done, Op, StepOutcome, Waited};
-use verbatim_model::{Compared, TextUnit, had_effect};
+use verbatim_model::{Compared, DEFECT_TARGET, TextUnit, had_effect};
 
 use super::text::text_of;
 use super::{Answered, GONE, Segment, Unanswered};
 use crate::arena::Held;
-use crate::platform::{End, Platform};
+use crate::platform::{Abandoned, End, Platform};
 use crate::text::{Miss, Selected, Text};
 use crate::worker::Look;
 
@@ -16,11 +17,21 @@ const TORN_READS: usize = 3;
 impl<P: Platform> Segment<'_, P> {
     /// How the wait that is the next step ended, if it did. A read that
     /// fails shows nothing.
-    pub(crate) fn look(mut self, platform: &mut P, look: Look) -> Option<StepOutcome> {
+    ///
+    /// # Errors
+    ///
+    /// [`Abandoned`] when a call was refused: the run stops.
+    pub(crate) fn look(
+        mut self,
+        platform: &mut P,
+        look: Look,
+    ) -> Result<Option<StepOutcome>, Abandoned> {
         let batch = std::sync::Arc::clone(&self.run.batch);
         let next = batch.steps().get(self.run.place());
         let Some(Op::WaitForCaret(step)) = next else {
-            return Some(StepOutcome::Failed);
+            // The root gives a look only for a run whose next step waits.
+            tracing::error!(target: DEFECT_TARGET, "a look for a step that waits for no caret");
+            return Ok(Some(StepOutcome::Failed(Failure::Defect)));
         };
         let shown = self.one(platform, &step.subject).and_then(|node| {
             let Some(Held::Selection(start)) = self.held(step.wait.from.id()) else {
@@ -39,15 +50,25 @@ impl<P: Platform> Segment<'_, P> {
 
 /// How a look that `shown` ended its wait, if it did: an effect ends it,
 /// and a look that saw none, or whose read failed, looks again unless it
-/// is the last, which ends at the bound or fails.
-fn looked(shown: Answered<bool>, last: bool) -> Option<StepOutcome> {
-    Some(match shown {
+/// is the last, which ends at the bound or fails. Every look's failure is
+/// taken here, so logged here, once; a defect was logged where it was
+/// found.
+fn looked(shown: Answered<bool>, last: bool) -> Result<Option<StepOutcome>, Abandoned> {
+    Ok(Some(match shown {
         Ok(true) => StepOutcome::Done(Done::WaitForCaret(Waited::Effect)),
         Ok(false) if last => StepOutcome::Done(Done::WaitForCaret(Waited::Bound)),
-        Err(Unanswered::Failed) if last => StepOutcome::Failed,
-        Ok(false) | Err(Unanswered::Failed) => return None,
-        Err(unanswered) => unanswered.into(),
-    })
+        Ok(false) => return Ok(None),
+        Err(Unanswered::Failed(why)) => {
+            if why != Failure::Defect {
+                tracing::debug!(?why, last, "a look's read failed");
+            }
+            if !last {
+                return Ok(None);
+            }
+            StepOutcome::Failed(why)
+        }
+        Err(unanswered) => unanswered.outcome()?,
+    }))
 }
 
 /// Whether the caret shows a key's effect, against the selection as it was. A
@@ -117,9 +138,13 @@ fn beside(line: &str, offset: u32) -> (Option<&str>, Option<&str>) {
 #[cfg(test)]
 mod tests {
     use verbatim_model::peer::batch::Missing;
+    use verbatim_model::peer::{AppFailure, Failure};
 
     use super::looked;
     use crate::execute::Unanswered;
+    use crate::scripted::logged;
+
+    const FAILED: Failure = Failure::Call(AppFailure::TimedOut);
 
     /// A look that sees the key's effect ends the wait; one that sees none,
     /// as a text with no caret shows none, or whose read failed, looks again
@@ -129,21 +154,30 @@ mod tests {
     #[test]
     fn a_look_ends_its_wait_at_an_effect_or_its_last_look() {
         let cases = [
-            (Ok(true), false, "Some(Done(WaitForCaret(Effect)))"),
-            (Ok(true), true, "Some(Done(WaitForCaret(Effect)))"),
-            (Ok(false), false, "None"),
-            (Ok(false), true, "Some(Done(WaitForCaret(Bound)))"),
-            (Err(Unanswered::Failed), false, "None"),
-            (Err(Unanswered::Failed), true, "Some(Failed)"),
+            (Ok(true), false, "Ok(Some(Done(WaitForCaret(Effect))))"),
+            (Ok(true), true, "Ok(Some(Done(WaitForCaret(Effect))))"),
+            (Ok(false), false, "Ok(None)"),
+            (Ok(false), true, "Ok(Some(Done(WaitForCaret(Bound))))"),
+            (Err(Unanswered::Failed(FAILED)), false, "Ok(None)"),
+            (
+                Err(Unanswered::Failed(FAILED)),
+                true,
+                "Ok(Some(Failed(Call(TimedOut))))",
+            ),
+            (Err(Unanswered::Abandoned), true, "Err(Abandoned)"),
             (
                 Err(Unanswered::NotThere(Missing::Object)),
                 false,
-                "Some(NotThere(Object))",
+                "Ok(Some(NotThere(Object)))",
             ),
         ];
         for (shown, last, ended) in cases {
             let case = format!("{shown:?} last {last}");
-            assert_eq!(format!("{:?}", looked(shown, last)), ended, "{case}");
+            let failed = matches!(shown, Err(Unanswered::Failed(_)));
+            let (got, lines) = logged(|| looked(shown, last));
+            assert_eq!(format!("{got:?}"), ended, "{case}");
+            // Each failure is logged once, the last look's included.
+            assert_eq!(lines.len(), usize::from(failed), "{case}");
         }
     }
 }

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Debug;
 
 use verbatim_model::peer::batch::MOST_ABANDONED;
-use verbatim_model::peer::{CancelReason, FromListener, RequestNumber};
+use verbatim_model::peer::{CancelReason, Failure, FromListener, RequestNumber};
 
 use crate::arena::Names;
 use crate::event::EventCheck;
@@ -13,7 +13,7 @@ use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::Role;
 use crate::run::Run;
-use crate::worker::{Job, Outcome};
+use crate::worker::{Completed, Job, Outcome};
 
 /// A place for a worker, which keeps its jobs when its worker is replaced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -267,7 +267,7 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
         &mut self,
         worker: WorkerId,
         outcome: Outcome<E, M>,
-    ) -> Option<(Slot, Outcome<E, M>)> {
+    ) -> Option<(Slot, Completed<E, M>)> {
         let mut posts = self.posts.iter_mut();
         let Some((slot, post)) = posts.find(|(_, post)| post.worker == worker) else {
             self.abandoned.remove(&worker);
@@ -278,12 +278,27 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
         };
         let slot = *slot;
         let stage = std::mem::replace(&mut post.stage, Stage::Idle);
-        match outcome {
-            Outcome::Ran(run) if matches!(stage, Stage::Withdrawn(_)) => {
+        let completed = match outcome {
+            Outcome::Ran(run) => Completed::Ran(run),
+            Outcome::Own(done) => Completed::Own(done),
+            Outcome::Done => Completed::Done,
+            // A live worker's gate is never dead, so its calls are never
+            // refused: its steps still to run fail as its defect.
+            Outcome::Abandoned(mut run) => {
+                self.effects
+                    .push(Effect::Defect("a live worker's call was refused"));
+                run.fail_rest(Failure::Defect);
+                Completed::Ran(run)
+            }
+        };
+        match completed {
+            Completed::Ran(run) if matches!(stage, Stage::Withdrawn(_)) => {
                 self.discard(slot, run);
                 None
             }
-            outcome @ (Outcome::Ran(_) | Outcome::Own(_) | Outcome::Done) => Some((slot, outcome)),
+            completed @ (Completed::Ran(_) | Completed::Own(_) | Completed::Done) => {
+                Some((slot, completed))
+            }
         }
     }
 
@@ -340,7 +355,7 @@ mod tests {
     use crate::arena::Names;
     use crate::reader::Effect;
     use crate::run::Run;
-    use crate::worker::{Job, Outcome};
+    use crate::worker::{Completed, Job, Outcome};
 
     type Outposts = Crew<String, FromOutpost>;
     type Effects = [Effect<String, FromOutpost>];
@@ -427,7 +442,7 @@ mod tests {
                 "{case:?}"
             );
             let ran = crew.completed(FIRST, Outcome::Done);
-            let back = format!("{:?}", Some((slot, Outcome::<String, FromOutpost>::Done)));
+            let back = format!("{:?}", Some((slot, Completed::<String, FromOutpost>::Done)));
             assert_eq!(format!("{ran:?}"), back, "{case:?}");
             assert_eq!(dispatched(&mut crew), ended(), "{case:?}");
         }
@@ -469,5 +484,44 @@ mod tests {
             Effect::Log("an abandoned worker's answer"),
         ];
         assert_eq!(dispatched(&mut crew), text(&late));
+    }
+
+    /// An abandoned worker's run, stopped at a refused call, is dropped as
+    /// any answer of an abandoned worker is: no step answers the refusal.
+    #[test]
+    fn an_abandoned_workers_refused_run_is_dropped() {
+        let mut crew = Outposts::default();
+        let slot = opened(&mut crew);
+        crew.give(slot, steps(3));
+        assert_eq!(dispatched(&mut crew), given(steps(3)));
+        let abandoned = crew.withdraw(request(3), CancelReason::ForegroundStop);
+        assert_eq!(abandoned, Some(FIRST));
+        let next = WorkerId::mint(1);
+        let replaced: &Effects = &[Effect::Start(next)];
+        assert_eq!(dispatched(&mut crew), text(&replaced));
+        let ran = crew.completed(FIRST, Outcome::Abandoned(run(3)));
+        assert_eq!(format!("{ran:?}"), "None");
+        let late: &Effects = &[
+            Effect::End(FIRST, Outcome::Abandoned(run(3))),
+            Effect::Log("an abandoned worker's answer"),
+        ];
+        assert_eq!(dispatched(&mut crew), text(&late));
+    }
+
+    /// A live worker's gate is never dead, so a refused run from one is a
+    /// defect: logged, and the steps it had still to run fail as one.
+    #[test]
+    fn a_live_workers_refused_run_is_a_defect_whose_steps_fail() {
+        let mut crew = Outposts::default();
+        let slot = opened(&mut crew);
+        crew.give(slot, steps(3));
+        assert_eq!(dispatched(&mut crew), given(steps(3)));
+        let Some((_, Completed::Ran(run))) = crew.completed(FIRST, Outcome::Abandoned(run(3)))
+        else {
+            panic!("the run is passed on");
+        };
+        assert_eq!(format!("{:?}", run.finish()), "[Failed(Defect)]");
+        let defect: &Effects = &[Effect::Defect("a live worker's call was refused")];
+        assert_eq!(dispatched(&mut crew), text(&defect));
     }
 }

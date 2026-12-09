@@ -13,6 +13,7 @@ use verbatim_model::peer::step::{Descendants, NodePlace, Tree};
 use verbatim_model::peer::{Asks, NodeWindow, NotRead, property_set, props};
 use verbatim_model::{Backend, HANDLING_DEADLINE, NodeDetails, Role, StateSet};
 
+use super::failure::OrEmpty as _;
 use super::harness::{Answer, Reply};
 use super::links::{Owner, Posed};
 use super::reducer::Shared;
@@ -160,20 +161,20 @@ trait AsDumped: verbatim_model::peer::PropertySet + Send + 'static {
 macro_rules! dumped_node {
     ($read:expr, $rect:expr) => {
         DumpedNode {
-            role: $read.role().copied(),
-            name: $read.name().cloned(),
-            value: $read.value().cloned(),
-            states: $read.states().copied(),
+            role: $read.role().or_empty().copied(),
+            name: $read.name().or_empty().cloned(),
+            value: $read.value().or_empty().cloned(),
+            states: $read.states().or_empty().copied(),
             details: NodeDetails {
-                description: $read.description().cloned(),
-                keyboard_shortcut: $read.keyboard_shortcut().cloned(),
-                position_in_set: $read.position_in_set().copied(),
-                set_size: $read.set_size().copied(),
-                level: $read.level().copied(),
+                description: $read.description().or_empty().cloned(),
+                keyboard_shortcut: $read.keyboard_shortcut().or_empty().cloned(),
+                position_in_set: $read.position_in_set().or_empty().copied(),
+                set_size: $read.set_size().or_empty().copied(),
+                level: $read.level().or_empty().copied(),
                 rect: $rect,
-                class_name: $read.class_name().cloned(),
-                cell: $read.cell().copied(),
-                table_counts: $read.table_counts().copied(),
+                class_name: $read.class_name().or_empty().cloned(),
+                cell: $read.cell().or_empty().copied(),
+                table_counts: $read.table_counts().or_empty().copied(),
                 ..NodeDetails::default()
             },
             children: Vec::new(),
@@ -189,7 +190,7 @@ impl AsDumped for DumpRead {
 
 impl AsDumped for DumpReadAt {
     fn node(self) -> DumpedNode {
-        dumped_node!(self, self.rect().copied())
+        dumped_node!(self, self.rect().or_empty().copied())
     }
 }
 

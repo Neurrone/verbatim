@@ -2,7 +2,7 @@
 //! fixture.
 
 use verbatim_model::TextUnit;
-use verbatim_model::peer::batch::{Done, StepOutcome};
+use verbatim_model::peer::batch::{Done, StepOutcome, StepRefusal};
 
 use crate::common::{Api, Child, MockApp, after_gone, answer, hung, lines};
 
@@ -30,13 +30,16 @@ fn value() {
 }
 
 /// UI Automation answers a gone element's text pattern as none, so the
-/// step fails as on an element with no text.
+/// step is refused as on an element with no text.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start(Api::Uia);
     let outcome = after_gone(&mut app, Child::Notes, lines);
-    assert!(matches!(outcome, StepOutcome::Failed), "{outcome:?}");
+    assert!(
+        matches!(outcome, StepOutcome::Refused(StepRefusal::NoText)),
+        "{outcome:?}"
+    );
 }
 
 /// A worker abandoned while the application holds its call answers once
@@ -47,5 +50,8 @@ fn hang() {
     let mut app = MockApp::start(Api::Uia);
     let (held, outcome) = hung(&mut app, Child::Notes, lines);
     assert_eq!(held, "FragmentRoot");
-    assert!(matches!(outcome, StepOutcome::Failed), "{outcome:?}");
+    assert!(
+        outcome.is_none(),
+        "the run stops at the held step: {outcome:?}"
+    );
 }

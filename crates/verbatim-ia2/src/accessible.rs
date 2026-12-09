@@ -18,7 +18,7 @@
 
 use std::ffi::c_void;
 
-use windows::Win32::Foundation::{E_FAIL, HWND};
+use windows::Win32::Foundation::{E_FAIL, E_NOINTERFACE, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IDispatch,
 };
@@ -339,22 +339,30 @@ impl Accessible {
     }
 
     /// The object's MSAA identity string for this child id
-    /// (`IAccIdentity::GetIdentityString`), or `None` when it offers none.
-    /// Two calls when the object has the interface, since asking for it is a
+    /// (`IAccIdentity::GetIdentityString`), `Ok(None)` when it offers none:
+    /// it has no `IAccIdentity` interface, or the call gives no data. Two
+    /// calls when the object has the interface, since asking for it is a
     /// counted `QueryInterface`.
-    #[must_use]
-    pub fn identity_string(&self) -> Option<Vec<u8>> {
-        let identity = cast_remote::<IAccIdentity>(&self.object).ok()?;
+    ///
+    /// # Errors
+    ///
+    /// The error of a call that failed: the interface's query for another
+    /// reason than its absence, the gate's count, or `GetIdentityString`.
+    pub fn identity_string(&self) -> windows::core::Result<Option<Vec<u8>>> {
+        let identity = match cast_remote::<IAccIdentity>(&self.object) {
+            Ok(identity) => identity,
+            Err(error) if error.code() == E_NOINTERFACE => return Ok(None),
+            Err(error) => return Err(error),
+        };
         let mut data: *mut u8 = std::ptr::null_mut();
         let mut length = 0u32;
-        count(CallKind::Msaa).ok()?;
+        count(CallKind::Msaa)?;
         // SAFETY: a live interface and two local out-parameters.
         unsafe {
             identity.GetIdentityString(self.child.cast_unsigned(), &raw mut data, &raw mut length)
-        }
-        .ok()?;
+        }?;
         if data.is_null() {
-            return None;
+            return Ok(None);
         }
         let bytes = usize::try_from(length).ok().map(|length| {
             // SAFETY: on success `data` points to `length` bytes the call
@@ -363,7 +371,7 @@ impl Accessible {
         });
         // SAFETY: `data` came from the COM allocator and is freed once.
         unsafe { CoTaskMemFree(Some(data.cast_const().cast())) };
-        bytes
+        Ok(bytes)
     }
 }
 

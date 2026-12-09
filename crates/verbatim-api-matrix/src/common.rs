@@ -12,13 +12,13 @@ use std::time::Duration;
 use verbatim_model::WindowHandle;
 use verbatim_model::batch::{EffectTest, MAX_BOUND_US, MIN_POLL_US};
 use verbatim_model::peer::Follow;
-use verbatim_model::peer::FromOutpost;
 use verbatim_model::peer::batch::{
     Ancestors, Batch, Caret, CaretWait, Done as StepDone, Op, Point, Read, ReadText, Redirect,
     Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::ids::{Baseline, IdRef, NamesIds, Node};
+use verbatim_model::peer::{FromOutpost, PropertyRead};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
@@ -168,6 +168,24 @@ impl MockApp {
     /// Lets the held call go on.
     pub fn release(&mut self) {
         self.apply("release");
+    }
+
+    /// Has mockapp make a hidden top-level window of the system's `STATIC`
+    /// class on a thread of its own, which UI Automation reads through its
+    /// own proxy for the class, not through mockapp's provider, and gives
+    /// its handle.
+    pub fn thread_window(&mut self) -> isize {
+        self.write("thread-window");
+        let line = self.line();
+        line.strip_prefix("thread-window ")
+            .and_then(|handle| handle.parse().ok())
+            .unwrap_or_else(|| panic!("mockapp said {line:?}, not its thread's window"))
+    }
+
+    /// Destroys `window`, one [`Self::thread_window`] made, as its close
+    /// button does, once mockapp says it is gone.
+    pub fn close(&mut self, window: isize) {
+        self.apply(&format!("close-thread-window {window}"));
     }
 
     fn write(&mut self, line: &str) {
@@ -342,7 +360,7 @@ impl Reader {
         let look = Look { word: false, last };
         match self.run(Job::Own(OutpostJob::Look(run, look))) {
             Outcome::Ran(run) => run.finish(),
-            outcome @ (Outcome::Own(_) | Outcome::Done) => {
+            outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
                 panic!("a look's job gave {outcome:?}")
             }
         }
@@ -354,7 +372,7 @@ impl Reader {
         let job = Job::Steps(Run::new(request(1), None, batch(steps)));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
-            outcome @ (Outcome::Own(_) | Outcome::Done) => {
+            outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
                 panic!("a batch's job gave {outcome:?}")
             }
         }
@@ -418,7 +436,7 @@ pub enum Child {
 
 impl Child {
     /// Its id in the fixture.
-    const fn id(self) -> &'static str {
+    pub const fn id(self) -> &'static str {
         match self {
             Self::Notes => "notes",
             Self::Level => "level",
@@ -428,7 +446,7 @@ impl Child {
 
     /// Its MSAA child id, and how many siblings UI Automation's title bar
     /// element and the fixture's earlier children put before it.
-    const fn place(self) -> (i32, u8) {
+    pub const fn place(self) -> (i32, u8) {
         match self {
             Self::Notes => (1, 1),
             Self::Level => (2, 2),
@@ -522,6 +540,30 @@ pub fn ancestors(subject: Subject) -> Op {
     })
 }
 
+/// What `calls` answers on a platform of its own, made on a thread of its
+/// own in the apartment where blocking is allowed, as a worker's is: the
+/// cells that check how one call's error is decoded make the call
+/// directly, with no step between it and the test. Every object `calls`
+/// makes is released on that thread before it ends.
+///
+/// # Panics
+///
+/// When the thread cannot start, join the apartment or make a client, or
+/// `calls` panics.
+pub fn on_platform<T: Send + 'static>(
+    calls: impl FnOnce(&mut WinPlatform<CallsOnly>) -> T + Send + 'static,
+) -> T {
+    let thread = MayBlock::spawn("verbatim-matrix-platform", move |_| {
+        let mta = Mta::join().expect("the thread joins the apartment");
+        let mut platform = WinPlatform::new(mta, CallsOnly).expect("a platform");
+        let answer = calls(&mut platform);
+        platform.end().leave();
+        answer
+    })
+    .expect("the platform's thread");
+    thread.join().expect("the platform's thread ends")
+}
+
 /// What `op` answers for `child`, reached by [`reach`], the worker's
 /// arena empty after.
 pub fn answer(app: &MockApp, child: Child, op: impl FnOnce(Subject) -> Op) -> StepOutcome {
@@ -533,7 +575,8 @@ pub fn answer(app: &MockApp, child: Child, op: impl FnOnce(Subject) -> Op) -> St
     outcomes.pop().expect("the step's outcome")
 }
 
-/// The value `child`'s read of `id` gives.
+/// The value `child`'s read of `id` gives; a failed read is no value
+/// the matrix expects, so it panics.
 pub fn property(app: &MockApp, child: Child, id: PropertyId) -> Option<PropertyValue> {
     let mut reader = Reader::new();
     let (mut steps, subject) = reach(app, child);
@@ -549,7 +592,7 @@ pub fn property(app: &MockApp, child: Child, id: PropertyId) -> Option<PropertyV
         .value
         .clone();
     reader.release(&mut outcomes);
-    value
+    value.unwrap_or_else(|why| panic!("the read of {id:?} failed: {why:?}"))
 }
 
 /// The node `child` is, reached by [`reach`] in a job before, under UI
@@ -592,17 +635,25 @@ pub fn after_gone(app: &mut MockApp, child: Child, op: impl FnOnce(Subject) -> O
 /// call of its second step, as a hung application holds it: the provider
 /// method held, and the second step's outcome. Its first step reads the
 /// desktop window's client object, which makes no call into mockapp; the
-/// second is `op` on `child`, and so are the eight after it, each of which
-/// makes no call, its first refused by the gate
-/// (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "Workers").
-pub fn hung(app: &mut MockApp, child: Child, op: impl Fn(Subject) -> Op) -> (String, StepOutcome) {
+/// second is `op` on `child`, and so are the eight after it. The first call
+/// after the held one is refused by the gate, which stops the run there,
+/// with no answer for the refusal
+/// (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "Workers"):
+/// the held
+/// step's outcome is `None` when that call was its own, and its answer
+/// when the held call was its last.
+pub fn hung(
+    app: &mut MockApp,
+    child: Child,
+    op: impl Fn(Subject) -> Op,
+) -> (String, Option<StepOutcome>) {
     let (held, outcome) = abandoned(app, child, |_, subject| {
         let mut steps = vec![read(desktop_client(), &[PropertyId::Name])];
         steps.extend((0..9).map(|_| op(again(&subject))));
         Job::Steps(Run::new(request(2), None, batch(steps)))
     });
-    let Outcome::Ran(run) = outcome else {
-        panic!("a batch's job gave {outcome:?}");
+    let Outcome::Abandoned(run) = outcome else {
+        panic!("a batch's job gave {outcome:?}, not a stop at a refused call");
     };
     let mut outcomes = run.finish().into_iter();
     let first = outcomes.next().expect("the first step's outcome");
@@ -610,12 +661,11 @@ pub fn hung(app: &mut MockApp, child: Child, op: impl Fn(Subject) -> Op) -> (Str
         matches!(first, StepOutcome::Done(StepDone::Read(_))),
         "the first step, before the hold: {first:?}"
     );
-    let second = outcomes.next().expect("the held step's outcome");
+    let second = outcomes.next();
     let after: Vec<StepOutcome> = outcomes.collect();
-    assert_eq!(after.len(), 8, "the steps after the held one");
     assert!(
-        after.iter().all(|step| matches!(step, StepOutcome::Failed)),
-        "each step after the held one is refused: {after:?}"
+        after.is_empty(),
+        "no step after the held one is answered: {after:?}"
     );
     (held, second)
 }
@@ -644,7 +694,7 @@ pub fn abandoned(
     };
     let steps = |steps: Vec<Op>| match run(Job::Steps(Run::new(request(1), None, batch(steps)))) {
         Outcome::Ran(run) => run.finish(),
-        other @ (Outcome::Own(_) | Outcome::Done) => {
+        other @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
             panic!("a batch's job gave {other:?}")
         }
     };
@@ -790,23 +840,27 @@ pub fn lines(subject: Subject) -> Op {
     })
 }
 
+/// A property's value as read, failing the test for a read that failed in
+/// the application, which no matrix case expects.
+fn read_value(read: &PropertyRead) -> Option<PropertyValue> {
+    match &read.value {
+        Ok(value) => value.clone(),
+        Err(why) => panic!("{:?}'s read failed: {why:?}", read.id),
+    }
+}
+
 /// The values a read answered, in its set's order.
 ///
 /// # Panics
 ///
-/// When the step did not answer a read.
+/// When the step did not answer a read, or a property's read failed.
 pub fn values(outcome: &StepOutcome) -> Vec<Option<PropertyValue>> {
     match outcome {
-        StepOutcome::Done(StepDone::Read(node)) => node
-            .values
-            .0
-            .iter()
-            .map(|answer| answer.value.clone())
-            .collect(),
+        StepOutcome::Done(StepDone::Read(node)) => node.values.0.iter().map(read_value).collect(),
         other @ (StepOutcome::Done(_)
         | StepOutcome::Refused(_)
         | StepOutcome::NotThere(_)
-        | StepOutcome::Failed
+        | StepOutcome::Failed(_)
         | StepOutcome::Skipped) => panic!("not a read's answer: {other:?}"),
     }
 }
@@ -823,20 +877,14 @@ pub fn ancestry(outcome: &StepOutcome) -> (Vec<Vec<Option<PropertyValue>>>, Walk
             ancestry
                 .ancestors
                 .iter()
-                .map(|node| {
-                    node.values
-                        .0
-                        .iter()
-                        .map(|answer| answer.value.clone())
-                        .collect()
-                })
+                .map(|node| node.values.0.iter().map(read_value).collect())
                 .collect(),
             ancestry.end,
         ),
         other @ (StepOutcome::Done(_)
         | StepOutcome::Refused(_)
         | StepOutcome::NotThere(_)
-        | StepOutcome::Failed
+        | StepOutcome::Failed(_)
         | StepOutcome::Skipped) => panic!("not a walk's answer: {other:?}"),
     }
 }

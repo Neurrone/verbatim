@@ -6,13 +6,15 @@ use verbatim_model::request::ProviderAnswer;
 use std::collections::BTreeMap;
 use verbatim_model::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, WindowOf};
 
-use verbatim_model::peer::{NodeWindow, Program, ProgramOf, ServedBy};
+use verbatim_model::peer::{AppFailure, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, Probe};
 use verbatim_model::{Backend, Pid, WindowHandle};
 
 use crate::arena::{Arena, Held, Names, Node, Still, WindowNode};
-use crate::platform::{Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk};
+use crate::platform::{
+    Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk, or_none,
+};
 use crate::values::{Object, own_window, uia};
 
 /// `OBJID_CLIENT`.
@@ -295,15 +297,19 @@ pub(crate) fn depth_reached(taken: usize, depth: u32) -> bool {
 /// when it fails with the read: one that has taken a node, or whose last
 /// node is below its top-level window, goes on from `parent`, the parent
 /// window of the last node's window, as NVDA's chain goes on from the window
-/// when an object's parent cannot be read; with no parent window, the chain
-/// ends at its depth. `parent` is read only for a walk that goes on.
+/// when an object's parent cannot be read; with no parent window, it has
+/// none to go on from. Either end carries `why` the read had no answer.
+/// `parent` is read only for a walk that goes on.
 pub(crate) fn after_failed_parent(
     taken: usize,
     (window, top): (WindowHandle, WindowHandle),
+    why: NoAnswer,
     parent: impl FnOnce() -> Option<WindowHandle>,
 ) -> Option<WalkEnd> {
-    (taken > 0 || window != top)
-        .then(|| parent().map_or(WalkEnd::DepthLimit, WalkEnd::ContinueFrom))
+    (taken > 0 || window != top).then(|| WalkEnd::ParentFailed {
+        why,
+        from: parent(),
+    })
 }
 
 /// The view of the elements that are windows (NVDA's `windowTreeWalker`).
@@ -468,7 +474,11 @@ impl<P: Platform> Finder<'_, P> {
             Object::Uia(element) => nearest_window(self.platform, element)?,
             Object::Msaa(object) => Some(self.platform.object_window(object)?),
         };
-        self.node_in(object, window.ok_or(CallError::Failed)?)
+        // An object with no window is one the application cannot place.
+        self.node_in(
+            object,
+            window.ok_or(CallError::Failed(AppFailure::Unreadable))?,
+        )
     }
 
     fn node_in(&mut self, object: Object<P>, window: WindowHandle) -> Call<Node<P>> {
@@ -529,18 +539,26 @@ impl<P: Platform> Finder<'_, P> {
     /// failed focus read redirects nothing.
     fn list_child(&mut self, ids: MsaaIds, object: &P::Object) -> Option<i32> {
         let role = list_role_read(ids)
-            .then(|| self.platform.field(object, Field::Role).ok())
+            .then(|| {
+                or_none(
+                    self.platform.field(object, Field::Role),
+                    "a list's role read",
+                )
+            })
             .flatten();
         let class = self.platform.window(ids.window).map(|facts| facts.class);
         if !names_a_list(ids, role.as_ref(), class.as_deref()) {
             return None;
         }
-        let focus = self.platform.object_focus(object).ok().flatten();
+        let focus = or_none(self.platform.object_focus(object), "a list's focus read").flatten();
         let focused = focus.map(|focus| Focused {
             // A child by its id is held by the list's own object; an
             // object of its own is held at child 0.
             child: self.platform.object_ids(&focus).held_child,
-            window: self.platform.object_window(&focus).ok(),
+            window: or_none(
+                self.platform.object_window(&focus),
+                "a list child's window read",
+            ),
         });
         redirected(ids, focused)
     }
@@ -593,7 +611,7 @@ impl<P: Platform> Finder<'_, P> {
     pub(crate) fn runtime_id(&mut self, object: &Object<P>) -> Option<RuntimeId> {
         match object {
             Object::Uia(element) => {
-                let id = self.platform.runtime_id(element).ok()?;
+                let id = or_none(self.platform.runtime_id(element), "a runtime id read")?;
                 (!id.0.is_empty()).then_some(id)
             }
             Object::Msaa(_) => None,
@@ -669,7 +687,8 @@ impl<P: Platform> Finder<'_, P> {
                         at = Some(place);
                     }
                 }
-                let at = at.ok_or(CallError::Failed)?;
+                // A sibling missing from its parent's children is unreadable.
+                let at = at.ok_or(CallError::Failed(AppFailure::Unreadable))?;
                 let to = match relation {
                     Relation::NextSibling => at.checked_add(1),
                     Relation::Parent
@@ -746,7 +765,11 @@ impl<P: Platform> Finder<'_, P> {
             .platform
             .object_address(object)
             .is_some_and(|ids| ids.object == WINDOW && ids.child == 0);
-        at_window && self.platform.field(object, Field::Role).ok() == Some(Value::I4(ROLE_WINDOW))
+        at_window
+            && or_none(
+                self.platform.field(object, Field::Role),
+                "a window object's role read",
+            ) == Some(Value::I4(ROLE_WINDOW))
     }
 
     /// The object of `window` that a step into it reaches, `reached` when
@@ -832,9 +855,20 @@ impl<P: Platform> Finder<'_, P> {
             let next = match self.parent(&last, crossing, cache) {
                 Ok(next) => next,
                 Err(error) => {
+                    // A refused read stops the run. Any other ends the walk,
+                    // which then takes it, so logs it; with nothing walked
+                    // and no window above, the walk fails with it, and its
+                    // step's outcome logs it.
+                    let Ok(why) = error.sendable() else {
+                        return Err(error);
+                    };
                     let parent = || self.platform.ancestor(window, Ancestor::Parent);
-                    let end = after_failed_parent(above.len(), (window, top), parent);
-                    return end.map(|end| (above, end)).ok_or(error);
+                    let Some(end) = after_failed_parent(above.len(), (window, top), why, parent)
+                    else {
+                        return Err(error);
+                    };
+                    error.log_taken("a walk's parent read ends the walk");
+                    return Ok((above, end));
                 }
             };
             let next = match next {
@@ -967,7 +1001,9 @@ impl<P: Platform> Finder<'_, P> {
             && [Field::Location, Field::Role, Field::Name]
                 .into_iter()
                 .all(|field| {
-                    self.platform.field(one, field).ok() == self.platform.field(other, field).ok()
+                    let taken = "an MSAA field compared for sameness";
+                    or_none(self.platform.field(one, field), taken)
+                        == or_none(self.platform.field(other, field), taken)
                 })
     }
 }
@@ -1013,7 +1049,7 @@ mod tests {
 #[cfg(test)]
 mod decision_tests {
     use verbatim_model::peer::batch::{Verdict, WalkEnd};
-    use verbatim_model::peer::{ProcessKey, ProcessRun, ServedBy};
+    use verbatim_model::peer::{AppFailure, NoAnswer, ProcessKey, ProcessRun, ServedBy};
     use verbatim_model::request::{MsaaIds, ProviderAnswer};
     use verbatim_model::{Backend, Pid, WindowHandle};
 
@@ -1283,16 +1319,20 @@ mod decision_tests {
     /// window with nothing taken, when the read's failure is the walk's.
     #[test]
     fn a_failed_parent_read_goes_on_from_the_window_above() {
+        let why = NoAnswer::Failed(AppFailure::TimedOut);
         let above = || Some(TOP);
-        let on = Some(WalkEnd::ContinueFrom(TOP));
-        assert_eq!(after_failed_parent(0, (CHILD, TOP), above), on);
-        assert_eq!(after_failed_parent(1, (TOP, TOP), above), on);
+        let on = Some(WalkEnd::ParentFailed {
+            why,
+            from: Some(TOP),
+        });
+        assert_eq!(after_failed_parent(0, (CHILD, TOP), why, above), on);
+        assert_eq!(after_failed_parent(1, (TOP, TOP), why, above), on);
         assert_eq!(
-            after_failed_parent(1, (CHILD, TOP), || None),
-            Some(WalkEnd::DepthLimit)
+            after_failed_parent(1, (CHILD, TOP), why, || None),
+            Some(WalkEnd::ParentFailed { why, from: None })
         );
         // A walk that fails with the read asks for no parent window.
         let unread = || panic!("the parent window is read");
-        assert_eq!(after_failed_parent(0, (TOP, TOP), unread), None);
+        assert_eq!(after_failed_parent(0, (TOP, TOP), why, unread), None);
     }
 }

@@ -27,9 +27,12 @@ each idle worker its next job.
   the two is valid. A foreground stop of a running batch
   abandons its worker (`Effect::Abandon`), which is given no job again: a
   job names its worker as a `Posted`, which only the crew makes, from a post
-  an abandoned worker has left. Its shell refuses its further calls (`CallError::Refused`, which every step
-  takes as a failure, never as a missing value). An abandoned worker's late
-  answer is logged and the worker ended.
+  an abandoned worker has left. Its shell refuses its further calls
+  (`CallError::Refused`), which stops the run where it is: no step answers
+  the refusal, and the worker's outcome is `Outcome::Abandoned`. The crew
+  drops an abandoned worker's, and takes a live worker's as a defect that
+  fails the run's remaining steps, so the roles see only
+  `worker::Completed`, which has no abandoned variant.
 - `Ids` is the objects Core has references to. A worker keeps the objects its
   steps read, each by an id of its own; abandoning it loses them. An
   event's element is kept by the reducer and lent to whichever worker reads it,
@@ -203,6 +206,27 @@ the element, never the dropping thread; a test's platform counts it, and a
 reducer's step and a test's workers and registration thread fail a test that
 dropped one (`rig::unstrayed`). An element released while a reducer steps
 (`rig::stepping`) fails it too.
+
+A call answers `Call<T>`, whose error, `CallError`, is decoded once by the
+platform that made the call:
+`Gone`, `Failed(AppFailure)`, `Refused` (the thread's gate refused it) or
+`Defect`. No code here reads an `HRESULT`. The maker logs nothing but a
+defect; the code that takes the failure logs it once: `CallError::log_taken`
+where a step or a read takes it, and `CallError::into_message` where a
+callback or an event's check sends it as a `NoAnswer`, which logs a refusal
+there as a defect, since only a worker's gate refuses. A read's property
+whose call failed is sent as `Err(kind)`; a gone object, a refusal or a
+defect fails the whole read (`values::answers`). A text step on an element
+with no text pattern is refused `NoText`: the pattern reads give `Option`.
+`Platform::cached` answers only from the element's cache, which its request
+filled, with no call into the application, so its failure, a property the
+request did not hold, is a defect; the runtime id, which UI Automation reads
+live, is its own call, `Platform::runtime_id`, whose failure or gone element
+is taken as no identity. Where a failure is taken as none, `platform::or_none`
+logs it once. An event whose sender's cache cannot be read, its element gone
+or the read a defect, is not heard (`event::NotHeard`), its payload's read
+included; a checked event's parent read that fails is sent as no parent,
+logged, since a checked event is always told.
 
 The executor's calls are tested over `scripted::Scripted`, a platform whose
 every call a test scripts in order with its answer: a call not scripted,

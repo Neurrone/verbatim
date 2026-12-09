@@ -10,10 +10,10 @@ use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
     Answers, IdRef, Identity, NotRead, PropertySet, Time, Token, Unanswered,
 };
+use verbatim_model::peer::{Payload, PropertyReads, SetMismatch};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::{Tell, Told};
-use verbatim_model::property::{PropertyId, PropertyValues, SetMismatch};
-use verbatim_model::tell::Payload;
+use verbatim_model::property::PropertyId;
 
 use crate::core::NotSend;
 use crate::machinery::commands::Pressed;
@@ -267,7 +267,7 @@ pub struct Nothing;
 impl PropertySet for Nothing {
     const PROPERTIES: &'static [PropertyId] = &[];
 
-    fn parse(_values: PropertyValues) -> Result<Self, SetMismatch> {
+    fn parse(_values: PropertyReads) -> Result<Self, SetMismatch> {
         Ok(Self)
     }
 }

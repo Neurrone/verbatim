@@ -15,11 +15,11 @@ use super::position::{Counted, Position, WINDOW};
 use super::program::{
     AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, ThreadId,
 };
-use super::tell::{Tell, Told};
-use super::window::{TellWindow, WindowFacts};
+use super::read::{PropertyRead, PropertyReads};
+use super::window::WindowFacts;
+use super::{Payload, Tell, Told};
 use crate::event_kind::EventKind;
-use crate::property::{PropertyAnswer, PropertyValues};
-use crate::tell::{Payload, Relation, WindowFacet};
+use crate::tell::{Relation, WindowFacet};
 use crate::{Pid, WindowHandle};
 
 /// A message as text, which tests compare: references cannot be compared.
@@ -78,8 +78,11 @@ pub fn sent<K>(number: u64, handle: u64) -> IdRef<K> {
 
 /// The read of node `number` in window `handle`, which has no identity.
 #[must_use]
-pub fn node_read(number: u64, handle: u64, mut values: PropertyValues) -> NodeRead {
-    let none = |id| PropertyAnswer { id, value: None };
+pub fn node_read(number: u64, handle: u64, mut values: PropertyReads) -> NodeRead {
+    let none = |id| PropertyRead {
+        id,
+        value: Ok(None),
+    };
     values.0.extend(Identity::PROPERTIES.map(none));
     NodeRead {
         node: sent(number, handle),
@@ -125,7 +128,7 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
     // A UI Automation focus is native only in a window whose API is UI
     // Automation, which a class on NVDA's good list decides.
     let window = match kind {
-        EventKind::UiaFocus => window_of_class(1, "RAIL_WINDOW"),
+        EventKind::UiaFocus => Ok(Some(window_of_class(1, "RAIL_WINDOW"))),
         EventKind::MsaaFocus
         | EventKind::Foreground
         | EventKind::ShellForeground
@@ -162,7 +165,7 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
         | EventKind::ConsoleUpdateScroll
         | EventKind::ConsoleLayout
         | EventKind::TerminalChanged
-        | EventKind::HungWindow => TellWindow::NoWindow,
+        | EventKind::HungWindow => Ok(None),
     };
     Tell {
         kind,
@@ -172,7 +175,7 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
             token: sent(token, 1),
             runtime_id: crate::property::RuntimeId(vec![42, 1]),
         },
-        cached: PropertyValues::default(),
+        cached: PropertyReads::default(),
         payload: Payload::None,
         window,
         checked: None,
@@ -183,7 +186,7 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
 #[must_use]
 pub fn foreground(handle: u64) -> Tell {
     Tell {
-        window: window_of_class(handle, "Window"),
+        window: Ok(Some(window_of_class(handle, "Window"))),
         ..tell(EventKind::Foreground, handle)
     }
 }
@@ -191,7 +194,7 @@ pub fn foreground(handle: u64) -> Tell {
 /// The facts of window `handle` of class `class`, its own root and the
 /// foreground, in process 40.
 #[must_use]
-pub fn window_of_class(handle: u64, class: &str) -> TellWindow {
+pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
     let facet = || WindowFacet {
         handle: WindowHandle(handle),
         class: class.to_owned(),
@@ -217,7 +220,7 @@ pub fn window_of_class(handle: u64, class: &str) -> TellWindow {
         hidden_frame: false,
         hidden_frame_owned: false,
     };
-    TellWindow::Found(Box::new(facts))
+    Box::new(facts)
 }
 
 /// A peer's side of its pipe, kept by the protocol's rules, for what stands

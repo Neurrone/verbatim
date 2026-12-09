@@ -20,7 +20,7 @@
 //! process, so only item handles the control itself produced are sent
 //! back to it.
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{
     CCM_GETVERSION, LVM_GETITEMCOUNT, TVIS_STATEIMAGEMASK, TVM_GETITEMSTATE, TVM_GETNEXTITEM,
     TVM_MAPACCIDTOHTREEITEM, TVM_MAPHTREEITEMTOACCID,
@@ -55,8 +55,9 @@ pub(crate) fn widen(value: u32) -> usize {
 pub enum Unanswered {
     /// The window is gone.
     Gone,
-    /// The send failed for another reason.
-    Failed,
+    /// The send failed for another reason, with the thread's last error as
+    /// an `HRESULT`, read as the send returned.
+    Failed(windows::core::HRESULT),
     /// The worker sending it was abandoned: nothing was sent
     /// (`verbatim_win32::calls`).
     Abandoned,
@@ -118,9 +119,12 @@ pub(crate) unsafe fn send_message(
         )
     };
     if sent.0 == 0 {
+        // Read before `IsWindow`, which may set the last error.
+        // SAFETY: GetLastError reads this thread's last error.
+        let code = unsafe { GetLastError() }.to_hresult();
         // SAFETY: IsWindow tolerates any handle.
         return Err(if unsafe { IsWindow(Some(handle(hwnd))) }.as_bool() {
-            Unanswered::Failed
+            Unanswered::Failed(code)
         } else {
             Unanswered::Gone
         });

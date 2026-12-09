@@ -2,9 +2,42 @@
 //! only what that call can produce, and [`GaveUp`], which each converts into,
 //! so that `?` works in every job and the log carries the reason
 //! (`docs/design/rewrite/design.md`, "Parsing at the boundary"). The
-//! request's and the step's own types are the model's.
+//! request's and the step's own types are the model's. [`OrEmpty`] is the
+//! one way a property read that failed in its application is used.
 
-use verbatim_model::peer::{AbortedBy, NoPlace, NotRead, StepFailed, Unanswered};
+use verbatim_model::peer::{AbortedBy, AppFailure, NoPlace, NotRead, StepFailed, Unanswered};
+
+/// A property's read as the reader sent it: its value, none, or why its
+/// call failed in the application, read as empty where it is used.
+pub trait OrEmpty<T> {
+    /// The value, or none for a read that has none or failed.
+    ///
+    /// NVDA empties a failed read inside each getter, in the process that
+    /// made the call: a UI Automation property read through
+    /// `_getUIACacheablePropertyValue_handlesCOMErrors`
+    /// (`nvda/source/NVDAObjects/UIA/__init__.py` 1155 to 1170) and an
+    /// MSAA name, value, description, shortcut, role or states read
+    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 973 to 984, 1044
+    /// to 1087, 1174 to 1185) each answer empty when the call fails.
+    /// Verbatim's reader carries the failure across the pipe, so that Core
+    /// can log it with the job that used it, and this rule empties it where
+    /// the value is used; every such use calls it by name
+    /// (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "One step").
+    fn or_empty(self) -> Option<T>;
+}
+
+impl<T> OrEmpty<T> for Result<Option<T>, AppFailure> {
+    #[expect(
+        clippy::manual_unwrap_or_default,
+        reason = "the failure is emptied by name, the one place it is"
+    )]
+    fn or_empty(self) -> Option<T> {
+        match self {
+            Ok(value) => value,
+            Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)) => None,
+        }
+    }
+}
 
 /// Why [`Cx::send_key`](crate::Cx::send_key) failed: the key will never reach
 /// the program.

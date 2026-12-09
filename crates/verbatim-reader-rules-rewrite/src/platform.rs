@@ -5,29 +5,86 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::{ThreadId, Time};
+use verbatim_model::peer::{AppFailure, NoAnswer, ThreadId, Time};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 
 use crate::execute::Segment;
 use verbatim_model::peer::Program;
 
-/// Why a call has no answer.
+/// Why a call has no answer, inside a reader: never sent as it is
+/// ([`CallError::sendable`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallError {
     /// What it was made on is no longer there.
     Gone,
-    /// It failed.
-    Failed,
-    /// It was not made: its worker's job was abandoned, so it makes no
-    /// further call into the application. Not a fact about the
-    /// application, so no step takes it for one.
+    /// It failed, so: decoded once where the call was made.
+    Failed(AppFailure),
+    /// It was not made: its worker was abandoned, so it makes no further
+    /// call into the application. No fact about the application, so no
+    /// step takes it for one, and no message carries it.
     Refused,
+    /// The reader broke its own rule, logged on its defect target where it
+    /// was found.
+    Defect,
+}
+
+/// A call refused because its worker was abandoned: what
+/// [`CallError::sendable`] gives instead of a message's error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Abandoned;
+
+impl CallError {
+    /// The error as a message carries it.
+    ///
+    /// # Errors
+    ///
+    /// [`Abandoned`] for a refusal, which no message carries.
+    pub const fn sendable(self) -> Result<NoAnswer, Abandoned> {
+        match self {
+            Self::Gone => Ok(NoAnswer::Gone),
+            Self::Failed(why) => Ok(NoAnswer::Failed(why)),
+            Self::Defect => Ok(NoAnswer::Defect),
+            Self::Refused => Err(Abandoned),
+        }
+    }
+
+    /// Logs a failure once, at debug, by the place that takes it, which
+    /// `taken` names with what it did with it (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`, "The platform"). Gone is a
+    /// race and is not logged; a refusal is no fact
+    /// about the application; a defect was logged where it was found.
+    pub fn log_taken(self, taken: &'static str) {
+        if let Self::Failed(why) = self {
+            tracing::debug!(?why, taken, "a call into an application failed");
+        }
+    }
+
+    /// The error as a message carries it, from a thread whose call gate
+    /// never refuses: a callback thread, which has none, or an event's
+    /// check, which runs on a worker no request holds, so never one
+    /// abandoned. A refusal there is a defect, logged here on the defect
+    /// target and sent as [`NoAnswer::Defect`]; a failure is logged as
+    /// [`Self::log_taken`] logs it.
+    #[must_use]
+    pub fn into_message(self, taken: &'static str) -> NoAnswer {
+        self.log_taken(taken);
+        self.sendable().unwrap_or_else(|Abandoned| {
+            tracing::error!(target: DEFECT_TARGET, taken,
+                "a call on a thread whose gate never refuses was refused");
+            NoAnswer::Defect
+        })
+    }
 }
 
 /// A call's answer.
 pub type Call<T> = Result<T, CallError>;
+
+/// A call's answer, or none where a rule takes a call with no answer as
+/// none, its failure logged once here as `taken` ([`CallError::log_taken`]).
+pub(crate) fn or_none<T>(call: Call<T>, taken: &'static str) -> Option<T> {
+    call.map_err(|error| error.log_taken(taken)).ok()
+}
 
 /// How much of a range's text a read takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,10 +100,14 @@ impl TextLength {
     ///
     /// # Errors
     ///
-    /// [`CallError::Failed`] for a count past the most a platform reads at
-    /// once; nothing is read.
+    /// [`CallError::Defect`] for a count past the most a platform reads at
+    /// once, which no caller passes: each bounds its count by the most a
+    /// chunk or range holds. Nothing is read.
     pub fn most(count: usize) -> Call<Self> {
-        let count = i32::try_from(count).ok().ok_or(CallError::Failed)?;
+        let Ok(count) = i32::try_from(count) else {
+            tracing::error!(target: DEFECT_TARGET, count, "a text count past the most read at once");
+            return Err(CallError::Defect);
+        };
         Ok(Self::Most(UnitCount(count)))
     }
 }
@@ -153,7 +214,7 @@ pub enum RangeUnit {
     Paragraph,
     /// A page.
     Page,
-    /// The whole text.
+    /// The whole text, `None` for an element with no text pattern.
     Document,
 }
 
@@ -248,8 +309,12 @@ pub trait Platform: Sized {
     fn now(&mut self) -> Time;
 
     /// Answers steps that a remote program may run as one.
-    fn run_segment(&mut self, segment: Segment<'_, Self>) {
-        segment.by_calls(self);
+    ///
+    /// # Errors
+    ///
+    /// [`Abandoned`] when a call was refused: the run stops.
+    fn run_segment(&mut self, segment: Segment<'_, Self>) -> Result<(), Abandoned> {
+        segment.by_calls(self)
     }
 
     /// The focused element, with `cache` cached.
@@ -277,12 +342,12 @@ pub trait Platform: Sized {
         cache: &[i32],
     ) -> Call<Option<Self::Element>>;
 
-    /// The whole text.
-    fn document(&mut self, element: &Self::Element) -> Call<Self::Range>;
-    /// The selected ranges.
-    fn selection(&mut self, element: &Self::Element) -> Call<Vec<Self::Range>>;
-    /// The visible ranges.
-    fn visible(&mut self, element: &Self::Element) -> Call<Vec<Self::Range>>;
+    /// The whole text, `None` for an element with no text pattern.
+    fn document(&mut self, element: &Self::Element) -> Call<Option<Self::Range>>;
+    /// The selected ranges, `None` for an element with no text pattern.
+    fn selection(&mut self, element: &Self::Element) -> Call<Option<Vec<Self::Range>>>;
+    /// The visible ranges, `None` for an element with no text pattern.
+    fn visible(&mut self, element: &Self::Element) -> Call<Option<Vec<Self::Range>>>;
     /// A range's text, cut to `length`.
     fn text(&mut self, range: &Self::Range, length: TextLength) -> Call<Vec<u16>>;
     /// How far `end` of a range is past `other_end` of another, negative

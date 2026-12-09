@@ -4,9 +4,12 @@
 use verbatim_model::Role;
 use verbatim_model::peer::batch::{Missing, StepOutcome};
 use verbatim_model::property::PropertyId;
+use verbatim_model::request::MsaaIds;
+use verbatim_reader_rules_rewrite::platform::{CallError, Field, Platform};
 
 use crate::common::{
-    Api, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, read, role, text, values,
+    Api, CLIENT, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, on_platform, read,
+    role, text, values,
 };
 
 const SET: [PropertyId; 2] = [PropertyId::Name, PropertyId::Role];
@@ -32,7 +35,8 @@ fn value() {
     );
 }
 
-/// A node gone where it stands is not there.
+/// A node gone where it stands is not there; and a call on an object its
+/// server disconnected decodes to gone ([`disconnected`]).
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
@@ -41,6 +45,42 @@ fn gone() {
     assert!(
         matches!(outcome, StepOutcome::NotThere(Missing::Object)),
         "{outcome:?}"
+    );
+    drop(app);
+    disconnected();
+}
+
+/// A call on an object whose server has disconnected it decodes to gone:
+/// mockapp answers every call on a node it disconnected with
+/// `RPC_E_DISCONNECTED`, as COM does for a server's object it has
+/// disconnected.
+fn disconnected() {
+    let mut app = MockApp::start(Api::Msaa);
+    let (child, _) = Child::Notes.place();
+    let ids = MsaaIds {
+        window: app.window(),
+        object: CLIENT,
+        child,
+    };
+    let (made, disconnected) = std::sync::mpsc::channel();
+    let (read, reads) = std::sync::mpsc::channel();
+    let calls = std::thread::spawn(move || {
+        on_platform(move |platform| {
+            let object = platform.object(ids).expect("the node's object");
+            let before = platform.field(&object, Field::Name);
+            made.send(()).expect("the test waits");
+            reads.recv().expect("the node is disconnected");
+            (before, platform.field(&object, Field::Name))
+        })
+    });
+    disconnected.recv().expect("the object is made");
+    app.apply(&format!("disconnect {}", Child::Notes.id()));
+    read.send(()).expect("the platform's thread reads");
+    let (before, after) = calls.join().expect("the platform's thread");
+    assert!(before.is_ok(), "the name before: {before:?}");
+    assert!(
+        matches!(after, Err(CallError::Gone)),
+        "the name after: {after:?}"
     );
 }
 
@@ -55,6 +95,9 @@ fn hang() {
     });
     assert_eq!(held, "GetObject");
     // The call held was the object's own request; every call after it
-    // is refused.
-    assert!(matches!(outcome, StepOutcome::Failed), "{outcome:?}");
+    // is refused, which stops the run there.
+    assert!(
+        outcome.is_none(),
+        "the run stops at the held step: {outcome:?}"
+    );
 }

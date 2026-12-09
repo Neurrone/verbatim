@@ -9,6 +9,7 @@ use verbatim_model::{Phrase, Role, State};
 use super::announcement::Presented;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Verdict};
+use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::speech::Span;
 use crate::machinery::what::{On, StateChange};
 
@@ -48,7 +49,7 @@ pub async fn say_item_count(cx: &mut Cx, on: &On, change: &StateChange) -> Resul
     let read = plan.about(Read::<ChildCount>::of);
     let counted = cx.ask_focus(plan).await?.get(read)?;
     // The reader counts only a `SysTreeView32` item's children.
-    if let Some(count) = counted.child_count() {
+    if let Some(count) = counted.child_count().or_empty() {
         cx.say(vec![Span::phrase(Phrase::Items(*count))]);
     }
     Ok(Verdict::Pass)

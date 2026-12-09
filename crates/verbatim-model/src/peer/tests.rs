@@ -13,10 +13,9 @@ use super::step::NodePlace;
 use super::*;
 use crate::batch::Relation;
 use crate::event_kind::EventKind;
-use crate::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId};
+use crate::property::{PropertyId, PropertyValue, RuntimeId};
 use crate::request::ProviderAnswer;
 use crate::request::{FollowGroup, HeldIds, MsaaIds};
-use crate::tell::Read as Answered;
 use crate::{Pid, WindowHandle};
 use std::collections::BTreeSet;
 
@@ -25,12 +24,15 @@ property_set! {
     struct Named, NamedFields { name: props::Name }
 }
 
-fn name(text: &str) -> PropertyValues {
-    PropertyValues(vec![PropertyAnswer {
+fn name(text: &str) -> PropertyReads {
+    PropertyReads(vec![PropertyRead {
         id: PropertyId::Name,
-        value: Some(PropertyValue::Text(text.to_owned())),
+        value: Ok(Some(PropertyValue::Text(text.to_owned()))),
     }])
 }
+
+/// A step's failure, as a reader answers one whose call timed out.
+const FAILED: Failure = Failure::Call(AppFailure::TimedOut);
 
 fn read() -> StepOutcome {
     StepOutcome::Done(Done::Read(node_read(7, 1, name("Save"))))
@@ -384,7 +386,7 @@ fn each_kept_element_answers_for_itself_alone() {
         element.names_ids(&mut |each| drop(each.hold(PeerGeneration(request(run)), None)));
         element
     };
-    let (gone, selected) = (Answered::Answered(false), Answered::Answered(true));
+    let (gone, selected) = (Ok(false), Ok(true));
     let kept: Kept = [(held(1, 2), gone), (held(2, 2), selected)]
         .into_iter()
         .collect();
@@ -400,7 +402,10 @@ fn a_lone_step_answers_its_own_type_or_its_miss() {
     let ask = || step::Read::<Named>::of(&node_7);
     let found = answer_to(ask(), result(number, read()));
     let found = found.unwrap().unwrap();
-    assert_eq!(found.name().map(String::as_str), Some("Save"));
+    assert_eq!(
+        found.name().map(|name| name.map(String::as_str)),
+        Ok(Some("Save"))
+    );
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
     let refused = answer_to(ask(), result(number, refused));
     assert_eq!(
@@ -420,10 +425,10 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     });
     let number = request(3);
     let results = Outcome::Result(batch::Results {
-        steps: vec![read(), StepOutcome::Failed],
+        steps: vec![read(), StepOutcome::Failed(FAILED)],
     });
     let mut got = answer_to(plan, ended(number, results)).unwrap().unwrap();
-    assert_eq!(got.get(parent).unwrap_err(), StepFailed::Failed);
+    assert_eq!(got.get(parent).unwrap_err(), StepFailed::Failed(FAILED));
     assert_eq!(got.get(first).unwrap().node.id(), sent::<Node>(7, 1).id());
 }
 
@@ -433,7 +438,7 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
 #[test]
 fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
     let skipped = || StepOutcome::Skipped;
-    let failed = || StepOutcome::Failed;
+    let failed = || StepOutcome::Failed(FAILED);
     let gone = || StepOutcome::NotThere(batch::Missing::Object);
     let none = Ok(false);
     for (outcomes, second, third) in [
@@ -442,13 +447,13 @@ fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
         ([read(), read(), skipped()], Ok(true), none),
         (
             [read(), failed(), read()],
-            Err(StepFailed::Failed),
+            Err(StepFailed::Failed(FAILED)),
             Ok(true),
         ),
         (
             [read(), failed(), skipped()],
-            Err(StepFailed::Failed),
-            Err(StepFailed::Failed),
+            Err(StepFailed::Failed(FAILED)),
+            Err(StepFailed::Failed(FAILED)),
         ),
         (
             [gone(), skipped(), skipped()],
@@ -457,8 +462,8 @@ fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
         ),
         (
             [failed(), skipped(), skipped()],
-            Err(StepFailed::Failed),
-            Err(StepFailed::Failed),
+            Err(StepFailed::Failed(FAILED)),
+            Err(StepFailed::Failed(FAILED)),
         ),
     ] {
         let label = format!("{outcomes:?}");
@@ -484,15 +489,14 @@ fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
         assert_eq!((got(then), got(last)), (second, third), "{label}");
     }
 }
-
-/// Only a reader that breaks the rules skips one.
+/// Only a reader that breaks the rules skips a step with no condition: its
+/// answer is malformed, never taken for a false condition or a gone object.
 #[test]
 fn a_step_with_no_condition_is_never_taken_for_a_false_one() {
     let mut plan = Plan::new();
-    let read = plan.add(step::Read::<Named>::of(Subject::Focus(Sealed::fixture())));
+    plan.add(step::Read::<Named>::of(Subject::Focus(Sealed::fixture())));
     let answer = result(request(3), StepOutcome::Skipped);
-    let mut got = answer_to(plan, answer).unwrap().unwrap();
-    assert_eq!(got.get(read).unwrap_err(), StepFailed::NotThere);
+    assert_eq!(answer_to(plan, answer).unwrap_err(), Malformed::Kind);
 }
 
 /// A step past the last place a step can have is named by no later step.
@@ -522,11 +526,17 @@ fn a_handle_of_another_plan_names_and_reads_nothing() {
     let (misread, misreads) = std::sync::mpsc::channel();
     let misread = Box::new(move || misread.send(()).unwrap());
     let mut got = answer_telling(mine, answer, misread).unwrap().unwrap();
-    assert_eq!(got.get(other).unwrap_err(), StepFailed::NotThere);
+    assert_eq!(
+        got.get(other).unwrap_err(),
+        StepFailed::Failed(Failure::Defect)
+    );
     assert_eq!(misreads.try_iter().count(), 1);
     assert_eq!(
-        got.get(own).unwrap().name().map(String::as_str),
-        Some("Save")
+        got.get(own)
+            .unwrap()
+            .name()
+            .map(|name| name.map(String::as_str)),
+        Ok(Some("Save"))
     );
 }
 
@@ -539,7 +549,7 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
     let other = StepOutcome::Done(Done::TakeFocus(()));
     assert_eq!(malformed(result(number, other)), Malformed::Kind);
     // With other properties than the set's.
-    let without = node_read(7, 1, PropertyValues::default());
+    let without = node_read(7, 1, PropertyReads::default());
     let without = StepOutcome::Done(Done::Read(without));
     assert_eq!(malformed(result(number, without)), Malformed::Properties);
     // With another number of steps.
@@ -688,8 +698,11 @@ fn a_walks_ancestors_are_parsed_with_their_set() {
     assert_eq!(line.end, WalkEnd::Top);
     assert_eq!(line.ancestors[0].window, window(1));
     assert_eq!(
-        line.ancestors[0].read.name().map(String::as_str),
-        Some("Desktop")
+        line.ancestors[0]
+            .read
+            .name()
+            .map(|name| name.map(String::as_str)),
+        Ok(Some("Desktop"))
     );
 }
 
@@ -717,9 +730,11 @@ fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> 
     for answer in &mut node.values.0 {
         match answer.id {
             PropertyId::RuntimeId => {
-                answer.value = Some(PropertyValue::RuntimeId(RuntimeId(runtime_id.to_vec())));
+                answer.value = Ok(Some(PropertyValue::RuntimeId(RuntimeId(
+                    runtime_id.to_vec(),
+                ))));
             }
-            PropertyId::MsaaAddress => answer.value = held.map(PropertyValue::MsaaAddress),
+            PropertyId::MsaaAddress => answer.value = Ok(held.map(PropertyValue::MsaaAddress)),
             PropertyId::Name
             | PropertyId::Role
             | PropertyId::Value
@@ -823,7 +838,7 @@ fn a_node_read_without_its_identity_is_malformed() {
         assert_eq!(malformed(without), Malformed::Properties);
         let mut wrong = node_read(7, 1, name("Save"));
         for answer in wrong.values.0.iter_mut().filter(|answer| answer.id == id) {
-            answer.value = Some(PropertyValue::Flag(true));
+            answer.value = Ok(Some(PropertyValue::Flag(true)));
         }
         assert_eq!(malformed(wrong), Malformed::Properties);
     }
@@ -835,10 +850,36 @@ fn a_set_answered_twice_for_one_property_is_refused() {
     values.0.extend(name("Open").0);
     assert_eq!(
         Named::parse(values).err(),
-        Some(crate::property::SetMismatch::Repeated(PropertyId::Name))
+        Some(super::set::SetMismatch::Repeated(PropertyId::Name))
     );
-    let built = Named::new(NamedFields { name: None });
-    assert_eq!(built.name(), None);
+    let built = Named::new(NamedFields { name: Ok(None) });
+    assert_eq!(built.name(), Ok(None));
+}
+
+/// A property whose read failed keeps its failure through the set's parse,
+/// so Core can tell it from none; a node whose identity reads failed has
+/// no identity, as one with none.
+#[test]
+fn a_failed_property_read_is_kept_as_it_came() {
+    let failed = PropertyReads(vec![PropertyRead {
+        id: PropertyId::Name,
+        value: Err(AppFailure::TimedOut),
+    }]);
+    let parsed = Named::parse(failed).unwrap();
+    assert_eq!(parsed.name(), Err(AppFailure::TimedOut));
+    let mut node = node_read(7, 1, name("Save"));
+    for answer in node
+        .values
+        .0
+        .iter_mut()
+        .filter(|answer| answer.id != PropertyId::Name)
+    {
+        answer.value = Err(AppFailure::Unreadable);
+    }
+    let ask = step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node();
+    let answer = result(request(3), StepOutcome::Done(Done::Read(node)));
+    let found = answer_to(ask, answer).unwrap().unwrap();
+    assert!(found.identity.is_none());
 }
 
 /// Both ends give each message on the pipe the same position, the reader as

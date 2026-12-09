@@ -13,6 +13,7 @@ world = ["rig", "dep:verbatim-world"]
 rig = ["verbatim-model/fixtures"]
 
 [dependencies]
+tracing.workspace = true
 verbatim-model.workspace = true
 verbatim-text.workspace = true
 verbatim-world = { workspace = true, optional = true }

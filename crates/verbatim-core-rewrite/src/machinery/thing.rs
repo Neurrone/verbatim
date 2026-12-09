@@ -1,7 +1,7 @@
 //! What a question is about, which says which reader is asked, and in which
 //! window (`docs/design/rewrite/design.md`, "Core").
 
-use verbatim_model::peer::window::TellWindow;
+use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
 use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy, ThreadId};
 
@@ -129,7 +129,7 @@ impl<O: KeptElement> From<&Event<O>> for Thing {
 /// number, always holds.
 fn window_of<O>(event: &Event<O>) -> Option<NodeWindow> {
     match event.window() {
-        TellWindow::Found(facts) => Some(NodeWindow {
+        Ok(Some(facts)) => Some(NodeWindow {
             handle: facts.window.handle,
             top_level: facts.root.handle,
             root_owner: facts.root_owner.handle,
@@ -140,6 +140,6 @@ fn window_of<O>(event: &Event<O>) -> Option<NodeWindow> {
             thread: ThreadId::new(facts.window.thread)?,
             desktop: facts.desktop,
         }),
-        TellWindow::NoWindow | TellWindow::Failed => None,
+        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
     }
 }

@@ -20,16 +20,16 @@
 mod served;
 
 use served::{
-    Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending, focus, followed,
-    found, gave, hang, idle, kept_by, kept_by_root, missing, node_read, pong, read, told,
+    Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending, failed, focus,
+    followed, found, gave, hang, idle, kept_by, kept_by_root, missing, node_read, pong, read, told,
 };
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_model::peer::fixtures::{request, text, window_of_class};
-use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    Answer, CancelReason, FromOutpost, IdRef, Node, Outcome, OutpostAsk, OutpostResult,
+    Answer, AppFailure, CancelReason, Failure, FromOutpost, IdRef, Node, Outcome, OutpostAsk,
+    OutpostResult,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_outpost_logic_rewrite::Input;
@@ -96,6 +96,19 @@ fn an_element_is_kept_until_core_has_its_id_and_names_it_no_more() {
     assert_eq!(served.outpost.dump().ids, []);
     assert_eq!(served.release(), (vec![node.id()], vec![]));
     assert_eq!(served.did(), []);
+}
+
+/// A step whose call into the application failed is answered on the pipe
+/// with the failure's kind, which Core logs with the job that gives up
+/// (`books/dev/src/reference/crates/verbatim-model.md`, "The rewrite's messages").
+#[test]
+fn a_failed_step_is_answered_with_its_kind() {
+    let mut served = Served::new(0);
+    served.send(1, vec![focus()]);
+    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
+    let why = Failure::Call(AppFailure::TimedOut);
+    served.steps(1, vec![failed(why)]);
+    assert_eq!(served.did(), [answered(1, vec![StepOutcome::Failed(why)])]);
 }
 
 #[test]
@@ -209,9 +222,7 @@ fn a_foreground_stop_abandons_the_worker_of_a_request_withdrawn_before() {
 #[test]
 fn a_hung_window_is_reported_and_its_event_told() {
     let (mut served, node) = following();
-    let TellWindow::Found(facts) = window_of_class(NODE_WINDOW, "RICHEDIT50W") else {
-        panic!("a window's facts");
-    };
+    let facts = window_of_class(NODE_WINDOW, "RICHEDIT50W");
     let changed = EventKind::UiaTextChanged;
     // The read's answer was the first message; 63 more fit.
     for heard in 1..=70 {
@@ -443,7 +454,13 @@ fn a_second_answer_to_a_registration_is_a_defect() {
 /// one that failed may have registered some of its elements.
 #[test]
 fn a_follow_that_cannot_be_registered_ends() {
-    for error in [CallError::Gone, CallError::Failed, CallError::Refused] {
+    let failed = CallError::Failed(AppFailure::TimedOut);
+    for error in [
+        CallError::Gone,
+        failed,
+        CallError::Refused,
+        CallError::Defect,
+    ] {
         let (mut served, _) = come_to(Stage::Registers);
         let _ = served.registration(20);
         served.registered(20, Err(error));
@@ -483,7 +500,10 @@ fn a_follow_whose_opening_finds_nothing_ends_by_why() {
             Unanswered::Refused(StepRefusal::Unsupported),
             Outcome::Refused,
         ),
-        (Unanswered::Failed, Outcome::Ended),
+        (
+            Unanswered::Failed(Failure::Call(AppFailure::Unreadable)),
+            Outcome::Ended,
+        ),
         (Unanswered::Skipped, Outcome::Ended),
     ];
     for (why, outcome) in whys {

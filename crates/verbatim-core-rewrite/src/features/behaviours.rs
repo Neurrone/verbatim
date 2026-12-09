@@ -449,11 +449,11 @@ mod tests {
 
     fn read(role: Role) -> FocusRead {
         FocusRead::new(FocusReadFields {
-            name: None,
-            role: Some(role),
-            value: Some("2".to_owned()),
-            states: None,
-            description: None,
+            name: Ok(None),
+            role: Ok(Some(role)),
+            value: Ok(Some("2".to_owned())),
+            states: Ok(None),
+            description: Ok(None),
         })
     }
 

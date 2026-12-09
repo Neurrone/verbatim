@@ -7,8 +7,9 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::fixtures;
-use verbatim_model::peer::window::TellWindow;
-use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
+use verbatim_model::peer::window::WindowFacts;
+use verbatim_model::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::MsaaIds;
 use verbatim_model::tell::WindowFacet;
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
@@ -105,11 +106,11 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
 /// The application answers how many children the focus holds.
 #[track_caller]
 fn counts(rig: &mut Rig, count: u32) -> Did {
-    let values = vec![PropertyAnswer {
+    let values = vec![PropertyRead {
         id: PropertyId::ChildCount,
-        value: Some(PropertyValue::Count(count)),
+        value: Ok(Some(PropertyValue::Count(count))),
     }];
-    let read = fixtures::node_read(101, 1, PropertyValues(values));
+    let read = fixtures::node_read(101, 1, PropertyReads(values));
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     rig.answer(APP, super::answered(steps))
 }
@@ -194,7 +195,7 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
         ["ask 40 Read"]
     );
     // The application finds the object, reading nothing more of it.
-    let mut found = addressed(identified(1, 1, PropertyValues::default()), object, child);
+    let mut found = addressed(identified(1, 1, PropertyReads::default()), object, child);
     found.node = fixtures::sent(101, 1);
     let steps = vec![StepOutcome::Done(Done::Read(found))];
     assert_eq!(
@@ -212,11 +213,10 @@ fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scr
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
 }
 
-/// A tell's window, of class `class`.
-fn window(class: &str) -> TellWindow {
-    let mut facts = match fixtures::foreground(9).window {
-        TellWindow::Found(facts) => facts,
-        TellWindow::NoWindow | TellWindow::Failed => unreachable!("a foreground's window is found"),
+/// A tell's window's facts, of class `class`.
+fn window(class: &str) -> Box<WindowFacts> {
+    let Ok(Some(mut facts)) = fixtures::foreground(9).window else {
+        unreachable!("a foreground's window is found");
     };
     facts.window = WindowFacet {
         handle: WindowHandle(9),
@@ -224,20 +224,20 @@ fn window(class: &str) -> TellWindow {
         process: Some(Pid(40)),
         thread: 41,
     };
-    TellWindow::Found(facts)
+    facts
 }
 
 /// The values a UI Automation tell caches of a control's role and whether
 /// it has a text pattern.
-fn cached(role: Role, text_pattern: bool) -> PropertyValues {
-    PropertyValues(vec![
-        PropertyAnswer {
+fn cached(role: Role, text_pattern: bool) -> PropertyReads {
+    PropertyReads(vec![
+        PropertyRead {
             id: PropertyId::Role,
-            value: Some(PropertyValue::Role(role)),
+            value: Ok(Some(PropertyValue::Role(role))),
         },
-        PropertyAnswer {
+        PropertyRead {
             id: PropertyId::HasTextPattern,
-            value: Some(PropertyValue::Flag(text_pattern)),
+            value: Ok(Some(PropertyValue::Flag(text_pattern))),
         },
     ])
 }
@@ -247,20 +247,23 @@ fn a_control_outside_the_line_has_the_behaviours_its_tells_cached_values_choose(
     let rules = Rules::NONE;
     let field = cached(Role::Document, true);
     let edit = Judged::chosen([Is::EditableText].into_iter().collect());
-    assert_eq!(chosen_told(&window("RichEditD2DPT"), &field, &rules), edit);
-    assert_eq!(chosen_told(&TellWindow::NoWindow, &field, &rules), edit);
+    assert_eq!(
+        chosen_told(&Ok(Some(window("RichEditD2DPT"))), &field, &rules),
+        edit
+    );
+    assert_eq!(chosen_told(&Ok(None), &field, &rules), edit);
     let progress = cached(Role::ProgressBar, false);
     let none = Judged::chosen(Behaviours::NONE);
     assert_eq!(
-        chosen_told(&window("msctls_progress32"), &progress, &rules),
+        chosen_told(&Ok(Some(window("msctls_progress32"))), &progress, &rules),
         none
     );
     // An MSAA tell caches nothing, and a walk that failed names no window.
-    let nothing = PropertyValues::default();
-    let msaa = window("SysTreeView32");
+    let nothing = PropertyReads::default();
+    let msaa = Ok(Some(window("SysTreeView32")));
     assert_eq!(chosen_told(&msaa, &nothing, &rules), Judged::UNREAD);
     assert_eq!(
-        chosen_told(&TellWindow::Failed, &field, &rules),
+        chosen_told(&Err(NoAnswer::Failed(AppFailure::TimedOut)), &field, &rules),
         Judged::UNREAD
     );
 }
@@ -271,19 +274,19 @@ fn a_progress_bar_outside_the_line_runs_its_entries() {
     // A UI Automation progress bar's value, told with what it caches, and
     // an MSAA one's, which caches nothing: each runs every entry but a
     // behaviour's, with no read.
-    for cached in [cached(Role::ProgressBar, false), PropertyValues::default()] {
+    for cached in [cached(Role::ProgressBar, false), PropertyReads::default()] {
         let mut tell = fixtures::tell(EventKind::ValueChange, 1);
-        tell.cached = PropertyValues(
+        tell.cached = PropertyReads(
             [
                 cached.0,
-                vec![PropertyAnswer {
+                vec![PropertyRead {
                     id: PropertyId::Value,
-                    value: Some(PropertyValue::Text("50%".to_owned())),
+                    value: Ok(Some(PropertyValue::Text("50%".to_owned()))),
                 }],
             ]
             .concat(),
         );
-        tell.window = window("msctls_progress32");
+        tell.window = Ok(Some(window("msctls_progress32")));
         rig.heard(tell).nothing();
         let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
         assert_eq!(entries(&mut rig), ran);

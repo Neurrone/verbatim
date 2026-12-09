@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use verbatim_model::peer::{ThreadId, Time};
+use verbatim_model::peer::{AppFailure, ThreadId, Time};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
@@ -131,20 +131,23 @@ pub struct WorldPlatform {
     pub connections: Rc<Cell<u32>>,
 }
 
-/// A deed's answer: one the recording lacks fails, as the call would.
+/// A deed's answer: one the recording lacks is a defect of the replay,
+/// which the server's `did` already logged with its why, and which fails
+/// the replay.
 #[expect(
     clippy::map_err_ignore,
     reason = "the server's `did` already logs the missed deed with its why, which fails the replay"
 )]
 fn deed_answer(done: Result<(), Why>) -> Call<()> {
-    done.map_err(|_| CallError::Failed)
+    done.map_err(|_| CallError::Defect)
 }
 
 fn refused(refusal: &Refusal) -> CallError {
     match refusal {
         Refusal::Gone => CallError::Gone,
-        // The server logs a miss, which fails the step.
-        Refusal::Miss(_) => CallError::Failed,
+        // The server logs a miss, which fails the replay: a read the
+        // recording lacks is a defect of the replay.
+        Refusal::Miss(_) => CallError::Defect,
     }
 }
 
@@ -163,8 +166,11 @@ fn value(value: Recorded) -> Call<Value> {
         Recorded::I4s(values) => Value::I4s(values),
         Recorded::R8s(values) => Value::R8s(values.into_iter().map(|value| value.0).collect()),
         Recorded::Mixed => Value::Mixed,
-        Recorded::Element(_) | Recorded::Elements(_) | Recorded::Failed(_) => {
-            return Err(CallError::Failed);
+        // As the Windows platform decodes a failure, and reads an object
+        // where a value is read as one it cannot use.
+        Recorded::Failed(code) => return Err(CallError::Failed(AppFailure::of_code(code))),
+        Recorded::Element(_) | Recorded::Elements(_) => {
+            return Err(CallError::Failed(AppFailure::Unreadable));
         }
         Recorded::Other(kind) => panic!("a value of VARTYPE {kind} was read, and is not recorded"),
     })
@@ -342,10 +348,6 @@ impl Platform for WorldPlatform {
     }
 
     fn cached(&mut self, element: &Element, id: i32, reading: Access) -> Call<Value> {
-        const RUNTIME_ID: i32 = 30000;
-        if id == RUNTIME_ID {
-            return Ok(Value::I4s(self.runtime_id(element)?.0));
-        }
         let cache = element.cache.clone();
         if let Some(name) = named(PATTERNS, id) {
             let has = self.read(|server, now| server.cached_pattern(now, cache, name))?;
@@ -380,7 +382,9 @@ impl Platform for WorldPlatform {
             | Recorded::R8s(_)
             | Recorded::Mixed
             | Recorded::Failed(_)
-            | Recorded::Other(_)) => return value(other).and(Err(CallError::Failed)),
+            | Recorded::Other(_)) => {
+                return value(other).and(Err(CallError::Failed(AppFailure::Unreadable)));
+            }
         };
         let named = named.into_iter();
         named
@@ -419,19 +423,23 @@ impl Platform for WorldPlatform {
         found.map(|id| self.hold(id, cache)).transpose()
     }
 
-    fn document(&mut self, element: &Element) -> Call<Range> {
+    // A recording keeps an element's text only as its text was read, so a
+    // text it lacks is a miss of the recording, which fails the replay.
+    fn document(&mut self, element: &Element) -> Call<Option<Range>> {
         let id = element.id.clone();
         self.read(|server, now| server.document_range(now, id))
+            .map(Some)
     }
 
-    fn selection(&mut self, element: &Element) -> Call<Vec<Range>> {
+    fn selection(&mut self, element: &Element) -> Call<Option<Vec<Range>>> {
         let id = element.id.clone();
-        self.read(|server, now| server.selection(now, id))
+        self.read(|server, now| server.selection(now, id)).map(Some)
     }
 
-    fn visible(&mut self, element: &Element) -> Call<Vec<Range>> {
+    fn visible(&mut self, element: &Element) -> Call<Option<Vec<Range>>> {
         let id = element.id.clone();
         self.read(|server, now| server.visible_ranges(now, id))
+            .map(Some)
     }
 
     fn text(&mut self, range: &Range, length: TextLength) -> Call<Vec<u16>> {

@@ -33,7 +33,7 @@ use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
     Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
 };
-use verbatim_reader_rules_rewrite::platform::{Call, UnopenedElement, Value};
+use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement, Value};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_uia::{
@@ -43,7 +43,7 @@ use verbatim_win32::calls::{self, Charge};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 
-use crate::platform::{CallsOnly, Element, WinPlatform, uia};
+use crate::platform::{CallsOnly, Element, UIA, WinPlatform, failure};
 
 /// What an outpost's callback hands its root: an event of an element it
 /// follows under request `number`, with the facts of its nearest window.
@@ -123,10 +123,13 @@ pub struct Refusing;
 
 impl Charge for Refusing {
     fn is_dead(&self) -> bool {
+        true
+    }
+
+    fn refused(&self) {
         tracing::error!(target: DEFECT_TARGET,
             thread = std::thread::current().name().unwrap_or(""),
             "a counted call on a thread that must stay responsive was refused");
-        true
     }
 }
 
@@ -188,7 +191,7 @@ impl Of for Follow {
         change: Option<(PropertyId, Value)>,
     ) -> Result<FollowHeard, NotHeard> {
         let Self(number, window) = self;
-        let facts = acceptance(platform, window);
+        let facts = Ok(acceptance(platform, window));
         let heard = uia_heard(platform, kind, (sender, Some(window)), change)?;
         Ok(FollowHeard {
             number,
@@ -266,7 +269,14 @@ fn heard_uia<O: Of>(
     platform.end().leave();
     match delivered {
         Ok(delivered) => hearing.deliver(delivered),
-        Err(NotHeard::NoRuntimeId(error)) => {
+        // A refusal on a callback thread, which has no gate, is a defect.
+        Err(NotHeard::NoRuntimeId(CallError::Refused)) => {
+            tracing::error!(target: DEFECT_TARGET, ?kind,
+                "a read of an event's sender's runtime id was refused; the event is dropped");
+        }
+        Err(NotHeard::NoRuntimeId(
+            error @ (CallError::Gone | CallError::Failed(_) | CallError::Defect),
+        )) => {
             tracing::debug!(?kind, ?error, "an event's sender's runtime id was not read");
         }
         Err(NotHeard::NoProcess) => {
@@ -279,7 +289,19 @@ fn heard_uia<O: Of>(
             tracing::error!(target: DEFECT_TARGET, ?kind,
                 "a read of an event's cache was refused; the event is dropped");
         }
+        // Logged on the defect target where it was found.
+        Err(NotHeard::Defect) => {
+            tracing::debug!(?kind, "an event whose cache read was a defect is dropped");
+        }
     }
+}
+
+/// What a failed registration says, logged here, where the registration
+/// thread answers it (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The Windows `Platform`").
+fn registration_failed(error: &windows::core::Error) -> CallError {
+    let error = failure(UIA, error);
+    error.log_taken("a registration failed; its maker is answered");
+    error
 }
 
 /// A part that hears automation event `kind`.
@@ -402,7 +424,7 @@ pub fn register_desktop(
 ) {
     let hearing = hearing.clone();
     let reply = Reply::new(move |made: windows::core::Result<()>| {
-        answer(made.map_err(|error| uia(&error)));
+        answer(made.map_err(|error| registration_failed(&error)));
     });
     let prepare = move |_: &Mta, _: &MayBlock| {
         let parts = desktop_parts(&hearing);
@@ -437,7 +459,7 @@ pub fn register_follow(
     let reply = Reply::new(move |made: windows::core::Result<()>| {
         answer(FollowRegistered {
             number,
-            made: made.map_err(|error| uia(&error)),
+            made: made.map_err(|error| registration_failed(&error)),
         });
     });
     let prepare = move |mta: &Mta, may_block: &MayBlock| {

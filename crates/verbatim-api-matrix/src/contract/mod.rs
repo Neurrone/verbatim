@@ -27,6 +27,7 @@ use verbatim_model::peer::batch::{Done, Op, OpKind, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::ids::NamesIds;
 use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
+use verbatim_reader_rules_rewrite::platform::Abandoned;
 use verbatim_reader_rules_rewrite::run::Run;
 
 use verbatim_reader_windows::platform::{Programs, WinPlatform};
@@ -56,15 +57,19 @@ struct Contract(Arc<Mutex<Seen>>);
 impl Programs for Contract {
     type Cache = RemoteCache;
 
-    fn run_segment(platform: &mut WinPlatform<Self>, mut segment: Segment<'_, WinPlatform<Self>>) {
+    fn run_segment(
+        platform: &mut WinPlatform<Self>,
+        mut segment: Segment<'_, WinPlatform<Self>>,
+    ) -> Result<(), Abandoned> {
         let seen = Arc::clone(&platform.programs().0);
         let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
         while let Some(next) = programs::next(platform, &mut segment) {
             match next {
-                Next::Calls(place) => segment.run_calls(platform, place),
-                Next::Program(ran) => compare(platform, &mut segment, *ran, &mut seen),
+                Next::Calls(place) => segment.run_calls(platform, place)?,
+                Next::Program(ran) => compare(platform, &mut segment, *ran, &mut seen)?,
             }
         }
+        Ok(())
     }
 
     fn connects(_: WindowHandle) {}
@@ -75,7 +80,7 @@ fn compare(
     segment: &mut Segment<'_, WinPlatform<Contract>>,
     ran: Ran<Contract>,
     seen: &mut Seen,
-) {
+) -> Result<(), Abandoned> {
     let Ran {
         of,
         first,
@@ -100,16 +105,16 @@ fn compare(
                 assert_eq!(taken, Ok(()), "the calls' read answers its step");
             }
             Err(unfound) => {
-                let outcome = StepOutcome::from(unfound);
+                let why = unfound.why();
                 seen.compared.push((
                     kind(place),
-                    Err(format!("the calls found nothing: {outcome:?}")),
+                    Err(format!("the calls found nothing: {why:?}")),
                 ));
-                segment.run_calls(platform, place);
+                segment.run_calls(platform, place)?;
             }
         }
     }
-    segment.run_calls(platform, last);
+    segment.run_calls(platform, last)
 }
 
 /// Whether two ranges span the same text.
@@ -259,7 +264,7 @@ impl Reader {
         let job = Job::Steps(Run::new(request(1), None, batch(steps)));
         match self.worker.run(job).0 {
             Outcome::Ran(run) => run.finish(),
-            outcome @ (Outcome::Own(_) | Outcome::Done) => {
+            outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
                 panic!("a batch's job gave {outcome:?}")
             }
         }

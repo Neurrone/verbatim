@@ -7,10 +7,10 @@ use crate::commands::Pressed;
 use std::any::Any;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::PropertyReads;
 use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::{RequestNumber, fixtures, step};
-use verbatim_model::property::PropertyValues;
 
 use super::Did;
 use super::focus::{Held, entered, gained, held, live_said};
@@ -235,7 +235,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     item(&mut rig, watch, EventKind::NameChange).nothing();
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
-    let read = fixtures::node_read(104, 1, PropertyValues::default());
+    let read = fixtures::node_read(104, 1, PropertyReads::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
         rig.answer(APP, super::answered(steps)),
@@ -307,7 +307,7 @@ fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_aft
 /// The application answers the find of its focused node: node 104.
 #[track_caller]
 pub(super) fn found_104(rig: &mut Rig) -> Did {
-    let read = fixtures::node_read(104, 1, PropertyValues::default());
+    let read = fixtures::node_read(104, 1, PropertyReads::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     rig.answer(APP, super::answered(steps))
 }

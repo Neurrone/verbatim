@@ -6,6 +6,8 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, StepOutcome, StepRefusal, Waited};
 use verbatim_model::peer::{AbortedBy, Outcome, StepFailed, Unanswered};
 
+use super::TIMED_OUT;
+
 use super::{
     APP, Did, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_watch, plan,
     says, unheld, watches,
@@ -118,8 +120,8 @@ const UNANSWERED: [(Fails, End, Said); 14] = [
         WITHDRAWN,
     ),
     (
-        Fails::Step(StepFailed::Failed),
-        |rig| step(rig, StepOutcome::Failed),
+        Fails::Step(StepFailed::Failed(TIMED_OUT)),
+        |rig| step(rig, StepOutcome::Failed(TIMED_OUT)),
         NEXT,
     ),
     (
@@ -359,7 +361,7 @@ fn a_job_whose_waits_are_all_answered_goes_on() {
 #[test]
 fn a_job_that_never_waited_gives_up_at_no_place() {
     let mut rig = Rig::new();
-    let failed = GaveUp::from(StepFailed::Failed);
+    let failed = GaveUp::from(StepFailed::Failed(TIMED_OUT));
     rig.probe(move |_cx| async move { Err(failed) }).nothing();
     assert_eq!(
         rig.decided(),

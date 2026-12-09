@@ -24,7 +24,7 @@ use crate::arena::Names;
 use crate::platform::{CallError, Value, WindowFacts};
 
 use crate::run::Run;
-use crate::scripted::{Named, Scripted};
+use crate::scripted::{Named, Scripted, logged};
 use crate::worker::{Job, Look, Opening, Outcome};
 use verbatim_model::batch::EffectTest;
 use verbatim_model::peer::batch::{
@@ -32,7 +32,7 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::request;
 
-use verbatim_model::peer::FromOutpost;
+use verbatim_model::peer::{AppFailure, FailureCode, FromOutpost};
 
 /// The focus read with nothing asked of it.
 fn focus() -> Op {
@@ -74,7 +74,7 @@ fn kept(number: u64, window: u64) -> String {
 /// Notepad's `window`, as text.
 fn read_of(number: u64, window: u64) -> String {
     format!(
-        "NodeRead {{ node: {}, window: {}, values: PropertyValues([]) }}",
+        "NodeRead {{ node: {}, window: {}, values: PropertyReads([]) }}",
         kept(number, window),
         notepad_window(window)
     )
@@ -99,6 +99,40 @@ fn shown(read: &NodeRead) -> String {
 /// The text of a string as a platform answers it.
 fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
+}
+
+/// A walk up from a top-level window's node whose first parent read times
+/// out has nothing to go on from, so the step fails with the read: the
+/// failure is logged once, by the step's outcome, not by the walk too.
+#[test]
+fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("focused([30020])", Ok::<_, CallError>(Named("notepad")));
+    script.caches("notepad", 30020, Value::I4(30));
+    place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
+    let notepad = Ok::<_, CallError>(Named("notepad"));
+    script.then("refresh(notepad, [30020])", notepad);
+    let up = "walk(notepad, Parent, Raw, [30020])";
+    let timed_out = CallError::Failed(AppFailure::TimedOut);
+    script.then(up, Err::<Option<Named>, _>(timed_out));
+    let steps = vec![
+        read(Subject::Focus(Sealed::fixture()), Vec::new()),
+        Op::Ancestors(BatchStep::boxed(Ancestors {
+            subject: Subject::Result(StepPlace(0)),
+            set: Vec::new(),
+            until: Vec::new(),
+            depth: 8,
+            include_subject: false,
+            verdicts: Vec::new(),
+        })),
+    ];
+    let (outcomes, lines) = logged(|| reader.ask(steps));
+    let [StepOutcome::Done(Done::Read(_)), walked] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(format!("{walked:?}"), "Failed(Call(TimedOut))");
+    assert_eq!(lines, [(false, tracing::Level::DEBUG)]);
 }
 
 /// A read of the focus with its ancestors: the document's name and role,
@@ -157,17 +191,17 @@ fn a_focus_is_read_with_its_ancestors() {
     else {
         panic!("{outcomes:?}");
     };
-    let document_read = "WindowHandle(31) PropertyValues([PropertyAnswer { id: Name, value: \
-                         Some(Text(\"Text editor\")) }, PropertyAnswer { id: Role, value: \
-                         Some(Role(Document)) }])";
+    let document_read = "WindowHandle(31) PropertyReads([PropertyRead { id: Name, value: \
+                         Ok(Some(Text(\"Text editor\"))) }, PropertyRead { id: Role, value: \
+                         Ok(Some(Role(Document))) }])";
     assert_eq!(shown(document), document_read);
     assert_eq!(document.window.top_level, NOTEPAD_TOP);
     let [notepad] = above.ancestors.as_slice() else {
         panic!("{above:?}");
     };
-    let notepad_read = "WindowHandle(30) PropertyValues([PropertyAnswer { id: Name, value: \
-                        Some(Text(\"fruit - Notepad\")) }, PropertyAnswer { id: Role, value: \
-                        Some(Role(Window)) }])";
+    let notepad_read = "WindowHandle(30) PropertyReads([PropertyRead { id: Name, value: \
+                        Ok(Some(Text(\"fruit - Notepad\"))) }, PropertyRead { id: Role, value: \
+                        Ok(Some(Role(Window))) }])";
     assert_eq!(shown(notepad), notepad_read);
     let probe = "[Probe { window: WindowHandle(30), thread: 8124, answer: Provider, began_us: 0 }]";
     assert_eq!(above.end, WalkEnd::Top);
@@ -184,7 +218,7 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     focuses_document(script, true, "");
     script.then(
         "selection(document)",
-        Ok::<_, CallError>(Vec::<Named>::new()),
+        Ok::<_, CallError>(Some(Vec::<Named>::new())),
     );
     let caret = Op::Caret(BatchStep::boxed(verbatim_model::peer::batch::Caret {
         subject: Subject::Focus(Sealed::fixture()),
@@ -198,9 +232,12 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
     script.caches("document", 30040, Value::Bool(true));
     script.then(
         "selection(document)",
-        Ok::<_, CallError>(Vec::<Named>::new()),
+        Ok::<_, CallError>(Some(Vec::<Named>::new())),
     );
-    script.then("document(document)", Ok::<_, CallError>(Named("whole")));
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Some(Named("whole"))),
+    );
     script.then(
         "set_end(whole, Finish, whole, Start)",
         Ok::<_, CallError>(Named("start")),
@@ -232,8 +269,8 @@ fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
         vec![PropertyId::TextSummary],
     );
     let outcomes = reader.ask(vec![summary]);
-    let line = "PropertyValues([PropertyAnswer { id: TextSummary, value: \
-                Some(TextSummary(Line(\"one two\\r\"))) }])";
+    let line = "PropertyReads([PropertyRead { id: TextSummary, value: \
+                Ok(Some(TextSummary(Line(\"one two\\r\")))) }])";
     assert_eq!(values(&outcomes), line);
 }
 
@@ -249,8 +286,8 @@ fn the_programs_focus_is_read_through_ui_automation_with_no_hung_check() {
     script.caches("document", 30005, Value::Text("Text editor".to_owned()));
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
     let outcomes = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), set)]);
-    let read = "PropertyValues([PropertyAnswer { id: Name, value: Some(Text(\"Text editor\")) }, \
-                PropertyAnswer { id: MsaaAddress, value: None }])";
+    let read = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Text editor\"))) }, \
+                PropertyRead { id: MsaaAddress, value: Ok(None) }])";
     assert_eq!(values(&outcomes), read);
 }
 
@@ -288,16 +325,22 @@ fn an_act_past_its_due_time_fails() {
     let mut reader = Reader::new();
     reader.script().then("now()", Time(3_100_000));
     let late = reader.ask_due(vec![select(), focus()], Some(Time(3_099_999)));
-    assert_eq!(format!("{late:?}"), "[Failed, Failed]");
+    assert_eq!(format!("{late:?}"), "[Failed(PastDue), Failed(PastDue)]");
     let script = reader.script();
     script.then("now()", Time(3_100_000));
     focuses_document(script, true, "");
-    script.then("document(document)", Ok::<_, CallError>(Named("whole")));
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Some(Named("whole"))),
+    );
     script.then(
         "set_end(whole, Start, whole, Finish)",
         Ok::<_, CallError>(Named("end")),
     );
-    script.then("document(document)", Ok::<_, CallError>(Named("whole")));
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Some(Named("whole"))),
+    );
     script.then(
         "set_end(whole, Start, whole, Finish)",
         Ok::<_, CallError>(Named("end")),
@@ -308,10 +351,15 @@ fn an_act_past_its_due_time_fails() {
         Ok::<_, CallError>(Named("end")),
     );
     script.then("now()", Time(3_100_000));
-    script.then("select(end)", Err::<(), _>(CallError::Failed));
+    let denied = FailureCode::try_from(0x8007_0005_u32.cast_signed()).expect("a failure");
+    let denied = AppFailure::Code(denied);
+    script.then("select(end)", Err::<(), _>(CallError::Failed(denied)));
     focuses_document(script, false, "[30020]");
     let due = reader.ask_due(vec![select(), focus()], Some(Time(3_100_000)));
-    let answered = format!("[Failed, Done(Read({}))]", read_of(0, 31));
+    let answered = format!(
+        "[Failed(Call(Code(E_ACCESSDENIED (0x80070005)))), Done(Read({}))]",
+        read_of(0, 31)
+    );
     assert_eq!(format!("{due:?}"), answered);
 }
 
@@ -397,7 +445,10 @@ fn a_reference_to_what_is_not_kept_here_as_that_sort_is_not_there() {
     };
     let document = node(document);
     let script = reader.script();
-    script.then("document(document)", Ok::<_, CallError>(Named("whole")));
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Some(Named("whole"))),
+    );
 
     script.then(
         "set_end(whole, Finish, whole, Start)",
@@ -558,15 +609,15 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.then("field(list, Name)", Ok::<_, CallError>(name));
     script.then("object_ids(list)", at(0));
     let plain = reader.ask(vec![read(subject(Redirect::No), set())]);
-    let item = "PropertyValues([PropertyAnswer { id: Name, value: Some(Text(\"Recycle Bin\")) }, \
-                PropertyAnswer { id: MsaaAddress, value: Some(MsaaAddress(HeldIds { event: \
+    let item = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Recycle Bin\"))) }, \
+                PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { event: \
                 Some(MsaaIds { window: WindowHandle(52), object: -4, child: 1 }), held_child: 1 \
-                })) }])";
+                }))) }])";
     assert_eq!(values(&redirected), item);
-    let list = "PropertyValues([PropertyAnswer { id: Name, value: Some(Text(\"Desktop\")) }, \
-                PropertyAnswer { id: MsaaAddress, value: Some(MsaaAddress(HeldIds { event: \
+    let list = "PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text(\"Desktop\"))) }, \
+                PropertyRead { id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds { event: \
                 Some(MsaaIds { window: WindowHandle(52), object: -4, child: 0 }), held_child: 0 \
-                })) }])";
+                }))) }])";
     assert_eq!(values(&plain), list);
 }
 
@@ -868,8 +919,8 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
         .collect();
     let address = |event: &str| {
         format!(
-            "PropertyValues([PropertyAnswer {{ id: MsaaAddress, value: Some(MsaaAddress(HeldIds \
-             {{ event: {event}, held_child: 0 }})) }}])"
+            "PropertyReads([PropertyRead {{ id: MsaaAddress, value: Ok(Some(MsaaAddress(HeldIds \
+             {{ event: {event}, held_child: 0 }}))) }}])"
         )
     };
     let form_client = "Some(MsaaIds { window: WindowHandle(50), object: -4, child: 0 })";
@@ -908,7 +959,7 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     );
     script.then(
         "selection(document)",
-        Ok::<_, CallError>(vec![Named("rdocument_0_0")]),
+        Ok::<_, CallError>(Some(vec![Named("rdocument_0_0")])),
     );
     script.then(
         "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
@@ -920,7 +971,7 @@ fn the_line_at_the_caret_is_read_from_the_lines_start() {
     );
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -998,7 +1049,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     let script = reader.script();
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1065,7 +1116,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     );
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1152,7 +1203,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     let script = reader.script();
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1391,7 +1442,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let script = reader.script();
     script.then(
         "visible(screen)",
-        Ok::<_, CallError>(vec![Named("rscreen_0_24")]),
+        Ok::<_, CallError>(Some(vec![Named("rscreen_0_24")])),
     );
     script.then(
         "set_end(rscreen_0_24, Finish, rscreen_0_24, Finish)",
@@ -1399,7 +1450,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     );
     script.then(
         "document(screen)",
-        Ok::<_, CallError>(Named("rscreen_0_24")),
+        Ok::<_, CallError>(Some(Named("rscreen_0_24"))),
     );
     script.then(
         "set_end(rscreen_0_24, Finish, rscreen_0_24, Start)",
@@ -1430,7 +1481,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let script = reader.script();
     script.then(
         "visible(screen)",
-        Ok::<_, CallError>(vec![Named("rscreen_0_36")]),
+        Ok::<_, CallError>(Some(vec![Named("rscreen_0_36")])),
     );
     script.then(
         "set_end(rscreen_0_36, Finish, rscreen_0_36, Finish)",
@@ -1438,7 +1489,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     );
     script.then(
         "document(screen)",
-        Ok::<_, CallError>(Named("rscreen_0_36")),
+        Ok::<_, CallError>(Some(Named("rscreen_0_36"))),
     );
     script.then(
         "set_end(rscreen_0_36, Finish, rscreen_0_36, Start)",
@@ -1484,7 +1535,7 @@ fn conditions_calls(script: &mut Scripted) {
     focuses_document(script, false, "");
     script.then(
         "selection(document)",
-        Ok::<_, CallError>(vec![Named("rdocument_0_0")]),
+        Ok::<_, CallError>(Some(vec![Named("rdocument_0_0")])),
     );
     script.then(
         "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
@@ -1496,7 +1547,7 @@ fn conditions_calls(script: &mut Scripted) {
     );
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1517,7 +1568,7 @@ fn conditions_calls(script: &mut Scripted) {
     focuses_document(script, false, "");
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1525,7 +1576,7 @@ fn conditions_calls(script: &mut Scripted) {
     );
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Start, rdocument_0_20, Finish)",
@@ -1538,7 +1589,7 @@ fn conditions_calls(script: &mut Scripted) {
     focuses_document(script, false, "");
     script.then(
         "selection(document)",
-        Ok::<_, CallError>(vec![Named("rdocument_0_0")]),
+        Ok::<_, CallError>(Some(vec![Named("rdocument_0_0")])),
     );
     script.then(
         "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
@@ -1550,7 +1601,7 @@ fn conditions_calls(script: &mut Scripted) {
     );
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1568,7 +1619,7 @@ fn conditions_calls(script: &mut Scripted) {
     focuses_document(script, false, "");
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Start, rdocument_0_20, Finish)",
@@ -1576,7 +1627,7 @@ fn conditions_calls(script: &mut Scripted) {
     );
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1630,7 +1681,7 @@ fn a_step_is_skipped_for_its_condition_alone() {
     focuses_document(script, true, "");
     script.then(
         "selection(document)",
-        Ok::<_, CallError>(vec![Named("rdocument_0_0")]),
+        Ok::<_, CallError>(Some(vec![Named("rdocument_0_0")])),
     );
     script.then(
         "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
@@ -1642,7 +1693,7 @@ fn a_step_is_skipped_for_its_condition_alone() {
     );
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1729,7 +1780,7 @@ fn a_watch_that_finds_no_caret_goes_on_looking() {
     );
     script.then(
         "selection(document)",
-        Ok::<_, CallError>(vec![Named("rdocument_8_8")]),
+        Ok::<_, CallError>(Some(vec![Named("rdocument_8_8")])),
     );
     script.then(
         "compare(rdocument_8_8, Finish, rdocument_8_8, Start)",
@@ -1741,7 +1792,7 @@ fn a_watch_that_finds_no_caret_goes_on_looking() {
     );
     script.then(
         "document(document)",
-        Ok::<_, CallError>(Named("rdocument_0_20")),
+        Ok::<_, CallError>(Some(Named("rdocument_0_20"))),
     );
     script.then(
         "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
@@ -1785,21 +1836,28 @@ fn a_watch_that_finds_no_caret_goes_on_looking() {
     let wait = Op::WaitForCaret(BatchStep::boxed(WaitForCaret { subject, wait }));
     let batch = Batch::new(vec![wait]).expect("a well-formed batch");
     let run = Run::new(request(2), None, batch);
-    let no_caret = || Ok::<_, CallError>(Vec::<Named>::new());
+    let no_caret = || Ok::<_, CallError>(Some(Vec::<Named>::new()));
     reader.script().then("selection(document)", no_caret());
     let look = |last| Look { word: false, last };
-    let run = reader.worker.look(run, look(false), &Names::new());
+    let Outcome::<_, FromOutpost>::Ran(run) = reader.worker.look(run, look(false), &Names::new())
+    else {
+        panic!("the look ran");
+    };
     assert!(reader.worker.platform.done());
     assert_eq!(run.place(), 0, "it goes on looking");
     reader.script().then("selection(document)", no_caret());
-    let run = reader.worker.look(run, look(true), &Names::new());
+    let Outcome::<_, FromOutpost>::Ran(run) = reader.worker.look(run, look(true), &Names::new())
+    else {
+        panic!("the look ran");
+    };
     assert!(reader.worker.platform.done());
     assert_eq!(format!("{:?}", run.finish()), "[Done(WaitForCaret(Bound))]");
 }
 
 /// A step that fails partway, its walk finding a node gone, releases what
 /// it had kept: the window's pane and the nodes it read before. One whose
-/// walk ends keeps them.
+/// walk ends keeps them. One whose walk is refused, its worker abandoned,
+/// stops the run and releases them too.
 #[test]
 fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let options = || {
@@ -1913,7 +1971,30 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     );
     let outcomes = reader.ask(vec![options()]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
-
+    assert_eq!(reader.worker.kept(), 0);
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then(
+        "window_element(34, [30020])",
+        Ok::<_, CallError>(Named("pane")),
+    );
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
+    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
+    script.then("program(8120)", notepad());
+    script.then("desktop()", Some(WindowHandle(10)));
+    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
+    script.then(
+        "walk(pane, FirstChild, Control, [30020])",
+        Ok::<_, CallError>(Some(Named("save"))),
+    );
+    script.then(
+        "walk(save, Next, Control, [30020])",
+        Err::<Option<Named>, _>(CallError::Refused),
+    );
+    let outcome = reader.outcome(vec![options()], None);
+    assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
     assert_eq!(reader.worker.kept(), 0);
 }
 

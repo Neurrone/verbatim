@@ -71,7 +71,16 @@ step or an event's element, which can fail either way; Core's `NeverSent` for
 `Cx::blocking`. Each converts into `GaveUp`, which only `From` builds and
 every job returns. A job that gives up with `?` says nothing and its key
 goes, as at any job's end. The reducer logs `Decision::GaveUp` with the job's
-name, where it last waited and the reason.
+name, where it last waited and the reason, a failed step's kind included.
+
+A property read that failed reaches Core as `Err(AppFailure)`, already
+logged by the reader that took it. Core keeps the `Result` in what it holds
+(`FocusRead`'s fields, a tell's cached values and changed value) and empties
+a failure only through `OrEmpty::or_empty`, so that a failed read is spoken
+as an empty one, as NVDA's getters empty a failed read.
+A keyboard
+focus check with no answer is not taken as no focus, and a provider read
+whose probe failed is malformed, since a reader never sends one.
 
 ## The queue
 

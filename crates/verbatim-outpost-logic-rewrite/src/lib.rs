@@ -43,7 +43,9 @@ use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, OutpostAsks};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
-use verbatim_reader_rules_rewrite::worker::{Job, OpenedFollow, Opening, Outcome, OutpostJob};
+use verbatim_reader_rules_rewrite::worker::{
+    Completed, Job, OpenedFollow, Opening, Outcome, OutpostJob,
+};
 
 use self::watch::Watch;
 
@@ -361,7 +363,15 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 let why = match outcome {
                     Unanswered::Refused(_) => Ending::Refused,
                     Unanswered::NotThere(_) => Ending::NotThere,
-                    Unanswered::Failed | Unanswered::Skipped => Ending::Ended,
+                    // The worker logged the failure as it took it.
+                    Unanswered::Failed(_) | Unanswered::Skipped => Ending::Ended,
+                    // A live worker's gate is never dead, and an abandoned
+                    // worker's opening is dropped by the crew.
+                    Unanswered::Abandoned => {
+                        let refused = "a live worker's opening of a follow was refused";
+                        self.reader.effect(Effect::Defect(refused));
+                        Ending::Ended
+                    }
                 };
                 self.reader.end(number, why);
             }
@@ -412,10 +422,10 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         }
     }
 
-    fn completed(&mut self, outcome: Outcome<E, FromOutpost>, now: Time) {
+    fn completed(&mut self, outcome: Completed<E, FromOutpost>, now: Time) {
         match outcome {
-            Outcome::Own(opened) => self.opened(opened),
-            Outcome::Ran(run) => match self.requests.remove(&run.number) {
+            Completed::Own(opened) => self.opened(opened),
+            Completed::Ran(run) => match self.requests.remove(&run.number) {
                 // The key has shown no effect yet.
                 Some(Request::Looking(watch, step)) if run.place() == step => {
                     let number = run.number;
@@ -424,7 +434,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 }
                 _ => self.advance(run, now),
             },
-            Outcome::Done => {}
+            Completed::Done => {}
         }
     }
 
@@ -438,7 +448,9 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             (Follow::Registering, Ok(())) => *follow = Follow::Registered,
             (
                 Follow::Registering,
-                Err(CallError::Gone | CallError::Failed | CallError::Refused),
+                Err(
+                    CallError::Gone | CallError::Failed(_) | CallError::Refused | CallError::Defect,
+                ),
             ) => self.end_follow(number),
             // One answer per registration, given while it is made.
             (Follow::Opening | Follow::Registered | Follow::Unheard, _) => {

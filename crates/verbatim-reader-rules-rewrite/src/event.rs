@@ -8,19 +8,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::window::{TellWindow, WindowFacts};
 use verbatim_model::peer::{
-    Id, MergeKey, Merged, NodeWindow, ProcessKey, Program, ProgramOf, ServedBy, Tell, Time, Told,
+    AppFailure, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey, Program,
+    ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
 };
-use verbatim_model::property::{
-    Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
-};
+use verbatim_model::property::{Number, PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
-use verbatim_model::tell::{Payload, Read, Relation, WindowFacet};
+use verbatim_model::tell::{Relation, WindowFacet};
 use verbatim_model::{Pid, Role, WindowHandle};
 
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
 use crate::platform::{
-    Access, Ancestor, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
+    Access, Ancestor, Call, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
 };
 use crate::values::{self, Unread, uia};
 
@@ -51,7 +50,7 @@ pub struct About {
     /// Its window, if that was hung then.
     pub hung: Option<Box<WindowFacts>>,
     /// The properties its kind caches.
-    pub cached: PropertyValues,
+    pub cached: PropertyReads,
     /// What its kind brings beyond them.
     pub payload: Payload,
 }
@@ -96,7 +95,7 @@ impl About {
         let facts = self.hung.clone()?;
         let about = Self {
             kind: EventKind::HungWindow,
-            cached: PropertyValues::default(),
+            cached: PropertyReads::default(),
             payload: Payload::None,
             ..self.clone()
         };
@@ -105,7 +104,7 @@ impl About {
             object: 0,
             child: 0,
         });
-        Some(about.tell(process, window, TellWindow::Found(facts)))
+        Some(about.tell(process, window, Ok(Some(facts))))
     }
 }
 
@@ -230,18 +229,26 @@ pub fn uia_heard<P: Platform>(
         .map_err(NotHeard::NoRuntimeId)?;
     let window = values::own_window(platform, &sender);
     let nearest = nearest.or(window);
+    // A process that cannot be read is none: the event is not heard.
     let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().map(Pid),
-        _ => None,
+        Ok(
+            Value::Absent
+            | Value::Bool(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed,
+        ) => None,
+        Err(error) => {
+            error.log_taken("an event's process read is no process");
+            None
+        }
     };
-    let cached =
-        values::read_element(platform, &sender, nearest, &cached).map_err(
-            |unread| match unread {
-                Unread::Gone => NotHeard::Gone,
-                Unread::Refused => NotHeard::Refused,
-            },
-        )?;
+    let cached = values::read_element(platform, &sender, nearest, &cached).map_err(not_heard)?;
     let payload = change.map(|change| property_changed(platform, (&sender, nearest), change));
+    let payload = payload.transpose()?;
     let about =
         stamped(platform, kind, (process, window), cached, payload).ok_or(NotHeard::NoProcess)?;
     // Put on its way only once it is heard, so that no path drops it in
@@ -268,32 +275,52 @@ pub enum NotHeard {
     /// A read of its cache was refused, which a callback's reads never are:
     /// a defect.
     Refused,
+    /// A read of its cache broke the reader's own rule, logged on the
+    /// defect target where it was found.
+    Defect,
+}
+
+/// Why an event whose sender's cache could not be read is not heard.
+const fn not_heard(unread: Unread) -> NotHeard {
+    match unread {
+        Unread::Gone => NotHeard::Gone,
+        Unread::Refused => NotHeard::Refused,
+        Unread::Defect => NotHeard::Defect,
+    }
 }
 
 /// A changed property with its new value. Core's states are made of several
 /// properties, so theirs comes from the event's cache. Whether there are
 /// suggestions is a call, which Core asks for.
+///
+/// # Errors
+///
+/// [`NotHeard`] when the states read from the sender's cache could not be
+/// read, as the event's own read of that cache drops it: a window read with
+/// it gone (`Gone`), a refusal or a defect.
 fn property_changed<P: Platform>(
     platform: &mut P,
     (sender, nearest): (&P::Element, Option<WindowHandle>),
     (property, value): (PropertyId, Value),
-) -> Payload {
+) -> Result<Payload, NotHeard> {
     let value = match value {
+        // A failed property keeps its kind, logged as it was read.
         _ if property == PropertyId::States => {
-            let states = values::read_element(platform, sender, nearest, &[property]);
-            states.ok().and_then(|mut states| states.0.pop()?.value)
+            let mut states =
+                values::read_element(platform, sender, nearest, &[property]).map_err(not_heard)?;
+            states.0.pop().map_or(Ok(None), |states| states.value)
         }
-        Value::Text(text) if !text.is_empty() => Some(PropertyValue::Text(text)),
-        Value::R8(number) => Some(PropertyValue::Number(Number(number))),
+        Value::Text(text) if !text.is_empty() => Ok(Some(PropertyValue::Text(text))),
+        Value::R8(number) => Ok(Some(PropertyValue::Number(Number(number)))),
         Value::Absent
         | Value::Bool(_)
         | Value::I4(_)
         | Value::Text(_)
         | Value::I4s(_)
         | Value::R8s(_)
-        | Value::Mixed => None,
+        | Value::Mixed => Ok(None),
     };
-    Payload::PropertyChanged { property, value }
+    Ok(Payload::PropertyChanged { property, value })
 }
 
 /// What a `WinEvent` callback posts for an event of `kind` naming `ids`, its
@@ -314,7 +341,7 @@ pub fn win_heard<P: Platform>(
     };
     let front = Front::read(platform);
     let object = Object::Msaa(Box::new(Msaa { ids, window, front }));
-    let cached = PropertyValues::default();
+    let cached = PropertyReads::default();
     let about = stamped(platform, kind, (None, Some(handle)), cached, None)?;
     Some(Heard { about, object })
 }
@@ -329,16 +356,13 @@ fn stamped<P: Platform>(
     platform: &mut P,
     kind: EventKind,
     (process, window): (Option<Pid>, Option<WindowHandle>),
-    cached: PropertyValues,
+    cached: PropertyReads,
     payload: Option<Payload>,
 ) -> Option<About> {
     let process = process.or_else(|| platform.window(window?)?.process)?;
     let program = platform.program(process);
     let hung = window.filter(|window| platform.hung(*window));
-    let hung = hung.and_then(|window| match acceptance(platform, window) {
-        TellWindow::Found(facts) => Some(facts),
-        TellWindow::NoWindow | TellWindow::Failed => None,
-    });
+    let hung = hung.and_then(|window| acceptance(platform, window));
     Some(About {
         kind,
         process,
@@ -379,9 +403,9 @@ pub struct CheckedEvent<E> {
     /// The probe of its window that stands, when its class does not say.
     pub probe: Option<Probe>,
     /// Whether it has the keyboard focus, when read.
-    pub keyboard_focus: Option<Read<bool>>,
+    pub keyboard_focus: Option<Result<bool, NoAnswer>>,
     /// Whether each kept element still has it.
-    pub kept: Vec<(Id, Read<bool>)>,
+    pub kept: Vec<(Id, Result<bool, NoAnswer>)>,
 }
 
 /// A checked event's element, with the nearest window the same check found
@@ -437,7 +461,7 @@ impl<E: Clone> EventCheck<E> {
         let mut found = CheckedEvent {
             element: CheckedElement::Unplaced(UnopenedElement::of::<P>(element.clone())),
             programs: Programs::new(),
-            window: TellWindow::NoWindow,
+            window: Ok(None),
             about: about.clone(),
             runtime_id,
             probe: None,
@@ -448,11 +472,12 @@ impl<E: Clone> EventCheck<E> {
             Ok(Some(window)) => window,
             Ok(None) => return found,
             // NVDA's notification handler takes a failed walk as no window.
-            Err(CallError::Gone | CallError::Failed | CallError::Refused) if notification => {
+            Err(error) if notification => {
+                let _ = error.into_message("a notification's walk to its window is no window");
                 return found;
             }
-            Err(CallError::Gone | CallError::Failed | CallError::Refused) => {
-                found.window = TellWindow::Failed;
+            Err(error) => {
+                found.window = Err(error.into_message("the walk to the event's window"));
                 return found;
             }
         };
@@ -467,7 +492,7 @@ impl<E: Clone> EventCheck<E> {
             });
             found.kept = kept.collect();
         }
-        found.window = acceptance(platform, window);
+        found.window = Ok(acceptance(platform, window));
         // The event's process was read as it was stamped.
         let mut reads = AnswerPrograms::seeded(about.process, about.program.clone());
         let placed = place(platform, &mut reads, window).ok();
@@ -491,11 +516,11 @@ fn focus_reads<P: Platform>(
     element: &P::Element,
     found: &mut CheckedEvent<P::Element>,
 ) {
-    let cached = |id| {
-        about
-            .cached
-            .answer(id)
-            .and_then(|answer| answer.value.as_ref())
+    // A cached value whose read failed is none, as NVDA's getters empty a
+    // failed read; the failure was logged as it was read.
+    let cached = |id| match &about.cached.answer(id)?.value {
+        Ok(value) => value.as_ref(),
+        Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)) => None,
     };
     let is = |role| cached(PropertyId::Role) == Some(&PropertyValue::Role(role));
     let class =
@@ -503,12 +528,11 @@ fn focus_reads<P: Platform>(
     let unnamed = cached(PropertyId::Name).is_none();
     if is(Role::MenuItem) && class("NetUITWMenuItem") && unnamed {
         let sibling = platform.walk(element, Walk::Previous, &Condition::Raw, &[]);
-        let sibling = match sibling {
-            Ok(sibling) => Read::Answered(sibling.is_some()),
-            Err(CallError::Gone | CallError::Failed | CallError::Refused) => Read::Failed,
-        };
+        let sibling = sibling
+            .map(|sibling| sibling.is_some())
+            .map_err(|error| error.into_message("a placeholder's sibling read"));
         // NVDA's placeholder, whose focus is allowed with no read.
-        if sibling != Read::Answered(true) {
+        if sibling != Ok(true) {
             return;
         }
     }
@@ -517,10 +541,11 @@ fn focus_reads<P: Platform>(
         let parent = values::parent_automation_id(platform, element);
         let answers = &mut found.about.cached.0;
         answers.retain(|answer| answer.id != PropertyId::ParentAutomationId);
-        answers.push(PropertyAnswer {
+        answers.push(PropertyRead {
             id: PropertyId::ParentAutomationId,
-            // As NVDA's, a parent that cannot be read is no switcher.
-            value: parent.ok().flatten().map(PropertyValue::Text),
+            // Core takes a parent whose read failed as none, as NVDA's is
+            // no switcher.
+            value: parent_reading(parent),
         });
     }
     found.keyboard_focus = Some(has_focus(platform, element));
@@ -546,10 +571,31 @@ fn standing_probe<P: Platform>(
     probe(platform, window).ok()
 }
 
-fn has_focus<P: Platform>(platform: &mut P, element: &P::Element) -> Read<bool> {
+/// The parent's automation id as the tell carries it: a failed read keeps
+/// its kind. A parent gone has no id, so the item is no task switcher's, as
+/// an element whose parent cannot be made has none. A refusal, which an
+/// event's check never meets, and a defect are logged on the defect target
+/// and sent as none: a checked event is always told, since its check runs
+/// once its event was heard, so it has no way to be dropped.
+fn parent_reading(parent: Call<Option<String>>) -> Reading {
+    match parent {
+        Ok(id) => Ok(id.map(PropertyValue::Text)),
+        Err(error) => match error.into_message("a parent's automation id read") {
+            NoAnswer::Failed(why) => Err(why),
+            NoAnswer::Gone | NoAnswer::Defect => Ok(None),
+        },
+    }
+}
+
+fn has_focus<P: Platform>(platform: &mut P, element: &P::Element) -> Result<bool, NoAnswer> {
     match platform.current(element, uia::HAS_KEYBOARD_FOCUS, Access::Plain) {
-        Ok(Value::Bool(focused)) => Read::Answered(focused),
-        _ => Read::Failed,
+        Ok(Value::Bool(focused)) => Ok(focused),
+        Ok(other) => {
+            let why = AppFailure::Unreadable;
+            tracing::debug!(?other, ?why, "a keyboard focus read answered no Boolean");
+            Err(NoAnswer::Failed(why))
+        }
+        Err(error) => Err(error.into_message("a keyboard focus read")),
     }
 }
 
@@ -579,16 +625,13 @@ pub fn named_window<P: Platform>(
         Some(window) if !ends || platform.window(window).is_some() => window,
         _ => platform.desktop()?,
     };
-    Some((window, acceptance(platform, window)))
+    Some((window, Ok(acceptance(platform, window))))
 }
 
 /// The facts Core's acceptance test judges a window by, from calls to
 /// Windows alone. A window that does not exist is none.
-pub fn acceptance<P: Platform>(platform: &mut P, window: WindowHandle) -> TellWindow {
-    let facts = facts(platform, window);
-    facts.map_or(TellWindow::NoWindow, |facts| {
-        TellWindow::Found(Box::new(facts))
-    })
+pub fn acceptance<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<Box<WindowFacts>> {
+    facts(platform, window).map(Box::new)
 }
 
 fn facts<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<WindowFacts> {
@@ -620,4 +663,115 @@ fn facts<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<WindowFa
     };
     front.judge(&mut facts);
     Some(facts)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use tracing::Level;
+    use verbatim_model::Pid;
+    use verbatim_model::event_kind::EventKind;
+    use verbatim_model::peer::{AppFailure, NoAnswer, Payload, PropertyReads, Time};
+    use verbatim_model::property::RuntimeId;
+
+    use super::{About, CheckedEvent, EventCheck, has_focus};
+    use crate::arena::Names;
+    use crate::platform::{CallError, UnopenedElement, Value};
+    use crate::scripted::{MayBlock, Named, Scripted, logged};
+    use crate::values::uia;
+
+    /// The check of a focus on "sender", which is no window, whose walk up
+    /// to its nearest window answers `walk`; of a notification when
+    /// `notification`.
+    fn checked(notification: bool, walk: Result<Option<Named>, CallError>) -> CheckedEvent<Named> {
+        let mut script = Scripted::new();
+        script.caches("sender", uia::NATIVE_WINDOW, Value::Absent);
+        let call = "walk(sender, Normalize, Not(Property(30020, I4(0))), [30020])";
+        script.then(call, walk);
+        let (kind, payload) = if notification {
+            let payload = Payload::Notification {
+                kind: verbatim_model::NotificationKind::Other,
+                processing: verbatim_model::NotificationProcessing::All,
+                text: String::new(),
+                activity: String::new(),
+            };
+            (EventKind::UiaNotification, payload)
+        } else {
+            (EventKind::UiaFocus, Payload::None)
+        };
+        let check = EventCheck {
+            about: About {
+                kind,
+                process: Pid(8120),
+                program: None,
+                at: Time(0),
+                hung: None,
+                cached: PropertyReads::default(),
+                payload,
+            },
+            element: UnopenedElement::of::<Scripted>(Named("sender")),
+            runtime_id: RuntimeId(vec![42, 1]),
+            probes: BTreeMap::new(),
+        };
+        let found = check.run(&mut script, &Names::new(), &MayBlock);
+        assert!(script.done(), "{script:?}");
+        found
+    }
+
+    /// A walk to the event's window that failed is sent with why, logged
+    /// once where the check takes it: a failure at debug, and a refusal,
+    /// which an event's check never meets, as a defect. A notification's is
+    /// no window, as NVDA's handler takes it, logged the same.
+    #[test]
+    fn a_failed_walk_to_the_events_window_is_sent_with_why() {
+        let timed_out = || Err(CallError::Failed(AppFailure::TimedOut));
+        let (found, lines) = logged(|| checked(false, timed_out()));
+        assert_eq!(found.window, Err(NoAnswer::Failed(AppFailure::TimedOut)));
+        assert_eq!(lines, [(false, Level::DEBUG)]);
+        let (found, lines) = logged(|| checked(false, Err(CallError::Refused)));
+        assert_eq!(found.window, Err(NoAnswer::Defect));
+        assert_eq!(lines, [(true, Level::ERROR)]);
+        let (found, lines) = logged(|| checked(true, timed_out()));
+        assert_eq!(found.window, Ok(None));
+        assert_eq!(lines, [(false, Level::DEBUG)]);
+        let (found, lines) = logged(|| checked(false, Ok(None)));
+        assert_eq!(found.window, Ok(None));
+        assert_eq!(lines, []);
+    }
+
+    /// A keyboard focus read that answers no Boolean is unreadable; one that
+    /// failed keeps its kind; a refusal is a defect. Each is logged once.
+    #[test]
+    fn a_keyboard_focus_read_with_no_answer_says_why() {
+        let call = format!("current(sender, {}, Plain)", uia::HAS_KEYBOARD_FOCUS);
+        let debug = vec![(false, Level::DEBUG)];
+        let cases = [
+            (Ok(Value::Bool(true)), Ok(true), Vec::new()),
+            (
+                Ok(Value::I4(1)),
+                Err(NoAnswer::Failed(AppFailure::Unreadable)),
+                debug.clone(),
+            ),
+            (
+                Err(CallError::Failed(AppFailure::TimedOut)),
+                Err(NoAnswer::Failed(AppFailure::TimedOut)),
+                debug,
+            ),
+            (Err(CallError::Gone), Err(NoAnswer::Gone), Vec::new()),
+            (
+                Err(CallError::Refused),
+                Err(NoAnswer::Defect),
+                vec![(true, Level::ERROR)],
+            ),
+        ];
+        for (answer, expected, expected_lines) in cases {
+            let mut script = Scripted::new();
+            script.then(call.clone(), answer);
+            let (focused, lines) = logged(|| has_focus(&mut script, &Named("sender")));
+            assert_eq!(focused, expected);
+            assert_eq!(lines, expected_lines, "{expected:?}");
+            assert!(script.done(), "{script:?}");
+        }
+    }
 }

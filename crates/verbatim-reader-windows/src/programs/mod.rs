@@ -31,7 +31,7 @@ use verbatim_model::peer::batch::{self, Batch, Op, Point, Subject, When};
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::text_range_unit;
 use verbatim_reader_rules_rewrite::execute::{Imported, Raw, Segment};
-use verbatim_reader_rules_rewrite::platform::{Platform as _, RangeUnit};
+use verbatim_reader_rules_rewrite::platform::{Abandoned, Platform as _, RangeUnit};
 use verbatim_reader_rules_rewrite::values::Object;
 use verbatim_uia_rops::{Error, Import, ProgramCache};
 
@@ -46,13 +46,17 @@ pub struct Remote;
 impl Programs for Remote {
     type Cache = RemoteCache;
 
-    fn run_segment(platform: &mut WinPlatform<Self>, mut segment: Segment<'_, WinPlatform<Self>>) {
+    fn run_segment(
+        platform: &mut WinPlatform<Self>,
+        mut segment: Segment<'_, WinPlatform<Self>>,
+    ) -> Result<(), Abandoned> {
         while let Some(next) = next(platform, &mut segment) {
             match next {
-                Next::Calls(place) => segment.run_calls(platform, place),
-                Next::Program(ran) => answer(platform, &mut segment, *ran),
+                Next::Calls(place) => segment.run_calls(platform, place)?,
+                Next::Program(ran) => answer(platform, &mut segment, *ran)?,
             }
         }
+        Ok(())
     }
 
     /// An outpost connects to its own application.
@@ -143,11 +147,15 @@ pub fn next<M: Programs<Cache = RemoteCache>>(
 /// that a program failed to read. Reads that do not parse, a defect of the
 /// program's plan, answer no step: the defect is logged and every step the
 /// program took runs by calls.
+///
+/// # Errors
+///
+/// [`Abandoned`] when a call was refused, which stops the run.
 pub fn answer<M: Programs>(
     platform: &mut WinPlatform<M>,
     segment: &mut Segment<'_, WinPlatform<M>>,
     ran: Ran<M>,
-) {
+) -> Result<(), Abandoned> {
     let Ran {
         of,
         first,
@@ -166,14 +174,17 @@ pub fn answer<M: Programs>(
     }
     // A `Select` the failed program ran is made again, accepted as rare
     // (the crate guide's "Remote programs") (Claude, 2026-12-07).
-    segment.run_calls(platform, last);
+    segment.run_calls(platform, last)
 }
 
 /// Logs that a program failed and its steps run by calls, unless the call
-/// gate stopped it, which stops the calls as well.
+/// gate stopped it, which stops the calls as well: the gate's `E_ABORT`
+/// on a thread whose gate is dead, since an application may answer one
+/// itself (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The Windows `Platform`").
 fn fell_back(window: WindowHandle, error: &Error) {
     if let Error::Execute(error) = error
         && verbatim_win32::calls::is_abandoned(error)
+        && verbatim_win32::calls::abandoned()
     {
         return;
     }
