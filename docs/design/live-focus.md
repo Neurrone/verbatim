@@ -7,11 +7,12 @@ A design for these items of `docs/roadmap/skeleton.md`, and the Core work the jo
 - "Event acceptance as NVDA";
 - from "The slice's foundation": the foreground record, the last queued focus, and focus speech itself, with the speech of the presentable ancestors the focus enters (Dickson, 2026-12-09);
 - "Out-of-turn input as NVDA";
+- from "The slice's foundation": a fact one record owns and other code keeps is handed out only as `AsOf<Owner, T>` (Dickson, 2026-12-10), section 6.10;
 - the redesign of Core's jobs and queue as NVDA's pump, [the jobs and pump design](jobs-and-pump.md): NVDA's pump and limiter as the unsorted events and a pump job, the drain as a wait, the timed wait and delayed work, the caret key's wait run from Core, the outpost watch's removal and the listener's #3831 move, and the porting guide's update (Dickson, 2026-12-09).
 
 Where the jobs and pump design states a mechanism at length, this design names its section rather than repeat it.
 
-Classic edit text through window messages is not in scope. Every NVDA citation is to the pinned commit under `nvda/source/`. Every claim about Verbatim's code was checked with a grep at the stated file and line on 2026-12-09.
+Classic edit text through window messages is not in scope. Every NVDA citation is to the pinned commit under `nvda/source/`. Every claim about Verbatim's code was checked with a grep at the stated file and line on 2026-12-09, and those of section 6.10 on 2026-12-10.
 
 Terms:
 
@@ -24,7 +25,7 @@ Terms:
 
 1. Acceptance becomes a pure function, `should_accept`, in a new `machinery/acceptance.rs`. It ports `shouldAcceptEvent` (`eventHandler.py` 481 to 599) rule for rule. It is judged where NVDA judges it: a UI Automation event's at the arrival, from the facts the listener read at delivery, as NVDA's UI Automation thread judges it before its queue point; an MSAA event's at the drain, from window facts Core's shell reads then, as NVDA's `pumpAll` judges each event in turn ([jobs and pump](jobs-and-pump.md), "Window facts read at the drain, as NVDA"). The window facts become one parsed type whose misses are variants.
 2. `LastQueuedFocus` is the reducer's bookkeeping in `Queue`, written as a focus joins the queue, as `queueEvent` writes `lastQueuedFocusObject`. A UI Automation focus is judged at the arrival in NVDA's order, the repeat test included, and joins at once. MSAA focus and foreground tells enter the unsorted events, NVDA's limiter; the drain judges them at a pump, newest first, with the calls NVDA makes there, and queues the one it chooses ([jobs and pump](jobs-and-pump.md), "The design: the drain as a wait of the running job").
-3. `Foreground` holds NVDA's foreground object. Only the focus commit's foreground steps write it, when the focus difference level is at most 1 (`eventHandler.py` 402 to 413): read the object in front, store it, then cut speech as `event_foreground` does (`NVDAObjects/__init__.py` 1382 to 1388). The commit's stale-speech judge keeps the foreground object's speech (`isForegroundObject`, `eventHandler.py` 237 to 239).
+3. `Foreground` holds NVDA's foreground object. Only the focus commit's foreground steps write it, when the focus difference level is at most 1 (`eventHandler.py` 402 to 413): read the object in front, store it, then cut speech as `event_foreground` does (`NVDAObjects/__init__.py` 1382 to 1388). The commit's stale-speech judge keeps the foreground object's speech (`isForegroundObject`, `eventHandler.py` 240 to 242).
 4. Focus speech is ported as `getObjectPropertiesSpeech` (`speech/speech.py` 693 to 841), `_objectSpeech_calculateAllowedProps` (937 to 1022), `getPropertiesSpeech` (2013 to 2223) and `processAndLabelStates` (`controlTypes/processAndLabelStates.py`). `announcement::speak` then says what today it only remembers. `FocusRead` and `ControlRead` gain the keyboard shortcut, the position in set, the set size and the level.
 5. Out-of-turn input: the key's cut as a queued job is built already. What this design adds:
    - A desktop switch is handled by the drain in its place among the MSAA events and joins at the front of the line, as NVDA handles it inside `pumpAll`. Its job ports `processDesktopSwitchWinEvent` (`IAccessibleHandler/__init__.py` 791 to 813). One drained during a caret key's wait ends that wait and says no unit, by Dickson's ruling (2026-12-03, upheld 2026-12-09).
@@ -32,8 +33,9 @@ Terms:
 6. The presentable ancestors the focus enters are spoken, as NVDA's `event_focusEntered` speaks each with `isPresentableFocusAncestor` (`NVDAObjects/__init__.py` 1358 to 1363, 1164 to 1178, `presentationType` 909 to 979, with the UI Automation and MSAA overrides). The ancestors' read gains UI Automation's content and control flags (`IsContent`, built) and one new MSAA window fact, whether the window has a system menu (section 6.7).
 7. NVDA's pump is ported whole ([jobs and pump](jobs-and-pump.md), "The design: the drain as a wait of the running job"): the unsorted events with NVDA's limiter, a pump asked immediately for a focus, a key or a key's speech cut and within 10 ms otherwise, a pump job that drains them, and `cx.drain(Only | Flush)` for every `processPendingEvents` caller. So NVDA's newest-first choice among one pump's focus and foreground events, with its fallback to the next older, is made as NVDA makes it, and no per-feature replacement rule, `Told` version or `drop_entry` is built.
 8. Core gains NVDA's waits ([jobs and pump](jobs-and-pump.md), "NVDA's waits, ported as written"): `cx.sleep` on a high-resolution timer, `cx.now`, `cx.queue_after(delay, job)`: after the delay, the job joins the back of Core's queue and runs in turn, as NVDA's `core.callLater` (today's `due_in`, renamed); and `cx.run_ahead_after(delay, job)`: after the delay, the job runs as soon as no job is running, ahead of everything waiting, and inside a drain, as NVDA's `wx.CallLater`; all approved, the names too (Dickson, 2026-12-09). The caret key's wait becomes `_hasCaretMoved` line for line in Core, one read of the caret through the outpost per pass, and the outpost's watch is removed. The listener's foreground hold goes: #3831's deferral moves into the drain. The porting guide then maps each NVDA pattern to its Core form ([jobs and pump](jobs-and-pump.md), "The porting guide's update").
+9. A fact the focus record owns and other code keeps, across a wait or in another record, is an `AsOf<Focus, T>`: the value stamped with the focus's `Generation<Focus>`, made and opened only by the focus's record module, `machinery/focus/record.rs`, which holds no job, with no equality. A job judges it only through `Cx::is`, NVDA's `obj == api.getFocusObject()`, which holds again once the same object is committed again, or `Cx::still`, unchanged since, each recorded as a read. The last queued focus and the foreground object hand out no value at all: their readers judge through the records' own methods at the moment of deciding. So a stale focus cannot be compared as the current one, nor opened outside its record; what the types leave open is listed with the check that catches each (section 6.10, "What the types cannot stop").
 
-Size against NVDA's lines for the same behaviour: NVDA's code is about 1,215 lines:
+Size against NVDA's lines for the same behaviour: NVDA's code is about 1,227 lines:
 
 - `shouldAcceptEvent`: 119 lines.
 - The UIA focus handler up to its queue point: 85.
@@ -48,10 +50,11 @@ Size against NVDA's lines for the same behaviour: NVDA's code is about 1,215 lin
 - `presentationType`, `isPresentableFocusAncestor` and its overrides in the non-web classes, `event_focusEntered` and `doPreGainFocus`'s loop: 125.
 - the focus half of `pumpAll` and the limiter's focus rules: 40.
 - `_setInitialFocus` and `_handleUserDesktop`: 20.
+- `NVDAObject.__eq__`, `__ne__` and `__hash__`, the comparison every kept object is judged by (`NVDAObjects/__init__.py` 397 to 411): 12. The `_isEqual` overrides behind it are ported by the built `Identity::is` and left out of both counts.
 
-Beside these, the jobs and pump design's NVDA lines: about 520 for the limiter, `pumpAll`, the core pump, `processPendingEvents`, the fake focus, menu start and desktop switch, the foreground deferral and `_hasCaretMoved`, less the focus half of `pumpAll` counted above, so about 1,715 in all, before the `objectWithFocus` chain: with it (`objectWithFocus`, the window's `kwargsFromSuper` focus arm, the MSAA `accFocus` loop and the `Desktop` overlay, about 50), about 1,765.
+Beside these, the jobs and pump design's NVDA lines: about 520 for the limiter, `pumpAll`, the core pump, `processPendingEvents`, the fake focus, menu start and desktop switch, the foreground deferral and `_hasCaretMoved`, less the focus half of `pumpAll` counted above, so about 1,727 in all, before the `objectWithFocus` chain: with it (`objectWithFocus`, the window's `kwargsFromSuper` focus arm, the MSAA `accFocus` loop and the `Desktop` overlay, about 50), about 1,777.
 
-The rewrite's code is estimated at about 1,970 lines without tests, counting what it removes (`LastAccepted` with `drops` and `repeats`, about 90 lines) against what it adds:
+The rewrite's code is estimated at about 2,135 lines without tests, counting what it removes (`LastAccepted` with `drops` and `repeats`, about 90 lines) against what it adds:
 
 - acceptance: 170;
 - the UI Automation arrival chain and `LastQueuedFocus`: 120;
@@ -67,9 +70,10 @@ The rewrite's code is estimated at about 1,970 lines without tests, counting wha
 - presentable ancestors: 160, with the outpost's system menu read;
 - the pump, the unsorted events, the drain and the acceptance work: about 420 net in Core ([jobs and pump](jobs-and-pump.md), "Latency, wake-ups, calls and size");
 - `cx.sleep`, `cx.now`, the high-resolution timer and `cx.run_ahead_after`: about 120;
-- the caret job: about 110, less what the outpost loses with its watch.
+- the caret job: about 110, less what the outpost loses with its watch;
+- kept facts as `AsOf` (section 6.10), about 165: `as_of.rs`, with `Owner`, `Generation`, `AsOf`, the two judging traits, `Judging` and the `Debug` and `Clone` impls, about 60; seven stamped kinds (`Handled`, `Found`, `Place`, `Held`, `WatchPump`, `NodeWindow`, `Announced`), each with its stamp where the record makes it and its opening where the record judges it, about 6 lines each, about 45; `JudgesIs` for two kinds and `JudgesStill` for four, about 20; `Cx::is` and `Cx::still` recorded as reads, about 30; `Focus::mark` at the Say, about 15; less `FocusGeneration` and its comparisons, about 5. Moving the record into `focus/record.rs` moves lines and adds none. Apart from Core, the sealing check's two rules and their tests add about 40 lines to `xtask/src/sealing.rs`.
 
-That is about 1.1 times NVDA's lines (1,970 against 1,765). Left out of both counts: the tests; the reused machinery (`cx.ask`, `focus_of`, the shell works); NVDA's app modules and the `Dialog` item. The figure is a figure to report, not a gate.
+That is about 1.20 times NVDA's lines (2,135 against 1,777). Left out of both counts: the tests; the reused machinery (`cx.ask`, `focus_of`, the shell works); NVDA's app modules and the `Dialog` item. The figure is a figure to report, not a gate.
 
 ## 2. Rules that apply
 
@@ -93,6 +97,7 @@ That is about 1.1 times NVDA's lines (1,970 against 1,765). Left out of both cou
   - `focus-context.md`: "Window announcement on switching applications", approved 2026-11-08 and 2026-10-30.
   - `focus-announcement.md`: "Focus announcement content and property order" and "Text on focus", both pending.
   - `text.md`: "A caret show is tested for acceptance as a location change is", pending.
+- The roadmap item `AsOf` (`docs/roadmap/skeleton.md`, "The slice's foundation", Dickson, 2026-12-10): a fact one record owns and other code keeps is handed out only as `AsOf<Owner, T>`, made only by the owner's private generation field and with no `==`, judged only by asking the owner when deciding (`is` or `still`), for the committed focus and its line, the foreground, the last queued focus, the navigator once built, and an application's run; values used within one step stay plain. ADR 0006's one owner per fact, and CLAUDE.md's "The principles in code" (a copy of a fact another record owns, judged later; a late result kept by a record that does not own its subject), are the rules it makes a type keep.
 - Dickson's: a new batch step, or a new kind of request or reply, and which process runs which work.
 - Dickson's rulings on this design (2026-12-09), each checked against the jobs and pump design in section 10:
   - a foreground that reaches the arrival empties an unrelated last queued focus, so a return is always spoken (D2, option (b));
@@ -213,7 +218,7 @@ Coalescing: `pumpAll` runs only the newest valid focus or foreground of one pump
   - Then `focusEntered` for the ancestors from the difference level (414 to 418), then the event's own `gainFocus`.
 - `cancelSpeech` stops say-all first (`speech/speech.py` 217 to 233).
 - Readers of the foreground object in NVDA's core:
-  - `isForegroundObject` (`eventHandler.py` 237 to 239);
+  - `isForegroundObject` (`eventHandler.py` 240 to 242);
   - the title command, report status line and others in `globalCommands.py`, which are product-phase commands;
   - the watchdog's recovery (`watchdog.py`), which is not ported.
 
@@ -343,6 +348,7 @@ Tests and scenarios that covered the old code are mapped in section 8.
 - C2, both repeat tests judge the last queued focus, as NVDA does: the UI Automation one at the arrival, the MSAA one at the drain. This replaces the focus idioms' "Last queued focus against the focus executed" (Claude, 2026-12-05), whose trap (a focus refused after it was remembered) cannot arise: every judgement NVDA makes before its queue point is made before `LastQueuedFocus` is written, at the arrival or the drain, so only a focus NVDA would queue is written. With no reader left, `LastAccepted` is removed, and ADR 0003's "readers' last focus" and its 2026-11-13 ruling are carried by `LastQueuedFocus` through D2. `docs/porting/state.md` 69, which names `LastAccepted` as a third fact both tests judge, is rewritten by step 8 to say the last queued focus is the fact both tests judge.
 - C4, changes to the rewrite design's approved queue plan (`docs/design/rewrite/design.md`, item 7): those of [jobs and pump](jobs-and-pump.md), "What it changes in the approved rules" and "States added and removed". In short: rule 7's back of the line gains two front-placed joiners, the pump job and a desktop switch; a round begins only at a pump; "only a command pumps" becomes a drain in two forms; the approved waits gain the drain and the sleep; the planned caps, menu slot and mouse rule are replaced by NVDA's limiter on the unsorted events. The per-feature alternative (a `FocusFrom` tag, MSAA replacement through `Kind::replaces`, `Told` and `Queue::drop_entry`) is not built.
 - C5, D1's change: an MSAA focus's call-based judgements move from its job's turn to the drain (Dickson, 2026-12-09).
+- C6, kept facts (Claude, 2026-12-10, under the roadmap item of Dickson, 2026-12-10). The state plan's "Shared shapes" gains `AsOf<O, T>` and `Generation<O>`, and its rules gain the roadmap item's: a fact a record owns and other code keeps, across a wait or in another record, leaves the record only as an `AsOf` stamped by it; values used within one step stay plain, read through `cx.read` so the world-change check judges them, and each record's plain getters are listed and narrowed (section 6.10). An owner's fields, `Owner` impl and `Seal` live in one record module that holds no job. The focus record moves to `machinery/focus/record.rs`; its `FocusGeneration` becomes `Generation<Focus>`, and its kept values become `AsOf<Focus, _>`. The state plan's "Focus speech" paragraph is rewritten so an utterance's subject is an `AsOf<Focus, Announced>`, marked at every Say and judged by `Focus::expired`; the speech module's `Subject` is renamed `Announced`, the name `focus.rs` already imports it by, since the model's `Subject` names a step's subject. The links' record of one `PeerGeneration`, `Generation` (`machinery/links.rs` 911 to 925), is renamed `GenerationRecord`, so that it and `Generation<O>` are not two types of one name.
 - C3, the window facts (`crates/verbatim-model/src/peer/window.rs`) are reshaped so that no relation exists without the window it relates to (section 6.1). This is a change to a message between Core and the listener. It adds no kind of message, so it is Claude's, recorded in the protocol's design. The tell's facts serve a UI Automation event's acceptance, a tell's routing and the callback's drops; an MSAA event's acceptance judges the drain's own reads ([jobs and pump](jobs-and-pump.md), "The design: the drain as a wait of the running job").
 
 ## 6. The design
@@ -426,7 +432,7 @@ Per kind, in NVDA's order:
 
   The listener keeps nothing of its own for a token beyond what Core holds, so the token in `LastQueuedFocus` joins the held view. Excel's `shouldAllowDuplicateUIAFocusEvent` is a `TODO(port)` for the extensions phase.
 - Every MSAA tell, `MsaaFocus`, `Foreground`, `DesktopSwitch` and the generic kinds: `Unsorted`, after the callback's drops the listener already makes (`crates/verbatim-listener-logic-rewrite/src/lib.rs` 218 to 232, `ShellForeground` included), and, for a `Foreground`, D2's emptying below. Its acceptance, the menu bar and SDM rules, the class that says UI Automation, the foreground rules, the repeat and `shouldAllowIAccessibleFocusEvent` are the drain's (section 6.8), judged against the last queued focus as it stands at the drain, as NVDA's `pumpAll` judges them.
-- Every `Foreground` tell that reaches the arrival, before it enters the unsorted events, empties the last queued focus when its window is unrelated to it: neither the last queued focus's root window nor a window it names. This keeps Dickson's approved difference that a return is always spoken (`docs/parity/focus-events.md`, "Duplicate focus suppression", second bullet, 2026-11-02) under change C2. Dickson ruled it so (2026-12-09, D2). A drain reads the last queued focus afresh before each candidate's repeat test ([jobs and pump](jobs-and-pump.md), "Tests"), so an emptying that arrives while a drain's ask is out applies to the candidates judged after it.
+- Every `Foreground` tell that reaches the arrival, before it enters the unsorted events, empties the last queued focus when its window is unrelated to it: neither the last queued focus's root window nor a window it names. This keeps Dickson's approved difference that a return is always spoken (`docs/parity/focus-events.md`, "Duplicate focus suppression", second bullet, 2026-11-02) under change C2. Dickson ruled it so (2026-12-09, D2). A drain judges each candidate through `LastQueuedFocus`'s own methods at that candidate's turn, and the record hands out no value it could keep (section 6.10), so an emptying that arrives while a drain's ask is out applies to the candidates judged after it ([jobs and pump](jobs-and-pump.md), "Tests").
 - Only the listener's tells take these arms. A follow's tell (`Teller::Follow`, `reducer.rs` 1011 and 1135 to 1140) is routed to its watch before `judge_arrival` and keeps its kind; it never enters the unsorted events or writes `LastQueuedFocus`.
 - Every UI Automation kind other than the focus: acceptance; `Event` when accepted, `Dropped` otherwise.
 
@@ -445,6 +451,7 @@ pub(crate) enum RootWindow { Known(WindowHandle), Unknown }    // Unknown: the t
 - `Object` holds the object's `Identity`, whose MSAA arm carries the event ids and `held_child`, the object's own child id after the drain's read and list redirect, which NVDA's repeat test judges (`isDuplicateIAccessibleEvent`, `NVDAObjects/IAccessible/__init__.py` 863 to 872: never a repeat when the queued object's own child id is above 0). The built `Identity::repeats` judges exactly that (`crates/verbatim-model/src/peer/identity.rs` 128 to 136). A foreground the drain queues holds its window object's identity, child 0.
 - `CaretTarget` (`Takes`, `Ignores(UiaWordDocument)`, `Ignores(IAccessible2)`) is the fact NVDA's caret redirect judges of its last queued focus, recorded at the join ([jobs and pump](jobs-and-pump.md), "The caret redirect's exclusions, judged where NVDA judges them").
 - The reducer is the one writer: as a UI Automation focus joins at its arrival; as a `Drained::Focus` joins at the drain's hand-over; as the desktop return's focus and the startup focus join (sections 6.6 and 6.9), since NVDA's `_handleUserDesktop` and `_setInitialFocus` each queue `gainFocus` (`IAccessibleHandler/__init__.py` 809 to 813; `core.py` 422 to 435); at D2's emptying; and at the listener's end, which sets a value of that generation to `None`, so no record names an ended generation's id (the state plan, "Invariants no type holds").
+- It and its methods live in `machinery/queue/last_focus.rs`, the one module that reaches its fields; the drain, `machinery/drain.rs`, is not that module. Its readers judge it only through its methods, each made at the moment of deciding: `uia_repeat(&Checked)` at the arrival, `repeated_by(&Identity)`, `drops_foreground(window, ids)`, `always_allowed(..)`, `caret_target()` and `redirect(caret)` at the drain, `is_set()` at the startup job's turn, and the held view's token. No method returns the value or a copy of it, so no reader can keep it across a wait (section 6.10).
 - No `Told` version is built: with the limiter ported, an MSAA event waiting in the unsorted events is outside the record, as in NVDA's limiter, so one value is NVDA's record.
 - The state plan's planned `Told { token, place, role, since: Fence }` carried the old Core's identity check and menu rule. Neither has a reader, so they are dropped from the plan.
 - A focus refused at the arrival or at the drain never counts as waiting: it makes no entry, so `Queue::focus_waits` never sees it. This is NVDA's `isPendingEvents("gainFocus")`, which counts only queued events (`eventHandler.py` 90 to 106).
@@ -485,7 +492,7 @@ The commit's foreground steps, in `commit_and_run`, after `Core::commit` and its
 
 This replaces `commit_and_run`'s cut when the walk met nothing (`focus.rs` 2101 to 2110), which stands in for the same cut on the same condition: the cut now comes after the stale drop and the foreground read, as NVDA's does.
 
-`Core::expired` keeps an utterance whose subject `is` the foreground object's identity. It judges against `Foreground` as it stands before the steps, as NVDA's removal runs before `setForegroundObject`.
+`Core::expired` keeps an utterance whose subject is the foreground object, judged by the record's one method, `Foreground::is(&Identity)`, NVDA's `isForegroundObject` (`eventHandler.py` 240 to 242: `is` or `==`). The record hands out no value (section 6.10). It judges against `Foreground` as it stands before the steps, as NVDA's removal runs before `setForegroundObject`.
 
 Its reader for this phase is `Core::expired` alone. Open for change 5: the hook view's integrity part needs the program in front. Its two candidates are this record's `window.program` (NVDA's foreground object, which changes only at a focus) and the window in front that each tell carries (`facts.foreground`). Change 5's design chooses, with its own facts table; this design does not.
 
@@ -627,6 +634,180 @@ Cost: once per Core start, one shell work, at most one outpost launch for the pr
 
 Tests (rig): no focus tell before readiness, so the startup job reads the focus and Core says ready; a focus tell first, so the job ends with nothing read; no foreground window, so the desktop window's thread is read and "Desktop window" is committed by `PlainAnswerer`; a ghost in front, the plain window; a foreground thread naming a focus window, that window's program asked, not the foreground's; an MSAA window's `accFocus` followed to its end and stopping on a repeat; the desktop return taking the same routine. Each first shown failing with its arm removed. End to end: every recorded run starts through it.
 
+### 6.10 Kept facts: `AsOf` (`machinery/as_of.rs`)
+
+The bug this makes unwritable: code keeps a fact another record owns, across a wait or in a record of its own, and later judges the kept value as if it were current, such as an old focus taken for the focus now. NVDA keeps object references and compares them with `==` (`NVDAObject.__eq__`, `NVDAObjects/__init__.py` 397 to 411, with `_isEqual` in `NVDAObjects/IAccessible/__init__.py` 906 to 950, `NVDAObjects/UIA/__init__.py` 1615 to 1620 and `NVDAObjects/window/__init__.py` 187 to 188) when it decides. Its handlers' `self is api.getFocusObject()` is the same `==`, since NVDA hands an event the focus's own instance whenever the event's object equals it (`IAccessibleHandler/__init__.py` 678 to 681; `UIAHandler/__init__.py` 808 to 818). Verbatim keeps values, not objects, so the rule is a type, and the module that may judge it is one small file per owner.
+
+```rust
+// machinery/as_of.rs
+/// A record of Core's that owns a fact other code keeps. Its `Seal` is a
+/// struct with a private field, made only in the owner's record module.
+pub trait Owner: Sized { type Seal; }
+
+/// The owner's count of its writes of the fact: one private field of the
+/// owner, and the stamp in every `AsOf` it makes.
+pub struct Generation<O: Owner> { number: NonZeroU64, owner: PhantomData<fn() -> O> }
+impl<O: Owner> Generation<O> {
+    pub(crate) fn first(_: &O::Seal) -> Self;
+    pub(crate) fn bump(&mut self, _: &O::Seal);   // at every write of the fact; `checked_add(1).expect(..)`
+    pub(crate) fn stamp<T>(&self, value: T, _: &O::Seal) -> AsOf<O, T>;
+    pub(crate) fn still<T>(&self, kept: &AsOf<O, T>, _: &O::Seal) -> bool;
+}
+
+/// A value of the fact `O` owns, as of one of its generations.
+pub struct AsOf<O: Owner, T> { value: T, at: Generation<O> }
+impl<O: Owner, T> AsOf<O, T> {
+    pub(crate) fn open(&self, _: &O::Seal) -> &T;
+}
+
+/// What `Cx::is` asks: whether a kept value is the owner's current one.
+/// Implemented only for the `T` that carry an identity. `Judging` is made
+/// only in `machinery/cx.rs`, so only `Cx::is` calls it.
+pub(crate) trait JudgesIs<T>: Owner { fn record(core: &Core) -> &Self; fn is(&self, kept: &AsOf<Self, T>, _: &Judging) -> bool; }
+/// What `Cx::still` asks: whether the owner has written nothing since.
+pub(crate) trait JudgesStill<T>: Owner { fn record(core: &Core) -> &Self; fn still(&self, kept: &AsOf<Self, T>, _: &Judging) -> bool; }
+```
+
+#### Who can make, open and judge one
+
+- Each owner's fields, its `Owner` impl and its `Seal` live in one record module, which holds the record and its named transitions and no job: `machinery/focus/record.rs` for `Focus` (moved out of `machinery/focus.rs`, which keeps the focus job, the walk, `pumped_watch`, `reattach`'s job, `commit_and_run`, `Core::commit` and the `Cx` methods, and so cannot stamp, open or bump); `machinery/queue/last_focus.rs` for `LastQueuedFocus`; `machinery/foreground.rs` for `Foreground`, whose steps run in `commit_and_run`, not there. The drain is `machinery/drain.rs`, in none of them.
+- Made by the compiler's privacy: a `Seal`'s field is private to its record module, so only that module makes one. `stamp`, `open`, `first`, `bump` and the owner's `still` all take it, so only the record module stamps, reads or judges a kept value. `Judging`'s field is private to `machinery/cx.rs`, so a `JudgesIs` or `JudgesStill` method is called only by `Cx::is` and `Cx::still`: `cx.read_for(.., |core, kept| core.focus().is(kept, ..))` does not compile, and there is one way to judge.
+- Kept by an xtask rule, `cargo xtask ci`'s sealing check (`xtask/src/sealing.rs`), since privacy stops a value being made but not a module that holds one lending it: only a record module names its own `Seal` type or `<O as Owner>::Seal`, and only `machinery/cx.rs` and the record modules name `Judging`. Its test, in the style of the `KeptNode` rule's (`xtask/src/sealing.rs` 634 to 673), runs it over a tree broken on purpose, `focus.rs` naming `record::Seal` in a function's signature, and shows it failing.
+- Derives (Claude, 2026-12-10): `Debug` on both; `Clone` on `AsOf` when `T` is `Clone`, written by hand since `O` is not, as a clone carries the same stamp and is judged the same way (`FocusHandle` is cloned today, `machinery/focus.rs` 1367). No `PartialEq`, `Eq`, `Hash`, `Ord` or `PartialOrd`, so two kept values are never compared or keyed without the owner; no `Copy`, `Default`, `Deref`, `From` or `Serialize`. `Generation` has no `Clone`: `stamp` copies the number inside `as_of.rs`.
+- `AsOf`'s `Debug` prints the owner and the kind of `T` only, never the generation or an identity (Claude, 2026-12-10). So `format!("{kept:?}")` cannot serve as a key or a comparison, and a read whose answer is an `AsOf` finds the same text before and after a wait, so the world-change check never logs a job for keeping one (`machinery/reads.rs` 29 to 41, 55 to 58): the keeper is judged where it decides, by `Cx::is` or `Cx::still`, which are recorded. Dumps lose nothing they use: the rig's focus dump prints the owner's own `Generation` (`tests/focus.rs` 45), and the control report prints the commit's number from the record.
+- `Send` when `T` is (Claude, 2026-12-10). Core's records hold `NotSend` so no record leaves `cx.read` (`crates/verbatim-core-rewrite/src/lib.rs` 72 to 80); a kept value is the opposite case, made to leave the record, and a waiting job that keeps one must be `Send` to show it holds no `Cx` (`machinery/queue.rs` 91 to 95; `machinery/focus.rs` 2189 to 2198, which asserts `FocusHandle` is `Send`). Sending is not the hazard; comparing without the owner is, and that has no path.
+- `bump`'s overflow is an `expect`, "a 64-bit count of commits is not exhausted within a run" (one commit a microsecond would take about 580,000 years), in place of today's `saturating_add` (`focus.rs` 763), since a saturated count would make a stale value `still`.
+
+#### The two judgements, and the one way to ask
+
+- `is`: the owner compares the kept value's identity with its current value, NVDA's `obj == api.getFocusObject()`. It holds after the same object is committed again, as NVDA's `==` does, and after the focus left the object and came back to it.
+- `still`: no write of the fact since the stamp. It serves a value that means something only in the version it came from, such as a place in one commit's line.
+
+`is` needs the owner to hold identity and the kept value to carry it; generations cannot answer it (Claude, 2026-12-10). Equal generations imply `is`, but not the reverse: every commit bumps the generation, the same object committed again included, so a count cannot tell "committed again" or "left and came back" from "another object". The focus's line entries already hold each control's `Identity`, so `Focus::is` is `still`, or else the kept identity `Identity::is` the committed focus's (`crates/verbatim-model/src/peer/identity.rs` 89 to 117). A kept value with no identity, which nothing tells from another, is `is` only while `still`. `Identity::is` answers "no" for an MSAA object reached by other ids, where NVDA's `_isEqual` would call the object; that limit is the built `Identity::is`'s.
+
+Meaning per `T` for the focus (Claude, 2026-12-10), with seven stamped kinds:
+
+| `T` | What it holds | `JudgesIs` | `JudgesStill` |
+|---|---|---|---|
+| `Handled` (in `FocusHandle`) | the focus's identity, and its node if found | yes: the committed focus is that control | yes |
+| `Found` (in `FocusNode`) | the focus's identity and node | yes, as `Handled` | yes |
+| `Place` (in `AncestorNode`) | an entry's place in one commit's line | no: a place has no identity, so `cx.is(&ancestor)` does not compile | yes |
+| `Held` | the held line's stopping points, for a walk | no | no: judged only inside `Focus::commit` |
+| `WatchPump` | the watch's mark before the narrow pump | no | yes |
+| `NodeWindow` | the detached commit's window, for the reattach job | no | no: judged only inside `Focus::reattach` |
+| `Announced` | a focus utterance's control | no | no: judged only inside `Focus::expired` and `Focus::mark`, by NVDA's whole validity test |
+
+`Cx::is` and `Cx::still` return a `bool` and are recorded as reads, keyed by their call site (`#[track_caller]`), so the world-change check logs a job that acts on an answer after a wait without asking again (Claude, 2026-12-10). This is the one way, not a non-async `cx.when_is(&kept, |cx| ..)`: a closure does not close the hole, since what it sets in a captured variable outlives it, and a recorded read is the check every other read of Core's records already has.
+
+#### Owners in this build
+
+- The committed focus: `Focus`'s one `generation: Generation<Focus>` field, outside `Now`, replaces the per-variant `FocusGeneration` (`machinery/focus.rs` 84, 97, 329 to 330). It is bumped where `next` mints a number today (757 to 764): at each commit and at a reattach. A detach writes no new focus and keeps the line, so it bumps nothing, as today's `Detached` keeps its commit's number.
+- The last queued focus and the foreground object hand out no value: every reader judges through the record's own methods at the moment of deciding (sections 6.2 and 6.4). Each gains a `Generation` and a stamp with its first reader that keeps it, which this build has none of: a decision for Dickson (section 10).
+- The navigator, when it is built, judged by `is` (NVDA's `obj != api.getNavigatorObject()`, `review.py` 175).
+- An application's run: no code keeps an `Application` record's fact across a wait (`Applications` is read only by `runs()` for the listener's watch, `machinery/applications.rs` 15 to 27). It becomes an owner with its first such reader, the app modules of the extensions phase, whose NVDA comparisons are `self.appModule != api.getFocusObject().appModule` (`NVDAObjects/UIA/__init__.py` 2542). `ProcessRun` is Windows' identity of a run, not a fact of Core's, and keeps its `==`.
+
+#### Where a kept fact is judged later
+
+From this design's text, the jobs and pump design's, and a grep of `crates/verbatim-core-rewrite/src/machinery` and `src/features` for `Generation`, `identity`, `last_focus`, `.of`, `== of`, `held_generation` and the focus record's public methods (2026-12-10):
+
+| Where | Owner, and the module that judges | The kept fact | Judgement | NVDA |
+|---|---|---|---|---|
+| The UI Automation repeat test, at the arrival | `LastQueuedFocus`, `queue/last_focus.rs` | none: the reducer judges its own record in the arrival's step | `uia_repeat`, at once | `UIAHandler/__init__.py` 902 to 922 |
+| The MSAA repeat test, in the drain | `LastQueuedFocus`, `queue/last_focus.rs` | none: judged per candidate after that candidate's asks | `repeated_by`, at once | `IAccessibleHandler/__init__.py` 772 to 778; `NVDAObjects/IAccessible/__init__.py` 863 to 872 |
+| The foreground rules, in the drain | `LastQueuedFocus` | none | `drops_foreground`, at once | `IAccessibleHandler/__init__.py` 843 to 865 |
+| The limiter's always-allowed objects, at the flush | `LastQueuedFocus` | none | `always_allowed`, at once | `IAccessibleHandler/__init__.py` 1025 to 1031 |
+| The caret redirect, in the drain | `LastQueuedFocus` | none: `redirect` makes the caret event about its object, as `processGenericWinEvent` makes the event on it; the object is then the event's own data | `caret_target`, at once; at the event's turn its object is judged against the committed focus as every event's is | `IAccessibleHandler/__init__.py` 634 to 667; `NVDAObjects/__init__.py` 1425, `self is api.getFocusObject()`, an `==` after 678 to 681 |
+| D2's emptying, at a foreground's arrival | `LastQueuedFocus` | none: the reducer writes its own record | | |
+| The startup focus job, at its turn | `LastQueuedFocus` | none | `is_set`, at once | `core.py` 427 |
+| Dropping stale speech, at a commit | `Focus`, `focus/record.rs`, which asks `Foreground::is` | each focus utterance's subject, `AsOf<Focus, Announced>`, from its Say to its end, in `core.utterances` | `Focus::expired`: the control `is` the focus or an ancestor, or the foreground object, or the kept menu item | `eventHandler.py` 208 to 218, with 229 to 232 (`==`), 237 to 238 (`in`, so `==`) and 240 to 242 |
+| Speech at the Say (`Cx::say_about`) | `Focus`, `focus/record.rs` | the handler's `On::Focus` handle, from the event's turn across the handler's waits | `Focus::mark`: the speech is always marked with its subject, since a handle names a control that was committed and announced; if the subject is already stale by `expired`'s test, the speech is dropped at the Say and logged | `eventHandler.py` 196 to 206: an object announced while it was the focus keeps `wasGainFocusObj` set on it (204), so `previouslyHadFocus` (234 to 235) holds for it after; the speech manager drops an utterance whose command is cancelled as it reaches it (`speech/manager.py` 501) |
+| A handler's reads of its control's line entry (`presented_at`, `behaviours_at`, `reported`, `machinery/what.rs` 566, 574, 616) | `Focus`, `focus/record.rs` | the place its handle or `AncestorNode` names | `still`, inside `Focus::entry`; the three become `cx.read_for` reads, so they are recorded | none: NVDA holds the object; the reshape's own |
+| A result kept for the focus (`Cx::call_focus`, then `keep_for`) | `Focus`, `focus/record.rs` | the asked node's stamp | `Focus::keep`: `still` and `Live`, in the step of the ask, since a ticket is kept before the job waits (`lib.rs` 174 to 186) | the slot it lands in is the next row |
+| A late result in the committed focus's slot, the fake focus's due among them | `Focus`, its own record | not kept outside: the ticket is in the committed focus | `is`, by the commit's own rule: the same object committed again keeps the slots (`machinery/focus.rs` 822 to 848) | `IAccessibleHandler/__init__.py` 992, `oldFocus is not api.getFocusObject()`, an `==` after 678 to 681 |
+| The caret job | `Focus` | `on`, the focus at the press (Dickson, 2026-11-13), across every pass | none for its asks, as NVDA's script asks `self` at each retry; each pass judges the queue's `command_waits` and `focus_waits` at once; its review write is `still`, below | `editableText.py` 94 to 137 |
+| The review write (`Cx::review_to`) | `Focus`, `focus/record.rs` | the focus the range or the unset position was made for | `still` | `review.py` 175 compares with `==`; `still` gives the same result here, since every commit starts the review position unset (`tests/review.rs` 67) and a range is anchored in the reader's text under one commit's node (`machinery/text.rs` 1 to 4; `machinery/focus.rs` 166 to 171) |
+| A queued focus's walk | `Focus`, `focus/record.rs` | the held line, `AsOf<Focus, Held>`, from the walk's start across its asks to the commit | `Focus::commit` refuses a stale one, and the walk starts again | NVDA's walk makes no wait (`api.py` 98 to 147); the reshape's own |
+| The narrow pump of the committed focus's watch | `Focus` | the walk's mark, `AsOf<Focus, WatchPump>` | `cx.still` | ADR 0003's narrow ordering rule; no NVDA line |
+| The reattach job | `Focus`, `focus/record.rs` | the detached commit, `AsOf<Focus, NodeWindow>`, across the read of the program's focus | `Focus::reattach`: `still`, then the read compared with the committed focus by `Identity::is` | none: the rewrite's own |
+| Say-all's node, `KeptNode` (`FocusNode::keep`, `focus.rs` 1541; `features/say_all.rs` 35, 44, 52) | none | a node with no stamp, read whatever is focused since | not converted: say-all never judges its node as the focus, as NVDA's `_TextReader` holds its object and never compares it with the focus (`speech/sayAll.py` 217 to 417). Only `FocusNode::keep` makes one, by the sealing check's `KeptNode` rule (`xtask/src/sealing.rs` 20 to 22, 357 to 400) | `speech/sayAll.py` 217 to 417 |
+| The settings' hold, `Hold::Held { names, say_all }` (`machinery/settings.rs` 471 to 486) | `Settings` | the program names of the line before the focus entered Verbatim's own program | not converted: it records that past line on purpose and is never judged as the focus now; only `Settings::committed`, called by `Core::commit` in the commit's own step, writes it | |
+| A drained foreground's focus | | none: it skips the repeat test | | `IAccessibleHandler/__init__.py` 893 |
+| The desktop return's due | the input desktop's record | none of the focus: no commit cancels it | | `IAccessibleHandler/__init__.py` 809 to 813 |
+| An application's run | `Applications` | none in this build | `is`, with its first reader | `NVDAObjects/UIA/__init__.py` 2542 |
+| The navigator | its record, once built | its object | `is` | `review.py` 175 |
+
+The focus record's methods that return a plain value, each decided (Claude, 2026-12-10), under the roadmap item's rule that values used within one step stay plain:
+
+| Method | Today | Decided |
+|---|---|---|
+| `Focus::report()` (`focus.rs` 722 to 741; `Committed::Live(u64, ..)`, with `PartialEq`, 230 to 237), read for the control report (`reducer.rs` 754) | `pub` | renamed `control_report`, `pub(in crate::machinery)`, and the sealing check allows its call only in `machinery/reducer.rs`, so no job keeps the number |
+| `Focus::window()` (413) | `pub`, a borrow | `pub(in crate::machinery)`: its one reader is the reducer's half-second check (`reducer/check.rs` 117), in its own step; a borrow cannot leave `cx.read`, which takes `'static` answers |
+| `Focus::composed()` (530) | `pub`, a borrow | kept: read by `features::focus_text` in the step that publishes the hook's filter (`features.rs` 180 to 184); a borrow cannot leave `cx.read` |
+| `Focus::review()` (921 to 935) | `pub`, a stamped node and a plain `Review` | `#[cfg(any(test, feature = "sim"))]`: only the rig reads it (`tests/review.rs` 22) |
+| `Focus::node()` | `pub`, a `FocusNode` | kept: its answer is stamped |
+| `committed_window()`, `app_names()` | `pub(in crate::machinery)`, `pub(crate)` | kept: the sim dump (`dump.rs` 232) and the settings' stack in turn (`settings.rs` 509 to 534) |
+
+The existing rewrite code that keeps a fact:
+
+| Code | Today | Becomes |
+|---|---|---|
+| `FocusGeneration` (`machinery/focus.rs` 329 to 330) | public, `Copy`, `PartialEq`, `Ord`; one per `Live` and `Detached` | `Generation<Focus>`, one private field of `Focus` in `focus/record.rs` |
+| `FocusNode` (334 to 339) | the node and the commit's number | `FocusNode(AsOf<Focus, Found>)`, the identity added |
+| `FocusHandle` (341 to 346) | the commit's number and the node, if found | `FocusHandle(AsOf<Focus, Handled>)`, the identity added for `is` |
+| `AncestorNode` and `LineAt` (348 to 368) | `Copy`, `PartialEq` | `AncestorNode(AsOf<Focus, Place>)`, `Clone` only |
+| `UnkeptFocus` (`machinery/cx.rs` 121 to 125) | the commit's number | the asked node's stamp; `Focus::keep` (`focus.rs` 908 to 915) judges `still` and requires `Live`, as today |
+| `Focus::subject` (430 to 439) | marks only while `still`, else plain | `Focus::mark`, as the table above: a correction |
+| `pumped_watch` (2055 to 2058) and the focus job's `!=` on two generations (1895 to 1899) | the job compares two commit numbers itself | `AsOf<Focus, WatchPump>`, judged by `cx.still` |
+| `Focus::held` (773 onward) and `commit` (822) | the held line's places used after the walk's waits, with nothing judging them | `AsOf<Focus, Held>`; `commit` takes it and refuses a stale one |
+| `detached_on` and `detached_is` (955 to 973) | the number and window returned to the reattach job, compared with `==` | `AsOf<Focus, NodeWindow>`, judged inside `Focus::reattach` |
+| `Sent::Focus(Subject)` in `core.utterances` (`machinery/speech.rs` 224, 237 to 240), imported into `focus.rs` as `Announced` (49) | a copy of a line entry's identity | `Sent::Focus(AsOf<Focus, Announced>)`; the speech module's `Subject` is renamed `Announced`, since the model's `Subject` names a step's subject |
+| `kept_behaviours`, `reported` and the kept `presented_at` (`machinery/what.rs` 564 to 576, 614 to 617) | judged in `cx.with`, outside the world-change check | `cx.read_for` reads of `Focus::entry`, recorded |
+| `Focus::generation` for the rig (645 to 650) | returns the number | returns `Option<&Generation<Focus>>`, for dumps by `Debug` |
+| `LastAccepted` | | removed by this build (section 4) |
+| The links' `Generation` (`machinery/links.rs` 911 to 925) | the record of one `PeerGeneration`, with everything out to it: the owner's own state, not a stamp | not converted; renamed `GenerationRecord`, so that `Generation<O>` and it are not two types of one name |
+| `PeerGeneration` in `IdRef`, `Unsorted::Heard`, `Kinds::Listener`, `Focus::ended` (`links.rs` 796; `reducer.rs` 1427) | a peer run's identity, a field of the protocol | not converted: it names a run rather than versioning a Core fact; each record keyed by it is dropped at that run's end in the same step (state plan, "Invariants no type holds"), and an ask of an ended run is answered `ReaderEnded`. Its type is the protocol's, Dickson's |
+| `ProcessRun` and window handles | Windows' identities | not converted: values of the system |
+| A waiting entry's `of` against a ticket (`machinery/queue.rs` 289, 330) | the queue's own ticket id | not converted: judged by its owner |
+| `latest_key` stamps (`KeySeq`) | an order fence sent to the speech process | not converted: judged as newer or older, not as the same version, and a field of the speech messages |
+| A tell's element and identity stored by the probe feature (`features/probe.rs` 117 to 146) | kept in the probe's record, which exists under `test` and `sim` only | not converted: a test feature's record of what it was told, never judged as the focus |
+
+#### Correction to the rewrite's code
+
+`Focus::subject` marks a handler's speech as the focus's only while the handle's commit is held, and otherwise sends it plain, never dropped. NVDA marks it whenever its object had been announced as the focus, and drops it once it is stale. So after the build (Claude, 2026-12-10), matching NVDA and needing no ruling: speech said through `Cx::say_about` after the same object was committed again during the handler's wait is marked as the focus's; speech about a control the focus left during the wait, and which is neither an ancestor nor the foreground object, is dropped at the Say. No sequence of section 7 changes: none commits during a handler's wait.
+
+#### What the types cannot stop
+
+Each remaining hole, and what catches it:
+
+| Hole | Caught by |
+|---|---|
+| A record module lending its `Seal` or a `Judging` reaching a third module | the sealing check's rule above, shown failing on a broken tree |
+| An answer of `Cx::is` or `Cx::still` kept across a wait and acted on | the world-change check, since both are recorded reads (`Defect::Carried`, `reducer/runner.rs` 385 to 392), in every rig test |
+| A plain value read through `cx.read` or `cx.read_for` and judged after a wait | the world-change check, as for every read |
+| A `cx.decide` answer used after a wait | by design: a decision at the job's first turn is the job's input, as NVDA's handler decides on entry and acts after its calls; `cx.decide` after a wait is logged `Defect::DecidedLate` (`machinery/cx.rs` 241 to 262; `reducer/runner.rs` 375 to 383) |
+| A machinery `cx.with` that returns a plain value of a record | review only: the three in `what.rs` become recorded reads; `Cx::focus` (`events.rs` 456) returns a stamped `On`; the rest return the machinery's own facts |
+| The drain's answers from `LastQueuedFocus`'s methods, which are outside the world-change check because the drain's reads are kept out of its caller's read set ([jobs and pump](jobs-and-pump.md), "The drain as a wait") | the rig's tests of a write made while a drain's ask is out (step 3's D2 test and its tests of each method), and review of the one module, `machinery/drain.rs` |
+| A plain value copied into another record through `cx.change` | review only: the state plan's rule (C6) and `REVIEW.md`'s facts table, checked with a grep for a second holder |
+| A method in a record module that returns a copy of its fact | review only, of that record module, against the state plan's rule (C6) |
+| Two reads at one call site in a loop over kept values share a key, since an `AsOf`'s `Debug` is the same for each, so only the last is checked | review only; no such loop exists today |
+
+The compiler's own part, as `compile_fail` doctests in `crates/verbatim-core-rewrite/src/lib.rs` beside the existing ones: two kept focuses compared with `==` (`E0369`); a kept focus put in a `BTreeSet` (`E0277`); `cx.is(&ancestor)` on an `AncestorNode` (`E0277`, no `JudgesIs<Place>`). A plain doctest shows the one way: a job keeps `FocusHandle` across a wait, then decides by `cx.is(&kept)`. The seal itself is proved by the sealing check, not a doctest: a doctest compiles outside the crate, where every `pub(crate)` item is out of reach anyway, so it would prove only the crate boundary. The unit tests in Core's rig that prove the judgements are in section 8.2, "Before step 1".
+
+#### The doc comments
+
+The porting guide asks that a reshape the model forces be described in the doc comment that cites NVDA's lines (`docs/porting/map.md` 64; `docs/porting/dont-translate.md` 3). So:
+
+- `AsOf`: NVDA keeps the object and compares it with `==` when it decides (`NVDAObjects/__init__.py` 397 to 411; the substitutions in `IAccessibleHandler/__init__.py` 678 to 681 and `UIAHandler/__init__.py` 808 to 818); Verbatim keeps a value stamped with its owner's generation, which only the owner's record module opens; `is` ports `==`, and `still` serves a value that exists only within one version, which NVDA never needs since it holds the object.
+- `Focus::is`: `isLastFocusObj` (`eventHandler.py` 229 to 232). `Foreground::is`: `isForegroundObject` (240 to 242). `LastQueuedFocus`'s methods: the lines of the table above.
+- Each `still` site that reshapes NVDA says so: `Focus::commit` refusing a stale held line (NVDA's walk, `api.py` 98 to 147, has no wait to go stale across); `Focus::entry`, behind `presented_at`, `behaviours_at` and `reported` (NVDA reads its held object's properties; Verbatim reads what one commit's line kept, by place); the narrow watch pump's mark (ADR 0003's ordering rule, no NVDA counterpart); `Focus::reattach` (the rewrite's own); `Cx::review_to` (NVDA's `==` with the navigator, `review.py` 175, which `still` matches since every commit starts the position unset).
+- `Cx::say_about` and `Focus::mark`: NVDA's `FocusLossCancellableSpeechCommand` (`eventHandler.py` 186 to 232), `wasGainFocusObj` (204), and the manager's drop of a cancelled utterance (`speech/manager.py` 501); the speech is marked at the Say, and dropped there when already stale, where NVDA's manager finds it cancelled as it reaches it.
+
+#### Against the design principles
+
+- One owner per fact (ADR 0006): each kept value is opened and judged only by its owner's record module, and the copies that were judged elsewhere are gone: the utterance record's copy of a line entry's identity, now a value only the focus opens, and the focus job's own comparison of two commit numbers.
+- A late result kept by its owner's record: unchanged. The focus's slots and the fake focus's due stay in the committed focus (CLAUDE.md, "The principles in code", the last pair); `AsOf` is for a value kept outside the owner, never a replacement for a late result's slot.
+- Lifecycle states: none added. `AsOf` and `Generation` are values; `Focus` loses a field per variant and gains one.
+
 ## 7. Speech in each sequence this changes
 
 NVDA's speech below is derived from the cited rules over what each read returns. The scenarios' snapshots of live NVDA (ADR 0008) are not made yet. Each scenario file says "its snapshot awaits its first NVDA runs and live run", and each derivation is checked against them when they are. Property values a read returns are named, not guessed.
@@ -686,6 +867,7 @@ One build, on one branch, merged once every step passes (no interim code between
 - the caret job;
 - the outpost watch's removal, and the protocol's `WaitForCaret` with it;
 - the listener's #3831 move into the drain;
+- kept facts as `AsOf`, with the focus as their first owner (section 6.10);
 - the live focus items: acceptance, the UI Automation arrival chain and `LastQueuedFocus`, the foreground taken as a focus, the foreground object, focus speech, the presentable ancestors, out-of-turn input;
 - the real shells with pipes, Core's shell launching the listener and the outposts, and the interface language, the `locale` setting, read at start with its strings loaded from the `locale` folder beside the executable, as the old app reads it (Dickson, 2026-12-07);
 - the documents: the porting guide's update ([jobs and pump](jobs-and-pump.md), "The porting guide's update"); the rewrite design's queue rules, approved waits and protocol rows (design.md item 7, 131, 187, 316 to 321, 527 to 571); ADR 0003's change on Core polling ([jobs and pump](jobs-and-pump.md), "The change to ADR 0003") and on the limiter; the parity ledger's rows (section 11); the state plan; the crate guides of `verbatim-core-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-listener-logic-rewrite` and `verbatim-model`; and `books/dev/src/reference/test-coverage.md`'s rows.
@@ -695,6 +877,18 @@ Not in scope: menus beyond the menu slot and fake focus the drain needs, the sle
 ### 8.2 Steps, in dependency order, with the tests of each
 
 Tests are chosen from the rewrite's verification strategy: unit tests through Core's rig, in its domain terms, for logic that needs no recording; replays and end-to-end runs for speech against real applications (8.3). Each test is first shown failing with its rule removed or broken, as named. No recording is written by hand.
+
+**Before step 1: kept facts as `AsOf`.** `machinery/as_of.rs` with `Owner`, `Generation`, `AsOf`, `JudgesIs`, `JudgesStill` and `cx.rs`'s `Judging`; `Cx::is` and `Cx::still`, recorded as reads; the focus record moved into `machinery/focus/record.rs` as the first owner, with every row of section 6.10's tables of existing code and plain getters done, and the links' `Generation` renamed; the correction at the Say; the sealing check's two rules. Depends on nothing new; every later step writes its kept facts and its records' readers in this form, and step 3 builds `LastQueuedFocus` and step 7 `Foreground` with judgement methods only.
+
+- The `compile_fail` doctests of section 6.10 (`==`, a `BTreeSet`, `cx.is(&ancestor)`), each first shown compiling with the derive or impl it forbids added, then failing without it.
+- The sealing check's rules (`xtask/src/sealing.rs` tests): `focus.rs` naming `record::Seal` or `<Focus as Owner>::Seal` in a signature, a file other than `cx.rs` or a record module naming `Judging`, and a call of `control_report` outside `machinery/reducer.rs`, each in a tree broken on purpose, each failing the check; the real tree passing.
+- The world-change check (rig): a job that reads an `AsOf` and keeps it across a commit is not logged; one that keeps `cx.is`'s answer across a commit and then acts is logged `Defect::Carried`. Shown failing with the `AsOf`'s `Debug` printing its generation, and with `Cx::is` not recorded.
+- `is` and `still` (rig): the same object committed again, `is` true and `still` false; the focus moved to another control, both false; moved away and back, `is` true and `still` false; no write between, both true; a kept value with no identity, `is` equal to `still`. Shown failing with `is` answered from the generation alone.
+- The generation (unit, in `focus.rs`): bumped by a commit and a reattach, not by a detach, so a handle made before a reader's end is `still` while the detached line is held.
+- The walk: the existing `a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump` (`tests/pump.rs` 231) passes through `still`; `commit` given a held line whose generation moved refuses it. Shown failing with `commit` not judging.
+- Speech (rig): a handler that waits while the same object is committed again says its speech marked as the focus's, and the next commit of another control drops it; one whose control the focus left during its wait, for a control that is neither an ancestor nor the foreground object, says nothing, the drop logged at the Say, as NVDA's manager drops an utterance whose command is cancelled (`wasGainFocusObj` stays set on the announced object, `eventHandler.py` 204, 234 to 235; `speech/manager.py` 501); one whose control is now an ancestor is said. Shown failing with `mark` judging `still` and sending stale speech plain.
+- The handler's line-entry reads (rig): `presented_at`, `behaviours_at` and `reported` made by `cx.read_for` are logged as carried when the line changed across a wait and the job acts without reading again. Shown failing with them back in `cx.with`.
+- The existing tests of stale speech (`tests/stale_speech.rs`), the review position (`tests/review.rs`) and kept results (`tests/results.rs`) pass unchanged.
 
 **Step 1: the timed wait and delayed work.** `cx.now`; `cx.sleep` with `Waits::Sleep { due }` on a high-resolution waitable timer in Core's shell; the rename of `due_in` to `cx.queue_after` across its callers, its docs and design.md 316 to 321; `cx.run_ahead_after` with its `Direct { Timed, Ready }` table. Depends on nothing new.
 
@@ -723,7 +917,7 @@ Tests are chosen from the rewrite's verification strategy: unit tests through Co
 - `MayFlush`: the focus job cannot call `Flush` (a compile-fail test).
 - The listener's filters: `tell_filters` (`machinery/reducer.rs` 2154 to 2160) also inserts `Foreground`, `MenuStart`, `MenuEnd`, `PopupStart`, `PopupEnd` and `SwitchEnd`, the kinds the drain's foreground rules, menu slot and fake focus read, as NVDA's hook takes every winEvent; a test that the listener is told them with no feature asking. The effect on the per-thread cap of ten: NVDA's limiter keeps menu events in their own one-item slot and foregrounds and focuses in the focus items (`IAccessibleHandler/orderedWinEventLimiter.py` 59 to 79), so none of these counts against the cap, which applies only to the generic events; switch ends are generic, at most one per key in their window, so they count as in NVDA. Today none of them is told unless a feature asks, so before the build a menu's start never reached Core; after it, each menu opening adds at most two tells.
 - D2: a foreground at the arrival empties an unrelated last queued focus, and a drain whose ask is out when it arrives judges the later candidates against the emptied record.
-- `LastQueuedFocus`: written at a join, by UI Automation at the arrival and by a drained focus at the hand-over; the listener's end empties an `Element` of its generation.
+- `LastQueuedFocus`: written at a join, by UI Automation at the arrival and by a drained focus at the hand-over; the listener's end empties an `Element` of its generation. Each reader judges through the record's methods of section 6.2, and a test per method shows it judging the record as it stands at the call, after a write made during the caller's wait.
 
 **Step 4: the listener's #3831 move.** The listener's `Pending { Clear, Holding }` and its 20 ms timer go; foreground tells pass at once. Depends on step 3's `Defer`.
 
@@ -771,7 +965,7 @@ Tests are chosen from the rewrite's verification strategy: unit tests through Co
 | `crates/verbatim-core/tests/replay_validity.rs` | 13 | recordings of the old app: each case named in the regressions list against the live scenario that covers it (the Open dialog's rows by `dialog_in_notepad`; the desktop and mouse rows by `explorer_focus`; the tabs and the settings dialog's rows by Verbatim's own settings, a later scenario), re-expressed as rig tests where the sequence is NVDA's; the Import dialog's row is obsolete with the postponement (Dickson, 2026-12-09) |
 | `crates/verbatim-core/tests/hung_theme_dialog.rs` | 1 | a dialog whose events arrive while its window is hung, spoken once it answers: NVDA drops a hung window's event at its object (`winEventToNVDAEvent`) and says the dialog only at a later event, so the case is re-expressed in step 3 as NVDA's, and the difference from the old Core is listed under "Returns to NVDA's speech" |
 
-**Step 8: the documents and the porting guide.** After steps 1 to 7, so that each page describes built code: the pages of 8.1, with the porting guide's table of [jobs and pump](jobs-and-pump.md), "The porting guide's update". Beside them: `docs/porting/state.md` 69 rewritten so the last queued focus is the fact both repeat tests judge, with no third fact; the focus idioms' "Last queued focus against the focus executed" rewritten for both tests at the arrival or the drain; ADR 0003's "readers' last focus" defined as NVDA's last queued focus, held by `LastQueuedFocus`; `docs/design/rewrite/facts.md`'s "The last focus accepted" row removed; the idiom's live-read sites listed where the porting guide gives "a live read Core needs at a time": the foreground steps' window in front on each commit path, the desktop return's and the startup job's reads, each `cx.blocking(Shell::foreground_window())`; the parity rows of section 11 marked as the build leaves them; and `docs/parity/focus-context.md`, "A dialog's text", its Verbatim paragraph and every approved bullet replaced with NVDA's behaviour (Dickson, 2026-12-09), the dialog's text noted as the `Dialog` item's. `cargo xtask docs` checks the links and paths.
+**Step 8: the documents and the porting guide.** After steps 1 to 7, so that each page describes built code: the pages of 8.1, with the porting guide's table of [jobs and pump](jobs-and-pump.md), "The porting guide's update". Beside them: the state plan's "Shared shapes" gains `AsOf` and `Generation`, its rules the rule of C6, and its "Focus speech" paragraph the subject as an `AsOf<Focus, Announced>`; the focus idioms gain `is` and `still`, each with the NVDA comparison it ports; `verbatim-core-rewrite`'s crate guide describes `machinery/as_of.rs` and the focus's kept values; `docs/porting/state.md` 69 rewritten so the last queued focus is the fact both repeat tests judge, with no third fact; the focus idioms' "Last queued focus against the focus executed" rewritten for both tests at the arrival or the drain; ADR 0003's "readers' last focus" defined as NVDA's last queued focus, held by `LastQueuedFocus`; `docs/design/rewrite/facts.md`'s "The last focus accepted" row removed; the idiom's live-read sites listed where the porting guide gives "a live read Core needs at a time": the foreground steps' window in front on each commit path, the desktop return's and the startup job's reads, each `cx.blocking(Shell::foreground_window())`; the parity rows of section 11 marked as the build leaves them; and `docs/parity/focus-context.md`, "A dialog's text", its Verbatim paragraph and every approved bullet replaced with NVDA's behaviour (Dickson, 2026-12-09), the dialog's text noted as the `Dialog` item's. `cargo xtask docs` checks the links and paths.
 
 ### 8.3 End-to-end evidence: recorded live runs against NVDA's reference
 
@@ -804,14 +998,16 @@ The six tables of `REVIEW.md`, with the facts and decisions tables, for the whol
 
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
-| The last queued focus, one value with its `CaretTarget` | `Queue.last_focus`, the reducer's own | the reducer alone: a UI Automation focus's join at its arrival; a `Drained::Focus`'s join; D2's emptying at a foreground's arrival; the listener's end | `judge_arrival` (the UI Automation repeat test); the drain (the MSAA repeat, the foreground rules, the caret redirect), read afresh before each use; the held view (its token) |
+| The last queued focus, one value with its `CaretTarget` | `Queue.last_focus`, the reducer's own | the reducer alone: a UI Automation focus's join at its arrival; a `Drained::Focus`'s join; D2's emptying at a foreground's arrival; the listener's end | only through its own methods, at the moment of deciding: `judge_arrival` (the UI Automation repeat test); the drain (the MSAA repeat, the foreground rules, the always-allowed objects, the caret redirect); the startup job; the held view (its token). No method returns the value (section 6.10) |
 | The unsorted events, the limiter and the deferral count | `Queue.pump`, inside `Pump::Asked { unsorted }` | the reducer at an MSAA tell's arrival; the drain, which takes them whole or counts a deferral | the drain only |
 | Whether and when a pump is due | `Pump`, `By` | the reducer: at each arrival that asks, at a round's end, at the pump | the reducer's `next_due` and its start of a round |
 | The current round | `Queue.round`, `Round` | the reducer at a pump, at the pump job's end, at a `Flush` | `Queue::replace`, `Queue::next` |
 | Where an entry joined | `Placed` on each `Waiting` | the reducer at the join | `Queue::next` |
 | A window's acceptance facts for an MSAA event | the `Shell::Acceptance` work's answer, a value | Core's shell at the drain | the drain, once per segment |
 | A window's facts for a UI Automation event | the tell, a value | the listener at delivery | `judge_arrival` once |
-| The foreground object | `core.foreground` | the focus job's foreground steps, through `cx.change` | `Core::expired`; later change 5 |
+| The foreground object | `core.foreground` | the focus job's foreground steps, through `cx.change` | only through `Foreground::is`: `Core::expired`; later change 5 |
+| The focus's generation | `Focus`, one private field | the commit and the reattach, through `Generation::bump` | `Focus` alone, judging `is` and `still` |
+| A kept value of the focus: a `FocusHandle`, `FocusNode` or `AncestorNode`, the walk's held line, the watch pump's mark, the reattach job's detached commit, a focus utterance's subject | `Focus`, whose record module, `machinery/focus/record.rs`, alone stamps and opens it | none after the stamp: it is a value | the record module alone: inside its transitions (`commit`, `reattach`, `keep`, `review_to`, `entry`, `mark`, `expired`), or for a job through `Cx::is` and `Cx::still`; its holder (a job, an event's `On`, `core.utterances`) only keeps it |
 | The last focus accepted | removed; ADR 0003's "readers' last focus" is the last queued focus | | |
 | A caret key's starting read and baseline | the caret job's future (Core); the baseline held in the outpost's arena under the job's requests | the starting read | each pass's read, by `ComparePoints` against the held baseline |
 | A sleep's due | `Waits::Sleep { due }` on the front | `cx.sleep` | the reducer, as its timer fires |
@@ -837,7 +1033,7 @@ A grep for a second holder, checked 2026-12-09: `last_focus`, `LastQueuedFocus` 
 | The window in front, for the foreground steps | the running commit's job | `Shell::foreground_window`'s live answer | yes: read in the job's turn, as NVDA's `doPreGainFocus` reads it |
 | The listener's callback drops and its `kept` and `keyboard_focus` reads | the listener | the event and the element, live | yes: its own calls at delivery, as NVDA's callback and UI Automation thread make them |
 
-The drain's choice, the caret job's passes and the foreground steps are made inside the running job (the pump job or the job that drains), from reads made in that job's turn, so they are not in this table.
+The drain's choice, the caret job's passes and the foreground steps are made inside the running job (the pump job or the job that drains), from reads made in that job's turn, so they are not in this table. Every judgement of a kept fact (section 6.10) is likewise made in the running job's turn or the reducer's step, by the fact's owner, from its value at that moment.
 
 ### Mechanisms added to save calls, round trips, wake-ups or time
 
@@ -856,14 +1052,16 @@ None. The 10 ms delayed pump is NVDA's, kept by Dickson's ruling. The foreground
 | `Position` | an index above its total | it is the read's value; `properties_speech` speaks only within bounds, as NVDA does |
 | `WindowFacts` | none of the old: no relation without its window, no class `""` | |
 | `Waits::CaretPass` | none beyond `Waits::Answer`'s | |
-| `Waits::Sleep { due }` | none: its ticket is its end | |
+| `Waits::Sleep { due }` | none: its ticket is its end |
+| `AsOf<Focus, T>` | a value of a commit no longer held | that is what it is for: it cannot be opened or compared but by the focus's record module, which judges it by `is` or `still` |
+| `Generation<Focus>` | none: only the focus's seal makes or bumps one. A 64-bit count is not exhausted within a run (at one commit a microsecond, in about 580,000 years); `bump` adds with `checked_add` in place of today's `saturating_add` (`focus.rs` 763), since a saturated count would make a stale value `still` | | |
 
 ### Order
 
 | Rule | Kept by |
 |---|---|
 | The last queued focus is written as a focus joins, never before its judgements | `judge_arrival` returns it only in `Arrival::Focus`; the drain hands it only in `Drained::Focus`; the reducer writes what it is handed, at the join |
-| A UI Automation focus's arrival is judged before any later MSAA tell is drained | the reducer's input order; the drain reads the last queued focus afresh before each candidate |
+| A UI Automation focus's arrival is judged before any later MSAA tell is drained | the reducer's input order; the drain judges each candidate through `LastQueuedFocus`'s methods at that candidate's turn |
 | The drain judges the deferral before it takes anything | `Drain::Only`'s first step ([jobs and pump](jobs-and-pump.md), "The design: the drain as a wait of the running job") |
 | A drain's candidates are tried newest first; an event after a run is judged after the run's calls | the drain's loop over segments, one `Shell::Acceptance` work per segment |
 | What the drain queues joins the back, but a desktop switch, which joins the front and begins no round | `Reducer::arrive` with `Placed` |
@@ -871,6 +1069,7 @@ None. The 10 ms delayed pump is NVDA's, kept by Dickson's ruling. The foreground
 | The stale-speech judge sees the foreground before the steps write it | the steps run after `Core::commit` returns, in `commit_and_run`'s sequence |
 | The foreground cut comes after the stale drop and before the `FocusEntered` lists | the same sequence |
 | `LastQueuedFocus` is emptied by D2 at the foreground's arrival, before the drain reads it for any later candidate | the reducer's arrival order |
+| A kept fact is judged at the moment of deciding, never before a wait that precedes the decision | `AsOf` has no accessor outside its owner's record module, and a job's one way is `Cx::is` or `Cx::still`; the last queued focus and the foreground object return no value; an answer kept across a wait is caught by the world-change check, and the holes it does not cover are listed with what catches each (section 6.10, "What the types cannot stop") |
 | The startup focus's job reads `LastQueuedFocus` at its turn, after any focus that joined before it | the line's order |
 | Entered ancestors are spoken after the foreground steps and before the focus | the existing `commit_and_run` sequence (`focus.rs` 2111 to 2121) |
 
@@ -889,6 +1088,10 @@ All new state is Core's reducer thread's. The pump job, the drain and the caret 
 | The fake focus's ticket | `FocusSlot::FakeFocus` | its firing, or the commit of another control |
 | The desktop return's ticket | `DesktopReturn::Due` | its job, a second switch back, or Core's end |
 | A caret key's baseline in the outpost | the outpost's arena, under the caret job's requests | the job's end, a cancel, or the outpost's generation's end |
+| A kept focus value's node reference (`FocusHandle`, `FocusNode`) | its holder: a job, an event's `On` | the holder's end. After its outpost's generation ends, an ask about it is answered `ReaderEnded`, and `still` and `is` judge it as any kept value |
+| A focus utterance's subject, `AsOf<Focus, Announced>` | `core.utterances` | the utterance's end, its drop as stale at a commit, or its drop at the Say when already stale |
+| A review range, `Review::Text`'s `HeldRange`, whose ends are anchors the reader holds under the reach's node (`machinery/text.rs` 1 to 4; `machinery/focus.rs` 166 to 181) | the committed focus's `Reach::Watched` | the commit that wrote it: `Cx::review_to` writes it only while `still`, so a range is never put on another commit's node; it goes with that commit's reach |
+| A late result's ticket put by `keep_for` | the committed focus's `late` | `Focus::keep` takes it only while `still` and `Live`, as today; otherwise the result is cancelled and logged |
 
 ### Failures
 
@@ -916,15 +1119,16 @@ All new state is Core's reducer thread's. The pump job, the drain and the caret 
 - Core's rig can arrive any tell with any `Checked`, or facts Windows cannot produce together. Tests build tells only through the rig's read builders from recorded shapes, and the facts builder derives relations from one window tree, so it cannot state an impossible pair.
 - The rig's clock is scripted: a sleep's due, a pump's 10 ms and a caret pass's elapsed time advance only by the test's inputs, so the pass order and the timing tests are exact. A clock that let a timer fire before its due would be a defect in the rig; the step 1 tests check that one does not.
 - `Shell::Acceptance` answers in the rig come from a window tree built once per test, so a window cannot be both gone and in front.
+- The `is` and `still` tests commit the same object again, and move away and back, only through recorded shapes of focus tells; a commit inside a handler's or a caret job's wait is made by a focus tell the rig arrives while the job waits, as the listener's tells arrive in a live run.
 - Rig tests whose sequences are taken from NVDA's source are each checked against a recording made in this build's live runs (section 8.3); one no recording shows is listed in the build's report as waiting for its capture.
 
 ### Lifecycle states added and removed
 
-Added: those of [jobs and pump](jobs-and-pump.md), "States added and removed" and 6.11.2 (`Pump`, `By`, `Unsorted`, `Defer`, `Round`'s `Pumping`, `Placed`, `CaretTarget`, `FocusSlot::FakeFocus`, the pump job, `Waits::Sleep`, `Direct { Timed, Ready }`, `Waits::CaretPass` in place of `Waits::CaretWatch`), and this design's own: `LastQueuedFocus`, 3 variants, NVDA's record; `ForegroundObject`, 2; `DesktopReturn`, 2; the focus job's `Initial` arm, the startup read; `Playback` in the replay, 2.
+Added: those of [jobs and pump](jobs-and-pump.md), "States added and removed" and 6.11.2 (`Pump`, `By`, `Unsorted`, `Defer`, `Round`'s `Pumping`, `Placed`, `CaretTarget`, `FocusSlot::FakeFocus`, the pump job, `Waits::Sleep`, `Direct { Timed, Ready }`, `Waits::CaretPass` in place of `Waits::CaretWatch`), and this design's own: `LastQueuedFocus`, 3 variants, NVDA's record; `ForegroundObject`, 2; `DesktopReturn`, 2; the focus job's `Initial` arm, the startup read; `Playback` in the replay, 2. `AsOf` and `Generation` add no lifecycle state: they are values, and `Generation<Focus>` replaces the commit number each of `Live` and `Detached` held with one field of `Focus`.
 
 Removed: `drops`; `repeats`; `LastAccepted`, 3 variants; the planned `Told`, `FocusFrom` and `drop_entry`, never built; the approved plan's caps, menu slot and mouse rule (C4); the planned `Told`'s `role` and `since`; `Queue::round` as a bare id; the outpost's `Request::Waiting` and `Request::Looking` with `Watch` and its two timers; `AbortedBy`; `Waited`; the listener's `Pending { Clear, Holding }` and its timer.
 
-Waiting states: three added (the pump's request, `Waits::Sleep`, a direct job's `Timed`), three removed (the outpost's `Waiting` and `Looking`, the listener's `Holding`). Timers: the pump's, the sleep's and one per direct job added, beside the desktop return's and the fake focus's, which NVDA has; three removed. Lifecycles held in two places: two removed (the caret key's wait in Core and the outpost; the foreground held by the listener for a fact Core judges), none added.
+Waiting states: three added (the pump's request, `Waits::Sleep`, a direct job's `Timed`), three removed (the outpost's `Waiting` and `Looking`, the listener's `Holding`). Timers: the pump's, the sleep's and one per direct job added, beside the desktop return's and the fake focus's, which NVDA has; three removed. Lifecycles held in two places: two removed (the caret key's wait in Core and the outpost; the foreground held by the listener for a fact Core judges), none added. Facts judged outside their owner: two ended by `AsOf` (a line entry's identity copied into the utterance record, now a kept value only the focus opens; the focus job's own comparison of two commit numbers), none added.
 
 ## 10. Decisions for Dickson
 
@@ -933,7 +1137,8 @@ Waiting states: three added (the pump's request, `Waits::Sleep`, a direct job's 
 | Ruling | Holds? | How |
 |---|---|---|
 | D1 (2026-12-09): an MSAA focus's call-based judgements stay at its job's turn | Changed, approved (Dickson, 2026-12-09) | The drain makes them, as NVDA's pump does, before the chosen focus is queued, so a refused newer focus falls back to the older and a caret wait goes on through a re-fired focus |
-| D2, option (b): a foreground that reaches the arrival empties an unrelated last queued focus | Holds | Still a reducer action at the foreground tell's arrival, before it enters the unsorted events (section 6.2). The drain reads the last queued focus afresh before each candidate, so an emptying that arrives during a drain applies to the candidates after it |
+| D2, option (b): a foreground that reaches the arrival empties an unrelated last queued focus | Holds | Still a reducer action at the foreground tell's arrival, before it enters the unsorted events (section 6.2). The drain judges each candidate through `LastQueuedFocus`'s methods at that candidate's turn, and the record returns no value to keep, so an emptying that arrives during a drain applies to the candidates after it |
+| `AsOf` (Dickson, 2026-12-10): a kept fact is handed out only as `AsOf<Owner, T>` and judged only by its owner | Holds | Section 6.10: the focus is the first owner, with `is` and `still`; the last queued focus and the foreground object return no value; the navigator and an application's run become owners with their first keeping readers |
 | D3: an MSAA item that raises its focus twice is said twice | Holds | The drain's repeat test is NVDA's `isDuplicateIAccessibleEvent` against the last queued focus, which never holds when that focus has a child id above 0 (`NVDAObjects/IAccessible/__init__.py` 863 to 872), so an item raising its focus twice is said twice exactly where NVDA says it twice, and the old identity check stays withdrawn |
 | The presentable ancestors ported here | Holds | Section 6.7 runs in the commit, which the jobs and pump design does not touch |
 | A focus and a foreground arriving together, taken as NVDA takes them | Holds | The drain takes them as `pumpAll` does (section 6.8's table) |
@@ -948,11 +1153,26 @@ None is open. Approved: the unsorted events and the pump job, with the pump job 
 
 The timed wait and both delayed calls with their form; `cx.run_ahead_after` built now; the names `cx.queue_after` and `cx.run_ahead_after`; the per-pass round trip at about 1 to 2 ms; a command cancelling a caret pass's ask; the desktop switch's silent end of a caret wait; the selection and neighbouring-character evidence kept; the order of builds, the guardian, then logging and latency, then the recording's writers and the recording process, then live focus; the porting guide's update. Each is recorded where it applies above.
 
+### Open for Dickson: the roadmap item's scope in this build
+
+The item names five owners: the committed focus and its line, the foreground, the last queued focus, the navigator once built, and an application's run. This build gives only the focus a `Generation` and `AsOf`. The last queued focus and the foreground object meet the rule by handing out no value at all: every reader judges through the record's methods at the moment of deciding, so none can keep one (section 6.10). The navigator is not built, and no code keeps an application's record across a wait. Each of the four gains its `Generation` with its first reader that keeps its fact. Building them now would add stamps nothing reads, which Clippy refuses as dead code.
+
+Recommendation: accept this reading. The bug is unwritable for all five in this build: for the focus by the type, for the two records by having no value to keep, and for the other two by having no reader. If he wants the generations built now, the cost is about 20 lines per owner, and the question is only which reader to give each.
+
 ### Decisions taken here, each his to reverse
 
 - `PropertyId::WindowStyle` added to the request list for the top-level client rule (Claude, 2026-12-09). The request list is shared with the extension surface; it is one property, not a kind of request.
 - MSAA replacement through `Kind::replaces`, `FocusFrom`, `Told` and `Queue::drop_entry` not built (Claude, 2026-12-09).
 - The build's step order and the measurements' timing (section 8).
+- `AsOf`'s form (Claude, 2026-12-10): each owner's fields and `Seal` in a record module holding no job (`machinery/focus/record.rs`, `machinery/queue/last_focus.rs`, `machinery/foreground.rs`; the drain in `machinery/drain.rs`); the `Seal` gating `stamp`, `open`, `first`, `bump` and the owner's `still`; `JudgesIs` and `JudgesStill` apart, each implemented only where it means something, called only with `cx.rs`'s `Judging`; the sealing check's rules for what privacy cannot keep; `Debug` and `Clone` the only derives, the `Debug` printing no generation or identity; `Send` when `T` is, unlike Core's records; `bump`'s overflow an `expect`.
+- `Cx::is` and `Cx::still` returning a `bool` recorded as a read, the one way, over a non-async `cx.when_is(&kept, |cx| ..)`, whose captured result would escape it as a `bool` does (Claude, 2026-12-10).
+- The focus record's plain getters narrowed as section 6.10's table decides: `control_report` for the reducer alone, `window()` to the machinery, `review()` to the rig; `composed()`, `node()`, `committed_window()` and `app_names()` kept (Claude, 2026-12-10).
+- `presented_at`, `behaviours_at` and `reported` read through `cx.read_for`, recorded, in place of `cx.with` (Claude, 2026-12-10).
+- Say-all's `KeptNode` and the settings' hold not converted, each with its reason in section 6.10 (Claude, 2026-12-10).
+- `is` answered from the owner's identity, with the generation only as its first test, since generations cannot tell the same object committed again from another; a kept value with no identity is `is` only while `still` (Claude, 2026-12-10).
+- The focus's generation bumped by a commit and a reattach and not by a detach, as today's commit numbers are (Claude, 2026-12-10).
+- Speech at the Say always marked with its subject and dropped there when already stale, in place of `Focus::subject`'s plain speech once the commit moved, matching NVDA's `FocusLossCancellableSpeechCommand` (Claude, 2026-12-10). `Cx::review_to` stays `still`, which gives NVDA's result since every commit starts the review position unset and a range is anchored to one commit's node.
+- The links' `Generation` renamed `GenerationRecord`, and the speech module's `Subject` renamed `Announced` (Claude, 2026-12-10).
 - The jobs and pump design's own list of Claude's decisions (its "Decisions", last paragraph).
 
 ## 11. Differences from NVDA
