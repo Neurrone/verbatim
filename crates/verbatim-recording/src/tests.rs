@@ -60,7 +60,7 @@ fn id(role: Role, pid: u32) -> LogId {
 
 fn main_thread() -> ThreadStart {
     ThreadStart {
-        name: "main".to_owned(),
+        name: Some("main".to_owned()),
         role: ThreadRole::Named("main".to_owned()),
         apartment: Apartment::None,
     }
@@ -328,7 +328,7 @@ fn a_thread_that_records_unnamed_gets_its_line_first() {
         panic!("{:?}", log.lines[4]);
     };
     assert_eq!(start.role, ThreadRole::Unnamed);
-    assert_eq!(start.name, "uia-callback");
+    assert_eq!(start.name.as_deref(), Some("uia-callback"));
 }
 
 /// `lines`, written as one log after the header.

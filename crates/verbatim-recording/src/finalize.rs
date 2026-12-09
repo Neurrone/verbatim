@@ -93,7 +93,12 @@ pub fn finalize(
     }
     // `split` accepted the segment, so its content is whole lines and then
     // the torn bytes: the whole lines end where those begin.
-    let written = content(&bytes).map_or(0, <[u8]>::len);
+    let written = content(&bytes)
+        .ok_or(FinalizeError::Load(LoadError::Torn {
+            log,
+            segment: *segment,
+        }))?
+        .len();
     let whole = u64::try_from(written.saturating_sub(torn.len()))
         .map_err(|error| io(std::io::Error::other(error)))?;
     let torn = u64::try_from(torn.len()).ok().and_then(NonZeroU64::new);

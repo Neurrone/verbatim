@@ -153,8 +153,8 @@ pub enum Apartment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThreadStart {
-    /// Its name.
-    pub name: String,
+    /// Its name; none for a thread the system named nothing.
+    pub name: Option<String>,
     /// Its role in its process: what it may do by the threads tables.
     pub role: ThreadRole,
     /// Its apartment.
@@ -559,12 +559,12 @@ mod tests {
                 image: Utf16::from("C:\\v\\verbatim-core-rewrite.exe"),
             }),
             Kind::Thread(ThreadStart {
-                name: "core".to_owned(),
+                name: Some("core".to_owned()),
                 role: ThreadRole::Named("reducer".to_owned()),
                 apartment: Apartment::Sta,
             }),
             Kind::Thread(ThreadStart {
-                name: String::new(),
+                name: None,
                 role: ThreadRole::Unnamed,
                 apartment: Apartment::None,
             }),

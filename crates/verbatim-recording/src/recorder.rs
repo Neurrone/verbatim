@@ -296,7 +296,7 @@ impl Recorder {
             return Registered::Before;
         }
         let start = ThreadStart {
-            name: name.to_owned(),
+            name: Some(name.to_owned()),
             role: ThreadRole::Named(role.to_owned()),
             apartment,
         };
@@ -570,7 +570,7 @@ impl Log {
         let start = match naming {
             Naming::Named(start) => start.clone(),
             Naming::Unnamed => ThreadStart {
-                name: std::thread::current().name().unwrap_or("").to_owned(),
+                name: std::thread::current().name().map(str::to_owned),
                 role: ThreadRole::Unnamed,
                 apartment: Apartment::None,
             },
