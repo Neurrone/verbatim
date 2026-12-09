@@ -41,7 +41,8 @@ const ROLE_LIST: i32 = 33;
 /// verdicts, whether it is the listener's, and the probes it makes.
 #[derive(Debug)]
 pub(crate) struct Crossing<'a> {
-    /// Core's standing verdicts on windows of the program.
+    /// Core's standing verdicts, on every window probed in the last half
+    /// second.
     pub(crate) verdicts: &'a [Verdict],
     /// Whether it stops at a window read through MSAA, as the listener's
     /// walk does (ADR 0003, "A UI Automation focus read").

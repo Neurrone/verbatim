@@ -29,7 +29,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Fallback recorded by mutating an attribute
 
 - NVDA: after a failure, swaps the object's text class or caches an API level on the instance. `NVDAObjects/window/edit.py:1095` to 1100; `NVDAObjects/UIA/winConsoleUIA.py:371`.
-- Verbatim: a probe verdict in the `Application`'s backends, one value per window, dying with its owner.
+- Verbatim: a probe verdict in the reducer's own record, `core.verdicts`, one value per window handle, standing half a second from its probe's start and dropped at the next write once it no longer stands.
 - Trap: a verdict kept in the outpost and in Core diverges after either restarts.
 
 ## Global, module and class state
