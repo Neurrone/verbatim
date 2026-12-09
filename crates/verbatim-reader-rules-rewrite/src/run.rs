@@ -146,11 +146,7 @@ impl Run {
     /// skipped.
     pub(crate) fn holds(&self, on: StepPlace) -> Option<bool> {
         let (outcome, found) = self.answered.get(usize::from(on.0))?;
-        match outcome {
-            StepOutcome::Done(_) => Some(found.holds),
-            StepOutcome::NotThere(_) => Some(false),
-            StepOutcome::Refused(_) | StepOutcome::Failed | StepOutcome::Skipped => None,
-        }
+        holds(outcome, found.holds)
     }
 
     /// The outcome `when`, the condition of a step a root answers, gives it
@@ -159,9 +155,7 @@ impl Run {
     #[must_use]
     pub fn unless(&self, when: Option<&Condition>) -> Option<StepOutcome> {
         let when = when?;
-        let runs = self
-            .holds(when.test.on)
-            .is_some_and(|holds| holds != when.negated);
+        let runs = lets_run(self.holds(when.test.on), when.negated);
         (!runs).then_some(StepOutcome::Skipped)
     }
 
@@ -245,5 +239,53 @@ impl Run {
     pub fn finish(self) -> Vec<StepOutcome> {
         let answered = self.answered.into_iter();
         answered.map(|(outcome, _)| outcome).collect()
+    }
+}
+
+/// How a step that came to `outcome` holds for a later step's condition,
+/// `found` being whether its test held: what is not there does not, and
+/// nothing is known of a step refused, failed or skipped.
+const fn holds(outcome: &StepOutcome, found: bool) -> Option<bool> {
+    match outcome {
+        StepOutcome::Done(_) => Some(found),
+        StepOutcome::NotThere(_) => Some(false),
+        StepOutcome::Refused(_) | StepOutcome::Failed | StepOutcome::Skipped => None,
+    }
+}
+
+/// Whether a condition lets its step run, its test holding as `holds`
+/// says: a test of which nothing is known lets it run neither plain nor
+/// negated.
+pub(crate) fn lets_run(holds: Option<bool>, negated: bool) -> bool {
+    holds.is_some_and(|holds| holds != negated)
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::peer::batch::{Done, Missing, StepOutcome};
+
+    use super::{holds, lets_run};
+
+    /// A condition runs its step only when its test is known: done and
+    /// holding, done and not holding, or not there, which does not hold,
+    /// each against its negation; a step refused, failed or skipped is
+    /// known neither way, so neither runs (`docs/design/protocol.md`, a
+    /// step's condition).
+    #[test]
+    fn a_step_runs_only_for_a_condition_known_to_hold() {
+        let done = StepOutcome::Done(Done::IsOneOf(None));
+        let not_there = StepOutcome::NotThere(Missing::Object);
+        let cases = [
+            (&done, true, [true, false]),
+            (&done, false, [false, true]),
+            (&not_there, true, [false, true]),
+            (&StepOutcome::Failed, true, [false, false]),
+            (&StepOutcome::Skipped, true, [false, false]),
+        ];
+        for (outcome, found, runs) in cases {
+            let known = holds(outcome, found);
+            let both = [false, true].map(|negated| lets_run(known, negated));
+            assert_eq!(both, runs, "{outcome:?} found {found}");
+        }
     }
 }

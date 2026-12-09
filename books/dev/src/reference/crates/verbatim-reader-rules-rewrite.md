@@ -208,7 +208,12 @@ The executor's calls are tested over `scripted::Scripted`, a platform whose
 every call a test scripts in order with its answer: a call not scripted, or
 scripted and never made, fails the test, and an element's cached values are
 answered from the test's table, as a cache read is no call into the
-application (`execute/calls_tests.rs`).
+application (`execute/calls_tests.rs`). What the steps answer over it, the
+focus and its ancestors, text and terminal reads, MSAA objects, acts past
+their due, conditions, follows and references, is in
+`execute/steps_tests.rs`; a step's condition (`run::lets_run`) and how a
+look for a key's effect ends its wait (`execute/look.rs`, `looked`) are
+pure decisions tested by their facts.
 
 With the feature `rig`, `rig` is a test's side of a reader's root with no
 world, for the outpost's and listener's reducer tests: `rig::Element`, a

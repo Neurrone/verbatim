@@ -26,18 +26,18 @@ use crate::values::cache_for;
 use crate::worker::{Job, Outcome, Worker};
 
 /// A `SysTreeView32` window of Notepad's, read through MSAA.
-const TREE: WindowHandle = WindowHandle(33);
+pub(super) const TREE: WindowHandle = WindowHandle(33);
 /// Notepad's document window.
-const EDIT: WindowHandle = WindowHandle(31);
+pub(super) const EDIT: WindowHandle = WindowHandle(31);
 /// Notepad's top-level window.
-const NOTEPAD_TOP: WindowHandle = WindowHandle(30);
-const DESKTOP: WindowHandle = WindowHandle(10);
-const NOTEPAD: Pid = Pid(8120);
+pub(super) const NOTEPAD_TOP: WindowHandle = WindowHandle(30);
+pub(super) const DESKTOP: WindowHandle = WindowHandle(10);
+pub(super) const NOTEPAD: Pid = Pid(8120);
 /// The process Windows gave the tree's handle to once the tree had gone.
-const REUSER: Pid = Pid(8121);
+pub(super) const REUSER: Pid = Pid(8121);
 
 #[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
-fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
+pub(super) fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
     Some(WindowFacts {
         class: class.to_owned(),
         process: Some(process),
@@ -50,7 +50,7 @@ fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
 }
 
 #[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
-fn notepad() -> Option<Program> {
+pub(super) fn notepad() -> Option<Program> {
     Some(Program {
         key: ProcessKey::Run(ProcessRun {
             pid: NOTEPAD,
@@ -63,7 +63,11 @@ fn notepad() -> Option<Program> {
 /// Scripts the calls that place a node in `window`, of `class`, served by
 /// `process`: its facts, its top-level and root owner windows, its
 /// process's program the first time an answer names it, and the desktop.
-fn place(script: &mut Scripted, (window, class, process): (WindowHandle, &str, Pid), first: bool) {
+pub(super) fn place(
+    script: &mut Scripted,
+    (window, class, process): (WindowHandle, &str, Pid),
+    first: bool,
+) {
     let w = window.0;
     script.then(format!("window({w})"), facts(class, process));
     script.then(format!("ancestor({w}, Root)"), Some(NOTEPAD_TOP));
@@ -75,11 +79,11 @@ fn place(script: &mut Scripted, (window, class, process): (WindowHandle, &str, P
     script.then("desktop()", Some(DESKTOP));
 }
 
-const IN_TREE: (WindowHandle, &str, Pid) = (TREE, "SysTreeView32", NOTEPAD);
-const IN_EDIT: (WindowHandle, &str, Pid) = (EDIT, "RichEditD2DPT", NOTEPAD);
+pub(super) const IN_TREE: (WindowHandle, &str, Pid) = (TREE, "SysTreeView32", NOTEPAD);
+pub(super) const IN_EDIT: (WindowHandle, &str, Pid) = (EDIT, "RichEditD2DPT", NOTEPAD);
 
 /// The tree's client object, at its window's event ids.
-const CLIENT: HeldIds = HeldIds {
+pub(super) const CLIENT: HeldIds = HeldIds {
     event: Some(MsaaIds {
         window: TREE,
         object: -4,
@@ -88,29 +92,36 @@ const CLIENT: HeldIds = HeldIds {
     held_child: 0,
 };
 
-struct Reader {
-    worker: Worker<Scripted>,
+pub(super) struct Reader {
+    pub(super) worker: Worker<Scripted>,
     asked: u64,
 }
 
 impl Reader {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             worker: Worker::new(WorkerId::mint(1), Scripted::new(), MayBlock),
             asked: 0,
         }
     }
 
-    fn script(&mut self) -> &mut Scripted {
+    pub(super) fn script(&mut self) -> &mut Scripted {
         &mut self.worker.platform
     }
 
     /// Runs `steps` as one batch: every call scripted for it is made.
     #[track_caller]
-    fn ask(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
+    pub(super) fn ask(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
+        self.ask_due(steps, None)
+    }
+
+    /// Runs `steps` as one batch due by `deadline`: every call scripted for
+    /// it is made.
+    #[track_caller]
+    pub(super) fn ask_due(&mut self, steps: Vec<Op>, deadline: Option<Time>) -> Vec<StepOutcome> {
         self.asked += 1;
         let batch = Batch::new(steps).expect("a well-formed batch");
-        let run = Run::new(request(self.asked), None, batch);
+        let run = Run::new(request(self.asked), deadline, batch);
         let job = Job::<_, FromOutpost>::Steps(run);
         let Outcome::Ran(run) = self.worker.run(job, Names::new()) else {
             panic!("the steps ran");
@@ -120,7 +131,7 @@ impl Reader {
     }
 
     /// Keeps the tree's window, read with no property, and gives its name.
-    fn keep_tree(&mut self) -> IdRef<NodeKind> {
+    pub(super) fn keep_tree(&mut self) -> IdRef<NodeKind> {
         self.script()
             .then("window(33)", facts("SysTreeView32", NOTEPAD));
         place(self.script(), IN_TREE, true);
@@ -133,7 +144,7 @@ impl Reader {
 
     /// Scripts the fetch of "Fruit", child 5 of the tree's client, and its
     /// placing, `first` of its answer to name Notepad.
-    fn fetches_fruit(&mut self, first: bool) {
+    pub(super) fn fetches_fruit(&mut self, first: bool) {
         let script = self.script();
         script.then("object(33, -4, 5)", Ok::<_, CallError>(Named("fruit")));
         script.then("object_window(fruit)", Ok::<_, CallError>(TREE));
@@ -141,7 +152,7 @@ impl Reader {
     }
 }
 
-fn node(done: &Done) -> IdRef<NodeKind> {
+pub(super) fn node(done: &Done) -> IdRef<NodeKind> {
     let Done::Read(read) = done else {
         panic!("{done:?}");
     };
@@ -149,7 +160,7 @@ fn node(done: &Done) -> IdRef<NodeKind> {
 }
 
 /// The tree's window read through MSAA.
-const fn tree() -> Subject {
+pub(super) const fn tree() -> Subject {
     Subject::Window {
         which: WindowOf::Handle(TREE),
         backend: Backend::Msaa,
@@ -157,7 +168,7 @@ const fn tree() -> Subject {
     }
 }
 
-const fn fruit() -> Subject {
+pub(super) const fn fruit() -> Subject {
     Subject::Msaa {
         ids: MsaaIds {
             window: TREE,
@@ -168,11 +179,11 @@ const fn fruit() -> Subject {
     }
 }
 
-fn read(subject: Subject, set: Vec<PropertyId>) -> Op {
+pub(super) fn read(subject: Subject, set: Vec<PropertyId>) -> Op {
     Op::Read(BatchStep::boxed(Read { subject, set }))
 }
 
-fn is_one_of(subject: Subject, known: IdRef<NodeKind>) -> Op {
+pub(super) fn is_one_of(subject: Subject, known: IdRef<NodeKind>) -> Op {
     Op::IsOneOf(BatchStep::boxed(IsOneOf {
         subject,
         candidates: Candidates::Equal(known, Vec::new()),
@@ -181,7 +192,7 @@ fn is_one_of(subject: Subject, known: IdRef<NodeKind>) -> Op {
 
 /// A kept window is placed again, with no call into its application, as a
 /// step judges it: its process was read already in the answer.
-fn replaces_tree(script: &mut Scripted, process: Pid) {
+pub(super) fn replaces_tree(script: &mut Scripted, process: Pid) {
     script.then("window(33)", facts("SysTreeView32", process));
     script.then("ancestor(33, Root)", Some(NOTEPAD_TOP));
     script.then("ancestor(33, RootOwner)", Some(NOTEPAD_TOP));
@@ -342,7 +353,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
 }
 
 /// The values a batch of one read answered, as text.
-fn values(outcomes: &[StepOutcome]) -> String {
+pub(super) fn values(outcomes: &[StepOutcome]) -> String {
     let [StepOutcome::Done(Done::Read(read))] = outcomes else {
         panic!("{outcomes:?}");
     };

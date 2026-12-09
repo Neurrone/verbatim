@@ -33,14 +33,21 @@ impl<P: Platform> Segment<'_, P> {
                 look.word,
             )
         });
-        Some(match shown {
-            Ok(true) => StepOutcome::Done(Done::WaitForCaret(Waited::Effect)),
-            Ok(false) if look.last => StepOutcome::Done(Done::WaitForCaret(Waited::Bound)),
-            Err(Unanswered::Failed) if look.last => StepOutcome::Failed,
-            Ok(false) | Err(Unanswered::Failed) => return None,
-            Err(unanswered) => unanswered.into(),
-        })
+        looked(shown, look.last)
     }
+}
+
+/// How a look that `shown` ended its wait, if it did: an effect ends it,
+/// and a look that saw none, or whose read failed, looks again unless it
+/// is the last, which ends at the bound or fails.
+fn looked(shown: Answered<bool>, last: bool) -> Option<StepOutcome> {
+    Some(match shown {
+        Ok(true) => StepOutcome::Done(Done::WaitForCaret(Waited::Effect)),
+        Ok(false) if last => StepOutcome::Done(Done::WaitForCaret(Waited::Bound)),
+        Err(Unanswered::Failed) if last => StepOutcome::Failed,
+        Ok(false) | Err(Unanswered::Failed) => return None,
+        Err(unanswered) => unanswered.into(),
+    })
 }
 
 /// Whether the caret shows a key's effect, against the selection as it was. A
@@ -105,4 +112,38 @@ fn beside(line: &str, offset: u32) -> (Option<&str>, Option<&str>) {
         last.and_then(|range| before.get(range)),
         next.and_then(|range| after.get(range)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::peer::batch::Missing;
+
+    use super::looked;
+    use crate::execute::Unanswered;
+
+    /// A look that sees the key's effect ends the wait; one that sees none,
+    /// as a text with no caret shows none, or whose read failed, looks again
+    /// until the last, which ends at the bound or fails; a subject gone ends
+    /// it at once (`nvda/source/editableText.py` 121 to 152, whose wait
+    /// reads the caret again until its timeout).
+    #[test]
+    fn a_look_ends_its_wait_at_an_effect_or_its_last_look() {
+        let cases = [
+            (Ok(true), false, "Some(Done(WaitForCaret(Effect)))"),
+            (Ok(true), true, "Some(Done(WaitForCaret(Effect)))"),
+            (Ok(false), false, "None"),
+            (Ok(false), true, "Some(Done(WaitForCaret(Bound)))"),
+            (Err(Unanswered::Failed), false, "None"),
+            (Err(Unanswered::Failed), true, "Some(Failed)"),
+            (
+                Err(Unanswered::NotThere(Missing::Object)),
+                false,
+                "Some(NotThere(Object))",
+            ),
+        ];
+        for (shown, last, ended) in cases {
+            let case = format!("{shown:?} last {last}");
+            assert_eq!(format!("{:?}", looked(shown, last)), ended, "{case}");
+        }
+    }
 }

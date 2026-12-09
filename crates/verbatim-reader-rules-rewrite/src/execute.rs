@@ -6,6 +6,8 @@ mod calls_tests;
 mod look;
 #[cfg(test)]
 mod reads_tests;
+#[cfg(test)]
+mod steps_tests;
 mod text;
 
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
@@ -500,9 +502,7 @@ impl<P: Platform> Segment<'_, P> {
                 }
             },
         };
-        // Nothing is known of a step refused, failed or skipped, so neither
-        // its test nor its negation holds.
-        Ok(holds.is_some_and(|holds| holds != negated))
+        Ok(crate::run::lets_run(holds, negated))
     }
 
     /// Gives `subject` the keyboard focus, by its own API's call.
