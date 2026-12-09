@@ -537,3 +537,50 @@ fn a_completion_with_no_write_in_flight_is_refused_and_the_writer_goes_on() {
         vec![b"after".to_vec()]
     );
 }
+
+/// A writer counts the frames waiting behind its write in flight, and
+/// none once they are written.
+#[test]
+fn a_writer_counts_the_frames_behind_its_write_in_flight() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    assert_eq!(writer.queued(), 0);
+    writer.send(framed(&body(0, 200_000))).expect("sent");
+    assert_eq!(writer.queued(), 0, "the first frame is in flight");
+    writer.send(framed(b"second")).expect("queued");
+    writer.send(framed(b"third")).expect("queued");
+    assert_eq!(writer.queued(), 2);
+    let reading = read_all(theirs);
+    finish(&mut port, &mut writer).expect("written");
+    assert_eq!(writer.queued(), 0);
+    writer.close();
+    let read = reading.join().expect("the reader ends").expect("read");
+    assert_eq!(read.len(), 3);
+}
+
+/// A duplicate of an associated file completes its operations through the
+/// same port under the same key, and a read the duplicate started is
+/// cancelled through the other handle.
+#[test]
+fn a_duplicates_read_completes_on_the_port_and_is_cancelled_through_the_other_handle() {
+    use crate::overlapped::{PipeIo, Started};
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, _theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+    let file = port.associate(ours).expect("associated");
+    let duplicate = file.duplicate().expect("duplicated");
+    assert_eq!(duplicate.key(), file.key());
+    let Started::Pending(read) = PipeIo::new(64).read(&duplicate) else {
+        panic!("nothing was written, so the read waits");
+    };
+    read.cancel(&file);
+    let Woke::Io(completion) = port.wait(Some(BOUND)).expect("waited") else {
+        panic!("the cancelled read's completion comes");
+    };
+    assert_eq!(completion.key, file.key());
+    let Ok((_, ended)) = read.complete(&duplicate, &completion) else {
+        panic!("the completion is the read's");
+    };
+    let error = ended.expect_err("the read was cancelled");
+    assert_eq!(error.raw_os_error(), Some(995), "ERROR_OPERATION_ABORTED");
+}

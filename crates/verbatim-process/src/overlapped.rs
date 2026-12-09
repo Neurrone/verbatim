@@ -41,8 +41,9 @@ use windows::Wdk::Storage::FileSystem::{
     FILE_CREATE, FILE_NON_DIRECTORY_FILE, FILE_SYNCHRONOUS_IO_NONALERT, NtOpenFile,
 };
 use windows::Win32::Foundation::{
-    ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE, NTSTATUS,
-    UNICODE_STRING, WAIT_TIMEOUT, WIN32_ERROR,
+    DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING,
+    ERROR_PIPE_CONNECTED, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, UNICODE_STRING,
+    WAIT_TIMEOUT, WIN32_ERROR,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
@@ -52,6 +53,8 @@ use windows::Win32::System::IO::{
     CancelIoEx, CreateIoCompletionPort, GetOverlappedResult, GetQueuedCompletionStatusEx,
     IO_STATUS_BLOCK, OVERLAPPED, OVERLAPPED_ENTRY, PostQueuedCompletionStatus,
 };
+use windows::Win32::System::Pipes::ConnectNamedPipe;
+use windows::Win32::System::Threading::GetCurrentProcess;
 
 use crate::event::Event;
 
@@ -457,6 +460,40 @@ impl PortFile {
     pub fn key(&self) -> usize {
         self.key
     }
+
+    /// A second handle to the same file, for a second owner of its other
+    /// direction: the control plane's connection reads through one and
+    /// writes through the other, each slot's owner holding its own. The
+    /// file is associated once, so the duplicate's operations complete
+    /// through the same port under the same key, and its notification
+    /// modes are the file's.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the handle cannot be duplicated.
+    pub fn duplicate(&self) -> io::Result<Self> {
+        let mut duplicate = HANDLE::default();
+        // SAFETY: both process handles are this process's pseudo-handle;
+        // the source is open while `self` lives, and the duplicate written
+        // is owned below.
+        unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                OverlappedFile::raw(self),
+                GetCurrentProcess(),
+                &raw mut duplicate,
+                0,
+                false,
+                DUPLICATE_SAME_ACCESS,
+            )
+        }
+        .map_err(win32_error)?;
+        Ok(Self {
+            // SAFETY: a valid handle just returned, owned by nothing else.
+            file: unsafe { OwnedHandle::from_raw_handle(duplicate.0) },
+            key: self.key,
+        })
+    }
 }
 
 /// A pipe end whose operations signal an [`Event`] as they finish, for a
@@ -628,11 +665,17 @@ pub enum Reads {}
 #[derive(Debug)]
 pub enum Writes {}
 
+/// A named pipe's server end waiting for its client
+/// ([`PipeIo::connect`]), which moves no bytes.
+#[derive(Debug)]
+pub enum Connects {}
+
 /// Which way an operation moves bytes: [`Reads`] or [`Writes`].
 pub trait Way: way::Sealed {}
 
 impl Way for Reads {}
 impl Way for Writes {}
+impl Way for Connects {}
 
 mod way {
     pub trait Sealed {
@@ -643,6 +686,9 @@ mod way {
         const READS: bool = true;
     }
     impl Sealed for super::Writes {
+        const READS: bool = false;
+    }
+    impl Sealed for super::Connects {
         const READS: bool = false;
     }
 }
@@ -774,6 +820,31 @@ impl PipeIo {
         Ok(self.started(file, result))
     }
 
+    /// Starts waiting for a client of `file`, a named pipe's server end
+    /// opened for overlapped I/O: done at once when a client connected
+    /// between the end's creation and this call, as `ConnectNamedPipe`
+    /// says with `ERROR_PIPE_CONNECTED`, and then no completion comes.
+    pub fn connect<F: OverlappedFile>(mut self, file: &F) -> Started<F, Connects> {
+        let operation = self.operation();
+        operation.overlapped = OVERLAPPED {
+            hEvent: file.signals(),
+            ..OVERLAPPED::default()
+        };
+        operation.filled = 0;
+        let overlapped = &raw mut operation.overlapped;
+        // SAFETY: the OVERLAPPED is in the slot's own allocation, which
+        // stays put and is neither touched nor freed until the wait ends: at
+        // once (handled here), or later, which only the `InFlight` this
+        // returns can learn.
+        let result = unsafe { ConnectNamedPipe(file.raw(), Some(overlapped)) };
+        match result {
+            Err(error) if error.code() == ERROR_PIPE_CONNECTED.to_hresult() => {
+                Started::Done(self, 0)
+            }
+            result => self.started(file, result),
+        }
+    }
+
     fn started<F: OverlappedFile, W: Way>(
         self,
         file: &F,
@@ -869,6 +940,19 @@ impl<F: OverlappedFile> InFlight<F, Reads> {
         let overlapped = unsafe { &raw const (*self.operation.as_ptr()).overlapped };
         // SAFETY: as above; cancelling only asks the read to end. A read
         // that completed first is not found, which its end shows.
+        let _ = unsafe { CancelIoEx(file.raw(), Some(overlapped)) };
+    }
+}
+
+impl<F: OverlappedFile> InFlight<F, Connects> {
+    /// Asks the wait for a client to end, without waiting: it ends
+    /// cancelled, or having connected first, and its end comes as any
+    /// other's does.
+    pub fn cancel(&self, file: &F) {
+        // SAFETY: as for a read's cancel: the OVERLAPPED stays put until
+        // the wait's end is taken, and the call only reads its address.
+        let overlapped = unsafe { &raw const (*self.operation.as_ptr()).overlapped };
+        // SAFETY: as above.
         let _ = unsafe { CancelIoEx(file.raw(), Some(overlapped)) };
     }
 }

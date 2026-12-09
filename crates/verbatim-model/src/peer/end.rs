@@ -3,8 +3,10 @@
 //! [`ReaderEnd`]'s code, and Core reads the code once its process has exited
 //! and parses it once into a [`ChildEnd`]. No message on the pipe says why.
 
+use serde::{Deserialize, Serialize};
+
 /// Every deliberate end of a reader, each with its fixed exit code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ReaderEnd {
     /// Core closed its pipe, and the clean shutdown ran: code 0.
     PipeClosed,
@@ -73,7 +75,7 @@ impl ReaderEnd {
 pub const ENDED_BY_CORE: u32 = 0x5642_0000;
 
 /// Why a child ended, as Core parses its exit code once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChildEnd {
     /// It ended itself, for this reason.
     Deliberate(ReaderEnd),

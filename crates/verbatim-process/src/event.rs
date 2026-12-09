@@ -10,8 +10,10 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, ResetEvent, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+    CreateEventW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, ResetEvent, SetEvent,
+    WaitForMultipleObjects, WaitForSingleObject,
 };
+use windows::core::HSTRING;
 
 use crate::overlapped::{wait_milliseconds, win32_error};
 
@@ -61,6 +63,24 @@ impl Event {
     pub(crate) fn raw(&self) -> HANDLE {
         HANDLE(self.handle.as_raw_handle())
     }
+}
+
+/// Sets the named event `name`, which another process made: opened for
+/// setting alone, set, and closed, as the end-to-end harness's readiness
+/// event is set once Verbatim is ready.
+///
+/// # Errors
+///
+/// Returns the error if no such event can be opened, or it cannot be set.
+pub fn set_named(name: &str) -> io::Result<()> {
+    // SAFETY: opens an existing named event for setting; the handle
+    // returned is owned below.
+    let event = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, &HSTRING::from(name)) }
+        .map_err(win32_error)?;
+    // SAFETY: a valid handle just returned, owned by nothing else.
+    let event = unsafe { OwnedHandle::from_raw_handle(event.0) };
+    // SAFETY: the event just opened, with the right to set it.
+    unsafe { SetEvent(HANDLE(event.as_raw_handle())) }.map_err(win32_error)
 }
 
 /// Waits until any of `events` is set, at most `timeout` (`None` waits for
@@ -138,6 +158,25 @@ mod tests {
         assert_eq!(wait_milliseconds(Duration::from_millis(1)), 1);
         assert_eq!(wait_milliseconds(Duration::from_micros(1_001)), 2);
         assert_eq!(wait_milliseconds(Duration::MAX), u32::MAX - 1);
+    }
+
+    /// A named event another process made is set by its name, and a name
+    /// no event has is an error, not a silent miss.
+    #[test]
+    fn a_named_event_is_set_by_its_name() {
+        let name = format!("Local\\verbatim-process-test-{}", std::process::id());
+        // SAFETY: a manual-reset event of a name of the test's own.
+        let made = unsafe { CreateEventW(None, true, false, &HSTRING::from(name.as_str())) }
+            .unwrap();
+        // SAFETY: the handle just made, owned below.
+        let made = unsafe { OwnedHandle::from_raw_handle(made.0) };
+        // SAFETY: a zero wait on the open event only reads its state.
+        let state = || unsafe { WaitForSingleObject(HANDLE(made.as_raw_handle()), 0) };
+        assert_ne!(state(), WAIT_OBJECT_0);
+        set_named(&name).unwrap();
+        assert_eq!(state(), WAIT_OBJECT_0);
+        let missing = set_named(&format!("{name}-none")).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
     }
 
     /// A wait on no events, or on more than the system's limit of 64, is

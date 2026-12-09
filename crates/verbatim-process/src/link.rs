@@ -416,6 +416,16 @@ impl PipeWriter {
         }
     }
 
+    /// How many frames wait behind the write in flight: what a subscriber
+    /// that reads nothing has let pile up.
+    #[must_use]
+    pub fn queued(&self) -> usize {
+        match &self.writing {
+            Writing::InFlight { queued, .. } | Writing::Closing { queued, .. } => queued.len(),
+            Writing::Idle { .. } | Writing::Closed | Writing::Failed => 0,
+        }
+    }
+
     /// The key its completions carry, while it has a handle.
     #[must_use]
     pub fn key(&self) -> Option<usize> {
