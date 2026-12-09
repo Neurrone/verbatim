@@ -72,6 +72,11 @@ impl Core {
         }
     }
 
+    /// The last number minted.
+    pub(crate) const fn last_minted(&self) -> RequestNumber {
+        RequestNumber(self.last_request)
+    }
+
     /// A new request's number.
     pub(crate) fn mint(&mut self) -> RequestNumber {
         self.last_request = self.last_request.saturating_add(1);

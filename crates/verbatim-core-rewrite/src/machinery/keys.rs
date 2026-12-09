@@ -262,6 +262,39 @@ impl KeyLine {
         });
     }
 
+    /// Exit: the line is dropped, and what releases the keys Windows still
+    /// has down: each key whose last transition in the line is a release,
+    /// in the order of those releases. A held key counts as a release,
+    /// since sending it would send its press and its release, its own
+    /// release having been swallowed; a key whose last transition is a
+    /// deferred press is down under the user's finger; a character typed as
+    /// Unicode leaves no key down.
+    pub(super) fn exit(&mut self) -> Vec<SentTransition> {
+        let mut last: Vec<(Stroke, bool)> = Vec::new();
+        for place in std::mem::take(&mut self.line) {
+            let (stroke, pressed) = match place {
+                InLine::Held { stroke, .. } | InLine::Follows(SentTransition::Held(stroke)) => {
+                    (stroke.stroke, false)
+                }
+                InLine::Follows(SentTransition::Deferred { stroke, pressed }) => (stroke, pressed),
+                InLine::Dropped(_) => continue,
+            };
+            if stroke.is_unicode() {
+                continue;
+            }
+            // Moved to the end, so the releases go in the order of the last.
+            last.retain(|(earlier, _)| earlier.vk != stroke.vk);
+            last.push((stroke, pressed));
+        }
+        last.into_iter()
+            .filter(|&(_, pressed)| !pressed)
+            .map(|(stroke, _)| SentTransition::Deferred {
+                stroke,
+                pressed: false,
+            })
+            .collect()
+    }
+
     /// Takes what no held key is ahead of: what may go now.
     pub(super) fn ready(&mut self) -> Vec<SentTransition> {
         let mut sent = Vec::new();
@@ -349,4 +382,62 @@ pub fn hooked(
         }
     }
     inputs
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use verbatim_model::peer::Time;
+    use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
+
+    use super::*;
+    use crate::machinery::tickets::{Timed, Timers};
+
+    fn stroke(vk: u16) -> Stroke {
+        Stroke {
+            vk,
+            scan_code: 0,
+            extended: false,
+            sequence: 0,
+        }
+    }
+
+    fn released(vk: u16) -> SentTransition {
+        SentTransition::Deferred {
+            stroke: stroke(vk),
+            pressed: false,
+        }
+    }
+
+    /// The exit releases each key whose last transition in the line is a
+    /// release, a held key counting as one, in the order of those
+    /// releases; not a key still down, nor a character typed as Unicode.
+    #[test]
+    fn the_exit_releases_the_keys_held_down() {
+        let (drops, _dropped) = channel();
+        let mut timers = Timers::new(drops);
+        let mut line = KeyLine::default();
+        let key = KeySeq::new(1);
+        let held = HeldStroke {
+            stroke: stroke(65),
+            modifiers: Vec::new(),
+        };
+        line.hold(key, held, timers.at(Time(0), Timed::Key(key)));
+        let unicode = Stroke {
+            vk: verbatim_model::stroke::VK_PACKET,
+            ..stroke(0x41)
+        };
+        for (stroke, pressed) in [
+            (stroke(66), true),
+            (stroke(67), false),
+            (stroke(66), false),
+            (stroke(68), true),
+            (unicode, false),
+        ] {
+            assert_eq!(line.defer(stroke, pressed), []);
+        }
+        assert_eq!(line.exit(), [released(65), released(67), released(66)]);
+        assert_eq!(line.ready(), [], "the line is dropped");
+    }
 }

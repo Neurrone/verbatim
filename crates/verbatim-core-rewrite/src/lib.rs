@@ -795,9 +795,13 @@ pub use machinery::links::{
     ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
 pub use machinery::queue::{Entry, WaitPoint};
+pub use machinery::focus::{Committed, ReportedEntry, ReportedLine};
+pub use machinery::harness::{
+    Answer, Answered, ControlInput, HarnessNumber, IdleAnswer, Idleness, Outstanding, Reply,
+};
 pub use machinery::reducer::{
-    Decision, Defect, Dump, Effect, InUse, Input, NotKept, PlanFault, Reducer, SpeechProgress,
-    WatchEnd,
+    AskedRequest, Decision, Defect, Dump, Effect, FocusReport, InUse, Input, NotKept, PlanFault,
+    Reducer, SpeechProgress, WatchEnd,
 };
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};

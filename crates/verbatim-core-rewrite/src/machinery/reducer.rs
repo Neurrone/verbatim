@@ -31,7 +31,8 @@ use super::commands::{self, Chord, Emulated, Refused, Resolved};
 use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{GaveUp, NeverSent};
-use super::focus::{self, FocusHandle};
+use super::focus::{self, Committed, FocusHandle};
+use super::harness::{self, ControlInput, Harness, HarnessNumber, IdleAnswer, Lifetime};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::{Kind, Teller};
 use super::links::{
@@ -136,6 +137,11 @@ pub enum Input {
     /// What speech reached, posted by the speech root
     /// (`docs/design/protocol.md`, change 11).
     SpeechProgress(SpeechProgress),
+    /// The harness's key of this number reached Core, after every
+    /// transition of its stroke.
+    HarnessKey(HarnessNumber),
+    /// A request of the control plane's.
+    Control(ControlInput),
     /// A probe to queue.
     #[cfg(any(test, feature = "sim"))]
     Probe(probe::Job),
@@ -206,6 +212,13 @@ pub enum Effect {
     /// handled its end: sent to the control plane's event subscribers
     /// (`docs/design/protocol.md`, change 9).
     OutpostEnded(ProcessRun, ChildEnd),
+    /// Answer a control request now.
+    Answer(harness::Answer),
+    /// Answer that Core is idle once speech has taken in every utterance
+    /// said before.
+    AnswerAfterSpeech(IdleAnswer),
+    /// Every child has exited after a quit: Core's process ends.
+    Exit,
     /// Log a decision.
     Log(Decision),
 }
@@ -363,7 +376,7 @@ pub(super) struct Shared {
     pub(super) core: Core,
     notices: Receiver<Notice>,
     check: check::Next,
-    effects: Vec<Effect>,
+    pub(super) effects: Vec<Effect>,
     /// The profile stack the speech root was last told, which it starts
     /// with Core's own.
     told_stack: Stack,
@@ -372,6 +385,10 @@ pub(super) struct Shared {
     /// Whether Core has said it is ready, and the facts of its readiness
     /// that only an input gives.
     readiness: Readiness,
+    /// The harness's records: its keys, its idle waiters and their round.
+    pub(super) harness: Harness,
+    /// Whether Core quits.
+    pub(super) lifetime: Lifetime,
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
@@ -419,6 +436,32 @@ impl Shared {
             open.send(&mut self.effects, watch, None);
         }
     }
+}
+
+/// Core's focus and what it is doing, for the control plane's `DumpFocus`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FocusReport {
+    /// The committed focus.
+    pub focus: Committed,
+    /// The queue's entries, the front first, then the paused jobs, the
+    /// first to resume first, then those waiting: each one's job, and
+    /// where a job started waits.
+    pub pending: Vec<(&'static str, Option<WaitPoint>)>,
+    /// The request the front entry awaits.
+    pub asked: Option<AskedRequest>,
+    /// How many of each reader's objects Core holds.
+    pub held: Vec<(PeerGeneration, usize)>,
+}
+
+/// The request the front entry awaits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AskedRequest {
+    /// Its number.
+    pub number: RequestNumber,
+    /// The process it is about, if known.
+    pub program: Option<Pid>,
+    /// When Core stops waiting for it; `None` for one that lasts.
+    pub due: Option<Time>,
 }
 
 /// What a dump shows of the reducer.
@@ -522,6 +565,8 @@ impl Reducer {
                 hooked: false,
                 filtered: false,
             },
+            harness: Harness::default(),
+            lifetime: Lifetime::Running,
             #[cfg(feature = "sim")]
             calls: 0,
         };
@@ -634,6 +679,36 @@ impl Reducer {
         }
     }
 
+    /// Core's focus and what it is doing, for the control plane's
+    /// `DumpFocus`, read between two steps.
+    #[must_use]
+    pub fn focus_report(&self) -> FocusReport {
+        let core = self.core();
+        let asked = core.queue.front().and_then(|front| match front.turn.borrow().run.waits {
+            Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
+            Waits::Nothing { .. } | Waits::Work { .. } | Waits::Paused { .. } => None,
+        });
+        let requests = core.links.requests();
+        let asked = asked.map(|number| {
+            let out = requests.iter().find(|(out_number, _)| *out_number == number);
+            let out = out.map(|(_, out)| out);
+            AskedRequest {
+                number,
+                program: out.and_then(|out| out.program()).map(|key| match key {
+                    ProcessKey::Run(run) => run.pid,
+                    ProcessKey::Unopenable(pid) => pid,
+                }),
+                due: out.and_then(|out| core.timers.time_of(out.due()?)),
+            }
+        });
+        FocusReport {
+            focus: core.focus.report(),
+            pending: core.queue.entries(),
+            asked,
+            held: core.links.held(),
+        }
+    }
+
     /// When the earliest timer is due.
     #[must_use]
     pub fn next_due(&self) -> Option<Time> {
@@ -715,6 +790,8 @@ impl Shared {
             Input::Worked(number, done) => self.worked(number, done),
             Input::Time => {}
             Input::SpeechProgress(progress) => self.speech_progress(progress),
+            Input::HarnessKey(number) => self.harness_key(number),
+            Input::Control(input) => self.control(input),
             #[cfg(any(test, feature = "sim"))]
             Input::Probe(job) => self.queue(job.into()),
         }
@@ -1081,6 +1158,7 @@ impl Shared {
             Timed::Start(generation) => self.close(generation, Unanswered::ReaderEnded),
             Timed::Ending(generation) => self.ending_due(generation),
             Timed::Check => self.ask_check(),
+            Timed::Idle(key) => self.idle_due(key),
         }
     }
 
@@ -1211,6 +1289,19 @@ impl Shared {
                 }
             }
             Owner::Filters(listener) => self.filters_failed(listener, &ending),
+            Owner::Barrier(reader) => {
+                let answered = match &ending {
+                    Ok(Replied::Idle) | Err(Halt::Unanswered(Unanswered::ReaderEnded)) => true,
+                    Ok(Replied::Steps(_) | Replied::FiltersSet | Replied::Pong(_)) => {
+                        self.refused(from, Some(Malformed::Kind));
+                        false
+                    }
+                    Err(Halt::Unanswered(_) | Halt::Ended | Halt::Refused | Halt::Aborted(_)) => {
+                        false
+                    }
+                };
+                self.barrier_ended(reader, answered);
+            }
         }
     }
 
@@ -1322,7 +1413,7 @@ impl Shared {
     }
 
     /// Asks for the reducer itself.
-    fn post_own(
+    pub(super) fn post_own(
         &mut self,
         generation: PeerGeneration,
         ask: Paired,
@@ -1413,7 +1504,8 @@ impl Shared {
     /// Runs `peer` anew, at its empty address: the listener is launched,
     /// and a program's outpost opens its program first.
     pub(super) fn run_anew(&mut self, peer: Peer) {
-        if self.core.links.holds(peer) {
+        // A quitting Core runs no child.
+        if self.core.links.holds(peer) || self.quitting() {
             return;
         }
         self.core.peers.served(peer, self.core.now);
@@ -1457,7 +1549,7 @@ impl Shared {
     /// outposts with no program, an ending one counted until its exit
     /// (`docs/design/protocol.md`, change 2).
     fn fill_pool(&mut self) {
-        if !self.core.links.is_up(Peer::Outpost(self.own)) {
+        if !self.core.links.is_up(Peer::Outpost(self.own)) || self.quitting() {
             return;
         }
         while self.core.peers.runs(Peer::UnassignedOutpost) && self.core.links.pool().0 < POOL {
@@ -1647,6 +1739,9 @@ impl Shared {
                 return;
             }
         };
+        // A quitting Core closes it as it launches: it is written nothing,
+        // and its pipe's close ends it cleanly.
+        let quitting = self.quitting();
         let probe = self.core.mint();
         let link = Generation {
             out: BTreeMap::new(),
@@ -1659,7 +1754,7 @@ impl Shared {
             life: Life::Probed(probe),
         };
         // An outpost's program is written before any request.
-        if let (ChildFacts::Assigned(_), Peer::Outpost(program)) = (&facts, peer) {
+        if let (false, ChildFacts::Assigned(_), Peer::Outpost(program)) = (quitting, &facts, peer) {
             open.send(&mut self.effects, ToChild::assignment(program), None);
         }
         let due = deadline.at;
@@ -1675,6 +1770,9 @@ impl Shared {
             launch,
         };
         self.core.links.start(peer, Child { generation, state });
+        if quitting {
+            return self.close(generation, Unanswered::ReaderEnded);
+        }
         // Its deadline is the start's, whose own timer ends it.
         let ping = Unsent {
             number: probe,
@@ -1763,7 +1861,7 @@ impl Shared {
     /// end, and the focus detached. The address's half waits for its exit.
     /// One with no process yet is dropped at once with both halves of its
     /// end, and one ending already is left as it is.
-    fn close(&mut self, generation: PeerGeneration, why: Unanswered) {
+    pub(super) fn close(&mut self, generation: PeerGeneration, why: Unanswered) {
         let ended = self.core.now;
         let at = after(ended, SHUTDOWN_LIMIT);
         // A generation no child holds has ended already.
@@ -2020,6 +2118,8 @@ impl Shared {
         self.fill_pool();
         self.say_ready();
         self.tell_filters();
+        self.idle_rules();
+        self.exit_rule();
         // Each generation named is linked, as the list was taken in this call.
         for (generation, cancelled) in self.core.links.take_cancels() {
             let Some((pair, linked, open)) = self.core.links.sending(generation) else {

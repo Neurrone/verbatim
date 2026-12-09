@@ -119,6 +119,8 @@ pub(crate) enum Timed {
     Key(KeySeq),
     /// Has the next check made.
     Check,
+    /// Answers the idle waiter of this key, its time run out.
+    Idle(RequestNumber),
 }
 
 /// The timers, each until it fires or its ticket is dropped.
@@ -172,6 +174,17 @@ impl Timers {
 
     pub(crate) fn cancel(&mut self, timer: TimerNumber) {
         self.waiting.remove(&timer);
+    }
+
+    /// When `due` is due, while it waits.
+    pub(crate) fn time_of(&self, due: &Due) -> Option<Time> {
+        self.waiting.get(&due.timer).map(|(time, _)| *time)
+    }
+
+    /// How many timers of a job or a held key wait.
+    pub(crate) fn work(&self) -> usize {
+        let waiting = self.waiting.values();
+        waiting.filter(|(_, timed)| matches!(timed, Timed::Job(_) | Timed::Key(_))).count()
     }
 
     /// When the earliest is due.

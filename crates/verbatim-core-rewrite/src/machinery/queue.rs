@@ -474,6 +474,16 @@ impl Queue {
         paused.filter_map(|paused| paused.front.point()).collect()
     }
 
+    /// Every entry, the front first, then the paused jobs, the first to
+    /// resume first, then those waiting: each one's job, and where a job
+    /// started waits.
+    pub(super) fn entries(&self) -> Vec<(&'static str, Option<WaitPoint>)> {
+        let started = self.front.iter().chain(self.paused.iter().rev().map(|paused| &paused.front));
+        let started = started.filter_map(|front| front.point()).map(|point| (point.job(), Some(point)));
+        let waiting = self.waiting.iter().map(|waiting| (waiting.job.name(), None));
+        started.chain(waiting).collect()
+    }
+
     /// A key was pressed: what arrives from now on is fenced by it.
     pub(super) fn pressed(&mut self, key: KeySeq) {
         self.newest_key = self.newest_key.max(key);

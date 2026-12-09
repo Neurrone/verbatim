@@ -811,6 +811,8 @@ pub(crate) enum Owner {
     Ping(PeerGeneration),
     /// The reducer, of the listener's filters.
     Filters(PeerGeneration),
+    /// The reducer, of a reader asked whether it is idle.
+    Barrier(PeerGeneration),
 }
 
 /// A request out to a peer.
@@ -835,6 +837,25 @@ pub(super) struct About {
 }
 
 impl Out {
+    /// Whether it is work Core waits on: not a watch, which lasts, nor a
+    /// ping, which is liveness, nor a barrier, which asks for idleness.
+    pub(super) const fn is_work(&self) -> bool {
+        match self.owner {
+            Owner::Front(..) | Owner::Call(_) | Owner::Filters(_) => true,
+            Owner::Watch(_) | Owner::Ping(_) | Owner::Barrier(_) => false,
+        }
+    }
+
+    /// When Core stops waiting for it, `None` for one that lasts.
+    pub(super) const fn due(&self) -> Option<&Due> {
+        self.due.as_ref()
+    }
+
+    /// The program it is about, if known.
+    pub(super) const fn program(&self) -> Option<ProcessKey> {
+        self.program
+    }
+
     /// What its call is about.
     pub(super) fn about(&self) -> Option<About> {
         Some(About {
@@ -858,6 +879,7 @@ impl fmt::Debug for Out {
             Owner::Watch(_) => "Out(watch)",
             Owner::Ping(_) => "Out(ping)",
             Owner::Filters(_) => "Out(filters)",
+            Owner::Barrier(_) => "Out(barrier)",
         })
     }
 }
@@ -1356,6 +1378,44 @@ impl Links {
 
     /// How many children are starting or ending, which the harness's idle
     /// report counts.
+    /// The generation of every child, starting, up or ending.
+    pub(super) fn generations(&self) -> Vec<PeerGeneration> {
+        self.all().map(|child| child.generation).collect()
+    }
+
+    /// Whether the child `generation` is starting with its launch not yet
+    /// answered.
+    pub(super) fn launching(&mut self, generation: PeerGeneration) -> bool {
+        self.child(generation).is_some_and(|(_, child)| {
+            matches!(
+                child.state,
+                ChildState::Starting {
+                    launch: Launch::Pending(_),
+                    ..
+                }
+            )
+        })
+    }
+
+    /// Whether Core holds no child at all.
+    pub(super) fn is_empty(&self) -> bool {
+        self.children.is_empty() && self.pool.is_empty()
+    }
+
+    /// The process of the child `generation`, once launched and until it
+    /// ends.
+    pub(super) fn pid_of(&self, generation: PeerGeneration) -> Option<Pid> {
+        let child = self.all().find(|child| child.generation == generation)?;
+        match &child.state {
+            ChildState::Up { child, .. } => Some(*child),
+            ChildState::Starting {
+                launch: Launch::Launched(launched),
+                ..
+            } => Some(launched.child),
+            ChildState::Starting { .. } | ChildState::Ending(_) => None,
+        }
+    }
+
     pub(super) fn unsettled(&self) -> usize {
         let children = self.all();
         children

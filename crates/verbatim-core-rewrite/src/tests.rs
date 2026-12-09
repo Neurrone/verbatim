@@ -5,6 +5,7 @@
 mod behaviours;
 mod caret;
 mod commands;
+mod control;
 mod cx;
 mod events;
 mod focus;
@@ -353,6 +354,16 @@ impl Rig {
             | Effect::EndChild(_)) => self.child(effect),
             Effect::StopAllSpeech => "stop all speech".to_owned(),
             Effect::Ready => "ready".to_owned(),
+            Effect::Answer(answer) => {
+                let said = format!("answer {:?}", answer.idleness());
+                answer.give();
+                said
+            }
+            Effect::AnswerAfterSpeech(answer) => {
+                answer.give();
+                "answer idle after speech".to_owned()
+            }
+            Effect::Exit => "exit".to_owned(),
             Effect::OutpostEnded(run, end) => {
                 self.outposts_ended.push((run, end));
                 return None;
@@ -453,7 +464,7 @@ impl Rig {
                     ListenerAsk::Steps(batch) => self.steps(batch.steps()),
                     ListenerAsk::SetFilters(filters) => Asked::Filters(format!("{filters:?}")),
                     ListenerAsk::Ping => Asked::Ping,
-                    ListenerAsk::Barrier => panic!("Core asks no barrier"),
+                    ListenerAsk::Barrier => Asked::Barrier,
                 };
                 return self.ask(to, &peer, &mut ask, listener_names, &asked, judged);
             }
@@ -462,7 +473,7 @@ impl Rig {
                     OutpostAsk::Steps(batch) => self.steps(batch.steps()),
                     OutpostAsk::Follow(_) => Asked::Follow,
                     OutpostAsk::Ping => Asked::Ping,
-                    OutpostAsk::Barrier => panic!("Core asks no barrier"),
+                    OutpostAsk::Barrier => Asked::Barrier,
                 };
                 return self.ask(to, &peer, &mut ask, outpost_names, &asked, judged);
             }
@@ -516,7 +527,9 @@ impl Rig {
         let answered = match asked {
             Asked::Filters(_) if !self.deaf.contains(&to) => Some(Reply::FiltersSet),
             Asked::Ping if !self.silent.contains(&to) => Some(vitals(false, 0)),
-            Asked::Steps(_) | Asked::Filters(_) | Asked::Ping | Asked::Follow => None,
+            Asked::Steps(_) | Asked::Filters(_) | Asked::Ping | Asked::Follow | Asked::Barrier => {
+                None
+            }
         };
         if let Some(answered) = answered {
             let said = reply(to, self, ask.number, answered);
@@ -608,6 +621,9 @@ impl Rig {
             | Effect::AbandonWork(_)
             | Effect::Ready
             | Effect::OutpostEnded(..)
+            | Effect::Answer(_)
+            | Effect::AnswerAfterSpeech(_)
+            | Effect::Exit
             | Effect::Log(_)) => panic!("{effect:?} is no effect on a child"),
         }
     }
@@ -853,6 +869,12 @@ impl Rig {
     /// a listener that answers no filters by itself shows.
     #[track_caller]
     fn listening(&mut self) {
+        self.listening_asking([]);
+    }
+
+    /// The same, with `after` done in the same step, after its watch.
+    #[track_caller]
+    fn listening_asking<const N: usize>(&mut self, after: [&str; N]) {
         self.doing(|cx| cx.serve(Peer::Listener));
         let generation = self.generation(Peer::Listener);
         let launched = self.launched(generation);
@@ -864,9 +886,10 @@ impl Rig {
                 WATCHES_OWN.to_owned(),
                 format!("ask Listener SetFilters({filters})"),
             ];
-            assert_eq!(did, watch);
+            assert_eq!(did, [&watch[..], &after.map(str::to_owned)[..]].concat());
         } else {
-            assert_eq!(did, [WATCHES_OWN]);
+            let watch = [WATCHES_OWN.to_owned()];
+            assert_eq!(did, [&watch[..], &after.map(str::to_owned)[..]].concat());
         }
     }
 
@@ -1244,6 +1267,8 @@ enum Reply {
     Pong(Vitals),
     /// The listener's filters are applied.
     FiltersSet,
+    /// It is idle.
+    Idle,
 }
 
 impl From<Outcome<Results>> for Reply {
@@ -1272,6 +1297,11 @@ fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -
             FromOutpost::Answer(Answer { number, outcome }).into()
         }
         (false, Reply::FiltersSet) => panic!("an outpost sets no filters"),
+        (true, Reply::Idle) => listened(number, Outcome::Result(ListenerResult::Idle)),
+        (false, Reply::Idle) => {
+            let outcome = Outcome::Result(OutpostResult::Idle);
+            FromOutpost::Answer(Answer { number, outcome }).into()
+        }
     }
 }
 
@@ -1311,6 +1341,10 @@ enum Asked {
     Ping,
     /// These filters, as text.
     Filters(String),
+    /// Whether it is idle: a line, which the test answers in its turn
+    /// behind what it has that reader say first, as a reader's pipe orders
+    /// them.
+    Barrier,
 }
 
 impl fmt::Display for Asked {
@@ -1320,6 +1354,7 @@ impl fmt::Display for Asked {
             Self::Follow => formatter.write_str("Follow"),
             Self::Ping => formatter.write_str("Ping"),
             Self::Filters(filters) => write!(formatter, "SetFilters({filters})"),
+            Self::Barrier => formatter.write_str("Barrier"),
         }
     }
 }

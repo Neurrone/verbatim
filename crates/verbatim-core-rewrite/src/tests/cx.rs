@@ -195,6 +195,9 @@ mod sim {
             | Effect::AbandonWork(_)
             | Effect::Ready
             | Effect::OutpostEnded(..)
+            | Effect::Answer(_)
+            | Effect::AnswerAfterSpeech(_)
+            | Effect::Exit
             | Effect::Log(_) => None,
         });
         found.collect()

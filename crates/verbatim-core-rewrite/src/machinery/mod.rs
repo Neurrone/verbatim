@@ -10,6 +10,7 @@ pub(crate) mod event;
 pub(crate) mod events;
 pub(crate) mod failure;
 pub(crate) mod focus;
+pub(crate) mod harness;
 pub(crate) mod keys;
 pub(crate) mod kinds;
 pub(crate) mod links;

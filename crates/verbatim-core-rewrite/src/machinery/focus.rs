@@ -225,6 +225,56 @@ enum Accepted {
     Object(Option<Identity>),
 }
 
+/// The committed focus, as the control plane's focus report shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Committed {
+    /// None is committed yet.
+    None,
+    /// One is committed, by this commit's number.
+    Live(u64, ReportedLine),
+    /// Its reader ended, after this commit.
+    Detached(u64, ReportedLine),
+}
+
+/// The focus and its ancestors, nearest first, as reported.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportedLine {
+    /// The focus.
+    pub focus: ReportedEntry,
+    /// Its ancestors, nearest first.
+    pub ancestors: Vec<ReportedEntry>,
+}
+
+/// What was read of one control of the line, as reported.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportedEntry {
+    /// Its role, if read.
+    pub role: Option<Role>,
+    /// Its name, if read.
+    pub name: Option<String>,
+    /// Its value, if read.
+    pub value: Option<String>,
+    /// Its states, if read.
+    pub states: Option<verbatim_model::StateSet>,
+    /// Its window.
+    pub window: NodeWindow,
+    /// Its program's name, as of the commit.
+    pub app: AppName,
+}
+
+impl ReportedEntry {
+    fn of(entry: &LineEntry) -> Self {
+        Self {
+            role: entry.read.role().copied(),
+            name: entry.read.name().cloned(),
+            value: entry.read.value().cloned(),
+            states: entry.read.states().copied(),
+            window: entry.window.clone(),
+            app: entry.app.clone(),
+        }
+    }
+}
+
 /// The number of a commit of the focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FocusGeneration(NonZeroU64);
@@ -604,6 +654,24 @@ impl Focus {
                 Kept::Node(node) => of(node),
                 Kept::Unkept => false,
             })
+    }
+
+    /// The committed focus, as the control plane's focus report shows it.
+    #[must_use]
+    pub fn report(&self) -> Committed {
+        let line = |held: HeldLine<'_>| ReportedLine {
+            focus: ReportedEntry::of(held.focus()),
+            // The focus is the line's first entry.
+            ancestors: held.entries().skip(1).map(ReportedEntry::of).collect(),
+        };
+        match &self.now {
+            Now::Starting => Committed::None,
+            Now::Live(live) => Committed::Live(live.generation.0.get(), line(HeldLine::Live(&live.line))),
+            Now::Detached(detached) => Committed::Detached(
+                detached.generation.0.get(),
+                line(HeldLine::Detached(&detached.line)),
+            ),
+        }
     }
 
     /// The program names of the line held, the focus's first, then each
