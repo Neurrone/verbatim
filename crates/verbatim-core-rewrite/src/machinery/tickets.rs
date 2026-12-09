@@ -184,7 +184,9 @@ impl Timers {
     /// How many timers of a job or a held key wait.
     pub(crate) fn work(&self) -> usize {
         let waiting = self.waiting.values();
-        waiting.filter(|(_, timed)| matches!(timed, Timed::Job(_) | Timed::Key(_))).count()
+        waiting
+            .filter(|(_, timed)| matches!(timed, Timed::Job(_) | Timed::Key(_)))
+            .count()
     }
 
     /// When the earliest is due.

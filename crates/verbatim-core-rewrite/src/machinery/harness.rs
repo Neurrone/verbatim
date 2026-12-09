@@ -1,5 +1,7 @@
 //! What the control plane asks of the reducer: whether Core is idle, for
-//! the end-to-end harness, and its quit (`books/dev/src/explanation/design/control-plane.md`).
+//! the end-to-end harness, and its quit
+//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The
+//! harness").
 //!
 //! Idle is read from the reducer's records at the end of every step in
 //! which a waiter exists, never from a copy: the highest numbered key Core
@@ -23,7 +25,21 @@ use super::tickets::{Due, Timed, after};
 /// hook reads back once Core has the key: they start at 1 and only grow
 /// within a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct HarnessNumber(pub u64);
+pub struct HarnessNumber(u64);
+
+impl HarnessNumber {
+    /// The number `number`, as the hook read it back.
+    #[must_use]
+    pub const fn new(number: u64) -> Self {
+        Self(number)
+    }
+
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
 
 /// How a reply was answered.
 #[derive(Debug, PartialEq, Eq)]
@@ -86,23 +102,79 @@ pub enum Idleness {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outstanding {
     /// The numbered key the request waited for, if any.
-    pub awaited_input: Option<HarnessNumber>,
+    awaited_input: Option<HarnessNumber>,
     /// The highest numbered key Core had taken, if any.
-    pub handled_input: Option<HarnessNumber>,
+    handled_input: Option<HarnessNumber>,
     /// The readers asked whether they are idle that had not answered.
-    pub unanswered: Vec<Pid>,
+    unanswered: Vec<Pid>,
     /// The queue's entries: its front, its paused jobs and those waiting.
-    pub queue: usize,
+    queue: usize,
     /// The job of the front entry, if any.
-    pub front: Option<&'static str>,
+    front: Option<&'static str>,
     /// The requests out that are work: not a watch, a ping or a barrier.
-    pub requests: usize,
+    requests: usize,
     /// The children starting or ending.
-    pub unsettled: usize,
+    unsettled: usize,
     /// The utterances Core records that have not ended.
-    pub utterances: usize,
+    utterances: usize,
     /// The timers of a job or a held key.
-    pub dues: usize,
+    dues: usize,
+}
+
+impl Outstanding {
+    /// The numbered key the request waited for, if any.
+    #[must_use]
+    pub const fn awaited_input(&self) -> Option<HarnessNumber> {
+        self.awaited_input
+    }
+
+    /// The highest numbered key Core had taken, if any.
+    #[must_use]
+    pub const fn handled_input(&self) -> Option<HarnessNumber> {
+        self.handled_input
+    }
+
+    /// The readers asked whether they are idle that had not answered.
+    #[must_use]
+    pub fn unanswered(&self) -> &[Pid] {
+        &self.unanswered
+    }
+
+    /// The queue's entries: its front, its paused jobs and those waiting.
+    #[must_use]
+    pub const fn queue(&self) -> usize {
+        self.queue
+    }
+
+    /// The job of the front entry, if any.
+    #[must_use]
+    pub const fn front(&self) -> Option<&'static str> {
+        self.front
+    }
+
+    /// The requests out that are work.
+    #[must_use]
+    pub const fn requests(&self) -> usize {
+        self.requests
+    }
+
+    /// The children starting or ending.
+    #[must_use]
+    pub const fn unsettled(&self) -> usize {
+        self.unsettled
+    }
+
+    /// The utterances Core records that have not ended.
+    #[must_use]
+    pub const fn utterances(&self) -> usize {
+        self.utterances
+    }
+
+    /// The timers of a job or a held key.
+    #[must_use]
+    pub const fn dues(&self) -> usize {
+        self.dues
+    }
 }
 
 /// A control request the reducer steps.
@@ -250,7 +322,12 @@ impl Shared {
         };
         self.harness.round = Round::None;
         let pid = self.core.links.pid_of(reader);
-        let failed: Vec<RequestNumber> = self.harness.waiters.range(..from).map(|(key, _)| *key).collect();
+        let failed: Vec<RequestNumber> = self
+            .harness
+            .waiters
+            .range(..from)
+            .map(|(key, _)| *key)
+            .collect();
         for key in failed {
             let Some(waiter) = self.harness.waiters.remove(&key) else {
                 continue;
@@ -283,7 +360,11 @@ impl Shared {
             }
         }
         let handled = self.harness.handled;
-        let wanted = self.harness.waiters.values().any(|waiter| waiter.takes(handled));
+        let wanted = self
+            .harness
+            .waiters
+            .values()
+            .any(|waiter| waiter.takes(handled));
         if self.harness.round == Round::None && barriers.is_empty() && wanted && self.quiet() {
             self.ask_barriers();
         }
@@ -323,9 +404,9 @@ impl Shared {
             return;
         }
         let at = after(self.core.now, HANDLING_DEADLINE);
-        let mut numbers = readers
-            .into_iter()
-            .map(|(generation, ask)| self.post_own(generation, ask, Owner::Barrier(generation), Some(at)));
+        let mut numbers = readers.into_iter().map(|(generation, ask)| {
+            self.post_own(generation, ask, Owner::Barrier(generation), Some(at))
+        });
         let Some(from) = numbers.next() else {
             return;
         };
@@ -368,18 +449,24 @@ impl Shared {
         let requests = core.links.requests();
         let unanswered = requests.iter().filter_map(|(_, out)| match out.owner {
             Owner::Barrier(reader) => Some(reader),
-            Owner::Front(..) | Owner::Call(_) | Owner::Watch(_) | Owner::Ping(_) | Owner::Filters(_) => {
-                None
-            }
+            Owner::Front(..)
+            | Owner::Call(_)
+            | Owner::Watch(_)
+            | Owner::Ping(_)
+            | Owner::Filters(_) => None,
         });
         Outstanding {
             awaited_input: awaited,
             handled_input: self.harness.handled,
-            unanswered: unanswered.filter_map(|reader| core.links.pid_of(reader)).collect(),
+            unanswered: unanswered
+                .filter_map(|reader| core.links.pid_of(reader))
+                .collect(),
             queue: usize::from(front.is_some())
                 .saturating_add(core.queue.paused().len())
                 .saturating_add(core.queue.len()),
-            front: front.and_then(|front| front.point()).map(|point| point.job()),
+            front: front
+                .and_then(super::queue::Front::point)
+                .map(|point| point.job()),
             requests: requests.iter().filter(|(_, out)| out.is_work()).count(),
             unsettled: core.links.unsettled(),
             utterances: core.utterances.awaited(),
@@ -427,5 +514,4 @@ impl Shared {
             self.effects.push(Effect::Exit);
         }
     }
-
 }

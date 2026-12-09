@@ -1,0 +1,234 @@
+//! Core's shell and the control plane, over a real pipe of each test's own:
+//! a request forwarded to Core's thread, taken between two steps, and
+//! answered through its token.
+
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use verbatim_control::client::Client;
+use verbatim_control::plane::ABANDONED;
+use verbatim_control::protocol::{
+    Frame, OutpostState, OutpostStatus, Program, ReplyPayload, Request, StatusInfo,
+};
+use verbatim_core_rewrite::{ControlInput, Effect, HarnessNumber, Idleness, Input, Reducer};
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_model::peer::{ProcessRun, Time};
+use verbatim_model::{Pid, ReaderSettings, WindowHandle};
+use verbatim_process::arguments::OutpostOptions;
+use verbatim_process::held::IgnoredProcesses;
+
+use crate::Shell;
+use crate::harness::ReadyEvent;
+use crate::launch::Launcher;
+use crate::shell::{CoreShell, Detached, Unstarted, test_pipe};
+use crate::windows::Windows;
+
+/// How long a test waits for what it is owed before it fails.
+const BOUND: Duration = Duration::from_secs(10);
+
+struct NoWindows;
+
+impl Windows for NoWindows {
+    fn hung(&self, _: WindowHandle) -> bool {
+        false
+    }
+
+    fn in_use(&self) -> Option<verbatim_core_rewrite::InUse> {
+        None
+    }
+}
+
+fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
+    let launcher = Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
+    let control = (pipe, ReadyEvent::Unnamed);
+    CoreShell::start(
+        launcher,
+        IgnoredProcesses::default(),
+        NoWindows,
+        control,
+        Detached::attach,
+    )
+}
+
+/// A shell serving a pipe of the test's own, and that pipe's name.
+fn shell() -> (CoreShell<NoWindows, Detached>, String) {
+    let pipe = test_pipe("shell");
+    let shell = start(&pipe).expect("the shell starts");
+    (shell, pipe)
+}
+
+/// A reducer as Core's thread makes it.
+fn reducer(shell: &CoreShell<NoWindows, Detached>) -> Reducer {
+    let own = ProcessRun {
+        pid: Pid(std::process::id()),
+        created: 1,
+    };
+    Reducer::new(shell.now(), &ReaderSettings::default(), own)
+}
+
+/// What Core's thread takes from its next wake, which must come by the
+/// bound.
+fn taken(shell: &mut CoreShell<NoWindows, Detached>, reducer: &Reducer) -> Vec<Input> {
+    let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
+    let woken = shell.wait(Some(due)).expect("the wait");
+    assert_eq!(woken.len(), 1, "one item: {woken:?}");
+    let woken = woken.into_iter().next().expect("one");
+    shell.take(woken, reducer)
+}
+
+/// A client on `pipe` that sends `request` and reads its answer.
+fn ask(pipe: &str, request: Request) -> JoinHandle<Frame> {
+    let pipe = pipe.to_owned();
+    std::thread::spawn(move || {
+        let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
+        client.request(request).expect("an answer")
+    })
+}
+
+/// A second Verbatim's Core fails its start, naming the control pipe.
+#[test]
+fn a_held_control_pipe_fails_the_start() {
+    let (_held, pipe) = shell();
+    let refused = start(&pipe).expect_err("the pipe is held");
+    assert!(
+        matches!(&refused, Unstarted::ControlPipe(error) if error.kind() == std::io::ErrorKind::PermissionDenied),
+        "{refused:?}"
+    );
+}
+
+/// `Status` is read from the reducer's records between two steps, with no
+/// input stepped.
+#[test]
+fn a_status_is_answered_from_the_reducers_records() {
+    let (mut shell, pipe) = shell();
+    let reducer = reducer(&shell);
+    let client = ask(&pipe, Request::Status);
+    assert!(taken(&mut shell, &reducer).is_empty());
+    let Frame::Reply { payload, .. } = client.join().expect("the client") else {
+        panic!("a reply");
+    };
+    assert_eq!(
+        payload,
+        ReplyPayload::Status(StatusInfo {
+            pid: Pid(std::process::id()),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            active_synth: None,
+            // Core's own program's outpost, wanted from the start.
+            outposts: vec![OutpostStatus {
+                program: Program {
+                    pid: Pid(std::process::id()),
+                    created_ms: 0,
+                },
+                state: OutpostState::Starting { outpost: None },
+            }],
+            ready: false,
+        })
+    );
+}
+
+/// `AwaitIdle` is stepped with a token whose answer is the client's reply,
+/// and whose drop answers it abandoned.
+#[test]
+fn an_idle_wait_is_stepped_and_its_token_answers_the_client() {
+    let (mut shell, pipe) = shell();
+    let reducer = reducer(&shell);
+    for answered in [true, false] {
+        let client = ask(
+            &pipe,
+            Request::AwaitIdle {
+                after_input: Some(4),
+                timeout_ms: 250,
+            },
+        );
+        let mut inputs = taken(&mut shell, &reducer);
+        let Some(Input::Control(ControlInput::AwaitIdle {
+            after,
+            within,
+            reply,
+        })) = inputs.pop()
+        else {
+            panic!("an idle wait");
+        };
+        assert_eq!(
+            (after, within),
+            (Some(HarnessNumber::new(4)), Duration::from_millis(250))
+        );
+        if answered {
+            reply.answer(Idleness::Idle);
+        } else {
+            drop(reply);
+        }
+        let frame = client.join().expect("the client");
+        match (answered, frame) {
+            (true, Frame::Reply { payload, .. }) => assert_eq!(payload, ReplyPayload::Idle),
+            (false, Frame::Error { message, .. }) => assert_eq!(message, ABANDONED),
+            (_, frame) => panic!("{frame:?}"),
+        }
+    }
+}
+
+/// A tree dump is answered that it is not built, and nothing is stepped.
+#[test]
+fn a_tree_dump_is_answered_that_it_is_not_built() {
+    let (mut shell, pipe) = shell();
+    let reducer = reducer(&shell);
+    let client = ask(&pipe, Request::DumpTree { locations: false });
+    assert!(taken(&mut shell, &reducer).is_empty());
+    let Frame::Error { message, .. } = client.join().expect("the client") else {
+        panic!("an error");
+    };
+    assert_eq!(message, crate::control::NO_TREE_DUMP);
+}
+
+/// A quit is stepped, and the client is sent nothing.
+#[test]
+fn a_quit_is_stepped() {
+    let (mut shell, pipe) = shell();
+    let reducer = reducer(&shell);
+    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
+    client.send(Request::Quit).expect("sent");
+    let inputs = taken(&mut shell, &reducer);
+    assert!(
+        matches!(&inputs[..], [Input::Control(ControlInput::Quit)]),
+        "{inputs:?}"
+    );
+}
+
+/// An outpost's end is posted once to the plane, which writes it to an
+/// event subscriber.
+#[test]
+fn an_outposts_end_reaches_an_event_subscriber() {
+    let (mut shell, pipe) = shell();
+    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
+    let subscribed = client
+        .request(Request::SubscribeEvents)
+        .expect("subscribed");
+    assert!(
+        matches!(
+            subscribed,
+            Frame::Reply {
+                payload: ReplyPayload::Ok,
+                ..
+            }
+        ),
+        "{subscribed:?}"
+    );
+    let program = ProcessRun {
+        pid: Pid(40),
+        created: 116_444_736_000_000_000 + 30_000,
+    };
+    let end = ChildEnd::Deliberate(ReaderEnd::ProgramGone);
+    let mut inline = Vec::new();
+    shell.apply(Effect::OutpostEnded(program, end), &mut inline);
+    assert!(inline.is_empty());
+    assert_eq!(
+        client.next_frame().expect("a frame"),
+        Frame::OutpostEnded {
+            program: Program {
+                pid: Pid(40),
+                created_ms: 3,
+            },
+            end,
+        }
+    );
+}

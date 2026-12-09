@@ -52,8 +52,8 @@ use verbatim_model::{
     peer::end::ChildEnd,
 };
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE,
-    HLOCAL, LocalFree, WAIT_EVENT, WAIT_OBJECT_0,
+    CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL,
+    LocalFree, WAIT_EVENT, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -151,6 +151,12 @@ type Registry = Arc<Mutex<HashMap<ConnectionId, ConnectionEntry>>>;
 /// subscriber, it is no longer kept either, so speech is no longer copied
 /// for a control plane no one uses.
 type SpeechHistory = Arc<Mutex<Option<Vec<Frame>>>>;
+
+/// The old app's answer to `DumpFocus`: protocol version 6's focus report
+/// holds facts, such as each line entry's window and program, that the old
+/// app does not keep. The end-to-end harness writes this answer as the
+/// focus until it runs the rewrite's Core.
+pub const NO_FOCUS_REPORT: &str = "the old app does not report its focus in protocol version 6";
 
 /// The most speech frames kept for the first subscriber: far more than
 /// Verbatim says at startup, so a long wait before anyone subscribes cannot

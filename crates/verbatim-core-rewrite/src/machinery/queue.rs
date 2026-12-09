@@ -478,9 +478,17 @@ impl Queue {
     /// resume first, then those waiting: each one's job, and where a job
     /// started waits.
     pub(super) fn entries(&self) -> Vec<(&'static str, Option<WaitPoint>)> {
-        let started = self.front.iter().chain(self.paused.iter().rev().map(|paused| &paused.front));
-        let started = started.filter_map(|front| front.point()).map(|point| (point.job(), Some(point)));
-        let waiting = self.waiting.iter().map(|waiting| (waiting.job.name(), None));
+        let started = self
+            .front
+            .iter()
+            .chain(self.paused.iter().rev().map(|paused| &paused.front));
+        let started = started
+            .filter_map(Front::point)
+            .map(|point| (point.job(), Some(point)));
+        let waiting = self
+            .waiting
+            .iter()
+            .map(|waiting| (waiting.job.name(), None));
         started.chain(waiting).collect()
     }
 

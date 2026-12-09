@@ -58,9 +58,12 @@ impl Rig {
     /// A client that has said `Hello`.
     fn client(&self) -> Client {
         let mut client = Client::open(&self.name);
-        client.send(1, Request::Hello {
-            protocol_version: PROTOCOL_VERSION,
-        });
+        client.send(
+            1,
+            Request::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        );
         assert_eq!(
             client.frame(),
             Frame::Reply {
@@ -74,7 +77,9 @@ impl Rig {
     }
 
     fn forwarded(&self) -> Forwarded {
-        self.forwarded.recv_timeout(BOUND).expect("a request is forwarded")
+        self.forwarded
+            .recv_timeout(BOUND)
+            .expect("a request is forwarded")
     }
 
     fn nothing_forwarded(&self) {
@@ -230,10 +235,13 @@ fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
 fn requests_of_two_connections_are_out_at_once() {
     let rig = Rig::new();
     let (mut first, mut second) = (rig.client(), rig.client());
-    first.send(2, Request::AwaitIdle {
-        after_input: Some(3),
-        timeout_ms: 1500,
-    });
+    first.send(
+        2,
+        Request::AwaitIdle {
+            after_input: Some(3),
+            timeout_ms: 1500,
+        },
+    );
     let Forwarded::AwaitIdle {
         after,
         within,
@@ -444,10 +452,13 @@ fn frames_and_answers_are_written_in_the_order_posted() {
             payload: ReplyPayload::Ok
         }
     );
-    client.send(3, Request::AwaitIdle {
-        after_input: None,
-        timeout_ms: 10,
-    });
+    client.send(
+        3,
+        Request::AwaitIdle {
+            after_input: None,
+            timeout_ms: 10,
+        },
+    );
     let Forwarded::AwaitIdle { reply, .. } = rig.forwarded() else {
         panic!("the wait is forwarded");
     };
@@ -475,12 +486,22 @@ fn frames_and_answers_are_written_in_the_order_posted() {
                 to: 3,
                 payload: ReplyPayload::Idle,
             } => break,
-            other => panic!("unexpected {other:?}"),
+            other @ (Frame::Reply { .. }
+            | Frame::Error { .. }
+            | Frame::Event { .. }
+            | Frame::Speech { .. }
+            | Frame::SpeechStarted { .. }
+            | Frame::OutpostEnded { .. }
+            | Frame::Sound { .. }
+            | Frame::SpeechPaused { .. }) => panic!("unexpected {other:?}"),
         }
     }
     let mut expected: Vec<u64> = (0..100).collect();
     expected.push(1000);
-    assert_eq!(ours, expected, "this thread's frames, all, in order, before its answer");
+    assert_eq!(
+        ours, expected,
+        "this thread's frames, all, in order, before its answer"
+    );
     assert!(
         theirs.iter().zip(theirs.iter().skip(1)).all(|(a, b)| a < b),
         "the other thread's frames in its order"
@@ -535,11 +556,16 @@ fn a_subscriber_that_reads_nothing_is_dropped_and_the_others_go_on() {
     loop {
         let mut line = String::new();
         match stalled.reader.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => break,
+            Err(error) => panic!("reading the stalled connection: {error}"),
             Ok(_) => read += 1,
         }
     }
-    assert!(read < frames, "the stalled subscriber was dropped, after {read} frames");
+    assert!(
+        read < frames,
+        "the stalled subscriber was dropped, after {read} frames"
+    );
 }
 
 /// `finish` writes every frame posted before it, queued behind a client
@@ -576,7 +602,10 @@ fn finish_writes_what_was_posted_before_it_and_nothing_after() {
     }
     client.end();
     assert_eq!(finishing.join().expect("finished"), Finished::Done);
-    assert!(matches!(inbox.post(speech_ended(1)), Err(Refused::Unposted)));
+    assert!(matches!(
+        inbox.post(speech_ended(1)),
+        Err(Refused::Unposted)
+    ));
 }
 
 /// `finish` returns at its bound for a client that reads nothing.

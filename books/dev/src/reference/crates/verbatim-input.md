@@ -197,8 +197,7 @@ Public API:
   back, or `None` for a key the harness did not number. The Windows hook
   (`verbatim-input-windows`) reports the number once it has handed on the
   stroke's last event, and Core reports it handled once everything the
-  stroke caused is queued (the control plane's `AwaitIdle` and
-  `Frame::InputHandled`).
+  stroke caused is queued (the control plane's `AwaitIdle`).
 
 Implementation notes, `DecisionMachine::on_key` (the intricate one;
 `docs/parity/input.md` is the behavioural record for these

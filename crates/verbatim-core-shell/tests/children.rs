@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use verbatim_core_rewrite::ToChild;
 use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open};
 use verbatim_core_shell::Shell;
+use verbatim_core_shell::harness::ReadyEvent;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{CoreShell, Detached};
 use verbatim_core_shell::windows::Windows;
@@ -107,7 +108,10 @@ fn ping(kind: ChildKind, number: u64) -> ToChild {
 
 /// The shell.
 fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell<Hung, Detached> {
-    CoreShell::start(launcher, ignored, Hung(hung), Detached::attach).expect("the shell starts")
+    let pipe = verbatim_core_shell::shell::test_pipe("shell");
+    let control = (pipe.as_str(), ReadyEvent::Unnamed);
+    CoreShell::start(launcher, ignored, Hung(hung), control, Detached::attach)
+        .expect("the shell starts")
 }
 
 fn launcher(folder: &Path) -> Launcher {
@@ -136,6 +140,10 @@ impl verbatim_core_shell::Steps for NoKeys {
 
     fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
         panic!("a detached shell takes no key: {hooked:?}")
+    }
+
+    fn read(&self, read: verbatim_core_shell::control::Read) {
+        panic!("these tests forward no request: {read:?}")
     }
 }
 
@@ -203,6 +211,8 @@ fn launch(
         | Input::Worked(..)
         | Input::Time
         | Input::SpeechProgress(_)
+        | Input::HarnessKey(_)
+        | Input::Control(_)
         | Input::Probe(_) => None,
     })
 }
@@ -263,6 +273,8 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
         | Input::Worked(..)
         | Input::Time
         | Input::SpeechProgress(_)
+        | Input::HarnessKey(_)
+        | Input::Control(_)
         | Input::Probe(_) => None,
     })
 }
@@ -325,6 +337,8 @@ fn a_launch_of_a_missing_executable_fails() {
         | Input::Worked(..)
         | Input::Time
         | Input::SpeechProgress(_)
+        | Input::HarnessKey(_)
+        | Input::Control(_)
         | Input::Probe(_) => None,
     });
     assert!(!shell.holds(child));

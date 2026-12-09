@@ -442,26 +442,73 @@ impl Shared {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FocusReport {
     /// The committed focus.
-    pub focus: Committed,
+    focus: Committed,
     /// The queue's entries, the front first, then the paused jobs, the
     /// first to resume first, then those waiting: each one's job, and
     /// where a job started waits.
-    pub pending: Vec<(&'static str, Option<WaitPoint>)>,
+    pending: Vec<(&'static str, Option<WaitPoint>)>,
     /// The request the front entry awaits.
-    pub asked: Option<AskedRequest>,
+    asked: Option<AskedRequest>,
     /// How many of each reader's objects Core holds.
-    pub held: Vec<(PeerGeneration, usize)>,
+    held: Vec<(PeerGeneration, usize)>,
 }
 
 /// The request the front entry awaits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AskedRequest {
     /// Its number.
-    pub number: RequestNumber,
+    number: RequestNumber,
     /// The process it is about, if known.
-    pub program: Option<Pid>,
+    program: Option<Pid>,
     /// When Core stops waiting for it; `None` for one that lasts.
-    pub due: Option<Time>,
+    due: Option<Time>,
+}
+
+impl FocusReport {
+    /// The committed focus.
+    #[must_use]
+    pub const fn focus(&self) -> &Committed {
+        &self.focus
+    }
+
+    /// The queue's entries, the front first, then the paused jobs, then
+    /// those waiting: each one's job, and where a job started waits.
+    #[must_use]
+    pub fn pending(&self) -> &[(&'static str, Option<WaitPoint>)] {
+        &self.pending
+    }
+
+    /// The request the front entry awaits.
+    #[must_use]
+    pub const fn asked(&self) -> Option<AskedRequest> {
+        self.asked
+    }
+
+    /// How many of each reader's objects Core holds.
+    #[must_use]
+    pub fn held(&self) -> &[(PeerGeneration, usize)] {
+        &self.held
+    }
+}
+
+impl AskedRequest {
+    /// Its number.
+    #[must_use]
+    pub const fn number(&self) -> RequestNumber {
+        self.number
+    }
+
+    /// The process it is about, if known.
+    #[must_use]
+    pub const fn program(&self) -> Option<Pid> {
+        self.program
+    }
+
+    /// When Core stops waiting for it; `None` for one that lasts.
+    #[must_use]
+    pub const fn due(&self) -> Option<Time> {
+        self.due
+    }
 }
 
 /// What a dump shows of the reducer.
@@ -684,13 +731,18 @@ impl Reducer {
     #[must_use]
     pub fn focus_report(&self) -> FocusReport {
         let core = self.core();
-        let asked = core.queue.front().and_then(|front| match front.turn.borrow().run.waits {
-            Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
-            Waits::Nothing { .. } | Waits::Work { .. } | Waits::Paused { .. } => None,
-        });
+        let asked = core
+            .queue
+            .front()
+            .and_then(|front| match front.turn.borrow().run.waits {
+                Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
+                Waits::Nothing { .. } | Waits::Work { .. } | Waits::Paused { .. } => None,
+            });
         let requests = core.links.requests();
         let asked = asked.map(|number| {
-            let out = requests.iter().find(|(out_number, _)| *out_number == number);
+            let out = requests
+                .iter()
+                .find(|(out_number, _)| *out_number == number);
             let out = out.map(|(_, out)| out);
             AskedRequest {
                 number,

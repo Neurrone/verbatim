@@ -166,8 +166,8 @@ mod tests {
     fn a_named_event_is_set_by_its_name() {
         let name = format!("Local\\verbatim-process-test-{}", std::process::id());
         // SAFETY: a manual-reset event of a name of the test's own.
-        let made = unsafe { CreateEventW(None, true, false, &HSTRING::from(name.as_str())) }
-            .unwrap();
+        let made =
+            unsafe { CreateEventW(None, true, false, &HSTRING::from(name.as_str())) }.unwrap();
         // SAFETY: the handle just made, owned below.
         let made = unsafe { OwnedHandle::from_raw_handle(made.0) };
         // SAFETY: a zero wait on the open event only reads its state.

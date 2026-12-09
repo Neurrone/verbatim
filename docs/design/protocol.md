@@ -295,15 +295,14 @@ The listener alone watches a program's start (`Process`), its exit (`ProcessExit
 
 | `OutpostStatus` | Read from |
 |---|---|
-| `target_pid` | the address's `Pid` |
-| `outpost_pid` | `Starting { Launched }` or the `Up` child's `pid`; `None` while `Starting { Opening }` or `Starting { Pending }` |
-| `state: Starting` | the child `Starting` |
-| `state: Ready` | the child `Up` |
+| `program` | the address's run, as `Program { pid, created_ms }` |
+| `state: Starting { outpost }` | the child `Starting`: its `pid` once `Launched`; `None` while `Opening` or `Pending` |
+| `state: Ready { outpost }` | the child `Up`, and its `pid` |
 | `state: Restarting` | `Serving` is `WaitingOut`, or the address's child is `Ending`, or the address holds no child while `Serving` is held, its exit's job not yet run (Claude, 2026-12-09) |
 
-`StatusInfo.ready` is Core's readiness (change 2). The shape, a public contract, is unchanged.
+`StatusInfo.ready` is Core's readiness (change 2). The shape is protocol version 6's (Dickson, 2026-12-09).
 
-The subscription frame `OutpostEnded { target_pid, reason }` (`verbatim-control/src/protocol.rs` 196 to 204), which the crash-recovery scenario waits on (`verbatim-e2e/src/scenarios/crash_recovery.rs` 87), is sent by Core's step at a program's outpost's `Exited`: `target_pid` the address's run's pid, `reason` the `ChildEnd` written as text. Its shape is unchanged; a change to it, such as naming the run, is Dickson's.
+The subscription frame `OutpostEnded { program, end }`, which the crash-recovery scenario waits on (`verbatim-e2e/src/scenarios/crash_recovery.rs`), is sent by Core's step at a program's outpost's `Exited`: `program` the address's run, `end` its `ChildEnd`.
 
 ### Change 10: the registering worker removed
 

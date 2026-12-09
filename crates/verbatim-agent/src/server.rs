@@ -1659,7 +1659,6 @@ mod tests {
             | ControlFrame::Speech { .. }
             | ControlFrame::SpeechStarted { .. }
             | ControlFrame::SpeechEnded { .. }
-            | ControlFrame::InputHandled { .. }
             | ControlFrame::OutpostEnded { .. }
             | ControlFrame::Sound { .. }
             | ControlFrame::SpeechPaused { .. }) => {

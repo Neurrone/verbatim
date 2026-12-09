@@ -95,7 +95,10 @@ impl Shell for Recording {
             | Effect::Work(..)
             | Effect::AbandonWork(_)
             | Effect::Ready
-            | Effect::OutpostEnded(..)) => format!("{other:?}")
+            | Effect::OutpostEnded(..)
+            | Effect::Answer(_)
+            | Effect::AnswerAfterSpeech(_)
+            | Effect::Exit) => format!("{other:?}")
                 .chars()
                 .take_while(|c| c.is_alphanumeric())
                 .collect(),
@@ -137,6 +140,10 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
 
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
         panic!("a scripted reducer is given no key: {hooked:?}")
+    }
+
+    fn read(&self, read: crate::control::Read) {
+        panic!("a scripted reducer is asked no read: {read:?}")
     }
 }
 
@@ -209,6 +216,8 @@ fn an_inline_result_is_stepped_after_its_list() {
             | Input::Checked(..)
             | Input::Worked(..)
             | Input::SpeechProgress(_)
+            | Input::HarnessKey(_)
+            | Input::Control(_)
             | Input::Probe(_) => Vec::new(),
         },
         taken: Vec::new(),

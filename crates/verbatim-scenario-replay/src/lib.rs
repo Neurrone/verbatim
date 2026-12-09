@@ -671,7 +671,14 @@ impl Replay {
                 let opened = Input::Opened(generation, run, Integrity::Unreadable);
                 return self.send(self.now, Coming::Core(opened));
             }
-            Effect::ClosePipe(_) | Effect::EndChild(_) | Effect::Press(_) => self.stop(effect),
+            // A replay steps no control request, so Core answers none and
+            // never quits.
+            Effect::ClosePipe(_)
+            | Effect::EndChild(_)
+            | Effect::Press(_)
+            | Effect::Answer(_)
+            | Effect::AnswerAfterSpeech(_)
+            | Effect::Exit => self.stop(effect),
             Effect::Log(decision) => match decision {
                 Decision::Defect(_)
                 | Decision::Malformed(..)

@@ -384,9 +384,10 @@ shorter (`compare::QuietPeriod`).
 Every key and character the scenario injects goes through the agent
 (`Scenario::send_keys`, `type_text`), which numbers it in `dwExtraInfo`
 ([verbatim-input](verbatim-input.md)); Verbatim's keyboard hook reads the
-number and Core reports it handled (`Frame::InputHandled`) once every
-effect the key caused is queued, the barrier `expect_nothing_more` waits
-on. `hold_key` and `release_key` hold one key, such as Control, down
+number and Core takes it as handled once every effect the key caused is
+queued, which `AwaitIdle` after its number waits for, the barrier
+`expect_nothing_more` waits on. `AwaitIdle` answered `NotIdle` fails the
+run, naming what Core had outstanding. `hold_key` and `release_key` hold one key, such as Control, down
 across the keys sent between them, through the agent's `PressKey` and
 `ReleaseKey`; a key still held when the body ends is released then and
 fails the run (`release_held_keys`, run again by the cleanup).

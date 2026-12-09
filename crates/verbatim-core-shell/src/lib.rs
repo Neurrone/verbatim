@@ -26,6 +26,8 @@
 )]
 #![forbid(unsafe_code)]
 
+pub mod control;
+pub mod harness;
 pub mod keys;
 pub mod launch;
 pub mod log;
@@ -55,6 +57,10 @@ pub trait Steps {
     /// resolved against the records as they are now, when the key is taken
     /// to be stepped next (ADR 0003, "Keys and commands").
     fn key(&self, hooked: &HookedKey) -> Vec<Input>;
+
+    /// Answers a read of the control plane's from its records as they are
+    /// now, between two steps.
+    fn read(&self, read: control::Read);
 }
 
 impl Steps for Reducer {
@@ -68,6 +74,10 @@ impl Steps for Reducer {
 
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
         verbatim_core_rewrite::hooked(&self.core(), hooked, commands::resolve)
+    }
+
+    fn read(&self, read: control::Read) {
+        read.answer(|| self.status(), || self.focus_report());
     }
 }
 

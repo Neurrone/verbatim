@@ -57,7 +57,9 @@ use verbatim_agent::protocol::{
 };
 use verbatim_config::{ConfigStore, Settings};
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
+use verbatim_control::plane::NO_RECORDER;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request, StatusInfo};
+use verbatim_control::server::NO_FOCUS_REPORT;
 
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
 use crate::artifacts::OutpostCrash;
@@ -963,7 +965,6 @@ impl Scenario {
             | Frame::Speech { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
-            | Frame::InputHandled { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
             | Frame::SpeechPaused { .. }) => Err(io::Error::other(format!(
@@ -2624,15 +2625,21 @@ impl Scenario {
                 return Err(io::Error::other(problems.join("; ")));
             }
         };
-        // The reply races Verbatim's own teardown: the connection can close
-        // before it is written. The exit code, read below, is the
-        // authority on whether the quit worked.
-        match control.request(Request::Quit) {
-            Ok(frame) => {
-                ok_or_error(frame)?;
+        // A quit has no reply: its one answer is the connection's end, as
+        // Verbatim exits, after every frame sent before it. The exit code,
+        // read below, is the report of how it went.
+        let id = control.send(Request::Quit)?;
+        loop {
+            match control.next_frame() {
+                Ok(frame @ (Frame::Reply { to, .. } | Frame::Error { to, .. })) if to == id => {
+                    return Err(io::Error::other(format!(
+                        "Verbatim (pid {pid}) answered Quit, which only its end answers: {frame:?}"
+                    )));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error),
             }
-            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
-            Err(error) => return Err(error),
         }
         match self.agent.wait_for_exit(pid, QUIT_TIMEOUT)? {
             ProcessState::Exited { exit_code: Some(0) } => Ok(()),
@@ -2750,18 +2757,23 @@ impl Scenario {
     /// Returns an error if the request fails or the file cannot be written.
     pub fn collect_focus(&mut self, dir: &Path) -> io::Result<()> {
         let control = self.control_client("save the focus of")?;
-        let report = match ok_or_error(control.request(Request::DumpFocus)?)? {
+        let report = match control.request(Request::DumpFocus)? {
             Frame::Reply {
                 payload: ReplyPayload::Focus(report),
                 ..
             } => report,
+            // The old app keeps none of the report's facts: its answer is
+            // the file, until the suite runs the rewrite's Core.
+            Frame::Error { message, .. } if message == NO_FOCUS_REPORT => {
+                fs::create_dir_all(dir)?;
+                return fs::write(dir.join(FOCUS_FILE_NAME), format!("{message}\n"));
+            }
             other @ (Frame::Reply { .. }
             | Frame::Error { .. }
             | Frame::Event { .. }
             | Frame::Speech { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
-            | Frame::InputHandled { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
             | Frame::SpeechPaused { .. }) => {
@@ -2770,28 +2782,14 @@ impl Scenario {
                 )));
             }
         };
-        let mut text = String::new();
-        let describe = |node: &verbatim_model::NodeSnapshot| format!("{node:?}");
-        text.push_str("focus:\n");
-        text.push_str(
-            &report
-                .focus
-                .as_ref()
-                .map_or_else(|| "(none)".to_owned(), describe),
-        );
-        text.push_str("\n\nancestors, outermost first:\n");
-        for ancestor in &report.ancestors {
-            text.push_str(&describe(ancestor));
-            text.push('\n');
+        let mut text = format!("focus:\n{:?}\n\npending, front first:\n", report.focus);
+        for entry in &report.pending {
+            let _ = writeln!(text, "{entry:?}");
         }
-        text.push_str("\nnavigator:\n");
-        text.push_str(
-            &report
-                .navigator
-                .as_ref()
-                .map_or_else(|| "(none)".to_owned(), describe),
-        );
-        text.push('\n');
+        let _ = write!(text, "\nasked:\n{:?}\n\nheld ids:\n", report.asked);
+        for held in &report.held {
+            let _ = writeln!(text, "{held:?}");
+        }
         fs::create_dir_all(dir)?;
         fs::write(dir.join(FOCUS_FILE_NAME), text)
     }
@@ -2804,18 +2802,23 @@ impl Scenario {
     pub fn collect_flight_recorder(&mut self, dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
         let control = self.control_client("dump the flight recorder of")?;
-        let path = match ok_or_error(control.request(Request::DumpRecorder)?)? {
+        let path = match control.request(Request::DumpRecorder)? {
             Frame::Reply {
                 payload: ReplyPayload::DumpRecorder { path },
                 ..
             } => path,
+            // The rewrite's Core has no input ring until its trace is built:
+            // its answer is kept as a note, not a problem.
+            Frame::Error { message, .. } if message == NO_RECORDER => {
+                let note = crate::artifacts::FLIGHT_RECORDER_NOTE_FILE;
+                return fs::write(dir.join(note), format!("{message}\n"));
+            }
             other @ (Frame::Reply { .. }
             | Frame::Error { .. }
             | Frame::Event { .. }
             | Frame::Speech { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
-            | Frame::InputHandled { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
             | Frame::SpeechPaused { .. }) => {
@@ -3700,7 +3703,7 @@ impl Drop for Scenario {
             let pid = run.pid;
             let exited = match std::mem::replace(&mut run.state, VerbatimState::Quit) {
                 VerbatimState::Connected(mut control) => {
-                    let _ = control.request(Request::Quit);
+                    let _ = control.send(Request::Quit);
                     matches!(
                         self.agent.wait_for_exit(pid, QUIT_TIMEOUT),
                         Ok(ProcessState::Exited { .. })

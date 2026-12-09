@@ -42,10 +42,11 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use verbatim_control::client::{Client, ok_or_error};
+use verbatim_control::protocol::DumpedNode;
 use verbatim_control::protocol::{
     Frame, LatencyRecord, LatencyStage, OutpostState, ReplyPayload, Request, StatusInfo,
 };
-use verbatim_model::{NodeSnapshot, NormalizedEvent, PropertyChange, TreeNode};
+use verbatim_model::{NodeSnapshot, NormalizedEvent, PropertyChange, Role};
 
 /// Developer inspection CLI over Verbatim's control plane.
 #[derive(Parser)]
@@ -177,17 +178,16 @@ fn print_status(status: &StatusInfo) {
         return;
     }
     for outpost in &status.outposts {
-        let outpost_pid = outpost
-            .outpost_pid
-            .map_or_else(|| "not yet running".to_owned(), |pid| pid.to_string());
         let state = match outpost.state {
-            OutpostState::Starting => "starting",
-            OutpostState::Ready => "ready",
-            OutpostState::Restarting => "restarting",
+            OutpostState::Starting { outpost: None } => "starting, not yet running".to_owned(),
+            OutpostState::Starting { outpost: Some(pid) } => format!("starting, outpost pid {pid}"),
+            OutpostState::Ready { outpost } => format!("ready, outpost pid {outpost}"),
+            OutpostState::Restarting => "restarting".to_owned(),
         };
+        let program = outpost.program;
         println!(
-            "outpost: target pid {}, outpost pid {outpost_pid}, state {state}",
-            outpost.target_pid
+            "outpost: program pid {} created at {} ms, {state}",
+            program.pid, program.created_ms
         );
     }
 }
@@ -265,11 +265,12 @@ fn summarize_event(event: &NormalizedEvent) -> String {
 }
 
 fn summarize_node(node: &NodeSnapshot) -> String {
-    format!(
-        "{:?} {}",
-        node.role,
-        node.name.as_deref().unwrap_or("(no name)")
-    )
+    summary(node.role, node.name.as_deref())
+}
+
+/// A node's role and name.
+fn summary(role: Role, name: Option<&str>) -> String {
+    format!("{role:?} {}", name.unwrap_or("(no name)"))
 }
 
 fn watch_speech(client: &mut Client) -> io::Result<()> {
@@ -321,7 +322,6 @@ fn speech_line(frame: &Frame) -> Option<String> {
         Frame::Reply { .. }
         | Frame::Error { .. }
         | Frame::Event { .. }
-        | Frame::InputHandled { .. }
         | Frame::OutpostEnded { .. } => None,
     }
 }
@@ -416,16 +416,16 @@ fn dump_tree(client: &mut Client, locations: bool) -> io::Result<()> {
 /// reusing [`summarize_node`]'s role-and-name formatting, and, when
 /// `locations` were read, where the node is: its rectangle, or that it
 /// reports none, and whether it is off the screen.
-fn print_tree_node(node: &TreeNode, depth: usize, locations: bool) {
+fn print_tree_node(node: &DumpedNode, depth: usize, locations: bool) {
     let place = if locations {
-        location_of(&node.snapshot)
+        location_of(node)
     } else {
         String::new()
     };
     println!(
         "{}{}{place}",
         "  ".repeat(depth),
-        summarize_node(&node.snapshot)
+        summary(node.role, node.name.as_deref())
     );
     for child in &node.children {
         print_tree_node(child, depth.saturating_add(1), locations);
@@ -435,7 +435,7 @@ fn print_tree_node(node: &TreeNode, depth: usize, locations: bool) {
 /// Where a node read with its location is, as a dump line's ending: `, at
 /// LEFT,TOP WIDTHxHEIGHT` or `, no location`, then `, off screen` when it
 /// is.
-fn location_of(node: &NodeSnapshot) -> String {
+fn location_of(node: &DumpedNode) -> String {
     let mut place = node.details.rect.map_or_else(
         || ", no location".to_owned(),
         |rect| {

@@ -110,6 +110,19 @@ const OPEN: &[(&str, &[&str])] = &[
             "Job",
         ],
     ),
+    // The control plane's requests and answers pass between the reducer,
+    // Core's shell and the plane's thread: an idle wait and its answer, a
+    // quit, a reader's state and the committed focus as reported, and the
+    // shell's own reading of its harness environment and failed start
+    // (Claude, 2026-12-09).
+    (
+        "harness.rs",
+        &["Answered", "Idleness", "ControlInput", "ReadyEvent"],
+    ),
+    ("status.rs", &["OutpostState"]),
+    ("focus.rs", &["Committed"]),
+    ("control.rs", &["Control", "Read"]),
+    ("shell.rs", &["Unstarted"]),
 ];
 
 /// The crates whose product code may hold a worker's id.

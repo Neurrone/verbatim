@@ -240,29 +240,79 @@ pub enum Committed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportedLine {
     /// The focus.
-    pub focus: ReportedEntry,
+    focus: ReportedEntry,
     /// Its ancestors, nearest first.
-    pub ancestors: Vec<ReportedEntry>,
+    ancestors: Vec<ReportedEntry>,
 }
 
 /// What was read of one control of the line, as reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportedEntry {
     /// Its role, if read.
-    pub role: Option<Role>,
+    role: Option<Role>,
     /// Its name, if read.
-    pub name: Option<String>,
+    name: Option<String>,
     /// Its value, if read.
-    pub value: Option<String>,
+    value: Option<String>,
     /// Its states, if read.
-    pub states: Option<verbatim_model::StateSet>,
+    states: Option<verbatim_model::StateSet>,
     /// Its window.
-    pub window: NodeWindow,
+    window: NodeWindow,
     /// Its program's name, as of the commit.
-    pub app: AppName,
+    app: AppName,
+}
+
+impl ReportedLine {
+    /// The focus.
+    #[must_use]
+    pub const fn focus(&self) -> &ReportedEntry {
+        &self.focus
+    }
+
+    /// Its ancestors, nearest first.
+    #[must_use]
+    pub fn ancestors(&self) -> &[ReportedEntry] {
+        &self.ancestors
+    }
 }
 
 impl ReportedEntry {
+    /// Its role, if read.
+    #[must_use]
+    pub const fn role(&self) -> Option<Role> {
+        self.role
+    }
+
+    /// Its name, if read.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Its value, if read.
+    #[must_use]
+    pub fn value(&self) -> Option<&str> {
+        self.value.as_deref()
+    }
+
+    /// Its states, if read.
+    #[must_use]
+    pub const fn states(&self) -> Option<verbatim_model::StateSet> {
+        self.states
+    }
+
+    /// Its window.
+    #[must_use]
+    pub const fn window(&self) -> &NodeWindow {
+        &self.window
+    }
+
+    /// Its program's name, as of the commit.
+    #[must_use]
+    pub const fn app(&self) -> &AppName {
+        &self.app
+    }
+
     fn of(entry: &LineEntry) -> Self {
         Self {
             role: entry.read.role().copied(),
@@ -659,17 +709,20 @@ impl Focus {
     /// The committed focus, as the control plane's focus report shows it.
     #[must_use]
     pub fn report(&self) -> Committed {
-        let line = |held: HeldLine<'_>| ReportedLine {
+        let reported = |held: HeldLine<'_>| ReportedLine {
             focus: ReportedEntry::of(held.focus()),
             // The focus is the line's first entry.
             ancestors: held.entries().skip(1).map(ReportedEntry::of).collect(),
         };
         match &self.now {
             Now::Starting => Committed::None,
-            Now::Live(live) => Committed::Live(live.generation.0.get(), line(HeldLine::Live(&live.line))),
+            Now::Live(live) => Committed::Live(
+                live.generation.0.get(),
+                reported(HeldLine::Live(&live.line)),
+            ),
             Now::Detached(detached) => Committed::Detached(
                 detached.generation.0.get(),
-                line(HeldLine::Detached(&detached.line)),
+                reported(HeldLine::Detached(&detached.line)),
             ),
         }
     }

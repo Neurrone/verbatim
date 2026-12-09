@@ -1,17 +1,17 @@
 //! What the control plane asks of the reducer: whether Core is idle, its
-//! quit, and its focus report (`books/dev/src/explanation/design/control-plane.md`).
+//! quit, and its focus report
+//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The
+//! harness").
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::peer::Outcome;
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 
 use super::{APP, CHILD, OTHER, Reply as Said, Rig, ask};
-use crate::{
-    Answered, Committed, ControlInput, HarnessNumber, Idleness, Input, Outstanding, Peer, Reply,
-};
+use crate::{Answered, Committed, ControlInput, HarnessNumber, Idleness, Input, Peer, Reply};
 
 /// A wait for idleness, and where its answer arrives.
 fn await_idle(after: Option<u64>, within: Duration) -> (Input, Receiver<Answered<Idleness>>) {
@@ -20,7 +20,7 @@ fn await_idle(after: Option<u64>, within: Duration) -> (Input, Receiver<Answered
         let _ = answers.send(answer);
     });
     let input = Input::Control(ControlInput::AwaitIdle {
-        after: after.map(HarnessNumber),
+        after: after.map(HarnessNumber::new),
         within,
         reply,
     });
@@ -71,11 +71,11 @@ fn an_outpost_with_no_program_is_not_asked() {
 #[test]
 fn a_waiter_waits_for_its_numbered_key() {
     let mut rig = Rig::listening_with(&[APP]);
-    rig.step(Input::HarnessKey(HarnessNumber(2))).nothing();
+    rig.step(Input::HarnessKey(HarnessNumber::new(2))).nothing();
     let (input, answers) = await_idle(Some(3), LONG);
     rig.step(input).nothing();
     assert_eq!(
-        rig.step(Input::HarnessKey(HarnessNumber(3))),
+        rig.step(Input::HarnessKey(HarnessNumber::new(3))),
         ["ask Listener Barrier", "ask 40 Barrier"]
     );
     rig.answer(Peer::Listener, Said::Idle).nothing();
@@ -91,7 +91,10 @@ fn a_waiter_waits_for_its_numbered_key() {
 fn work_sent_during_a_round_makes_a_later_round_answer() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
     let (input, answers) = await_idle(None, LONG);
-    assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier", "ask 50 Barrier"]);
+    assert_eq!(
+        rig.step(input),
+        ["ask Listener Barrier", "ask 40 Barrier", "ask 50 Barrier"]
+    );
     rig.answer(Peer::Listener, Said::Idle).nothing();
     rig.answer(APP, Said::Idle).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
@@ -132,8 +135,14 @@ fn a_waiter_arriving_mid_round_is_answered_by_a_later_round() {
         rig.answer(APP, Said::Idle),
         ["answer idle after speech", "answer idle after speech"]
     );
-    assert_eq!(answered(&first_answers), Some(Answered::Given(Idleness::Idle)));
-    assert_eq!(answered(&second_answers), Some(Answered::Given(Idleness::Idle)));
+    assert_eq!(
+        answered(&first_answers),
+        Some(Answered::Given(Idleness::Idle))
+    );
+    assert_eq!(
+        answered(&second_answers),
+        Some(Answered::Given(Idleness::Idle))
+    );
 }
 
 /// A barrier unanswered by its deadline fails the round's waiters, naming
@@ -143,7 +152,10 @@ fn a_waiter_arriving_mid_round_is_answered_by_a_later_round() {
 fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
     let (input, answers) = await_idle(None, LONG);
-    assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier", "ask 50 Barrier"]);
+    assert_eq!(
+        rig.step(input),
+        ["ask Listener Barrier", "ask 40 Barrier", "ask 50 Barrier"]
+    );
     rig.answer(Peer::Listener, Said::Idle).nothing();
     rig.answer(APP, Said::Idle).nothing();
     // Its reader answers its pings, but not the barrier, which is
@@ -158,7 +170,7 @@ fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(&answers) else {
         panic!("answered not idle");
     };
-    assert_eq!(outstanding.unanswered, [CHILD]);
+    assert_eq!(outstanding.unanswered(), [CHILD]);
 }
 
 /// A reader that ends mid-round answers its barrier by its end.
@@ -166,7 +178,10 @@ fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
 fn a_reader_ended_mid_round_answers_its_barrier() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
     let (input, answers) = await_idle(None, LONG);
-    assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier", "ask 50 Barrier"]);
+    assert_eq!(
+        rig.step(input),
+        ["ask Listener Barrier", "ask 40 Barrier", "ask 50 Barrier"]
+    );
     rig.answer(Peer::Listener, Said::Idle).nothing();
     rig.answer(APP, Said::Idle).nothing();
     let outpost = rig.generation(OTHER);
@@ -181,7 +196,10 @@ fn a_reader_ended_mid_round_answers_its_barrier() {
     // waits on, and is not failed.
     rig.step(Input::Exited(outpost, closed)).nothing();
     assert_eq!(answered(&answers), None);
-    assert_eq!(rig.decided(), ["ended 50 8", "exited 8 Deliberate(PipeClosed)"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended 50 8", "exited 8 Deliberate(PipeClosed)"]
+    );
     assert_eq!(rig.ended(), ["50 Deliberate(PipeClosed)"]);
 }
 
@@ -191,24 +209,22 @@ fn a_reader_ended_mid_round_answers_its_barrier() {
 #[test]
 fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
     let mut rig = Rig::listening_with(&[APP]);
-    rig.step(Input::HarnessKey(HarnessNumber(1))).nothing();
+    rig.step(Input::HarnessKey(HarnessNumber::new(1))).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let (input, answers) = await_idle(Some(2), Duration::from_millis(100));
     rig.step(input).nothing();
-    assert_eq!(rig.pass(Duration::from_millis(100)), ["answer NotIdle(Outstanding { awaited_input: Some(HarnessNumber(2)), handled_input: Some(HarnessNumber(1)), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 })"]);
     assert_eq!(
-        answered(&answers),
-        Some(Answered::Given(Idleness::NotIdle(Outstanding {
-            awaited_input: Some(HarnessNumber(2)),
-            handled_input: Some(HarnessNumber(1)),
-            unanswered: Vec::new(),
-            queue: 1,
-            front: Some("probe"),
-            requests: 1,
-            unsettled: 0,
-            utterances: 0,
-            dues: 0,
-        })))
+        rig.pass(Duration::from_millis(100)),
+        [
+            "answer NotIdle(Outstanding { awaited_input: Some(HarnessNumber(2)), handled_input: Some(HarnessNumber(1)), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 })"
+        ]
+    );
+    let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(&answers) else {
+        panic!("answered not idle");
+    };
+    assert_eq!(
+        format!("{outstanding:?}"),
+        "Outstanding { awaited_input: Some(HarnessNumber(2)), handled_input: Some(HarnessNumber(1)), unanswered: [], queue: 1, front: Some(\"probe\"), requests: 1, unsettled: 0, utterances: 0, dues: 0 }"
     );
 }
 
@@ -222,7 +238,10 @@ fn a_child_starting_keeps_idle_back() {
     assert_eq!(answered(&answers), None);
     // The listener up, with its watch asked, the round starts at once.
     rig.listening_asking(["ask Listener Barrier"]);
-    assert_eq!(rig.answer(Peer::Listener, Said::Idle), ["answer idle after speech"]);
+    assert_eq!(
+        rig.answer(Peer::Listener, Said::Idle),
+        ["answer idle after speech"]
+    );
     assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
 }
 
@@ -271,16 +290,20 @@ fn a_quit_closes_every_child_and_exits_once_after_the_last() {
 fn the_focus_report_reads_the_committed_focus() {
     let mut rig = Rig::listening_with(&[APP]);
     let report = rig.reducer.focus_report();
-    assert_eq!(report.focus, Committed::None);
-    assert_eq!(report.pending, []);
-    assert_eq!(report.asked, None);
+    assert_eq!(report.focus(), &Committed::None);
+    assert_eq!(report.pending(), []);
+    assert_eq!(report.asked(), None);
     let commit = |core: &mut crate::Core| {
         core.commit_focus_fixture(None, verbatim_model::peer::fixtures::window(1));
     };
     rig.change(commit).nothing();
-    let Committed::Live(_, line) = rig.reducer.focus_report().focus else {
+    let report = rig.reducer.focus_report();
+    let Committed::Live(_, line) = report.focus() else {
         panic!("a live focus");
     };
-    assert_eq!(line.focus.window, verbatim_model::peer::fixtures::window(1));
-    assert_eq!(line.ancestors, []);
+    assert_eq!(
+        line.focus().window(),
+        &verbatim_model::peer::fixtures::window(1)
+    );
+    assert_eq!(line.ancestors(), []);
 }

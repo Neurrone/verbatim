@@ -114,7 +114,7 @@ The end-to-end harness's hooks (private `harness` module):
 - The idle barrier: the keyboard hook reports each numbered key stroke
   handled (`KeyReport::Handled`), posted to the reducer thread behind
   whatever the stroke caused (`ShellCommand::InputHandled`), which records
-  it and broadcasts `Frame::InputHandled` once the key's entry has ended:
+  it once the key's entry has ended:
   a mark is held (`idle::HeldMarks`) until the entries of every key press
   the hook reported before it have left Core's event queue
   (`SrState::oldest_key_entry`) and no lock key's announcement is still to

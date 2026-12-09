@@ -19,6 +19,7 @@ tracing-subscriber.workspace = true
 verbatim-audio.workspace = true
 verbatim-audio-wasapi.workspace = true
 verbatim-config.workspace = true
+verbatim-control.workspace = true
 verbatim-core-rewrite.workspace = true
 verbatim-i18n.workspace = true
 verbatim-input.workspace = true
@@ -26,6 +27,7 @@ verbatim-input-windows.workspace = true
 verbatim-model.workspace = true
 verbatim-process.workspace = true
 verbatim-speech.workspace = true
+verbatim-synth-capture.workspace = true
 verbatim-synth-hosted.workspace = true
 verbatim-win32.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

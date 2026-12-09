@@ -581,7 +581,6 @@ impl Source {
                         | Frame::Error { .. }
                         | Frame::Event { .. }
                         | Frame::SpeechStarted { .. }
-                        | Frame::InputHandled { .. }
                         | Frame::OutpostEnded { .. }
                         | Frame::SpeechPaused { .. } => {}
                     }
@@ -1116,7 +1115,6 @@ fn open_menu() -> io::Result<()> {
         | Frame::Speech { .. }
         | Frame::SpeechStarted { .. }
         | Frame::SpeechEnded { .. }
-        | Frame::InputHandled { .. }
         | Frame::OutpostEnded { .. }
         | Frame::Sound { .. }
         | Frame::SpeechPaused { .. } => Ok(()),

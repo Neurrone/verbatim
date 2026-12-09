@@ -19,12 +19,12 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Unsent, WriterState, Woke};
-use verbatim_process::overlapped::{Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started};
-
-use crate::protocol::{
-    Frame, ReplyPayload, Request, RequestEnvelope, StatusInfo,
+use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Unsent, Woke, WriterState};
+use verbatim_process::overlapped::{
+    Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
 };
+
+use crate::protocol::{Frame, ReplyPayload, Request, RequestEnvelope, StatusInfo};
 use crate::send_keys;
 use crate::server::{
     OUTBOUND_QUEUE_DEPTH, STARTUP_HISTORY_LIMIT, SecurityDescriptor,
@@ -92,6 +92,10 @@ pub type SynthName = Box<dyn Fn() -> Option<String> + Send>;
 
 /// Core's answer to a forwarded request.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an answer is built once per request and written, never stored in bulk"
+)]
 pub enum Answer {
     /// Written as [`Frame::Reply`].
     Reply(ReplyPayload),
@@ -101,6 +105,10 @@ pub enum Answer {
 
 /// What became of a forwarded request.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an answer is built once per request and written, never stored in bulk"
+)]
 enum Answered {
     Given(Answer),
     Abandoned,
@@ -186,7 +194,7 @@ enum ToPlane {
 pub enum Refused {
     /// A reply or an error, which answers one request through its
     /// [`Responder`] and is never broadcast.
-    NotBroadcast(Frame),
+    NotBroadcast(Box<Frame>),
     /// The plane's thread is gone, or the port refused the wake.
     Unposted,
 }
@@ -206,7 +214,7 @@ impl PlaneInbox {
     /// is gone.
     pub fn post(&self, frame: Frame) -> Result<(), Refused> {
         let Some(audience) = Audience::of(&frame) else {
-            return Err(Refused::NotBroadcast(frame));
+            return Err(Refused::NotBroadcast(Box::new(frame)));
         };
         self.0
             .send(ToPlane::Broadcast { frame, audience })
@@ -219,7 +227,9 @@ impl PlaneInbox {
 
 fn log_unposted(what: &str, unposted: &Unposted<ToPlane>) {
     match unposted {
-        Unposted::Gone(_) => tracing::debug!("{what} for the control plane was dropped: its thread has ended"),
+        Unposted::Gone(_) => {
+            tracing::debug!("{what} for the control plane was dropped: its thread has ended");
+        }
         Unposted::Wake(error) => {
             tracing::error!(%error, "{what} for the control plane was dropped: the port refused its wake");
         }
@@ -296,9 +306,9 @@ impl ControlPlane {
                 plane.accept(file);
                 plane.run();
             })?;
-        let inbox = start
-            .recv()
-            .map_err(|_| io::Error::other("the control plane's thread ended as it started"))??;
+        let inbox = start.recv().map_err(|_ended| {
+            io::Error::other("the control plane's thread ended as it started")
+        })??;
         Ok(Self {
             inbox: PlaneInbox(inbox),
             thread,
@@ -534,11 +544,14 @@ impl Plane {
             if let Err(error) = connection.writer.complete(completion) {
                 tracing::debug!(%error, "a control connection's write failed");
             }
-        } else if let Reading::InFlight(read) = mem::replace(&mut connection.reading, Reading::Ended) {
+        } else if let Reading::InFlight(read) =
+            mem::replace(&mut connection.reading, Reading::Ended)
+        {
             match read.complete(&connection.file, completion) {
                 Ok((slot, Ok(moved))) if moved > 0 => {
                     connection.took(&slot);
-                    if matches!(self.life, Life::Serving) && connection.session != Session::Closing {
+                    if matches!(self.life, Life::Serving) && connection.session != Session::Closing
+                    {
                         connection.read(slot);
                     }
                 }
@@ -552,7 +565,10 @@ impl Plane {
             }
             self.serve(key);
         } else {
-            tracing::error!(key, "a control connection's completion is neither its read's nor its write's");
+            tracing::error!(
+                key,
+                "a control connection's completion is neither its read's nor its write's"
+            );
         }
         self.reap(key);
     }
@@ -730,7 +746,15 @@ impl Plane {
             }
             return;
         }
-        let responder = || Responder::new(inbox.clone(), Ticket { connection: key, request: to });
+        let responder = || {
+            Responder::new(
+                inbox.clone(),
+                Ticket {
+                    connection: key,
+                    request: to,
+                },
+            )
+        };
         let forwarded = match envelope.request {
             Request::Hello { protocol_version } => {
                 connection.send(&reply(ReplyPayload::Hello {

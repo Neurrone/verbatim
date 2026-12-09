@@ -29,9 +29,10 @@ use std::process::ExitCode;
 
 use tracing_subscriber::EnvFilter;
 use verbatim_config::{ConfigStore, Settings};
+use verbatim_core_shell::harness::{self, Audio, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
-use verbatim_core_shell::shell::{Start, run_core};
+use verbatim_core_shell::shell::{Start, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::System;
 use verbatim_model::peer::ProcessRun;
@@ -101,8 +102,24 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let speech = SpeechStart::new(&settings, &folder);
-    let start = Start::new(settings.reader, launcher, ignored, own, (keys, speech));
+    let audio = match Audio::parse(std::env::var_os(harness::TEST_AUDIO)) {
+        Ok(audio) => audio,
+        Err(error) => {
+            tracing::error!(%error, "Core cannot start");
+            report_error!("Verbatim's Core cannot start: {error}");
+            end_without_detach(ReaderEnd::StartFailed.code());
+        }
+    };
+    let record = harness::record_audio(std::env::var_os(harness::RECORD_AUDIO));
+    let ready = ReadyEvent::parse(std::env::var_os(harness::READY_EVENT));
+    let speech = SpeechStart::new(&settings, &folder, (audio, record));
+    let start = Start::new(
+        settings.reader,
+        launcher,
+        ignored,
+        own,
+        (keys, speech, ready),
+    );
     let core = std::thread::Builder::new()
         .name("verbatim-core".to_owned())
         .spawn(move || run_core(start, System));
@@ -117,7 +134,16 @@ fn main() -> ExitCode {
         // A port or a thread that could not be made before Core ran: the
         // restart path, as at a panic (`docs/design/guardian.md`). A failed
         // wait ends the process on Core's thread (`run_core`).
-        Ok(Err(error)) => {
+        // A control pipe another process holds, or that could not be made:
+        // a start that failed, so that the harness's ready wait sees it
+        // (`docs/design/guardian.md`).
+        Ok(Err(Unstarted::ControlPipe(error))) => {
+            let pipe = verbatim_control::protocol::PIPE_NAME;
+            tracing::error!(%error, pipe, "Core could not serve its control pipe; the process ends");
+            report_error!("Core could not serve its control pipe {pipe}: {error}");
+            end_without_detach(ReaderEnd::StartFailed.code());
+        }
+        Ok(Err(Unstarted::Other(error))) => {
             tracing::error!(target: DEFECT_TARGET, %error, "Core could not start; the process ends");
             report_error!("Core could not start: {error}");
             end_without_detach(ReaderEnd::Defect.code());

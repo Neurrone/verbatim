@@ -11,12 +11,14 @@ their pipes and reads them
 change 1). It also runs the keyboard hook of
 [verbatim-input-windows](verbatim-input-windows.md) and today's speech
 pipeline, [verbatim-speech](verbatim-speech.md), until the speech reducer
-replaces it in the product phase (Dickson, 2026-12-06). It is a
+replaces it in the product phase (Dickson, 2026-12-06), and the control
+plane of [verbatim-control](verbatim-control.md). It is a
 Windows-specific crate and depends on `verbatim-core-rewrite`,
 `verbatim-model`, `verbatim-process`, `verbatim-win32`, `verbatim-config`,
-`verbatim-input`, `verbatim-input-windows`, `verbatim-speech`,
-`verbatim-audio`, `verbatim-audio-wasapi`, `verbatim-synth-hosted` and
-`verbatim-i18n`, on no reader crate; its code is safe but for the
+`verbatim-control`, `verbatim-input`, `verbatim-input-windows`,
+`verbatim-speech`, `verbatim-audio`, `verbatim-audio-wasapi`,
+`verbatim-synth-hosted`, `verbatim-synth-capture` and `verbatim-i18n`, on
+no reader crate; its code is safe but for the
 executable's start, which changes the environment before any thread runs.
 
 ## The process and its threads
@@ -33,11 +35,16 @@ executable's start, which changes the environment before any thread runs.
   settings and the keyboard layout's gesture table) and what speech starts
   with (`speech::SpeechStart`: the speech section, read only, and the
   configured theme, its sounds loaded, or the built-in one when it cannot
-  load); then spawns Core's thread and waits for it.
+  load); parses what the end-to-end harness sets (`harness`: the ready
+  event, the test audio, which a value other than `null` refuses, ending
+  the start with `StartFailed`'s code, and the audio recording); then
+  spawns Core's thread and waits for it.
 - Core's thread, named verbatim-core, at `Highest`, runs `shell::run_core`,
   which takes everything it owns by value in a `Start`, so the main thread
-  may call it or spawn a thread that does. It starts the shell, with its
-  devices (`shell::Attached`): speech first, then the keyboard hook,
+  may call it or spawn a thread that does. It starts the shell: the
+  control plane on the control pipe, a pipe another process holds ending
+  the start with `StartFailed`'s code (`shell::Unstarted::ControlPipe`);
+  then its devices (`shell::Attached`): speech first, then the keyboard hook,
   telling Core's inbox the hook is installed (`Input::Hooked`, a fact of
   Core's readiness); then the reducer, and serves them (`serve_to_end`) until a wait fails, when it
   logs the defect and ends the process with the defect's code, the
@@ -65,6 +72,10 @@ executable's start, which changes the environment before any thread runs.
   MMCSS as "Pro Audio", and its delivery thread, at `Highest`. Their
   report of a mark reached or an utterance ended of Core's is posted to
   Core's inbox as `SpeechProgress`.
+- The control plane's thread, `verbatim-control-plane`
+  ([verbatim-control](verbatim-control.md), "The control plane"), which
+  serves the control pipe and posts each request it hands to Core to
+  Core's inbox; speech's threads post it the speech frames.
 - A launch thread, `verbatim-launch-<generation>`, per launch.
 - Windows' pool runs each exit wait's callback, which posts the exit's
   generation to Core's inbox and nothing else.
@@ -155,11 +166,16 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `Log(decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
   section 3.4 (`log::level`).
-- `Ready`: logged at info.
-- `OutpostEnded`: logged at debug, until the control plane is wired into
-  the shell to send it to its event subscribers; `Decision::Exited` logs
-  the exit at info. Nothing serves `Reducer::status` yet either, for the
-  same reason.
+- `Ready`: logged at info, and the harness's ready event set, when it
+  named one.
+- `OutpostEnded`: posted once to the control plane, which writes it to
+  its event subscribers; `Decision::Exited` logs the exit at info.
+- `Answer`: given, which posts the reply to the control plane.
+  `AnswerAfterSpeech`: given once the speech queue has taken everything
+  posted before it (`SpeechManager::after_queued`), so on a speech
+  connection every utterance Core said first arrives before it.
+- `Exit`: the control plane writes what was posted to it, up to one
+  second (`ControlPlane::finish`), and the process ends with code 0.
 - `Say(id, key, speech)`: spoken by today's pipeline under Core's own id
   (`SpeechManager::say_as`), queued behind what is said, fenced by its
   key, so that a later key's cut drops it if it arrives after. The three
@@ -177,6 +193,30 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `Work`: no job emits it yet; it is logged on the defect target and
   answered `Worked(number, Some(WorkDone::Failed))`, so `AbandonWork` does
   nothing.
+
+## The control plane
+
+The plane ([verbatim-control](verbatim-control.md), "The control plane")
+is started before speech, so that speech's first frames are in its
+startup history, with a sink that posts each request it forwards to
+Core's inbox as `Item::Control`, turned once into the shell's `Control`
+(`control::Control::of`); its failure is posted as `ToCore::PlaneFailed`,
+which fails Core's wait as the I/O thread's does. Core's thread takes
+each in turn: `Status` and `DumpFocus` are read between two steps from
+the reducer's records (`Steps::read`, `Reducer::status` and
+`Reducer::focus_report`, turned into the protocol's shapes by
+`control::status_reply` and `control::focus_reply`) and answered at once;
+`AwaitIdle` is stepped as `ControlInput::AwaitIdle` with a `Reply` whose
+answer, or drop, answers the plane's `Responder` once
+(`control::idle_reply`); `Quit` stops the keyboard hook, so no key joins
+the key line after it, and is stepped; `DumpTree` is answered that it is
+not built (`control::NO_TREE_DUMP`). The hook's report that it handled
+the harness's numbered key is stepped as `Input::HarnessKey`. The plane
+reads the active synthesizer as it writes a `Status` reply, through
+speech's settings host, which Core's thread sets once speech has started.
+Speech's events post `Speech` as an utterance is queued, `SpeechStarted`,
+`Sound` and `SpeechPaused`, and `SpeechEnded` before Core is told of the
+end, so a harness answered idle has been sent every end first.
 
 ## The resource table
 
@@ -220,6 +260,10 @@ tested without processes.
 - A synthesizer or audio device that cannot start, or a hook that cannot
   be installed, ends Core's start with the `Defect` code; the guardian's
   item gives these their own codes.
+- The tree dump is answered that it is not built, until Core asks the
+  focus's program's outpost for it.
+- `Speech` frames carry no event observation time until logging and
+  latency's build.
 
 - Until the guardian: Core runs as the root of its run, with no Core page,
   so its busy stamp is not written; a crash of Core is not restarted; and
@@ -242,9 +286,20 @@ a modifier and runs nothing. The shell's other tests and
 `tests/children.rs` run with `shell::Detached`, no hook and no speech.
 `shell`'s test fails Core's wait with the shell I/O thread's failed wait,
 which then ends the process as Core's own failed wait does.
+`shell`'s control tests (`src/control_tests.rs`) run a shell with a real
+reducer and a client over a real pipe of each test's own: a held control
+pipe fails the start; `Status` is answered from the reducer's records
+with nothing stepped; `AwaitIdle` is stepped with a token whose answer is
+the client's reply and whose drop answers it abandoned; a tree dump is
+answered that it is not built; a quit is stepped; and an outpost's end
+reaches an event subscriber. `control`'s and `harness`'s tests hold each
+field of the idle report, the plane's failure, and each value of the
+harness's variables.
 `speech`'s tests (`src/speech_tests.rs`) hold the speech bridge to what
-it tells Core: a mark and the end of Core's own utterance in order, nothing
-of the pipeline's own utterance or of a mark Core never numbered, and a
+it tells Core and reports to the plane, in the one order sent: a mark,
+the end reported to the plane, then the end told to Core; speech and its
+start reported; nothing told to Core of the pipeline's own utterance or
+of a mark Core never numbered, and a
 synthesizer's saved settings as their kinds, an out-of-range number left
 out. The tests take their request numbers from `verbatim-model`'s
 fixtures.

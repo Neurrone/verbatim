@@ -61,12 +61,15 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use verbatim_audio::{Lane, MixerBuilder, WavRecorder};
 use verbatim_config::ConfigStore;
-use verbatim_control::protocol::{FocusReport, OutpostState, OutpostStatus, StatusInfo};
+use verbatim_control::protocol::{OutpostState, OutpostStatus, Program, StatusInfo};
+use verbatim_control::server::NO_FOCUS_REPORT;
 use verbatim_control::server::{ControlServer, ServerHandlers};
 use verbatim_core::{ReducerRecorder, SrState, reduce};
 use verbatim_gui::{GuiCommand, GuiEvent, GuiHandle, ShellItemKind, run_gui};
 use verbatim_input::DecisionConfig;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts};
+use verbatim_model::peer::ProcessRun;
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::protocol::{CoreToListener, ListenerToCore};
 use verbatim_model::protocol::{CoreToOutpost, EventTiming, OutpostToCore};
 use verbatim_model::request::{
@@ -87,6 +90,7 @@ use verbatim_speech::{
 use verbatim_supervisor::{EndReason, Frames};
 use verbatim_supervisor::{OutpostMessage, Supervisor};
 use verbatim_synth_capture::CaptureSynth;
+use verbatim_win32::process::{ProcessRead, read_process};
 
 use latency::LatencyLedger;
 use live::LiveOutposts;
@@ -958,7 +962,7 @@ pub(crate) enum ShellCommand {
     /// ([`ShellCommand::InputHandled`]) and a round finds everything idle.
     AwaitIdle(harness::IdleWaiter),
     /// Answer the control plane's `DumpFocus` on the channel.
-    DumpFocus(Sender<FocusReport>),
+    DumpFocus(Sender<()>),
     /// The tray or taskbar list dialog wants the shell's items, or where a
     /// clicked item is: ask the outpost of the process that owns the
     /// taskbar, and hand the outcome to the delivery callback.
@@ -1040,18 +1044,19 @@ impl ReducerThread<'_> {
                 ..
             } => {
                 self.live.started(outpost);
-                self.context
-                    .outposts
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(
-                        target_pid,
-                        OutpostStatus {
+                if let Some(program) = program_of(target_pid) {
+                    self.context
+                        .outposts
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(
                             target_pid,
-                            outpost_pid: None,
-                            state: OutpostState::Starting,
-                        },
-                    );
+                            OutpostStatus {
+                                program,
+                                state: OutpostState::Starting { outpost: None },
+                            },
+                        );
+                }
                 self.queue(QueueInput::Process(ProcessFact::OutpostStarted {
                     process: target_pid,
                     generation: outpost.0,
@@ -1285,7 +1290,7 @@ impl ReducerThread<'_> {
             .unwrap_or_else(PoisonError::into_inner);
         if outposts
             .get(&target_pid)
-            .is_some_and(|status| status.outpost_pid.is_none())
+            .is_some_and(|status| matches!(status.state, OutpostState::Starting { .. }))
         {
             outposts.remove(&target_pid);
         }
@@ -1308,18 +1313,27 @@ impl ReducerThread<'_> {
                 target_pid,
             } => {
                 tracing::info!(%outpost, %outpost_pid, %target_pid, "outpost ready");
-                self.context
+                let mut outposts = self
+                    .context
                     .outposts
                     .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(
+                    .unwrap_or_else(PoisonError::into_inner);
+                let program = outposts
+                    .get(&target_pid)
+                    .map(|status| status.program)
+                    .or_else(|| program_of(target_pid));
+                if let Some(program) = program {
+                    outposts.insert(
                         target_pid,
                         OutpostStatus {
-                            target_pid,
-                            outpost_pid: Some(outpost_pid),
-                            state: OutpostState::Ready,
+                            program,
+                            state: OutpostState::Ready {
+                                outpost: outpost_pid,
+                            },
                         },
                     );
+                }
+                drop(outposts);
                 self.queue(QueueInput::ReaderReady(outpost_instance(
                     target_pid, outpost,
                 )));
@@ -1383,11 +1397,13 @@ impl ReducerThread<'_> {
             }
             ShellCommand::DumpFocus(reply) => {
                 let (focus, ancestors, navigator) = self.state.focus_report();
-                let _ = reply.send(FocusReport {
-                    focus: focus.cloned(),
-                    ancestors,
-                    navigator: navigator.cloned(),
-                });
+                tracing::debug!(
+                    ?focus,
+                    ?ancestors,
+                    ?navigator,
+                    "Core's focus, which protocol version 6 does not carry from the old app"
+                );
+                let _ = reply.send(());
             }
         }
     }
@@ -1414,13 +1430,9 @@ impl ReducerThread<'_> {
         self.apply(arrival);
     }
 
-    /// Notes that the harness's numbered input `input` has been handled,
-    /// and tells the control plane.
+    /// Notes that the harness's numbered input `input` has been handled.
     fn input_handled(&mut self, input: u64) {
         self.handled_input = self.handled_input.max(input);
-        if let Some(server) = self.context.server_slot.get() {
-            server.broadcast_input_handled(input);
-        }
     }
 
     /// Moves the idle barrier on (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier), between steps, so the reducer is never in the middle of one.
@@ -1938,15 +1950,28 @@ impl ReducerThread<'_> {
                 target_pid, outpost,
             )));
         }
-        if self.live.ended(outpost) {
-            self.context
+        let program = {
+            let mut outposts = self
+                .context
                 .outposts
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&target_pid);
-        }
-        if let Some(server) = self.context.server_slot.get() {
-            server.broadcast_outpost_ended(target_pid, reason.to_string());
+                .unwrap_or_else(PoisonError::into_inner);
+            let program = outposts.get(&target_pid).map(|status| status.program);
+            if self.live.ended(outpost) {
+                outposts.remove(&target_pid);
+            }
+            program
+        };
+        // An outpost whose program's run was never read, as it had exited
+        // before its outpost started, has no program to name.
+        let end = match reason {
+            EndReason::Killed => ChildEnd::EndedByCore,
+            EndReason::TargetExited => ChildEnd::Deliberate(ReaderEnd::ProgramGone),
+            // The old supervisor does not read an outpost's exit code.
+            EndReason::Exited => ChildEnd::Unread,
+        };
+        if let (Some(server), Some(program)) = (self.context.server_slot.get(), program) {
+            server.broadcast_outpost_ended(program, end);
         }
     }
 
@@ -2440,8 +2465,28 @@ fn control_handlers(config: ControlHandlersConfig) -> ServerHandlers {
                     RecvTimeoutError::Disconnected => {
                         "the reducer dropped the request unanswered".to_owned()
                     }
-                })
+                })?;
+            // The reducer logged its focus; protocol version 6's focus
+            // report holds facts the old app does not keep.
+            Err(NO_FOCUS_REPORT.to_owned())
         }),
+    }
+}
+
+/// The program `pid` runs, read once as its outpost starts, which the
+/// control plane's status and outpost ends name; none once it has exited
+/// or cannot be read, when it is not listed.
+fn program_of(pid: Pid) -> Option<Program> {
+    match read_process(pid.0) {
+        ProcessRead::Running { created, .. } => Some(Program::of(ProcessRun { pid, created })),
+        ProcessRead::Refused | ProcessRead::Ended => {
+            tracing::debug!(%pid, "an outpost's program could not be read; it is not listed");
+            None
+        }
+        ProcessRead::Failed(error) => {
+            tracing::warn!(%pid, %error, "an outpost's program could not be read; it is not listed");
+            None
+        }
     }
 }
 

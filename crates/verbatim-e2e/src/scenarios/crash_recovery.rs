@@ -84,7 +84,7 @@ fn wait_for_outpost_end(events: &mut verbatim_control::client::Client, target: u
     let deadline = Instant::now() + EXIT_TIMEOUT;
     loop {
         match events.next_frame() {
-            Ok(Frame::OutpostEnded { target_pid, .. }) if target_pid == Pid(target) => return,
+            Ok(Frame::OutpostEnded { program, .. }) if program.pid == Pid(target) => return,
             Ok(_) => {}
             Err(error)
                 if matches!(

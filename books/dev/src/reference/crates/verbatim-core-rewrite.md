@@ -532,13 +532,56 @@ are up.
 whether Core has said it is ready, and one `OutpostStatus` for each program
 whose outpost `Peers` wants run or whose address holds a child, in the order
 of their runs, with no copy kept. Each holds one private value of where it
-stands, so its state and its child's process cannot disagree: `Starting`,
-with the process once launched, `Ready` with it, and `Restarting`, with
-none, while the child ends or while the address holds none. The pool is
+stands, `OutpostState`, so its state and its child's process cannot
+disagree: `Starting`, with the process once launched, `Ready` with it, and
+`Restarting`, with none, while the child ends or while the address holds
+none. The pool is
 not listed. At a program's outpost's `Exited` the step gives
 `Effect::OutpostEnded` with its run and its `ChildEnd`, for the control
 plane's event subscribers; an ending child dropped at its second deadline
 has no `Exited`, and gives none.
+
+## The harness
+
+`machinery/harness.rs` answers the control plane's `AwaitIdle` and `Quit`
+from the reducer's records. `Input::HarnessKey` sets the highest number
+the keyboard hook read back from a key the harness injected
+(`HarnessNumber`). `ControlInput::AwaitIdle` makes a waiter, keyed by a
+request number it mints, with a `Timed::Idle` due at its deadline on
+Core's clock, and a `Reply<Idleness>`: the one way to answer it, once,
+whose drop answers `Answered::Abandoned`, so a reducer dropped with
+waiters answers each.
+
+At the end of every step with a waiter, the reducer checks its rules.
+Core is quiet when its queue, paused jobs included, is empty, no request
+of a job's or a feature's, or the listener's filters, is out (a watch and
+a ping do not count, since they wait on the application or on a reader's
+liveness, not on Core's work), no job or key timer is due, no child is
+starting or ending, and every utterance Core awaits has ended. Once quiet with a waiter whose number has been handled, it
+starts a round: a `Barrier` to the listener and to each outpost up with
+a program (`Owner::Barrier`, with `HANDLING_DEADLINE`), noting the last
+number Core minted; with none to ask it answers at once. When every
+barrier is in, the round's waiters, those keyed before it, are idle if
+Core is still quiet and has minted no number since, which shows no work
+was sent while the readers answered; otherwise a later round asks
+again. A reader's end answers its barrier. A barrier refused or given up
+at its deadline answers the round's waiters `NotIdle`, naming that
+reader's process; at a waiter's own due it is answered `NotIdle` with
+what was outstanding (`Outstanding`). An idle waiter is answered by
+`Effect::AnswerAfterSpeech`, which the shell gives once speech has taken
+everything said before it; a not-idle one by `Effect::Answer`.
+
+`ControlInput::Quit` moves Core's lifetime to quitting, once: every child
+not launching is closed, a launching one is closed at its `Launched`,
+and none is run again. When the last child has exited, the step gives
+`Effect::SendKeys` of the key line's exit (`KeyLine::exit`, the release
+of each key it holds down) and then `Effect::Exit`, once.
+
+`Reducer::focus_report` reads, between two steps, what the control
+plane's `DumpFocus` reports: the committed focus with its line
+(`Focus::report`), the queue's entries front first with where each
+waits, the front's request with its program and due time, and how many
+ids Core holds of each reader.
 
 ## The half-second check
 
@@ -757,6 +800,18 @@ outpost with no program therefore does not compile. What the listener takes
 too, such as an answer, takes any `Peer`. A message from an ended generation
 or of the wrong pair is stepped as a raw `Input` by the tests of Core's
 refusal of it.
+
+`tests/control.rs` holds the harness's rules: a round asks each reader up
+and no outpost with no program, and answers once each has answered; a
+waiter waits for its numbered key; a request sent during a round makes a
+later round answer; a waiter arriving mid-round is answered by a later
+round; a barrier given up answers `NotIdle` naming its reader, with every
+field exact; a reader's end mid-round answers its barrier; a child
+starting keeps idle back; a waiter's due answers with what was
+outstanding; a dropped reducer answers every waiter abandoned; a quit
+closes every child and exits once after the last; and the focus report
+reads the committed focus. `machinery/keys.rs`'s test holds the key
+line's exit.
 
 The doctests in `lib.rs` keep their tickets in the probe's record, so the
 crate is its own dev-dependency with the `sim` feature, and

@@ -63,7 +63,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use verbatim_control::client::{self as control, Client as ControlClient, ok_or_error};
-use verbatim_control::protocol::{Frame, Request};
+use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 
 use crate::compare::CompareStep;
@@ -669,14 +669,21 @@ impl SpeechCollector {
                 self.pauses.push_back(paused);
                 Absorbed::Other
             }
+            // Core's deadline passed with work outstanding: what was, from
+            // Core's records.
+            Frame::Reply {
+                to,
+                payload: ReplyPayload::NotIdle(outstanding),
+            } => Absorbed::Reply {
+                to,
+                error: Some(format!("not idle: {outstanding:?}")),
+            },
             Frame::Reply { to, .. } => Absorbed::Reply { to, error: None },
             Frame::Error { to, message } => Absorbed::Reply {
                 to,
                 error: Some(message),
             },
-            Frame::Event { .. } | Frame::InputHandled { .. } | Frame::OutpostEnded { .. } => {
-                Absorbed::Other
-            }
+            Frame::Event { .. } | Frame::OutpostEnded { .. } => Absorbed::Other,
         }
     }
 
@@ -1990,7 +1997,6 @@ fn record(timeline: &Timeline, texts: &mut HashMap<UtteranceId, String>, frame: 
         Frame::Reply { .. }
         | Frame::Error { .. }
         | Frame::Event { .. }
-        | Frame::InputHandled { .. }
         | Frame::OutpostEnded { .. } => {}
     }
 }

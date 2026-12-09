@@ -368,6 +368,10 @@ pub fn failure_lines(
 /// The flight recorder's file in a run's artifacts.
 pub const FLIGHT_RECORDER_FILE: &str = "flight-recorder.jsonl";
 
+/// In its place, the rewrite's Core's answer that it has no input ring
+/// until its trace is built: a note, not a problem.
+pub const FLIGHT_RECORDER_NOTE_FILE: &str = "flight-recorder.txt";
+
 /// A line found for a failure's report: its time in microseconds, its
 /// file's place, its line's place in the file, and its text.
 type Found = (Option<u64>, usize, usize, String);

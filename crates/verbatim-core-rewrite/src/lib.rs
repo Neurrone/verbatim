@@ -787,6 +787,10 @@ pub use machinery::focus::{
     AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
     KeptNode, KeptPlan, Review,
 };
+pub use machinery::focus::{Committed, ReportedEntry, ReportedLine};
+pub use machinery::harness::{
+    Answer, Answered, ControlInput, HarnessNumber, IdleAnswer, Idleness, Outstanding, Reply,
+};
 pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press, hooked};
 pub use machinery::kinds::Teller;
 #[cfg(any(test, feature = "sim"))]
@@ -795,10 +799,6 @@ pub use machinery::links::{
     ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
 pub use machinery::queue::{Entry, WaitPoint};
-pub use machinery::focus::{Committed, ReportedEntry, ReportedLine};
-pub use machinery::harness::{
-    Answer, Answered, ControlInput, HarnessNumber, IdleAnswer, Idleness, Outstanding, Reply,
-};
 pub use machinery::reducer::{
     AskedRequest, Decision, Defect, Dump, Effect, FocusReport, InUse, Input, NotKept, PlanFault,
     Reducer, SpeechProgress, WatchEnd,

@@ -473,14 +473,16 @@ impl PortFile {
     /// Returns the error if the handle cannot be duplicated.
     pub fn duplicate(&self) -> io::Result<Self> {
         let mut duplicate = HANDLE::default();
-        // SAFETY: both process handles are this process's pseudo-handle;
-        // the source is open while `self` lives, and the duplicate written
-        // is owned below.
+        // SAFETY: the calling process's pseudo-handle, which needs no closing.
+        let this_process = unsafe { GetCurrentProcess() };
+        let source = OverlappedFile::raw(self);
+        // SAFETY: the source is open while `self` lives, and the duplicate
+        // written is owned below.
         unsafe {
             DuplicateHandle(
-                GetCurrentProcess(),
-                OverlappedFile::raw(self),
-                GetCurrentProcess(),
+                this_process,
+                source,
+                this_process,
                 &raw mut duplicate,
                 0,
                 false,

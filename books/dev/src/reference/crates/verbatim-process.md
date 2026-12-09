@@ -113,7 +113,9 @@ Public API:
   with the error) answers `Started`: `Done` with the slot and the bytes
   moved, `Failed` with the slot and the error, or `Pending` with an
   `InFlight<F, W>`, the operation in flight on file `F` moving bytes the
-  way `W` says (`Reads` or `Writes`). An `InFlight` holds only the
+  way `W` says (`Reads` or `Writes`, or `Connects` for a named pipe's
+  server end waiting for a client, `connect`, which a client already
+  connected answers `Done` at once). An `InFlight` holds only the
   slot's address: it has no buffer to read (`data` is the slot's) and
   starts nothing, so a second operation or a look at the buffer in
   flight does not compile, and dropped it leaks the slot's memory rather
@@ -124,9 +126,14 @@ Public API:
   its own (`owns`); and on an `EventFile` (`EventFile::new(handle)`),
   whose operations set its event as they finish, for a thread that waits
   on events rather than on a port, `poll`, which asks with a zero wait
-  and gives the operation back while it runs, and `wait`. Only a read is
-  ever cancelled (`InFlight<F, Reads>::cancel`, which asks it to end
-  without waiting); a write has no cancel. The buffer is reused from one
+  and gives the operation back while it runs, and `wait`. Only a read or
+  a connect is ever cancelled (`InFlight<F, Reads>::cancel` and
+  `InFlight<F, Connects>::cancel`, which ask it to end without waiting);
+  a write has no cancel. `PortFile::duplicate` gives a second handle to
+  the same file under the same key, so that a connection's read and its
+  writes, each in its own slot, are in flight at once, their completions
+  reaching the same port, and either handle may cancel the other's
+  operation. The buffer is reused from one
   operation to the next; once a write is done, a buffer larger than
   `WRITE_KEPT_BYTES` (64 KiB) is given back down to it, so a large
   message, such as a terminal's whole document, is not held until the
@@ -134,7 +141,9 @@ Public API:
   state enum of its own (idle, in flight, and its end).
 - `event` —
   `Event`, an unnamed manual-reset event (`new`, `set`, `reset`,
-  `is_set`), and `wait_any(events, timeout)`, which waits until any of
+  `is_set`); `set_named(name)`, which sets an existing named event, as
+  Core sets the end-to-end harness's ready event; and
+  `wait_any(events, timeout)`, which waits until any of
   up to 64 events is set and returns the lowest one's index, or `None`
   when the time runs out, its timeout rounded up to whole milliseconds as
   every wait in the crate rounds it, so a wait never ends before its
@@ -167,7 +176,9 @@ Public API:
   queue, `Closed`, `Failed`): it writes every frame it is sent, whole and
   in order, one write in flight, with no merge, rank or drop; `close`
   with a write in flight writes the queue first, and a failed write
-  drops the handle and refuses later sends. `encode` and `decode` frame a
+  drops the handle and refuses later sends; `queued` counts the frames
+  behind its write in flight, which the control plane reads to drop a
+  subscriber that reads nothing. `encode` and `decode` frame a
   message as a JSON body with no raw section. `ReadSet` is Core's I/O
   thread's set of message pipes, by peer generation: a
   `ReadControl::Open` reads a pipe with a `PortReader` and the pipe's own

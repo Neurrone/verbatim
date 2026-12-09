@@ -15,22 +15,28 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use verbatim_audio::{MixerBuilder, WavRecorder};
 use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
-use verbatim_core_rewrite::SpeechProgress;
+use verbatim_control::plane::PlaneInbox;
+use verbatim_control::protocol::Frame;
+use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
+
 use verbatim_model::{
-    CallerUtteranceId, DEFECT_TARGET, KeySeq, TraceId, UtteranceEnding, UtteranceId,
+    CallerUtteranceId, DEFECT_TARGET, Indication, KeySeq, TraceId, UtteranceEnding, UtteranceId,
 };
 use verbatim_process::link::Inbox;
 use verbatim_process::port_queue::{PortQueue, Poster};
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
-    ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
-    SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsStore,
-    SynthId, SynthRegistry,
+    ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SettingsHost, SpeakToken,
+    SpeechEvents, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
+    SpeechSettingsStore, SynthId, SynthRegistry,
 };
+use verbatim_synth_capture::CaptureSynth;
 
+use crate::harness::Audio;
 use crate::shell::{Item, ToCore};
 
 /// The synthesizer host beside Core's executable, which runs every native
@@ -46,6 +52,10 @@ pub struct SpeechStart {
     theme: ActiveTheme,
     /// The synthesizer host's executable.
     host: PathBuf,
+    /// Where speech is played.
+    audio: Audio,
+    /// The file that records what is played, if any.
+    record: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for SpeechStart {
@@ -62,9 +72,14 @@ impl SpeechStart {
     /// themes and the shared sounds in `folder`, as the settings file is. A
     /// theme that cannot be loaded is logged, and the built-in default
     /// theme is used in its place, so speech never depends on a theme
-    /// file.
+    /// file. It plays on `audio`, and records to `record`, as the harness
+    /// asks.
     #[must_use]
-    pub fn new(settings: &Settings, folder: &Path) -> Self {
+    pub fn new(
+        settings: &Settings,
+        folder: &Path,
+        (audio, record): (Audio, Option<PathBuf>),
+    ) -> Self {
         let id = &settings.theme.id;
         let options = settings.theme.options;
         let sounds = folder.join(ConfigStore::SOUNDS_DIR);
@@ -85,6 +100,8 @@ impl SpeechStart {
             section: settings.speech.clone(),
             theme,
             host: folder.join(SYNTH_HOST_EXE),
+            audio,
+            record,
         }
     }
 }
@@ -107,8 +124,9 @@ impl std::fmt::Debug for Speech {
 impl Speech {
     /// Starts the pipeline: the configured synthesizer, or eSpeak NG when
     /// none is configured, through the speech queue's port `queue`, the
-    /// default audio device, and `core`, Core's inbox, where what speech
-    /// reaches is told.
+    /// default audio device or a silent one, `core`, Core's inbox, where
+    /// what speech reaches is told, and `plane`, the control plane's, where
+    /// it is reported to speech subscribers.
     ///
     /// # Errors
     ///
@@ -117,12 +135,14 @@ impl Speech {
     pub fn start(
         start: SpeechStart,
         queue: (Poster<QueueItem>, PortQueue<QueueItem>),
-        core: Inbox<ToCore>,
+        (core, plane): (Inbox<ToCore>, PlaneInbox),
     ) -> std::io::Result<Self> {
         let SpeechStart {
             section,
             theme,
             host,
+            audio,
+            record,
         } = start;
         let mut registry = SynthRegistry::new();
         // eSpeak NG is the default, so it is listed first, and is the
@@ -138,7 +158,33 @@ impl Speech {
             .synthesizer
             .as_deref()
             .map_or_else(|| SynthId::new(synth_ids::ESPEAK), SynthId::new);
-        let mut mixer = verbatim_audio_wasapi::mixer().map_err(std::io::Error::other)?;
+        let mut mixer = match audio {
+            Audio::Device => verbatim_audio_wasapi::mixer().map_err(std::io::Error::other)?,
+            Audio::Silent => {
+                tracing::warn!(
+                    "test audio: the capture synthesizer is registered, and speech plays silently in real time"
+                );
+                registry.register(
+                    SynthId::new("capture"),
+                    "Capture (test audio)",
+                    Box::new(|| {
+                        let synth: Box<dyn verbatim_speech::SynthDriver> =
+                            Box::new(CaptureSynth::new());
+                        Ok(synth)
+                    }),
+                );
+                MixerBuilder::silent()
+            }
+        };
+        // Records everything played, as heard, for the harness's videos; a
+        // file that cannot be made is logged, and the harness notices the
+        // missing recording.
+        if let Some(path) = record {
+            match WavRecorder::create(&path) {
+                Ok(recorder) => mixer.tap(Box::new(recorder)),
+                Err(error) => tracing::warn!(%error, ?path, "the audio cannot be recorded"),
+            }
+        }
         // The mixer's delivery thread only moves messages, so it runs
         // raised (`verbatim_process::scheduling`).
         mixer.on_delivery_thread(Box::new(|| {
@@ -150,7 +196,7 @@ impl Speech {
             initial_synth,
             settings: Box::new(ReadOnly(section)),
             mixer,
-            events: Arc::new(ToCoreEvents(core)),
+            events: Arc::new(ToCoreEvents { core, plane }),
             theme,
             inbox: (Arc::new(PortInbox(posts)), Box::new(PortTaker(waiting))),
         })
@@ -174,6 +220,18 @@ impl Speech {
             Said::StopAll => self.manager.control().cancel(),
             Said::DropStale(ids) => self.manager.control().drop_utterances(ids),
         }
+    }
+
+    /// Gives `answer` once the speech queue has taken everything posted
+    /// before it.
+    pub fn after_queued(&self, answer: IdleAnswer) {
+        self.manager.after_queued(move || answer.give());
+    }
+
+    /// The speech settings' host, which reads the active synthesizer.
+    #[must_use]
+    pub fn settings_host(&self) -> SettingsHost {
+        self.manager.settings_host()
     }
 }
 
@@ -248,27 +306,68 @@ impl SpeechSettingsStore for ReadOnly {
     }
 }
 
-/// Tells Core what speech reached of the utterances Core said: each mark
-/// reached and each ending. An id the pipeline minted itself
-/// ([`UtteranceId::caller`] none) is no utterance of Core's and is not
-/// told.
-struct ToCoreEvents(Inbox<ToCore>);
+/// Tells Core what speech reached of the utterances Core said, each mark
+/// reached and each ending, and reports speech to the control plane's
+/// speech subscribers. An id the pipeline minted itself
+/// ([`UtteranceId::caller`] none) is no utterance of Core's and is not told
+/// to Core.
+struct ToCoreEvents<P = PlaneInbox> {
+    core: Inbox<ToCore>,
+    plane: P,
+}
 
-impl ToCoreEvents {
+/// Where speech is reported: the control plane's inbox.
+trait Report: Send + Sync + 'static {
+    /// Reports `frame`.
+    fn report(&self, frame: Frame);
+}
+
+impl Report for PlaneInbox {
+    /// A plane gone means the process is ending, and the plane logs a
+    /// refused wake itself.
+    fn report(&self, frame: Frame) {
+        let _ = self.post(frame);
+    }
+}
+
+impl<P: Report> ToCoreEvents<P> {
     /// Tells Core `progress` of utterance `utterance`, when it is Core's.
     fn tell(&self, utterance: UtteranceId, progress: SpeechProgress) {
         if utterance.caller().is_none() {
             return;
         }
         // Core gone means the process is ending.
-        let _ = self.0.send(ToCore::Item(Item::Spoke(progress)));
+        let _ = self.core.send(ToCore::Item(Item::Spoke(progress)));
+    }
+
+    fn report(&self, frame: Frame) {
+        self.plane.report(frame);
     }
 }
 
-impl SpeechEvents for ToCoreEvents {
-    fn utterance_queued(&self, _: UtteranceId, _: TraceId, _: &str, _: Instant) {}
+/// Now, in milliseconds on the run's clock.
+fn now_ms() -> u64 {
+    verbatim_process::clock::now_us() / 1_000
+}
 
-    fn audio_started(&self, _: UtteranceId, _: TraceId, _: bool, _: Instant) {}
+impl<P: Report> SpeechEvents for ToCoreEvents<P> {
+    fn utterance_queued(&self, utterance: UtteranceId, trace_id: TraceId, text: &str, _: Instant) {
+        self.report(Frame::Speech {
+            utterance,
+            trace_id,
+            text: text.to_owned(),
+            // Filled in by logging and latency's build.
+            event_observed_at_ms: None,
+            queued_at_ms: now_ms(),
+        });
+    }
+
+    fn audio_started(&self, utterance: UtteranceId, _: TraceId, _: bool, _: Instant) {
+        self.report(Frame::SpeechStarted {
+            utterance,
+            at_ms: now_ms(),
+        });
+    }
 
     fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: IndexMark, _: Instant) {
         let Ok(mark) = u32::try_from(mark.0) else {
@@ -279,7 +378,34 @@ impl SpeechEvents for ToCoreEvents {
         self.tell(utterance, SpeechProgress::Mark { utterance, mark });
     }
 
-    fn utterance_ended(&self, utterance: UtteranceId, _: TraceId, _: &UtteranceEnding, _: Instant) {
+    fn sound_played(&self, indication: Indication, _: Instant) {
+        self.report(Frame::Sound {
+            indication: indication.id(),
+            at_ms: now_ms(),
+        });
+    }
+
+    fn speech_paused(&self, paused: bool, _: Instant) {
+        self.report(Frame::SpeechPaused {
+            paused,
+            at_ms: now_ms(),
+        });
+    }
+
+    /// Reported to the plane before Core is told, so a harness answered
+    /// idle, which Core answers only once it has taken the end, has been
+    /// sent the end first.
+    fn utterance_ended(
+        &self,
+        utterance: UtteranceId,
+        _: TraceId,
+        ending: &UtteranceEnding,
+        _: Instant,
+    ) {
+        self.report(Frame::SpeechEnded {
+            utterance,
+            ending: ending.clone(),
+        });
         self.tell(utterance, SpeechProgress::Ended { utterance });
     }
 }

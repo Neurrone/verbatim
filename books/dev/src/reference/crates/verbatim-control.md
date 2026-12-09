@@ -1,9 +1,10 @@
 # verbatim-control
 
 The control plane (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the control protocol
-(`PROTOCOL_VERSION`) and the named-pipe server. Each version's change is
-given on `PROTOCOL_VERSION`; the server answers every client in its own
-version's vocabulary.
+(`PROTOCOL_VERSION`, 6), the rewrite's Core's control plane (`plane`), and
+the old app's named-pipe server (`server`), kept until the old app is
+deleted. Each version's change is given on `PROTOCOL_VERSION`; both serve
+every client in its own version's vocabulary.
 
 Public API:
 
@@ -11,11 +12,18 @@ Public API:
   `SubscribeSpeech`, `SendKeys`, `Latency`, `DumpTree`,
   `DumpRecorder`, `Quit`, `AwaitIdle`, `DumpFocus` and `OpenMenu`) in a `RequestEnvelope` with a correlation id;
   `Frame` (`Reply`, `Error`, `Event`, `Speech`, `SpeechStarted`,
-  `SpeechEnded`, `Sound`, `SpeechPaused`, `InputHandled` and
-  `OutpostEnded`); `ReplyPayload`, `StatusInfo` (whose `ready` says Verbatim can take
-  input: GUI up, focus listener running, own-window outpost and the spare
-  outposts ready, focus known),
-  `OutpostStatus`, `OutpostState`, `LatencyRecord`, `FocusReport`; `PIPE_NAME`, `PROTOCOL_VERSION`; the
+  `SpeechEnded`, `Sound`, `SpeechPaused` and `OutpostEnded`);
+  `ReplyPayload`, `StatusInfo` (whose `ready` says Verbatim can take
+  input: in the old app, GUI up, focus listener running, own-window
+  outpost and the spare outposts ready, focus known; in the rewrite's
+  Core, the reducer has said it is ready),
+  `OutpostStatus { program, state }`, each program named by its run
+  (`Program { pid, created_ms }`, `Program::of` a `ProcessRun`, its
+  creation time in milliseconds since 1970) and its state typed so that
+  each holds only what is valid in it (`OutpostState::Starting { outpost:
+  Option<Pid> }`, `Ready { outpost }`, `Restarting`), `LatencyRecord`,
+  `FocusReport`, `Outstanding` and `DumpedNode`; `PIPE_NAME`,
+  `PROTOCOL_VERSION`; the
   same newline-JSON framing helpers. Of the two readers, `read_message` is
   for connections whose reads never time out: a read that fails partway
   through a line loses the part already read. `MessageReader` is for
@@ -42,7 +50,10 @@ Public API:
   Shift again or by a cancel ending the pause: whether it paused, and
   when, sent once the change is applied, once per change.
   `ReplyPayload::DumpTree` answers `Request::DumpTree { locations }` with
-  the walked tree (`verbatim_model::TreeNode`), whether it is incomplete
+  the walked tree, each node a `DumpedNode` (role, name, value, states,
+  details and children, with no reader id, which would name nothing a
+  client can use; `DumpedNode::of` turns a `verbatim_model::TreeNode`
+  into one), whether it is incomplete
   (the outpost's depth or node-count cap cut it short, or an element gone
   during the walk left the part of the tree under it unread), and whether
   each node's location and off-screen state were read (`locations`, as
@@ -61,28 +72,45 @@ Public API:
   device clock; `label` names each as the latency log does, and
   `books/dev/src/how-to/inspect.md` says what each covers) and its time in
   microseconds.
-  `AwaitIdle { after_input, timeout_ms }` is answered once Core has
+  `AwaitIdle { after_input, timeout_ms }` is answered `Idle` once Core has
   handled the harness input numbered `after_input` (see the
   [verbatim-input guide](verbatim-input.md)) and everything before it, and
-  is idle: its queues empty, no outpost request outstanding (an open caret
-  watch, which only waits for the application and which a key that moved
-  nothing leaves open until its bound, does not count), no outpost
-  starting, and no focus wanted from an outpost still starting; the answer
-  is sent once everything Core queued before it has been queued for
-  speech, so on a speech connection every utterance Core queued first
-  arrives before it. It fails, naming what was still outstanding, when
-  `timeout_ms` runs out, which is always before a client's read timeout.
+  is idle; the answer is sent once everything Core queued before it has
+  been queued for speech, so on a speech connection every utterance Core
+  queued first arrives before it. In the rewrite's Core, idle is the
+  reducer's (the [verbatim-core-rewrite guide](verbatim-core-rewrite.md),
+  "The harness"), and when `timeout_ms` runs out on Core's own clock, or
+  a reader leaves its barrier unanswered, the answer is
+  `NotIdle(Outstanding)`, what was outstanding read from Core's records:
+  the input awaited and the last handled, the readers that did not answer,
+  the queue's length and its front job, the requests out, the children
+  starting or ending, the utterances not ended and the work timers due.
+  The old app answers its old way: idle when its queues are empty, no
+  outpost request is outstanding (an open caret watch does not count), no
+  outpost is starting, and no focus is wanted from an outpost still
+  starting, and `Error`, naming what was outstanding, at the timeout.
   No request injects a gesture into the keyboard hook's thread, so that
   the thread takes only keys
   (`books/dev/src/explanation/design/ownership.md`): a client
   presses a gesture's keys with `SendKeys`. `OpenMenu` opens Verbatim's menu
   as a click on the tray icon does, pressing no key, for the NVDA
-  capture tool (`books/dev/src/how-to/nvda.md`).
-  `InputHandled { input }` goes to event subscribers as Core handles each
-  numbered input. `OutpostEnded { target_pid, reason }` goes to event
-  subscribers once Core has handled an outpost's end, the evidence a test
-  waits on before expecting its replacement. `DumpFocus` answers with a
-  `FocusReport`: Core's focus, its ancestors, and the navigator object.
+  capture tool (`books/dev/src/how-to/nvda.md`); the rewrite's Core
+  answers it with an error until its tray icon and menu are built.
+  `Quit` has no reply: its one answer is the end of every connection as
+  the process exits, after every frame sent before it, and the exit code
+  says how it went. `OutpostEnded { program, end }` goes to event
+  subscribers once Core has handled an outpost's end, naming its
+  program's run and its `ChildEnd`, the evidence a test waits on before
+  expecting its replacement. `DumpFocus` answers with a `FocusReport`:
+  Core's committed focus (`CommittedFocus::None`, or `Live` or
+  `Detached` with its commit number and its line, the focus and its
+  ancestors nearest first, each a `FocusEntry` with its role, name, value,
+  states, window, the program serving it, `ServedBy::Process(Program)`,
+  `Unopenable(pid)` or `Unreadable`, and its application's executable),
+  the queue's entries front first with where each waits, the front's
+  request with its program and due time, and how many ids Core holds of
+  each reader. The old app keeps none of these facts, and answers
+  `server::NO_FOCUS_REPORT` as an error.
 - `client` — the control-plane client every tool shares:
   `Client::connect_pipe()` on the well-known pipe, `connect_pipe_named(name)`
   for tests, `connect_tcp(addr)`, which dials `addr` and sends the
@@ -112,7 +140,13 @@ Public API:
   as the end-to-end harness's speech collector reads on a thread of its
   own; a socket serves a read and a write at once, where a synchronous
   pipe handle would hold the write until the pending read finished.
-- `ServerHandlers` — the app-injected callbacks answering status, the
+- `plane` — the rewrite's Core's control plane, described below:
+  `ControlPlane::start_on(name, core, synth)`, `inbox()`, `finish(bound)`;
+  `Forwarded`, each request handed to Core with its `Responder`;
+  `CoreSink`, `SynthName`, `Answer`, `PlaneInbox::post` for the frames it
+  broadcasts, and the errors it answers itself (`NO_RECORDER`,
+  `NO_LATENCY`, `NO_MENU`, `ABANDONED`).
+- `ServerHandlers` — the old app's injected callbacks answering status, the
   menu's opening, latency queries, tree dumps, flight-recorder dumps, the idle
   barrier, Core's focus report, and quit,
   keeping this crate ignorant of the application's internals.
@@ -120,7 +154,7 @@ Public API:
   `start_on(name, handlers)` for tests; `broadcast_event(..)`,
   `broadcast_speech(..)`, `broadcast_speech_started(..)`,
   `broadcast_speech_ended(..)`, `broadcast_sound(..)`,
-  `broadcast_speech_paused(..)`, `broadcast_input_handled(..)`, and `broadcast_outpost_ended(..)` fan
+  `broadcast_speech_paused(..)` and `broadcast_outpost_ended(..)` fan
   frames out to subscribed connections;
   `has_event_subscribers()` and `has_speech_subscribers()` let a caller
   skip copying an event or an utterance's text when nobody is subscribed.
@@ -148,7 +182,39 @@ Public API:
   key, and the screen-reader modifiers Insert, numpad Insert, and Caps
   Lock, so an NVDA command such as `insert+t` can be pressed.
 
-Implementation notes, the server: the pipe is created with a security
+The control plane, the rewrite's: one thread, `verbatim-control-plane`,
+owns the pipe's instances, every connection with its session,
+subscriptions and outgoing queue, and the startup speech history, and
+waits on one completion port where every pipe operation completes (the
+pending connect, each connection's read and writes) and other threads
+post. `start_on` makes the first pipe instance on the calling thread,
+first-instance only, so a pipe another Verbatim holds fails the start,
+then starts the thread, which makes its port. A connection reads and
+writes through two handles to the one file, so its read and its writes
+are each in flight at once, and its connect, read and writes are each an
+overlapped operation of `verbatim-process` (`PipeIo::connect`,
+`PipeWriter`), whose completion the port brings. A connection must say
+`Hello` first, or is answered an error and closed. It answers `Hello`,
+the subscriptions, `SendKeys` (injected on its own thread with
+`SendInput`), `OpenMenu`, `Latency` and `DumpRecorder` itself, and hands
+`Status`, `DumpFocus`, `AwaitIdle`, `DumpTree` and `Quit` to Core through
+its `CoreSink`, each with a `Responder` whose answer, or whose drop
+unanswered, posts the one reply back, `ABANDONED` for a drop. A
+connection's requests are taken one at a time: while one is out to Core,
+its next line waits in its bytes, and other connections go on. It fills
+`Status`'s active synthesizer from `SynthName` as it writes the reply.
+Core's thread only posts to it, never waits on it, and takes no lock:
+each frame is posted once, and the plane copies it to each subscriber's
+queue, speech frames to the startup history too until the first speech
+subscriber takes it. The order the port gets posts in is the one order
+of every frame and answer. A subscriber with 256 frames queued is
+dropped, with a warning, and the others go on; a connection whose read
+has ended and whose writer has settled is dropped. `finish` posts
+`Finish` and waits up to its bound: the plane stops accepting and
+reading, writes what was queued before it to each connection, closes it,
+and returns once none is left; a frame posted after it is dropped.
+
+Implementation notes, the old server: the pipe is created with a security
 descriptor restricting access to the owning user and with remote clients
 rejected — a Verbatim inside a VM is driven by a client inside that VM,
 and the future remote feature is a separate authenticated transport. Every

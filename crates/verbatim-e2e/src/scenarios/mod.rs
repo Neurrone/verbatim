@@ -240,21 +240,24 @@ pub(crate) fn expect_text_box_app(scenario: &mut Scenario, name: &str, line: &st
 }
 
 /// The process of the outpost watching the application `target`, as
-/// Verbatim's status reports it.
+/// Verbatim's status reports it, once it is ready.
 pub(crate) fn outpost_of(scenario: &mut Scenario, target: u32) -> u32 {
+    use verbatim_control::protocol::OutpostState;
     let status = scenario.status().expect("Verbatim answers Status");
     let outposts: Vec<_> = status
         .outposts
         .iter()
-        .filter(|outpost| outpost.target_pid == verbatim_model::Pid(target))
+        .filter(|outpost| outpost.program.pid == verbatim_model::Pid(target))
         .collect();
     let [outpost] = outposts.as_slice() else {
         panic!("expected one outpost watching {target}, found {outposts:?}");
     };
-    outpost
-        .outpost_pid
-        .unwrap_or_else(|| panic!("the outpost watching {target} has no process: {outpost:?}"))
-        .0
+    match outpost.state {
+        OutpostState::Ready { outpost } => outpost.0,
+        OutpostState::Starting { .. } | OutpostState::Restarting => {
+            panic!("the outpost watching {target} is not ready: {outpost:?}")
+        }
+    }
 }
 
 /// Closes Verbatim's settings dialog with Escape and asserts that the
