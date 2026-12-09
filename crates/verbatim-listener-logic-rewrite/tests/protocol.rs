@@ -132,6 +132,8 @@ struct Listening {
     desk: Desk<FromListener>,
     /// The asks of the registration thread not yet answered, in order.
     asks: VecDeque<ListenerAsks>,
+    /// The workers whose job the test took and has not answered.
+    owed: Vec<WorkerId>,
     held: HeldView,
     now: u64,
     /// The process the events come from, as the callback reads it.
@@ -148,8 +150,11 @@ impl Drop for Listening {
         if std::thread::panicking() {
             return;
         }
-        let jobs = self.desk.waiting();
-        assert_eq!(jobs, 0, "jobs never answered: {jobs}");
+        let (waiting, owed) = (self.desk.waiting(), &self.owed);
+        assert!(
+            waiting == 0 && owed.is_empty(),
+            "jobs never answered: {waiting} never taken, and those of {owed:?}"
+        );
         assert!(self.asks.is_empty(), "asks never answered: {:?}", self.asks);
     }
 }
@@ -184,6 +189,7 @@ impl Listening {
             listener,
             desk: Desk::default(),
             asks: VecDeque::new(),
+            owed: Vec::new(),
             held: HeldView {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
@@ -397,7 +403,19 @@ impl Listening {
     /// The job given first, taken by the test as its worker takes it.
     #[track_caller]
     fn job(&mut self) -> Taken<FromListener> {
-        self.desk.job()
+        let taken = self.desk.job();
+        self.owed.push(taken.worker);
+        taken
+    }
+
+    /// Worker `worker` posts what its job gave.
+    #[track_caller]
+    fn complete(&mut self, worker: u64, outcome: Ran<Element, FromListener>) {
+        let worker = WorkerId::mint(worker);
+        let place = self.owed.iter().position(|owed| *owed == worker);
+        let place = place.unwrap_or_else(|| panic!("{worker:?} has no job taken"));
+        self.owed.remove(place);
+        self.input(Input::Completed(worker, outcome));
     }
 
     /// Takes the job given first: the calls of the event `about` on the
@@ -443,8 +461,7 @@ impl Listening {
 
     /// Worker `worker`'s check found `found`.
     fn checked(&mut self, worker: u64, found: CheckedEvent<Element>) {
-        let outcome = Ran::Own(Box::new(found));
-        self.input(Input::Completed(WorkerId::mint(worker), outcome));
+        self.complete(worker, Ran::Own(Box::new(found)));
     }
 
     /// Takes the job given first: the steps of request `number`, on worker
@@ -463,8 +480,7 @@ impl Listening {
 
     /// Worker `worker` ran `run`'s steps.
     fn ran(&mut self, worker: u64, run: Run) {
-        let outcome = Ran::Ran(run);
-        self.input(Input::Completed(WorkerId::mint(worker), outcome));
+        self.complete(worker, Ran::Ran(run));
     }
 
     /// Worker `worker` runs the release given first, of `ids` objects it
@@ -480,7 +496,7 @@ impl Listening {
         for element in unkept {
             drop(element.open(&MayBlock));
         }
-        self.input(Input::Completed(WorkerId::mint(worker), Ran::Done));
+        self.complete(worker, Ran::Done);
     }
 
     /// Takes the job given first, of request `number` on worker `worker`,
@@ -490,6 +506,8 @@ impl Listening {
     fn hang(&mut self, worker: u64, number: u64) {
         let run = self.steps_job(worker, number, &[root(0)]);
         drop(run);
+        let worker = WorkerId::mint(worker);
+        self.owed.retain(|owed| *owed != worker);
     }
 }
 
@@ -944,7 +962,7 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
     assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(3))]);
     let mut run = listening.steps_job(READING, 3, &[root(0)]);
     let done = read_by(&mut run, READING, 0);
-    run.read_owner(KEY);
+    assert_eq!(run.read_owner(KEY), Ok(()));
     listening.ran(READING, run);
     assert_eq!(listening.did(), [process(KEY), results(3, vec![done])]);
 }
@@ -1966,13 +1984,24 @@ fn an_effect_never_taken_fails_the_test() {
     listening.registered(Ok(()));
 }
 
-/// The same for a job given and never answered.
+/// The same for a job given and never taken.
 #[test]
-#[should_panic(expected = "jobs never answered: 1")]
+#[should_panic(expected = "jobs never answered: 1 never taken, and those of []")]
 fn a_job_never_answered_fails_the_test() {
     let mut listening = Listening::started(&[]);
     listening.uia(EventKind::UiaFocus, "focus");
     assert_eq!(listening.did(), first_event(KEY));
+}
+
+/// The same for a job the test took, as its worker would, and never
+/// answered.
+#[test]
+#[should_panic(expected = "jobs never answered: 0 never taken, and those of [WorkerId(1)]")]
+fn a_job_taken_and_never_answered_fails_the_test() {
+    let mut listening = focused();
+    listening.steps(3, vec![read(&token(0))]);
+    assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(3))]);
+    drop(listening.steps_job(READING, 3, &[root(0)]));
 }
 
 /// The same for an ask of the registration thread never answered.

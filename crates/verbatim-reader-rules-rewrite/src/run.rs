@@ -187,13 +187,22 @@ impl Run {
     /// Notes `key` as the owner of a window an outcome names, as a worker
     /// reads it for a run that reads owners: what a test's message from a
     /// worker carries ([`crate::rig`]).
+    ///
+    /// # Errors
+    ///
+    /// [`ReadsNoOwners`] for a run that reads none, an outpost's, which no
+    /// worker would note an owner for.
     #[cfg(feature = "rig")]
-    pub fn read_owner(&mut self, key: verbatim_model::peer::ProcessKey) {
+    pub fn read_owner(
+        &mut self,
+        key: verbatim_model::peer::ProcessKey,
+    ) -> Result<(), ReadsNoOwners> {
         match &mut self.owners {
             Owners::Read(programs) => {
                 programs.insert(key);
+                Ok(())
             }
-            Owners::Unread => {}
+            Owners::Unread => Err(ReadsNoOwners),
         }
     }
 
@@ -242,6 +251,11 @@ impl Run {
     }
 }
 
+/// A test noted an owner for a run that reads none ([`Run::read_owner`]).
+#[cfg(feature = "rig")]
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReadsNoOwners;
+
 /// How a step that came to `outcome` holds for a later step's condition,
 /// `found` being whether its test held: what is not there does not, and
 /// nothing is known of a step refused, failed or skipped.
@@ -287,5 +301,34 @@ mod tests {
             let both = [false, true].map(|negated| lets_run(known, negated));
             assert_eq!(both, runs, "{outcome:?} found {found}");
         }
+    }
+
+    /// A test may note an owner only for a run that reads owners, a
+    /// listener's: an outpost's refuses it, so the test sees its mistake.
+    #[cfg(feature = "rig")]
+    #[test]
+    fn an_owner_is_noted_only_for_a_run_that_reads_owners() {
+        use verbatim_model::Pid;
+        use verbatim_model::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
+        use verbatim_model::peer::fixtures::request;
+        use verbatim_model::peer::{ProcessKey, ProcessRun};
+
+        use super::{ReadsNoOwners, Run};
+
+        let key = ProcessKey::Run(ProcessRun {
+            pid: Pid(8120),
+            created: 1,
+        });
+        let focus = || {
+            Op::Read(BatchStep::boxed(Read {
+                subject: Subject::Focus(Sealed::fixture()),
+                set: Vec::new(),
+            }))
+        };
+        let batch = || Batch::new(vec![focus()]).expect("a well-formed batch");
+        let mut outposts = Run::new(request(1), None, batch());
+        assert_eq!(outposts.read_owner(key), Err(ReadsNoOwners));
+        let mut listeners = Run::reading_owners(request(2), None, batch());
+        assert_eq!(listeners.read_owner(key), Ok(()));
     }
 }

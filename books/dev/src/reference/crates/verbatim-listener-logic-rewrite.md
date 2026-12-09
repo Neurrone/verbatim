@@ -58,7 +58,8 @@ It reads only elements it was told of: a batch that names none is refused.
 the listener's messages directly over the reader rules' rig: it plays Core,
 the callbacks, the registration thread and the workers, answers every job
 and ask, and asserts every effect whole, and its end fails on an effect
-never taken, a job never answered or an ask never answered. What a check or
+never taken, a job never taken or taken and never answered, or an ask
+never answered. What a check or
 a batch reads is tested in the reader rules
 ([verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md)) and by
 replaying recordings.
