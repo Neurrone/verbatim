@@ -13,8 +13,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-model = { workspace = true, features = ["fixtures"] }
-verbatim-reader-rules-rewrite = { workspace = true, features = ["world"] }
-verbatim-world.workspace = true
+verbatim-reader-rules-rewrite = { workspace = true, features = ["rig"] }
 
 [lints]
 workspace = true

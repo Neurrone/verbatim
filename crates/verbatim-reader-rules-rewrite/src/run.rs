@@ -190,6 +190,19 @@ impl Run {
         self.answer_with(outcome, found);
     }
 
+    /// Notes `key` as the owner of a window an outcome names, as a worker
+    /// reads it for a run that reads owners: what a test's message from a
+    /// worker carries ([`crate::rig`]).
+    #[cfg(feature = "rig")]
+    pub fn read_owner(&mut self, key: verbatim_model::peer::ProcessKey) {
+        match &mut self.owners {
+            Owners::Read(programs) => {
+                programs.insert(key);
+            }
+            Owners::Unread => {}
+        }
+    }
+
     pub(crate) fn answer_with(&mut self, outcome: StepOutcome, found: Found) {
         self.answered.push((outcome, found));
     }
