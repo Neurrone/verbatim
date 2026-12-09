@@ -1770,27 +1770,30 @@ impl Follower {
             group = ?target.group,
             "a UIA subscription moves"
         );
-        let mut previous = std::mem::take(&mut self.registered);
-        let mut now = Vec::new();
+        let mut built = Vec::new();
         for (element, group, tree_scope) in wanted {
-            let handlers = match self.group(client, group, tree_scope) {
-                Ok(handlers) => handlers,
+            match self.group(client, group, tree_scope) {
+                Ok(handlers) => built.push((element, group, tree_scope, handlers)),
                 Err(error) => {
                     tracing::warn!(%error, "a UIA event handler group could not be built");
-                    continue;
                 }
-            };
-            let kept = plan_keep(&previous, &element, |registered, element| {
-                registered.group == group
-                    && registered.tree_scope == tree_scope
-                    && same(client, &registered.element, element)
-            });
-            if let Some(at) = kept {
+            }
+        }
+        let previous = std::mem::take(&mut self.registered);
+        let (each, previous) = plan_move(previous, built, |registered, wanted| {
+            let (element, group, tree_scope, _) = wanted;
+            registered.group == *group
+                && registered.tree_scope == *tree_scope
+                && same(client, &registered.element, element)
+        });
+        let mut now = Vec::new();
+        for ((element, group, tree_scope, handlers), kept) in each {
+            if let Some(kept) = kept {
                 tracing::debug!(
                     runtime_id = ?crate::com::runtime_id(&element),
                     "the element already has the group; no call is made"
                 );
-                now.push(previous.swap_remove(at));
+                now.push(kept);
                 continue;
             }
             let started = Instant::now();
@@ -2023,13 +2026,26 @@ fn same(client: &Client, a: &IUIAutomationElement, b: &IUIAutomationElement) -> 
     unsafe { client.uia.client().CompareElements(a, b) }.is_ok_and(windows_core::BOOL::as_bool)
 }
 
-/// Which of `previous` to keep for `element`, the first that `same` says is
-/// that element with the group wanted, if one does: a move keeps it, and
-/// makes no call for the element.
-fn plan_keep<P, E>(previous: &[P], element: &E, same: impl Fn(&P, &E) -> bool) -> Option<usize> {
-    previous
-        .iter()
-        .position(|registered| same(registered, element))
+/// A move's plan (module doc): each of `wanted`, in order, with the first
+/// of `previous` not kept for an element before it that `same` says is that
+/// element with the group wanted, which the move keeps, making no call for
+/// the element, or with none, so that the group is added there; and the
+/// rest of `previous`, whose groups the move removes.
+fn plan_move<P, E>(
+    mut previous: Vec<P>,
+    wanted: Vec<E>,
+    same: impl Fn(&P, &E) -> bool,
+) -> (Vec<(E, Option<P>)>, Vec<P>) {
+    let each: Vec<(E, Option<P>)> = wanted
+        .into_iter()
+        .map(|element| {
+            let at = previous
+                .iter()
+                .position(|registered| same(registered, &element));
+            (element, at.map(|at| previous.swap_remove(at)))
+        })
+        .collect();
+    (each, previous)
 }
 
 /// A scope, for the debug log of a move.
@@ -2221,7 +2237,7 @@ mod handlers {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, Group, Holders, Scope, Target, plan_keep, superseded};
+    use super::{Command, Group, Holders, Scope, Target, plan_move, superseded};
     use verbatim_win32::threads::MayBlock;
 
     /// While the registering thread ends, which waits for any callback in
@@ -2280,31 +2296,25 @@ mod tests {
     #[derive(Debug)]
     struct Registered(&'static str, bool);
 
-    /// Replays a move's plan as [`super::Follower::move_to`] makes it: for
-    /// each element of the new scope, keeps the first previous registration
-    /// on the same element with the wanted group, or adds the group; then
-    /// removes every previous registration not kept. Returns the elements
-    /// added to and removed from.
+    /// The plan [`super::Follower::move_to`] makes of a move from
+    /// `previous` to `elements` with the group `extended`: the elements it
+    /// adds the group to and those it removes it from.
     fn plan(
         previous: Vec<Registered>,
         elements: &[&'static str],
         extended: bool,
     ) -> (Vec<&'static str>, Vec<&'static str>) {
-        let mut previous = previous;
-        let mut added = Vec::new();
-        for &element in elements {
-            match plan_keep(&previous, &element, |registered, element| {
-                registered.0 == *element && registered.1 == extended
-            }) {
-                Some(at) => drop(previous.swap_remove(at)),
-                None => added.push(element),
-            }
-        }
-        let removed = previous
+        let (each, removed) = plan_move(previous, elements.to_vec(), |registered, element| {
+            registered.0 == *element && registered.1 == extended
+        });
+        let added = each
             .into_iter()
-            .map(|registered| registered.0)
+            .filter_map(|(element, kept)| kept.is_none().then_some(element))
             .collect();
-        (added, removed)
+        (
+            added,
+            removed.into_iter().map(|registered| registered.0).collect(),
+        )
     }
 
     #[test]
