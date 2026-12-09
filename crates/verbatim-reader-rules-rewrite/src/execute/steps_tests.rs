@@ -51,16 +51,44 @@ fn focuses_document(script: &mut Scripted, first: bool, cache: &str) {
     }
 }
 
-/// What each step came to, with no answer's content.
-fn kinds(outcomes: &[StepOutcome]) -> Vec<&'static str> {
-    let kind = |outcome: &StepOutcome| match outcome {
-        StepOutcome::Done(_) => "Done",
-        StepOutcome::Refused(_) => "Refused",
-        StepOutcome::NotThere(_) => "NotThere",
-        StepOutcome::Failed => "Failed",
-        StepOutcome::Skipped => "Skipped",
-    };
-    outcomes.iter().map(kind).collect()
+/// The place, as text, of a node of Notepad's in `window`.
+fn notepad_window(window: u64) -> String {
+    format!(
+        "NodeWindow {{ handle: WindowHandle({window}), top_level: WindowHandle(30), \
+         root_owner: WindowHandle(30), process: Process(Run(ProcessRun {{ pid: Pid(8120), \
+         created: 1 }})), program: Owner(Program {{ key: Run(ProcessRun {{ pid: Pid(8120), \
+         created: 1 }}), name: Read(Executable(\"notepad\")) }}), thread: ThreadId(8124), \
+         desktop: false }}"
+    )
+}
+
+/// The worker's `number`th kept object, in Notepad's `window`, as text.
+fn kept(number: u64, window: u64) -> String {
+    format!(
+        "Sent {{ id: Id {{ keeper: Worker(WorkerId(1)), number: {number} }}, window: Some({}) }}",
+        notepad_window(window)
+    )
+}
+
+/// A read with no properties of the worker's `number`th kept node, in
+/// Notepad's `window`, as text.
+fn read_of(number: u64, window: u64) -> String {
+    format!(
+        "NodeRead {{ node: {}, window: {}, values: PropertyValues([]) }}",
+        kept(number, window),
+        notepad_window(window)
+    )
+}
+
+/// A caret read at the document's start, kept as the worker's `caret`th
+/// object with its selection as the `held`th, as text.
+fn caret_at(caret: u64, held: u64) -> String {
+    format!(
+        "Done(Caret(CaretAt {{ caret: {}, selection: None, held: {}, offsets: None, \
+         char_offset: Some(0) }}))",
+        kept(caret, 31),
+        kept(held, 31)
+    )
 }
 
 /// A read's nearest window and the values it read, as text.
@@ -283,7 +311,8 @@ fn an_act_past_its_due_time_fails() {
     script.then("select(end)", Err::<(), _>(CallError::Failed));
     focuses_document(script, false, "[30020]");
     let due = reader.ask_due(vec![select(), focus()], Some(Time(3_100_000)));
-    assert_eq!(kinds(&due), ["Failed", "Done"]);
+    let answered = format!("[Failed, Done(Read({}))]", read_of(0, 31));
+    assert_eq!(format!("{due:?}"), answered);
 }
 
 /// A follow of an element with no window of its own, the pane's "Save"
@@ -360,9 +389,9 @@ fn a_reference_to_what_is_not_kept_here_as_that_sort_is_not_there() {
         read_text(Subject::Focus(Sealed::fixture()), place),
         focus(),
     ]);
-    assert_eq!(kinds(&outcomes), ["NotThere", "NotThere", "Done"]);
-    let missing = format!("{:?}", outcomes.get(..2));
-    assert_eq!(missing, "Some([NotThere(Id), NotThere(Id)])");
+    let document_read = read_of(0, 31);
+    let expected = format!("[NotThere(Id), NotThere(Id), Done(Read({document_read}))]");
+    assert_eq!(format!("{outcomes:?}"), expected);
     let [_, _, StepOutcome::Done(document)] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
@@ -653,13 +682,44 @@ fn place_in(script: &mut Scripted, (window, class, process): (WindowHandle, &str
 /// form's window object, at the top; the form's provider is probed when
 /// `probes`.
 fn walks_from_box(script: &mut Scripted, probes: bool) {
-    let ids = |window, object, child| {
-        Some(MsaaIds {
-            window: WindowHandle(window),
-            object,
-            child,
-        })
-    };
+    walks_to_form(script);
+    script.then("hung(50)", false);
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    script.then("ancestor(50, Root)", Some(FORM.0));
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    if probes {
+        script.then("now()", Time(0));
+        let none = verbatim_model::request::ProviderAnswer::NoProvider;
+        script.then("provider(50)", Ok::<_, CallError>(none));
+        script.then("window(50)", facts(FORM.1, NOTEPAD));
+    }
+    script.then("object(50, -4, 0)", Ok::<_, CallError>(Named("form")));
+    place_in(script, FORM, 50);
+    script.then("object_address(form)", msaa_ids(50, -4, 0));
+    let parent = Ok::<_, CallError>(Some(Named("form_window")));
+    script.then("object_parent(form)", parent);
+    script.then("object_window(form_window)", Ok::<_, CallError>(FORM.0));
+    place_in(script, FORM, 50);
+    script.then("object_address(form_window)", msaa_ids(50, 0, 0));
+    script.then("field(form_window, Role)", Ok::<_, CallError>(Value::I4(9)));
+    script.then("ancestor(50, Parent)", Some(DESKTOP));
+    script.then("desktop()", Some(DESKTOP));
+}
+
+/// MSAA ids, as an object's address answers them.
+#[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
+const fn msaa_ids(window: u64, object: i32, child: i32) -> Option<MsaaIds> {
+    Some(MsaaIds {
+        window: WindowHandle(window),
+        object,
+        child,
+    })
+}
+
+/// Scripts a walk up from the edit box's client object to its window
+/// object, whose parent window is the form's, up to the form's API.
+fn walks_to_form(script: &mut Scripted) {
+    let ids = msaa_ids;
     script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
     script.then("object_window(box)", Ok::<_, CallError>(BOX.0));
     script.then("window(51)", facts(BOX.1, NOTEPAD));
@@ -676,27 +736,28 @@ fn walks_from_box(script: &mut Scripted, probes: bool) {
     script.then("field(box_window, Role)", Ok::<_, CallError>(Value::I4(9)));
     script.then("ancestor(51, Parent)", Some(FORM.0));
     script.then("desktop()", Some(DESKTOP));
-    script.then("hung(50)", false);
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
-    script.then("ancestor(50, Root)", Some(FORM.0));
-    script.then("window(50)", facts(FORM.1, NOTEPAD));
-    if probes {
-        script.then("now()", Time(0));
-        let none = verbatim_model::request::ProviderAnswer::NoProvider;
-        script.then("provider(50)", Ok::<_, CallError>(none));
-        script.then("window(50)", facts(FORM.1, NOTEPAD));
-    }
-    script.then("object(50, -4, 0)", Ok::<_, CallError>(Named("form")));
-    place_in(script, FORM, 50);
-    script.then("object_address(form)", ids(50, -4, 0));
-    let parent = Ok::<_, CallError>(Some(Named("form_window")));
-    script.then("object_parent(form)", parent);
-    script.then("object_window(form_window)", Ok::<_, CallError>(FORM.0));
-    place_in(script, FORM, 50);
-    script.then("object_address(form_window)", ids(50, 0, 0));
-    script.then("field(form_window, Role)", Ok::<_, CallError>(Value::I4(9)));
-    script.then("ancestor(50, Parent)", Some(DESKTOP));
-    script.then("desktop()", Some(DESKTOP));
+}
+
+/// A walk into a hung window ends there, its API plain whatever its
+/// class, so neither its class nor its provider is read
+/// (`nvda/source/NVDAObjects/window/__init__.py` 97 to 98).
+#[test]
+fn a_walk_into_a_hung_window_reads_no_class() {
+    let mut reader = Reader::new();
+    walks_to_form(reader.script());
+    reader.script().then("hung(50)", true);
+    // The hung window's own facts, which the walk's end judges.
+    reader.script().then("window(50)", facts(FORM.1, NOTEPAD));
+    let outcomes = reader.ask(vec![walk_from_box(Vec::new(), Vec::new())]);
+    let walked = walked(&outcomes);
+    let windows: Vec<_> = walked
+        .ancestors
+        .iter()
+        .map(|read| read.window.handle)
+        .collect();
+    assert_eq!(windows, [BOX.0]);
+    assert_eq!(walked.end, WalkEnd::PlainFrom(FORM.0));
+    assert_eq!(walked.probes, []);
 }
 
 /// A walk up from the edit box's client object, reading `set`, with Core's
@@ -1605,39 +1666,52 @@ fn a_step_is_skipped_for_its_condition_alone() {
         anchor: start.caret.clone(),
         offset: 99,
     };
+    // The caret batch kept objects 0 and 1, so this batch's reads keep
+    // from 2 on.
+    let focus_read_as = |number| format!("Done(Read({}))", read_of(number, 31));
+    let not_there = || "NotThere(Object)".to_owned();
+    let skipped = || "Skipped".to_owned();
+    let outside_text = || "Refused(OutsideText)".to_owned();
     let steps = vec![
-        (focus(), "Done"),
-        (read(none, Vec::new()), "NotThere"),
-        (when(focus_read(), found(1), false), "Skipped"),
-        (when(focus_read(), found(1), true), "Done"),
+        (focus(), focus_read_as(2)),
+        (read(none, Vec::new()), not_there()),
+        (when(focus_read(), found(1), false), skipped()),
+        (when(focus_read(), found(1), true), focus_read_as(3)),
         // Each names the answer of a step that was not run.
-        (read(Subject::Result(StepPlace(2)), Vec::new()), "NotThere"),
+        (read(Subject::Result(StepPlace(2)), Vec::new()), not_there()),
         (
             when(read_step(Subject::Result(StepPlace(2))), found(0), false),
-            "NotThere",
+            not_there(),
         ),
-        (caret(Subject::Focus(Sealed::fixture())), "Done"),
-        (when_caret(Holds::Step(found(1)), false), "Skipped"),
+        (caret(Subject::Focus(Sealed::fixture())), caret_at(4, 5)),
+        (when_caret(Holds::Step(found(1)), false), skipped()),
         (
             when_caret(order(caret_of(7), Point::End), false),
-            "NotThere",
+            not_there(),
         ),
         (
             when_caret(order(outside.clone(), Point::End), false),
-            "Refused",
+            outside_text(),
         ),
-        (when_caret(order(outside, Point::End), true), "Refused"),
-        (when_caret(order(Point::Start, Point::End), false), "Done"),
+        (when_caret(order(outside, Point::End), true), outside_text()),
+        (
+            when_caret(order(Point::Start, Point::End), false),
+            caret_at(6, 7),
+        ),
         (
             when_caret(order(Point::End, Point::Start), false),
-            "Skipped",
+            skipped(),
         ),
-        (when(focus_read(), found(9), true), "Skipped"),
+        (when(focus_read(), found(9), true), skipped()),
     ];
     let (steps, expected): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
     conditions_calls(reader.script());
     let outcomes = reader.ask(steps);
-    assert_eq!(kinds(&outcomes), expected);
+    let outcomes: Vec<_> = outcomes
+        .iter()
+        .map(|outcome| format!("{outcome:?}"))
+        .collect();
+    assert_eq!(outcomes, expected);
 }
 
 /// A watch for a key's effect that finds no caret goes on looking, as the
@@ -1801,7 +1875,20 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         Ok::<Option<Named>, CallError>(None),
     );
     let outcomes = reader.ask(vec![options()]);
-    assert_eq!(kinds(&outcomes), ["Done"]);
+    // The pane, then its two children, each of the pane's window.
+    let descendant = |number, parent: &str| {
+        format!(
+            "Descendant {{ node: {}, parent: {parent}, root: 0 }}",
+            read_of(number, 34)
+        )
+    };
+    let descended = format!(
+        "[Done(Descendants(Descended {{ nodes: [{}, {}, {}], complete: true }}))]",
+        descendant(0, "None"),
+        descendant(1, "Some(0)"),
+        descendant(2, "Some(0)")
+    );
+    assert_eq!(format!("{outcomes:?}"), descended);
     assert_eq!(reader.worker.kept(), 3);
     let mut reader = Reader::new();
     let script = reader.script();
@@ -1825,7 +1912,8 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
         Err::<Option<Named>, _>(CallError::Gone),
     );
     let outcomes = reader.ask(vec![options()]);
-    assert_eq!(kinds(&outcomes), ["NotThere"]);
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+
     assert_eq!(reader.worker.kept(), 0);
 }
 

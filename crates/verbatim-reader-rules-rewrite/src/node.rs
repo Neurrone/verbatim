@@ -296,13 +296,14 @@ pub(crate) fn depth_reached(taken: usize, depth: u32) -> bool {
 /// node is below its top-level window, goes on from `parent`, the parent
 /// window of the last node's window, as NVDA's chain goes on from the window
 /// when an object's parent cannot be read; with no parent window, the chain
-/// ends at its depth.
+/// ends at its depth. `parent` is read only for a walk that goes on.
 pub(crate) fn after_failed_parent(
     taken: usize,
     (window, top): (WindowHandle, WindowHandle),
-    parent: Option<WindowHandle>,
+    parent: impl FnOnce() -> Option<WindowHandle>,
 ) -> Option<WalkEnd> {
-    (taken > 0 || window != top).then(|| parent.map_or(WalkEnd::DepthLimit, WalkEnd::ContinueFrom))
+    (taken > 0 || window != top)
+        .then(|| parent().map_or(WalkEnd::DepthLimit, WalkEnd::ContinueFrom))
 }
 
 /// The view of the elements that are windows (NVDA's `windowTreeWalker`).
@@ -783,7 +784,13 @@ impl<P: Platform> Finder<'_, P> {
     /// for Core to write.
     fn api(&mut self, window: WindowHandle, crossing: &mut Crossing<'_>) -> Api {
         let hung = self.platform.hung(window);
-        let by_class = backend_by_class(self.platform, window);
+        // A hung window's API is plain whatever its class, so its class is
+        // not read.
+        let by_class = if hung {
+            None
+        } else {
+            backend_by_class(self.platform, window)
+        };
         match api_of(window, hung, by_class, crossing.verdicts) {
             ApiChoice::Plain => Api::Plain,
             ApiChoice::Of(backend) => Api::Of(backend),
@@ -825,7 +832,7 @@ impl<P: Platform> Finder<'_, P> {
             let next = match self.parent(&last, crossing, cache) {
                 Ok(next) => next,
                 Err(error) => {
-                    let parent = self.platform.ancestor(window, Ancestor::Parent);
+                    let parent = || self.platform.ancestor(window, Ancestor::Parent);
                     let end = after_failed_parent(above.len(), (window, top), parent);
                     return end.map(|end| (above, end)).ok_or(error);
                 }
@@ -1276,14 +1283,16 @@ mod decision_tests {
     /// window with nothing taken, when the read's failure is the walk's.
     #[test]
     fn a_failed_parent_read_goes_on_from_the_window_above() {
-        let above = Some(TOP);
+        let above = || Some(TOP);
         let on = Some(WalkEnd::ContinueFrom(TOP));
         assert_eq!(after_failed_parent(0, (CHILD, TOP), above), on);
         assert_eq!(after_failed_parent(1, (TOP, TOP), above), on);
         assert_eq!(
-            after_failed_parent(1, (CHILD, TOP), None),
+            after_failed_parent(1, (CHILD, TOP), || None),
             Some(WalkEnd::DepthLimit)
         );
-        assert_eq!(after_failed_parent(0, (TOP, TOP), above), None);
+        // A walk that fails with the read asks for no parent window.
+        let unread = || panic!("the parent window is read");
+        assert_eq!(after_failed_parent(0, (TOP, TOP), unread), None);
     }
 }
