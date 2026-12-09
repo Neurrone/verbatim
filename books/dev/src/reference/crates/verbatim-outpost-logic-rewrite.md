@@ -56,5 +56,13 @@ hang. An event is told under its program's key, read as it is heard; one
 whose program had ended by then is dropped and logged, since no key names
 it.
 
-`tests/protocol.rs` has a test for each rule, and `tests/reads.rs` the reads
-of a focus, a caret key, a review key, say-all and terminal output.
+The tests are reducer tests, fed the outpost's messages directly over the
+reader rules' rig (`tests/served/mod.rs`): each plays Core, the workers and
+the registration thread, answers every job and ask, and asserts every
+effect whole, and its end fails on an effect never taken, a job never
+answered or an ask never taken. `tests/protocol.rs` has a test for each
+rule, `tests/reads.rs` the caret key's looks, their timing and the
+terminal's changes, and `tests/references.rs` the ids Core is given and
+what is released. What a worker reads is tested in the reader rules
+([verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md)) and by
+replaying recordings.

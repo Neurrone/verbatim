@@ -54,4 +54,11 @@ checks.
   event is held and no worker has anything left to do but release.
 
 It reads only elements it was told of: a batch that names none is refused.
-`tests/protocol.rs` has a test for each rule.
+`tests/protocol.rs` has a test for each rule. Each is a reducer test, fed
+the listener's messages directly over the reader rules' rig: it plays Core,
+the callbacks, the registration thread and the workers, answers every job
+and ask, and asserts every effect whole, and its end fails on an effect
+never taken, a job never answered or an ask never answered. What a check or
+a batch reads is tested in the reader rules
+([verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md)) and by
+replaying recordings.
