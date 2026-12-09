@@ -221,7 +221,7 @@ and the shell's inputs to Core's reducer (`crates/verbatim-core-rewrite/src/mach
 - `verbatim-reader-windows` logs with `tracing` (41 lines, `grep -rn "tracing::\|DEFECT_TARGET" crates/verbatim-reader-windows/src`), defects on `verbatim_model::DEFECT_TARGET`.
 - `verbatim-reader-rules-rewrite`, `verbatim-outpost-logic-rewrite` and `verbatim-listener-logic-rewrite` log nothing directly (0 lines by the same grep). The roots log through `Effect::Log(&'static str)` and `Effect::Defect(&'static str)` (`reader.rs` 43 to 46), which the shell writes at debug and on the defect target (`shell.rs` 655 to 658); these carry no value.
 - Core logs through `Decision` (`reducer.rs` 221 to 280); `GaveUp` carries the job's failure by `Debug`.
-- Workers already log (`worker.rs` 115); logging and latency (`docs/design/logging-latency.md` 3.2) puts an application's misbehaving at `warn` and Core's decisions at `debug`, and will route every thread's lines through one writer (3.4) without changing call sites.
+- Workers already log (`worker.rs` 115); logging and latency (`docs/design/logging-latency.md` 3.2) puts every failed call a taker handles and Core's decisions at `debug`, keeping `warn` for Verbatim's own non-routine failures, and routes every thread's lines through one writer (3.4) without changing call sites.
 
 ### The rule
 

@@ -427,40 +427,39 @@ What relied on the old code: `with_programs` in `tests/settings.rs` and the focu
 
 ### Change 20: each answer and check carries its reader's time, and each queue entry its cause
 
-The latency record follows one trace from its cause to the first audio frame, so the messages that cross a pipe carry the reader's own time, and Core's queue entries carry the cause they serve (Dickson, 2026-12-07). The reasons, the stages these figures make, the clock of each stamp and their cost are in `logging-latency-design.md`, beside this file, sections 4 to 8.
+The latency record follows one trace from its cause to the first audio frame, so the messages that cross a pipe carry the reader's own time, and Core's queue entries carry the cause they serve (Dickson, 2026-12-07). The reasons, the stages these figures make, the clock of each stamp and their cost are in `logging-latency.md`, beside this file, sections 4 to 8.
 
 On the pipes:
 
 ```rust
-pub enum Spent {
-    Worker { began: Time, ended: Time, working: Micros, calls: u32 },  // the request's worker jobs: the first's start, the last's end, their own time and calls summed
-    NoWorker,                                         // a `Ping`, a `Barrier`, an ask refused before a step ran, a check made with no read
-}
+pub struct Worked { began: Time, took_us: u64, calls: u32 }   // one worker job: when it began, how long it ran, its calls (`CallCounts::total`)
+pub enum Spent { Worker(Worked), NoWorker }                   // `NoWorker`: a `Ping`, a `Barrier`, an ask refused before a step ran
 struct Answer<R> { number: RequestNumber, outcome: Outcome<R>, spent: Spent }
-struct Checked { probe: Option<Probe>, spent: Spent }
-struct FocusChecked { probe: Option<Probe>, kept: Kept, keyboard_focus: KeyboardFocus, spent: Spent }
+struct Checked { probe: Option<Probe>, worked: Worked }                                          // change 16's, gaining `worked`
+struct FocusChecked { probe: Option<Probe>, kept: Kept, keyboard_focus: KeyboardFocus, worked: Worked }
+enum KeyboardFocus { Read(Result<bool, NoAnswer>), Placeholder, NoWindow }                      // change 16's, `Read` taking failed calls' type
 ```
 
-- The reader's reducer folds each worker job's times into its record of the request and the answer carries the sum; Core's parse refuses a `Worker` with `ended < began` or `working` more than `ended - began`, a malformed message (change 6). No message is added and nothing else on a pipe changes: `Tell.at` already exists.
+- These are the target shapes, change 16's with `worked`. Change 20 is built first, on today's one `Checked` in `Tell.checked` (`peer/tell.rs` 159 to 166), to which it adds `worked: Worked`; change 16's build then splits that `Checked` into the two above, each keeping `worked`, so one name keeps one shape at each commit. `keyboard_focus` takes the type `failed-calls.md` gives it.
+- One request is one worker job once live focus removes the outpost's caret watch; until then a watched request's answer carries the job that answered it. Core's parse refuses a `Worked` whose `began + took_us` overflows, a malformed message (change 6). No message is added and nothing else on a pipe changes: `Tell.at` already exists.
 
 In Core's process:
 
 ```rust
-pub struct TraceId(NonZeroU64);                                   // numbered by Core's reducer, per Core run
+pub struct TraceNumber(NonZeroU64);                               // numbered by Core's reducer, per Core run; not the old app's `TraceId`
 pub enum Began { Key(Time), Event { at: Time, check: Check }, Mark(Time), Core(Time) }
-pub enum Check { Checked(Spent), Unchecked }
-pub struct Cause { trace: TraceId, began: Began, stepped: Time }
+pub enum Check { Checked(Worked), Unchecked }
+pub struct Cause { trace: TraceNumber, began: Began, stepped: Time }
 struct Waiting { /* as now */ cause: Cause, joined: Time }
-struct Front { /* as now */ cause: Cause, joined: Time, ran: Time, asks: Asks }
-struct Out { /* as now */ asked: Time }
-enum Effect { .., Say(UtteranceId, KeySeq, Speech, Unsaid), .., Log(Traced, Decision), .. }
-enum Traced { Of(TraceId), OutOfTurn }
+struct Turn { /* as now */ cause: Cause, joined: Time, ran: Time, asks: Asks }   // the running entry's shared turn
+enum Effect { .., Say(CallerUtteranceId, KeySeq, Speech, Unsaid), .., Log(Traced, Decision), .. }
+enum Traced { Of(TraceNumber), OutOfTurn }
 struct Say { utterance: UtteranceId, latest_key: KeySeq, speech: Speech, path: Path }   // the speech reducer's input
 enum SpeechProgress { Mark { utterance: UtteranceId, mark: SpeechMark, reached: Time }, Ended { utterance: UtteranceId } }
 ```
 
-- `Event.at` moves into the cause: Core's `Event` loses it, and a tell's time has one holder in Core. The check's `Spent` is parsed out of `Checked` and `FocusChecked` into `Check::Checked`, so the `Checked` Core's `Event` keeps holds none.
-- `Asks`, `Path` and `Unsaid` (the path before Core's shell stamps `said`) are the design's, section 4.2. The caller of the queueing call names each entry's cause; `queue.replace` returns the replaced entries' traces, so a replacement's log line names them.
+- `Event.at` moves into the cause: Core's `Event` loses it, and a tell's time has one holder in Core. Core's parse of a tell takes the `Worked` out of its check into the cause, and `Event` keeps the check without it, as Core's own `Found` (today) or change 16's parsed check.
+- `Asks`, `Path` and `Unsaid` (the path before Core's shell stamps `said`) are the design's, section 4.2; each figure is derived from a time Core already holds, so `Out` gains no field. The caller of the queueing call names each entry's cause; `Queue::replace` returns the replaced entries' traces, so a replacement's log line names them.
 
 ## 4. Tests
 
