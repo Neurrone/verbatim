@@ -32,10 +32,7 @@ const DELAY: Duration = Duration::from_millis(10);
 
 /// Both applications up, and a focus to watch.
 fn rig() -> Rig {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::listening_with(&[APP, OTHER]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     rig
 }

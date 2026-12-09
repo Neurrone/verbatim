@@ -59,9 +59,7 @@ async fn pumps(mut cx: Cx) -> Result<(), GaveUp> {
 fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
     for older in 0..4 {
         for newer in 0..4 {
-            let mut rig = Rig::new();
-            rig.listening();
-            rig.up(APP);
+            let mut rig = Rig::listening_with(&[APP]);
             assert_eq!(rig.probe(reads), ["ask 40 Activate"]);
             let listener = Teller::Listener(rig.generation(Peer::Listener));
             let (older, newer) = (&kinds(listener)[older], &kinds(listener)[newer]);
@@ -97,9 +95,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
     ];
     for (name, wait, waited) in waits {
         for kind in 0..4 {
-            let mut rig = Rig::new();
-            rig.listening();
-            rig.up(APP);
+            let mut rig = Rig::listening_with(&[APP]);
             rig.focus_app();
             assert_eq!(wait(&mut rig), waited, "{name}");
             let kind = &kinds(Teller::Listener(rig.generation(Peer::Listener)))[kind];
@@ -145,8 +141,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
 
 #[test]
 fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.focus_app();
     assert_eq!(
         caret_key(&mut rig, |mut cx| async move {
@@ -178,9 +173,7 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
 /// As NVDA does, it names the command, whichever came first.
 #[test]
 fn a_command_is_named_before_a_focus() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.focus_app();
     assert_eq!(caret_key(&mut rig, watches), ["ask 40 Caret"]);
     arrives(&mut rig, &Kind::Focus).nothing();
@@ -196,8 +189,7 @@ fn a_command_is_named_before_a_focus() {
 
 #[test]
 fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.focus_app();
     assert_eq!(
         caret_key(&mut rig, |mut cx| async move {

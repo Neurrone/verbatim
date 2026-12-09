@@ -3,12 +3,11 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use verbatim_model::TextUnit;
-use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, StepOutcome, Waited};
 use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{AbortedBy, Checked, Outcome, Tell, fixtures};
-use verbatim_model::request::{Probe, ProviderAnswer};
+use verbatim_model::peer::{AbortedBy, Outcome, Tell, fixtures};
+use verbatim_model::request::ProviderAnswer;
 
 use super::Did;
 use super::settings::{caret, line};
@@ -20,9 +19,7 @@ use crate::features::editable_text;
 /// Down pressed in the focused edit field, whose job has asked where the
 /// caret is; the listener's follow.
 fn pressed() -> Rig {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.goes_to(&[1]);
     rig.focus_app();
     let job = rig.read(|core| {
@@ -118,20 +115,10 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
         let name = format!("{window:?}");
         // The listener's check makes no probe of a window it did not find.
         let found = matches!(window, TellWindow::Found(_));
-        let probe = found.then_some(Probe {
-            window: WindowHandle(9),
-            thread: 41,
-            answer: ProviderAnswer::NoProvider,
-            began_us: rig.now.0,
-        });
-        let checked = Checked {
-            probe,
-            keyboard_focus: None,
-            kept: std::iter::empty().collect(),
-        };
+        let probe = found.then(|| super::probe(9, ProviderAnswer::NoProvider, rig.now.0));
         let tell = Tell {
             window,
-            checked: Some(checked),
+            checked: Some(super::checked(probe)),
             ..fixtures::tell(EventKind::UiaFocus, 7)
         };
         rig.heard(tell).nothing();

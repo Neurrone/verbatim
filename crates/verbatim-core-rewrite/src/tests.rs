@@ -50,15 +50,21 @@ use verbatim_model::peer::{
     PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Tell, Time,
     ToAssignedOutpost, ToListener, ToUnassignedOutpost, fixtures, step,
 };
-use verbatim_model::property::PropertyValues;
+use verbatim_model::peer::{Checked, PropertySet, Told};
+use verbatim_model::property::{
+    PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
+};
 use verbatim_model::request::FollowGroup;
+use verbatim_model::request::{HeldIds, MsaaIds};
+use verbatim_model::request::{Probe, ProviderAnswer};
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
 
+use crate::features::ControlRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::settings::{ProfileName, Stack};
 use crate::machinery::tickets::after;
-use crate::probe::{Job, Nothing};
+use crate::probe::{Focused, Job, Nothing};
 use crate::{
     AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, InUse, Input, Integrity, KeySpeech,
     LaunchTicket, Peer, Press, Reducer, Speech, ToChild, probe,
@@ -71,10 +77,7 @@ const CHILD: Pid = Pid(1000);
 const INTEGRITY: u32 = 0x2000;
 
 /// Core's own process, whose outpost runs from its start.
-const OWN: ProcessRun = ProcessRun {
-    pid: Pid(7),
-    created: 1,
-};
+const OWN: ProcessRun = run(7);
 
 /// A listener up has Core's own process watched, the one program Core
 /// knows from its start (`docs/design/protocol.md`, change 4).
@@ -82,10 +85,16 @@ const WATCHES_OWN: &str = "watch Listener 7 created 1";
 
 /// The application the tests read, and another, each by its outpost.
 const APP: AppOutpost = AppOutpost::of(fixtures::RUN);
-const OTHER: AppOutpost = AppOutpost::of(ProcessRun {
-    pid: Pid(50),
-    created: 1,
-});
+const OTHER: AppOutpost = AppOutpost::of(run(50));
+
+/// The run of process `pid`, created first: every run a test names but
+/// where two runs of one process are told apart.
+const fn run(pid: u32) -> ProcessRun {
+    ProcessRun {
+        pid: Pid(pid),
+        created: 1,
+    }
+}
 
 /// Core with its shell and its peers scripted.
 struct Rig {
@@ -170,6 +179,27 @@ impl Rig {
         assert_eq!(rig.step(Input::Time), did);
         let own = Decision::Ended(Peer::Outpost(OWN), PeerGeneration(fixtures::request(3)));
         assert_eq!(std::mem::take(&mut rig.decisions), [own]);
+        rig
+    }
+
+    /// The same, with each of `apps`' outposts up, in order.
+    #[track_caller]
+    fn with(apps: &[AppOutpost]) -> Self {
+        let mut rig = Self::new();
+        for app in apps {
+            rig.up(*app);
+        }
+        rig
+    }
+
+    /// The same, with the listener up before the outposts.
+    #[track_caller]
+    fn listening_with(apps: &[AppOutpost]) -> Self {
+        let mut rig = Self::new();
+        rig.listening();
+        for app in apps {
+            rig.up(*app);
+        }
         rig
     }
 
@@ -869,6 +899,9 @@ impl Rig {
 
     /// Commits a focus on node 9 of the application, in window 1, found and
     /// watched, through the fixture writer: the focus a caret key acts on.
+    /// The tests of the jobs that run after a focus start from it, so that
+    /// what they assert does not depend on the focus job's reads and speech;
+    /// the tests of the focus job drive it with [`first`] and [`gains`].
     fn focus_app(&mut self) {
         let asked = self.probe(|mut cx| async move {
             let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
@@ -1308,6 +1341,187 @@ fn walk(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
     })
 }
 
+/// What a reader answers a read of the set `S` with: each of `given`, and
+/// no value for every other property of the set, in the set's order, so
+/// that a test's read is always one the set parses.
+fn answers<S: PropertySet>(given: impl IntoIterator<Item = PropertyAnswer>) -> PropertyValues {
+    let mut given: Vec<_> = given.into_iter().collect();
+    let values = S::PROPERTIES.iter().map(|id| {
+        let place = given.iter().position(|answer| answer.id == *id);
+        place.map_or(
+            PropertyAnswer {
+                id: *id,
+                value: None,
+            },
+            |place| given.remove(place),
+        )
+    });
+    let values = PropertyValues(values.collect());
+    assert_eq!(given, [], "values the set does not read");
+    values
+}
+
+/// A property's answer with a value.
+fn has(id: PropertyId, value: PropertyValue) -> PropertyAnswer {
+    let value = Some(value);
+    PropertyAnswer { id, value }
+}
+
+/// The application's control `number`, named after it, as a reader answers
+/// its read of [`ControlRead`]: with `given`, and no value for the rest.
+fn control_of(number: u64, given: impl IntoIterator<Item = PropertyAnswer>) -> PropertyValues {
+    let name = has(PropertyId::Name, PropertyValue::Text(format!("c{number}")));
+    answers::<ControlRead>(std::iter::once(name).chain(given))
+}
+
+/// The same in window `window`, with the runtime id `[42, number]` and no
+/// other value.
+fn control(number: u64, window: u64) -> NodeRead {
+    identified(number, window, control_of(number, []))
+}
+
+/// `read` as of the MSAA object `ids`: no runtime id, and its address,
+/// holding the child the event named.
+fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
+    let held = HeldIds {
+        event: Some(ids),
+        held_child: ids.child,
+    };
+    for answer in &mut read.values.0 {
+        if answer.id == PropertyId::RuntimeId {
+            answer.value = None;
+        } else if answer.id == PropertyId::MsaaAddress {
+            answer.value = Some(PropertyValue::MsaaAddress(held));
+        }
+    }
+    read
+}
+
+/// The read of control `number`, its `values` then its identity.
+fn identified(number: u64, window: u64, values: PropertyValues) -> NodeRead {
+    let mut read = fixtures::node_read(number, window, values);
+    let runtime_id = RuntimeId(vec![42, runtime(number)]);
+    for answer in &mut read.values.0 {
+        if answer.id == PropertyId::RuntimeId {
+            answer.value = Some(PropertyValue::RuntimeId(runtime_id.clone()));
+        }
+    }
+    read
+}
+
+/// The second part of control `number`'s runtime id.
+fn runtime(number: u64) -> i32 {
+    i32::try_from(number).expect("a small number")
+}
+
+/// Control `number` in window `window` as a tell names it: by its token and
+/// the runtime id `[42, number]`.
+fn element(number: u64, window: u64) -> Told {
+    Told::Element {
+        token: fixtures::sent(number, window),
+        runtime_id: RuntimeId(vec![42, runtime(number)]),
+    }
+}
+
+/// The listener's probe of window `window`'s provider, which answered
+/// `answer`, begun at `began_us`.
+fn probe(window: u64, answer: ProviderAnswer, began_us: u64) -> Probe {
+    Probe {
+        window: WindowHandle(window),
+        thread: 41,
+        answer,
+        began_us,
+    }
+}
+
+/// What the listener checked of a tell: only its probe of the window's
+/// provider, when it made one.
+fn checked(probe: Option<Probe>) -> Checked {
+    Checked {
+        probe,
+        keyboard_focus: None,
+        kept: std::iter::empty().collect(),
+    }
+}
+
+/// The tell of a UI Automation focus on control `number` of the application,
+/// in window `window`, with what the listener `checked`.
+fn focus_tell(number: u64, window: u64, checked: Option<Checked>) -> Tell {
+    Tell {
+        object: element(number, window),
+        checked,
+        ..fixtures::tell(EventKind::UiaFocus, number)
+    }
+}
+
+/// The listener tells of a focus on control `number` in window `window`.
+#[track_caller]
+fn focuses(rig: &mut Rig, number: u64, window: u64) -> Did {
+    let tell = focus_tell(number, window, None);
+    rig.heard(tell)
+}
+
+/// The listener answers the focus job's read: the element `number` and the
+/// ancestors walked, nearest first, to `end`.
+#[track_caller]
+fn hears(rig: &mut Rig, number: u64, window: u64, ancestors: &[u64], end: WalkEnd) -> Did {
+    let ancestors = ancestors.iter().map(|each| control(*each, window));
+    let ancestry = walk(ancestors.collect(), end);
+    let steps = vec![
+        StepOutcome::Done(Done::Read(control(number, window))),
+        StepOutcome::Done(ancestry),
+    ];
+    rig.answer(Peer::Listener, answered(steps))
+}
+
+/// The application answers the find: its focused element is control `number`,
+/// its node numbered 100 more.
+#[track_caller]
+fn finds(rig: &mut Rig, number: u64, window: u64) -> Did {
+    let mut read = identified(number, window, PropertyValues::default());
+    read.node = fixtures::sent(number + 100, window);
+    let steps = vec![StepOutcome::Done(Done::Read(read))];
+    rig.answer(APP, answered(steps))
+}
+
+/// A focus on control `number` in window 1, its walk given `ancestors` up to
+/// `end`, and the application reporting control `focused`: what Core did.
+#[track_caller]
+fn gains(rig: &mut Rig, number: u64, (ancestors, end): (&[u64], WalkEnd), focused: u64) -> Did {
+    let mut did = focuses(rig, number, 1);
+    did.push(hears(rig, number, 1, ancestors, end));
+    did.push(finds(rig, focused, 1));
+    did
+}
+
+/// A focus on control 1 in a window with ancestors 2 and 3, found.
+fn first(rig: &mut Rig) {
+    let did = gains(rig, 1, (&[2, 3], WalkEnd::Top), 1);
+    assert_eq!(did, FOUND);
+    reacted(rig);
+}
+
+/// What the probe's reactions saw, since this was last asked.
+#[track_caller]
+fn reacted(rig: &mut Rig) -> Vec<Focused> {
+    rig.read(|core| core.features.probe.take_focused())
+}
+
+/// A first focus found: cut, watched and said.
+const FOUND: [&str; 4] = [
+    "ask Listener Read Ancestors",
+    "ask 40 Read",
+    "ask 40 Follow",
+    "stop all speech",
+];
+
+/// A later focus that meets the line: no cut, and the old watch dropped.
+const JOINED: [&str; 4] = [
+    "ask Listener Read Ancestors",
+    "ask 40 Read",
+    "ask 40 Follow",
+    "cancel 40 Withdrawn",
+];
 /// The read of node `number` in window 1, with no identity.
 fn node_found(number: u64) -> Outcome<Results> {
     let read = fixtures::node_read(number, 1, PropertyValues::default());
@@ -1457,8 +1671,7 @@ fn watched(runs: &NonEmpty<ProcessRun>) -> String {
 #[test]
 #[should_panic(expected = "steps whose effects no assertion read")]
 fn a_step_whose_effects_went_unasserted_fails_at_the_rigs_end() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     drop(rig.probe(|cx| ask(cx, APP, 1)));
 }
 
@@ -1467,8 +1680,7 @@ fn a_step_whose_effects_went_unasserted_fails_at_the_rigs_end() {
 #[test]
 #[should_panic(expected = "decisions, outpost endings and expected defects no test read")]
 fn a_decision_no_test_read_fails_at_the_rigs_end() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
     assert_eq!(rig.ended(), [""; 0]);
@@ -1478,8 +1690,7 @@ fn a_decision_no_test_read_fails_at_the_rigs_end() {
 #[test]
 #[should_panic(expected = "decisions, outpost endings and expected defects no test read")]
 fn an_outpost_ending_no_test_read_fails_at_the_rigs_end() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
@@ -1495,8 +1706,7 @@ fn an_outpost_ending_no_test_read_fails_at_the_rigs_end() {
 #[test]
 #[should_panic(expected = "decisions, outpost endings and expected defects no test read")]
 fn an_expected_defect_that_never_came_fails_at_the_rigs_end() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.defects
         .push(Defect::WroteMalformed(rig.generation(APP)));
     assert_eq!(rig.decided(), [""; 0]);
@@ -1508,8 +1718,7 @@ fn an_expected_defect_that_never_came_fails_at_the_rigs_end() {
 #[test]
 #[should_panic(expected = "a message of a request open only when the test does not call it late")]
 fn a_late_message_the_test_did_not_call_late_fails() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     assert_eq!(rig.answer(APP, Outcome::NotThere), ["say NotThere"]);
     drop(rig.answer(APP, Outcome::NotThere));
@@ -1519,10 +1728,33 @@ fn a_late_message_the_test_did_not_call_late_fails() {
 #[test]
 #[should_panic(expected = "a message of a request open only when the test does not call it late")]
 fn an_open_message_the_test_called_late_fails() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     drop(rig.late().answer(APP, Outcome::NotThere));
+}
+
+/// A test's control read answers every property of the set, and parses.
+#[test]
+fn a_control_read_is_one_its_set_parses() {
+    let values = control_of(
+        1,
+        [has(
+            PropertyId::States,
+            PropertyValue::States(verbatim_model::StateSet::new()),
+        )],
+    );
+    assert_eq!(values.0.len(), ControlRead::PROPERTIES.len());
+    assert!(ControlRead::parse(values).is_ok());
+}
+
+/// And a value the set does not read fails the test that gives it.
+#[test]
+#[should_panic(expected = "values the set does not read")]
+fn a_control_read_given_a_value_its_set_does_not_read_fails() {
+    drop(control_of(
+        1,
+        [has(PropertyId::ChildCount, PropertyValue::Count(3))],
+    ));
 }
 
 /// A step that did nothing needs no assertion.

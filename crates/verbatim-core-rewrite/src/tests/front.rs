@@ -4,16 +4,16 @@
 use crate::commands::Pressed;
 use std::time::Duration;
 
+use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    FromListener, NotRead, Outcome, Plan, ProcessKey, ProcessRun, RequestNumber, Tell, Told,
-    Unanswered, fixtures, step,
+    FromListener, NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered,
+    fixtures, step,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
-use verbatim_model::{HANDLING_DEADLINE, Pid};
 
 use super::Did;
 use super::{
@@ -83,17 +83,14 @@ fn call(rig: &mut Rig, window: u64) -> Did {
 
 /// An application's outpost up, with the user in window `window`.
 fn in_window(window: u64) -> Rig {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::with(&[APP, OTHER]);
     rig.goes_to(&[window]);
     rig
 }
 
 #[test]
 fn a_stuck_read_ends_after_the_user_leaves() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     rig.step(Input::Probe(says("next"))).nothing();
@@ -137,8 +134,7 @@ fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front()
 /// The user was in its window, and goes to another, whose read waits.
 #[test]
 fn a_withdrawn_call_in_the_way_is_stopped_once() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     assert_eq!(
@@ -156,8 +152,7 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
 
 #[test]
 fn a_withdrawn_call_that_has_returned_is_not_stopped() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     assert_eq!(
@@ -174,8 +169,7 @@ fn a_withdrawn_call_that_has_returned_is_not_stopped() {
 
 #[test]
 fn stuck_work_ends_after_the_user_leaves() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
@@ -230,8 +224,7 @@ fn each_way_blocking_work_fails_reaches_its_job() {
 /// Blocking work abandoned to a stuck clipboard answers no later work.
 #[test]
 fn late_blocking_work_is_not_the_next_works_answer() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
@@ -251,8 +244,7 @@ fn late_blocking_work_is_not_the_next_works_answer() {
 
 #[test]
 fn work_goes_on_while_the_user_stays() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     assert_eq!(rig.probe(copy), [r#"work WriteClipboard("text")"#]);
@@ -275,8 +267,7 @@ fn another_kind_of_wait_starts_the_time_again() {
     ]
     .into_iter();
     for pumps in [true, false] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         rig.goes_to(&[1]);
         assert_eq!(
             rig.probe(move |mut cx: Cx| async move {
@@ -321,8 +312,7 @@ fn another_kind_of_wait_starts_the_time_again() {
 #[test]
 fn a_read_goes_on_under_a_pop_up_its_window_owns() {
     for window in [1, 2] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         rig.goes_to(&[1]);
         assert_eq!(rig.step(Input::Probe(reads(window))), ["ask 40 Activate"]);
         rig.step(Input::Probe(says("next"))).nothing();
@@ -343,8 +333,7 @@ fn a_read_is_sent_whatever_window_an_event_says_is_in_front() {
 
 #[test]
 fn a_switch_alone_stops_no_records_request() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
     rig.goes_to(&[3]);
@@ -781,10 +770,7 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 /// The listener tells of an element of `program` in window `window`.
 fn hears(rig: &mut Rig, program: u32, window: u64) {
     let tell = Tell {
-        process: ProcessKey::Run(ProcessRun {
-            pid: Pid(program),
-            created: 1,
-        }),
+        process: ProcessKey::Run(super::run(program)),
         object: Told::Element {
             token: fixtures::sent(window, window),
             runtime_id: RuntimeId(vec![42]),
@@ -862,10 +848,7 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
         asks_of(&mut rig, 1);
         rig.answer(Peer::Listener, activated()).nothing();
         if exits {
-            let gone = FromListener::ProcessExited(ProcessRun {
-                pid: Pid(60),
-                created: 1,
-            });
+            let gone = FromListener::ProcessExited(super::run(60));
             rig.tells(gone).nothing();
         }
         asks_of(&mut rig, 0);

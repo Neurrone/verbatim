@@ -9,9 +9,9 @@ use verbatim_model::peer::batch::{Done, StepOutcome, Waited, WalkEnd};
 use verbatim_model::peer::step::Caret;
 
 use super::Did;
-use super::focus::{JOINED, first, gains, rig};
 use super::settings::{caret, line};
 use super::{APP, Rig, caret_read, ids};
+use super::{JOINED, first, gains};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::settings::FollowCaret;
@@ -65,7 +65,7 @@ fn holds_anchor(rig: &mut Rig) -> bool {
 
 #[test]
 fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     assert_eq!(review(&mut rig), "unset");
     for number in [1, 4] {
@@ -83,7 +83,7 @@ fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() 
 
 #[test]
 fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let older = focus_node(&mut rig);
     assert_eq!(
@@ -116,7 +116,7 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
 /// while it runs, and the record once it ended.
 #[test]
 fn the_end_of_the_focuss_reader_drops_the_review_position() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let focus = focus_node(&mut rig);
     stores_a_range(&mut rig, focus).nothing();
@@ -143,9 +143,7 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
 /// A caret key moves the caret in the focus, which holds a range as its
 /// review position: what that is once the key's job has ended.
 fn after_a_caret_key(follows: bool) -> &'static str {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.goes_to(&[1]);
     rig.focus_app();
     rig.does(move |cx| cx.set_setting::<FollowCaret>(follows, &Pressed::fixture()))

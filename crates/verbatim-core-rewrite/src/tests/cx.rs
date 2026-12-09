@@ -32,8 +32,7 @@ enum Goes {
 #[test]
 fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
     for goes in [Goes::Ends, Goes::Strays, Goes::Asks, Goes::Pauses] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         let (dropped, told) = channel();
         if goes == Goes::Strays {
             rig.defects.push(Defect::StrayWait);
@@ -85,8 +84,7 @@ fn what_a_job_says_as_it_is_let_go_of_is_fenced_as_its_own() {
 
 #[test]
 fn a_ticket_dropped_in_a_change_ends_its_request_once() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     let did = ["ask 40 Activate", "say after", "cancel 40 Withdrawn"];
     assert_eq!(
         rig.does(|cx| {
@@ -163,9 +161,7 @@ mod sim {
     /// The defects found of a job that reads with `before`, runs what is
     /// pending, reads with `after` and then acts, as [`carried`] runs it.
     fn defects(before: fn(&Cx), changes: bool, after: fn(&Cx), which: usize) -> Vec<Defect> {
-        let mut rig = Rig::new();
-        rig.listening();
-        rig.up(APP);
+        let mut rig = Rig::listening_with(&[APP]);
         assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
         rig.probe(move |mut cx| async move {
             before(&cx);

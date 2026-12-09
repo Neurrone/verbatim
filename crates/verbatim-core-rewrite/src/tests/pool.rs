@@ -37,7 +37,7 @@ fn a_program_opened_while_the_pool_starts_is_launched_its_own() {
     let mut rig = Rig::pooled();
     rig.hold_pool = true;
     for pid in [50, 60] {
-        let run = AppOutpost::of(super::peers::program(pid));
+        let run = AppOutpost::of(super::run(pid));
         rig.up(run);
     }
     assert_eq!(rig.reducer.pool(), (2, 0));
@@ -109,8 +109,7 @@ fn core_says_it_is_ready_once_when_its_five_facts_hold() {
 fn core_is_not_ready_while_any_fact_is_missing() {
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
     // Its own outpost is not up, so neither is the pool.
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     rig.step(Input::Hooked).nothing();
     rig.change(commit).nothing();
     // The hook is not installed.

@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
     Filters, MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
@@ -16,7 +17,6 @@ use verbatim_model::peer::{
     fixtures, step,
 };
 use verbatim_model::request::FollowGroup;
-use verbatim_model::{HANDLING_DEADLINE, Pid};
 
 use super::Did;
 use super::requests::watch_node;
@@ -64,9 +64,7 @@ fn what_waited_for_a_starting_peer_is_sent_in_the_order_it_was_asked() {
 
 #[test]
 fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::with(&[APP, OTHER]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let number = rig.last(APP);
     rig.late().answers(OTHER, number, activated()).nothing();
@@ -128,8 +126,7 @@ fn a_peer_served_twice_is_run_once_and_answers_both_who_asked() {
 
 #[test]
 fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
         ["close gone"]
@@ -158,10 +155,7 @@ fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
 /// count again.
 #[test]
 fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_again() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::listening_with(&[APP, OTHER]);
     let fail = |rig: &mut Rig, wait| {
         let outpost = rig.generation(APP);
         assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
@@ -233,8 +227,7 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
 /// one's are dropped.
 #[test]
 fn a_new_generation_starts_afresh() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     rig.tell(EventKind::Selection, 7).nothing();
     let old = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(old)), ["close gone"]);
@@ -277,8 +270,7 @@ fn a_new_generation_starts_afresh() {
 
 #[test]
 fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     let watch = watch_node(&mut rig);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig.tell(EventKind::Selection, 7).nothing();
@@ -352,8 +344,7 @@ fn a_readers_end_ends_its_follow_once() {
 /// An id of an ended generation names nothing of the next one's.
 #[test]
 fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     rig.tell(EventKind::Selection, 7).nothing();
     let listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
@@ -389,9 +380,7 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
 
 #[test]
 fn a_silent_peer_is_probed_and_one_that_answers_is_kept() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     let outpost = rig.generation(APP);
     rig.silent.insert(outpost);
     rig.pass(just_under(SILENT_FOR)).nothing();
@@ -404,8 +393,7 @@ fn a_silent_peer_is_probed_and_one_that_answers_is_kept() {
 
 #[test]
 fn a_probed_peer_that_stays_silent_is_ended_and_run_again() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.silent.insert(rig.generation(APP));
     assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
     rig.pass(just_under(PROBED_FOR)).nothing();
@@ -440,8 +428,7 @@ fn a_probed_peer_whose_answer_is_malformed_is_ended() {
     let empty = Results { steps: Vec::new() };
     let refused = Outcome::Refused;
     for outcome in [Outcome::Result(empty), refused] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         rig.silent.insert(rig.generation(APP));
         assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
         assert_eq!(rig.answer(APP, outcome), ["close gone"]);
@@ -453,8 +440,7 @@ fn a_probed_peer_whose_answer_is_malformed_is_ended() {
 /// A probed peer that sends anything is alive, and has as long again.
 #[test]
 fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     let listener = rig.generation(Peer::Listener);
     rig.silent.insert(listener);
     assert_eq!(
@@ -499,8 +485,7 @@ fn a_peer_is_ended_for_its_vitals() {
         (vitals(true, 0), true),
         (Reply::from(activated()), true),
     ] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         rig.silent.insert(rig.generation(APP));
         assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
         let label = format!("{outcome:?}");
@@ -515,10 +500,7 @@ fn a_peer_is_ended_for_its_vitals() {
 /// gone: the `Gone` path, with no failure counted and no run again.
 #[test]
 fn an_applications_exit_lets_go_of_its_outpost() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::listening_with(&[APP, OTHER]);
     let outpost = rig.generation(APP);
     rig.unopenable.insert(40);
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
@@ -541,8 +523,7 @@ fn an_applications_exit_lets_go_of_its_outpost() {
 /// next generation's positions count from none.
 #[test]
 fn a_message_of_an_ended_generation_is_dropped() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let (outpost, number) = (rig.generation(APP), rig.last(APP));
     assert_eq!(
@@ -589,9 +570,7 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
 /// replacement of a peer whose child exits then does.
 #[test]
 fn a_time_that_has_come_is_asked_for_again() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.silent.insert(rig.generation(APP));
     assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
     let due = after(rig.now, PROBED_FOR);
@@ -834,19 +813,11 @@ fn filters_changed_with_no_listener_up_are_in_the_next_opening() {
     );
 }
 
-/// The run of process `pid`, as the listener knows it.
-pub(super) fn program(pid: u32) -> ProcessRun {
-    ProcessRun {
-        pid: Pid(pid),
-        created: 1,
-    }
-}
-
 /// The listener tells of it, before its first event, and Core has it
 /// watch it.
 #[track_caller]
 fn tells_of(rig: &mut Rig, pid: u32) {
-    let item = FromListener::Process(ProcessKey::Run(program(pid)));
+    let item = FromListener::Process(ProcessKey::Run(super::run(pid)));
     assert_eq!(rig.tells(item), [format!("watch Listener {pid} created 1")]);
 }
 
@@ -856,7 +827,7 @@ fn tells_of(rig: &mut Rig, pid: u32) {
 fn a_new_listener_watches_the_programs_core_holds() {
     let mut rig = Rig::new();
     let exits = |rig: &mut Rig, pid| {
-        let exited = FromListener::ProcessExited(program(pid));
+        let exited = FromListener::ProcessExited(super::run(pid));
         rig.tells(exited).nothing();
     };
     rig.listening();
@@ -866,7 +837,7 @@ fn a_new_listener_watches_the_programs_core_holds() {
     let first_listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(first_listener)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening(first(), &[program(70)]));
+    assert_eq!(starts(&mut rig), opening(first(), &[super::run(70)]));
     exits(&mut rig, 70);
     let second_listener = rig.generation(Peer::Listener);
     assert_eq!(rig.step(Input::PipeEnded(second_listener)), ["close gone"]);
@@ -890,11 +861,9 @@ fn a_new_listener_watches_the_programs_core_holds() {
 /// written by the job at its start: the ended listener is sent none.
 #[test]
 fn a_program_told_of_as_its_listener_ends_is_watched_by_the_next() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let item = FromListener::Process(ProcessKey::Run(program(60)));
+    let item = FromListener::Process(ProcessKey::Run(super::run(60)));
     rig.tells(item).nothing();
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
@@ -902,7 +871,7 @@ fn a_program_told_of_as_its_listener_ends_is_watched_by_the_next() {
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
-    assert_eq!(starts(&mut rig), opening(first(), &[program(60)]));
+    assert_eq!(starts(&mut rig), opening(first(), &[super::run(60)]));
     assert_eq!(
         rig.decided(),
         ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
@@ -916,9 +885,7 @@ fn a_program_told_of_as_its_listener_ends_is_watched_by_the_next() {
 /// change 4).
 #[test]
 fn a_programs_first_record_made_while_the_listener_starts_is_watched_by_it() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
         ["close gone"]
@@ -932,7 +899,7 @@ fn a_programs_first_record_made_while_the_listener_starts_is_watched_by_it() {
         ["ask Listener Ping", WATCHES_OWN]
     );
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let item = FromListener::Process(ProcessKey::Run(program(60)));
+    let item = FromListener::Process(ProcessKey::Run(super::run(60)));
     rig.tells(item).nothing();
     assert_eq!(
         rig.answer(APP, activated()),
@@ -954,11 +921,11 @@ fn a_programs_first_record_made_while_the_listener_starts_is_watched_by_it() {
 /// nothing (`docs/design/protocol.md`, change 3).
 #[test]
 fn a_message_its_pair_or_request_does_not_carry_is_refused() {
-    let mut rig = super::focus::rig();
-    super::focus::first(&mut rig);
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
     assert_eq!(rig.decided(), [""; 0]);
     let outpost = rig.generation(super::APP);
-    let process = FromListener::Process(ProcessKey::Run(program(77)));
+    let process = FromListener::Process(ProcessKey::Run(super::run(77)));
     rig.step(Input::Listener(outpost, process)).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let call = rig.last(APP);
@@ -981,7 +948,7 @@ fn a_starting_listeners_process_is_taken_and_counted() {
         rig.ready(Peer::Listener),
         ["ask Listener Ping", WATCHES_OWN]
     );
-    let told = FromListener::Process(ProcessKey::Run(program(60)));
+    let told = FromListener::Process(ProcessKey::Run(super::run(60)));
     assert_eq!(rig.tells(told), ["watch Listener 60 created 1"]);
     rig.answer(Peer::Listener, vitals(false, 0)).nothing();
     let held = &rig.peers[&listener].held;
@@ -994,8 +961,8 @@ fn a_starting_listeners_process_is_taken_and_counted() {
 /// message, refused as it arrives, not a tell with no window.
 #[test]
 fn an_event_whose_found_window_names_no_thread_is_refused() {
-    let mut rig = super::focus::rig();
-    super::focus::first(&mut rig);
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
     assert_eq!(rig.decided(), [""; 0]);
     let listener = rig.generation(Peer::Listener);
     let mut threadless = fixtures::tell(EventKind::UiaFocus, 9);
@@ -1014,8 +981,8 @@ fn an_event_whose_found_window_names_no_thread_is_refused() {
 /// message, refused as it arrives, whichever follow carries it.
 #[test]
 fn an_event_whose_payload_disagrees_with_its_kind_is_refused() {
-    let mut rig = super::focus::rig();
-    super::focus::first(&mut rig);
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
     assert_eq!(rig.decided(), [""; 0]);
     let listener = rig.generation(Peer::Listener);
     let bare = fixtures::tell(EventKind::UiaNotification, 9);
@@ -1055,7 +1022,7 @@ fn a_focus_naming_an_object_of_another_api_is_refused() {
         (EventKind::MsaaFocus, element, "Edit"),
     ];
     for (kind, object, class) in tells {
-        let mut rig = super::focus::rig();
+        let mut rig = Rig::listening_with(&[APP]);
         let listener = rig.generation(Peer::Listener);
         let tell = verbatim_model::peer::Tell {
             object,
@@ -1083,9 +1050,7 @@ fn through_its_probe() -> verbatim_model::peer::Handled {
 /// empty when the next child starts (`docs/design/protocol.md`, change 1).
 #[test]
 fn a_peers_run_again_waits_for_its_childs_exit() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
@@ -1111,9 +1076,7 @@ fn a_peers_run_again_waits_for_its_childs_exit() {
 /// dropped at the bound after it; its late exit changes nothing.
 #[test]
 fn a_child_that_never_exits_is_ended_then_dropped_and_its_late_exit_changes_nothing() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
@@ -1154,8 +1117,7 @@ fn a_starting_childs_answer_to_another_request_is_malformed() {
 /// What an ending child sends after its pipe was closed is dropped unread.
 #[test]
 fn a_frame_of_an_ending_child_is_dropped() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let (outpost, number) = (rig.generation(APP), rig.last(APP));
     rig.lingering.insert(outpost);
@@ -1202,9 +1164,7 @@ fn each_childs_end_is_logged_and_a_gone_program_is_forgotten() {
         (ChildEnd::Unknown(7), true),
         (ChildEnd::Deliberate(ReaderEnd::ProgramGone), false),
     ] {
-        let mut rig = Rig::new();
-        rig.listening();
-        rig.up(APP);
+        let mut rig = Rig::listening_with(&[APP]);
         let outpost = rig.generation(APP);
         rig.lingering.insert(outpost);
         assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
@@ -1238,9 +1198,7 @@ fn each_childs_end_is_logged_and_a_gone_program_is_forgotten() {
 /// again, as after a pipe's end.
 #[test]
 fn an_exit_with_no_pipes_end_before_it_ends_the_child() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
     let end = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
@@ -1259,8 +1217,7 @@ fn an_exit_with_no_pipes_end_before_it_ends_the_child() {
 /// of Core's plan, answered as refused and never sent.
 #[test]
 fn a_follow_asked_of_the_listener_is_refused_unsent() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     let last = rig.read(crate::Core::mint);
     // The read is the next request, its follow the one after.
     let follow = after_requests(last, 2);

@@ -75,9 +75,7 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
 /// listed as restarting, since Core still wants it run.
 #[test]
 fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::with(&[APP, OTHER]);
     assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     let outpost = rig.generation(APP);
     // The shell steps its exit at once.
@@ -119,8 +117,7 @@ fn a_programs_outpost_is_told_ended_at_its_exit() {
         ChildEnd::Crashed(0xC000_0005),
         ChildEnd::Deliberate(ReaderEnd::ProgramGone),
     ] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         let outpost = rig.generation(APP);
         rig.lingering.insert(outpost);
         assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);

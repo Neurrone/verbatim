@@ -12,9 +12,9 @@ use verbatim_model::tell::Payload;
 use verbatim_model::{State, StateSet};
 
 use super::Did;
-use super::Rig;
-use super::focus::hears;
+use super::hears;
 use super::plan;
+use super::{APP, Rig};
 use crate::machinery::events::{Control, Entry, HookAnswer, Hooked, Then, run_list};
 use crate::probe::{self, EntryScript, Why};
 use crate::{
@@ -25,8 +25,7 @@ use crate::{
 
 /// A rig with the listener up, and the scripts the probe's entries run.
 fn rig(scripts: &[EntryScript]) -> Rig {
-    let mut rig = Rig::new();
-    rig.listening();
+    let rig = Rig::listening_with(&[]);
     probe::script(scripts.iter().copied());
     rig
 }
@@ -416,8 +415,8 @@ async fn says_diff(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, End
 
 #[test]
 fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_default_runs() {
-    let mut rig = super::focus::rig();
-    super::focus::first(&mut rig);
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
     let watch = rig.last(super::APP);
     let says: EntryScript = |cx, on, data| Box::pin(says_diff(cx, on, data));
     probe::script([says; 3]);
@@ -479,8 +478,8 @@ async fn says_value(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, En
 
 #[test]
 fn a_range_value_told_is_the_value_now_rounded_half_to_even() {
-    let mut rig = super::focus::rig();
-    super::focus::first(&mut rig);
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
     let watch = rig.last(super::APP);
     let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
     probe::script([says; 3]);
@@ -510,8 +509,8 @@ fn a_range_value_told_is_the_value_now_rounded_half_to_even() {
 /// so does a control not told to lack the pattern.
 #[test]
 fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
-    let mut rig = super::focus::rig();
-    super::focus::first(&mut rig);
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
     let watch = rig.last(super::APP);
     let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
     probe::script([says; 3]);
@@ -526,8 +525,8 @@ fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
 
 #[test]
 fn a_value_told_of_another_type_is_logged_and_what_was_known_is_kept() {
-    let mut rig = super::focus::rig();
-    super::focus::first(&mut rig);
+    let mut rig = Rig::listening_with(&[APP]);
+    super::first(&mut rig);
     let watch = rig.last(super::APP);
     let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
     probe::script([says; 2]);

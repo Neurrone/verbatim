@@ -9,14 +9,14 @@ use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::fixtures;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
-use verbatim_model::request::{HeldIds, MsaaIds};
+use verbatim_model::request::MsaaIds;
 use verbatim_model::tell::WindowFacet;
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 
 use super::Did;
 use super::events::states_now;
-use super::focus::{finds, focuses, identified, rig};
-use super::{APP, Rig};
+use super::{APP, Rig, control_of, has};
+use super::{finds, focuses, identified};
 use crate::features::behaviours::{Behaviours, Is, Judged, Rules};
 use crate::features::focus_text;
 use crate::machinery::events::Because;
@@ -32,26 +32,19 @@ pub(super) fn control(
     class: &str,
     text_pattern: Option<bool>,
 ) -> NodeRead {
-    let answer = |id, value| PropertyAnswer { id, value };
-    let values = vec![
-        answer(
-            PropertyId::Name,
-            Some(PropertyValue::Text(format!("c{number}"))),
-        ),
-        answer(PropertyId::Role, Some(PropertyValue::Role(role))),
-        answer(PropertyId::Value, None),
-        answer(PropertyId::States, None),
-        answer(PropertyId::Description, None),
-        answer(
+    let given = [
+        has(PropertyId::Role, PropertyValue::Role(role)),
+        has(
             PropertyId::WindowClass,
-            Some(PropertyValue::Text(class.to_owned())),
-        ),
-        answer(
-            PropertyId::HasTextPattern,
-            text_pattern.map(PropertyValue::Flag),
+            PropertyValue::Text(class.to_owned()),
         ),
     ];
-    identified(number, 1, PropertyValues(values))
+    let pattern = text_pattern.map(|it| has(PropertyId::HasTextPattern, PropertyValue::Flag(it)));
+    identified(
+        number,
+        1,
+        control_of(number, given.into_iter().chain(pattern)),
+    )
 }
 
 /// The listener tells of a focus on `read`, control 1, with no ancestor,
@@ -63,7 +56,7 @@ fn commits(read: NodeRead) -> (Rig, RequestNumber) {
 
 /// As [`commits`], the walk finding `ancestors`, nearest first.
 pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, RequestNumber) {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
@@ -165,60 +158,22 @@ fn a_focused_edit_field_holds_the_caret_keys() {
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::Field);
     let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(false)));
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
-    let rig = super::focus::rig();
+    let rig = Rig::listening_with(&[APP]);
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
 }
 
 /// Control 1 as `control` reads it, the MSAA object at `object` and `child`
 /// of window 1.
-fn addressed(mut read: NodeRead, object: i32, child: i32) -> NodeRead {
-    let ids = MsaaIds {
-        window: WindowHandle(1),
-        object,
-        child,
-    };
-    let address = HeldIds {
-        event: Some(ids),
-        held_child: child,
-    };
-    for answer in &mut read.values.0 {
-        match answer.id {
-            PropertyId::RuntimeId => answer.value = None,
-            PropertyId::MsaaAddress => answer.value = Some(PropertyValue::MsaaAddress(address)),
-            PropertyId::Name
-            | PropertyId::Role
-            | PropertyId::Value
-            | PropertyId::States
-            | PropertyId::Description
-            | PropertyId::KeyboardShortcut
-            | PropertyId::PositionInSet
-            | PropertyId::SetSize
-            | PropertyId::Level
-            | PropertyId::Rect
-            | PropertyId::ClassName
-            | PropertyId::AutomationId
-            | PropertyId::NativeWindow
-            | PropertyId::Process
-            | PropertyId::HasKeyboardFocus
-            | PropertyId::HasTextPattern
-            | PropertyId::RangeValue
-            | PropertyId::Cell
-            | PropertyId::TableCounts
-            | PropertyId::TextSummary
-            | PropertyId::ValueFromSelection
-            | PropertyId::Suggestions
-            | PropertyId::HasValuePattern
-            | PropertyId::WindowClass
-            | PropertyId::ComboBoxList
-            | PropertyId::ParentAutomationId
-            | PropertyId::ChildCount
-            | PropertyId::FocusedWithin
-            | PropertyId::WindowShown
-            | PropertyId::IsContent
-            | PropertyId::UiaProvider => {}
-        }
-    }
-    read
+fn addressed(read: NodeRead, object: i32, child: i32) -> NodeRead {
+    let window = WindowHandle(1);
+    super::addressed(
+        read,
+        MsaaIds {
+            window,
+            object,
+            child,
+        },
+    )
 }
 
 /// The focus on a classic window's control, read as the MSAA object at
@@ -227,7 +182,7 @@ fn addressed(mut read: NodeRead, object: i32, child: i32) -> NodeRead {
 /// the same address: the commit is made.
 fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let class = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
-    let mut rig = super::focus::rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let read = addressed(control(1, role, class, None), object, child);
     let steps = vec![
@@ -312,7 +267,7 @@ fn a_control_outside_the_line_has_the_behaviours_its_tells_cached_values_choose(
 
 #[test]
 fn a_progress_bar_outside_the_line_runs_its_entries() {
-    let mut rig = super::focus::rig();
+    let mut rig = Rig::listening_with(&[APP]);
     // A UI Automation progress bar's value, told with what it caches, and
     // an MSAA one's, which caches nothing: each runs every entry but a
     // behaviour's, with no read.

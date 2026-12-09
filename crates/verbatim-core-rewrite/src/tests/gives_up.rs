@@ -44,9 +44,7 @@ enum On {
 
 /// A rig whose job [`waits`] has a held key and has come to its wait for `on`.
 fn waiting(on: On) -> Rig {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.goes_to(&[1]);
     rig.focus_app();
     assert_eq!(caret_key(&mut rig, waits), ["ask 40 Activate"]);
@@ -415,9 +413,7 @@ async fn sends(mut cx: Cx) -> Result<(), GaveUp> {
 #[test]
 fn sending_a_key_fails_only_when_it_will_never_be_sent() {
     for key in KEYS {
-        let mut rig = Rig::new();
-        rig.up(APP);
-        rig.up(OTHER);
+        let mut rig = Rig::with(&[APP, OTHER]);
         assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
         pressed(&mut rig, key, sends).nothing();
         let late: &[&str] = match key {
@@ -451,9 +447,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
     for key in KEYS {
         for (command, focus) in [(false, false), (true, false), (false, true), (true, true)] {
             let label = format!("{key:?}, command {command}, focus {focus}");
-            let mut rig = Rig::new();
-            rig.listening();
-            rig.up(APP);
+            let mut rig = Rig::listening_with(&[APP]);
             rig.focus_app();
             assert_eq!(pressed(&mut rig, key, watches), ["ask 40 Caret"]);
             if focus {
