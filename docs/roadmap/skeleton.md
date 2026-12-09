@@ -54,7 +54,6 @@ Of the protocol's unbuilt changes: changes 11 and 18 wait for Dickson's walkthro
   - [ ] The rest of change 16: `Cached`, which needs a parse of a tell's cached values with its own defect path and a way for the parsed property-change payload to say its one value was left out; `ListenerTell`; and `SpeechMark`.
   - [ ] Change 5's hook view integrity part, once the rewrite's Core has a hook view and a foreground record: the hook view's integrity, `InFront::App` without `integrity`, and applying a foreground asking for its owner's outpost.
   - [x] Change 18, the guardian ending a dead Core's whole generation before the next Core starts. Built with the guardian (10a0a53b3).
-  - [ ] Change 11, speech in Core's process, after Dickson's walkthrough of the speech messages (Dickson, 2026-12-08).
   - [ ] Change 14, with the product phase's GUI rewiring.
 - [x] The keyboard hook and today's `verbatim-speech` wired into the shells, with the outpost's window-reading rules and the key tests the deleted recordings of NVDA covered restored as unit tests. Built: 74aeedce2.
 - [ ] The start and exit sounds played by the new shell, as the old app plays them; the guardian's restart relies on the start sound ([the guardian](../design/guardian.md)).
