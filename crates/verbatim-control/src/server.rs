@@ -49,9 +49,10 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use tracing::warn;
 use verbatim_model::{
     Backend, NormalizedEvent, Pid, TraceId, UtteranceEnding, UtteranceId, WindowFacts,
+    peer::end::ChildEnd,
 };
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, GetLastError, HANDLE,
+    CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE,
     HLOCAL, LocalFree, WAIT_EVENT, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::Authorization::{
@@ -76,7 +77,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{HRESULT, PCWSTR, PWSTR};
 
 use crate::protocol::{
-    FocusReport, Frame, LatencyRecord, PIPE_NAME, PROTOCOL_VERSION, ReplyPayload, Request,
+    FocusReport, Frame, LatencyRecord, PIPE_NAME, PROTOCOL_VERSION, Program, ReplyPayload, Request,
     RequestEnvelope, StatusInfo, read_message, write_message,
 };
 use crate::send_keys;
@@ -85,7 +86,7 @@ use crate::send_keys;
 /// full when a broadcast arrives is disconnected (with a `tracing::warn`)
 /// rather than backing up or silently missing frames; replies are also sent through this queue but are never
 /// dropped by application logic (only if the connection is already gone).
-const OUTBOUND_QUEUE_DEPTH: usize = 256;
+pub(crate) const OUTBOUND_QUEUE_DEPTH: usize = 256;
 
 /// Answers [`Request::DumpTree`], given whether locations are read: the
 /// tree, and whether it is incomplete; `Err` carries a human-readable
@@ -154,7 +155,7 @@ type SpeechHistory = Arc<Mutex<Option<Vec<Frame>>>>;
 /// The most speech frames kept for the first subscriber: far more than
 /// Verbatim says at startup, so a long wait before anyone subscribes cannot
 /// grow the history without bound.
-const STARTUP_HISTORY_LIMIT: usize = 1024;
+pub(crate) const STARTUP_HISTORY_LIMIT: usize = 1024;
 
 /// Live pipe instances, transport-specific and separate from [`Registry`]
 /// (which stays transport-agnostic so [`run_session`] is testable without a
@@ -230,7 +231,12 @@ fn run_session<R: BufRead>(
             break;
         }
 
-        let frame = dispatch_request(envelope.id, envelope.request, handlers, &events_subscribed);
+        // A quit has no reply: the connection's end answers it.
+        let Some(frame) =
+            dispatch_request(envelope.id, envelope.request, handlers, &events_subscribed)
+        else {
+            continue;
+        };
         if outbound.send(frame).is_err() {
             break;
         }
@@ -285,19 +291,20 @@ fn subscribe_speech(
 /// empty, so the server speaks the same vocabulary whatever the client
 /// offers; the third removed a request, and an older client that sends
 /// it has its connection closed, as for any malformed request.
-fn negotiate_protocol_version(client_version: u32) -> u32 {
+pub(crate) fn negotiate_protocol_version(client_version: u32) -> u32 {
     client_version.min(PROTOCOL_VERSION)
 }
 
 /// Dispatches one already-validated (post-Hello) request to a [`Frame`]
-/// reply or error, applying subscription side effects along the way.
+/// reply or error, applying subscription side effects along the way; none
+/// for a quit, which the connection's end answers.
 fn dispatch_request(
     id: u64,
     request: Request,
     handlers: &ServerHandlers,
     events_subscribed: &AtomicBool,
-) -> Frame {
-    match request {
+) -> Option<Frame> {
+    let frame = match request {
         Request::Hello { protocol_version } => Frame::Reply {
             to: id,
             payload: ReplyPayload::Hello {
@@ -347,7 +354,7 @@ fn dispatch_request(
             Ok((root, truncated)) => Frame::Reply {
                 to: id,
                 payload: ReplyPayload::DumpTree {
-                    root,
+                    root: crate::protocol::DumpedNode::of(root),
                     truncated,
                     locations,
                 },
@@ -363,10 +370,7 @@ fn dispatch_request(
         },
         Request::Quit => {
             (handlers.quit)();
-            Frame::Reply {
-                to: id,
-                payload: ReplyPayload::Ok,
-            }
+            return None;
         }
         Request::AwaitIdle {
             after_input,
@@ -385,7 +389,8 @@ fn dispatch_request(
             },
             Err(message) => Frame::Error { to: id, message },
         },
-    }
+    };
+    Some(frame)
 }
 
 /// A raw named-pipe instance, closed and disconnected on drop.
@@ -628,7 +633,7 @@ impl Write for PipeWriter {
 /// Owns a security descriptor allocated by
 /// `ConvertStringSecurityDescriptorToSecurityDescriptorW`, freed with
 /// `LocalFree` on drop.
-struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
+pub(crate) struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
 
 // SAFETY: the underlying block is heap memory with no thread affinity; it
 // is only ever read by `CreateNamedPipeW`.
@@ -715,7 +720,7 @@ fn current_user_sid_string() -> io::Result<String> {
 /// grants `GENERIC_ALL` to the owning user's SID and nobody else. This is
 /// documented as equivalent to, and simpler than, building the ACL by hand
 /// with `InitializeSecurityDescriptor`/`SetSecurityDescriptorDacl`.
-fn build_owner_only_security_descriptor() -> io::Result<SecurityDescriptor> {
+pub(crate) fn build_owner_only_security_descriptor() -> io::Result<SecurityDescriptor> {
     let sid = current_user_sid_string()?;
     let sddl = format!("D:P(A;;GA;;;{sid})");
     let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
@@ -743,6 +748,33 @@ fn create_pipe_instance(
     security: &SecurityDescriptor,
     first: bool,
 ) -> io::Result<RawPipe> {
+    let handle = pipe_handle(pipe_name, security, first)?;
+    let create_event = || -> io::Result<OwnedHandle> {
+        // SAFETY: manual-reset, initially-unsignaled, unnamed event; no
+        // preconditions.
+        let event =
+            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(io::Error::other)?;
+        // SAFETY: the event was just created, and nothing else owns it.
+        Ok(unsafe { OwnedHandle::from_raw_handle(event.0) })
+    };
+    let read_event = create_event()?;
+    let write_event = create_event()?;
+
+    Ok(RawPipe {
+        handle,
+        read_event,
+        write_event,
+    })
+}
+
+/// One overlapped, duplex, byte-mode instance of the pipe `pipe_name`,
+/// open to its owner alone and to no remote client; the first instance
+/// when `first`, which fails when another process holds the name.
+pub(crate) fn pipe_handle(
+    pipe_name: &str,
+    security: &SecurityDescriptor,
+    first: bool,
+) -> io::Result<OwnedHandle> {
     let wide: Vec<u16> = pipe_name.encode_utf16().chain(std::iter::once(0)).collect();
     let attributes = SECURITY_ATTRIBUTES {
         nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>())
@@ -774,31 +806,12 @@ fn create_pipe_instance(
         )
     };
     if handle.is_invalid() {
-        // SAFETY: trivially safe; no preconditions.
-        let error = unsafe { GetLastError() };
-        return Err(io::Error::other(format!(
-            "CreateNamedPipeW failed: {error:?}"
-        )));
+        // The thread's last error, which `CreateNamedPipeW` set: a pipe held
+        // by another process is `ERROR_ACCESS_DENIED`.
+        return Err(io::Error::last_os_error());
     }
     // SAFETY: the handle was just created, and nothing else owns it.
-    let handle = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-
-    let create_event = || -> io::Result<OwnedHandle> {
-        // SAFETY: manual-reset, initially-unsignaled, unnamed event; no
-        // preconditions.
-        let event =
-            unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(io::Error::other)?;
-        // SAFETY: the event was just created, and nothing else owns it.
-        Ok(unsafe { OwnedHandle::from_raw_handle(event.0) })
-    };
-    let read_event = create_event()?;
-    let write_event = create_event()?;
-
-    Ok(RawPipe {
-        handle,
-        read_event,
-        write_event,
-    })
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle.0) })
 }
 
 /// Spawns the reader and writer threads for one freshly connected pipe
@@ -1151,19 +1164,10 @@ impl ControlServer {
         self.fan_out_speech(&frame);
     }
 
-    /// Fans a [`Frame::InputHandled`] out to every connection subscribed
-    /// via [`Request::SubscribeEvents`].
-    pub fn broadcast_input_handled(&self, input: u64) {
-        let frame = Frame::InputHandled { input };
-        self.fan_out(&frame, |entry| {
-            entry.events_subscribed.load(Ordering::Relaxed)
-        });
-    }
-
     /// Fans a [`Frame::OutpostEnded`] out to every connection subscribed
     /// to events.
-    pub fn broadcast_outpost_ended(&self, target_pid: Pid, reason: String) {
-        let frame = Frame::OutpostEnded { target_pid, reason };
+    pub fn broadcast_outpost_ended(&self, program: Program, end: ChildEnd) {
+        let frame = Frame::OutpostEnded { program, end };
         self.fan_out(&frame, |entry| {
             entry.events_subscribed.load(Ordering::Relaxed)
         });
@@ -1392,7 +1396,6 @@ mod tests {
             | Frame::Speech { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
-            | Frame::InputHandled { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
             | Frame::SpeechPaused { .. }) => panic!("unexpected reply to Status: {other:?}"),
@@ -1449,7 +1452,6 @@ mod tests {
             | Frame::Speech { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
-            | Frame::InputHandled { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
             | Frame::SpeechPaused { .. }) => panic!("unexpected frame: {other:?}"),
@@ -1471,7 +1473,6 @@ mod tests {
             | Frame::Speech { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
-            | Frame::InputHandled { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
             | Frame::SpeechPaused { .. }) => {
@@ -1523,7 +1524,6 @@ mod tests {
             | Frame::Speech { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
-            | Frame::InputHandled { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
             | Frame::SpeechPaused { .. }) => {

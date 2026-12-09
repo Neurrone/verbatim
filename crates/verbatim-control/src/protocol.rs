@@ -1,4 +1,4 @@
-//! Control-plane protocol v5 ([`PROTOCOL_VERSION`] gives each version's
+//! Control-plane protocol v6 ([`PROTOCOL_VERSION`] gives each version's
 //! change).
 //!
 //! Newline-delimited compact JSON over the named pipe
@@ -13,21 +13,28 @@ use std::io::{self, BufRead, Write};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use verbatim_model::peer::ProcessRun;
+use verbatim_model::peer::end::ChildEnd;
 use verbatim_model::{
-    Backend, NodeSnapshot, NormalizedEvent, Pid, TraceId, TreeNode, UtteranceEnding, UtteranceId,
-    WindowFacts,
+    Backend, NodeDetails, NodeSnapshot, NormalizedEvent, Pid, Role, StateSet, TraceId, TreeNode,
+    UtteranceEnding, UtteranceId, WindowFacts,
 };
 
 /// The protocol version this vocabulary defines. Version 1 added
 /// [`LatencyRecord::stages`]; a v0 peer's records read with no stages.
 /// Version 2 added [`Request::AwaitIdle`], [`Request::DumpFocus`], and
-/// [`Frame::InputHandled`]. Version 3 removed the request that injected a
+/// the handled-input frame. Version 3 removed the request that injected a
 /// gesture into the keyboard hook's thread, and added
 /// [`Request::OpenMenu`]. Version 4 added the status reply's count of live
 /// re-reads. Version 5 removed that count, the latency stages no timeline
 /// produced with their call counts, and the event stream's variants and
-/// fields no event carried.
-pub const PROTOCOL_VERSION: u32 = 5;
+/// fields no event carried. Version 6 answers [`Request::AwaitIdle`] at
+/// Core's own deadline with [`ReplyPayload::NotIdle`], answers
+/// [`Request::Quit`] by the connection's end, names an outpost's program by
+/// its run and gives its status and end typed by state, carries no reader
+/// id in a tree dump's nodes, reports Core's focus with its queue, its
+/// front's request and its held ids, and removes the handled-input frame.
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// The pipe name clients connect to.
 pub const PIPE_NAME: &str = r"\\.\pipe\verbatim-control";
@@ -92,7 +99,9 @@ pub enum Request {
     /// disk (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder"): the same snapshot a panic writes
     /// automatically, taken on demand.
     DumpRecorder,
-    /// Asks Verbatim to exit cleanly.
+    /// Asks Verbatim to exit cleanly. It has no reply: its one answer is
+    /// the end of every connection as the process exits, after every frame
+    /// sent before it, and the exit code says how it went.
     Quit,
     /// Waits until Core is idle, and answers [`ReplyPayload::Idle`]: the
     /// harness's barrier, for asserting that nothing more was said. Idle
@@ -103,16 +112,19 @@ pub enum Request {
     /// outstanding, and the speech queue has taken in every utterance Core
     /// gave it. Every utterance queued before the reply is announced on
     /// this connection before it, when the connection is subscribed to
-    /// speech. Answered by [`Frame::Error`] when Core is not idle within
-    /// `timeout_ms`, naming what was outstanding.
+    /// speech. Answered by [`ReplyPayload::NotIdle`] when Core is not idle
+    /// within `timeout_ms` on its own clock, or a reader did not answer
+    /// whether it is idle in time, naming what was outstanding.
     AwaitIdle {
         /// The number of the last injected input to wait for, if any.
         after_input: Option<u64>,
         /// How long to wait, in milliseconds.
         timeout_ms: u64,
     },
-    /// Asks for Core's focus, its ancestors, and the navigator object, as
-    /// Core last knew them: what a failed test saves beside its timeline.
+    /// Asks for Core's committed focus with its ancestors, the queue's
+    /// entries, the front's request and the ids Core holds of each reader,
+    /// read between two steps: what a failed test saves beside its
+    /// timeline, and what a developer reads of a running Verbatim.
     /// Answered by [`ReplyPayload::Focus`].
     DumpFocus,
 }
@@ -183,23 +195,15 @@ pub enum Frame {
         /// How it ended.
         ending: UtteranceEnding,
     },
-    /// Core has handled an injected input (subscription frame, sent to
-    /// event subscribers): every reducer step the key caused has run and
-    /// its effects are queued. `input` is the number the end-to-end agent
-    /// put on the key ([`Request::AwaitIdle`]).
-    InputHandled {
-        /// The input's number.
-        input: u64,
-    },
     /// An outpost ended and Core has handled its end (subscription frame,
     /// sent to event subscribers): the nodes held in it are gone, and an
     /// outpost that crashed or was killed while its application held
     /// attention is being replaced, which [`Request::AwaitIdle`] waits for.
     OutpostEnded {
-        /// The application the outpost watched.
-        target_pid: Pid,
-        /// Why it ended, as the supervisor reports it.
-        reason: String,
+        /// The program the outpost read.
+        program: Program,
+        /// Why it ended, from its exit code.
+        end: ChildEnd,
     },
     /// A sound played at once for an event, outside any utterance
     /// (subscription frame, sent to speech subscribers): the exit sound,
@@ -246,7 +250,7 @@ pub enum ReplyPayload {
     /// incomplete.
     DumpTree {
         /// The root of the walked tree.
-        root: TreeNode,
+        root: DumpedNode,
         /// Whether the tree is incomplete: the walk stopped early against
         /// the outpost's depth or node-count cap, or an element gone during
         /// the walk left the part of the tree under it unread.
@@ -266,19 +270,126 @@ pub enum ReplyPayload {
     },
     /// Answer to [`Request::AwaitIdle`]: Core is idle.
     Idle,
+    /// Answer to [`Request::AwaitIdle`]: Core was not idle by its deadline,
+    /// or a reader did not answer whether it is idle in time.
+    NotIdle(Outstanding),
     /// Answer to [`Request::DumpFocus`].
     Focus(FocusReport),
 }
 
-/// Core's focus and navigator, for [`Request::DumpFocus`].
+/// Core's focus and what it is doing, for [`Request::DumpFocus`]. The
+/// navigator is the committed focus until object navigation is built.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FocusReport {
-    /// The focused object, if Core knows one.
-    pub focus: Option<NodeSnapshot>,
-    /// The focus's ancestors, outermost first.
-    pub ancestors: Vec<NodeSnapshot>,
-    /// The navigator object, if there is one.
-    pub navigator: Option<NodeSnapshot>,
+    /// The committed focus.
+    pub focus: CommittedFocus,
+    /// The queue's entries, the front first, then its paused jobs, the
+    /// first to resume first, then those waiting.
+    pub pending: Vec<PendingEntry>,
+    /// The request the front entry awaits, if any.
+    pub asked: Option<AskedRequest>,
+    /// How many ids Core holds of each reader's objects.
+    pub held: Vec<HeldIds>,
+}
+
+/// The committed focus.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum CommittedFocus {
+    /// None is committed yet.
+    None,
+    /// One is committed, and its reader runs.
+    Live {
+        /// The commit's number.
+        commit: u64,
+        /// The focus and its ancestors.
+        line: FocusLine,
+    },
+    /// Its reader ended: what was known of it is kept.
+    Detached {
+        /// The commit's number.
+        commit: u64,
+        /// The focus and its ancestors.
+        line: FocusLine,
+    },
+}
+
+/// The focus and its ancestors.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FocusLine {
+    /// The focus.
+    pub focus: FocusEntry,
+    /// Its ancestors, nearest first, as Core holds them.
+    pub ancestors: Vec<FocusEntry>,
+}
+
+/// What Core read of one control of the focus line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FocusEntry {
+    /// Its role, if read.
+    pub role: Option<Role>,
+    /// Its name, if read.
+    pub name: Option<String>,
+    /// Its value, if read.
+    pub value: Option<String>,
+    /// Its states, if read.
+    pub states: Option<StateSet>,
+    /// Its window's handle.
+    pub window: u64,
+    /// The process serving its window.
+    pub served_by: ServedBy,
+    /// Its program's name.
+    pub app: App,
+}
+
+/// The process serving a window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServedBy {
+    /// This run of a process.
+    Process(Program),
+    /// A process Windows lets no one open, so its creation time is not
+    /// known.
+    Unopenable(Pid),
+    /// It cannot be read.
+    Unreadable,
+}
+
+/// A program's name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum App {
+    /// Its executable's name.
+    Read(String),
+    /// None was read.
+    NotRead,
+}
+
+/// One entry of Core's queue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingEntry {
+    /// Its job.
+    pub job: String,
+    /// Where its job waits, once it has started and waited.
+    pub waits: Option<String>,
+}
+
+/// The request the front entry awaits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedRequest {
+    /// Its number.
+    pub number: u64,
+    /// The process it is about, if known.
+    pub program: Option<Pid>,
+    /// When Core stops waiting for it, in milliseconds on the run's clock;
+    /// `None` for one that lasts.
+    pub due_ms: Option<u64>,
+}
+
+/// How many ids Core holds of one reader's objects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldIds {
+    /// The reader's generation.
+    pub reader: u64,
+    /// How many.
+    pub ids: usize,
 }
 
 /// A status snapshot.
@@ -303,25 +414,123 @@ pub struct StatusInfo {
 }
 
 /// Status of one outpost.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutpostStatus {
-    /// The application the outpost watches.
-    pub target_pid: Pid,
-    /// The outpost's own process id, once running.
-    pub outpost_pid: Option<Pid>,
-    /// Lifecycle state.
+    /// The program the outpost reads.
+    pub program: Program,
+    /// Its state, with what is valid in it.
     pub state: OutpostState,
 }
 
-/// Lifecycle state of one outpost.
+/// One run of a program: its process id, and its creation time, which
+/// tells it from a later process Windows gives the same id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Program {
+    /// Its process id.
+    pub pid: Pid,
+    /// When it was created, in milliseconds since the Unix epoch.
+    pub created_ms: u64,
+}
+
+/// Windows' count of 100-nanosecond intervals since 1601 at the Unix epoch.
+const UNIX_EPOCH_IN_WINDOWS_COUNT: u64 = 116_444_736_000_000_000;
+
+impl Program {
+    /// The run `run` names, its creation time turned from Windows' count
+    /// to milliseconds since the Unix epoch; a time before the epoch, which
+    /// no process of this system has, reads as the epoch.
+    #[must_use]
+    pub const fn of(run: ProcessRun) -> Self {
+        Self {
+            pid: run.pid,
+            created_ms: run.created.saturating_sub(UNIX_EPOCH_IN_WINDOWS_COUNT) / 10_000,
+        }
+    }
+}
+
+/// The state of one outpost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OutpostState {
-    /// Spawned, not yet ready.
-    Starting,
-    /// Ready and forwarding events.
-    Ready,
-    /// Killed or crashed; the supervisor is respawning it.
+    /// Started, not yet ready: its process, once launched.
+    Starting {
+        /// The outpost's process id, once launched.
+        outpost: Option<Pid>,
+    },
+    /// Ready and reading.
+    Ready {
+        /// The outpost's process id.
+        outpost: Pid,
+    },
+    /// It ended, and it is being replaced.
     Restarting,
+}
+
+/// What kept Core from being idle, for [`ReplyPayload::NotIdle`], each
+/// read from Core's records when it answered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outstanding {
+    /// The numbered input the request waited for, if any.
+    pub awaited_input: Option<u64>,
+    /// The highest numbered input Core had handled, if any.
+    pub handled_input: Option<u64>,
+    /// The readers' processes asked whether they are idle that had not
+    /// answered.
+    pub unanswered: Vec<Pid>,
+    /// The entries in the event queue: its front, its paused job and those
+    /// waiting.
+    pub queue: usize,
+    /// The front entry's job, if any.
+    pub front: Option<String>,
+    /// The requests out to readers that are work, not a watch or a ping.
+    pub requests: usize,
+    /// The readers starting or ending.
+    pub unsettled: usize,
+    /// The utterances Core records that have not ended.
+    pub utterances: usize,
+    /// The timers of a job or a held key.
+    pub dues: usize,
+}
+
+/// One node of a tree dump: a node's facts, with no reader's id, since a
+/// dump's ids name nothing once it is answered.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DumpedNode {
+    /// Its role.
+    pub role: Role,
+    /// Its name.
+    pub name: Option<String>,
+    /// Its value.
+    pub value: Option<String>,
+    /// Its states.
+    pub states: StateSet,
+    /// Its other facts.
+    pub details: NodeDetails,
+    /// Its children, in order.
+    pub children: Vec<DumpedNode>,
+}
+
+impl DumpedNode {
+    /// `node`'s tree, its ids and backends left out.
+    #[must_use]
+    pub fn of(node: TreeNode) -> Self {
+        let TreeNode { snapshot, children } = node;
+        let NodeSnapshot {
+            role,
+            name,
+            value,
+            states,
+            details,
+            ..
+        } = snapshot;
+        Self {
+            role,
+            name,
+            value,
+            states,
+            details,
+            children: children.into_iter().map(Self::of).collect(),
+        }
+    }
 }
 
 /// One end-to-end latency timeline (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger): every
@@ -550,6 +759,132 @@ mod tests {
             .expect("not end of stream");
         assert_eq!(read_request, request);
         assert_eq!(read_frame, frame);
+    }
+
+    /// Each shape version 6 changed reads back as written, and reads as
+    /// its JSON says, so a client of another language reads the same.
+    #[test]
+    fn the_shapes_version_6_changed_round_trip() {
+        let program = Program {
+            pid: Pid(40),
+            created_ms: 1_700_000_000_000,
+        };
+        let frames = [
+            (
+                Frame::Reply {
+                    to: 1,
+                    payload: ReplyPayload::NotIdle(Outstanding {
+                        awaited_input: Some(3),
+                        handled_input: Some(2),
+                        unanswered: vec![Pid(9)],
+                        queue: 1,
+                        front: Some("focus".into()),
+                        requests: 2,
+                        unsettled: 0,
+                        utterances: 1,
+                        dues: 0,
+                    }),
+                },
+                r#"{"Reply":{"to":1,"payload":{"NotIdle":{"awaited_input":3,"handled_input":2,"unanswered":[9],"queue":1,"front":"focus","requests":2,"unsettled":0,"utterances":1,"dues":0}}}}"#,
+            ),
+            (
+                Frame::OutpostEnded {
+                    program,
+                    end: ChildEnd::Deliberate(verbatim_model::peer::end::ReaderEnd::ProgramGone),
+                },
+                r#"{"OutpostEnded":{"program":{"pid":40,"created_ms":1700000000000},"end":{"Deliberate":"ProgramGone"}}}"#,
+            ),
+            (
+                Frame::Reply {
+                    to: 2,
+                    payload: ReplyPayload::Status(StatusInfo {
+                        pid: Pid(1),
+                        version: "v".into(),
+                        active_synth: None,
+                        outposts: vec![
+                            OutpostStatus {
+                                program,
+                                state: OutpostState::Starting { outpost: None },
+                            },
+                            OutpostStatus {
+                                program,
+                                state: OutpostState::Ready { outpost: Pid(41) },
+                            },
+                            OutpostStatus {
+                                program,
+                                state: OutpostState::Restarting,
+                            },
+                        ],
+                        ready: true,
+                    }),
+                },
+                r#"{"Reply":{"to":2,"payload":{"Status":{"pid":1,"version":"v","active_synth":null,"outposts":[{"program":{"pid":40,"created_ms":1700000000000},"state":{"Starting":{"outpost":null}}},{"program":{"pid":40,"created_ms":1700000000000},"state":{"Ready":{"outpost":41}}},{"program":{"pid":40,"created_ms":1700000000000},"state":"Restarting"}],"ready":true}}}}"#,
+            ),
+        ];
+        for (frame, json) in frames {
+            assert_eq!(serde_json::to_string(&frame).unwrap(), json);
+            assert_eq!(serde_json::from_str::<Frame>(json).unwrap(), frame);
+        }
+    }
+
+    /// A run's creation time in Windows' count reads as milliseconds since
+    /// the Unix epoch.
+    #[test]
+    fn a_programs_creation_time_is_read_from_windows_count() {
+        let run = ProcessRun {
+            pid: Pid(7),
+            created: 116_444_736_000_000_000 + 12_345 * 10_000 + 9_999,
+        };
+        assert_eq!(
+            Program::of(run),
+            Program {
+                pid: Pid(7),
+                created_ms: 12_345
+            }
+        );
+    }
+
+    /// A dump's node keeps every fact but its id and backend, and its
+    /// children in order.
+    #[test]
+    fn a_dumped_node_keeps_the_facts_and_drops_the_ids() {
+        let snapshot = |name: &str| NodeSnapshot {
+            id: verbatim_model::NodeId::new(5),
+            backend: Backend::Uia,
+            role: Role::Button,
+            name: Some(name.into()),
+            value: Some("v".into()),
+            states: StateSet::default(),
+            details: NodeDetails::default(),
+        };
+        let tree = TreeNode {
+            snapshot: snapshot("root"),
+            children: vec![
+                TreeNode {
+                    snapshot: snapshot("first"),
+                    children: Vec::new(),
+                },
+                TreeNode {
+                    snapshot: snapshot("second"),
+                    children: Vec::new(),
+                },
+            ],
+        };
+        let leaf = |name: &str| DumpedNode {
+            role: Role::Button,
+            name: Some(name.into()),
+            value: Some("v".into()),
+            states: StateSet::default(),
+            details: NodeDetails::default(),
+            children: Vec::new(),
+        };
+        assert_eq!(
+            DumpedNode::of(tree),
+            DumpedNode {
+                children: vec![leaf("first"), leaf("second")],
+                ..leaf("root")
+            }
+        );
     }
 
     /// A reader that hands out scripted chunks, one per read, with a

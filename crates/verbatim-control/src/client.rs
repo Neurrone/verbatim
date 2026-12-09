@@ -240,7 +240,6 @@ impl Client {
             | Frame::Speech { .. }
             | Frame::SpeechStarted { .. }
             | Frame::SpeechEnded { .. }
-            | Frame::InputHandled { .. }
             | Frame::OutpostEnded { .. }
             | Frame::Sound { .. }
             | Frame::SpeechPaused { .. }) => Err(io::Error::other(format!(
@@ -270,7 +269,6 @@ impl Client {
                 | Frame::Speech { .. }
                 | Frame::SpeechStarted { .. }
                 | Frame::SpeechEnded { .. }
-                | Frame::InputHandled { .. }
                 | Frame::OutpostEnded { .. }
                 | Frame::Sound { .. }
                 | Frame::SpeechPaused { .. } => {}
@@ -360,7 +358,6 @@ pub fn ok_or_error(frame: Frame) -> io::Result<Frame> {
         | Frame::Speech { .. }
         | Frame::SpeechStarted { .. }
         | Frame::SpeechEnded { .. }
-        | Frame::InputHandled { .. }
         | Frame::OutpostEnded { .. }
         | Frame::Sound { .. }
         | Frame::SpeechPaused { .. }) => Ok(reply),

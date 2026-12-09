@@ -1,0 +1,624 @@
+//! The plane over a real named pipe of each test's own, with a stand-in
+//! for Core that hands each forwarded request to the test to answer or
+//! drop.
+
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_model::{Pid, UtteranceEnding, UtteranceId};
+
+use super::*;
+use crate::protocol::{PROTOCOL_VERSION, Program, read_message, write_message};
+
+/// How long a test waits for what it is owed before it fails.
+const BOUND: Duration = Duration::from_secs(10);
+
+/// How long a test waits to see that nothing comes.
+const QUIET: Duration = Duration::from_millis(200);
+
+/// A pipe name no other test or Verbatim uses.
+fn pipe_name() -> String {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    format!(
+        r"\\.\pipe\verbatim-plane-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// A plane, and what it forwards to Core.
+struct Rig {
+    name: String,
+    plane: ControlPlane,
+    forwarded: Receiver<Forwarded>,
+}
+
+impl Rig {
+    fn new() -> Self {
+        Self::with_synth(Box::new(|| None))
+    }
+
+    fn with_synth(synth: SynthName) -> Self {
+        let name = pipe_name();
+        let (sink, forwarded) = mpsc::channel();
+        let core: CoreSink = Box::new(move |item| {
+            let _ = sink.send(item);
+        });
+        let plane = ControlPlane::start_on(&name, core, synth).expect("the plane starts");
+        Self {
+            name,
+            plane,
+            forwarded,
+        }
+    }
+
+    /// A client that has said `Hello`.
+    fn client(&self) -> Client {
+        let mut client = Client::open(&self.name);
+        client.send(1, Request::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        });
+        assert_eq!(
+            client.frame(),
+            Frame::Reply {
+                to: 1,
+                payload: ReplyPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION
+                }
+            }
+        );
+        client
+    }
+
+    fn forwarded(&self) -> Forwarded {
+        self.forwarded.recv_timeout(BOUND).expect("a request is forwarded")
+    }
+
+    fn nothing_forwarded(&self) {
+        match self.forwarded.recv_timeout(QUIET) {
+            Err(RecvTimeoutError::Timeout) => {}
+            other => panic!("nothing is forwarded, but {other:?}"),
+        }
+    }
+
+    fn post(&self, frame: Frame) {
+        self.plane.inbox().post(frame).expect("posted");
+    }
+}
+
+/// A synchronous client: each test writes, then reads, never both at once.
+struct Client {
+    writer: File,
+    reader: BufReader<File>,
+}
+
+impl Client {
+    fn open(name: &str) -> Self {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(name)
+            .expect("the pipe opens");
+        Self {
+            reader: BufReader::new(file.try_clone().expect("cloned")),
+            writer: file,
+        }
+    }
+
+    fn send(&mut self, id: u64, request: Request) {
+        write_message(&mut self.writer, &RequestEnvelope { id, request }).expect("written");
+    }
+
+    fn line(&mut self, line: &[u8]) {
+        self.writer.write_all(line).expect("written");
+    }
+
+    fn frame(&mut self) -> Frame {
+        read_message(&mut self.reader)
+            .expect("read")
+            .expect("a frame, not the end")
+    }
+
+    /// Reads to the connection's end, which must come next.
+    fn end(&mut self) {
+        let mut rest = String::new();
+        let read = self.reader.read_line(&mut rest);
+        assert!(
+            matches!(read, Ok(0)) || read.is_err(),
+            "the connection ends, but read {read:?}: {rest}"
+        );
+    }
+}
+
+fn speech_ended(utterance: u64) -> Frame {
+    Frame::SpeechEnded {
+        utterance: UtteranceId(utterance),
+        ending: UtteranceEnding::Completed,
+    }
+}
+
+fn outpost_ended() -> Frame {
+    Frame::OutpostEnded {
+        program: Program {
+            pid: Pid(5),
+            created_ms: 9,
+        },
+        end: ChildEnd::Deliberate(ReaderEnd::ProgramGone),
+    }
+}
+
+#[test]
+fn a_first_request_not_hello_is_answered_with_an_error_and_the_end() {
+    let rig = Rig::new();
+    let mut client = Client::open(&rig.name);
+    client.send(4, Request::Status);
+    assert_eq!(
+        client.frame(),
+        Frame::Error {
+            to: 4,
+            message: "first request on a connection must be Hello".into()
+        }
+    );
+    client.end();
+    rig.nothing_forwarded();
+}
+
+#[test]
+fn a_malformed_line_ends_the_connection_and_the_next_client_connects() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.line(b"not json\n");
+    client.end();
+    drop(client);
+    let mut next = rig.client();
+    next.send(2, Request::Status);
+    assert!(matches!(rig.forwarded(), Forwarded::Status(_)));
+}
+
+/// A connection's second request waits in its bytes until the first is
+/// answered, and is then forwarded.
+#[test]
+fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.send(2, Request::Status);
+    client.send(3, Request::DumpTree { locations: true });
+    let Forwarded::Status(first) = rig.forwarded() else {
+        panic!("the status is forwarded first");
+    };
+    rig.nothing_forwarded();
+    first.answer(Answer::Error("first".into()));
+    assert_eq!(
+        client.frame(),
+        Frame::Error {
+            to: 2,
+            message: "first".into()
+        }
+    );
+    let Forwarded::DumpTree { locations, reply } = rig.forwarded() else {
+        panic!("the dump is forwarded second");
+    };
+    assert!(locations);
+    reply.answer(Answer::Reply(ReplyPayload::Idle));
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 3,
+            payload: ReplyPayload::Idle
+        }
+    );
+    client.send(4, Request::DumpFocus);
+    let Forwarded::DumpFocus(reply) = rig.forwarded() else {
+        panic!("the focus dump is forwarded");
+    };
+    drop(reply);
+    assert_eq!(
+        client.frame(),
+        Frame::Error {
+            to: 4,
+            message: ABANDONED.into()
+        }
+    );
+}
+
+/// Two connections' requests are out to Core at once, and each answer
+/// goes to its own connection.
+#[test]
+fn requests_of_two_connections_are_out_at_once() {
+    let rig = Rig::new();
+    let (mut first, mut second) = (rig.client(), rig.client());
+    first.send(2, Request::AwaitIdle {
+        after_input: Some(3),
+        timeout_ms: 1500,
+    });
+    let Forwarded::AwaitIdle {
+        after,
+        within,
+        reply: first_reply,
+    } = rig.forwarded()
+    else {
+        panic!("the first connection's request");
+    };
+    assert_eq!((after, within), (Some(3), Duration::from_millis(1500)));
+    second.send(7, Request::Status);
+    let Forwarded::Status(second_reply) = rig.forwarded() else {
+        panic!("the second connection's request");
+    };
+    second_reply.answer(Answer::Error("second".into()));
+    first_reply.answer(Answer::Error("first".into()));
+    assert_eq!(
+        second.frame(),
+        Frame::Error {
+            to: 7,
+            message: "second".into()
+        }
+    );
+    assert_eq!(
+        first.frame(),
+        Frame::Error {
+            to: 2,
+            message: "first".into()
+        }
+    );
+}
+
+#[test]
+fn a_request_dropped_unanswered_is_answered_abandoned_once() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.send(2, Request::Status);
+    drop(rig.forwarded());
+    assert_eq!(
+        client.frame(),
+        Frame::Error {
+            to: 2,
+            message: ABANDONED.into()
+        }
+    );
+    client.send(3, Request::SubscribeEvents);
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 3,
+            payload: ReplyPayload::Ok
+        },
+        "nothing came between: the abandon is answered once"
+    );
+}
+
+/// An answer for a connection that has ended is dropped, and the plane
+/// serves on.
+#[test]
+fn an_answer_for_an_ended_connection_is_dropped() {
+    let rig = Rig::new();
+    let mut gone = rig.client();
+    gone.send(2, Request::Status);
+    let Forwarded::Status(reply) = rig.forwarded() else {
+        panic!("the status is forwarded");
+    };
+    drop(gone);
+    let mut client = rig.client();
+    reply.answer(Answer::Error("late".into()));
+    client.send(5, Request::Status);
+    let Forwarded::Status(reply) = rig.forwarded() else {
+        panic!("the next status is forwarded");
+    };
+    reply.answer(Answer::Error("current".into()));
+    assert_eq!(
+        client.frame(),
+        Frame::Error {
+            to: 5,
+            message: "current".into()
+        }
+    );
+}
+
+/// The active synthesizer is read on the plane's thread as a status reply
+/// is written.
+#[test]
+fn a_status_reply_carries_the_active_synthesizer() {
+    let rig = Rig::with_synth(Box::new(|| Some("espeak".into())));
+    let mut client = rig.client();
+    client.send(2, Request::Status);
+    let Forwarded::Status(reply) = rig.forwarded() else {
+        panic!("the status is forwarded");
+    };
+    let status = StatusInfo {
+        pid: Pid(1),
+        version: "v".into(),
+        active_synth: None,
+        outposts: Vec::new(),
+        ready: true,
+    };
+    reply.answer(Answer::Reply(ReplyPayload::Status(status.clone())));
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Status(StatusInfo {
+                active_synth: Some("espeak".into()),
+                ..status
+            })
+        }
+    );
+}
+
+/// What the plane answers itself, until what each needs is built.
+#[test]
+fn requests_not_built_are_answered_with_their_errors() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    let cases = [
+        (Request::OpenMenu, NO_MENU),
+        (Request::Latency { last_n: 3 }, NO_LATENCY),
+        (Request::DumpRecorder, NO_RECORDER),
+    ];
+    for (id, (request, message)) in (2..).zip(cases) {
+        client.send(id, request);
+        assert_eq!(
+            client.frame(),
+            Frame::Error {
+                to: id,
+                message: message.into()
+            }
+        );
+    }
+    rig.nothing_forwarded();
+}
+
+/// A quit is forwarded with no reply, and no later line is read.
+#[test]
+fn a_quit_is_forwarded_with_no_reply_and_nothing_after_it_is_read() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.send(2, Request::Quit);
+    client.send(3, Request::Status);
+    assert!(matches!(rig.forwarded(), Forwarded::Quit));
+    rig.nothing_forwarded();
+    assert_eq!(rig.plane.finish(BOUND), Finished::Done);
+    client.end();
+}
+
+/// The first speech subscriber gets the speech posted before it, then
+/// each frame posted after, none twice and none missed; an event
+/// subscriber gets only events.
+#[test]
+fn a_speech_subscriber_gets_the_history_then_live_frames() {
+    let rig = Rig::new();
+    let mut events = rig.client();
+    events.send(2, Request::SubscribeEvents);
+    assert_eq!(
+        events.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Ok
+        }
+    );
+    rig.post(speech_ended(1));
+    rig.post(speech_ended(2));
+    let mut speech = rig.client();
+    speech.send(2, Request::SubscribeSpeech);
+    rig.post(speech_ended(3));
+    rig.post(outpost_ended());
+    assert_eq!(
+        speech.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Ok
+        }
+    );
+    for utterance in 1..=3 {
+        assert_eq!(speech.frame(), speech_ended(utterance));
+    }
+    assert_eq!(events.frame(), outpost_ended());
+    // A second subscriber gets no history, only what follows.
+    let mut later = rig.client();
+    later.send(2, Request::SubscribeSpeech);
+    assert_eq!(
+        later.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Ok
+        }
+    );
+    rig.post(speech_ended(4));
+    assert_eq!(later.frame(), speech_ended(4));
+    assert_eq!(speech.frame(), speech_ended(4));
+}
+
+/// Frames posted from two threads reach a subscriber in the inbox's
+/// order, and an answer posted after a frame by one thread is written
+/// after it.
+#[test]
+fn frames_and_answers_are_written_in_the_order_posted() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.send(2, Request::SubscribeSpeech);
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Ok
+        }
+    );
+    client.send(3, Request::AwaitIdle {
+        after_input: None,
+        timeout_ms: 10,
+    });
+    let Forwarded::AwaitIdle { reply, .. } = rig.forwarded() else {
+        panic!("the wait is forwarded");
+    };
+    let inbox = rig.plane.inbox();
+    let other = thread::spawn(move || {
+        for utterance in 100..200 {
+            inbox.post(speech_ended(utterance)).expect("posted");
+        }
+    });
+    for utterance in 0..100 {
+        rig.post(speech_ended(utterance));
+    }
+    rig.post(speech_ended(1000));
+    reply.answer(Answer::Reply(ReplyPayload::Idle));
+    other.join().expect("the other thread posts");
+    let mut ours = Vec::new();
+    let mut theirs = Vec::new();
+    loop {
+        match client.frame() {
+            Frame::SpeechEnded { utterance, .. } if utterance.0 >= 100 && utterance.0 < 200 => {
+                theirs.push(utterance.0);
+            }
+            Frame::SpeechEnded { utterance, .. } => ours.push(utterance.0),
+            Frame::Reply {
+                to: 3,
+                payload: ReplyPayload::Idle,
+            } => break,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    let mut expected: Vec<u64> = (0..100).collect();
+    expected.push(1000);
+    assert_eq!(ours, expected, "this thread's frames, all, in order, before its answer");
+    assert!(
+        theirs.iter().zip(theirs.iter().skip(1)).all(|(a, b)| a < b),
+        "the other thread's frames in its order"
+    );
+}
+
+/// A subscriber that reads nothing is dropped once its queue is full, and
+/// the others go on.
+#[test]
+fn a_subscriber_that_reads_nothing_is_dropped_and_the_others_go_on() {
+    let rig = Rig::new();
+    let mut stalled = rig.client();
+    stalled.send(2, Request::SubscribeSpeech);
+    let mut reading = rig.client();
+    reading.send(2, Request::SubscribeSpeech);
+    assert_eq!(
+        reading.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Ok
+        }
+    );
+    // Large frames, so the pipe's own buffer holds few of them.
+    let text = "x".repeat(8 * 1024);
+    let frames = OUTBOUND_QUEUE_DEPTH + 40;
+    let mut taken = 0;
+    for index in 0..frames {
+        rig.post(Frame::Speech {
+            utterance: UtteranceId(index as u64),
+            trace_id: verbatim_model::TraceId::mint(),
+            text: text.clone(),
+            event_observed_at_ms: None,
+            queued_at_ms: 0,
+        });
+        // The reader keeps up.
+        if index % 8 == 7 {
+            while taken <= index {
+                let _ = reading.frame();
+                taken += 1;
+            }
+        }
+    }
+    while taken < frames {
+        let Frame::Speech { utterance, .. } = reading.frame() else {
+            panic!("speech");
+        };
+        assert_eq!(utterance.0, taken as u64);
+        taken += 1;
+    }
+    // The stalled one was dropped: what it reads ends before the last.
+    let mut read = 0;
+    loop {
+        let mut line = String::new();
+        match stalled.reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => read += 1,
+        }
+    }
+    assert!(read < frames, "the stalled subscriber was dropped, after {read} frames");
+}
+
+/// `finish` writes every frame posted before it, queued behind a client
+/// that has not read them yet, and then the connection ends; nothing
+/// posted once it has finished is written.
+#[test]
+fn finish_writes_what_was_posted_before_it_and_nothing_after() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.send(2, Request::SubscribeSpeech);
+    let text = "x".repeat(64 * 1024);
+    let speech = |index: u64| Frame::Speech {
+        utterance: UtteranceId(index),
+        trace_id: verbatim_model::TraceId::mint(),
+        text: text.clone(),
+        event_observed_at_ms: None,
+        queued_at_ms: 0,
+    };
+    let frames: Vec<Frame> = (0..20).map(speech).collect();
+    for frame in &frames {
+        rig.post(frame.clone());
+    }
+    let inbox = rig.plane.inbox();
+    let finishing = thread::spawn(move || rig.plane.finish(BOUND));
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Ok
+        }
+    );
+    for frame in frames {
+        assert_eq!(client.frame(), frame);
+    }
+    client.end();
+    assert_eq!(finishing.join().expect("finished"), Finished::Done);
+    assert!(matches!(inbox.post(speech_ended(1)), Err(Refused::Unposted)));
+}
+
+/// `finish` returns at its bound for a client that reads nothing.
+#[test]
+fn finish_returns_at_its_bound_for_a_client_that_reads_nothing() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.send(2, Request::SubscribeSpeech);
+    let text = "x".repeat(64 * 1024);
+    for index in 0..8 {
+        rig.post(Frame::Speech {
+            utterance: UtteranceId(index),
+            trace_id: verbatim_model::TraceId::mint(),
+            text: text.clone(),
+            event_observed_at_ms: None,
+            queued_at_ms: 0,
+        });
+    }
+    let started = std::time::Instant::now();
+    assert_eq!(
+        rig.plane.finish(Duration::from_millis(300)),
+        Finished::TimedOut
+    );
+    assert!(started.elapsed() < BOUND);
+    drop(client);
+}
+
+/// A second plane on a pipe one already holds fails to start.
+#[test]
+fn a_held_pipe_fails_the_start() {
+    let rig = Rig::new();
+    let error = ControlPlane::start_on(&rig.name, Box::new(|_| {}), Box::new(|| None))
+        .expect_err("the pipe is held");
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+}
+
+#[test]
+fn a_reply_is_not_posted_as_a_broadcast() {
+    let rig = Rig::new();
+    let refused = rig.plane.inbox().post(Frame::Reply {
+        to: 1,
+        payload: ReplyPayload::Ok,
+    });
+    assert!(matches!(refused, Err(Refused::NotBroadcast(_))));
+}

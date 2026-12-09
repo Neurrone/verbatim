@@ -39,6 +39,7 @@
 #![allow(unsafe_code)]
 
 pub mod client;
+pub mod plane;
 pub mod protocol;
 pub mod send_keys;
 pub mod server;
