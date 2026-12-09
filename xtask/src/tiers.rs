@@ -107,6 +107,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // or a crate's `faults` feature.
             "verbatim-faults",
             "verbatim-gui",
+            // The guardian: one Verbatim per session, Core started, judged
+            // and restarted.
+            "verbatim-guardian",
             "verbatim-ia2",
             "verbatim-input-windows",
             "verbatim-listener",

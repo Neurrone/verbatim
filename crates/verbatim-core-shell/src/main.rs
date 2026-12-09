@@ -1,9 +1,14 @@
 //! `verbatim-core-rewrite.exe`: the rewrite's Core, its reducer served by
 //! Core's shell (`books/dev/src/reference/crates/verbatim-core-shell.md`).
-//! It takes no argument. The main thread hands the run's clock on, sets up
-//! logging, reads `settings.toml` once, holds the processes the end-to-end
-//! harness names in `VERBATIM_IGNORE_PIDS`, prepares this launch's log
-//! folder, then spawns Core's thread and waits for it.
+//! It runs only under its guardian, which starts it with `--guardian`, the
+//! link's handles, and `--extensions-off` on its last restart
+//! (`docs/design/guardian.md`, section 1); started any other way it tells
+//! the user to run the guardian and ends. The main thread installs the
+//! panic hook, takes the link and installs the exception filter, hands the
+//! run's clock on, sets up logging, reads `settings.toml` once, holds the
+//! processes the end-to-end harness names in `VERBATIM_IGNORE_PIDS`,
+//! prepares this launch's log folder, then spawns Core's thread and waits
+//! for it.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -29,23 +34,50 @@ use std::process::ExitCode;
 
 use tracing_subscriber::EnvFilter;
 use verbatim_config::{ConfigStore, Settings};
-use verbatim_core_shell::harness::{self, Audio, ReadyEvent};
+use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{Start, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::System;
 use verbatim_model::peer::ProcessRun;
-use verbatim_model::peer::end::ReaderEnd;
+use verbatim_model::peer::end::CoreEnd;
 use verbatim_model::{DEFECT_TARGET, Pid};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::child::end_without_detach;
+use verbatim_process::guardian::page::{GuardianLink, LinkMiss, crash};
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::report_error;
 use verbatim_win32::process::{ProcessRead, read_process};
 
+/// The guardian's executable, which a user runs (`docs/design/guardian.md`,
+/// section 1), `verbatim-guardian.exe` while `verbatim-app` holds
+/// `verbatim.exe` (Claude, 2026-12-09).
+const GUARDIAN: &str = "verbatim-guardian";
+
 fn main() -> ExitCode {
-    install_panic_hook();
+    verbatim_core_shell::core_exit::install_panic_hook();
+    let arguments = Arguments::parse(std::env::args().skip(1));
+    #[expect(
+        unsafe_code,
+        reason = "the link's handles are taken once, before any thread starts"
+    )]
+    // SAFETY: the values are the handles the guardian made inheritable for
+    // this process alone; nothing else in it owns them, and this is the
+    // one take.
+    let link = unsafe { GuardianLink::take(arguments.guardian.as_deref()) };
+    let link = match link {
+        Ok(link) => link,
+        Err(LinkMiss::Missing) => {
+            report_error!("Verbatim's Core runs only under its guardian: run {GUARDIAN}.exe");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+        Err(miss) => {
+            report_error!("Verbatim's Core cannot take its guardian's link: {miss}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    };
+    crash::install_exception_filter();
     #[expect(
         unsafe_code,
         reason = "the environment is changed before any thread starts"
@@ -55,11 +87,11 @@ fn main() -> ExitCode {
     let handed = unsafe { verbatim_process::clock::hand_on() };
     if let Err(error) = handed {
         report_error!("Verbatim's Core cannot start: {error}");
-        return ExitCode::FAILURE;
+        end_without_detach(CoreEnd::StartFailed.code());
     }
     let Some(folder) = own_folder() else {
         report_error!("Verbatim's Core cannot find its own folder");
-        return ExitCode::FAILURE;
+        end_without_detach(CoreEnd::StartFailed.code());
     };
     let (settings, unread) = read_settings(&folder);
     let filter = init_tracing(settings.log_filter.as_deref());
@@ -83,7 +115,7 @@ fn main() -> ExitCode {
     }
     let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
         report_error!("Verbatim's Core cannot read its own process");
-        return ExitCode::FAILURE;
+        end_without_detach(CoreEnd::StartFailed.code());
     };
     let own = ProcessRun {
         pid: Pid(std::process::id()),
@@ -99,7 +131,7 @@ fn main() -> ExitCode {
         Ok(keys) => keys,
         Err(error) => {
             report_error!("Verbatim's Core cannot read its gestures: {error}");
-            return ExitCode::FAILURE;
+            end_without_detach(CoreEnd::StartFailed.code());
         }
     };
     let audio = match Audio::parse(std::env::var_os(harness::TEST_AUDIO)) {
@@ -107,9 +139,24 @@ fn main() -> ExitCode {
         Err(error) => {
             tracing::error!(%error, "Core cannot start");
             report_error!("Verbatim's Core cannot start: {error}");
-            end_without_detach(ReaderEnd::StartFailed.code());
+            end_without_detach(CoreEnd::StartFailed.code());
         }
     };
+    let fault = match Fault::parse(std::env::var_os(harness::TEST_FAULT)) {
+        Ok(fault) => fault,
+        Err(error) => {
+            tracing::error!(%error, "Core cannot start");
+            report_error!("Verbatim's Core cannot start: {error}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    };
+    if arguments.extensions_off {
+        // The breaker's last restart (`docs/design/guardian.md`, section 8):
+        // the rewrite has no extension host yet, so there is nothing to
+        // leave off.
+        tracing::warn!("started without extensions, the restart breaker's last restart");
+    }
+    let pipe = harness::control_pipe(std::env::var_os(harness::CONTROL_PIPE));
     let record = harness::record_audio(std::env::var_os(harness::RECORD_AUDIO));
     let ready = ReadyEvent::parse(std::env::var_os(harness::READY_EVENT));
     let speech = SpeechStart::new(&settings, &folder, (audio, record));
@@ -119,15 +166,16 @@ fn main() -> ExitCode {
         ignored,
         own,
         (keys, speech, ready),
+        (link, pipe.clone(), fault),
     );
     let core = std::thread::Builder::new()
-        .name("verbatim-core".to_owned())
+        .name(verbatim_core_shell::core_exit::CORE_THREAD.to_owned())
         .spawn(move || run_core(start, System));
     let ended = match core {
         Ok(core) => core.join(),
         Err(error) => {
             tracing::error!(%error, "Core's thread could not start");
-            return ExitCode::FAILURE;
+            end_without_detach(CoreEnd::Defect.code());
         }
     };
     match ended {
@@ -138,23 +186,48 @@ fn main() -> ExitCode {
         // a start that failed, so that the harness's ready wait sees it
         // (`docs/design/guardian.md`).
         Ok(Err(Unstarted::ControlPipe(error))) => {
-            let pipe = verbatim_control::protocol::PIPE_NAME;
             tracing::error!(%error, pipe, "Core could not serve its control pipe; the process ends");
             report_error!("Core could not serve its control pipe {pipe}: {error}");
-            end_without_detach(ReaderEnd::StartFailed.code());
+            end_without_detach(CoreEnd::StartFailed.code());
         }
         Ok(Err(Unstarted::Other(error))) => {
             tracing::error!(target: DEFECT_TARGET, %error, "Core could not start; the process ends");
             report_error!("Core could not start: {error}");
-            end_without_detach(ReaderEnd::Defect.code());
+            end_without_detach(CoreEnd::Defect.code());
         }
         Ok(Ok(never)) => match never {},
-        // The panic hook ends the process before a panic unwinds, so a
-        // panic's payload never reaches here but from a thread the hook
-        // passes over.
-        Err(panic) => tracing::error!(target: DEFECT_TARGET, ?panic, "Core's thread panicked"),
+        // A panic on Core's thread before its loop, which the panic hook
+        // has logged and handed to the guardian's snapshot.
+        Err(payload) => {
+            drop(payload);
+            end_without_detach(CoreEnd::Panicked.code())
+        }
     }
-    ExitCode::FAILURE
+}
+
+/// Core's command line.
+#[derive(Debug, Default)]
+struct Arguments {
+    /// `--guardian`'s value.
+    guardian: Option<String>,
+    /// `--extensions-off`.
+    extensions_off: bool,
+}
+
+impl Arguments {
+    /// Parses the arguments; one Core does not know is logged once logging
+    /// is up and passed over.
+    fn parse(mut arguments: impl Iterator<Item = String>) -> Self {
+        let mut parsed = Self::default();
+        while let Some(argument) = arguments.next() {
+            match argument.as_str() {
+                "--guardian" => parsed.guardian = arguments.next(),
+                "--extensions-off" => parsed.extensions_off = true,
+                other => report_error!("Verbatim's Core passes over the argument {other:?}"),
+            }
+        }
+        parsed
+    }
 }
 
 /// The folder Core's executable is in, beside which the readers are, and
@@ -206,23 +279,4 @@ fn init_tracing(configured: Option<&str>) -> String {
         tracing::warn!(source, malformed, %error, "a log filter does not parse; it is passed over");
     }
     text
-}
-
-/// Ends the process at a panic on one of Core's threads (its main thread,
-/// Core's thread, the shell I/O thread and the launch threads, each named
-/// `verbatim-…`), logging it first, with a reader's panic code, before any
-/// unwinding.
-fn install_panic_hook() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let thread = std::thread::current();
-        let name = thread.name().unwrap_or("");
-        if name == "main" || name.starts_with("verbatim-") {
-            tracing::error!(target: DEFECT_TARGET, thread = name, %info,
-                "a thread of Core's panicked; the process ends");
-            report_error!("{name} panicked: {info}");
-            end_without_detach(ReaderEnd::Panicked.code());
-        }
-        default(info);
-    }));
 }

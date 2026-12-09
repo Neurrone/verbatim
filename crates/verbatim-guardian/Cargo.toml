@@ -1,0 +1,29 @@
+[package]
+name = "verbatim-guardian"
+description = "Verbatim's guardian: the single instance, the end of the session, and starting, watching and restarting the rewrite's Core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[package.metadata.verbatim]
+runs = ["verbatim-core-rewrite"]
+
+[[bin]]
+name = "verbatim-guardian"
+path = "src/main.rs"
+
+[dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
+verbatim-i18n.workspace = true
+verbatim-model.workspace = true
+verbatim-process.workspace = true
+verbatim-win32.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-control.workspace = true
+
+[lints]
+workspace = true

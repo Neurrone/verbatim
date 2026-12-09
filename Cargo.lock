@@ -2113,6 +2113,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-guardian"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
+ "verbatim-control",
+ "verbatim-i18n",
+ "verbatim-model",
+ "verbatim-process",
+ "verbatim-win32",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-gui"
 version = "0.1.0"
 dependencies = [

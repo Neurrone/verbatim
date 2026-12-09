@@ -160,6 +160,14 @@ impl Exiting {
     pub const fn new(process: OwnedHandle) -> Self {
         Self(process)
     }
+
+    /// Waits on `event`, an event's handle with `SYNCHRONIZE` access, as
+    /// Core waits on its guardian's stop events: the pool's wait is the
+    /// same for a process's exit and an event's set.
+    #[must_use]
+    pub const fn event(event: OwnedHandle) -> Self {
+        Self(event)
+    }
 }
 
 /// What a run of a program was found to be, read on one handle

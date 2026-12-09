@@ -469,6 +469,16 @@ margin of a second, and a compile-time assertion states each nesting.
   is abandoned and the focus lost; no read has a time budget or bound of
   Verbatim's own within it.
 
+Core and its guardian share three more from `peer::end`:
+`SHUTDOWN_LIMIT`, 21 seconds, how long an ending reader has to exit
+after its pipe to Core is closed, Core's for a child it closes and the
+guardian's for a dead Core's generation; `TERMINATED_BOUND`, 2 seconds,
+how long an ended process has to exit before it is dropped; and Core's
+exit codes: `CoreEnd`, each deliberate end with its fixed code,
+`ENDED_BY_GUARDIAN`, and `CoreExit`, an exit code parsed once into
+Core's own end, the guardian's, a crash's `NTSTATUS`, or an unknown or
+unread code.
+
 ## The wire protocol
 
 `protocol` holds the messages between verbatim.exe and its children, the

@@ -1,0 +1,167 @@
+//! `verbatim-guardian.exe`: Verbatim's guardian (`docs/design/guardian.md`).
+//! It holds the session's single instance, starts the rewrite's Core
+//! (`verbatim-core-rewrite.exe`, beside it) in a kill-on-close generation
+//! job, judges Core's exits and hangs, restarts it under the restart
+//! breaker, writes Core's dumps from outside, and follows the end of the
+//! session. It takes `--judge-steps`, which turns on the step-limit
+//! judgement of Core's thread.
+//!
+//! It is `verbatim-guardian.exe` while `verbatim-app` builds
+//! `verbatim.exe` (Claude, 2026-12-09); its image check compares the
+//! launch's own path, so the name changes nothing in its rules.
+
+#![deny(unsafe_code)]
+
+mod launch;
+mod logic;
+mod run;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use tracing_subscriber::EnvFilter;
+use verbatim_process::guardian::pipe::instance_name;
+use verbatim_process::guardian::window::{keep_error_reporting_away, on_console_close};
+use verbatim_process::report_error;
+
+use crate::launch::{Launch, LaunchEnd};
+use crate::run::{Flag, Options, clear_flag, raise_flag};
+
+/// Core's executable, beside the guardian's.
+const CORE: &str = "verbatim-core-rewrite.exe";
+
+/// The environment variable that leaves the screen reader flag alone, for
+/// the guardian's tests, which must not change it while the user may run
+/// another screen reader.
+const LEAVE_FLAG: &str = "VERBATIM_GUARDIAN_LEAVE_FLAG";
+
+/// A debug build's suffix to the instance pipe's name, so that a test's
+/// guardian holds an instance of its own beside a running Verbatim; a
+/// release build reads none.
+const TEST_INSTANCE: &str = "VERBATIM_GUARDIAN_TEST_INSTANCE";
+
+/// A debug build's folder for Core's dumps, in place of `dumps` beside the
+/// executable, for a test that reads them; a release build reads none.
+const TEST_DUMPS: &str = "VERBATIM_GUARDIAN_TEST_DUMPS";
+
+/// A debug build's value of the variable `name`, which a release build
+/// never reads.
+fn test_setting(name: &str) -> Option<std::ffi::OsString> {
+    if cfg!(debug_assertions) {
+        std::env::var_os(name).filter(|value| !value.is_empty())
+    } else {
+        None
+    }
+}
+
+fn main() -> ExitCode {
+    #[expect(
+        unsafe_code,
+        reason = "the environment is changed before any thread starts"
+    )]
+    // SAFETY: first thing in `main`, before any thread starts: the
+    // guardian, Core and every child share one clock offset.
+    let handed = unsafe { verbatim_process::clock::hand_on() };
+    if let Err(error) = handed {
+        report_error!("Verbatim cannot start: {error}");
+        return ExitCode::FAILURE;
+    }
+    init_tracing();
+    let mut judge_steps = false;
+    for argument in std::env::args().skip(1) {
+        match argument.as_str() {
+            "--judge-steps" => judge_steps = true,
+            other => tracing::warn!(
+                argument = other,
+                "an argument the guardian does not know is passed over"
+            ),
+        }
+    }
+    if let Err(refusal) = check_interactive_session() {
+        tracing::error!(refusal, "Verbatim cannot start");
+        report_error!("Verbatim cannot start: {refusal}");
+        return ExitCode::FAILURE;
+    }
+    let Ok(own) = std::env::current_exe() else {
+        report_error!("Verbatim cannot find its own executable");
+        return ExitCode::FAILURE;
+    };
+    let Some(folder) = own.parent().map(std::path::Path::to_path_buf) else {
+        report_error!("Verbatim cannot find its own folder");
+        return ExitCode::FAILURE;
+    };
+    let name = match instance_name() {
+        Ok(name) => match test_setting(TEST_INSTANCE) {
+            Some(suffix) => format!("{name}-{}", suffix.display()),
+            None => name,
+        },
+        Err(error) => {
+            tracing::error!(%error, "the instance pipe's name could not be read");
+            return ExitCode::FAILURE;
+        }
+    };
+    let pipe = match launch::launch(&name, &own) {
+        Launch::Guardian(pipe) => pipe,
+        Launch::Exit(LaunchEnd::Declined) => return ExitCode::SUCCESS,
+        Launch::Exit(LaunchEnd::Failed) => return ExitCode::FAILURE,
+    };
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        judge_steps,
+        "Verbatim's guardian starting"
+    );
+    keep_error_reporting_away();
+    let flag = if std::env::var_os(LEAVE_FLAG).is_some() {
+        Flag::Leave
+    } else {
+        Flag::Raise
+    };
+    raise_flag(flag);
+    if let Err(error) = on_console_close(clear_flag) {
+        tracing::warn!(%error, "the console's close cannot clear the screen reader flag");
+    }
+    let options = Options {
+        core: folder.join(CORE),
+        dumps: test_setting(TEST_DUMPS).map_or_else(|| folder.join("dumps"), PathBuf::from),
+        judge_steps,
+    };
+    let ended = run::run(pipe, options);
+    clear_flag();
+    match ended {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(%error, "the guardian failed; Verbatim exits");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Logs to standard error, which Core inherits, under `RUST_LOG` or
+/// `info`.
+fn init_tracing() {
+    let filter = std::env::var("RUST_LOG")
+        .ok()
+        .and_then(|text| EnvFilter::try_new(text).ok())
+        .unwrap_or_else(|| EnvFilter::new("info"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .log_internal_errors(false)
+        .init();
+}
+
+/// Refuses a session no screen reader can work in, as `verbatim-app`
+/// does: one whose window station is not interactive.
+fn check_interactive_session() -> Result<(), String> {
+    let session = verbatim_process::session::current()
+        .map_err(|error| format!("could not read this process's session: {error}"))?;
+    if session.interactive_window_station {
+        Ok(())
+    } else {
+        Err(format!(
+            "this process's window station is not interactive (session {}), so no screen reader can work here. It was probably started from a non-interactive context such as WinRM, PowerShell Direct, or a service, rather than from the signed-in user's desktop.",
+            session.id
+        ))
+    }
+}

@@ -38,8 +38,16 @@ crates/verbatim-core-rewrite/src/machinery/queue.rs 1
 # reason: the reducer and a job's context share Core's records on one
 # thread, taking turns, since a job's calls that act at once need them.
 crates/verbatim-core-rewrite/src/machinery/reducer.rs 1
+# reason: the panic hook is called with nothing of its caller's, so Core's
+# inbox, set once at the start, is how another thread's panic asks Core's
+# thread to end the process.
+crates/verbatim-core-shell/src/core_exit.rs 1
 crates/verbatim-core/src/batch.rs 2
 crates/verbatim-core/src/event_queue/driver.rs 3
+# reason: the console-close handler runs on a thread Windows starts, with
+# nothing of the guardian's, and must clear the screen reader flag only if
+# the guardian raised it.
+crates/verbatim-guardian/src/run.rs 1
 crates/verbatim-gui/src/lib.rs 8
 crates/verbatim-i18n/src/lib.rs 1
 crates/verbatim-ia2/src/dialog.rs 4
@@ -69,6 +77,16 @@ crates/verbatim-outpost/src/outpost/uia_object.rs 3
 crates/verbatim-outpost/src/outpost/worker.rs 1
 crates/verbatim-outpost/src/text/uia.rs 1
 crates/verbatim-process/src/clock.rs 1
+# reason: the Core page is memory shared between Core and its guardian, the
+# busy stamp and crash record its design names (docs/design/guardian.md,
+# section 4); the panic hook and the exception filter are called with
+# nothing of their caller's, so the link and the one claim are set once.
+crates/verbatim-process/src/guardian/page.rs 8
+# reason: the window procedure and the console-close handler are called by
+# Windows with nothing of the guardian's, so the session messages they turn
+# into values, and the handlers, are handed over through thread-local and
+# once-set values.
+crates/verbatim-process/src/guardian/window.rs 3
 crates/verbatim-process/src/overlapped.rs 1
 crates/verbatim-process/src/port_queue.rs 3
 crates/verbatim-process/src/transport.rs 1

@@ -228,6 +228,38 @@ has been sent every end first. At `Effect::Exit` Core's thread finishes
 the plane, which writes every frame posted before it, then the process
 ends.
 
+## Under the guardian
+
+Core runs only under [verbatim-guardian](verbatim-guardian.md)
+([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)).
+
+- The main thread installs the panic hook first (`core_exit`), then takes
+  the link `--guardian` names (`GuardianLink`), and `--extensions-off`.
+  Without the link it reports that Core runs only under its guardian and
+  ends with `StartFailed`'s code; so does every failure before Core's
+  thread runs. It installs the unhandled-exception filter, and reads
+  `VERBATIM_CONTROL_PIPE`, which names the control pipe in place of the
+  default, and, in a debug build only, `VERBATIM_TEST_FAULT`
+  (`harness::Fault`: `panic-core`, `panic-thread`, `crash`, `fast-fail`
+  or `hang`, injected as Core's first wait returns; a release build refuses the
+  variable).
+- Core's thread writes the busy stamp: idle before each wait of its port,
+  busy after it, so the guardian reads a turn that does not end as one
+  value that does not change. It sets `started` just before its first
+  turn (`CoreShell::mark_started`).
+- The guardian's two stop events are waited on Windows' thread pool
+  (`watch_stops`), whose callback posts `Item::Stop` to Core's inbox;
+  Core's thread stops the keyboard hook and steps a quit. Core's exit
+  sets `exiting` before it ends with `Stopped`'s code.
+- A panic: on the hook's thread the process ends at once with
+  `Panicked`'s code. On any other thread the hook first asks the guardian
+  for a snapshot through the crash record (`handshake`) and waits for it;
+  a thread other than Core's then posts `Item::ReleaseHeldKeys` and parks,
+  and Core's thread ends the process with `Panicked`'s code at its turn;
+  on Core's thread the unwind ends it so. A native exception runs the
+  same handshake from the exception filter and ends the process with the
+  exception's code; a second crashing thread parks.
+
 ## The resource table
 
 `table::Table` holds each launched child's writer, its `Kept` (job,
@@ -274,10 +306,8 @@ tested without processes.
 - `Speech` frames carry no event observation time until logging and
   latency's build.
 
-- Until the guardian: Core runs as the root of its run, with no Core page,
-  so its busy stamp is not written; a crash of Core is not restarted; and
-  the children are in no generation job, so a reader stuck in a call
-  outlives Core until its call returns.
+- No key is held, since no hook view is published, so releasing held
+  keys at a panic only ends the process.
 - No child gets a trace ring section yet: the trace's item adds it to the
   launch.
 

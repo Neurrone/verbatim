@@ -96,6 +96,104 @@ pub fn record_audio(value: Option<OsString>) -> Option<PathBuf> {
     value.filter(|path| !path.is_empty()).map(PathBuf::from)
 }
 
+/// The control pipe Core serves, in place of
+/// `verbatim_control::protocol::PIPE_NAME`, so that a test's Core serves a
+/// pipe of its own beside a running Verbatim.
+pub const CONTROL_PIPE: &str = "VERBATIM_CONTROL_PIPE";
+
+/// The pipe to serve: [`CONTROL_PIPE`]'s value when it names one, else the
+/// well-known pipe.
+#[must_use]
+pub fn control_pipe(value: Option<OsString>) -> String {
+    match value.map(OsString::into_string) {
+        Some(Ok(name)) if !name.is_empty() => name,
+        Some(Ok(_)) | None => verbatim_control::protocol::PIPE_NAME.to_owned(),
+        Some(Err(value)) => {
+            tracing::warn!(
+                ?value,
+                "{CONTROL_PIPE} is not Unicode; the well-known pipe is served"
+            );
+            verbatim_control::protocol::PIPE_NAME.to_owned()
+        }
+    }
+}
+
+/// A fault a debug build's Core injects as its first wait returns, for the
+/// guardian's tests of each way Core ends (`docs/design/guardian.md`,
+/// section 11); a release build reads no fault.
+pub const TEST_FAULT: &str = "VERBATIM_TEST_FAULT";
+
+/// A fault Core injects as its first wait returns, so that a hang starts
+/// from idle and its stamp is the one that wait set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// None.
+    None,
+    /// A panic on Core's thread: `panic-core`.
+    PanicCore,
+    /// A panic on another thread of Core's: `panic-thread`.
+    PanicThread,
+    /// An access violation on Core's thread: `crash`.
+    Crash,
+    /// A fast fail, as a double panic's abort: `fast-fail`.
+    FastFail,
+    /// Core's thread stuck in its turn: `hang`.
+    Hang,
+}
+
+impl Fault {
+    /// Parses [`TEST_FAULT`]; a release build reads none.
+    ///
+    /// # Errors
+    ///
+    /// A value no fault has, a harness's mistake, which ends Core's start.
+    pub fn parse(value: Option<OsString>) -> Result<Self, String> {
+        let Some(value) = value else {
+            return Ok(Self::None);
+        };
+        if !cfg!(debug_assertions) {
+            return Err(format!("{TEST_FAULT} is read only by a debug build"));
+        }
+        Ok(match value.to_str() {
+            Some("panic-core") => Self::PanicCore,
+            Some("panic-thread") => Self::PanicThread,
+            Some("crash") => Self::Crash,
+            Some("fast-fail") => Self::FastFail,
+            Some("hang") => Self::Hang,
+            _ => {
+                return Err(format!(
+                    "{TEST_FAULT} is \"{}\"; no fault has it",
+                    value.display()
+                ));
+            }
+        })
+    }
+
+    /// Injects the fault, on Core's thread.
+    ///
+    /// # Panics
+    ///
+    /// At `panic-core`, the fault itself.
+    #[expect(clippy::panic, reason = "the injected panic is the fault itself")]
+    pub fn inject(self) {
+        match self {
+            Self::None => {}
+            Self::PanicCore => panic!("the injected fault panic-core"),
+            Self::PanicThread => {
+                let spawned = std::thread::Builder::new()
+                    .name("verbatim-fault".to_owned())
+                    .spawn(|| panic!("the injected fault panic-thread"));
+                if let Err(error) = spawned {
+                    tracing::error!(%error, "the faulting thread could not start");
+                }
+            }
+            Self::Crash => verbatim_process::guardian::page::crash::raise_access_violation(),
+            Self::FastFail => std::process::abort(),
+            Self::Hang => verbatim_process::guardian::page::crash::park_forever(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
