@@ -35,7 +35,7 @@ use uia_facts_support::provider::Provider;
 use uia_facts_support::report::{Report, deterministic, runs};
 use uia_facts_support::role::{self, Role};
 use uia_facts_support::{exit_now, uia};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL};
 
 /// The desktop the console host runs on.
@@ -62,8 +62,11 @@ fn probes(hwnd: isize) -> String {
     let raw = match verbatim_uia::raw_probe(hwnd) {
         verbatim_uia::RawProbe::Provider => "0x10000".to_owned(),
         verbatim_uia::RawProbe::Answered(answer) => format!("{answer:#x}"),
+        // Windows refuses a window of a higher integrity level.
+        verbatim_uia::RawProbe::Failed(code) if code == ERROR_ACCESS_DENIED.0 => {
+            "AccessDenied".to_owned()
+        }
         other @ (verbatim_uia::RawProbe::TimedOut
-        | verbatim_uia::RawProbe::AccessDenied
         | verbatim_uia::RawProbe::Gone
         | verbatim_uia::RawProbe::Failed(_)
         | verbatim_uia::RawProbe::Abandoned) => format!("{other:?}"),
