@@ -2,7 +2,7 @@
 //! current format (Claude, 2026-12-04). `cargo xtask worlds` runs it alone,
 //! and `cargo xtask worlds --convert` first carries every world of the
 //! format before the current one into it, once, as the corpus ruling asks
-//! (`docs/design/rewrite/design.md`, "World capture"; Dickson, 2026-11-28).
+//! (`docs/design/rewrite/design.md`, "Run recording"; Dickson, 2026-11-28).
 
 use std::fs::File;
 use std::io::Read;

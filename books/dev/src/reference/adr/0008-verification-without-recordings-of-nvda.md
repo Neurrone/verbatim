@@ -60,4 +60,4 @@ Live NVDA as the reference, and Verbatim's own recordings for replay (Dickson, 2
 - There is no record of NVDA's calls, so whether Verbatim reads what NVDA reads is judged from NVDA's source.
 - An edge case NVDA handles is found only where a scenario exercises it, through a difference in speech.
 - The reference comes from one live run, so an application's variation between runs can show as a difference.
-- When Verbatim's code asks something its recording holds no answer to, the scenario is recorded again live ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md), "World capture").
+- When Verbatim's code asks something its recording holds no answer to, the scenario is recorded again live ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md), "Run recording").

@@ -141,6 +141,9 @@ captures and troubleshooting.
   - [protocol.md](design/protocol.md) — the skeleton phase: the messages between
     Core and the listener and outposts with no supervisor process, each child's
     states, programs named by their run, and how a child starts and ends.
+  - [recording.md](design/recording.md) — the skeleton phase: Verbatim's
+    recording of its own runs at two levels, the recording process that
+    finalizes, seals and makes the video, and the replay over a recording.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal

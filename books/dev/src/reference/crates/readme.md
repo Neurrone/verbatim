@@ -67,8 +67,11 @@ changed crate's own guide leaves those claims stale.
   reducer, each input and its effects on one line (`cargo xtask replay`).
 - [verbatim-world](verbatim-world.md) — the world server: accessibility
   reads answered from a recorded world, to Rust and through C.
-- [verbatim-capture](verbatim-capture.md) — world capture: what is read of
-  Windows and the applications at each event, and the recorder.
+- [verbatim-capture](verbatim-capture.md) — the separate recorder: what it reads of
+  Windows and the applications at each event beside another screen reader.
+- [verbatim-recording](verbatim-recording.md) — the run recording, Verbatim's
+  recording of its own runs: its format, stamps, recorder, loader, finalizing
+  and sealing.
 - [verbatim-scenario](verbatim-scenario.md) — the scenario file, the speech
   files beside it, and their checks.
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
