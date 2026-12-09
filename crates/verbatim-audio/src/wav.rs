@@ -138,7 +138,11 @@ fn write_blocks(writer: &mut Writer, started: &Receiver<Rings>, dropped: &Atomic
         if blocks.is_abandoned() && blocks.is_empty() {
             return;
         }
-        wake.wait();
+        if let Err(error) = wake.wait() {
+            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+                path = %writer.path.display(), "the recording's wait failed; it stops");
+            return;
+        }
     }
 }
 

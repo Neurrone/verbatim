@@ -52,7 +52,7 @@ use verbatim_audio::{
     Signal, Waker,
 };
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
-use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE};
+use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient,
@@ -90,6 +90,16 @@ const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32.cast_signed());
 /// clears ([`open_failure`]).
 const OPEN_RETRY: Duration = Duration::from_secs(1);
 
+/// A wait's `result`: any but `WAIT_FAILED` is one that ended, by an event
+/// or the time; `WAIT_FAILED` is the error Windows gives, which only a
+/// handle that is not a live event's causes.
+fn waited(context: &str, result: WAIT_EVENT) -> Result<(), AudioError> {
+    if result == WAIT_FAILED {
+        return Err(device_error(context, &windows::core::Error::from_thread()));
+    }
+    Ok(())
+}
+
 fn device_error(context: &str, error: &windows::core::Error) -> AudioError {
     AudioError::Device(format!("{context}: {error}"))
 }
@@ -125,9 +135,11 @@ impl Signal for Event {
         }
     }
 
-    fn wait(&self) {
+    fn wait(&self) -> Result<(), AudioError> {
         // SAFETY: waiting on an event this object owns.
-        let _ = unsafe { WaitForSingleObject(self.raw(), INFINITE) };
+        waited("wait for an event", unsafe {
+            WaitForSingleObject(self.raw(), INFINITE)
+        })
     }
 }
 
@@ -710,28 +722,29 @@ impl AudioDevice for WasapiDevice {
         })
     }
 
-    fn wait(&mut self, timeout: Duration) {
+    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
         // A notification that asks for a reopen signals `wake` from its
         // callback; a failure retried at a deadline ends the wait by then.
         let timeout = self.notices.wait_limit(timeout);
         let timeout_ms = u32::try_from(timeout.as_millis()).unwrap_or(INFINITE);
         // Each wait is on event handles this device owns.
-        match &self.stream {
+        let result = match &self.stream {
             Some(stream) if stream.running => {
                 // SAFETY: as above.
-                let _ = unsafe {
+                unsafe {
                     WaitForMultipleObjects(
                         &[stream.event.raw(), self.events.wake.raw()],
                         false,
                         timeout_ms,
                     )
-                };
+                }
             }
             Some(_) | None => {
                 // SAFETY: as above.
-                let _ = unsafe { WaitForSingleObject(self.events.wake.raw(), timeout_ms) };
+                unsafe { WaitForSingleObject(self.events.wake.raw(), timeout_ms) }
             }
-        }
+        };
+        waited("wait on the device", result)
     }
 
     fn needs_reopen(&self) -> bool {
@@ -749,5 +762,22 @@ mod tests {
     fn an_open_that_finds_the_device_invalidated_is_tried_again_at_the_deadline() {
         let error = windows::core::Error::from_hresult(AUDCLNT_E_DEVICE_INVALIDATED);
         assert_eq!(open_failure(&error), Evidence::Deadline);
+    }
+
+    /// A wait on a handle that is no event fails, and is an error; a wait
+    /// on a live event that times out is not.
+    #[test]
+    fn a_failed_wait_is_an_error_and_a_timed_out_one_is_not() {
+        // SAFETY: a null handle is never waitable; Windows answers
+        // `WAIT_FAILED` and touches nothing.
+        let failed = unsafe { WaitForSingleObject(HANDLE::default(), 0) };
+        assert!(matches!(
+            waited("wait on no handle", failed),
+            Err(AudioError::Device(_))
+        ));
+        let event = Event::new().expect("an event");
+        // SAFETY: waiting on an event this test owns.
+        let timed_out = unsafe { WaitForSingleObject(event.raw(), 0) };
+        assert!(waited("wait on an unset event", timed_out).is_ok());
     }
 }

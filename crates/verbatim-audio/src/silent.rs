@@ -164,7 +164,8 @@ impl AudioDevice for SilentDevice {
         self.queued = 0.0;
     }
 
-    fn wait(&mut self, timeout: Duration) {
+    /// Never fails.
+    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
         let timeout = if self.is_playing() {
             timeout.min(PERIOD)
         } else {
@@ -176,6 +177,7 @@ impl AudioDevice for SilentDevice {
             .wait_timeout_while(guard, timeout, |woken| !*woken)
             .unwrap_or_else(PoisonError::into_inner);
         *woken = false;
+        Ok(())
     }
 }
 

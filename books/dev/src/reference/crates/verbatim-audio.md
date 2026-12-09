@@ -30,7 +30,10 @@ Public API:
   after which the mixer plays silence until `needs_reopen` asks,
   `queued_frames` (written but not yet played), `write`, `start`, `stop`
   (which discards everything queued), `wait` (until frames play, the
-  waker is called, or a timeout passes), `needs_reopen` (for
+  waker is called, or a timeout passes; an error when the wait itself
+  fails, which only a handle that is no live event's causes: a defect,
+  logged, on which the audio thread stops the mixer as at shutdown
+  rather than spin), `needs_reopen` (for
   example after the system's default device changed, or a device became
   available after an open failed; defaults to `false`), `refuse` (the
   mixer cannot play the format the device opened in: the device stops and
@@ -45,7 +48,11 @@ Public API:
   plays; defaults to `false`).
 - `Signal` — an auto-reset event, `set` from any thread and `wait`ed on
   by one; a set made while nobody waits stays until the next wait, so a
-  wake is never lost. `CondvarSignal` is the portable one, over a mutex
+  wake is never lost. A failed wait is an error, a defect each waiter
+  logs before it stops rather than spin: the delivery thread ends, so no
+  listener hears of playback again; a producer waiting for room stops as
+  if the mixer had; the WAV tap's writer ends its recording.
+  `CondvarSignal` is the portable one, over a mutex
   and a condition variable, for the silent device and test devices; the
   WASAPI device makes Windows events.
 - `DeviceNotice` and `DeviceNotices` — the system's notifications about

@@ -124,7 +124,13 @@ pub trait Signal: Send + Sync {
     fn set(&self);
 
     /// Waits until the event is set, and resets it.
-    fn wait(&self);
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::Device`] when the wait fails, which only a handle
+    /// that is not a live event's does: a defect, which ends the waiting
+    /// thread's work rather than letting it spin.
+    fn wait(&self) -> Result<(), AudioError>;
 }
 
 /// A [`Signal`] over a mutex and a condition variable, for devices without
@@ -141,13 +147,15 @@ impl Signal for CondvarSignal {
         self.changed.notify_one();
     }
 
-    fn wait(&self) {
+    /// Never fails.
+    fn wait(&self) -> Result<(), AudioError> {
         let set = self.set.lock().unwrap_or_else(PoisonError::into_inner);
         let mut set = self
             .changed
             .wait_while(set, |set| !*set)
             .unwrap_or_else(PoisonError::into_inner);
         *set = false;
+        Ok(())
     }
 }
 
@@ -231,7 +239,13 @@ pub trait AudioDevice {
 
     /// Blocks until the device has played some frames, its
     /// [`DeviceEvents::waker`] is called, or `timeout` passes.
-    fn wait(&mut self, timeout: Duration);
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::Device`] when the wait itself fails, which only a
+    /// handle that is not a live event's does: a defect, on which the
+    /// mixer stops as at shutdown rather than spin.
+    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError>;
 
     /// Whether the device asks to be reopened, for example because the
     /// system's default output device changed, or because a device became

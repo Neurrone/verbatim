@@ -61,7 +61,9 @@ impl AudioDevice for Drained {
 
     fn stop(&mut self) {}
 
-    fn wait(&mut self, _timeout: Duration) {}
+    fn wait(&mut self, _timeout: Duration) -> Result<(), AudioError> {
+        Ok(())
+    }
 }
 
 #[test]

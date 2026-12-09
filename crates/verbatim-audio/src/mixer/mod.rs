@@ -198,11 +198,18 @@ pub(crate) struct SourceShared {
 
 impl SourceShared {
     /// A producer's wait for room: on the room event, until the audio
-    /// thread sets it.
-    fn wait_for_room(&self) {
+    /// thread sets it. `Break` when the wait failed, which only an event
+    /// handle that is not live causes: logged as a defect, and the
+    /// producer stops as if the mixer had, rather than spinning.
+    fn wait_for_room(&self) -> ControlFlow<()> {
         #[cfg(feature = "faults")]
         self.room_waits.begin();
-        self.room.wait();
+        if let Err(error) = self.room.wait() {
+            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+                "a wait for room in the mixer failed; the producer stops");
+            return ControlFlow::Break(());
+        }
+        ControlFlow::Continue(())
     }
 }
 
@@ -530,11 +537,21 @@ fn audio_loop(
 }
 
 /// The audio thread: passes, each followed by a wait on the device, the
-/// recovery path when the device fails, and shutdown.
+/// recovery path when the device fails, and shutdown. A failed wait, which
+/// only an event handle that is not live causes, is logged as a defect and
+/// stops the mixer as at shutdown, rather than spinning.
 fn audio_thread(mut audio: AudioLoop, device: &mut Fallback, tap_signal: &Arc<dyn Signal>) {
     loop {
         match audio.pass(device) {
-            Pass::Wait(timeout) => device.wait(timeout),
+            Pass::Wait(timeout) => {
+                if let Err(error) = device.wait(timeout) {
+                    tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+                        "the audio thread's wait failed; the mixer stops");
+                    audio.shared.shutdown.store(true, Ordering::Release);
+                    recover::shut_down(&mut audio, device);
+                    return;
+                }
+            }
             Pass::Recover(error) => recover::recover(&mut audio, device, tap_signal, error),
             Pass::Shutdown => {
                 recover::shut_down(&mut audio, device);
@@ -726,7 +743,7 @@ impl Lane {
                 Err(Refused::Stopped) => return ControlFlow::Break(()),
                 Err(Refused::Full(back)) => {
                     record = back;
-                    self.source.wait_for_room();
+                    self.source.wait_for_room()?;
                 }
             }
         }
@@ -883,7 +900,7 @@ impl SpeechLane {
             // The lane's free records, in frames, a block to each.
             let ring = count_u64(self.lane.records.slots()).saturating_mul(per_block);
             if room.min(ring) < wanted || self.lane.records.is_full() {
-                self.lane.source.wait_for_room();
+                self.lane.source.wait_for_room()?;
                 continue;
             }
             let take = room.min(ring).min(left);
