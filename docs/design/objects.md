@@ -35,7 +35,7 @@ Option A, no new step: Core ports `_findSimpleNext` and classifies; each tree mo
 
 Option B, a new step `SimpleRelated { subject, relation: Parent | Next | Previous | FirstChild | LastChild, content: Matcher, unavailable: Matcher, nodes, set }`, answering `Found(NodeRead) | Edge | Cut` (a cut walk must not be said as "No next"). One crossing. Needs the matcher form for blank strings, moves the walk's judging into the reader, and as a remote program costs about 100 instructions a node, so at most about 100 nodes per 10,000.
 
-Option A was chosen by the design rule that a mechanism is added only after a measurement shows the simpler one misses a budget; B only if the capture below shows a layout-heavy tree (File Explorer, Settings) taking more crossings than a budget allows. `Related` should not gain a filter parameter, since a filter with `ControllerFor` or `FirstSelectedItem` would be an invalid combination and its answer cannot say "cut".
+Option A was chosen by the design rule that a mechanism is added only after a measurement shows the simpler one misses a budget; B only if a measurement shows a layout-heavy tree (File Explorer, Settings) taking more crossings than a budget allows. `Related` should not gain a filter parameter, since a filter with `ControllerFor` or `FirstSelectedItem` would be an invalid combination and its answer cannot say "cut".
 
 ## Decisions
 
@@ -44,9 +44,6 @@ Option A was chosen by the design rule that a mechanism is added only after a me
 - `simpleReviewMode` and `followFocus` join the settings file with NVDA's names when the review row builds them (Dickson, 2026-12-09).
 - No new waiting request, queue hook or process placement: Core's reducer runs the navigator commands as event-queue jobs. The navigator below the lock screen rides on the pending lock-screen placement.
 
-## Captures needed before the build
+## Evidence
 
-None exist: no object-navigation trace or recording is in `experiments/`, `crates/verbatim-core/tests/fixtures/recordings/` or `experiments/nvda-beside-the-recorder/` (caret, review line, Explorer focus, terminal only). `tools/nvda-headless/` has no readme. Needed, through `trace.py` and the patched NVDA copy:
-
-- NVDA's numpad 8, 4, 6, 2, 3 and 9, with simple review on and off, in a Win32 dialog (MSAA window roots, group boxes), File Explorer (UI Automation, layout panes), and Notepad (window objects, edit), with the calls each move makes, to judge option A's crossings and to replace guesses about `accNavigate` against `AccessibleChildren`.
-- Recordings of the same worlds for replay: the light recorder reads only at focus moves, so it must also record the tree reads a navigation makes.
+The build follows NVDA's pinned source under `nvda/`, cited by file and line, with no capture or recording made for it (Dickson, 2026-12-09). Its tests are unit tests of Core's walk and classification whose expected moves and speech each cite the NVDA lines that produce them. Object navigation is NVDA+numpad 8, 4, 6 and 2 in the desktop layout, with NVDA+numpad 3 and 9 for next and previous in flow (`globalCommands.py` 1736 to 1826, 4610, 4648).
