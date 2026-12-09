@@ -815,7 +815,7 @@ mod tests {
     /// names the miss, not left to the reducer's bound.
     #[test]
     fn an_unreadable_exit_code_is_an_end_naming_the_miss() {
-        let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
+        let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
         let read = Some(Err(std::io::Error::other("refused")));
         let inputs = super::exit_input(generation, read);
         assert_eq!(
@@ -839,9 +839,7 @@ mod tests {
         let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let mut writer = Writer::Pipe(PipeWriter::new(port.associate(ours).expect("joined")));
         drop(theirs);
-        let generation = PeerGeneration(verbatim_model::peer::RequestNumber(
-            std::num::NonZeroU64::MIN,
-        ));
+        let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
         tracing::subscriber::with_default(subscriber, || {
             for _ in 0..2 {
                 super::write(&mut writer, generation, vec![0; 8]);

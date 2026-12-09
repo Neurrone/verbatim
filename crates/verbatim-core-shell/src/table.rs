@@ -186,7 +186,7 @@ impl<W: Settles, C, X> Table<W, C, X> {
 #[cfg(test)]
 mod tests {
     use super::{Closed, Settles, Table};
-    use verbatim_model::peer::{PeerGeneration, RequestNumber};
+    use verbatim_model::peer::PeerGeneration;
 
     /// A writer whose state the test sets: in flight until it is told its
     /// write completed.
@@ -216,9 +216,7 @@ mod tests {
     }
 
     fn generation(number: u64) -> PeerGeneration {
-        PeerGeneration(RequestNumber(
-            std::num::NonZeroU64::new(number).expect("not zero"),
-        ))
+        PeerGeneration(verbatim_model::peer::fixtures::request(number))
     }
 
     type Test = Table<Writer, &'static str, ()>;

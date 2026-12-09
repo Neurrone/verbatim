@@ -3,7 +3,6 @@
 //! stepped after their list, and `Time` stepped first when due.
 
 use std::collections::BTreeSet;
-use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -16,6 +15,7 @@ use verbatim_input::{
     KeyboardLayout, Tables,
 };
 use verbatim_model::Pid;
+use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{GestureId, KeySeq};
@@ -118,10 +118,6 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
     }
 }
 
-fn number(number: u64) -> RequestNumber {
-    RequestNumber(NonZeroU64::new(number).expect("not zero"))
-}
-
 fn ping(number: RequestNumber) -> ToChild {
     ToChild::Listener(ToListener::Ask(Ask {
         number,
@@ -163,13 +159,13 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
 /// after the refused `Send` is applied before the refusal's own effect.
 #[test]
 fn an_inline_result_is_stepped_after_its_list() {
-    let generation = PeerGeneration(number(1));
+    let generation = PeerGeneration(request(1));
     let mut reducer = Scripted {
         script: |input: &Input| match input {
             Input::Time => {
                 let open = LaunchTicket::fixture(generation).launched(|_| {});
                 let mut effects = Vec::new();
-                open.send(&mut effects, ping(number(5)), Some(WindowHandle(7)));
+                open.send(&mut effects, ping(request(5)), Some(WindowHandle(7)));
                 let _ = open.close();
                 effects.push(Effect::StopAllSpeech);
                 effects
@@ -208,7 +204,7 @@ fn an_inline_result_is_stepped_after_its_list() {
 /// is stepped first.
 #[test]
 fn time_is_stepped_first_when_due() {
-    let generation = PeerGeneration(number(1));
+    let generation = PeerGeneration(request(1));
     let mut reducer = Scripted {
         script: |_: &Input| Vec::new(),
         taken: Vec::new(),
