@@ -1,31 +1,73 @@
 # verbatim-recording
 
-Verbatim's recording of its own runs, the run recording: the format of its lines, the stamps hand-offs carry, the recorder a process appends through, the loader, finalizing a log once its process ended, and sealing a recording's logs into one file. It is platform-neutral and of original code, and builds on every host. What it records and why is the recording's design; this guide says how the crate does its part.
+Verbatim's recording of its own runs, the run recording: the format of its lines, the stamps hand-offs carry, the recorder a process appends through, the loader, finalizing a log once its process ended, and sealing a recording's logs into one file. It is platform-neutral and of original code, and builds on every host. What it records and why is [the recording's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording.md); this guide says how the crate does its part.
 
-No process writes a recording yet: the Windows side's memory-mapped segments, the start of recording from `--record <folder>`, and the writers in each process are not built.
+## What the writers' build adds
+
+No process writes a recording yet. The build that makes them write adds, outside this crate:
+
+- the recording process, `verbatim-recorder.exe`, which finalizes and seals every log at the end and makes the video;
+- the guardian's start of it from `--record` and `--record-folder`, and the level each Core generation is handed;
+- the Windows side's memory-mapped segments, a `Sink` that keeps `recorder::STOPPED_ROOM` bytes free for a log's last lines;
+- the writers in each process.
+
+The format is short of the design's section 6.2 by the kinds those writers bring, each added with its writer under a new format version:
+
+- `key`, for the keyboard hook's input;
+- `speech`, `synth`, `device` and `pass`, for speech and audio;
+- `guest`, `import`, `limit` and `guest_end`, for extensions.
+
+Sealing does not yet merge the runner's `markers.jsonl`; that comes with the runner's rewrite to the new format. The loader reads the folder's top only; an extension host's subfolder is added with the hosts' writer.
 
 ## The format
 
-A recording is a folder holding one log per process, each a sequence of segment files named `<role>-<pid>-<generation>-<segment>.jsonl` (`SegmentName`). A log, and a sealed recording, begins with one header line, `{"header":{...}}`: the format's version (`line::VERSION`), the commit, the build's profile, the Windows build, and the performance counter's frequency and the run's clock offset, so that the runner's markers, taken on the raw counter, can be put on the run's clock.
+A recording is a folder holding one log per process, each a sequence of segment files named `<role>-<pid>-<generation>-<segment>.jsonl` (`SegmentName`), beside the files that are no process's log (`load::is_other_entry`). A log, and a sealed recording, begins with one header line, `{"header":{...}}`. The header holds:
+
+- the format's version (`line::VERSION`);
+- the commit and the build's profile (`line::Profile`);
+- the Windows build;
+- the performance counter's frequency and the run's clock offset, so that the runner's markers, taken on the raw counter, can be put on the run's clock.
 
 Every other line carries `p`, the process's log (`LogId`, written `core-812-1`); `th`, the process's own number for the thread that wrote it, or `"finalizer"` for the lines finalizing writes; `t`, its time on the run's shared clock in microseconds; and one key naming its kind, whose value is the kind's content (`line::Kind`):
 
-- `process`, the log's first line; `thread`, each thread's first line, with its name, role and apartment.
-- `call` before a call across Verbatim's boundary, with its kind and raw arguments, and `answer` after it, naming its call's line number, with the raw answer; `release` of an object's reference, on whatever thread releases it; `callback` for a world input as it arrived.
-- `send`, `take` and `receive` for hand-offs (below); `clock` for a clock read a reducer is given.
-- `panic`; `gap`, the count of lines lost; `stopped`, with why; `cut` and `end`, written by finalizing.
+- `process`, the log's first line, with the image and the process's creation time, which with the process id in its log's name tells the recording process when the process has ended.
+- `thread`, each thread's first line, with its name, role and apartment.
+- `call` before a call across Verbatim's boundary, with its kind and raw arguments, and `answer` after it, naming its call's line number, with the raw answer.
+- `release` of an object's reference, on whatever thread releases it, and `callback` for a world input as it arrived.
+- `send`, `take` and `receive` for hand-offs (below), and `clock` for a clock read a reducer is given.
+- `panic`; `gap`, the count of lines lost; and `stopped`, with why.
+- `cut` and `end`, written by finalizing. `end` holds the exit code (`line::Exit`), or `"unknown"` where the guardian ended before it wrote the code.
 
-Raw values (`raw::Raw`) keep the type they came as: integers, an `HRESULT` as its number, a `VARIANT` as `{"vt":n,"v":...}`, a remote program's operand as `{"type":n,"v":...}`, bytes as base64, an object by its recording id (`o<thread>.<n>`), and a float as its IEEE 754 bits, so that a NaN, an infinity and a negative zero, which JSON's numbers cannot hold, come back exactly. A string from outside is `Utf16`, its UTF-16 code units: written as a JSON string in which an unpaired surrogate is its own `\uD800` to `\uDFFF` escape, and read through `serde_json`'s byte strings, which keep such a surrogate as generalized UTF-8, with a decoder of the crate's own. For that reason no kind's content is decoded through a buffered value, which refuses those surrogates: a line's envelope is read by a visitor that reads the kind's content straight from the text, and no content is an internally tagged, untagged or flattened enum.
+Raw values (`raw::Raw`) keep the type they came as:
 
-Lines are numbered in their process's log from 1, the header unnumbered. A line lost when a sink's next segment was not ready keeps its number, and the `gap` line written before the next line taken counts the lost lines, which took the numbers before its own.
+- integers, and an `HRESULT` as its number;
+- a `VARIANT` as `{"vt":n,"v":...}`, with UI Automation's not-supported value its own `not_supported`, apart from `VT_EMPTY`;
+- a remote program's operand as `{"type":n,"v":...}`;
+- bytes as base64, and an object by its recording id (`o<thread>.<n>`);
+- a float as its IEEE 754 bits, so that a NaN, an infinity and a negative zero, which JSON's numbers cannot hold, come back exactly.
+
+A string from outside is `Utf16`, its UTF-16 code units: written as a JSON string in which an unpaired surrogate is its own `\uD800` to `\uDFFF` escape, and read through `serde_json`'s byte strings, which keep such a surrogate as generalized UTF-8, with a decoder of the crate's own. For that reason no kind's content is decoded through a buffered value, which refuses those surrogates. A line's envelope is read by a visitor that reads the kind's content straight from the text, and no content is an internally tagged, untagged or flattened enum.
+
+A hand-off's item is kept as the JSON text its own `Serialize` wrote (`line::Json`), never as a `serde_json::Value`. `serde_json` writes a float that is not finite as `null`, so an item's type holds such a float as `raw::F64Bits`.
+
+Lines are numbered in their process's log from 1, the header unnumbered. Every line, written or lost, takes the next number. A line lost when a sink's next segment was not ready keeps its number, and the `gap` line written before the next line taken counts the lines lost, which took the numbers before its own.
 
 ## The recorder
 
 A process's `Recorder` is fixed at its start. `Recorder::off` writes nothing and takes no lock. `Recorder::start` writes the header, the `process` line and the starting thread's `thread` line before it returns, so nothing of the process comes before them. A recording recorder is one lock over its log's `Sink`: a line's content is encoded on the thread that writes it, and under the lock its time is read and the line given to the sink, so a process's lines are in time order as well as lock order. The lock takes a poisoned lock as it is, so a panic inside an append does not end recording.
 
-Its life is recording, then stopped, never left: a sink's failure, a line that cannot be encoded, or the process's quit, which writes a `stopped` line first, stops it.
+Its life is recording, then stopped, never left. Any of these stops it, and every stop writes a `stopped` line with why, through `Sink::append_last` into the room the sink keeps, so that it is written after a full disk too:
 
-Threads are numbered in the order they first record, in a thread-local list keyed by the log, so that a test's several recorders do not share numbers. A thread names its role with `Recorder::thread`; one that records without, such as a thread of UI Automation's releasing an object, gets an unnamed `thread` line at its first line. Each thread counts the objects it receives, for `Recorder::mint`'s recording ids, so no id is shared between threads.
+- the sink's failure;
+- a line that cannot be encoded;
+- a count that runs out (lines, threads, or a thread's object ids);
+- the process's quit.
+
+A failure's text in that line is cut to `recorder::WHY_LIMIT` bytes.
+
+When the sink loses a line, the next line written is preceded by a `gap` line. When that `gap` line is lost too, the line after it is counted lost without being offered, since the loader could not number it.
+
+Threads are numbered in the order they first record, in a thread-local list keyed by the log, so that a test's several recorders do not share numbers. A thread names its role with `Recorder::thread`; one that records without, such as a thread of UI Automation's releasing an object, gets an unnamed `thread` line at its first line. A thread whose thread-local values are being destroyed, such as one releasing an object from a thread-local's destructor, has no number to write under: its line is counted lost, `Recorder::thread` answers `Registered::ThreadEnding`, and `Recorder::mint` answers `ObjectRef::Off`. Each thread counts the objects it receives, for `Recorder::mint`'s recording ids, so no id is shared between threads.
 
 `Recorder::call` takes the call as a closure and writes `call` before it and `answer` after it, reading the arguments and the raw answer only when the process records, so a call is never recorded with its answer missing on the success path. `Recorder::panic` never waits for the lock, since the panic may have come from inside an append on the same thread; when any thread holds it, nothing is written.
 
@@ -40,14 +82,47 @@ An item crossing between threads is a `Stamped<T>`, which only this crate makes:
 
 ## Loading
 
-`load::load_log` reads one log from its segments' bytes, `load::load_folder` every log of a folder, and `load::load_sealed` a sealed file, into `load::Log`s whose lines are numbered as their processes numbered them. The loader owns the rule for a log that ended mid-line: a segment's content ends at its first zero byte, every byte after it zero, and no line spans two segments, so a torn line is accepted only as the last of the last segment, the log's cut, and refused anywhere else. A log whose last line is `end` is finalized; any other is reported unfinalized, with the bytes of a torn line it cut.
+`load::load_log` reads one log from its segments' bytes, `load::load_folder` every log of a folder, and `load::load_sealed` a sealed file, into `load::Log`s whose lines are numbered as their processes numbered them.
 
-It refuses, once, so that a replay sees only loaded types: a line of another process; a thread's line before its `thread` line, or a thread numbered out of order; an `answer` to no call of its thread awaiting one; a `take` of a stamp no `send` or `receive` line holds, unless a `gap` lost it; a call on or a release of an object no `answer` or `callback` gave, unless a `gap` came before it; a finalizing line other than `cut` and `end`, or a process line other than the first; and any line after `end`. A folder entry that is neither a segment nor one of the files a recording holds beside them (`load::OTHER_ENTRIES`) is refused too.
+The loader owns the rule for a log that ended mid-line. A segment's content ends at its first zero byte, with every byte after it zero, and no line spans two segments. A torn line is accepted only as the last line before the trailing segments that hold no content, which the process prepared ahead and never wrote; that is the log's cut. A torn line anywhere else is refused, and so is an empty segment before one with content. A log whose last line is `end` is finalized; any other is reported unfinalized, with the bytes of a torn line it cut.
+
+It refuses, once, so that a replay sees only loaded types:
+
+- a line of another process;
+- a thread's line before its `thread` line, or a thread numbered out of order or twice;
+- an `answer` to no call of its thread awaiting one;
+- a `take` of a stamp no `send` or `receive` line holds;
+- a call on, or a release of, an object no `answer` or `callback` gave;
+- a finalizing line other than `cut` and `end`, or a process line other than the first;
+- any line after the `stopped` line but finalizing's, and any line after `end`.
+
+After a `gap`, it accepts what refers to a line lost in it:
+
+- a `take` of a lost stamp;
+- an `answer` to a lost call;
+- a reference to an object a lost line gave;
+- the lines of a thread whose `thread` line was lost.
+
+A `gap` or `stopped` line may come from the thread numbered next, before its `thread` line, since such a line is written by whichever thread writes next. A folder entry that is neither a segment nor another file of a recording's folder is refused too.
 
 ## Finalizing
 
-`finalize::finalize` is applied to a log once its process has ended, with the process's exit code: it cuts the last segment to its last whole line by the loader's rule, writes `cut` with the torn line's length where one was, and appends `end` with the exit code. A log finalized before is refused, and a log that cannot be finalized is left as written, which the loader reads as unfinalized.
+`finalize::finalize` is applied to a log once its process has ended, with its exit code (`line::Exit`):
+
+1. It deletes the trailing segments that hold no content.
+2. It cuts the last segment that holds content to its last whole line, by the loader's rule.
+3. It writes `cut` with the torn line's length where one was, and appends `end`.
+
+It may run again over a log it finalized: it answers `Finalized::Before` and deletes any empty segment left. A log that cannot be finalized is left as written, which the loader reads as unfinalized.
 
 ## Sealing
 
-`seal::seal` merges a folder's logs into one file with one header. Lines of different processes are ordered by the pipes' edges first: a message's `send` line in its sender's log and its `receive` line in its receiver's name the same pipe and place (`PipePlace`: the child at the pipe's far end from Core, the direction, and the place), so a `receive` is written only after its `send`. Within those edges the earlier time comes first, and the process's id breaks a tie; each process's own order is kept, so the sealed file numbers each process's lines as its log did. A `receive` whose `send` is in no log is refused, unless its sender's log lost lines; a pipe line written by neither of its ends, two messages at one place, and edges that contradict the logs' own orders are refused too. `cargo xtask recording seal <folder>` writes `<folder>/recording.jsonl` and names each log that was not finalized.
+`seal::seal` merges a folder's logs into one file with one header. Lines of different processes are ordered by the pipes' edges first: a message's `send` line in its sender's log and its `receive` line in its receiver's name the same pipe and place (`PipePlace`: the child at the pipe's far end from Core, the direction, and the place), so a `receive` is written only after its `send`. Within those edges the earlier time comes first, and the process's id breaks a tie; each process's own order is kept, so the sealed file numbers each process's lines as its log did.
+
+A `receive` whose `send` is in no log is refused, unless its sender's log lost lines or stopped recording for a failure. Also refused:
+
+- a pipe line written by neither of its ends;
+- two messages sent, or two received, at one place;
+- edges that contradict the logs' own orders.
+
+`seal::seal_folder` is finalizing's last step: once every log of a folder is finalized, it writes the folder's `recording.jsonl` under a `.part` name, renames it, and deletes every log's segments. A folder with a log not finalized, or one that cannot be sealed, keeps its logs. A run that finds `recording.jsonl` already written deletes the segments left.

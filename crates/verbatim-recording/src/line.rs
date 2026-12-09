@@ -1,26 +1,29 @@
-//! The lines of a recording (the design's section 6.2): one JSON object a
-//! line, each carrying `p` (its process's log), `th` (its thread, or the
-//! finalizing that wrote it), `t` (its time on the run's shared clock, in
-//! microseconds) and one key naming its kind, whose value is the kind's
-//! content:
+//! The lines of a recording (`docs/design/recording.md`, section 6.2): one
+//! JSON object a line, each carrying `p` (its process's log), `th` (its
+//! thread, or the finalizing that wrote it), `t` (its time on the run's
+//! shared clock, in microseconds) and one key naming its kind, whose value
+//! is the kind's content:
 //!
 //! `{"p":"outpost-812-1","th":2,"t":1765300000123456,"call":{...}}`
 //!
 //! A log, and a sealed recording, begins with one header line,
 //! `{"header":{...}}`, which carries no envelope. Lines are numbered in
-//! their process's log from 1, the header unnumbered; a `gap` line's lost
-//! lines took the numbers before its own (section 8.2).
+//! their process's log from 1, the header unnumbered; every line, written
+//! or lost, takes the next number, and a `gap` line's lost lines took the
+//! numbers before its own (section 8.2).
 //!
 //! Every kind is decoded straight from the text, never through a buffered
-//! value, since a buffered string refuses the unpaired surrogates a
-//! [`Utf16`] may hold; so no kind's content is an internally tagged,
-//! untagged or flattened enum.
+//! value such as `serde_json::Value`, since a buffered string refuses the
+//! unpaired surrogates a [`Utf16`] may hold; so no kind's content is an
+//! internally tagged, untagged or flattened enum, and a hand-off's item is
+//! kept as its JSON text ([`Json`]).
 
 use std::fmt;
 use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::de::{self, Deserializer, MapAccess, Visitor};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::value::RawValue;
 
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 use crate::raw::Raw;
@@ -38,8 +41,8 @@ pub struct Header {
     pub version: u32,
     /// Verbatim's commit.
     pub commit: String,
-    /// The build's profile, `debug` or `release`.
-    pub profile: String,
+    /// The build's profile.
+    pub profile: Profile,
     /// The Windows it ran on.
     pub windows: Windows,
     /// The performance counter's frequency, in counts a second.
@@ -47,6 +50,16 @@ pub struct Header {
     /// The run's clock offset, in microseconds, from the performance
     /// counter's to the Unix epoch's (`verbatim_process::clock`).
     pub offset: u64,
+}
+
+/// The profile Verbatim was built with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Profile {
+    /// Cargo's `dev` profile, into `target/debug`.
+    Debug,
+    /// Cargo's `release` profile.
+    Release,
 }
 
 /// The Windows a recording was made on.
@@ -71,8 +84,8 @@ pub(crate) struct HeaderLine {
     pub header: Header,
 }
 
-/// Who wrote a line: a thread of its process, or the guardian's finalizing
-/// of the log after the process ended (section 7.3).
+/// Who wrote a line: a thread of its process, or the recording process's
+/// finalizing of the log after the process ended (section 7.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
     /// The process's thread.
@@ -135,6 +148,11 @@ pub enum Kind {
 pub struct ProcessStart {
     /// Its image's path.
     pub image: Utf16,
+    /// Its creation time, raw, as `GetProcessTimes` gives it of the
+    /// process itself: with the process id in the log's name, what the
+    /// recording process checks to know the process has ended, since
+    /// Windows reuses a process id (section 7.3).
+    pub created: u64,
 }
 
 /// The COM apartment a thread is in.
@@ -211,13 +229,46 @@ pub struct Callback {
     pub args: Vec<Raw>,
 }
 
+/// A hand-off's item as the JSON text its own `Serialize` wrote, kept as
+/// text so that a [`Utf16`] in it, with its unpaired surrogates, is written
+/// and read back as it was, which a `serde_json::Value` refuses.
+///
+/// `serde_json` writes a float that is not finite as `null`, so an item's
+/// type holds a float that can be NaN or infinite as [`crate::raw::F64Bits`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Json(Box<RawValue>);
+
+impl Json {
+    /// `item`, written by its own `Serialize`.
+    ///
+    /// # Errors
+    ///
+    /// Its `Serialize` failed, such as a map whose keys are not strings.
+    pub fn of<T: Serialize + ?Sized>(item: &T) -> Result<Self, serde_json::Error> {
+        serde_json::value::to_raw_value(item).map(Self)
+    }
+
+    /// The text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.0.get()
+    }
+}
+
+impl PartialEq for Json {
+    fn eq(&self, other: &Self) -> bool {
+        self.text() == other.text()
+    }
+}
+
 /// A hand-off given, or a pipe message about to be written.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sent {
     /// An item handed to another thread of the process; its line number is
     /// its stamp (section 3.3).
-    Hand(serde_json::Value),
+    Hand(Json),
     /// A message to be written on a pipe, named by its place; the receiver
     /// writes its content.
     Pipe(PipePlace),
@@ -237,7 +288,7 @@ pub enum Take {
         /// The item's place among that key's posts.
         place: u32,
         /// The item.
-        item: serde_json::Value,
+        item: Json,
     },
     /// An item the audio thread gave, which writes no line, with its
     /// content.
@@ -245,7 +296,7 @@ pub enum Take {
         /// The pass's number.
         n: u64,
         /// The item.
-        item: serde_json::Value,
+        item: Json,
     },
     /// An item stamped by a recorder that did not record, with its
     /// content, so that none is taken unrecorded: it can come only from a
@@ -253,7 +304,7 @@ pub enum Take {
     /// order of a process's start rules out (section 3.10).
     Off {
         /// The item.
-        item: serde_json::Value,
+        item: Json,
     },
 }
 
@@ -264,7 +315,7 @@ pub struct Receive {
     /// Its place on its pipe.
     pub at: PipePlace,
     /// The message.
-    pub item: serde_json::Value,
+    pub item: Json,
 }
 
 /// A clock read given to a reducer.
@@ -331,12 +382,64 @@ pub struct Cut {
     pub torn: NonZeroU64,
 }
 
-/// The process's exit code.
+/// The process's end, written by finalizing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct End {
+    /// Its exit code.
+    pub exit: Exit,
+}
+
+/// A process's exit code as finalizing learnt it: from `guardian.jsonl`,
+/// or not at all where the guardian ended before writing it (section 7.3).
+/// Written as the number, or as `"unknown"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exit {
     /// The exit code, raw.
-    pub exit: u32,
+    Code(u32),
+    /// The guardian ended before it wrote the code.
+    Unknown,
+}
+
+impl Serialize for Exit {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Code(code) => serializer.serialize_u32(*code),
+            Self::Unknown => serializer.serialize_str("unknown"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Exit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(ExitVisitor)
+    }
+}
+
+/// Reads an exit code, or `"unknown"`.
+struct ExitVisitor;
+
+impl Visitor<'_> for ExitVisitor {
+    type Value = Exit;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an exit code or \"unknown\"")
+    }
+
+    fn visit_u64<E: de::Error>(self, code: u64) -> Result<Exit, E> {
+        u32::try_from(code)
+            .map(Exit::Code)
+            .map_err(|_too_large| E::custom(format!("{code} is no 32-bit exit code")))
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<Exit, E> {
+        match text {
+            "unknown" => Ok(Exit::Unknown),
+            other => Err(E::custom(format!(
+                "{other:?} is neither an exit code nor \"unknown\""
+            ))),
+        }
+    }
 }
 
 impl Kind {
@@ -366,8 +469,10 @@ impl Kind {
     ///
     /// # Errors
     ///
-    /// A value in it cannot be written as JSON, such as a float that is
-    /// not finite.
+    /// `serde_json` refused a value in it. No kind holds such a value: a
+    /// float is written as its bits, a string from outside as its code
+    /// units and a hand-off's item as the text it was given as, so this
+    /// names a defect in a kind's `Serialize`.
     pub fn content(&self) -> Result<String, serde_json::Error> {
         match self {
             Self::Process(content) => serde_json::to_string(content),
@@ -540,6 +645,43 @@ mod tests {
         Origin::Thread(ThreadNo(NonZeroU32::new(n).unwrap()))
     }
 
+    fn json<T: Serialize>(item: &T) -> Json {
+        Json::of(item).unwrap()
+    }
+
+    /// A hand-off's item holding a string from outside with an unpaired
+    /// surrogate is written as its own escape and read back as it was.
+    #[test]
+    fn a_hand_off_item_keeps_an_unpaired_surrogate() {
+        let item = (7_u32, Utf16::new(vec![0x41, 0xD800]));
+        let line = Line {
+            p: core(),
+            th: thread(1),
+            t: 1,
+            kind: Kind::Send(Sent::Hand(json(&item))),
+        };
+        let text = line.text().unwrap();
+        assert!(text.contains(r#"[7,"A\uD800"]"#), "{text}");
+        let read: Line = serde_json::from_str(&text).unwrap();
+        assert_eq!(read, line);
+        let Kind::Send(Sent::Hand(back)) = read.kind else {
+            panic!("{read:?}");
+        };
+        let back: (u32, Utf16) = serde_json::from_str(back.text()).unwrap();
+        assert_eq!(back, item);
+    }
+
+    #[test]
+    fn an_exit_is_a_code_or_unknown_and_nothing_else() {
+        for text in [
+            r#"{"p":"core-100-1","th":"finalizer","t":5,"end":{"exit":"none"}}"#,
+            r#"{"p":"core-100-1","th":"finalizer","t":5,"end":{"exit":4294967296}}"#,
+            r#"{"p":"core-100-1","th":"finalizer","t":5,"end":{"exit":-1}}"#,
+        ] {
+            assert!(serde_json::from_str::<Line>(text).is_err(), "{text}");
+        }
+    }
+
     /// Every kind, written and read back equal.
     #[test]
     fn every_kind_reads_back_as_written() {
@@ -556,7 +698,8 @@ mod tests {
         };
         let kinds = vec![
             Kind::Process(ProcessStart {
-                image: Utf16::from("C:\\v\\core.exe"),
+                image: Utf16::from(r"C:\v\core.exe"),
+                created: 133_800_000_000_000_000,
             }),
             Kind::Thread(ThreadStart {
                 name: Some("core".to_owned()),
@@ -583,21 +726,21 @@ mod tests {
                 kind: "winevent".to_owned(),
                 args: vec![Raw::Uint(0x8005), Raw::Str(Utf16::new(vec![0xD83D]))],
             }),
-            Kind::Send(Sent::Hand(serde_json::json!({"focus": [1, "a"]}))),
+            Kind::Send(Sent::Hand(json(&serde_json::json!({"focus": [1, "a"]})))),
             Kind::Send(Sent::Pipe(pipe)),
             Kind::Take(Take::Line(NonZeroU64::new(9).unwrap())),
             Kind::Take(Take::Key {
                 seq: 12,
                 place: 1,
-                item: serde_json::json!("down"),
+                item: json(&serde_json::json!("down")),
             }),
             Kind::Take(Take::Pass {
                 n: 3,
-                item: serde_json::json!(null),
+                item: json(&serde_json::json!(null)),
             }),
             Kind::Receive(Receive {
                 at: pipe,
-                item: serde_json::json!({"ask": 1}),
+                item: json(&serde_json::json!({"ask": 1})),
             }),
             Kind::Clock(Clock { us: 99 }),
             Kind::Panic(Panic {
@@ -612,7 +755,12 @@ mod tests {
             Kind::Cut(Cut {
                 torn: NonZeroU64::new(5).unwrap(),
             }),
-            Kind::End(End { exit: 0xC000_0005 }),
+            Kind::End(End {
+                exit: Exit::Code(0xC000_0005),
+            }),
+            Kind::End(End {
+                exit: Exit::Unknown,
+            }),
         ];
         for kind in kinds {
             let line = Line {
@@ -634,7 +782,9 @@ mod tests {
             p: core(),
             th: Origin::Finalizer,
             t: 5,
-            kind: Kind::End(End { exit: 1 }),
+            kind: Kind::End(End {
+                exit: Exit::Code(1),
+            }),
         };
         assert_eq!(
             line.text().unwrap(),

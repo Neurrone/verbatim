@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-capture"
-description = "World capture: reads what a world needs at each event, and the recorder, the process that does only that beside another screen reader"
+description = "The world reader, which the run recording replaces: reads what a world needs at each event, and the recorder, the process that does only that beside another screen reader"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

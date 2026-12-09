@@ -1,4 +1,4 @@
-//! One round of world capture: the events that arrived, what was read for
+//! One round of the world reader: the events that arrived, what was read for
 //! them, and the lines for what the world does not say yet. Each read is
 //! dated by the event that caused it ([`crate::said`]).
 
@@ -42,7 +42,7 @@ pub enum Arrival<N> {
     Clipboard(WorldTime),
 }
 
-/// World capture, on one thread, which waits for applications.
+/// The world reader, on one thread, which waits for applications.
 pub struct Capture<T: Tree, O, W> {
     /// UI Automation.
     pub tree: T,

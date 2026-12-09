@@ -1,5 +1,6 @@
-//! The recorder a process appends its lines through (the design's sections
-//! 3.3, 3.9 and 8.1), and the stamps its hand-offs carry.
+//! The recorder a process appends its lines through
+//! (`docs/design/recording.md`, sections 3.3, 3.9 and 8.1), and the stamps
+//! its hand-offs carry.
 //!
 //! A process's recorder is fixed at its start: [`Recorder::off`], which
 //! writes nothing and costs no lock, or [`Recorder::start`], which writes
@@ -11,37 +12,59 @@
 //! The lock takes a poisoned lock as it is, as `CheckedLock` does, so a
 //! panic inside an append does not end recording.
 //!
-//! Its life is `Recording`, then `Stopped` only when its sink fails or
-//! its process quits, never left. Lines a sink could not take while its
-//! next segment was not ready are lost and counted, and a `gap` line with
-//! their count is written before the next line that is taken.
+//! Its life is `Recording`, then `Stopped` only when its sink fails, a
+//! line cannot be encoded, a count runs out, or its process quits, never
+//! left; every stop writes a `stopped` line with why, as the log's last
+//! (section 8.2). Every line, written or lost, takes the next number. Lines
+//! a sink could not take while its next segment was not ready are lost and
+//! counted, and a `gap` line with their count is written before the next
+//! line that is taken; a lost `gap` line is counted too, and the line it
+//! came before is then counted lost without being offered, so that no line
+//! is written whose number the loader could not work out.
 //!
 //! Threads are numbered in the order they first record. A thread names its
 //! role with [`Recorder::thread`] before it records; one that records
 //! without, such as a thread of UI Automation's releasing an object, is
 //! written as unnamed at its first line, so every thread's first line is
-//! its `thread` line.
+//! its `thread` line. A line written by a thread whose thread-local values
+//! are being destroyed, which has no number to write it under, is counted
+//! lost.
 
 use std::cell::RefCell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::thread::AccessError;
 
 use serde::Serialize;
 
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Call, Callback, Clock, Gap, Header, Kind, Origin, Panic,
+    Answer, Apartment, Backtrace, Call, Callback, Clock, Gap, Header, Json, Kind, Origin, Panic,
     ProcessStart, Receive, Release, Sent, StopWhy, Stopped, Take, ThreadRole, ThreadStart,
     assemble, header_text,
 };
 use crate::raw::Raw;
+
+/// The bytes a [`Sink`] keeps free, after any failure, for the log's last
+/// lines: a `gap` line and the `stopped` line, whose failure text is cut
+/// to [`WHY_LIMIT`] bytes before it is escaped.
+pub const STOPPED_ROOM: usize = 2048;
+
+/// The most bytes of a failure's text a `stopped` line holds.
+pub const WHY_LIMIT: usize = 256;
 
 /// Where a log's lines go: the Windows side's memory-mapped segments, or a
 /// test's buffer.
 pub trait Sink: Send {
     /// Appends one whole line, newline included.
     fn append(&mut self, line: &[u8]) -> Appended;
+
+    /// Appends the log's last lines, the `stopped` line with a `gap` line
+    /// before it where lines were lost, at most [`STOPPED_ROOM`] bytes,
+    /// into the room the sink keeps for them, so that they are written
+    /// after a failure too. Nothing is appended after them.
+    fn append_last(&mut self, lines: &[u8]) -> Appended;
 }
 
 /// What became of a line given to a [`Sink`].
@@ -126,7 +149,8 @@ impl<T> Stamped<T> {
 /// An object's recording id, or none when its process does not record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectRef {
-    /// Its process does not record.
+    /// Its process does not record, its recording stopped, or the calling
+    /// thread has no number for it.
     Off,
     /// Its id.
     Id(ObjectId),
@@ -141,6 +165,9 @@ pub enum Registered {
     /// The thread had recorded already, so its `thread` line was written
     /// before; nothing was written now.
     Before,
+    /// The thread's thread-local values are being destroyed, so it can
+    /// hold no number; its lines are counted lost.
+    ThreadEnding,
     /// The process does not record, or its recording stopped.
     NotRecording,
 }
@@ -214,6 +241,45 @@ enum Naming {
     Named(ThreadStart),
 }
 
+/// The calling thread's standing in one log.
+enum Own {
+    /// It has this number.
+    Numbered(ThreadNo),
+    /// It has recorded nothing yet.
+    New,
+    /// Its thread-local values are being destroyed: it has no number and
+    /// can be given none.
+    Ending,
+}
+
+/// What became of one numbered line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Given {
+    /// Written, with its number.
+    Written(NonZeroU64),
+    /// Lost and counted, with the number it took.
+    Lost(NonZeroU64),
+}
+
+impl Given {
+    /// The number the line took.
+    fn number(self) -> NonZeroU64 {
+        match self {
+            Self::Written(number) | Self::Lost(number) => number,
+        }
+    }
+}
+
+/// The calling thread's next object id for a log.
+enum Minted {
+    /// The id.
+    Id(ObjectId),
+    /// The thread has no number for the log.
+    Unnumbered,
+    /// The thread has given every id there is.
+    Full,
+}
+
 impl Recorder {
     /// A recorder that writes nothing.
     #[must_use]
@@ -229,7 +295,8 @@ impl Recorder {
     /// # Errors
     ///
     /// The header or a first line could not be written: the sink's failure
-    /// or its loss of the line, or the header's encoding.
+    /// or its loss of the line, the header's encoding, or the calling
+    /// thread's thread-local values being destroyed.
     pub fn start(
         mut sink: Box<dyn Sink>,
         id: LogId,
@@ -255,7 +322,10 @@ impl Recorder {
                 threads: 0,
             })),
         };
-        let content = Kind::Process(process)
+        let process = Kind::Process(process)
+            .content()
+            .map_err(|error| error.to_string())?;
+        let thread = Kind::Thread(starting)
             .content()
             .map_err(|error| error.to_string())?;
         let mut state = log.lock();
@@ -264,21 +334,15 @@ impl Recorder {
         };
         // The process line is the log's first, written by the starting
         // thread, the process's first; that thread's own line follows it.
-        let number = log.register(writing);
-        let thread = Kind::Thread(starting)
-            .content()
-            .map_err(|error| error.to_string())?;
-        for (name, content) in [("process", content), ("thread", thread)] {
-            let text = assemble(
-                log.id,
-                Origin::Thread(number),
-                (log.clock)(),
-                name,
-                &content,
-            );
-            match give(writing, &text) {
-                Ok(true) => {}
-                Ok(false) => return Err(format!("the {name} line was lost")),
+        let number = match log.register(writing) {
+            Ok(Some(number)) => number,
+            Ok(None) => return Err("the starting thread is ending".to_owned()),
+            Err(why) => return Err(format!("{why:?}")),
+        };
+        for (name, content) in [("process", process), ("thread", thread)] {
+            match log.put(writing, number, name, &content) {
+                Ok(Given::Written(_)) => {}
+                Ok(Given::Lost(_)) => return Err(format!("the {name} line was lost")),
                 Err(why) => return Err(format!("{why:?}")),
             }
         }
@@ -292,22 +356,25 @@ impl Recorder {
         let Self::On(log) = self else {
             return Registered::NotRecording;
         };
-        if log.own_number().is_some() {
-            return Registered::Before;
-        }
+        let mut state = log.lock();
+        let State::Recording(writing) = &mut *state else {
+            return Registered::NotRecording;
+        };
         let start = ThreadStart {
             name: Some(name.to_owned()),
             role: ThreadRole::Named(role.to_owned()),
             apartment,
         };
-        let mut state = log.lock();
-        let State::Recording(writing) = &mut *state else {
-            return Registered::NotRecording;
+        let outcome = match log.own() {
+            Own::Numbered(_) => return Registered::Before,
+            Own::Ending => return Registered::ThreadEnding,
+            Own::New => log.number_thread(writing, &Naming::Named(start)),
         };
-        match log.number_thread(writing, &Naming::Named(start)) {
-            Ok(_) => Registered::Now,
+        match outcome {
+            Ok(Some(_)) => Registered::Now,
+            Ok(None) => Registered::ThreadEnding,
             Err(why) => {
-                *state = State::Stopped(why);
+                log.halt(&mut state, why);
                 Registered::NotRecording
             }
         }
@@ -347,19 +414,33 @@ impl Recorder {
         let Self::On(log) = self else {
             return ObjectRef::Off;
         };
-        if log.own_number().is_none() {
-            let mut state = log.lock();
-            let State::Recording(writing) = &mut *state else {
-                return ObjectRef::Off;
-            };
-            if let Err(why) = log.number_thread(writing, &Naming::Unnamed) {
-                *state = State::Stopped(why);
-                return ObjectRef::Off;
+        match log.own() {
+            Own::Numbered(_) => {}
+            Own::Ending => return ObjectRef::Off,
+            Own::New => {
+                let mut state = log.lock();
+                let State::Recording(writing) = &mut *state else {
+                    return ObjectRef::Off;
+                };
+                match log.number_thread(writing, &Naming::Unnamed) {
+                    Ok(Some(_)) => {}
+                    Ok(None) => return ObjectRef::Off,
+                    Err(why) => {
+                        log.halt(&mut state, why);
+                        return ObjectRef::Off;
+                    }
+                }
             }
         }
         match log.next_object() {
-            Some(id) => ObjectRef::Id(id),
-            None => ObjectRef::Off,
+            Minted::Id(id) => ObjectRef::Id(id),
+            Minted::Unnumbered => ObjectRef::Off,
+            Minted::Full => {
+                log.stop(StopWhy::Failed(
+                    "a thread received more objects than its ids can count".to_owned(),
+                ));
+                ObjectRef::Off
+            }
         }
     }
 
@@ -389,8 +470,9 @@ impl Recorder {
         }
     }
 
-    /// Gives `item` to another thread, writing its content in a `send`
-    /// line whose number stamps it.
+    /// Gives `item` to another thread, writing its content, as its own
+    /// `Serialize` writes it ([`Json`]), in a `send` line whose number
+    /// stamps it.
     pub fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
         let Self::On(log) = self else {
             return Stamped {
@@ -398,7 +480,7 @@ impl Recorder {
                 item,
             };
         };
-        let stamp = match serde_json::to_value(&item) {
+        let stamp = match Json::of(&item) {
             Ok(content) => log
                 .write(&Kind::Send(Sent::Hand(content)))
                 .map_or(Stamp::Off, Stamp::Line),
@@ -421,11 +503,9 @@ impl Recorder {
         };
         let take = match stamp {
             Stamp::Line(n) => Ok(Take::Line(n)),
-            Stamp::Key { seq, place } => {
-                serde_json::to_value(&item).map(|item| Take::Key { seq, place, item })
-            }
-            Stamp::Pass(n) => serde_json::to_value(&item).map(|item| Take::Pass { n, item }),
-            Stamp::Off => serde_json::to_value(&item).map(|item| Take::Off { item }),
+            Stamp::Key { seq, place } => Json::of(&item).map(|item| Take::Key { seq, place, item }),
+            Stamp::Pass(n) => Json::of(&item).map(|item| Take::Pass { n, item }),
+            Stamp::Off => Json::of(&item).map(|item| Take::Off { item }),
         };
         match take {
             Ok(take) => {
@@ -454,7 +534,7 @@ impl Recorder {
                 item,
             };
         };
-        let stamp = match serde_json::to_value(&item) {
+        let stamp = match Json::of(&item) {
             Ok(content) => log
                 .write(&Kind::Receive(Receive { at, item: content }))
                 .map_or(Stamp::Off, Stamp::Line),
@@ -470,7 +550,8 @@ impl Recorder {
 
     /// Writes a panic from the panic hook: never waits for the lock, since
     /// the panic may have come from inside an append on this thread; when
-    /// any thread holds it, nothing is written (limit 12).
+    /// any thread holds it, nothing is written (limit 12). A lock poisoned
+    /// by an earlier panic is taken as it is.
     pub fn panic(&self, message: &str, location: &str, backtrace: Backtrace) {
         let Self::On(log) = self else {
             return;
@@ -480,25 +561,26 @@ impl Recorder {
             location: location.to_owned(),
             backtrace,
         });
-        let Ok(content) = kind.content() else {
-            return;
-        };
+        let content = kind.content();
         let mut state = match log.state.try_lock() {
             Ok(state) => state,
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return,
         };
-        if let State::Recording(writing) = &mut *state
-            && let Err(why) = log.append(writing, &Naming::Unnamed, kind.name(), &content)
-        {
-            *state = State::Stopped(why);
+        let State::Recording(writing) = &mut *state else {
+            return;
+        };
+        let outcome = content
+            .map_err(unwritable)
+            .and_then(|content| log.append(writing, &Naming::Unnamed, kind.name(), &content));
+        if let Err(why) = outcome {
+            log.halt(&mut state, why);
         }
     }
 
     /// Ends recording at a normal quit, with a `stopped` line.
     pub fn quit(&self) {
         if let Self::On(log) = self {
-            log.write(&Kind::Stopped(Stopped { why: StopWhy::Quit }));
             log.stop(StopWhy::Quit);
         }
     }
@@ -522,51 +604,78 @@ impl Log {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The calling thread's number for this log, if it has one.
-    fn own_number(&self) -> Option<ThreadNo> {
-        THREADS.with_borrow(|threads| {
+    /// The calling thread's standing in this log.
+    fn own(&self) -> Own {
+        let found = THREADS.try_with(|threads| {
             threads
+                .borrow()
                 .iter()
                 .find(|entry| entry.serial == self.serial)
                 .map(|entry| entry.number)
-        })
+        });
+        match found {
+            Ok(Some(number)) => Own::Numbered(number),
+            Ok(None) => Own::New,
+            Err(AccessError { .. }) => Own::Ending,
+        }
     }
 
-    /// The calling thread's next object id for this log; none when the
-    /// thread has no number for it.
-    fn next_object(&self) -> Option<ObjectId> {
-        THREADS.with_borrow_mut(|threads| {
-            let entry = threads
-                .iter_mut()
-                .find(|entry| entry.serial == self.serial)?;
-            let n = NonZeroU32::MIN.saturating_add(entry.objects);
-            entry.objects = entry.objects.saturating_add(1);
-            Some(ObjectId {
+    /// The calling thread's next object id for this log.
+    fn next_object(&self) -> Minted {
+        let minted = THREADS.try_with(|threads| {
+            let mut threads = threads.borrow_mut();
+            let Some(entry) = threads.iter_mut().find(|entry| entry.serial == self.serial) else {
+                return Minted::Unnumbered;
+            };
+            let Some(n) = NonZeroU32::MIN.checked_add(entry.objects) else {
+                return Minted::Full;
+            };
+            entry.objects = n.get();
+            Minted::Id(ObjectId {
                 thread: entry.number,
                 n,
             })
-        })
+        });
+        match minted {
+            Ok(minted) => minted,
+            Err(AccessError { .. }) => Minted::Unnumbered,
+        }
     }
 
     /// Under the lock: gives the calling thread the next number, with no
-    /// line written.
-    fn register(&self, writing: &mut Writing) -> ThreadNo {
-        let number = ThreadNo(NonZeroU32::MIN.saturating_add(writing.threads));
-        writing.threads = writing.threads.saturating_add(1);
-        THREADS.with_borrow_mut(|threads| {
-            threads.push(ThreadEntry {
+    /// line written; none when its thread-local values are being
+    /// destroyed.
+    fn register(&self, writing: &mut Writing) -> Result<Option<ThreadNo>, StopWhy> {
+        let n = NonZeroU32::MIN
+            .checked_add(writing.threads)
+            .ok_or_else(|| StopWhy::Failed("the log numbered every thread it can".to_owned()))?;
+        let number = ThreadNo(n);
+        let pushed = THREADS.try_with(|threads| {
+            threads.borrow_mut().push(ThreadEntry {
                 serial: self.serial,
                 number,
                 objects: 0,
             });
         });
-        number
+        match pushed {
+            Ok(()) => {
+                writing.threads = n.get();
+                Ok(Some(number))
+            }
+            Err(AccessError { .. }) => Ok(None),
+        }
     }
 
     /// Under the lock: numbers the calling thread and writes its `thread`
-    /// line.
-    fn number_thread(&self, writing: &mut Writing, naming: &Naming) -> Result<ThreadNo, StopWhy> {
-        let number = self.register(writing);
+    /// line; none when it can be given no number.
+    fn number_thread(
+        &self,
+        writing: &mut Writing,
+        naming: &Naming,
+    ) -> Result<Option<ThreadNo>, StopWhy> {
+        let Some(number) = self.register(writing)? else {
+            return Ok(None);
+        };
         let start = match naming {
             Naming::Named(start) => start.clone(),
             Naming::Unnamed => ThreadStart {
@@ -577,34 +686,32 @@ impl Log {
         };
         let content = Kind::Thread(start).content().map_err(unwritable)?;
         self.put(writing, number, "thread", &content)?;
-        Ok(number)
+        Ok(Some(number))
     }
 
     /// Writes `kind`, numbering its line; none when recording stopped,
     /// which a failure of the sink or of the line's encoding does now.
     fn write(&self, kind: &Kind) -> Option<NonZeroU64> {
-        let content = match kind.content() {
-            Ok(content) => content,
-            Err(error) => {
-                self.stop(unwritable(error));
-                return None;
-            }
-        };
+        let content = kind.content();
         let mut state = self.lock();
         let State::Recording(writing) = &mut *state else {
             return None;
         };
-        match self.append(writing, &Naming::Unnamed, kind.name(), &content) {
+        let outcome = content
+            .map_err(unwritable)
+            .and_then(|content| self.append(writing, &Naming::Unnamed, kind.name(), &content));
+        match outcome {
             Ok(number) => Some(number),
             Err(why) => {
-                *state = State::Stopped(why);
+                self.halt(&mut state, why);
                 None
             }
         }
     }
 
     /// Under the lock: numbers the thread if it is new, then writes one
-    /// line, its number returned.
+    /// line, its number returned. A thread that can be given no number
+    /// has its line counted lost.
     fn append(
         &self,
         writing: &mut Writing,
@@ -612,58 +719,131 @@ impl Log {
         name: &str,
         content: &str,
     ) -> Result<NonZeroU64, StopWhy> {
-        let number = match self.own_number() {
-            Some(number) => number,
-            None => self.number_thread(writing, naming)?,
+        let number = match self.own() {
+            Own::Numbered(number) => number,
+            Own::New => match self.number_thread(writing, naming)? {
+                Some(number) => number,
+                None => return lose(writing),
+            },
+            Own::Ending => return lose(writing),
         };
-        self.put(writing, number, name, content)
+        self.put(writing, number, name, content).map(Given::number)
     }
 
     /// Under the lock: writes a gap line first if lines were lost, then
-    /// the line, and returns the line's number, which a lost line takes
-    /// too.
+    /// the line. When the gap line is lost too, the line is counted lost
+    /// without being offered, since the loader could not number it.
     fn put(
         &self,
         writing: &mut Writing,
         thread: ThreadNo,
         name: &str,
         content: &str,
-    ) -> Result<NonZeroU64, StopWhy> {
+    ) -> Result<Given, StopWhy> {
         let t = (self.clock)();
         if let Some(lost) = NonZeroU64::new(writing.lost) {
             let gap = Kind::Gap(Gap { lost });
             let gap_content = gap.content().map_err(unwritable)?;
             let text = assemble(self.id, Origin::Thread(thread), t, gap.name(), &gap_content);
-            if give(writing, &text)? {
-                writing.lost = 0;
+            match give(writing, &text)? {
+                Given::Written(_) => writing.lost = 0,
+                Given::Lost(_) => return lose(writing).map(Given::Lost),
             }
         }
-        let number = writing.next;
         let text = assemble(self.id, Origin::Thread(thread), t, name, content);
-        give(writing, &text)?;
-        Ok(number)
+        give(writing, &text)
     }
 
-    /// Stops recording for `why`. Stopped is never left.
+    /// Stops recording for `why`, writing the `stopped` line. Stopped is
+    /// never left.
     fn stop(&self, why: StopWhy) {
         let mut state = self.lock();
-        if let State::Recording(_) = &*state {
-            *state = State::Stopped(why);
+        self.halt(&mut state, why);
+    }
+
+    /// Under the lock: writes the log's last lines, a `gap` line if lines
+    /// were lost and the `stopped` line with `why`, through the sink's
+    /// kept room, and stops recording. The lines are written under the
+    /// calling thread's number, or the number it would be given next where
+    /// it has none, which the loader accepts for these lines only; they
+    /// are not written when the log has numbered every thread it can.
+    fn halt(&self, state: &mut State, why: StopWhy) {
+        let State::Recording(writing) = state else {
+            return;
+        };
+        let thread = match self.own() {
+            Own::Numbered(number) => Some(number),
+            Own::New | Own::Ending => NonZeroU32::MIN.checked_add(writing.threads).map(ThreadNo),
+        };
+        if let Some(thread) = thread {
+            let t = (self.clock)();
+            let origin = Origin::Thread(thread);
+            let mut text = String::new();
+            if let Some(lost) = NonZeroU64::new(writing.lost)
+                && let Ok(content) = Kind::Gap(Gap { lost }).content()
+            {
+                text.push_str(&assemble(self.id, origin, t, "gap", &content));
+            }
+            let stopped = Kind::Stopped(Stopped { why: cut_why(&why) });
+            if let Ok(content) = stopped.content() {
+                text.push_str(&assemble(self.id, origin, t, "stopped", &content));
+            }
+            // The log ends here whatever the sink does with its last
+            // lines; a sink that kept no room loses them, and the loader
+            // reads a log that ends without its `stopped` line.
+            let _last = writing.sink.append_last(text.as_bytes());
         }
+        *state = State::Stopped(why);
     }
 }
 
 /// Under the lock: gives one numbered line to the sink, counting it lost
-/// when the sink lost it; whether it was written, or the sink's failure.
-fn give(writing: &mut Writing, text: &str) -> Result<bool, StopWhy> {
-    writing.next = writing.next.saturating_add(1);
+/// when the sink lost it. The number advances once the sink has answered,
+/// and not when it failed, after which only the `stopped` line follows.
+fn give(writing: &mut Writing, text: &str) -> Result<Given, StopWhy> {
+    let number = writing.next;
+    let following = number
+        .checked_add(1)
+        .ok_or_else(|| StopWhy::Failed("the log numbered every line it can".to_owned()))?;
     match writing.sink.append(text.as_bytes()) {
-        Appended::Written => Ok(true),
-        Appended::Lost => {
-            writing.lost = writing.lost.saturating_add(1);
-            Ok(false)
+        Appended::Written => {
+            writing.next = following;
+            Ok(Given::Written(number))
         }
+        Appended::Lost => lose(writing).map(Given::Lost),
         Appended::Failed(why) => Err(StopWhy::Failed(why)),
+    }
+}
+
+/// Under the lock: counts one line lost, giving it the next number.
+fn lose(writing: &mut Writing) -> Result<NonZeroU64, StopWhy> {
+    let number = writing.next;
+    let following = number
+        .checked_add(1)
+        .ok_or_else(|| StopWhy::Failed("the log numbered every line it can".to_owned()))?;
+    writing.lost = writing
+        .lost
+        .checked_add(1)
+        .ok_or_else(|| StopWhy::Failed("the log lost more lines than it can count".to_owned()))?;
+    writing.next = following;
+    Ok(number)
+}
+
+/// `why` with a failure's text cut to [`WHY_LIMIT`] bytes, at a character's
+/// edge, so that the `stopped` line fits the sink's kept room.
+fn cut_why(why: &StopWhy) -> StopWhy {
+    match why {
+        StopWhy::Quit => StopWhy::Quit,
+        StopWhy::Failed(text) => {
+            let mut kept = String::new();
+            for c in text.chars() {
+                if kept.len().saturating_add(c.len_utf8()) > WHY_LIMIT {
+                    break;
+                }
+                kept.push(c);
+            }
+            StopWhy::Failed(kept)
+        }
     }
 }
 
@@ -674,4 +854,92 @@ fn give(writing: &mut Writing, text: &str) -> Result<bool, StopWhy> {
 )]
 fn unwritable(error: serde_json::Error) -> StopWhy {
     StopWhy::Failed(format!("a line cannot be written as JSON: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::Role;
+
+    /// A sink that takes every line.
+    struct Taking;
+
+    impl Sink for Taking {
+        fn append(&mut self, _line: &[u8]) -> Appended {
+            Appended::Written
+        }
+
+        fn append_last(&mut self, _lines: &[u8]) -> Appended {
+            Appended::Written
+        }
+    }
+
+    fn writing() -> Writing {
+        Writing {
+            sink: Box::new(Taking),
+            next: NonZeroU64::MIN,
+            lost: 0,
+            threads: 0,
+        }
+    }
+
+    fn log() -> Log {
+        Log {
+            serial: SERIALS.fetch_add(1, Ordering::Relaxed),
+            id: LogId {
+                role: Role::Core,
+                pid: NonZeroU32::MIN,
+                generation: NonZeroU32::MIN,
+            },
+            clock: Box::new(|| 0),
+            state: Mutex::new(State::Stopped(StopWhy::Quit)),
+        }
+    }
+
+    #[test]
+    fn a_line_past_the_last_number_stops_recording() {
+        let mut writing = writing();
+        writing.next = NonZeroU64::MAX;
+        assert!(matches!(give(&mut writing, "x\n"), Err(StopWhy::Failed(_))));
+        assert!(matches!(lose(&mut writing), Err(StopWhy::Failed(_))));
+    }
+
+    #[test]
+    fn a_thread_past_the_last_number_stops_recording() {
+        let mut writing = writing();
+        writing.threads = u32::MAX;
+        assert!(matches!(
+            log().register(&mut writing),
+            Err(StopWhy::Failed(_))
+        ));
+    }
+
+    #[test]
+    fn an_object_past_the_last_id_is_refused() {
+        let log = log();
+        let mut writing = writing();
+        let number = log.register(&mut writing).unwrap().unwrap();
+        THREADS.with_borrow_mut(|threads| {
+            let entry = threads
+                .iter_mut()
+                .find(|entry| entry.serial == log.serial)
+                .unwrap();
+            entry.objects = u32::MAX - 1;
+        });
+        assert!(matches!(log.next_object(), Minted::Id(id) if id.thread == number));
+        assert!(matches!(log.next_object(), Minted::Full));
+    }
+
+    #[test]
+    fn a_failure_text_is_cut_at_a_character_edge() {
+        let long = "é".repeat(WHY_LIMIT);
+        let StopWhy::Failed(cut) = cut_why(&StopWhy::Failed(long)) else {
+            panic!("a failure stays a failure");
+        };
+        assert_eq!(cut.len(), WHY_LIMIT);
+        assert_eq!(
+            cut_why(&StopWhy::Failed("short".to_owned())),
+            StopWhy::Failed("short".to_owned())
+        );
+    }
 }

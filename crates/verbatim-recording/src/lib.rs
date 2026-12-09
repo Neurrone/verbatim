@@ -1,4 +1,5 @@
-//! Verbatim's recording of its own runs, the run recording
+//! Verbatim's recording of its own runs, the run recording, designed in
+//! `docs/design/recording.md`
 //! (`books/dev/src/reference/crates/verbatim-recording.md`): the line types
 //! and their format ([`line`], [`raw`], [`ids`], [`utf16`]), the stamps
 //! hand-offs carry and the recorder neutral code appends through

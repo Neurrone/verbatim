@@ -1,7 +1,8 @@
 //! The raw values a recording holds: what Windows or an application gave
-//! back, before any of Verbatim's code decided what it means (the design's
-//! sections 3.1 and 6.2). Each keeps the type it came as, so the parse a
-//! replay runs sees what the live run's parse saw.
+//! back, before any of Verbatim's code decided what it means
+//! (`docs/design/recording.md`, sections 3.1 and 6.2). Each keeps the type
+//! it came as, so the parse a replay runs sees what the live run's parse
+//! saw.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -39,13 +40,18 @@ pub enum Raw {
     Operand(Box<Operand>),
     /// A null: a null pointer or an empty `WinRT` value.
     Null,
+    /// UI Automation's reserved not-supported value, the object
+    /// `UiaGetReservedNotSupportedValue` gives, which a property's answer
+    /// holds where the element does not support the property: apart from
+    /// `VT_EMPTY` and from any other object.
+    NotSupported,
     /// Several values: a call's outputs, an array's items.
     List(Vec<Raw>),
 }
 
 /// A `VARIANT` as Windows gave it, `{ "vt": n, "v": ... }`: its type tag
 /// and its payload, every type kept, `VT_EMPTY` and UI Automation's
-/// not-supported value apart (the design's section 3.1).
+/// not-supported value apart (`docs/design/recording.md`, section 3.1).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RawAnswer {
     /// The `VARTYPE`, flags included.
@@ -56,7 +62,7 @@ pub struct RawAnswer {
 
 /// One operand a remote program produced, `{ "type": n, "v": ... }`: its
 /// `WinRT` `PropertyType` and payload as stored, read only by the getter for
-/// its own stored type (the design's section 3.1).
+/// its own stored type (`docs/design/recording.md`, section 3.1).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Operand {
     /// The `PropertyType`.
@@ -129,6 +135,26 @@ mod tests {
             r#"{"operand":{"type":7,"v":{"list":[{"object":"o2.5"},"null"]}}}"#
         );
         assert_eq!(serde_json::from_str::<Raw>(&text).unwrap(), value);
+    }
+
+    #[test]
+    fn the_not_supported_value_is_apart_from_an_empty_variant() {
+        let not_supported = Raw::Variant(Box::new(RawAnswer {
+            vt: 13,
+            v: Raw::NotSupported,
+        }));
+        let empty = Raw::Variant(Box::new(RawAnswer {
+            vt: 0,
+            v: Raw::Null,
+        }));
+        let text = serde_json::to_string(&not_supported).unwrap();
+        assert_eq!(text, r#"{"variant":{"vt":13,"v":"not_supported"}}"#);
+        assert_eq!(serde_json::from_str::<Raw>(&text).unwrap(), not_supported);
+        assert_ne!(
+            serde_json::to_string(&empty).unwrap(),
+            text,
+            "VT_EMPTY is written apart"
+        );
     }
 
     #[test]

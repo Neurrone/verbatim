@@ -1,17 +1,21 @@
-//! Finalizing a log once its process has ended (the design's section 7.3):
-//! its last segment cut to the bytes written, ending at its last whole
-//! line by the loader's own rule; a `cut` line where a torn line was; and
-//! an `end` line with the process's exit code, raw. It runs once every
-//! writer of the log has ended, so it needs no lock and no wait.
+//! Finalizing a log once its process has ended
+//! (`docs/design/recording.md`, section 7.3): the segments prepared ahead
+//! and never written deleted; the last segment that holds content cut to
+//! the bytes written, ending at its last whole line by the loader's own
+//! rule; a `cut` line where a torn line was; and an `end` line with the
+//! process's exit code. It runs once every writer of the log has ended, so
+//! it needs no lock and no wait, and it may run again over a log it
+//! finalized, which it then leaves as it is but for any empty segment
+//! still there.
 
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 
 use crate::ids::LogId;
-use crate::line::{Cut, End, Kind, Line, Origin};
+use crate::line::{Cut, End, Exit, Kind, Line, Origin};
 use crate::load::{LoadError, content, segment_files, split};
 
 /// What finalizing found at the log's end.
@@ -22,6 +26,8 @@ pub enum Finalized {
     /// A torn line of this many bytes was cut off, and a `cut` line
     /// written.
     Cut(NonZeroU64),
+    /// The log was finalized before, by an earlier run.
+    Before,
 }
 
 /// Why a log could not be finalized; it is left as written, and the
@@ -33,9 +39,7 @@ pub enum FinalizeError {
     Load(LoadError),
     /// The folder holds no segment of the log.
     NoLog(LogId),
-    /// The log was finalized before.
-    Again(LogId),
-    /// The last segment could not be cut or written.
+    /// A segment could not be read, cut, written or deleted.
     Io {
         /// The segment.
         path: PathBuf,
@@ -51,7 +55,6 @@ impl fmt::Display for FinalizeError {
         match self {
             Self::Load(error) => error.fmt(f),
             Self::NoLog(log) => write!(f, "the folder holds no segment of {log}"),
-            Self::Again(log) => write!(f, "{log} was finalized before"),
             Self::Io { path, error } => {
                 write!(f, "{} cannot be finalized: {error}", path.display())
             }
@@ -67,41 +70,79 @@ impl std::error::Error for FinalizeError {}
 ///
 /// # Errors
 ///
-/// The log cannot be read, was finalized before, or its last segment
-/// cannot be cut or written.
+/// The log cannot be read, its last line cannot be read as a line, or a
+/// segment cannot be cut, written or deleted.
 pub fn finalize(
     folder: &Path,
     log: LogId,
-    exit: u32,
+    exit: Exit,
     now: u64,
 ) -> Result<Finalized, FinalizeError> {
     let mut logs = segment_files(folder).map_err(FinalizeError::Load)?;
-    let segments = logs.remove(&log).ok_or(FinalizeError::NoLog(log))?;
-    let (segment, path) = segments.last().ok_or(FinalizeError::NoLog(log))?;
-    let io = |error| FinalizeError::Io {
-        path: path.clone(),
+    let mut segments = logs.remove(&log).ok_or(FinalizeError::NoLog(log))?;
+    let io = |path: &Path, error| FinalizeError::Io {
+        path: path.to_owned(),
         error,
     };
-    let bytes = fs::read(path).map_err(io)?;
-    let (lines, torn) = split(log, &[(*segment, &bytes)]).map_err(FinalizeError::Load)?;
-    let finalized = lines
-        .last()
-        .and_then(|text| serde_json::from_slice::<Line>(text).ok())
-        .is_some_and(|line| matches!(line.kind, Kind::End(_)));
-    if finalized {
-        return Err(FinalizeError::Again(log));
+    // The trailing segments that hold no content, from the last back, then
+    // the one before them, which holds the log's end.
+    let mut empty: Vec<PathBuf> = Vec::new();
+    let (segment, path, bytes) = loop {
+        let (segment, path) = segments.pop().ok_or(FinalizeError::NoLog(log))?;
+        let bytes = fs::read(&path).map_err(|error| io(&path, error))?;
+        match content(&bytes) {
+            Some([]) => empty.push(path),
+            Some(_) => break (segment, path, bytes),
+            None => return Err(FinalizeError::Load(LoadError::Torn { log, segment })),
+        }
+    };
+    let outcome = finalize_segment(log, segment, &path, &bytes, exit, now)?;
+    // Deleted once the end is written, so that a log is never left with
+    // its end neither written nor about to be.
+    for path in empty {
+        fs::remove_file(&path).map_err(|error| io(&path, error))?;
+    }
+    Ok(outcome)
+}
+
+/// Cuts `path`, the segment `segment` holding `log`'s end, to its last
+/// whole line and writes the finalizing lines after it, unless it already
+/// ends with `end`.
+fn finalize_segment(
+    log: LogId,
+    segment: NonZeroU32,
+    path: &Path,
+    bytes: &[u8],
+    exit: Exit,
+    now: u64,
+) -> Result<Finalized, FinalizeError> {
+    let io = |error| FinalizeError::Io {
+        path: path.to_owned(),
+        error,
+    };
+    let (lines, torn) = split(log, &[(segment, bytes)]).map_err(FinalizeError::Load)?;
+    if let Some(text) = lines.last() {
+        let last = serde_json::from_slice::<Line>(text).map_err(|error| {
+            FinalizeError::Load(LoadError::Line {
+                source: log.to_string(),
+                place: lines.len(),
+                why: error.to_string(),
+            })
+        })?;
+        if matches!(last.kind, Kind::End(_)) && torn.is_empty() {
+            return Ok(Finalized::Before);
+        }
     }
     // `split` accepted the segment, so its content is whole lines and then
     // the torn bytes: the whole lines end where those begin.
-    let written = content(&bytes)
-        .ok_or(FinalizeError::Load(LoadError::Torn {
-            log,
-            segment: *segment,
-        }))?
+    let written = content(bytes)
+        .ok_or(FinalizeError::Load(LoadError::Torn { log, segment }))?
         .len();
     let whole = u64::try_from(written.saturating_sub(torn.len()))
         .map_err(|error| io(std::io::Error::other(error)))?;
-    let torn = u64::try_from(torn.len()).ok().and_then(NonZeroU64::new);
+    let torn = NonZeroU64::new(
+        u64::try_from(torn.len()).map_err(|error| io(std::io::Error::other(error)))?,
+    );
     let mut text = String::new();
     let mut add = |kind: Kind| -> Result<(), FinalizeError> {
         let line = Line {

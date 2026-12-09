@@ -1,23 +1,31 @@
-//! The loader (the design's sections 6.1, 6.2 and 8.2): a recording's
-//! folder, or a sealed recording, read into logs that hold only what a
-//! recording may, each line numbered as its process numbered it.
+//! The loader (`docs/design/recording.md`, sections 6.1, 6.2 and 8.2): a
+//! recording's folder, or a sealed recording, read into logs that hold
+//! only what a recording may, each line numbered as its process numbered
+//! it.
 //!
-//! The loader owns the rule for a log that ended mid-line, which the
-//! guardian's finalizing applies too: a log is a sequence of segment
-//! files, each created at full size and filled from its start, so a
-//! segment's content ends at its first zero byte, and no line spans two
-//! segments. A process that crashed or was ended during a copy leaves at
-//! most one torn line, the last of its last segment, since one lock orders
-//! every copy; the loader accepts it there, as the log's cut, and refuses
-//! a torn line anywhere else.
+//! The loader owns the rule for a log that ended mid-line, which
+//! finalizing applies too: a log is a sequence of segment files, each
+//! created at full size and filled from its start, so a segment's content
+//! ends at its first zero byte, and no line spans two segments. A process
+//! that crashed or was ended during a copy leaves at most one torn line,
+//! since one lock orders every copy: the last line before the trailing
+//! segments that hold no content, which the process prepared ahead and
+//! never wrote. The loader accepts it there, as the log's cut, and refuses
+//! a torn line anywhere else, and a segment with no content before one
+//! with content.
 //!
 //! What it refuses, once, so the replay sees only loaded types: a line
 //! of another process; a thread's line before its `thread` line; a thread
-//! numbered out of order; an `answer` to no call of its thread, or a
-//! second answer to one; a `take` of a stamp no `send` or `receive` line
-//! holds, unless a `gap` lost it; a reference to an object no answer or
-//! callback gave, unless a `gap` came before it; and any line after the
-//! finalizing's `end`.
+//! numbered out of order or twice; an `answer` to no call of its thread, or
+//! a second answer to one; a `take` of a stamp no `send` or `receive` line
+//! holds; a reference to an object no answer or callback gave; any line
+//! after the `stopped` line but finalizing's; and any line after
+//! finalizing's `end`. Every line, written or lost, took a number, so after
+//! a `gap` it accepts what refers to a line lost in it: a `take` of a lost
+//! stamp, an `answer` to a lost call, a reference to an object a lost line
+//! gave, and the lines of a thread whose `thread` line was lost. A `gap` or
+//! `stopped` line may be written by a thread before its `thread` line,
+//! since it is written by whichever thread writes next.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -25,8 +33,8 @@ use std::fs;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 
-use crate::ids::{LogId, ObjectId, ThreadNo};
-use crate::line::{Header, HeaderLine, Kind, Line, Origin, Sent, Take, VERSION};
+use crate::ids::{LogId, ObjectId, Role, ThreadNo};
+use crate::line::{Exit, Header, HeaderLine, Kind, Line, Origin, Sent, Take, VERSION};
 use crate::raw::Raw;
 
 /// One process's log, loaded.
@@ -57,10 +65,11 @@ pub enum Ending {
     /// Finalized: its last line is the `end` line, with the process's exit
     /// code.
     Finalized {
-        /// The exit code, raw.
-        exit: u32,
+        /// The exit code.
+        exit: Exit,
     },
-    /// Not finalized: the guardian died, or the process still runs.
+    /// Not finalized: the recording process ended before it finalized the
+    /// log, or the process still runs.
     Unfinalized {
         /// The bytes of a torn last line, cut off by this load.
         torn: Option<NonZeroU64>,
@@ -89,6 +98,9 @@ impl SegmentName {
     pub fn parse(file_name: &str) -> Option<Self> {
         let stem = file_name.strip_suffix(".jsonl")?;
         let (log, segment) = stem.rsplit_once('-')?;
+        if !segment.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
         Some(Self {
             log: log.parse().ok()?,
             segment: segment.parse().ok()?,
@@ -96,15 +108,39 @@ impl SegmentName {
     }
 }
 
-/// The files of a recording's folder that are not segments: the runner's
-/// markers, the guardian's record of its generations, a sealed recording,
-/// and the extensions' modules.
-pub const OTHER_ENTRIES: [&str; 4] = [
+/// The files of a recording's folder that are not segments, by name: the
+/// runner's markers, the guardian's and the recording process's records,
+/// the sealed recording and the file it is written under until it is
+/// whole, and the video level's files (section 6.1). The sound files are
+/// named by [`is_other_entry`].
+pub const OTHER_ENTRIES: [&str; 12] = [
     "markers.jsonl",
     "guardian.jsonl",
+    "recorder.jsonl",
+    "recorder.jsonl.part",
     "recording.jsonl",
-    "modules",
+    "recording.jsonl.part",
+    "video.jsonl",
+    "video-capture.mp4",
+    "video.mp4",
+    "video.mp4.part",
+    "video-capture.log",
+    "video-join.log",
 ];
+
+/// Whether `name` is a file of a recording's folder that is not a segment:
+/// one of [`OTHER_ENTRIES`], or a Core generation's sound file,
+/// `speech-core-<pid>-<generation>.wav`.
+#[must_use]
+pub fn is_other_entry(name: &str) -> bool {
+    if OTHER_ENTRIES.contains(&name) {
+        return true;
+    }
+    name.strip_prefix("speech-")
+        .and_then(|rest| rest.strip_suffix(".wav"))
+        .and_then(|log| log.parse::<LogId>().ok())
+        .is_some_and(|log| log.role == Role::Core)
+}
 
 /// Why a recording could not be loaded.
 #[derive(Debug)]
@@ -128,14 +164,20 @@ pub enum LoadError {
         /// The segment.
         segment: NonZeroU32,
     },
+    /// A segment holds no content but a later one does, which a writer
+    /// filling its segments in turn never leaves.
+    Hole {
+        /// The log.
+        log: LogId,
+        /// The empty segment.
+        segment: NonZeroU32,
+    },
     /// A log or a sealed recording does not begin with a header of this
     /// format's version.
     Header {
         /// What was found.
         why: String,
     },
-    /// A log's headers differ.
-    Headers(LogId),
     /// A line is not a line of this format.
     Line {
         /// Where: the log, or `sealed` for a sealed recording.
@@ -169,8 +211,11 @@ impl fmt::Display for LoadError {
                     "{log}'s segment {segment} holds a torn line before its log's last"
                 )
             }
+            Self::Hole { log, segment } => write!(
+                f,
+                "{log}'s segment {segment} holds nothing, before a segment that holds lines"
+            ),
             Self::Header { why } => write!(f, "no header of format version {VERSION}: {why}"),
-            Self::Headers(log) => write!(f, "{log}'s header differs from the recording's"),
             Self::Line { source, place, why } => {
                 write!(f, "{source}, line {place}: not a recording's line: {why}")
             }
@@ -193,16 +238,29 @@ pub(crate) fn content(bytes: &[u8]) -> Option<&[u8]> {
 }
 
 /// Splits a log's `segments`, in order, by the loader's rule, into its
-/// whole lines and the bytes of a torn last line.
+/// whole lines and the bytes of a torn last line: the torn line may end
+/// only the last segment that holds content, and the segments after it
+/// hold none.
 pub(crate) fn split<'a>(
     log: LogId,
     segments: &[(NonZeroU32, &'a [u8])],
 ) -> Result<(Vec<&'a [u8]>, &'a [u8]), LoadError> {
+    let mut bodies = Vec::with_capacity(segments.len());
+    for &(segment, bytes) in segments {
+        bodies.push((
+            segment,
+            content(bytes).ok_or(LoadError::Torn { log, segment })?,
+        ));
+    }
     let mut lines = Vec::new();
     let mut torn: &[u8] = &[];
-    let last = segments.len().saturating_sub(1);
-    for (index, &(segment, bytes)) in segments.iter().enumerate() {
-        let body = content(bytes).ok_or(LoadError::Torn { log, segment })?;
+    let Some(last) = bodies.iter().rposition(|(_, body)| !body.is_empty()) else {
+        return Ok((lines, torn));
+    };
+    for (index, &(segment, body)) in bodies.iter().enumerate().take(last.saturating_add(1)) {
+        if body.is_empty() {
+            return Err(LoadError::Hole { log, segment });
+        }
         let (whole, tail) = match body.iter().rposition(|&byte| byte == b'\n') {
             Some(newline) => body.split_at(newline.saturating_add(1)),
             None => body.split_at(0),
@@ -263,7 +321,11 @@ pub fn load_log(id: LogId, segments: &[(NonZeroU32, &[u8])]) -> Result<Log, Load
         })?;
         lines.push(line);
     }
-    let torn = u64::try_from(torn.len()).ok().and_then(NonZeroU64::new);
+    let torn = NonZeroU64::new(
+        u64::try_from(torn.len()).map_err(|error| LoadError::Header {
+            why: format!("{id}'s torn line is longer than a log can be: {error}"),
+        })?,
+    );
     check(id, header, lines, torn)
 }
 
@@ -279,8 +341,8 @@ pub struct Folder {
 ///
 /// # Errors
 ///
-/// An entry is neither a segment nor one of [`OTHER_ENTRIES`], or a file
-/// cannot be read.
+/// An entry is neither a segment nor another file of a recording's folder
+/// ([`is_other_entry`]), or a file cannot be read.
 pub fn segment_files(
     folder: &Path,
 ) -> Result<BTreeMap<LogId, Vec<(NonZeroU32, PathBuf)>>, LoadError> {
@@ -296,7 +358,7 @@ pub fn segment_files(
         let name = name
             .to_str()
             .ok_or_else(|| LoadError::Stray(path.clone()))?;
-        if OTHER_ENTRIES.contains(&name) {
+        if is_other_entry(name) {
             continue;
         }
         let segment = SegmentName::parse(name).ok_or_else(|| LoadError::Stray(path.clone()))?;
@@ -370,6 +432,71 @@ struct ThreadSeen {
     open: BTreeSet<NonZeroU64>,
 }
 
+/// The threads a log has numbered so far, for the checks.
+#[derive(Default)]
+struct Threads {
+    /// Each thread seen, by its `thread` line or, after a gap, by a line
+    /// of a thread whose `thread` line was lost.
+    seen: BTreeMap<ThreadNo, ThreadSeen>,
+    /// The greatest number seen.
+    highest: Option<ThreadNo>,
+}
+
+impl Threads {
+    /// Whether `thread` may write a `gap` or `stopped` line: one numbered;
+    /// the one numbered next, whose `thread` line follows or was kept from
+    /// being written; or, after an earlier gap, any, since `thread` lines
+    /// were lost in it.
+    fn may_end_or_gap(&self, thread: ThreadNo, gapped: bool) -> bool {
+        let next = match self.highest {
+            None => Some(NonZeroU32::MIN),
+            Some(top) => top.0.checked_add(1),
+        };
+        gapped || self.seen.contains_key(&thread) || next == Some(thread.0)
+    }
+
+    /// Takes `thread`'s `thread` line: the next number, or after a gap any
+    /// greater one, since the lines numbering those between were lost.
+    fn number(&mut self, thread: ThreadNo, gapped: bool) -> Result<(), String> {
+        if self.seen.contains_key(&thread) {
+            return Err(format!("thread {} is numbered twice", thread.0));
+        }
+        let expected = match self.highest {
+            None => Some(NonZeroU32::MIN),
+            Some(top) => top.0.checked_add(1),
+        };
+        let fits = match expected {
+            Some(expected) if gapped => thread.0 >= expected,
+            Some(expected) => thread.0 == expected,
+            None => false,
+        };
+        if !fits {
+            return Err(match expected {
+                Some(expected) => format!(
+                    "thread {} is numbered where thread {expected} is next",
+                    thread.0
+                ),
+                None => format!("thread {} is numbered past the last number", thread.0),
+            });
+        }
+        self.seen.insert(thread, ThreadSeen::default());
+        self.highest = Some(thread);
+        Ok(())
+    }
+
+    /// The record of `thread`, which wrote a line; after a gap, a thread
+    /// with no `thread` line is one whose `thread` line was lost.
+    fn writer(&mut self, thread: ThreadNo, gapped: bool) -> Result<&mut ThreadSeen, String> {
+        if !self.seen.contains_key(&thread) {
+            if !gapped {
+                return Err(format!("thread {} writes before its thread line", thread.0));
+            }
+            self.highest = self.highest.max(Some(thread));
+        }
+        Ok(self.seen.entry(thread).or_default())
+    }
+}
+
 /// Numbers `lines` as `id`'s process numbered them, and holds them to the
 /// format's rules.
 fn check(
@@ -379,21 +506,30 @@ fn check(
     torn: Option<NonZeroU64>,
 ) -> Result<Log, LoadError> {
     let mut numbered = Vec::with_capacity(lines.len());
-    let mut threads: BTreeMap<ThreadNo, ThreadSeen> = BTreeMap::new();
+    let mut threads = Threads::default();
     let mut handed: BTreeSet<NonZeroU64> = BTreeSet::new();
     let mut lost: Vec<(NonZeroU64, NonZeroU64)> = Vec::new();
     let mut given: BTreeSet<ObjectId> = BTreeSet::new();
-    let mut ended: Option<u32> = None;
+    let mut ended: Option<Exit> = None;
+    let mut stopped = false;
     let mut next = NonZeroU64::MIN;
     for line in lines {
+        let past = |at: NonZeroU64| LoadError::Rule {
+            log: id,
+            n: at,
+            why: "the line is numbered past the last number".to_owned(),
+        };
         if let Kind::Gap(gap) = &line.kind {
             let first = next;
-            next = next.saturating_add(gap.lost.get());
+            next = next
+                .checked_add(gap.lost.get())
+                .ok_or_else(|| past(first))?;
             lost.push((first, next));
         }
         let n = next;
-        next = next.saturating_add(1);
+        next = next.checked_add(1).ok_or_else(|| past(n))?;
         let rule = |why: String| LoadError::Rule { log: id, n, why };
+        let lost_there = |at: NonZeroU64| lost.iter().any(|&(from, to)| from <= at && at < to);
         if line.p != id {
             return Err(rule(format!("a line of {} in {id}'s log", line.p)));
         }
@@ -429,6 +565,9 @@ fn check(
                 continue;
             }
         };
+        if stopped {
+            return Err(rule("a line after recording stopped".to_owned()));
+        }
         let first = n == NonZeroU64::MIN;
         match (&line.kind, first) {
             (Kind::Process(_), true) => {
@@ -448,31 +587,32 @@ fn check(
             }
             (_, false) => {}
         }
-        if let Kind::Thread(_) = &line.kind {
-            let expected = ThreadNo(
-                NonZeroU32::MIN.saturating_add(u32::try_from(threads.len()).unwrap_or(u32::MAX)),
-            );
-            if thread != expected {
-                return Err(rule(format!(
-                    "thread {} is numbered where thread {} is next",
-                    thread.0, expected.0
-                )));
-            }
-            threads.insert(thread, ThreadSeen::default());
-            numbered.push(Numbered { n, line });
-            continue;
-        }
+        // Lines lost before this one, its own gap's included.
         let gapped = !lost.is_empty();
-        let seen = threads
-            .get_mut(&thread)
-            .ok_or_else(|| rule(format!("thread {} writes before its thread line", thread.0)))?;
         match &line.kind {
+            Kind::Thread(_) => {
+                threads.number(thread, gapped).map_err(rule)?;
+            }
+            Kind::Gap(_) | Kind::Stopped(_) => {
+                // Lines lost before this gap, not counting its own.
+                let earlier = lost.len() > usize::from(matches!(line.kind, Kind::Gap(_)));
+                if !threads.may_end_or_gap(thread, earlier) {
+                    return Err(rule(format!(
+                        "thread {} writes a {} line, though it is neither numbered nor next",
+                        thread.0,
+                        line.kind.name()
+                    )));
+                }
+                stopped = matches!(line.kind, Kind::Stopped(_));
+            }
             Kind::Call(call) => {
+                let seen = threads.writer(thread, gapped).map_err(rule)?;
                 refuse_unknown(&call.args, &given, gapped).map_err(rule)?;
                 seen.open.insert(n);
             }
             Kind::Answer(answer) => {
-                if !seen.open.remove(&answer.call) {
+                let seen = threads.writer(thread, gapped).map_err(rule)?;
+                if !seen.open.remove(&answer.call) && !lost_there(answer.call) {
                     return Err(rule(format!(
                         "an answer to line {}, which is no call of this thread awaiting one",
                         answer.call
@@ -481,6 +621,7 @@ fn check(
                 give_objects(&answer.result, &mut given);
             }
             Kind::Release(release) => {
+                threads.writer(thread, gapped).map_err(rule)?;
                 if !gapped && !given.contains(&release.object) {
                     return Err(rule(format!(
                         "a release of {}, which no answer or callback gave",
@@ -489,16 +630,18 @@ fn check(
                 }
             }
             Kind::Callback(callback) => {
+                threads.writer(thread, gapped).map_err(rule)?;
                 for arg in &callback.args {
                     give_objects(arg, &mut given);
                 }
             }
             Kind::Send(Sent::Hand(_)) | Kind::Receive(_) => {
+                threads.writer(thread, gapped).map_err(rule)?;
                 handed.insert(n);
             }
             Kind::Take(Take::Line(stamp)) => {
-                let lost_there = lost.iter().any(|&(from, to)| from <= *stamp && *stamp < to);
-                if !handed.contains(stamp) && !lost_there {
+                threads.writer(thread, gapped).map_err(rule)?;
+                if !handed.contains(stamp) && !lost_there(*stamp) {
                     return Err(rule(format!(
                         "a take of line {stamp}, which is no send or receive line"
                     )));
@@ -507,10 +650,10 @@ fn check(
             Kind::Send(Sent::Pipe(_))
             | Kind::Take(Take::Key { .. } | Take::Pass { .. } | Take::Off { .. })
             | Kind::Clock(_)
-            | Kind::Panic(_)
-            | Kind::Gap(_)
-            | Kind::Stopped(_) => {}
-            Kind::Process(_) | Kind::Thread(_) | Kind::Cut(_) | Kind::End(_) => {
+            | Kind::Panic(_) => {
+                threads.writer(thread, gapped).map_err(rule)?;
+            }
+            Kind::Process(_) | Kind::Cut(_) | Kind::End(_) => {
                 return Err(rule(format!(
                     "a thread wrote a {} line, which only the finalizing writes",
                     line.kind.name()
@@ -570,6 +713,7 @@ fn give_objects(raw: &Raw, given: &mut BTreeSet<ObjectId>) {
         | Raw::Str(_)
         | Raw::Bytes(_)
         | Raw::Hresult(_)
-        | Raw::Null => {}
+        | Raw::Null
+        | Raw::NotSupported => {}
     }
 }

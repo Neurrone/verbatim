@@ -37,8 +37,9 @@ const CHILDREN_READ: &str = "crates/verbatim-uia/src/client.rs";
 /// Where a raw cache refill may be made.
 const UIA_CRATE: &str = "crates/verbatim-uia/";
 
-/// World capture, which reads everything raw, apart from Verbatim's parse,
-/// so that a misreading there is found at replay (Claude, 2026-12-04).
+/// The world reader, `verbatim-capture`, which reads everything raw, apart
+/// from Verbatim's parse, so that a misreading there is found at replay
+/// (Claude, 2026-12-04).
 const CAPTURE_CRATE: &str = "crates/verbatim-capture/";
 
 /// Where a remote program's element may be claimed as a shape.

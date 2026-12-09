@@ -1,5 +1,5 @@
-//! Sealing (the design's sections 3.12 and 6.1): every log of a recording
-//! merged into one JSON Lines file with one header.
+//! Sealing (`docs/design/recording.md`, sections 3.12, 6.1 and 7.3): every
+//! log of a recording merged into one JSON Lines file with one header.
 //!
 //! Lines of different processes are ordered by one rule: the pipes' edges
 //! first, then the shared clock, then the process. A message's `send` line
@@ -9,14 +9,20 @@
 //! first, and the process's id breaks a tie. Each process's lines keep
 //! their own order, so the sealed file numbers each process's lines as
 //! its log did.
+//!
+//! [`seal_folder`] is the finalizing's last step: once every log of a
+//! folder is finalized, it writes the folder's `recording.jsonl` and
+//! deletes the logs' segments; a folder it cannot seal keeps them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::fs;
 use std::num::NonZeroU64;
+use std::path::{Path, PathBuf};
 
 use crate::ids::{Dir, LogId, PipePlace, Role};
-use crate::line::{Header, Kind, Sent, header_text};
-use crate::load::{Ending, Folder, Log};
+use crate::line::{Header, Kind, Sent, StopWhy, header_text};
+use crate::load::{Ending, Folder, LoadError, Log, load_folder, segment_files};
 
 /// Why a recording could not be sealed.
 #[derive(Debug)]
@@ -27,8 +33,10 @@ pub enum SealError {
     Headers(LogId),
     /// A pipe message was sent at one place twice.
     SentTwice(PipePlace),
+    /// A pipe message was received at one place twice.
+    ReceivedTwice(PipePlace),
     /// A message was received with no `send` line in its sender's log,
-    /// which lost no line.
+    /// which neither lost a line nor stopped recording for a failure.
     Unsent {
         /// The receiver.
         log: LogId,
@@ -57,6 +65,7 @@ impl fmt::Display for SealError {
             Self::Empty => f.write_str("the recording holds no log"),
             Self::Headers(log) => write!(f, "{log}'s header differs from the recording's"),
             Self::SentTwice(at) => write!(f, "two messages were sent at {at:?}"),
+            Self::ReceivedTwice(at) => write!(f, "two messages were received at {at:?}"),
             Self::Unsent { log, n, at } => write!(
                 f,
                 "{log}, line {n}: a message received at {at:?} that its sender's log never sent"
@@ -97,6 +106,20 @@ fn is_end(log: LogId, at: PipePlace, sending: bool) -> bool {
     }
 }
 
+/// Whether `log` may have sent a message without its `send` line: it lost
+/// lines, or it stopped recording for a failure while its process ran on.
+fn may_have_lost_sends(log: &Log) -> bool {
+    log.lines.iter().any(|line| {
+        matches!(
+            line.line.kind,
+            Kind::Gap(_)
+                | Kind::Stopped(crate::line::Stopped {
+                    why: StopWhy::Failed(_)
+                })
+        )
+    })
+}
+
 /// Seals `folder`'s logs into one file.
 ///
 /// # Errors
@@ -109,16 +132,6 @@ pub fn seal(folder: &Folder) -> Result<Sealed, SealError> {
     if let Some(other) = folder.logs.iter().find(|log| log.header != *header) {
         return Err(SealError::Headers(other.id));
     }
-    let gapped: BTreeSet<LogId> = folder
-        .logs
-        .iter()
-        .filter(|log| {
-            log.lines
-                .iter()
-                .any(|line| matches!(line.line.kind, Kind::Gap(_)))
-        })
-        .map(|log| log.id)
-        .collect();
     let mut sends: BTreeMap<PipePlace, (usize, usize)> = BTreeMap::new();
     for (index, log) in folder.logs.iter().enumerate() {
         for (place, numbered) in log.lines.iter().enumerate() {
@@ -137,6 +150,7 @@ pub fn seal(folder: &Folder) -> Result<Sealed, SealError> {
     }
     // Each `receive` with its `send`, which must be emitted before it.
     let mut waits: BTreeMap<(usize, usize), (usize, usize)> = BTreeMap::new();
+    let mut received: BTreeSet<PipePlace> = BTreeSet::new();
     for (index, log) in folder.logs.iter().enumerate() {
         for (place, numbered) in log.lines.iter().enumerate() {
             let Kind::Receive(receive) = &numbered.line.kind else {
@@ -149,6 +163,9 @@ pub fn seal(folder: &Folder) -> Result<Sealed, SealError> {
                     n: numbered.n,
                 });
             }
+            if !received.insert(at) {
+                return Err(SealError::ReceivedTwice(at));
+            }
             if let Some(&send) = sends.get(&at) {
                 waits.insert((index, place), send);
                 continue;
@@ -156,7 +173,7 @@ pub fn seal(folder: &Folder) -> Result<Sealed, SealError> {
             let sender_lost = folder
                 .logs
                 .iter()
-                .any(|other| gapped.contains(&other.id) && is_end(other.id, at, true));
+                .any(|other| is_end(other.id, at, true) && may_have_lost_sends(other));
             if !sender_lost {
                 return Err(SealError::Unsent {
                     log: log.id,
@@ -208,4 +225,79 @@ pub fn seal(folder: &Folder) -> Result<Sealed, SealError> {
         .map(|log| log.id)
         .collect();
     Ok(Sealed { text, unfinalized })
+}
+
+/// Why a folder was not sealed; its logs are kept as they were.
+#[derive(Debug)]
+pub enum SealFolderError {
+    /// The folder could not be loaded.
+    Load(LoadError),
+    /// These logs are not finalized, so their processes may still write.
+    Unfinalized(Vec<LogId>),
+    /// The logs could not be sealed.
+    Seal(SealError),
+    /// A file could not be written, renamed or deleted.
+    Io {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        error: std::io::Error,
+    },
+}
+
+impl fmt::Display for SealFolderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Load(error) => error.fmt(f),
+            Self::Unfinalized(logs) => {
+                f.write_str("not finalized, so not sealed:")?;
+                for log in logs {
+                    write!(f, " {log}")?;
+                }
+                Ok(())
+            }
+            Self::Seal(error) => error.fmt(f),
+            Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for SealFolderError {}
+
+/// Seals `folder`, whose logs are all finalized, into its
+/// `recording.jsonl`, written whole under a `.part` name and renamed, then
+/// deletes every log's segments; the path of the file written. A folder
+/// whose `recording.jsonl` was written before, by a run that ended before
+/// it deleted every segment, has the segments left deleted, since the file
+/// holds them.
+///
+/// # Errors
+///
+/// The folder cannot be loaded, a log is not finalized, the logs cannot be
+/// sealed, or a file cannot be written, renamed or deleted. Until the
+/// rename, every log is kept as it was.
+pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
+    let io = |path: &Path, error| SealFolderError::Io {
+        path: path.to_owned(),
+        error,
+    };
+    let path = folder.join("recording.jsonl");
+    let sealed_before = fs::exists(&path).map_err(|error| io(&path, error))?;
+    if !sealed_before {
+        let loaded = load_folder(folder).map_err(SealFolderError::Load)?;
+        let sealed = seal(&loaded).map_err(SealFolderError::Seal)?;
+        if !sealed.unfinalized.is_empty() {
+            return Err(SealFolderError::Unfinalized(sealed.unfinalized));
+        }
+        let part = folder.join("recording.jsonl.part");
+        fs::write(&part, &sealed.text).map_err(|error| io(&part, error))?;
+        fs::rename(&part, &path).map_err(|error| io(&path, error))?;
+    }
+    let logs = segment_files(folder).map_err(SealFolderError::Load)?;
+    for segments in logs.into_values() {
+        for (_, segment) in segments {
+            fs::remove_file(&segment).map_err(|error| io(&segment, error))?;
+        }
+    }
+    Ok(path)
 }

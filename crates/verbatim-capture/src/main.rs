@@ -1,6 +1,6 @@
-//! The recorder: world capture with no speech, no Core and no keyboard hook,
-//! run beside another screen reader (`docs/design/rewrite/design.md`, "World
-//! capture").
+//! The recorder: the world reader with no speech, no Core and no keyboard
+//! hook, run beside another screen reader
+//! (`books/dev/src/reference/crates/verbatim-capture.md`).
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).

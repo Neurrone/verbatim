@@ -1,6 +1,6 @@
 //! The names a recording gives its processes, threads, objects and pipes
-//! (the design's sections 3.1, 3.3 and 6.1), each parsed once from its
-//! text into a type that holds only a valid name.
+//! (`docs/design/recording.md`, sections 3.1, 3.3 and 6.1), each parsed
+//! once from its text into a type that holds only a valid name.
 
 use std::fmt;
 use std::num::NonZeroU32;
@@ -9,11 +9,12 @@ use std::str::FromStr;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
-/// What a recording process is.
+/// What a process that writes a log is. The guardian and the recording
+/// process write no log of segments: their files, `guardian.jsonl` and
+/// `recorder.jsonl`, are no process's log (`docs/design/recording.md`,
+/// section 6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
-    /// The guardian, which starts and restarts Core.
-    Guardian,
     /// Core's process.
     Core,
     /// The focus listener.
@@ -28,8 +29,7 @@ pub enum Role {
 
 impl Role {
     /// Every role, for parsing.
-    const ALL: [Self; 6] = [
-        Self::Guardian,
+    const ALL: [Self; 5] = [
         Self::Core,
         Self::Listener,
         Self::Outpost,
@@ -41,7 +41,6 @@ impl Role {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Self::Guardian => "guardian",
             Self::Core => "core",
             Self::Listener => "listener",
             Self::Outpost => "outpost",
@@ -83,12 +82,16 @@ impl fmt::Display for BadName {
 
 impl std::error::Error for BadName {}
 
-/// The number `part` of the name `text` holds.
+/// The number `part` of the name `text` holds: decimal digits only, since
+/// Rust's parse of a number also takes a leading `+`.
 fn number<T>(text: &str, part: &str) -> Result<T, BadName>
 where
     T: FromStr,
     T::Err: fmt::Display,
 {
+    if !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(BadName(format!("{text} ({part}: not decimal digits)")));
+    }
     part.parse()
         .map_err(|error| BadName(format!("{text} ({part}: {error})")))
 }
@@ -242,7 +245,16 @@ mod tests {
 
     #[test]
     fn a_malformed_log_id_is_refused() {
-        for text in ["core-1", "core-0-1", "core-1-1-1", "shell-1-1", "core-x-1"] {
+        for text in [
+            "core-1",
+            "core-0-1",
+            "core-1-1-1",
+            "shell-1-1",
+            "core-x-1",
+            "core-+1-1",
+            "core-1-+1",
+            "guardian-1-1",
+        ] {
             assert!(text.parse::<LogId>().is_err(), "{text}");
         }
     }
@@ -253,7 +265,7 @@ mod tests {
         assert_eq!(id.thread.0.get(), 3);
         assert_eq!(id.n.get(), 17);
         assert_eq!(id.to_string(), "o3.17");
-        for text in ["3.17", "o0.1", "o1.0", "o1"] {
+        for text in ["3.17", "o0.1", "o1.0", "o1", "o+1.1", "o1.+1"] {
             assert!(text.parse::<ObjectId>().is_err(), "{text}");
         }
     }
