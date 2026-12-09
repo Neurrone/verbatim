@@ -26,10 +26,10 @@ use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    Ancestors, BatchStep, Candidates, Caret, CaretWait, Check, Chunks, Condition as When, Done,
-    Holds, IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Redirect, Related, Relation,
-    Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Visible, WaitForCaret,
-    Waited, WalkEnd, WindowOf,
+    Ancestors, Ancestry, BatchStep, Candidates, Caret, CaretWait, Check, Chunks, Condition as When,
+    Done, Holds, IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Redirect, Related,
+    Relation, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict, Visible,
+    WaitForCaret, Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
@@ -37,10 +37,10 @@ use verbatim_model::peer::{
     Time, ToAssignedOutpost, Told,
 };
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSummary};
-use verbatim_model::request::MsaaIds;
+use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
-use verbatim_reader_rules_rewrite::bench::{Did, Given};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
 use verbatim_world::format::{Action, ElementId, Span};
 use verbatim_world::{Deed, SimTime};
@@ -805,6 +805,201 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
         assert_eq!(text(&done), text(&expected));
     }
     served.bench.no_misses();
+}
+
+/// A list view of Notepad's main window, "Desktop", whose client object is
+/// a list at child 0 and whose `accFocus` names its item "Recycle Bin",
+/// child 1.
+const LIST: &str = r#"{"window":{"t":0,"hwnd":52,"class":"SysListView32","text":"","style":1442840576,"exstyle":0,"control_id":0,"parent":30,"owner":null,"pid":8120,"tid":8124,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
+{"msaa":{"t0":0,"t1":0,"id":{"hwnd":52,"object":-4,"child":0},"props":{"role":{"i4":33},"states":{"i4":1048576},"name":{"text":"Desktop"},"value":"empty","description":"empty","help":"empty","shortcut":"empty","default_action":"empty","location":{"i4s":[1,2,3,4]}},"parent":"none","children":{"complete":true,"items":[{"hwnd":52,"object":-4,"child":1},{"hwnd":52,"object":-4,"child":2}]},"focus":{"is":{"hwnd":52,"object":-4,"child":1}}}}
+{"msaa":{"t0":0,"t1":0,"id":{"hwnd":52,"object":-4,"child":1},"props":{"role":{"i4":34},"states":{"i4":1048582},"name":{"text":"Recycle Bin"},"value":"empty","description":"empty","help":"empty","shortcut":"empty","default_action":"empty","location":{"i4s":[1,2,3,4]}},"parent":{"is":{"hwnd":52,"object":-4,"child":0}},"children":{"complete":true,"items":[]},"focus":{"is":{"hwnd":52,"object":-4,"child":1}}}}
+{"msaa":{"t0":0,"t1":0,"id":{"hwnd":52,"object":-4,"child":2},"props":{"role":{"i4":34},"states":{"i4":1048576},"name":{"text":"This PC"},"value":"empty","description":"empty","help":"empty","shortcut":"empty","default_action":"empty","location":{"i4s":[1,2,3,4]}},"parent":{"is":{"hwnd":52,"object":-4,"child":0}},"children":{"complete":true,"items":[]},"focus":"none"}}
+"#;
+
+/// A focus event on a list at child 0 is read as the item its `accFocus`
+/// names, held by the event's window and object with that child, as NVDA
+/// redirects it (`IAccessibleHandler/__init__.py` 740 to 758); without the
+/// redirect it is the list itself.
+#[test]
+fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
+    let list = MsaaIds {
+        window: WindowHandle(52),
+        object: -4,
+        child: 0,
+    };
+    let read = |redirect| {
+        let mut served = Served::over(LIST, 0);
+        let done = served.ask(
+            1,
+            vec![read_of(
+                Subject::Msaa {
+                    ids: list,
+                    redirect,
+                },
+                vec![PropertyId::Name, PropertyId::MsaaAddress],
+            )],
+        );
+        served.bench.no_misses();
+        let [Done::Read(read)] = done.as_slice() else {
+            panic!("{done:?}");
+        };
+        (
+            value(&read.values, PropertyId::Name).cloned(),
+            value(&read.values, PropertyId::MsaaAddress).cloned(),
+        )
+    };
+    let text = |text: &str| Some(PropertyValue::Text(text.to_owned()));
+    let held = |child| {
+        Some(PropertyValue::MsaaAddress(HeldIds {
+            event: Some(MsaaIds { child, ..list }),
+            held_child: child,
+        }))
+    };
+    assert_eq!(read(Redirect::ListChild), (text("Recycle Bin"), held(1)));
+    assert_eq!(read(Redirect::No), (text("Desktop"), held(0)));
+}
+
+/// A Windows Forms form of Notepad's process, a top-level window whose
+/// class decides no API and which has no provider, holding an edit box's
+/// window: each window's own object and client object, the edit box's
+/// window object's `accParent` the form's client.
+const FORM: &str = r#"{"window":{"t":0,"hwnd":50,"class":"WindowsForms10.Window.8.app.0.1","text":"","style":349110272,"exstyle":0,"control_id":0,"parent":10,"owner":null,"pid":8120,"tid":8124,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
+{"window":{"t":0,"hwnd":51,"class":"WindowsForms10.EDIT.app.0.1","text":"","style":1442840576,"exstyle":0,"control_id":0,"parent":50,"owner":null,"pid":8120,"tid":8124,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
+{"msaa":{"t0":0,"t1":0,"id":{"hwnd":51,"object":-4,"child":0},"props":{"role":{"i4":42},"states":{"i4":1048576},"name":{"text":"Box"},"value":"empty","description":"empty","help":"empty","shortcut":"empty","default_action":"empty","location":{"i4s":[1,2,3,4]}},"parent":{"is":{"hwnd":51,"object":0,"child":0}},"children":{"complete":true,"items":[]},"focus":"none"}}
+{"msaa":{"t0":0,"t1":0,"id":{"hwnd":51,"object":0,"child":0},"props":{"role":{"i4":9},"states":{"i4":1048576},"name":{"text":"Box"},"value":"empty","description":"empty","help":"empty","shortcut":"empty","default_action":"empty","location":{"i4s":[1,2,3,4]}},"parent":{"is":{"hwnd":50,"object":-4,"child":0}},"children":{"complete":true,"items":[{"hwnd":51,"object":-4,"child":0}]},"focus":"none"}}
+{"msaa":{"t0":0,"t1":0,"id":{"hwnd":50,"object":-4,"child":0},"props":{"role":{"i4":10},"states":{"i4":1048576},"name":{"text":"Form"},"value":"empty","description":"empty","help":"empty","shortcut":"empty","default_action":"empty","location":{"i4s":[1,2,3,4]}},"parent":{"is":{"hwnd":50,"object":0,"child":0}},"children":{"complete":true,"items":[{"hwnd":51,"object":0,"child":0}]},"focus":"none"}}
+{"msaa":{"t0":0,"t1":0,"id":{"hwnd":50,"object":0,"child":0},"props":{"role":{"i4":9},"states":{"i4":1048576},"name":{"text":"Form"},"value":"empty","description":"empty","help":"empty","shortcut":"empty","default_action":"empty","location":{"i4s":[1,2,3,4]}},"parent":"none","children":{"complete":true,"items":[{"hwnd":50,"object":-4,"child":0}]},"focus":"none"}}
+"#;
+
+/// The form's window.
+const FORM_WINDOW: WindowHandle = WindowHandle(50);
+
+/// The edit box's window.
+const BOX_WINDOW: WindowHandle = WindowHandle(51);
+
+/// A walk up from the edit box's client object, reading `set`, with
+/// `verdicts` sent.
+fn walk_from_box(set: Vec<PropertyId>, verdicts: Vec<Verdict>) -> Ancestry {
+    let mut served = Served::over(FORM, 0);
+    let edit_box = Subject::Msaa {
+        ids: MsaaIds {
+            window: BOX_WINDOW,
+            object: -4,
+            child: 0,
+        },
+        redirect: Redirect::No,
+    };
+    let done = served.ask(
+        1,
+        vec![Op::Ancestors(BatchStep::boxed(Ancestors {
+            subject: edit_box,
+            set,
+            until: Vec::new(),
+            depth: 8,
+            include_subject: false,
+            verdicts,
+        }))],
+    );
+    served.bench.no_misses();
+    let done: [Done; 1] = done.try_into().unwrap_or_else(|done| panic!("{done:?}"));
+    let [Done::Ancestors(walked)] = done else {
+        panic!("{done:?}");
+    };
+    walked
+}
+
+/// The walk from the Windows Forms box crosses from its window object to
+/// its form by window, where the form's class decides no API: a verdict
+/// Core sends decides it with no probe, and with none sent the window is
+/// probed and the probe returned for Core to write (`window/__init__.py`
+/// 84 to 121 and 287 to 293).
+#[test]
+fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
+    let windows = |walked: &Ancestry| {
+        let windows = walked.ancestors.iter().map(|read| read.window.handle);
+        windows.collect::<Vec<_>>()
+    };
+    let probed = walk_from_box(vec![PropertyId::Name], Vec::new());
+    assert_eq!(probed.end, WalkEnd::Top);
+    let answers: Vec<_> = probed
+        .probes
+        .iter()
+        .map(|probe| (probe.window, probe.answer))
+        .collect();
+    assert_eq!(answers, [(FORM_WINDOW, ProviderAnswer::NoProvider)]);
+    // The box's window object, then the form's client and window object.
+    assert_eq!(windows(&probed), [BOX_WINDOW, FORM_WINDOW, FORM_WINDOW]);
+    let sent = vec![Verdict {
+        window: FORM_WINDOW,
+        backend: Backend::Msaa,
+    }];
+    let decided = walk_from_box(vec![PropertyId::Name], sent);
+    assert_eq!(decided.probes, []);
+    assert_eq!(decided.end, WalkEnd::Top);
+    assert_eq!(windows(&decided), windows(&probed));
+}
+
+/// A window's own object goes up by window, to its parent window's client
+/// object made by that window's event ids, as NVDA's `WindowRoot` takes its
+/// parent (`NVDAObjects/IAccessible/__init__.py` 2325 to 2328,
+/// `NVDAObjects/window/__init__.py` 287 to 293). By `accParent` the same
+/// object would be reached with no event ids, which NVDA's equality judges
+/// otherwise.
+#[test]
+fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
+    let walked = walk_from_box(vec![PropertyId::MsaaAddress], Vec::new());
+    let held = |event| {
+        Some(PropertyValue::MsaaAddress(HeldIds {
+            event,
+            held_child: 0,
+        }))
+    };
+    let form_client = MsaaIds {
+        window: FORM_WINDOW,
+        object: -4,
+        child: 0,
+    };
+    let addresses: Vec<_> = walked
+        .ancestors
+        .iter()
+        .map(|read| value(&read.values, PropertyId::MsaaAddress).cloned())
+        .collect();
+    // The box's window object and the form's, reached by `accParent`; the
+    // form's client, reached by window.
+    assert_eq!(addresses, [held(None), held(Some(form_client)), held(None)]);
+    assert_eq!(walked.end, WalkEnd::Top);
+}
+
+/// The program's focus is read as UI Automation's focused element, whatever
+/// a probe of its window would say: Core asks for it only for a UI
+/// Automation focus it judged native by its own verdict on the window, and
+/// NVDA's focus object is the element that focus event built, with no
+/// second choice of API (`docs/parity/backends.md`, "The UIA provider
+/// probe"). Here Notepad's `RichEditD2DPT` is busy, so a probe of it would
+/// time out and answer "no provider".
+#[test]
+fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
+    let edit = WindowHandle(31);
+    let mut bench = Bench::new(served::WORLD).expect("the world loads");
+    bench.busy.insert(edit);
+    let mut served = Served::on(bench, 0);
+    let done = served.ask(
+        1,
+        vec![Op::Read(BatchStep::boxed(Read {
+            subject: Subject::Focus(Sealed::fixture()),
+            set: vec![PropertyId::Name, PropertyId::MsaaAddress],
+        }))],
+    );
+    served.bench.no_misses();
+    let [Done::Read(read)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    assert_eq!(read.window.handle, edit);
+    assert_eq!(
+        value(&read.values, PropertyId::Name),
+        Some(&PropertyValue::Text("Text editor".to_owned()))
+    );
+    assert_eq!(value(&read.values, PropertyId::MsaaAddress), None);
 }
 
 #[test]
