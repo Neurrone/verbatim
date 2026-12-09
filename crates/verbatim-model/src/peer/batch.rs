@@ -24,7 +24,7 @@ pub use crate::batch::{
 };
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
-use crate::property::{PropertyId, PropertyValues, RuntimeId};
+use crate::property::{PropertyId, PropertyValue, PropertyValues, RuntimeId};
 use crate::request::{MsaaIds, Probe};
 use crate::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
@@ -1448,6 +1448,75 @@ pub enum StepOutcome {
 pub struct Results {
     /// The outcomes, in the steps' order.
     pub steps: Vec<StepOutcome>,
+}
+
+impl Results {
+    /// Every provider probe its steps made, for Core to write as its
+    /// verdicts as the answer arrives: each walk's, and each read of
+    /// [`PropertyId::UiaProvider`].
+    #[must_use]
+    pub fn probes(&self) -> Vec<Probe> {
+        let done = self.steps.iter().filter_map(|step| match step {
+            StepOutcome::Done(done) => Some(done),
+            StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed
+            | StepOutcome::Skipped => None,
+        });
+        done.flat_map(Done::probes).collect()
+    }
+}
+
+impl Done {
+    /// The provider probes this answer carries.
+    fn probes(&self) -> Vec<Probe> {
+        match self {
+            Self::Read(read) => read.probe().into_iter().collect(),
+            Self::Test(tested) => tested.node.probe().into_iter().collect(),
+            Self::Related(reads) => reads.iter().filter_map(NodeRead::probe).collect(),
+            Self::Ancestors(ancestry) => {
+                let read = ancestry.ancestors.iter().filter_map(NodeRead::probe);
+                ancestry.probes.iter().copied().chain(read).collect()
+            }
+            Self::Descendants(descended) => {
+                let nodes = descended.nodes.iter();
+                nodes.filter_map(|each| each.node.probe()).collect()
+            }
+            Self::IsOneOf(_)
+            | Self::Activate(_)
+            | Self::TakeFocus(())
+            | Self::Caret(_)
+            | Self::ReadText(_)
+            | Self::ReadRange(_)
+            | Self::CompareSelection(_)
+            | Self::Select(_)
+            | Self::Locate(_)
+            | Self::MoveBySentence(_)
+            | Self::WaitForCaret(_)
+            | Self::Visible(_)
+            | Self::Move(_)
+            | Self::FindText(_)
+            | Self::ReadColours(_)
+            | Self::ComparePoints(_) => Vec::new(),
+        }
+    }
+}
+
+impl NodeRead {
+    /// Its read of [`PropertyId::UiaProvider`], when it made one.
+    fn probe(&self) -> Option<Probe> {
+        // A value of another kind is malformed, which the read's own parse
+        // refuses for the job that asked it; it holds no probe to write.
+        let PropertyValue::Probe(probe) = self
+            .values
+            .answer(PropertyId::UiaProvider)?
+            .value
+            .as_ref()?
+        else {
+            return None;
+        };
+        Some(*probe)
+    }
 }
 
 names_no_ids!(

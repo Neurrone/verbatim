@@ -3,9 +3,12 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use verbatim_model::TextUnit;
+use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, Waited};
-use verbatim_model::peer::{AbortedBy, Outcome};
+use verbatim_model::peer::window::TellWindow;
+use verbatim_model::peer::{AbortedBy, Checked, Outcome, Tell, fixtures};
+use verbatim_model::request::{Probe, ProviderAnswer};
 
 use super::Did;
 use super::settings::{caret, line};
@@ -135,6 +138,49 @@ fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
         let aborted = format!("{:?}", Decision::Aborted(watch, by));
         let gave_up = format!("caret gave up: GaveUp(Key(Ended({by:?})))");
         assert_eq!(logged(&rig), [aborted, gave_up], "{by:?}");
+    }
+}
+
+/// Sequences A and A2: a UI Automation focus that is not native, told while
+/// the caret is awaited, is dropped as it arrives, so the wait goes on and
+/// the key's line is said, as NVDA never queues it (`UIAHandler/__init__.py`
+/// 887): its window's class decides nothing and its probe found no
+/// provider, or it has no found window.
+#[test]
+fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
+    let undecided = || fixtures::window_of_class(9, "Undecided");
+    for window in [undecided(), TellWindow::NoWindow, TellWindow::Failed] {
+        let mut rig = waiting();
+        let name = format!("{window:?}");
+        let probe = Probe {
+            window: WindowHandle(9),
+            thread: 41,
+            answer: ProviderAnswer::NoProvider,
+            began_us: rig.now.0,
+        };
+        let checked = Checked {
+            probe: Some(probe),
+            keyboard_focus: None,
+            kept: std::iter::empty().collect(),
+        };
+        let tell = Tell {
+            window,
+            checked: Some(checked),
+            ..fixtures::tell(EventKind::UiaFocus, 7)
+        };
+        rig.heard(tell).nothing();
+        let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
+        assert_eq!(
+            rig.answer(
+                APP,
+                Outcome::Result(Results {
+                    steps: vec![moved, caret(), line("beta")],
+                }),
+            ),
+            ["say beta"],
+            "{name}"
+        );
+        assert_eq!(logged(&rig), [""; 0], "{name}");
     }
 }
 

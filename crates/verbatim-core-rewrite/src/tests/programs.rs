@@ -6,8 +6,7 @@
 use std::time::Duration;
 
 use verbatim_model::peer::{FromListener, NodeWindow, ProcessKey, ProcessRun, ServedBy, fixtures};
-use verbatim_model::request::{Probe, ProviderAnswer};
-use verbatim_model::{Pid, TypingEcho, WindowHandle};
+use verbatim_model::{Pid, TypingEcho};
 
 use super::peers::{first, opening, starts};
 use super::settings::{NOTEPAD, commit, committed, with_programs, words};
@@ -51,33 +50,6 @@ fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
         rig.probe(|cx| ask(cx, APP, 1)),
         ["open 40", "launch Outpost"]
     );
-}
-
-/// A job's probe of a window of run 1, written by the key its input
-/// carried after run 1 exited and its id went to run 2, writes no verdict
-/// into run 2's record (sequence 18).
-#[test]
-fn a_job_about_a_run_whose_id_was_reused_writes_no_verdict_into_the_new_runs_record() {
-    let mut rig = Rig::new();
-    rig.listening();
-    told_run(&mut rig, 2);
-    let probe = Probe {
-        window: WindowHandle(3),
-        thread: 41,
-        answer: ProviderAnswer::Provider,
-        began_us: rig.now.0,
-    };
-    rig.change(move |core| {
-        let now = core.now;
-        let job = ProcessKey::Run(run(1));
-        core.applications.write_probes(job, &[probe], now);
-    })
-    .nothing();
-    let standing = rig.read(|core| {
-        let new = ProcessKey::Run(run(2));
-        core.applications.standing(new, WindowHandle(3), core.now)
-    });
-    assert_eq!(standing, None);
 }
 
 /// A listener restarts while run 1 exits and its id goes to run 2: the new

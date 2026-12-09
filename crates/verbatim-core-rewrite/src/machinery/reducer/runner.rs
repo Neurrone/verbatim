@@ -208,7 +208,7 @@ impl Shared {
     ) {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let asked = asked.with_verdicts(|| self.core.walk_verdicts(about.window.as_ref()));
+        let asked = asked.with_verdicts(|| self.core.walk_verdicts());
         let posed = Posed::new(
             asked,
             about.window,

@@ -28,18 +28,18 @@ use verbatim_model::peer::{
     AfterKey, Answers, Asks, Checked, Handle, IdRef, Identity, NoPlace, Node, NotRead, Object,
     PeerGeneration, Plan, Token, Unanswered,
 };
-use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun, ProgramOf};
+use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun, ProgramOf, Told};
 use verbatim_model::peer::{property_set, props};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::property::{PropertyAnswer, PropertyValues};
-use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
+use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::Read;
 use verbatim_model::{Backend, Role, State, UtteranceId, WindowHandle};
 
 use super::commands::LineNode;
 use super::commands::{self, SayAllAtPress};
 use super::cx::Cx;
-use super::event::{Event, EventElement, EventObject};
+use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::GaveUp;
 use super::links::Each;
@@ -48,7 +48,7 @@ use super::reducer::{Decision, NotKept, Shared};
 use super::settings::AppName;
 use super::speech::Subject as Announced;
 use super::text::HeldRange;
-use super::thing::Thing;
+use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
 use crate::core::{Core, NotSend};
@@ -1007,15 +1007,20 @@ enum Accept {
 
 /// Whether a focus told as `tell` is dropped as it arrives, so that it never
 /// waits as a focus: a UI Automation focus whose element has no keyboard
-/// focus, or whose window's class says MSAA (`isNativeUIAElement`,
-/// `UIAHandler/__init__.py` 1516 to 1575, judged at 887), and an MSAA focus
-/// whose window's class says UI Automation (`IAccessibleHandler/__init__.py`
-/// 576 to 582). Each needs no fact of Core's.
+/// focus, or is not native, judged once, here (`isNativeUIAElement`,
+/// `UIAHandler/__init__.py` 1516 to 1575, judged at 887), or whose reader
+/// keeps nothing for its element; and an MSAA focus whose window's class
+/// says UI Automation (`IAccessibleHandler/__init__.py` 576 to 582), whose
+/// verdict and probe its job judges at its first turn. Each needs no fact
+/// of Core's.
 pub(in crate::machinery) fn dropped_on_arrival(tell: &Tell) -> bool {
-    let class = class_backend(&tell.window);
     match tell.kind {
-        EventKind::UiaFocus => unfocused(tell.checked.as_ref()) || class == Some(Backend::Msaa),
-        EventKind::MsaaFocus => class == Some(Backend::Uia),
+        EventKind::UiaFocus => {
+            matches!(tell.object, Told::Followed { .. })
+                || unfocused(tell.checked.as_ref())
+                || !native(tell)
+        }
+        EventKind::MsaaFocus => class_backend(&tell.window) == Some(Backend::Uia),
         EventKind::Foreground
         | EventKind::ShellForeground
         | EventKind::MenuStart
@@ -1055,30 +1060,48 @@ pub(in crate::machinery) fn dropped_on_arrival(tell: &Tell) -> bool {
     }
 }
 
-/// The API of a focus's window, judged once, at the focus job's first turn,
-/// and never again in its handling, where NVDA judges it as the event
-/// arrives (`docs/parity/backends.md`, "When a focus's window is judged",
-/// pending): the window's class, else
-/// the verdict standing, else the tell's probe of the window, which is
-/// written as the verdict; `None` when none decides. The verdict read is the
-/// job's decision, its own input from then on ([`Cx::decide`]).
-fn api_at_first_turn(cx: &mut Cx, event: &Event, window: WindowHandle) -> Option<Backend> {
-    if let Some(backend) = class_backend(event.window()) {
-        return Some(backend);
-    }
-    let process = event.program();
-    if let Some(backend) = cx.decide(standing_on, &(process, window)) {
-        return Some(backend);
-    }
-    let probe = event.checked().and_then(|checked| checked.probe);
-    let probe = probe.filter(|probe| probe.window == window)?;
-    write_probes(cx, process, vec![probe]);
-    Some(probe.answer.backend())
+/// Whether the element of a UI Automation focus told as `tell` is native,
+/// judged as it arrives from the tell alone, as NVDA judges it on its UI
+/// Automation thread as it receives the event (`isNativeUIAElement`,
+/// `UIAHandler/__init__.py` 1534 to 1541 and 1573 to 1575): its window's
+/// class, else the listener's probe of that window, standing or fresh, which
+/// it attached at receipt, as NVDA's check consults its cache or probes
+/// (`isUIAWindow`, 1368 to 1381). One with no found window, or whose class
+/// decides nothing and which carries no probe of it, is not native, as
+/// NVDA's check answers "no provider" when its call fails.
+// TODO(port): the Office and Internet Explorer exceptions (1550 to 1572),
+// which need a read of the element at receipt that the listener's check is
+// to gather into `Checked`.
+fn native(tell: &Tell) -> bool {
+    let TellWindow::Found(facts) = &tell.window else {
+        return false;
+    };
+    let api = by_class(&facts.window.class, &facts.root.class).or_else(|| {
+        let probe = tell.checked.as_ref()?.probe?;
+        let probe = Some(probe).filter(|probe| probe.window == facts.window.handle)?;
+        Some(probe.answer.backend())
+    });
+    api == Some(Backend::Uia)
 }
 
-/// The verdict on a window of a process that stands now.
-fn standing_on(core: &Core, &(process, window): &(ProcessKey, WindowHandle)) -> Option<Backend> {
-    core.applications.standing(process, window, core.now)
+/// The API of an MSAA focus's window `window`, judged once, at the focus
+/// job's first turn, and never again in its handling, as NVDA's pump judges
+/// it (`IAccessibleHandler/__init__.py` 1019 to 1036, then 737 into 577):
+/// the window's class, else the verdict standing then, which every probe
+/// told before this turn has written; `None` when neither decides. The
+/// verdict read is the job's decision, its own input from then on
+/// ([`Cx::decide`]).
+fn api_at_first_turn(cx: &Cx, event: &Event<Focused>, window: WindowHandle) -> Option<Backend> {
+    class_backend(event.window()).or_else(|| cx.decide(standing_on, &window))
+}
+
+/// The verdict on a window that stands now.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "`Cx::decide` lends its argument by reference"
+)]
+fn standing_on(core: &Core, &window: &WindowHandle) -> Option<Backend> {
+    core.verdict_on(window)
 }
 
 /// The API a told window's class decides, `None` when it decides none or
@@ -1550,13 +1573,45 @@ pub struct Job(Kind);
 
 #[derive(Debug)]
 enum Kind {
-    Gain(Box<Event>),
+    Gain(Box<Event<Focused>>),
     Reattach(ProcessRun),
 }
 
+/// The object a focus that waits as one names: of its own API, as only a
+/// focus dropped as it arrives names an element its reader keeps nothing
+/// for ([`dropped_on_arrival`]).
+#[derive(Debug)]
+enum Focused {
+    /// A UI Automation focus's element.
+    Element(EventElement),
+    /// An MSAA focus's object.
+    Msaa(MsaaIds),
+}
+
+impl KeptElement for Focused {
+    fn kept_element(&self) -> Option<&EventElement> {
+        match self {
+            Self::Element(element) => Some(element),
+            Self::Msaa(_) => None,
+        }
+    }
+}
+
 impl Job {
-    pub(in crate::machinery) fn new(event: Event) -> Self {
-        Self(Kind::Gain(Box::new(event)))
+    /// The focus job of `tell`, a focus that waits as one; `None` when it
+    /// names no object of its own API, which no reader tells.
+    pub(in crate::machinery) fn parse(tell: Tell) -> Option<Self> {
+        let identity = tell.identity();
+        let object = match &tell.object {
+            Told::Element { token, .. } if tell.kind == EventKind::UiaFocus => {
+                Focused::Element(EventElement::new(token.clone(), identity))
+            }
+            Told::Msaa(ids) if tell.kind == EventKind::MsaaFocus => Focused::Msaa(*ids),
+            Told::Element { .. } | Told::Msaa(_) | Told::Followed { .. } | Told::Node(_) => {
+                return None;
+            }
+        };
+        Some(Self(Kind::Gain(Box::new(Event::about(tell, object)))))
     }
 
     /// Attaches a focus detached on `run` again, once `run`'s new outpost is
@@ -1611,12 +1666,10 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
 
 /// The focus job, in NVDA's order: a UI Automation focus's or an MSAA
 /// focus's.
-async fn gain(cx: Cx, event: Event) -> Result<(), GaveUp> {
+async fn gain(cx: Cx, event: Event<Focused>) -> Result<(), GaveUp> {
     match event.object() {
-        EventObject::Element(element) => gain_element(cx, &event, element).await,
-        EventObject::Msaa(ids) => gain_object(cx, &event, *ids).await,
-        // A focus whose element its reader keeps nothing for cannot be read.
-        EventObject::Followed(_) => Ok(()),
+        Focused::Element(element) => gain_element(cx, &event, element).await,
+        Focused::Msaa(ids) => gain_object(cx, &event, *ids).await,
     }
 }
 
@@ -1630,18 +1683,13 @@ property_set! {
     struct StatesRead, StatesReadFields { states: props::States }
 }
 
-/// A UI Automation focus.
-async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Result<(), GaveUp> {
-    let process = event.program();
-    // Whether it is native, judged once (`isNativeUIAElement`,
-    // `UIAHandler/__init__.py` 1516 to 1575): a focus with no window is not.
-    // TODO(port): the office and Internet Explorer exceptions (1550 to 1572).
-    let TellWindow::Found(facts) = event.window() else {
-        return Ok(());
-    };
-    if api_at_first_turn(&mut cx, event, facts.window.handle) != Some(Backend::Uia) {
-        return Ok(());
-    }
+/// A UI Automation focus, judged native as it arrived
+/// ([`dropped_on_arrival`]).
+async fn gain_element(
+    mut cx: Cx,
+    event: &Event<Focused>,
+    element: &EventElement,
+) -> Result<(), GaveUp> {
     // Whether this job ran the committed focus's waiting watch items: once
     // at most, so a pumped item that moves the focus starts it again once.
     let mut pumped = false;
@@ -1654,9 +1702,8 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
         // 183), so a repeat never counts as a focus pending. Core holds no
         // last focus queued, only the last accepted, so the repeat is judged
         // here at the job's turn, and a waiting repeat ends a caret watch.
-        // The queue judges only the keyboard focus and the window's class
-        // as the tell arrives (`dropped_on_arrival`), and the job whether
-        // the focus is native at its first turn.
+        // The queue judges only the keyboard focus and whether the focus is
+        // native as the tell arrives (`dropped_on_arrival`).
         let held = cx.read(|core| core.focus.held());
         if drops(&held.accepted, event.checked()) {
             return Ok(());
@@ -1668,7 +1715,6 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
         // ancestors (docs/parity/focus-events.md, "A focus whose element is gone
         // before its read"); here it ends the job.
         let line = heard.line?;
-        write_probes(&mut cx, process, line.probes);
         let mut walked: Vec<_> = line
             .ancestors
             .into_iter()
@@ -1687,7 +1733,6 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
             match cx.ask_prepared(Thing::from(event), asked).await {
                 Ok(completed) => {
                     if let Ok(line) = completed.line {
-                        write_probes(&mut cx, process, line.probes);
                         let ancestors = line.ancestors.into_iter();
                         walked.extend(ancestors.map(|found| {
                             let node = Kept::Node(found.node.clone());
@@ -1760,12 +1805,13 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
 
 /// An MSAA focus (`IAccessibleHandler/__init__.py` 692 to 787).
 // TODO(port): the SDM and Java rules (707 to 734).
-async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), GaveUp> {
-    let process = event.program();
+async fn gain_object(mut cx: Cx, event: &Event<Focused>, ids: MsaaIds) -> Result<(), GaveUp> {
     // A focus in a UI Automation window is not NVDA's (576 to 582): judged
     // at the job's first turn, and where nothing judges it, by a probe of
-    // the window the job asks for.
-    let api = api_at_first_turn(&mut cx, event, ids.window);
+    // the window the job asks for. Its window is the event's, whose facts
+    // the listener read into the tell, so the class and the verdict are of
+    // one window, as NVDA uses the event's window for both.
+    let api = api_at_first_turn(&cx, event, ids.window);
     if api == Some(Backend::Uia) {
         return Ok(());
     }
@@ -1788,11 +1834,10 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
         let Some(&probe) = read.await?.provider() else {
             return Err(Unanswered::Malformed.into());
         };
-        // Written as every probe is, standing from its start, as NVDA's
-        // verdict stands from before its check (`UIAHandler/__init__.py`
-        // 1371 to 1378); the job judges by its own probe, as NVDA's
-        // check answers its own.
-        write_probes(&mut cx, process, vec![probe]);
+        // The reducer wrote it as the answer arrived, standing from its
+        // start, as NVDA's verdict stands from before its check
+        // (`UIAHandler/__init__.py` 1371 to 1378); the job judges by its own
+        // probe, as NVDA's check answers its own.
         if probe.answer.backend() == Backend::Uia {
             return Ok(());
         }
@@ -1809,7 +1854,6 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
         // TODO(port): a failed walk commits the focus without its
         // ancestors, as the UI Automation focus's should.
         let line = reached.line?;
-        write_probes(&mut cx, process, line.probes);
         // NVDA's `shouldAllowIAccessibleFocusEvent`
         // (`NVDAObjects/IAccessible/__init__.py` 874 to 892): the object or
         // an ancestor is focused, read live.
@@ -1820,7 +1864,7 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
         let mut allowed = focused(&reached.object.read)
             || line.ancestors.iter().any(|found| focused(&found.read));
         if !allowed && matches!(line.end, WalkEnd::Met(_)) {
-            allowed = focused_above(&mut cx, &reached.object.node, process).await?;
+            allowed = focused_above(&mut cx, &reached.object.node).await?;
         }
         if !allowed {
             return Ok(());
@@ -1856,11 +1900,7 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
 /// Whether an ancestor of `node` above those its walk read is focused: the
 /// walk met the line held, whose states were read at their commit, so they
 /// are read again, live, to the first focused one or the top.
-async fn focused_above(
-    cx: &mut Cx,
-    node: &IdRef<Node>,
-    process: ProcessKey,
-) -> Result<bool, GaveUp> {
+async fn focused_above(cx: &mut Cx, node: &IdRef<Node>) -> Result<bool, GaveUp> {
     let walk = Ancestors::<StatesRead> {
         subject: Subject::from(node),
         until: Vec::new(),
@@ -1869,7 +1909,6 @@ async fn focused_above(
         set: PhantomData,
     };
     let line = cx.ask(node, walk).await?;
-    write_probes(cx, process, line.probes);
     let mut ancestors = line.ancestors.iter();
     Ok(ancestors.any(|found| {
         found
@@ -1877,17 +1916,6 @@ async fn focused_above(
             .states()
             .is_some_and(|states| states.contains(State::Focused))
     }))
-}
-
-/// Writes a walk's or a tell's probes as the verdicts of `process`.
-fn write_probes(cx: &mut Cx, process: ProcessKey, probes: Vec<Probe>) {
-    if probes.is_empty() {
-        return;
-    }
-    cx.change(move |core| {
-        let now = core.now;
-        core.applications.write_probes(process, &probes, now);
-    });
 }
 
 /// The committed focus's watch, with the number of the commit it watches,
@@ -1996,11 +2024,6 @@ impl Cx {
 /// Reads `node` and its ancestors up to the line held, and commits it.
 async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
     let held = cx.read(|core| core.focus.held());
-    // A node's window names the process that serves it, whose verdicts
-    // its walk is sent as it is asked, and which writes its probes.
-    let process = node
-        .object()
-        .and_then(|object| object.window()?.process.key());
     let mut plan = Plan::new();
     let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
     let line = plan.add(Ancestors::<ControlRead> {
@@ -2015,9 +2038,6 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
     // TODO(port): a failed walk commits the focus without its ancestors, as
     // the focus job's should.
     let line = got.get(line)?;
-    if let Some(process) = process {
-        write_probes(cx, process, line.probes);
-    }
     let met = met(line.end, &held.places)?;
     let walked = line.ancestors.into_iter().map(|found| {
         let node = Kept::Node(found.node.clone());

@@ -300,7 +300,7 @@ fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_aft
 
 /// The application answers the find of its focused node: node 104.
 #[track_caller]
-fn found_104(rig: &mut Rig) -> Did {
+pub(super) fn found_104(rig: &mut Rig) -> Did {
     let read = fixtures::node_read(104, 1, PropertyValues::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     rig.answer(APP, Outcome::Result(Results { steps }))

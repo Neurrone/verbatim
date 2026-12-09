@@ -4,10 +4,9 @@
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
-use verbatim_model::ReaderSettings;
-use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::Verdict;
 use verbatim_model::peer::{RequestNumber, Time};
+use verbatim_model::{Backend, ReaderSettings, WindowHandle};
 
 use crate::features::Features;
 use crate::machinery::applications::Applications;
@@ -16,6 +15,7 @@ use crate::machinery::focus::Focus;
 use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
+use crate::machinery::reducer::Verdicts;
 use crate::machinery::settings::{MultiPressTimeout, Settings};
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
@@ -44,6 +44,8 @@ pub struct Core {
     pub(crate) links: Links,
     pub(crate) timers: Timers,
     pub(crate) utterances: Utterances,
+    /// Each window's API verdict, written as the probes are told.
+    pub(crate) verdicts: Verdicts,
     pub(crate) now: Time,
     last_request: NonZeroU64,
     _not_send: NotSend,
@@ -63,6 +65,7 @@ impl Core {
             links: Links::default(),
             timers,
             utterances: Utterances::default(),
+            verdicts: Verdicts::default(),
             now,
             last_request: NonZeroU64::MIN,
             _not_send: NotSend::default(),
@@ -81,15 +84,16 @@ impl Core {
         self.now
     }
 
-    /// The verdicts that stand now on the windows of the process serving
-    /// `window`, which a walk about a thing in it is sent as the request is
-    /// sent, so that no job holds one across a wait; none for a thing of no
-    /// window or no process.
-    pub(crate) fn walk_verdicts(&self, window: Option<&NodeWindow>) -> Vec<Verdict> {
-        let Some(process) = window.and_then(|window| window.process.key()) else {
-            return Vec::new();
-        };
-        self.applications.all_standing(process, self.now)
+    /// Every verdict that stands now, which a walk is sent as the request
+    /// is sent, so that no job holds one across a wait.
+    pub(crate) fn walk_verdicts(&self) -> Vec<Verdict> {
+        self.verdicts.all_standing(self.now)
+    }
+
+    /// The verdict on `window` that stands now, which only the MSAA focus
+    /// job reads, once, at its first turn (`Cx::decide`).
+    pub(crate) fn verdict_on(&self, window: WindowHandle) -> Option<Backend> {
+        self.verdicts.standing(window, self.now)
     }
 
     /// Whether a focus waits: one queued, or the focus job paused while the

@@ -19,7 +19,7 @@ use verbatim_model::peer::{
     ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
-use verbatim_model::request::FollowGroup;
+use verbatim_model::request::{FollowGroup, Probe};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
@@ -54,6 +54,9 @@ use crate::features::{FocusSlot, Job};
 
 mod check;
 pub(super) mod runner;
+mod verdicts;
+
+pub(crate) use self::verdicts::Verdicts;
 
 pub use self::check::InUse;
 
@@ -1001,19 +1004,30 @@ impl Shared {
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
                     return;
                 };
+                let probe = told_probe(&tell);
+                self.core.verdicts.write(probe, self.core.now);
                 match each(*tell) {
                     Some(job) => self.arrive(kind, job, None, Some(Awaited::Request(number))),
                     None => self.log(Decision::Untaken(number)),
                 }
             }
             Teller::Listener(_) => {
-                let Some(event) = Event::parse(*tell) else {
+                let probe = told_probe(&tell);
+                let job = match kind {
+                    Kind::Focus => focus::Job::parse(*tell).map(Job::from),
+                    Kind::Command | Kind::Event(..) | Kind::Other => {
+                        let event = Event::parse(*tell);
+                        event.map(|event| lists::Job::new(event.map(On::Element)).into())
+                    }
+                };
+                let Some(job) = job else {
                     // The listener's events are of the desktop, and name no
-                    // followed node.
+                    // followed node; a focus that waits names the object of
+                    // its own API.
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
                     return;
                 };
-                let job = desktop(&kind, event);
+                self.core.verdicts.write(probe, self.core.now);
                 self.arrive(kind, job, None, None);
             }
         }
@@ -1158,6 +1172,12 @@ impl Shared {
         from: Option<PeerGeneration>,
         ending: Ending,
     ) {
+        // Every probe an answer carries is written as it reaches its
+        // request, before the request's job resumes, whether or not the
+        // job reads it.
+        if let Ok(Replied::Steps(results)) = &ending {
+            self.core.verdicts.write(results.probes(), self.core.now);
+        }
         match out.owner {
             Owner::Front(deliver, turn) => {
                 self.refused(from, deliver(ending).malformed);
@@ -1941,7 +1961,7 @@ impl Shared {
     ) -> Ticket {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let asked = asked.with_verdicts(|| self.core.walk_verdicts(about.window.as_ref()));
+        let asked = asked.with_verdicts(|| self.core.walk_verdicts());
         let posed = Posed::new(asked, about.window, number, drops, |_by| None, then);
         let due = after(self.core.now, HANDLING_DEADLINE);
         self.ask(about.reader, posed, Some(due), Owner::Call);
@@ -2079,15 +2099,10 @@ fn ending(outcome: Outcome<Replied>) -> Ending {
     })
 }
 
-/// The job of an event the listener told: Core's own focus job for a UI
-/// Automation focus, its list's for any other.
-fn desktop(kind: &Kind, event: Event) -> Job {
-    match kind {
-        Kind::Focus => focus::Job::new(event).into(),
-        Kind::Command | Kind::Event(..) | Kind::Other => {
-            lists::Job::new(event.map(On::Element)).into()
-        }
-    }
+/// The provider probe `tell` carries, which the reducer writes as the tell
+/// arrives, whatever becomes of its event.
+fn told_probe(tell: &Tell) -> Option<Probe> {
+    tell.checked.as_ref().and_then(|checked| checked.probe)
 }
 
 /// Whether a pressed or emulated key goes to the program.

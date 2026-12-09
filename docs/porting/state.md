@@ -6,7 +6,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 
 ## The rules
 
-- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own records: tickets, timers, peer links and generations and their ends, and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
+- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own records: tickets, timers, peer links and generations and their ends, the window verdicts (`core.verdicts`), and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
 - An answer to a record's request, a watched event, a due and a speech mark are late results: each becomes the job it was given, at the back of the line, and its ticket is in the record (Claude, 2026-12-05). Leaving the variant that holds the ticket removes the job too, so a job that runs is still wanted. A tell, a key and a foreground or lock change are entries, applied in turn.
 - Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extensions phase, an extension instance's call lane, which only carries its calls. Each is the only writer of its own state, out of turn, through its handler; jobs read it, and tell it something only with `core.tell(monitor, input)`. A port never adds a monitor: a new one is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, as one enum, and each variant holds the fields valid in it. A record with no lifecycle is one struct. Leaving a variant drops everything in it, so no owner has a second map, a second record or a pair of entries to keep in step (Claude, 2026-12-03).
@@ -127,7 +127,7 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
 
 ## Core: `Application`, one per process
 
-Created only with its identity, its process id and its creation time, by the listener's `Process` item, so identity is never optional, and dropped at its `ProcessExited` item, which is its lifecycle: one struct, each per-feature fact one map. Built as `core.applications` (`machinery/applications.rs`) with `process` and `backends` alone, each made and dropped by an in-turn job the reducer queues at those items; the other fields come with their features.
+Created only with its identity, its process id and its creation time, by the listener's `Process` item, so identity is never optional, and dropped at its `ProcessExited` item, which is its lifecycle: one struct, each per-feature fact one map. Built as `core.applications` (`machinery/applications.rs`) with `process` alone, made and dropped by an in-turn job the reducer queues at those items; the other fields come with their features.
 
 ```rust
 struct Application {
@@ -135,7 +135,6 @@ struct Application {
     sleep: Sleep,                                // enum Sleep { Awake, Asleep }
     accepted: AcceptedEvents,
     hung: Hung,
-    backends: BTreeMap<WindowHandle, Backend>,
     bars: BTreeMap<ScreenPoint, Bar>,            // by each bar's centre, as NVDA's progressValueCache
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
@@ -146,7 +145,7 @@ enum Serving { Served, WaitingOut { _until: Ticket } }   // the listener's, each
 A child's own lifecycle is the reducer's record, in ["Core's children"](#cores-children).
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`.
-- A window's backend verdict: `enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }`; a window not probed has no entry. The verdict rides on the tell or the walk's answer its probe was made for and is written by that job, in turn, unless one stands; it stands half a second from its probe's start, and every walk is sent those standing. The listener's `probes` record only which probes it has begun. Built as `Verdict { by, at }` alone: no reader yet tells a failed probe from one that found no provider, and both are MSAA.
+- A window's backend verdict is not an application's: it is the reducer's own record, `core.verdicts` (`machinery/reducer/verdicts.rs`), a `Verdict { by, at }` per window handle, keyed by the handle alone as NVDA's cache is. The reducer writes every probe it is told as the tell or answer carrying it arrives, unless a verdict on its window stands, and each write drops the verdicts no longer standing; a verdict stands half a second from its probe's start, and every walk is sent those standing. Only the MSAA focus job reads one, at its first turn; a UI Automation focus is judged by its tell's own probe as it arrives. The listener's `probes` record the probes it began, whose answers ride on its tells. No reader yet tells a failed probe from one that found no provider, and both are MSAA.
 - The terminal monitor, a record of `Core`'s beside the applications' and a request owner, written only by its handler (the design's "Core's state"). It owns every terminal's model until that terminal ends, and the focused terminal's reading state (Dickson, 2026-12-04):
   ```rust
   enum Reading {

@@ -158,8 +158,13 @@ as `Defect::Plan` (`PlanFault::NoPlace`). Each event becomes an
 the focus job's, any other an event job's ("Handling an event"). A focus that
 NVDA drops before its queue is queued as no focus, so it ends no caret watch
 (`focus::dropped_on_arrival`): a UI Automation focus whose element has no
-keyboard focus or whose window's class says MSAA, and an MSAA focus whose
-window's class says UI Automation. A repeat
+keyboard focus, whose reader keeps nothing for its element, or which is not
+native (`isNativeUIAElement`, judged here from the tell alone: its window's
+class, else the probe of that window the listener attached at receipt, so a
+focus with no found window, or with an undecided class and no probe, is not),
+and an MSAA focus whose window's class says UI Automation. A focus that
+waits as one is parsed into the focus job's own object, an element or an
+MSAA object of its own API (`focus::Job::parse`). A repeat
 of the last focus accepted is queued as a focus and dropped at its turn:
 NVDA judges a repeat at arrival against the last focus queued, a fact Core
 does not hold, so a return to the last focus accepted while a newer focus
@@ -171,9 +176,7 @@ and creation time, or `Unopenable(Pid)` for one Windows lets no one open,
 whose creation time is never guessed. The listener's `Process` and
 `ProcessExited` items queue an in-turn `applications::Job`, which makes or
 drops the program's record in `core.applications`
-(`machinery/applications.rs`, `by_key`): each window's API verdict, from a
-probe, standing half a second from the probe's start (NVDA's
-`UIAWindowHandleCache`). A `Process` of an opened run ends a record of its id
+(`machinery/applications.rs`, `by_key`). A `Process` of an opened run ends a record of its id
 as unopenable, whose exit is never told. The job that makes a run's record
 has the listener watch it (`ToListener::Watch`) if the listener has a pipe,
 starting or up, and a job queued at each listener's `Launched` has it watch
@@ -181,12 +184,27 @@ every run held, so that a run that exited while no listener ran is told
 exited. Jobs judge the key their input carried, never a pid looked up
 later: a request's reader is the event's program or the window's serving
 process (`Reader::Program`), and one whose program is unopenable is
-answered `NotThere` unsent. A job whose tell or answer carries a probe
-writes it under that key, unless a verdict on that window stands; every
-walk is sent the verdicts standing for the program serving the window it is
-about, so that a reader probes only a window with none. They are read as the request is sent
-(`Core::walk_verdicts`), never by the job, so that no job holds a verdict
-whose half second ends while it waits.
+answered `NotThere` unsent.
+
+Each window's API verdict is the reducer's own record, `core.verdicts`
+(`machinery/reducer/verdicts.rs`), keyed by window handle alone as NVDA's
+`UIAWindowHandleCache` is, each standing half a second from its probe's
+start. The reducer is its one writer, by the record's visibility: it writes
+a tell's probe as the tell arrives, of any kind and whether its event is
+dropped or not, and every probe an answer carries (`Results::probes`: a
+walk's, and a read of `UiaProvider`) as the answer reaches its request,
+before the request's job resumes and whether or not the job reads it; an
+answer that comes late is dropped unwritten. A write keeps a verdict that
+stands, as NVDA's cache keeps the first answer of its half second, and drops
+every verdict no longer standing, so the record holds only the windows
+probed in the last half second and has no owner to end it. Every walk is
+sent every verdict standing as the request is sent (`Core::walk_verdicts`),
+so that a reader probes only a window with none, and no job holds a verdict
+across a wait; the one job read is the MSAA focus job's, through
+`Core::verdict_on`, at its first turn. The listener keeps its own record of
+the probes it made, which its checks reuse: the two are written from
+different probes and can disagree inside a half second where one probe timed
+out ([parity](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backends.md#when-a-focuss-window-is-judged)).
 
 ## The focus
 
@@ -206,12 +224,7 @@ the identity read of an MSAA one. `core.focus()` reads it: `node()` and
 runtime id, else by its node, which the outpost meets by NVDA's equality.
 
 A UI Automation focus becomes the focus job, `focus::Job`, which runs NVDA's
-order: it judges whether the element is native (`isNativeUIAElement`) once,
-at its first turn, where NVDA judges it as the event arrives
-([parity](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backends.md#when-a-focuss-window-is-judged),
-pending): its window's class, else the verdict standing, read with `Cx::decide`, else the tell's
-probe, which is written, and a focus with no window is not; an MSAA focus's
-job judges its window the same way, probing it when nothing judges it; it
+order, its element judged native as it arrived: it
 judges the event against the last focus accepted, writing nothing; reads the element with `Cx::read_event`, its walk
 stopping at the line held,
 however that line was committed, as NVDA compares with whatever ancestors it
@@ -243,9 +256,11 @@ the control (`features/announcement.rs`); only the announcement's `speak` and
 chosen as the commit brings it into the line.
 
 An MSAA focus runs NVDA's order (`IAccessibleHandler/__init__.py` 692 to
-787): where its window's class decides nothing and no verdict stands, a lone
-read of the window's `UiaProvider` answers a probe, which is written as a
-walk's are and judges the job, and a UI Automation window ends the job; an
+787), judging its window once, at its first turn, as NVDA's pump does: its
+window's class, else the verdict standing then, read with `Cx::decide`, which
+holds every probe told before that turn; where neither decides, a lone
+read of the window's `UiaProvider` answers a probe, which the reducer writes
+as the answer arrives and which alone judges the job, and a UI Automation window ends the job; an
 answer without the probe is malformed and ends the job; then one outpost plan reads the object, redirected to a list's
 focused child (`plan::of_msaa_event`), and its ancestors; the repeat test
 judges the identity read against an MSAA last focus accepted only; and the
@@ -738,7 +753,7 @@ same argument. Each closure is a function of its own, so a job that reads a fact
 in two places names the function in both, as in `cx.read(Core::now)`.
 
 `Cx::decide` reads as `Cx::read_for` does, for a decision a job makes at its
-first turn, such as the focus job's judgement of its window's API, which
+first turn, such as the MSAA focus job's judgement of its window's API, which
 rule 4 of the design's "Core's queue and its async rules" governs.
 
 `Reducer::disturbing` has each "run what's pending" also run a job that

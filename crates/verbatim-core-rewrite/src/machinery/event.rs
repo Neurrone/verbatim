@@ -50,6 +50,11 @@ pub struct EventElement {
 }
 
 impl EventElement {
+    /// The element the reader keeps as `token`, told by `identity`.
+    pub(crate) const fn new(token: IdRef<Token>, identity: Option<Identity>) -> Self {
+        Self { token, identity }
+    }
+
     /// Which object it is, `None` when nothing tells it from another.
     #[must_use]
     pub const fn identity(&self) -> Option<&Identity> {

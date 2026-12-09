@@ -5,7 +5,23 @@ use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
 use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy, ThreadId};
 
-use super::event::{Event, EventObject};
+use super::event::{Event, EventElement, EventObject};
+
+/// An event's object as a question about it sees it: the element the reader
+/// that told the event keeps, if it names one.
+pub(super) trait KeptElement {
+    /// The element, `None` for an object the reader keeps nothing for.
+    fn kept_element(&self) -> Option<&EventElement>;
+}
+
+impl KeptElement for EventObject {
+    fn kept_element(&self) -> Option<&EventElement> {
+        match self {
+            Self::Element(element) => Some(element),
+            Self::Msaa(_) | Self::Followed(_) => None,
+        }
+    }
+}
 
 /// What a question is about: a node, an event or a window, each of a program.
 #[derive(Clone, Debug)]
@@ -88,18 +104,18 @@ impl Thing {
 /// An event is about its object in the program, never about the element that
 /// the reader keeps of it. A watch's item, which is about the focus, is asked
 /// about through its handle's question.
-impl From<&Event> for Thing {
-    fn from(event: &Event) -> Self {
+impl<O: KeptElement> From<&Event<O>> for Thing {
+    fn from(event: &Event<O>) -> Self {
         let program = Self {
             reader: Reader::Program(event.program()),
             window: None,
         };
-        let mut thing = match event.object() {
-            EventObject::Element(element) => {
+        let mut thing = match event.object().kept_element() {
+            Some(element) => {
                 let window = element.token().object().and_then(Object::window);
                 window.map_or(program, Self::from)
             }
-            EventObject::Msaa(_) | EventObject::Followed(_) => program,
+            None => program,
         };
         thing.window = thing.window.or_else(|| window_of(event));
         thing
@@ -111,7 +127,7 @@ impl From<&Event> for Thing {
 /// window names thread 0 as it arrives (`Event::well_formed`), so the
 /// thread's parse here, of facts shared with the old crates as a bare
 /// number, always holds.
-fn window_of(event: &Event) -> Option<NodeWindow> {
+fn window_of<O>(event: &Event<O>) -> Option<NodeWindow> {
     match event.window() {
         TellWindow::Found(facts) => Some(NodeWindow {
             handle: facts.window.handle,
