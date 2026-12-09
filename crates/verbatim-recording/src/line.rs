@@ -556,7 +556,7 @@ mod tests {
         };
         let kinds = vec![
             Kind::Process(ProcessStart {
-                image: Utf16::from("C:\\v\\verbatim-core-rewrite.exe"),
+                image: Utf16::from("C:\\v\\core.exe"),
             }),
             Kind::Thread(ThreadStart {
                 name: Some("core".to_owned()),

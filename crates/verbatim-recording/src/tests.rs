@@ -80,7 +80,7 @@ fn recorder(log: LogId, script: Vec<Appended>, from: u64) -> (Recorder, Arc<Mute
         log,
         &header(),
         ProcessStart {
-            image: Utf16::from("verbatim.exe"),
+            image: Utf16::from("core.exe"),
         },
         main_thread(),
         Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),

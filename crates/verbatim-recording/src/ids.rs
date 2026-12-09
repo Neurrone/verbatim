@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize, Serializer};
 /// What a recording process is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
-    /// The guardian, `verbatim.exe`.
+    /// The guardian, which starts and restarts Core.
     Guardian,
     /// Core's process.
     Core,
