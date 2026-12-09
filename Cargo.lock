@@ -2233,7 +2233,6 @@ version = "0.1.0"
 dependencies = [
  "verbatim-model",
  "verbatim-reader-rules-rewrite",
- "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2296,7 +2295,6 @@ version = "0.1.0"
 dependencies = [
  "verbatim-model",
  "verbatim-reader-rules-rewrite",
- "verbatim-world",
  "workspace-hack",
 ]
 
