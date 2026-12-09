@@ -706,6 +706,17 @@ impl Focus {
             })
     }
 
+    /// The committed focus's window, whether its reader lives or ended;
+    /// `None` before the first commit.
+    pub(in crate::machinery) fn committed_window(&self) -> Option<NodeWindow> {
+        let held = match &self.now {
+            Now::Starting => return None,
+            Now::Live(live) => HeldLine::Live(&live.line),
+            Now::Detached(detached) => HeldLine::Detached(&detached.line),
+        };
+        Some(held.focus().window.clone())
+    }
+
     /// The committed focus, as the control plane's focus report shows it.
     #[must_use]
     pub fn report(&self) -> Committed {

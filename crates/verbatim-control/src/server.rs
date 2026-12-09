@@ -77,8 +77,8 @@ use windows::Win32::System::Threading::{
 use windows::core::{HRESULT, PCWSTR, PWSTR};
 
 use crate::protocol::{
-    FocusReport, Frame, LatencyRecord, PIPE_NAME, PROTOCOL_VERSION, Program, ReplyPayload, Request,
-    RequestEnvelope, StatusInfo, read_message, write_message,
+    Frame, LatencyRecord, PIPE_NAME, PROTOCOL_VERSION, Program, ReplyPayload, Request,
+    RequestEnvelope, SnapshotFocus, StatusInfo, read_message, write_message,
 };
 use crate::send_keys;
 
@@ -121,7 +121,7 @@ pub struct ServerHandlers {
     /// before the answer does.
     pub await_idle: Box<dyn Fn(Option<u64>, Duration) -> Result<(), String> + Send + Sync>,
     /// Answers [`Request::DumpFocus`].
-    pub dump_focus: Box<dyn Fn() -> Result<FocusReport, String> + Send + Sync>,
+    pub dump_focus: Box<dyn Fn() -> Result<SnapshotFocus, String> + Send + Sync>,
 }
 
 /// Identifies one live connection for the [`Registry`].
@@ -151,12 +151,6 @@ type Registry = Arc<Mutex<HashMap<ConnectionId, ConnectionEntry>>>;
 /// subscriber, it is no longer kept either, so speech is no longer copied
 /// for a control plane no one uses.
 type SpeechHistory = Arc<Mutex<Option<Vec<Frame>>>>;
-
-/// The old app's answer to `DumpFocus`: protocol version 6's focus report
-/// holds facts, such as each line entry's window and program, that the old
-/// app does not keep. The end-to-end harness writes this answer as the
-/// focus until it runs the rewrite's Core.
-pub const NO_FOCUS_REPORT: &str = "the old app does not report its focus in protocol version 6";
 
 /// The most speech frames kept for the first subscriber: far more than
 /// Verbatim says at startup, so a long wait before anyone subscribes cannot
@@ -391,7 +385,7 @@ fn dispatch_request(
         Request::DumpFocus => match (handlers.dump_focus)() {
             Ok(report) => Frame::Reply {
                 to: id,
-                payload: ReplyPayload::Focus(report),
+                payload: ReplyPayload::FocusSnapshots(Box::new(report)),
             },
             Err(message) => Frame::Error { to: id, message },
         },

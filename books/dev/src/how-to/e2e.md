@@ -618,8 +618,13 @@ losing any of them fails the run:
   (`verbatim_lifecycle`): the replaced Verbatim's `stderr.log` and the
   files of its log directory.
 - `flight-recorder.jsonl`: the reducer's flight recorder, taken before the
-  quit, so a passing run has it too.
-- `focus.txt`: Core's focus, its ancestors, and the navigator.
+  quit, so a passing run has it too. Against the rewrite's Core, which has
+  no input ring until its trace is built, `flight-recorder.txt` holds its
+  answer saying so in its place.
+- `focus.txt`: against the old app, its focus, the focus's ancestors and
+  the navigator; against the rewrite's Core, the committed focus and its
+  line, the pending focus entries front first, the focus question asked,
+  and the ids each reader holds.
 - `verbatim-audio.wav`: everything Verbatim played.
 - Any crash dump written during the run ("Crash dumps" in
   [Troubleshooting](troubleshooting.md)).

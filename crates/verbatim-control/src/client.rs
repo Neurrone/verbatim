@@ -456,7 +456,7 @@ mod tests {
         });
 
         let mut client = Client::connect_tcp(addr).expect("connects and completes Hello");
-        let reply = ok_or_error(client.request(Request::Quit).expect("sends a request"))
+        let reply = ok_or_error(client.request(Request::OpenMenu).expect("sends a request"))
             .expect("not an error");
         assert_eq!(
             reply,
@@ -499,9 +499,9 @@ mod tests {
                     | Request::Latency { .. }
                     | Request::DumpTree { .. }
                     | Request::DumpRecorder
-                    | Request::Quit
                     | Request::AwaitIdle { .. }
                     | Request::DumpFocus => ReplyPayload::Ok,
+                    Request::Quit => panic!("the test sends no Quit, which has no reply"),
                 };
                 write_message(
                     &mut writer,
@@ -526,7 +526,7 @@ mod tests {
             receiver.next_frame()
         });
         let id = sender
-            .send(Request::Quit)
+            .send(Request::OpenMenu)
             .expect("sends while the read is pending");
         let reply = reply.recv().expect("the reading thread reads the reply");
         sender.shutdown().expect("shuts the connection down");

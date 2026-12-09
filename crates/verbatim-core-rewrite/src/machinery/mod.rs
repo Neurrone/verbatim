@@ -6,6 +6,7 @@ mod acts;
 pub(crate) mod applications;
 pub mod commands;
 pub(crate) mod cx;
+pub(crate) mod dump;
 pub(crate) mod event;
 pub(crate) mod events;
 pub(crate) mod failure;

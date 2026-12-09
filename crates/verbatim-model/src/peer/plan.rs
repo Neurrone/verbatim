@@ -276,6 +276,23 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
         (Batch::new(self.steps), self.parse)
     }
 
+    /// The same request, its answer turned by `parse`, which finds why an
+    /// answer the request's own parse took breaks the protocol.
+    #[must_use]
+    pub fn parsed<B: 'static>(
+        self,
+        parse: impl FnOnce(A) -> Result<B, Malformed> + Send + 'static,
+    ) -> Prepared<B, F> {
+        let first = self.parse;
+        Prepared {
+            steps: self.steps,
+            parse: Box::new(move |results, misread| match first(results, misread)? {
+                Ok(answer) => parse(answer).map(Ok),
+                Err(failed) => Ok(Err(failed)),
+            }),
+        }
+    }
+
     /// The same request, each of its walks up the ancestors sent the
     /// verdicts `standing` gives, which is asked only if it has one. Core
     /// gives them as it sends the request, so that a verdict whose half

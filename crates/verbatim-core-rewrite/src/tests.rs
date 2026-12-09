@@ -150,6 +150,8 @@ struct Rig {
     deadlines: Vec<Option<Time>>,
     /// Where the last walk up the tree asked for stops.
     until: Option<String>,
+    /// The last walk down the tree asked: its subject and its walk.
+    descended: Option<String>,
     /// The verdicts the last walk sent was given.
     verdicts: Option<String>,
     /// The requests each check asked about.
@@ -247,6 +249,7 @@ impl Rig {
             judged: None,
             deadlines: Vec::new(),
             until: None,
+            descended: None,
             verdicts: None,
             checked: Vec::new(),
             asked_of: None,
@@ -355,7 +358,7 @@ impl Rig {
             Effect::StopAllSpeech => "stop all speech".to_owned(),
             Effect::Ready => "ready".to_owned(),
             Effect::Answer(answer) => {
-                let said = format!("answer {:?}", answer.idleness());
+                let said = format!("answer {}", answer.shown());
                 answer.give();
                 said
             }
@@ -544,13 +547,16 @@ impl Rig {
         Some(format!("ask {peer} {asked}"))
     }
 
-    /// Steps asked, as the rig shows them; the last walk up the tree is
-    /// noted.
+    /// Steps asked, as the rig shows them; the last walks up and down the
+    /// tree are noted.
     fn steps(&mut self, steps: &[Op]) -> Asked {
         for step in steps {
             if let Op::Ancestors(walk) = step {
                 self.until = Some(format!("{:?}", walk.until));
                 self.verdicts = Some(format!("{:?}", walk.verdicts));
+            }
+            if let Op::Descendants(walk) = step {
+                self.descended = Some(format!("{:?} {:?}", walk.subject, walk.walk));
             }
         }
         let kinds = steps.iter().map(Op::kind);

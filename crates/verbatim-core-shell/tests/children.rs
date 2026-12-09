@@ -106,9 +106,14 @@ fn ping(kind: ChildKind, number: u64) -> ToChild {
     }
 }
 
-/// The shell.
+/// The shell, serving a control pipe of this test's own: named by this
+/// process and the thread the test harness runs the test on.
 fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell<Hung, Detached> {
-    let pipe = verbatim_core_shell::shell::test_pipe("shell");
+    let pipe = format!(
+        r"\\.\pipe\verbatim-core-shell-children-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    );
     let control = (pipe.as_str(), ReadyEvent::Unnamed);
     CoreShell::start(launcher, ignored, Hung(hung), control, Detached::attach)
         .expect("the shell starts")

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::mem;
 use std::sync::mpsc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Unsent, Woke, WriterState};
@@ -24,12 +24,16 @@ use verbatim_process::overlapped::{
     Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
 };
 
-use crate::protocol::{Frame, ReplyPayload, Request, RequestEnvelope, StatusInfo};
+use crate::protocol::{
+    Frame, OutpostStatus, Program, ReplyPayload, Request, RequestEnvelope, StatusInfo,
+};
 use crate::send_keys;
 use crate::server::{
     OUTBOUND_QUEUE_DEPTH, STARTUP_HISTORY_LIMIT, SecurityDescriptor,
     build_owner_only_security_descriptor, negotiate_protocol_version, pipe_handle,
 };
+use verbatim_model::peer::end::ChildEnd;
+use verbatim_model::{Pid, TraceId, UtteranceEnding, UtteranceId};
 
 /// How many bytes one read of a connection asks for.
 const READ_SIZE: usize = 4096;
@@ -88,7 +92,34 @@ pub type CoreSink = Box<dyn FnMut(Forwarded) + Send>;
 
 /// Reads the active synthesizer's id as a `Status` reply is written, on
 /// the plane's thread.
-pub type SynthName = Box<dyn Fn() -> Option<String> + Send>;
+pub struct SynthName(Box<dyn Fn() -> String + Send>);
+
+impl SynthName {
+    /// The reader `read`.
+    pub fn new(read: impl Fn() -> String + Send + 'static) -> Self {
+        Self(Box::new(read))
+    }
+}
+
+impl std::fmt::Debug for SynthName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SynthName")
+    }
+}
+
+/// What Core answers to `Status`; the plane adds the active synthesizer as
+/// it writes the reply.
+#[derive(Debug)]
+pub struct CoreStatus {
+    /// Core's process id.
+    pub pid: Pid,
+    /// Verbatim's version.
+    pub version: String,
+    /// One entry per outpost.
+    pub outposts: Vec<OutpostStatus>,
+    /// Whether Verbatim is ready for input.
+    pub ready: bool,
+}
 
 /// Core's answer to a forwarded request.
 #[derive(Debug)]
@@ -97,6 +128,8 @@ pub type SynthName = Box<dyn Fn() -> Option<String> + Send>;
     reason = "an answer is built once per request and written, never stored in bulk"
 )]
 pub enum Answer {
+    /// Written as [`Frame::Reply`] with [`ReplyPayload::Status`].
+    Status(CoreStatus),
     /// Written as [`Frame::Reply`].
     Reply(ReplyPayload),
     /// Written as [`Frame::Error`].
@@ -165,63 +198,129 @@ enum Audience {
     Events,
 }
 
-impl Audience {
-    /// Who `frame` goes to, or none for a reply or error, which answers
-    /// one request and is never broadcast.
-    const fn of(frame: &Frame) -> Option<Self> {
-        match frame {
-            Frame::Speech { .. }
-            | Frame::SpeechStarted { .. }
-            | Frame::SpeechEnded { .. }
-            | Frame::Sound { .. }
-            | Frame::SpeechPaused { .. } => Some(Self::Speech),
-            Frame::Event { .. } | Frame::OutpostEnded { .. } => Some(Self::Events),
-            Frame::Reply { .. } | Frame::Error { .. } => None,
+/// A frame the plane broadcasts, which answers no request: made only by
+/// its constructors, each of one kind, with who it goes to.
+#[derive(Clone, Debug)]
+pub struct Broadcast {
+    frame: Frame,
+    audience: Audience,
+}
+
+impl Broadcast {
+    const fn speech_frame(frame: Frame) -> Self {
+        Self {
+            frame,
+            audience: Audience::Speech,
         }
+    }
+
+    /// [`Frame::Speech`]: an utterance queued.
+    #[must_use]
+    pub const fn speech(
+        utterance: UtteranceId,
+        trace_id: TraceId,
+        text: String,
+        event_observed_at_ms: Option<u64>,
+        queued_at_ms: u64,
+    ) -> Self {
+        Self::speech_frame(Frame::Speech {
+            utterance,
+            trace_id,
+            text,
+            event_observed_at_ms,
+            queued_at_ms,
+        })
+    }
+
+    /// [`Frame::SpeechStarted`].
+    #[must_use]
+    pub const fn speech_started(utterance: UtteranceId, at_ms: u64) -> Self {
+        Self::speech_frame(Frame::SpeechStarted { utterance, at_ms })
+    }
+
+    /// [`Frame::SpeechEnded`].
+    #[must_use]
+    pub const fn speech_ended(utterance: UtteranceId, ending: UtteranceEnding) -> Self {
+        Self::speech_frame(Frame::SpeechEnded { utterance, ending })
+    }
+
+    /// [`Frame::Sound`].
+    #[must_use]
+    pub const fn sound(indication: String, at_ms: u64) -> Self {
+        Self::speech_frame(Frame::Sound { indication, at_ms })
+    }
+
+    /// [`Frame::SpeechPaused`].
+    #[must_use]
+    pub const fn speech_paused(paused: bool, at_ms: u64) -> Self {
+        Self::speech_frame(Frame::SpeechPaused { paused, at_ms })
+    }
+
+    /// [`Frame::OutpostEnded`], to event subscribers.
+    #[must_use]
+    pub const fn outpost_ended(program: Program, end: ChildEnd) -> Self {
+        Self {
+            frame: Frame::OutpostEnded { program, end },
+            audience: Audience::Events,
+        }
+    }
+
+    /// The frame.
+    #[must_use]
+    pub const fn frame(&self) -> &Frame {
+        &self.frame
     }
 }
 
 /// What other threads post to the plane.
 #[derive(Debug)]
 enum ToPlane {
-    Broadcast { frame: Frame, audience: Audience },
-    Answer { ticket: Ticket, answered: Answered },
-    Finish { done: mpsc::Sender<()> },
+    Broadcast(Broadcast),
+    Answer {
+        ticket: Ticket,
+        answered: Answered,
+    },
+    /// Speech has started: the plane reads the active synthesizer from it.
+    Synthesizer(SynthName),
+    Finish,
 }
 
-/// Why a frame was not posted.
-#[derive(Debug)]
-pub enum Refused {
-    /// A reply or an error, which answers one request through its
-    /// [`Responder`] and is never broadcast.
-    NotBroadcast(Box<Frame>),
-    /// The plane's thread is gone, or the port refused the wake.
-    Unposted,
-}
+/// The plane's thread is gone, or its port refused the wake: what was
+/// posted was dropped, and logged.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PlaneGone;
 
 /// Where any thread posts the frames the plane broadcasts. Never blocks.
 #[derive(Clone, Debug)]
 pub struct PlaneInbox(Inbox<ToPlane>);
 
 impl PlaneInbox {
-    /// Posts `frame`, which the plane writes to each connection subscribed
-    /// to its kind: speech frames to speech subscribers, and to the startup
-    /// history while it is kept, the rest to event subscribers.
+    /// Posts `broadcast`, which the plane writes to each connection
+    /// subscribed to its kind: speech frames to speech subscribers, and to
+    /// the startup history while it is kept, the rest to event subscribers.
     ///
     /// # Errors
     ///
-    /// Refuses a reply or an error, and any frame once the plane's thread
-    /// is gone.
-    pub fn post(&self, frame: Frame) -> Result<(), Refused> {
-        let Some(audience) = Audience::of(&frame) else {
-            return Err(Refused::NotBroadcast(Box::new(frame)));
-        };
-        self.0
-            .send(ToPlane::Broadcast { frame, audience })
-            .map_err(|unposted| {
-                log_unposted("a frame", &unposted);
-                Refused::Unposted
-            })
+    /// The plane's thread is gone, or its port refused the wake.
+    pub fn post(&self, broadcast: Broadcast) -> Result<(), PlaneGone> {
+        self.send("a frame", ToPlane::Broadcast(broadcast))
+    }
+
+    /// Hands the plane the active synthesizer's reader, once speech has
+    /// started; before, a `Status` reply names none.
+    ///
+    /// # Errors
+    ///
+    /// The plane's thread is gone, or its port refused the wake.
+    pub fn synthesizer(&self, name: SynthName) -> Result<(), PlaneGone> {
+        self.send("the synthesizer", ToPlane::Synthesizer(name))
+    }
+
+    fn send(&self, what: &str, item: ToPlane) -> Result<(), PlaneGone> {
+        self.0.send(item).map_err(|unposted| {
+            log_unposted(what, &unposted);
+            PlaneGone
+        })
     }
 }
 
@@ -247,32 +346,46 @@ pub enum Finished {
     Gone,
 }
 
-/// The control plane's thread, as Core's shell holds it.
+/// The control plane's thread, as Core's shell holds it. Dropped, it
+/// finishes as [`ControlPlane::finish`] does, within [`DROP_BOUND`], so its
+/// thread has ended and its pipe is released.
 #[derive(Debug)]
 pub struct ControlPlane {
     inbox: PlaneInbox,
-    thread: JoinHandle<()>,
+    /// Disconnected once the plane's thread has dropped its records, its
+    /// pipe's handles among them, whether it returned or panicked.
+    ended: mpsc::Receiver<Never>,
 }
+
+/// Nothing is ever sent on [`ControlPlane::ended`]: only its sender's drop.
+#[derive(Debug)]
+enum Never {}
+
+/// How long a dropped plane waits for its thread to finish.
+pub const DROP_BOUND: Duration = Duration::from_secs(1);
 
 impl ControlPlane {
     /// Starts the plane on the pipe `name`: makes its first instance on the
     /// calling thread, so a pipe another process holds fails the call, then
     /// starts the plane's thread, which hands Core each request through
-    /// `core` and reads the active synthesizer through `synth`.
+    /// `core`.
     ///
     /// # Errors
     ///
     /// Returns the error if the pipe is held or cannot be made, or the
     /// thread or its port cannot start.
-    pub fn start_on(name: &str, core: CoreSink, synth: SynthName) -> io::Result<Self> {
+    pub fn start_on(name: &str, core: CoreSink) -> io::Result<Self> {
         let security = build_owner_only_security_descriptor()?;
         let first = pipe_handle(name, &security, true)?;
         let (started, start) = mpsc::channel();
+        let (ending, ended) = mpsc::channel::<Never>();
         tracing::info!(pipe = name, "control plane listening");
         let name = name.to_owned();
-        let thread = thread::Builder::new()
+        thread::Builder::new()
             .name("verbatim-control-plane".to_owned())
             .spawn(move || {
+                // Dropped last, after the plane's records.
+                let _ending = ending;
                 let mut port = match RootPort::new() {
                     Ok(port) => port,
                     Err(error) => {
@@ -301,7 +414,7 @@ impl ControlPlane {
                     history: History::Keeping(Vec::new()),
                     life: Life::Serving,
                     core,
-                    synth,
+                    synth: Synth::NotStarted,
                 };
                 plane.accept(file);
                 plane.run();
@@ -311,7 +424,7 @@ impl ControlPlane {
         })??;
         Ok(Self {
             inbox: PlaneInbox(inbox),
-            thread,
+            ended,
         })
     }
 
@@ -325,20 +438,25 @@ impl ControlPlane {
     /// posted before this call to each connection, and closes it; waits up
     /// to `bound` for that.
     #[must_use]
-    pub fn finish(self, bound: Duration) -> Finished {
-        let (done, finished) = mpsc::channel();
-        if self.inbox.0.send(ToPlane::Finish { done }).is_err() {
+    pub fn finish(&self, bound: Duration) -> Finished {
+        if self.inbox.0.send(ToPlane::Finish).is_err() {
             return Finished::Gone;
         }
-        match finished.recv_timeout(bound) {
-            Ok(()) => {
-                if self.thread.join().is_err() {
-                    tracing::error!("the control plane's thread panicked as it finished");
-                }
-                Finished::Done
-            }
+        match self.ended.recv_timeout(bound) {
+            Ok(never) => match never {},
             Err(mpsc::RecvTimeoutError::Timeout) => Finished::TimedOut,
-            Err(mpsc::RecvTimeoutError::Disconnected) => Finished::Gone,
+            Err(mpsc::RecvTimeoutError::Disconnected) => Finished::Done,
+        }
+    }
+}
+
+impl Drop for ControlPlane {
+    fn drop(&mut self) {
+        match self.finish(DROP_BOUND) {
+            Finished::Done | Finished::Gone => {}
+            Finished::TimedOut => {
+                tracing::warn!(bound = ?DROP_BOUND, "the dropped control plane did not finish by its bound");
+            }
         }
     }
 }
@@ -356,7 +474,14 @@ struct Plane {
     history: History,
     life: Life,
     core: CoreSink,
-    synth: SynthName,
+    synth: Synth,
+}
+
+/// Where the active synthesizer is read from.
+enum Synth {
+    /// Speech has not started: a `Status` reply names none.
+    NotStarted,
+    Started(SynthName),
 }
 
 /// The pipe instance waiting for its client.
@@ -376,7 +501,7 @@ enum History {
 
 enum Life {
     Serving,
-    Finishing { done: mpsc::Sender<()> },
+    Finishing,
 }
 
 /// One client's connection: its read and its writer, one record, so
@@ -448,13 +573,7 @@ impl Plane {
         if !self.connections.is_empty() || matches!(self.accepting, Accepting::Pending { .. }) {
             return false;
         }
-        match mem::replace(&mut self.life, Life::Serving) {
-            Life::Finishing { done } => {
-                let _ = done.send(());
-                true
-            }
-            Life::Serving => false,
-        }
+        matches!(self.life, Life::Finishing)
     }
 
     /// Waits for a client on the instance `file`.
@@ -501,7 +620,7 @@ impl Plane {
 
     /// Makes a new instance for the next client.
     fn listen(&mut self) {
-        if matches!(self.life, Life::Finishing { .. }) {
+        if matches!(self.life, Life::Finishing) {
             return;
         }
         let made = pipe_handle(&self.name, &self.security, false)
@@ -590,13 +709,14 @@ impl Plane {
 
     fn take(&mut self, item: ToPlane) {
         match item {
-            ToPlane::Broadcast { frame, audience } => self.broadcast(&frame, audience),
+            ToPlane::Broadcast(Broadcast { frame, audience }) => self.broadcast(&frame, audience),
             ToPlane::Answer { ticket, answered } => self.answered(ticket, answered),
-            ToPlane::Finish { done } => self.finish(done),
+            ToPlane::Synthesizer(name) => self.synth = Synth::Started(name),
+            ToPlane::Finish => self.finish(),
         }
     }
 
-    fn finish(&mut self, done: mpsc::Sender<()>) {
+    fn finish(&mut self) {
         if let Accepting::Pending { file, connect } = &self.accepting {
             connect.cancel(file);
         }
@@ -606,7 +726,7 @@ impl Plane {
             }
             connection.writer.close();
         }
-        self.life = Life::Finishing { done };
+        self.life = Life::Finishing;
         let keys: Vec<usize> = self.connections.keys().copied().collect();
         for key in keys {
             self.reap(key);
@@ -614,7 +734,7 @@ impl Plane {
     }
 
     fn broadcast(&mut self, frame: &Frame, audience: Audience) {
-        if matches!(self.life, Life::Finishing { .. }) {
+        if matches!(self.life, Life::Finishing) {
             tracing::debug!("a frame posted after the control plane began to finish is dropped");
             return;
         }
@@ -661,7 +781,7 @@ impl Plane {
     }
 
     fn answered(&mut self, ticket: Ticket, answered: Answered) {
-        if matches!(self.life, Life::Finishing { .. }) {
+        if matches!(self.life, Life::Finishing) {
             tracing::debug!("an answer posted after the control plane began to finish is dropped");
             return;
         }
@@ -669,21 +789,37 @@ impl Plane {
             tracing::debug!("an answer for a control connection that has ended is dropped");
             return;
         };
-        if connection.session != (Session::Answering { to: ticket.request }) {
-            tracing::error!(
-                ?connection.session,
-                request = ticket.request,
-                "an answer for a request the control connection is not waiting on"
-            );
-            return;
+        match connection.session {
+            Session::Answering { to } if to == ticket.request => {}
+            Session::Closing => {
+                tracing::debug!("an answer for a control connection that is closing is dropped");
+                return;
+            }
+            session @ (Session::Greeting
+            | Session::Serving
+            | Session::Answering { .. }
+            | Session::Quitting) => {
+                tracing::error!(
+                    ?session,
+                    request = ticket.request,
+                    "an answer for a request the control connection is not waiting on"
+                );
+                return;
+            }
         }
         let to = ticket.request;
         let frame = match answered {
-            Answered::Given(Answer::Reply(ReplyPayload::Status(status))) => Frame::Reply {
+            Answered::Given(Answer::Status(status)) => Frame::Reply {
                 to,
                 payload: ReplyPayload::Status(StatusInfo {
-                    active_synth: (self.synth)(),
-                    ..status
+                    pid: status.pid,
+                    version: status.version,
+                    active_synth: match &self.synth {
+                        Synth::NotStarted => None,
+                        Synth::Started(name) => Some((name.0)()),
+                    },
+                    outposts: status.outposts,
+                    ready: status.ready,
                 }),
             },
             Answered::Given(Answer::Reply(payload)) => Frame::Reply { to, payload },

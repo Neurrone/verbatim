@@ -198,25 +198,35 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 
 The plane ([verbatim-control](verbatim-control.md), "The control plane")
 is started before speech, so that speech's first frames are in its
-startup history, with a sink that posts each request it forwards to
+startup history, and is held by the shell, so that dropping the shell
+ends its thread and releases its pipe; it has a sink that posts each
+request it forwards to
 Core's inbox as `Item::Control`, turned once into the shell's `Control`
 (`control::Control::of`); its failure is posted as `ToCore::PlaneFailed`,
 which fails Core's wait as the I/O thread's does. Core's thread takes
 each in turn: `Status` and `DumpFocus` are read between two steps from
 the reducer's records (`Steps::read`, `Reducer::status` and
 `Reducer::focus_report`, turned into the protocol's shapes by
-`control::status_reply` and `control::focus_reply`) and answered at once;
-`AwaitIdle` is stepped as `ControlInput::AwaitIdle` with a `Reply` whose
-answer, or drop, answers the plane's `Responder` once
-(`control::idle_reply`); `Quit` stops the keyboard hook, so no key joins
-the key line after it, and is stepped; `DumpTree` is answered that it is
-not built (`control::NO_TREE_DUMP`). The hook's report that it handled
-the harness's numbered key is stepped as `Input::HarnessKey`. The plane
-reads the active synthesizer as it writes a `Status` reply, through
-speech's settings host, which Core's thread sets once speech has started.
-Speech's events post `Speech` as an utterance is queued, `SpeechStarted`,
-`Sound` and `SpeechPaused`, and `SpeechEnded` before Core is told of the
-end, so a harness answered idle has been sent every end first.
+`control::status_reply` and `control::focus_reply`) and answered at once,
+the focus report in D5's shape: each reader's held ids listed, a pending
+entry's wait as the place in Verbatim's source it waits at
+(`WaitsAt`), and a program Core could not open as `ServedBy::Unopenable`;
+`AwaitIdle` and `DumpTree` are stepped as `ControlInput::AwaitIdle` and
+`ControlInput::DumpTree` with a `Reply` whose answer, or drop, answers
+the plane's `Responder` once (`control::idle_reply` and
+`control::dump_reply`, which turns the reducer's `Dumped` into the
+protocol's nodes and its `DumpFailed` into an error); `Quit` stops the
+keyboard hook, so no key joins the key line after it, and is stepped.
+The hook's report that it handled the harness's numbered key is stepped
+as `Input::HarnessKey`. Once speech has started it posts the plane a
+reader of the active synthesizer (`SynthName`), which the plane reads as
+it writes a `Status` reply; before then a reply names none. Speech's
+events post, through the plane's `Broadcast` constructors, `Speech` as an
+utterance is queued, `SpeechStarted`, `Sound` and `SpeechPaused`, and
+`SpeechEnded` before Core is told of the end, so a harness answered idle
+has been sent every end first. At `Effect::Exit` Core's thread finishes
+the plane, which writes every frame posted before it, then the process
+ends.
 
 ## The resource table
 
@@ -260,8 +270,7 @@ tested without processes.
 - A synthesizer or audio device that cannot start, or a hook that cannot
   be installed, ends Core's start with the `Defect` code; the guardian's
   item gives these their own codes.
-- The tree dump is answered that it is not built, until Core asks the
-  focus's program's outpost for it.
+
 - `Speech` frames carry no event observation time until logging and
   latency's build.
 

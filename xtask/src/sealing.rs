@@ -112,13 +112,14 @@ const OPEN: &[(&str, &[&str])] = &[
     ),
     // The control plane's requests and answers pass between the reducer,
     // Core's shell and the plane's thread: an idle wait and its answer, a
-    // quit, a reader's state and the committed focus as reported, and the
-    // shell's own reading of its harness environment and failed start
-    // (Claude, 2026-12-09).
+    // quit, a tree dump's failure, a reader's state and the committed focus
+    // as reported, and the shell's own reading of its harness environment
+    // and failed start (Claude, 2026-12-09).
     (
         "harness.rs",
         &["Answered", "Idleness", "ControlInput", "ReadyEvent"],
     ),
+    ("dump.rs", &["DumpFailed"]),
     ("status.rs", &["OutpostState"]),
     ("focus.rs", &["Committed"]),
     ("control.rs", &["Control", "Read"]),

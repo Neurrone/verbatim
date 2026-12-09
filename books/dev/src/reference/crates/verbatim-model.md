@@ -271,7 +271,9 @@ tell, Core asks", which the protocol below carries.
   An `Ancestors` walk may include its subject first, and carries Core's
   standing `Verdict`s, each a window's API, which a typed walk does not
   hold: `Prepared::with_verdicts` gives them to every walk of a request
-  as Core sends it; its `Ancestry` ends at a
+  as Core sends it (and `Prepared::parsed` turns a request's answer
+  further, finding a rule of its own broken as `Malformed`, as the tree
+  dump's one root is); its `Ancestry` ends at a
   `WalkEnd`, `Msaa(window)` among them where the listener stops for the
   program's outpost to complete it, and returns the `Probe`s it made of
   windows no verdict or class decided. `plan::completion` is that

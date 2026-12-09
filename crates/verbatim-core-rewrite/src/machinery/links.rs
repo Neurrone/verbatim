@@ -19,6 +19,7 @@ use verbatim_model::peer::{
     ToListener, ToUnassignedOutpost, Unanswered,
 };
 
+use super::harness::Answer;
 use super::queue::SharedTurn;
 use super::reducer::Effect;
 use super::tickets::{Due, Notice, Ticket, after};
@@ -813,6 +814,8 @@ pub(crate) enum Owner {
     Filters(PeerGeneration),
     /// The reducer, of a reader asked whether it is idle.
     Barrier(PeerGeneration),
+    /// A control request, answered as its ending arrives.
+    Control(Deliver<Answer>),
 }
 
 /// A request out to a peer.
@@ -842,7 +845,7 @@ impl Out {
     pub(super) const fn is_work(&self) -> bool {
         match self.owner {
             Owner::Front(..) | Owner::Call(_) | Owner::Filters(_) => true,
-            Owner::Watch(_) | Owner::Ping(_) | Owner::Barrier(_) => false,
+            Owner::Watch(_) | Owner::Ping(_) | Owner::Barrier(_) | Owner::Control(_) => false,
         }
     }
 
@@ -880,6 +883,7 @@ impl fmt::Debug for Out {
             Owner::Ping(_) => "Out(ping)",
             Owner::Filters(_) => "Out(filters)",
             Owner::Barrier(_) => "Out(barrier)",
+            Owner::Control(_) => "Out(control)",
         })
     }
 }
@@ -1284,12 +1288,14 @@ impl Links {
             .collect()
     }
 
-    /// How many of each generation's objects Core holds.
-    pub(super) fn held(&self) -> Vec<(PeerGeneration, usize)> {
+    /// The ids of each generation's objects Core holds.
+    pub(super) fn held(&self) -> Vec<(PeerGeneration, Vec<Id>)> {
         let children = self.all();
         children
             .filter_map(|child| match &child.state {
-                ChildState::Up { link, .. } => Some((child.generation, link.held().len())),
+                ChildState::Up { link, .. } => {
+                    Some((child.generation, link.held().into_iter().collect()))
+                }
                 ChildState::Starting { .. } | ChildState::Ending(_) => None,
             })
             .collect()
@@ -1376,8 +1382,6 @@ impl Links {
         requests
     }
 
-    /// How many children are starting or ending, which the harness's idle
-    /// report counts.
     /// The generation of every child, starting, up or ending.
     pub(super) fn generations(&self) -> Vec<PeerGeneration> {
         self.all().map(|child| child.generation).collect()
@@ -1416,6 +1420,8 @@ impl Links {
         }
     }
 
+    /// How many children are starting or ending, which the harness's idle
+    /// report counts.
     pub(super) fn unsettled(&self) -> usize {
         let children = self.all();
         children

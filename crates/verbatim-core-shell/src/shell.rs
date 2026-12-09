@@ -22,11 +22,10 @@
 
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use verbatim_control::plane::{Answer, ControlPlane, CoreSink, Finished, PlaneInbox, SynthName};
-use verbatim_control::protocol::{Frame, Program};
+use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, PlaneInbox};
+use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
     ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, Integrity, LaunchTicket,
     Reducer, SpeechProgress, ToChild, WorkDone,
@@ -46,10 +45,10 @@ use verbatim_process::overlapped::Completion;
 use verbatim_process::port_queue::port_queue;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::{Kept, report_error};
-use verbatim_speech::{SettingsHost, SpeechSettingsHost};
+
 use verbatim_win32::process::{ExitWait, Exiting, RunRead, open_run};
 
-use crate::control::{Control, NO_TREE_DUMP, idle_reply};
+use crate::control::{Control, dump_reply, idle_reply};
 use crate::harness::ReadyEvent;
 use crate::keys::{KeysStart, RING_KEYS};
 use crate::launch::{Launcher, Resources};
@@ -281,12 +280,11 @@ impl std::fmt::Display for Unstarted {
 }
 
 /// A control pipe's name for a shell started in a test: this process's,
-/// the test's, by the id of the thread the test harness runs it on, and
-/// `which` of the test's shells it is.
-#[must_use]
-pub fn test_pipe(which: &str) -> String {
+/// and the test's, by the id of the thread the test harness runs it on.
+#[cfg(test)]
+pub(crate) fn test_pipe() -> String {
     format!(
-        r"\\.\pipe\verbatim-core-shell-test-{}-{:?}-{which}",
+        r"\\.\pipe\verbatim-core-shell-test-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
     )
@@ -316,10 +314,6 @@ pub trait Devices {
     /// Stops the keyboard hook, at a quit, so that no key joins Core's key
     /// line after it; the keys already in Core's ring are still taken.
     fn stop_keys(&mut self);
-
-    /// The speech settings' host, which the control plane reads the active
-    /// synthesizer from; none with no speech.
-    fn synth(&self) -> Option<SettingsHost>;
 }
 
 /// The keyboard hook and today's speech pipeline, started with Core's
@@ -396,10 +390,6 @@ impl Devices for Attached {
         // Dropping the hook unhooks it and joins its thread.
         self.hook = Hook::Stopped;
     }
-
-    fn synth(&self) -> Option<SettingsHost> {
-        Some(self.speech.settings_host())
-    }
 }
 
 /// No keyboard hook and no speech, for a shell tested on its other work:
@@ -436,10 +426,6 @@ impl Devices for Detached {
     }
 
     fn stop_keys(&mut self) {}
-
-    fn synth(&self) -> Option<SettingsHost> {
-        None
-    }
 }
 
 /// Core's shell, on Core's thread.
@@ -454,20 +440,11 @@ pub struct CoreShell<W, D> {
     windows: W,
     devices: D,
     /// The control plane, served until Core exits.
-    plane: Plane,
+    plane: ControlPlane,
     /// Where the frames Core broadcasts are posted.
     frames: PlaneInbox,
     /// The event set at readiness.
     ready: ReadyEvent,
-}
-
-/// The control plane's thread, as Core's shell holds it.
-#[derive(Debug)]
-enum Plane {
-    /// Serving the control pipe.
-    Serving(ControlPlane),
-    /// Told to finish, as Core exits.
-    Finishing,
 }
 
 impl<W, D> std::fmt::Debug for CoreShell<W, D> {
@@ -541,18 +518,10 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let mut port = RootPort::<ToCore>::new()?;
         let inbox = port.inbox();
         let io = start_io(inbox.clone())?;
-        // Set once speech has started; read on the plane's thread as each
-        // `Status` reply is written, none before.
-        let synth = Arc::new(OnceLock::<SettingsHost>::new());
-        let plane = ControlPlane::start_on(pipe, forward_to(inbox.clone()), synth_name(&synth))
+        let plane = ControlPlane::start_on(pipe, forward_to(inbox.clone()))
             .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
         let devices = attach(&mut port, (&inbox, &frames))?;
-        if let Some(host) = devices.synth()
-            && synth.set(host).is_err()
-        {
-            tracing::error!(target: DEFECT_TARGET, "the speech settings' host was given twice");
-        }
         Ok(Self {
             port,
             inbox,
@@ -562,7 +531,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             ignored,
             windows,
             devices,
-            plane: Plane::Serving(plane),
+            plane,
             frames,
             ready,
         })
@@ -571,18 +540,13 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit: the control plane writes what was posted to
     /// it, up to its bound, and the process ends with Core's code for a
     /// quit.
-    fn exit(&mut self) -> ! {
-        match std::mem::replace(&mut self.plane, Plane::Finishing) {
-            Plane::Serving(plane) => match plane.finish(PLANE_FINISH) {
-                Finished::Done => {}
-                Finished::TimedOut => {
-                    tracing::warn!(bound = ?PLANE_FINISH, "the control plane did not finish writing by its bound");
-                }
-                Finished::Gone => tracing::warn!("the control plane had already ended"),
-            },
-            Plane::Finishing => {
-                tracing::error!(target: DEFECT_TARGET, "Core exited twice");
+    fn exit(&self) -> ! {
+        match self.plane.finish(PLANE_FINISH) {
+            Finished::Done => {}
+            Finished::TimedOut => {
+                tracing::warn!(bound = ?PLANE_FINISH, "the control plane did not finish writing by its bound");
             }
+            Finished::Gone => tracing::warn!("the control plane had already ended"),
         }
         tracing::info!("Core has quit; the process ends");
         end_without_detach(STOPPED)
@@ -847,7 +811,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::OutpostEnded(program, end) => {
                 let program = Program::of(program);
                 // A plane gone means the process is ending.
-                let _ = self.frames.post(Frame::OutpostEnded { program, end });
+                let _ = self.frames.post(Broadcast::outpost_ended(program, end));
             }
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
@@ -955,9 +919,11 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 within,
                 reply: idle_reply(reply),
             })],
-            Control::DumpTree(reply) => {
-                reply.answer(Answer::Error(NO_TREE_DUMP.to_owned()));
-                Vec::new()
+            Control::DumpTree { locations, reply } => {
+                vec![Input::Control(ControlInput::DumpTree {
+                    locations,
+                    reply: dump_reply(reply),
+                })]
             }
             // The hook stops before the quit is stepped, so that no key
             // joins the key line after it.
@@ -980,13 +946,6 @@ fn forward_to(core: Inbox<ToCore>) -> CoreSink {
         };
         let _ = core.send(item);
     })
-}
-
-/// Reads the active synthesizer's id from speech's settings host, once
-/// speech has started.
-fn synth_name(host: &Arc<OnceLock<SettingsHost>>) -> SynthName {
-    let host = Arc::clone(host);
-    Box::new(move || host.get().map(|host| host.active_synthesizer().id.0))
 }
 
 /// Starts the shell I/O thread, which reads every child's message pipe and
@@ -1081,28 +1040,63 @@ mod tests {
         }
     }
 
-    /// The shell I/O thread's failed wait, posted to Core's inbox, fails
-    /// Core's wait with its error, so the process ends as at Core's own.
-    #[test]
-    fn the_io_threads_failed_wait_fails_cores_wait() {
+    /// A detached shell on a pipe of the test's own, which sets `ready` at
+    /// readiness.
+    fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached> {
         let launcher =
             Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
-        let pipe = super::test_pipe("shell");
-        let mut shell = CoreShell::start(
+        let pipe = super::test_pipe();
+        CoreShell::start(
             launcher,
             IgnoredProcesses::default(),
             NoWindows,
-            (&pipe, crate::harness::ReadyEvent::Unnamed),
+            (&pipe, ready),
             Detached::attach,
         )
-        .expect("the shell starts");
-        let failed = std::io::Error::other("the I/O thread's wait failed");
-        shell
-            .inbox
-            .send(ToCore::IoFailed(failed))
-            .expect("Core's inbox takes it");
-        let error = crate::Shell::wait(&mut shell, None).expect_err("Core's wait fails");
-        assert_eq!(error.to_string(), "the I/O thread's wait failed");
+        .expect("the shell starts")
+    }
+
+    /// The shell I/O thread's failed wait, and the control plane's failure,
+    /// each posted to Core's inbox, fail Core's wait with its error, so the
+    /// process ends as at Core's own.
+    #[test]
+    fn the_io_threads_or_the_planes_failure_fails_cores_wait() {
+        /// How a failure is posted to Core.
+        type Failure = fn(std::io::Error) -> ToCore;
+        let failures: [(Failure, &str); 2] = [
+            (ToCore::IoFailed, "the I/O thread's wait failed"),
+            (ToCore::PlaneFailed, "the control plane failed"),
+        ];
+        for (failure, message) in failures {
+            let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+            shell
+                .inbox
+                .send(failure(std::io::Error::other(message)))
+                .expect("Core's inbox takes it");
+            let error = crate::Shell::wait(&mut shell, None).expect_err("Core's wait fails");
+            assert_eq!(error.to_string(), message);
+        }
+    }
+
+    /// Core's readiness sets the harness's named event.
+    #[test]
+    fn readiness_sets_the_named_event() {
+        let name = format!(
+            "Local\\verbatim-core-shell-ready-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        );
+        let event = verbatim_process::event::Event::named(&name).expect("the event");
+        let mut shell = detached(crate::harness::ReadyEvent::Named(name));
+        assert!(!event.is_set());
+        let mut inline = Vec::new();
+        crate::Shell::apply(
+            &mut shell,
+            verbatim_core_rewrite::Effect::Ready,
+            &mut inline,
+        );
+        assert!(inline.is_empty(), "{inline:?}");
+        assert!(event.is_set());
     }
 
     /// The generation the tests open for.
@@ -1110,10 +1104,10 @@ mod tests {
 
     /// What the shell's `Open` of this test's own process steps, with it
     /// ignored or not.
-    fn opened(ignored: IgnoredProcesses, which: &str) -> verbatim_core_rewrite::Input {
+    fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         let launcher =
             Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
-        let pipe = super::test_pipe(which);
+        let pipe = super::test_pipe();
         let control = (pipe.as_str(), crate::harness::ReadyEvent::Unnamed);
         let shell = CoreShell::start(launcher, ignored, NoWindows, control, Detached::attach)
             .expect("the shell starts");
@@ -1136,12 +1130,12 @@ mod tests {
     #[test]
     fn an_ignored_programs_open_is_unopened() {
         let ignored = IgnoredProcesses::hold([Pid(std::process::id())]);
-        let unopened = opened(ignored, "ignored");
+        let unopened = opened(ignored);
         assert!(
             matches!(unopened, Input::Unopened(GENERATION)),
             "{unopened:?}"
         );
-        let open = opened(IgnoredProcesses::default(), "opened");
+        let open = opened(IgnoredProcesses::default());
         assert!(
             matches!(open, Input::Opened(GENERATION, run, _) if run.pid == Pid(std::process::id())),
             "{open:?}"

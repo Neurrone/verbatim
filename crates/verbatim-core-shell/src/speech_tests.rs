@@ -2,57 +2,52 @@
 //! of what speech reached, and the settings it gives a synthesizer.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use std::sync::Mutex;
 use verbatim_config::{ConfigValue, SpeechConfig};
 use verbatim_model::{CallerUtteranceId, TraceId, UtteranceEnding, UtteranceId};
-use verbatim_process::link::{RootPort, Woke};
+
+use verbatim_control::plane::Broadcast;
+use verbatim_core_rewrite::SpeechProgress;
 use verbatim_speech::{
     IndexMark, SettingId, SettingValue, SpeechEvents, SpeechSettingsStore, SynthId,
 };
 
-use verbatim_control::protocol::Frame;
-use verbatim_process::link::Inbox;
+use super::{ReadOnly, Sink, ToCoreEvents};
 
-use super::{ReadOnly, Report, ToCoreEvents};
-use crate::shell::ToCore;
+/// What Core is told and the plane is reported, in the one order they
+/// were sent in, each as its `Debug` text.
+#[derive(Default)]
+struct Heard(Mutex<Vec<String>>);
 
-/// Reports each frame into Core's own inbox, so that the test reads the
-/// frames and what Core is told in the one order they were sent in.
-struct Beside(Inbox<ToCore>);
-
-impl Report for Beside {
-    fn report(&self, frame: Frame) {
-        let frame = std::io::Error::other(format!("{frame:?}"));
+impl Sink for Heard {
+    fn tell(&self, progress: SpeechProgress) {
         self.0
-            .send(ToCore::IoFailed(frame))
-            .expect("the port takes it");
+            .lock()
+            .expect("unpoisoned")
+            .push(format!("told {progress:?}"));
+    }
+
+    fn report(&self, broadcast: Broadcast) {
+        let frame = broadcast.frame();
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .push(format!("frame {frame:?}"));
     }
 }
 
-/// A port for Core's thread, and the events that tell it and report
-/// beside it.
-fn told() -> (RootPort<ToCore>, ToCoreEvents<Beside>) {
-    let port = RootPort::new().expect("a port");
-    let events = ToCoreEvents {
-        core: port.inbox(),
-        plane: Beside(port.inbox()),
-    };
-    (port, events)
+/// The events, telling and reporting to a record of both.
+fn told() -> ToCoreEvents<Heard> {
+    ToCoreEvents {
+        sink: Heard::default(),
+    }
 }
 
-/// Everything Core's port holds, each as its `Debug` text, a frame
-/// reported as `frame` and its text; none when its inbox is empty.
-fn taken(port: &mut RootPort<ToCore>) -> Vec<String> {
-    let shown = |item: &ToCore| match item {
-        ToCore::IoFailed(frame) => format!("frame {frame}"),
-        item @ (ToCore::Item(_) | ToCore::PlaneFailed(_)) => format!("{item:?}"),
-    };
-    match port.wait(Some(Duration::ZERO)).expect("the wait") {
-        Woke::Inbox(items) => items.iter().map(shown).collect(),
-        Woke::Due => Vec::new(),
-        Woke::Io(completion) => panic!("no file is associated: {completion:?}"),
-    }
+/// Everything told and reported since the last call, in order.
+fn taken(events: &ToCoreEvents<Heard>) -> Vec<String> {
+    std::mem::take(&mut *events.sink.0.lock().expect("unpoisoned"))
 }
 
 /// Core's first utterance.
@@ -60,16 +55,16 @@ const CORES: UtteranceId = CallerUtteranceId::FIRST.id();
 
 #[test]
 fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
-    let (mut port, events) = told();
+    let events = told();
     let now = Instant::now();
     events.mark_reached(CORES, TraceId::mint(), IndexMark(3), now);
     events.utterance_ended(CORES, TraceId::mint(), &UtteranceEnding::Completed, now);
     assert_eq!(
-        taken(&mut port),
+        taken(&events),
         [
-            "Item(Spoke(Mark { utterance: UtteranceId(1), mark: 3 }))",
+            "told Mark { utterance: UtteranceId(1), mark: 3 }",
             "frame SpeechEnded { utterance: UtteranceId(1), ending: Completed }",
-            "Item(Spoke(Ended { utterance: UtteranceId(1) }))",
+            "told Ended { utterance: UtteranceId(1) }",
         ]
     );
 }
@@ -78,13 +73,13 @@ fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
 /// too, with its text, and its start.
 #[test]
 fn speech_is_reported_to_the_plane() {
-    let (mut port, events) = told();
+    let events = told();
     let now = Instant::now();
     let own = UtteranceId::PIPELINE_FIRST;
     let trace = TraceId::mint();
     events.utterance_queued(own, trace, "hello", now);
     events.audio_started(own, trace, false, now);
-    let reported = taken(&mut port);
+    let reported = taken(&events);
     let reported: Vec<_> = reported.iter().map(|frame| strip_times(frame)).collect();
     assert_eq!(
         reported,
@@ -122,13 +117,13 @@ fn strip_times(frame: &str) -> String {
 /// utterances of Core's.
 #[test]
 fn what_speech_reached_of_the_pipelines_own_utterance_is_not_told() {
-    let (mut port, events) = told();
+    let events = told();
     let now = Instant::now();
     let own = UtteranceId::PIPELINE_FIRST;
     events.mark_reached(own, TraceId::mint(), IndexMark(3), now);
     events.utterance_ended(own, TraceId::mint(), &UtteranceEnding::Completed, now);
     assert_eq!(
-        taken(&mut port),
+        taken(&events),
         ["frame SpeechEnded { utterance: UtteranceId(9223372036854775808), ending: Completed }"]
     );
 }
@@ -137,13 +132,13 @@ fn what_speech_reached_of_the_pipelines_own_utterance_is_not_told() {
 /// not told.
 #[test]
 fn a_mark_core_never_numbers_is_not_told() {
-    let (mut port, events) = told();
+    let events = told();
     let beyond = IndexMark(u64::from(u32::MAX) + 1);
     let defects = crate::tests::defects_logged(|| {
         events.mark_reached(CORES, TraceId::mint(), beyond, Instant::now());
     });
     assert_eq!(defects, 1);
-    assert_eq!(taken(&mut port), [""; 0]);
+    assert_eq!(taken(&events), [""; 0]);
 }
 
 /// The speech section, holding one synthesizer's `settings`.

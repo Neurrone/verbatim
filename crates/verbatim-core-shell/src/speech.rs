@@ -18,8 +18,7 @@ use std::time::Instant;
 use verbatim_audio::{MixerBuilder, WavRecorder};
 use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
-use verbatim_control::plane::PlaneInbox;
-use verbatim_control::protocol::Frame;
+use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
 
 use verbatim_model::{
@@ -30,8 +29,8 @@ use verbatim_process::port_queue::{PortQueue, Poster};
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
-    ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SettingsHost, SpeakToken,
-    SpeechEvents, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
+    ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
+    SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsHost,
     SpeechSettingsStore, SynthId, SynthRegistry,
 };
 use verbatim_synth_capture::CaptureSynth;
@@ -191,16 +190,22 @@ impl Speech {
             prioritize_role("the audio events delivery", ThreadPriority::Highest);
         }));
         let (posts, waiting) = queue;
+        let synthesizer = plane.clone();
         let (manager, token, settings_lane) = SpeechManager::new(SpeechManagerConfig {
             registry,
             initial_synth,
             settings: Box::new(ReadOnly(section)),
             mixer,
-            events: Arc::new(ToCoreEvents { core, plane }),
+            events: Arc::new(ToCoreEvents {
+                sink: Shell { core, plane },
+            }),
             theme,
             inbox: (Arc::new(PortInbox(posts)), Box::new(PortTaker(waiting))),
         })
         .map_err(std::io::Error::other)?;
+        // A plane gone means the process is ending.
+        let host = manager.settings_host();
+        let _ = synthesizer.synthesizer(SynthName::new(move || host.active_synthesizer().id.0));
         Ok(Self {
             manager,
             token,
@@ -226,12 +231,6 @@ impl Speech {
     /// before it.
     pub fn after_queued(&self, answer: IdleAnswer) {
         self.manager.after_queued(move || answer.give());
-    }
-
-    /// The speech settings' host, which reads the active synthesizer.
-    #[must_use]
-    pub fn settings_host(&self) -> SettingsHost {
-        self.manager.settings_host()
     }
 }
 
@@ -311,37 +310,49 @@ impl SpeechSettingsStore for ReadOnly {
 /// speech subscribers. An id the pipeline minted itself
 /// ([`UtteranceId::caller`] none) is no utterance of Core's and is not told
 /// to Core.
-struct ToCoreEvents<P = PlaneInbox> {
+struct ToCoreEvents<S = Shell> {
+    sink: S,
+}
+
+/// Where speech's progress goes: what is told, to Core, and what is
+/// reported, to the control plane's speech subscribers.
+trait Sink: Send + Sync + 'static {
+    /// Tells Core `progress`.
+    fn tell(&self, progress: SpeechProgress);
+    /// Reports `broadcast`.
+    fn report(&self, broadcast: Broadcast);
+}
+
+/// Core's inbox and the control plane's.
+struct Shell {
     core: Inbox<ToCore>,
-    plane: P,
+    plane: PlaneInbox,
 }
 
-/// Where speech is reported: the control plane's inbox.
-trait Report: Send + Sync + 'static {
-    /// Reports `frame`.
-    fn report(&self, frame: Frame);
-}
+impl Sink for Shell {
+    /// Core gone means the process is ending.
+    fn tell(&self, progress: SpeechProgress) {
+        let _ = self.core.send(ToCore::Item(Item::Spoke(progress)));
+    }
 
-impl Report for PlaneInbox {
     /// A plane gone means the process is ending, and the plane logs a
     /// refused wake itself.
-    fn report(&self, frame: Frame) {
-        let _ = self.post(frame);
+    fn report(&self, broadcast: Broadcast) {
+        let _ = self.plane.post(broadcast);
     }
 }
 
-impl<P: Report> ToCoreEvents<P> {
+impl<S: Sink> ToCoreEvents<S> {
     /// Tells Core `progress` of utterance `utterance`, when it is Core's.
     fn tell(&self, utterance: UtteranceId, progress: SpeechProgress) {
         if utterance.caller().is_none() {
             return;
         }
-        // Core gone means the process is ending.
-        let _ = self.core.send(ToCore::Item(Item::Spoke(progress)));
+        self.sink.tell(progress);
     }
 
-    fn report(&self, frame: Frame) {
-        self.plane.report(frame);
+    fn report(&self, broadcast: Broadcast) {
+        self.sink.report(broadcast);
     }
 }
 
@@ -350,23 +361,16 @@ fn now_ms() -> u64 {
     verbatim_process::clock::now_us() / 1_000
 }
 
-impl<P: Report> SpeechEvents for ToCoreEvents<P> {
+impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
     fn utterance_queued(&self, utterance: UtteranceId, trace_id: TraceId, text: &str, _: Instant) {
-        self.report(Frame::Speech {
-            utterance,
-            trace_id,
-            text: text.to_owned(),
-            // Filled in by logging and latency's build.
-            event_observed_at_ms: None,
-            queued_at_ms: now_ms(),
-        });
+        // The time the event was observed is filled in by logging and
+        // latency's build.
+        let queued = Broadcast::speech(utterance, trace_id, text.to_owned(), None, now_ms());
+        self.report(queued);
     }
 
     fn audio_started(&self, utterance: UtteranceId, _: TraceId, _: bool, _: Instant) {
-        self.report(Frame::SpeechStarted {
-            utterance,
-            at_ms: now_ms(),
-        });
+        self.report(Broadcast::speech_started(utterance, now_ms()));
     }
 
     fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: IndexMark, _: Instant) {
@@ -379,17 +383,11 @@ impl<P: Report> SpeechEvents for ToCoreEvents<P> {
     }
 
     fn sound_played(&self, indication: Indication, _: Instant) {
-        self.report(Frame::Sound {
-            indication: indication.id(),
-            at_ms: now_ms(),
-        });
+        self.report(Broadcast::sound(indication.id(), now_ms()));
     }
 
     fn speech_paused(&self, paused: bool, _: Instant) {
-        self.report(Frame::SpeechPaused {
-            paused,
-            at_ms: now_ms(),
-        });
+        self.report(Broadcast::speech_paused(paused, now_ms()));
     }
 
     /// Reported to the plane before Core is told, so a harness answered
@@ -402,10 +400,7 @@ impl<P: Report> SpeechEvents for ToCoreEvents<P> {
         ending: &UtteranceEnding,
         _: Instant,
     ) {
-        self.report(Frame::SpeechEnded {
-            utterance,
-            ending: ending.clone(),
-        });
+        self.report(Broadcast::speech_ended(utterance, ending.clone()));
         self.tell(utterance, SpeechProgress::Ended { utterance });
     }
 }

@@ -64,8 +64,9 @@ in its rustdoc (`cargo doc -p verbatim-core --no-deps --open`).
 - `SrState`, the reducer's state:
   - `focused()`, the live focus and its application; `focus_source()`, the
     application the focus belongs to; `focus_report()`, the focus's
-    snapshot, its ancestors, and the navigator object, which the control
-    plane's `DumpFocus` answers with.
+    snapshot, its ancestors, and the navigator object, which the old
+    app's control server answers `DumpFocus` with, as the protocol's
+    `FocusSnapshots` payload.
   - `attention()`, the application holding attention, which the shell
     sends to the supervisor.
   - `held_nodes()` and `held_anchors()`: every node id and every text

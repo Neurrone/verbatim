@@ -19,10 +19,13 @@ Public API:
   Core, the reducer has said it is ready),
   `OutpostStatus { program, state }`, each program named by its run
   (`Program { pid, created_ms }`, `Program::of` a `ProcessRun`, its
-  creation time in milliseconds since 1970) and its state typed so that
+  creation time in milliseconds since 1 January 1601, Windows' own epoch,
+  so that every creation time Windows gives has one) and its state typed
+  so that
   each holds only what is valid in it (`OutpostState::Starting { outpost:
   Option<Pid> }`, `Ready { outpost }`, `Restarting`), `LatencyRecord`,
-  `FocusReport`, `Outstanding` and `DumpedNode`; `PIPE_NAME`,
+  `FocusReport`, `Outstanding`, `DumpedNode` and the old app's
+  `SnapshotFocus`; `PIPE_NAME`,
   `PROTOCOL_VERSION`; the
   same newline-JSON framing helpers. Of the two readers, `read_message` is
   for connections whose reads never time out: a read that fails partway
@@ -50,10 +53,11 @@ Public API:
   Shift again or by a cancel ending the pause: whether it paused, and
   when, sent once the change is applied, once per change.
   `ReplyPayload::DumpTree` answers `Request::DumpTree { locations }` with
-  the walked tree, each node a `DumpedNode` (role, name, value, states,
-  details and children, with no reader id, which would name nothing a
-  client can use; `DumpedNode::of` turns a `verbatim_model::TreeNode`
-  into one), whether it is incomplete
+  the walked tree, each node a `DumpedNode` (role and states, each `None`
+  when the reader could not read it, name, value, details and children,
+  with no reader id, which would name nothing a client can use;
+  `DumpedNode::of` turns the old app's `verbatim_model::TreeNode` into
+  one), whether it is incomplete
   (the outpost's depth or node-count cap cut it short, or an element gone
   during the walk left the part of the tree under it unread), and whether
   each node's location and off-screen state were read (`locations`, as
@@ -104,13 +108,17 @@ Public API:
   expecting its replacement. `DumpFocus` answers with a `FocusReport`:
   Core's committed focus (`CommittedFocus::None`, or `Live` or
   `Detached` with its commit number and its line, the focus and its
-  ancestors nearest first, each a `FocusEntry` with its role, name, value,
-  states, window, the program serving it, `ServedBy::Process(Program)`,
-  `Unopenable(pid)` or `Unreadable`, and its application's executable),
-  the queue's entries front first with where each waits, the front's
-  request with its program and due time, and how many ids Core holds of
-  each reader. The old app keeps none of these facts, and answers
-  `server::NO_FOCUS_REPORT` as an error.
+  ancestors nearest first, each a `FocusEntry` with its role and states,
+  each `None` when unread, name, value, window, the program serving it,
+  `ServedBy::Process { pid, created_ms }`, `Unopenable(pid)` for a
+  program Core could not open, or `Unreadable`, and its application's
+  executable), the queue's entries front first with where each waits
+  (`WaitsAt`, the file, line and column in Verbatim's source, `None` for
+  an entry not yet run), the front's request with its program and due
+  time, and the ids Core holds of each reader (`HeldIds`). The old app
+  keeps none of these facts, and answers with its own focus report in
+  version 5's shape, `ReplyPayload::FocusSnapshots(SnapshotFocus)`: the
+  focus's snapshot, its ancestors and the navigator object.
 - `client` — the control-plane client every tool shares:
   `Client::connect_pipe()` on the well-known pipe, `connect_pipe_named(name)`
   for tests, `connect_tcp(addr)`, which dials `addr` and sends the
@@ -141,11 +149,17 @@ Public API:
   own; a socket serves a read and a write at once, where a synchronous
   pipe handle would hold the write until the pending read finished.
 - `plane` — the rewrite's Core's control plane, described below:
-  `ControlPlane::start_on(name, core, synth)`, `inbox()`, `finish(bound)`;
-  `Forwarded`, each request handed to Core with its `Responder`;
-  `CoreSink`, `SynthName`, `Answer`, `PlaneInbox::post` for the frames it
-  broadcasts, and the errors it answers itself (`NO_RECORDER`,
-  `NO_LATENCY`, `NO_MENU`, `ABANDONED`).
+  `ControlPlane::start_on(name, core)`, `inbox()`, `finish(bound)`, and
+  its drop, which finishes it within `DROP_BOUND`, so its thread has
+  ended and its pipe is released; `Forwarded`, each request handed to
+  Core with its `Responder`; `CoreSink`, `Answer` (Core's
+  `Status(CoreStatus)`, a `Reply` or an `Error`); `PlaneInbox::post`,
+  which takes only a `Broadcast`, made by one constructor per broadcast
+  frame (`Broadcast::speech`, `speech_started`, `speech_ended`, `sound`,
+  `speech_paused`, `outpost_ended`), and answers `PlaneGone` once the
+  plane has ended; `PlaneInbox::synthesizer`, which hands the plane a
+  `SynthName` once speech has started; and the errors it answers itself
+  (`NO_RECORDER`, `NO_LATENCY`, `NO_MENU`, `ABANDONED`).
 - `ServerHandlers` — the old app's injected callbacks answering status, the
   menu's opening, latency queries, tree dumps, flight-recorder dumps, the idle
   barrier, Core's focus report, and quit,
@@ -202,7 +216,10 @@ its `CoreSink`, each with a `Responder` whose answer, or whose drop
 unanswered, posts the one reply back, `ABANDONED` for a drop. A
 connection's requests are taken one at a time: while one is out to Core,
 its next line waits in its bytes, and other connections go on. It fills
-`Status`'s active synthesizer from `SynthName` as it writes the reply.
+`Status`'s active synthesizer from the `SynthName` speech posted once it
+started, as it writes the reply, and names none before then. An answer
+for a connection already closing is dropped with a debug line; one for a
+request the connection is not waiting on is a defect, logged.
 Core's thread only posts to it, never waits on it, and takes no lock:
 each frame is posted once, and the plane copies it to each subscriber's
 queue, speech frames to the startup history too until the first speech
@@ -212,7 +229,10 @@ dropped, with a warning, and the others go on; a connection whose read
 has ended and whose writer has settled is dropped. `finish` posts
 `Finish` and waits up to its bound: the plane stops accepting and
 reading, writes what was queued before it to each connection, closes it,
-and returns once none is left; a frame posted after it is dropped.
+and returns once none is left; a frame posted after it is dropped with a
+debug line, and a post once the thread has ended is answered
+`PlaneGone`. The plane's thread holds the sending end of a channel that
+`finish` waits on, so its end, however it comes, is what `finish` sees.
 
 Implementation notes, the old server: the pipe is created with a security
 descriptor restricting access to the owning user and with remote clients

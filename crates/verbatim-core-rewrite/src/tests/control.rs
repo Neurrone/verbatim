@@ -1,17 +1,26 @@
 //! What the control plane asks of the reducer: whether Core is idle, its
-//! quit, and its focus report
+//! quit, its focus report and its tree dump
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The
 //! harness").
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_model::HANDLING_DEADLINE;
-use verbatim_model::peer::Outcome;
+use verbatim_model::peer::batch::{Descendant, Descended, Done, Results, StepOutcome, StepRefusal};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_model::peer::{NodeWindow, Outcome, RequestNumber, ServedBy, fixtures};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{HANDLING_DEADLINE, Role, UtteranceId, WindowHandle};
 
-use super::{APP, CHILD, OTHER, Reply as Said, Rig, ask};
-use crate::{Answered, Committed, ControlInput, HarnessNumber, Idleness, Input, Peer, Reply};
+use super::{APP, CHILD, OTHER, Reply as Said, Rig, answers, ask, has, identified, says};
+use crate::machinery::dump::DumpRead;
+use crate::machinery::reducer::SILENT_FOR;
+use crate::probe;
+use crate::{
+    Answered, Committed, ControlInput, Cx, DumpAnswer, HarnessNumber, Idleness, Input, Peer,
+    PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech, SpeechProgress,
+    WorkDone,
+};
 
 /// A wait for idleness, and where its answer arrives.
 fn await_idle(after: Option<u64>, within: Duration) -> (Input, Receiver<Answered<Idleness>>) {
@@ -145,9 +154,8 @@ fn a_waiter_arriving_mid_round_is_answered_by_a_later_round() {
     );
 }
 
-/// A barrier unanswered by its deadline fails the round's waiters, naming
-/// its reader; its sibling's later answer changes nothing, and no round
-/// starts while a barrier is out.
+/// A barrier unanswered by its deadline fails the round's waiter, naming
+/// its reader, and is withdrawn.
 #[test]
 fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
@@ -173,7 +181,9 @@ fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     assert_eq!(outstanding.unanswered(), [CHILD]);
 }
 
-/// A reader that ends mid-round answers its barrier by its end.
+/// A reader that ends mid-round answers its barrier by its end, but its
+/// child's ending is work: the waiter is not answered, and the reader's
+/// end is decided and told once.
 #[test]
 fn a_reader_ended_mid_round_answers_its_barrier() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
@@ -204,8 +214,8 @@ fn a_reader_ended_mid_round_answers_its_barrier() {
 }
 
 /// A waiter's due answers it not idle, each field read from Core's
-/// records: here an utterance Core records that has not ended, and a
-/// request out.
+/// records: here the key it waits for and the last taken, the job in the
+/// queue and its request out.
 #[test]
 fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -255,8 +265,8 @@ fn a_dropped_reducer_answers_every_waiter_abandoned() {
     assert_eq!(answered(&answers), Some(Answered::Abandoned));
 }
 
-/// At a quit every child is closed, Core runs none again, and once the
-/// last has exited it releases the keys held down and exits, once.
+/// At a quit every child is closed, a second quit does nothing, Core runs
+/// none again, and once the last has exited it exits, once.
 #[test]
 fn a_quit_closes_every_child_and_exits_once_after_the_last() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -284,8 +294,8 @@ fn a_quit_closes_every_child_and_exits_once_after_the_last() {
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
-/// With no focus committed, the report says so and lists the readers'
-/// held ids; with one, its line.
+/// With no focus committed, the report has none, nothing pending and
+/// nothing asked; with one, its line.
 #[test]
 fn the_focus_report_reads_the_committed_focus() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -306,4 +316,360 @@ fn the_focus_report_reads_the_committed_focus() {
         &verbatim_model::peer::fixtures::window(1)
     );
     assert_eq!(line.ancestors(), []);
+}
+
+/// At a quit, the keys the key line holds when the last child has exited
+/// are released before the exit, in the same step: here a key held behind
+/// a job that waits on the shell's work, which no child's end answers.
+#[test]
+fn a_quit_releases_the_keys_held_before_it_exits() {
+    let (mut rig, _work) = working();
+    let listener = rig.generation(Peer::Listener);
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(listener);
+    rig.lingering.insert(outpost);
+    super::keys::press(&mut rig, 1, says("key")).nothing();
+    rig.step(super::keys::deferred(1, false)).nothing();
+    let did = rig.step(Input::Control(ControlInput::Quit));
+    assert_eq!(did, ["close gone", "close gone"]);
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    rig.step(Input::Exited(listener, closed)).nothing();
+    assert_eq!(
+        rig.step(Input::Exited(outpost, closed)),
+        ["keys up 1", "exit"]
+    );
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended Listener 2",
+            "ended 40 6",
+            "exited 2 Deliberate(PipeClosed)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}
+
+/// A child whose launch is still asked at the quit is closed at its
+/// launch, and Core exits once it has exited.
+#[test]
+fn a_child_launching_at_the_quit_is_closed_at_its_launch() {
+    // The listener's launch is asked, and the shell has not said it runs.
+    let mut rig = Rig::new();
+    let listener = rig.generation(Peer::Listener);
+    rig.lingering.insert(listener);
+    rig.step(Input::Control(ControlInput::Quit)).nothing();
+    let launched = rig.launched(listener);
+    assert_eq!(rig.step(launched), ["close gone"]);
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    assert_eq!(rig.step(Input::Exited(listener, closed)), ["exit"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+    );
+}
+
+/// An outpost brought up during a round mints its numbers since the round
+/// asked, so the round's answers are no evidence: a new round asks every
+/// reader up, the new outpost among them.
+#[test]
+fn an_outpost_up_mid_round_makes_a_later_round_answer() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let (input, answers) = await_idle(None, LONG);
+    assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier"]);
+    rig.up(OTHER);
+    rig.answer(Peer::Listener, Said::Idle).nothing();
+    assert_eq!(
+        rig.answer(APP, Said::Idle),
+        ["ask Listener Barrier", "ask 40 Barrier", "ask 50 Barrier"]
+    );
+    assert_eq!(answered(&answers), None);
+    rig.answer(Peer::Listener, Said::Idle).nothing();
+    rig.answer(APP, Said::Idle).nothing();
+    assert_eq!(rig.answer(OTHER, Said::Idle), ["answer idle after speech"]);
+    assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
+}
+
+/// An utterance Core records that has not ended keeps idle back: no round
+/// starts until its end.
+#[test]
+fn an_utterance_not_ended_keeps_idle_back() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let said = rig.does(|cx| {
+        cx.say_marked(Speech::at_mark(probe::spoken(5)).then("text"))
+            .keep(|core, speech| core.features.probe.keep_speech(5, speech));
+    });
+    assert_eq!(said, ["say text"]);
+    let (input, answers) = await_idle(None, LONG);
+    rig.step(input).nothing();
+    let ended = SpeechProgress::Ended {
+        utterance: UtteranceId(1),
+    };
+    assert_eq!(
+        rig.step(Input::SpeechProgress(ended)),
+        ["ask Listener Barrier", "ask 40 Barrier"]
+    );
+    assert_eq!(answered(&answers), None);
+}
+
+/// A feature's due keeps idle back: no round starts until it has fired
+/// and its job has run.
+#[test]
+fn a_features_due_keeps_idle_back() {
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.does(|cx| {
+        cx.due_in(Duration::from_millis(10), probe::fired)
+            .keep(|core, due| core.features.probe.keep_due(Some(due)));
+    })
+    .nothing();
+    let (input, answers) = await_idle(None, LONG);
+    rig.step(input).nothing();
+    assert_eq!(
+        rig.pass(Duration::from_millis(20)),
+        ["ask Listener Barrier", "ask 40 Barrier"]
+    );
+    assert_eq!(rig.woke(), [probe::Woke::Fired]);
+    assert_eq!(answered(&answers), None);
+}
+
+/// A rig whose front job waits on the shell's work, with no request out.
+fn working() -> (Rig, RequestNumber) {
+    let mut rig = Rig::listening_with(&[APP]);
+    let work = PointerMove::new(ScreenPoint::new(1, 2), ScreenRect::new(0, 0, 10, 10));
+    assert_eq!(
+        rig.probe(move |mut cx: Cx| async move {
+            let _ = cx.blocking(Shell::move_pointer(work)).await;
+            Ok(())
+        }),
+        [format!("work MovePointer({work:?})")]
+    );
+    let number = rig.work.expect("work began");
+    (rig, number)
+}
+
+/// A job in the queue, here one waiting on the shell's work with no
+/// request out and no due, keeps idle back; the round starts once it has
+/// ended.
+#[test]
+fn a_job_in_the_queue_keeps_idle_back() {
+    let (mut rig, number) = working();
+    let (input, answers) = await_idle(None, LONG);
+    rig.step(input).nothing();
+    let moved = Some(WorkDone::Pointer(PointerMoved::Moved));
+    assert_eq!(
+        rig.step(Input::Worked(number, moved)),
+        ["ask Listener Barrier", "ask 40 Barrier"]
+    );
+    assert_eq!(answered(&answers), None);
+}
+
+/// A key held behind a job keeps idle back by its due and by its job in
+/// the queue; the round starts once the key's job has run and the key has
+/// gone.
+#[test]
+fn a_held_key_keeps_idle_back() {
+    let (mut rig, number) = working();
+    super::keys::press(&mut rig, 1, says("key")).nothing();
+    let (input, answers) = await_idle(None, LONG);
+    rig.step(input).nothing();
+    let moved = Some(WorkDone::Pointer(PointerMoved::Moved));
+    assert_eq!(
+        rig.step(Input::Worked(number, moved)),
+        [
+            "say key",
+            "keys held 1",
+            "ask Listener Barrier",
+            "ask 40 Barrier"
+        ]
+    );
+    assert_eq!(answered(&answers), None);
+}
+
+/// A watch out, here the focus's, and a ping out are not work: the round
+/// starts at once.
+#[test]
+fn a_watch_or_a_ping_out_does_not_keep_idle_back() {
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.focus_app();
+    let (input, _answers) = await_idle(None, LONG);
+    assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier"]);
+    let mut rig = Rig::listening_with(&[APP]);
+    let app = rig.generation(APP);
+    rig.silent.insert(app);
+    assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
+    let (input, _answers) = await_idle(None, LONG);
+    assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier"]);
+}
+
+/// A tree dump, and where its answer arrives.
+fn dump_tree(locations: bool) -> (Input, Receiver<Answered<DumpAnswer>>) {
+    let (answers, answered) = channel();
+    let reply = Reply::new(move |answer| {
+        let _ = answers.send(answer);
+    });
+    let input = Input::Control(ControlInput::DumpTree { locations, reply });
+    (input, answered)
+}
+
+/// Commits a focus in the application's window 1, with no node held.
+fn focus_in(rig: &mut Rig, window: NodeWindow) {
+    let commit = move |core: &mut crate::Core| core.commit_focus_fixture(None, window);
+    rig.change(commit).nothing();
+}
+
+/// The application's dump node `number`, named after it, a button, under
+/// `parent`.
+fn dumped(number: u64, parent: Option<u32>) -> Descendant {
+    let values = answers::<DumpRead>([
+        has(PropertyId::Name, PropertyValue::Text(format!("n{number}"))),
+        has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+    ]);
+    Descendant {
+        node: identified(number, 1, values),
+        parent,
+        root: 0,
+    }
+}
+
+/// A walk's answer of `nodes`.
+fn descended(nodes: Vec<Descendant>, complete: bool) -> Outcome<Results> {
+    super::answered([StepOutcome::Done(Done::Descendants(Descended {
+        nodes,
+        complete,
+    }))])
+}
+
+/// The one answer given so far to a dump, as the rig shows it.
+fn dump_answered(answers: &Receiver<Answered<DumpAnswer>>) -> String {
+    let first = answers.try_recv().expect("answered");
+    assert!(answers.try_recv().is_err(), "answered once");
+    format!("{first:?}")
+}
+
+/// A tree dump asks the outpost of the focus's program for one walk down
+/// from the focus's top-level window, read raw, with the subject, to the
+/// dump's depth and node cap; its tree is answered at once, children under
+/// their parents, and its ids are in no later held view.
+#[test]
+fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let mut window = fixtures::window(3);
+    window.top_level = WindowHandle(2);
+    focus_in(&mut rig, window);
+    let (input, answers) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    assert_eq!(
+        rig.descended.as_deref(),
+        Some(
+            "Window { which: Handle(WindowHandle(2)), backend: Uia, visible: false } Walk { depth: 64, view: Raw, matcher: None, prune: None, include_subject: true, limit: 4096, nodes: 4096 }"
+        )
+    );
+    let tree = descended(vec![dumped(1, None), dumped(2, Some(0))], true);
+    let node = |number: u64, children: &str| {
+        format!(
+            "DumpedNode {{ role: Some(Button), name: Some(\"n{number}\"), value: None, states: None, details: NodeDetails {{ description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }}, children: [{children}] }}"
+        )
+    };
+    let dumped = format!(
+        "Dumped {{ root: {}, truncated: false, locations: false }}",
+        node(1, &node(2, ""))
+    );
+    assert_eq!(rig.answer(APP, tree), [format!("answer Ok({dumped})")]);
+    assert_eq!(dump_answered(&answers), format!("Given(Ok({dumped}))"));
+    assert_eq!(rig.kept(APP), []);
+}
+
+/// Each ending of a tree dump gives its exact answer: no focus; a focus
+/// whose program Core could not read; a step refused; the whole request
+/// refused, a broken protocol; gone; not responding; a tree whose parent
+/// is not in it; a walk cut short; no answer by its due; and its
+/// outpost's end.
+#[test]
+fn each_ending_of_a_tree_dump_gives_its_answer() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let (input, answers) = dump_tree(false);
+    assert_eq!(rig.step(input), ["answer Err(NoFocus)"]);
+    assert_eq!(dump_answered(&answers), "Given(Err(NoFocus))");
+    let mut unread = fixtures::window(1);
+    unread.process = ServedBy::Unreadable;
+    focus_in(&mut rig, unread);
+    let (input, answers) = dump_tree(false);
+    assert_eq!(rig.step(input), ["answer Err(NoProgram)"]);
+    assert_eq!(dump_answered(&answers), "Given(Err(NoProgram))");
+    focus_in(&mut rig, fixtures::window(1));
+    let refused = StepOutcome::Refused(StepRefusal::Unsupported);
+    let endings = [
+        (
+            super::answered([refused]),
+            "Err(NotRead(Step(Refused(Unsupported))))",
+        ),
+        // A whole request refused broke the protocol, a defect.
+        (Outcome::Refused, "Err(NotRead(Unanswered(Malformed)))"),
+        (Outcome::NotThere, "Err(NotRead(Unanswered(NotThere)))"),
+        (
+            Outcome::NotResponding,
+            "Err(NotRead(Unanswered(NotResponding)))",
+        ),
+        (
+            descended(vec![dumped(1, None), dumped(2, Some(5))], true),
+            "Err(NotRead(Unanswered(Malformed)))",
+        ),
+        // A second root, which a walk that includes its subject never
+        // answers.
+        (
+            descended(vec![dumped(1, None), dumped(2, None)], true),
+            "Err(NotRead(Unanswered(Malformed)))",
+        ),
+        (
+            descended(vec![dumped(1, None)], false),
+            "Ok(Dumped { root: DumpedNode { role: Some(Button), name: Some(\"n1\"), value: None, states: None, details: NodeDetails { description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }, children: [] }, truncated: true, locations: false })",
+        ),
+    ];
+    for (outcome, answer) in endings {
+        let (input, answers) = dump_tree(false);
+        assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+        assert_eq!(rig.answer(APP, outcome), [format!("answer {answer}")]);
+        assert_eq!(dump_answered(&answers), format!("Given({answer})"));
+    }
+    // Unanswered by its due, it is withdrawn.
+    let (input, answers) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    assert_eq!(
+        rig.pass(HANDLING_DEADLINE),
+        [
+            "answer Err(NotRead(Unanswered(NotResponding)))",
+            "cancel 40 Withdrawn"
+        ]
+    );
+    assert_eq!(
+        dump_answered(&answers),
+        "Given(Err(NotRead(Unanswered(NotResponding))))"
+    );
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(outpost);
+    let (input, answers) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    assert_eq!(
+        rig.step(Input::PipeEnded(outpost)),
+        ["close gone", "answer Err(NotRead(Unanswered(ReaderEnded)))"]
+    );
+    assert_eq!(
+        dump_answered(&answers),
+        "Given(Err(NotRead(Unanswered(ReaderEnded))))"
+    );
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    rig.step(Input::Exited(outpost, closed)).nothing();
+    // The whole request refused, the tree with no parent and the tree with
+    // two roots broke the protocol.
+    assert_eq!(
+        rig.decided(),
+        [
+            "malformed 6 Some(Kind)",
+            "malformed 6 Some(Tree)",
+            "malformed 6 Some(Tree)",
+            "ended 40 6",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

@@ -58,8 +58,7 @@ use verbatim_agent::protocol::{
 use verbatim_config::{ConfigStore, Settings};
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::plane::NO_RECORDER;
-use verbatim_control::protocol::{Frame, ReplyPayload, Request, StatusInfo};
-use verbatim_control::server::NO_FOCUS_REPORT;
+use verbatim_control::protocol::{Frame, ReplyPayload, Request, SnapshotFocus, StatusInfo};
 
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
 use crate::artifacts::OutpostCrash;
@@ -2762,11 +2761,13 @@ impl Scenario {
                 payload: ReplyPayload::Focus(report),
                 ..
             } => report,
-            // The old app keeps none of the report's facts: its answer is
-            // the file, until the suite runs the rewrite's Core.
-            Frame::Error { message, .. } if message == NO_FOCUS_REPORT => {
+            // The old app's, in version 5's shape.
+            Frame::Reply {
+                payload: ReplyPayload::FocusSnapshots(report),
+                ..
+            } => {
                 fs::create_dir_all(dir)?;
-                return fs::write(dir.join(FOCUS_FILE_NAME), format!("{message}\n"));
+                return fs::write(dir.join(FOCUS_FILE_NAME), snapshot_focus_text(&report));
             }
             other @ (Frame::Reply { .. }
             | Frame::Error { .. }
@@ -6080,6 +6081,22 @@ mod minimize_tests {
             None
         );
     }
+}
+
+/// The old app's focus report as `focus.txt` holds it: the focus, its
+/// ancestors outermost first, and the navigator object, each as its `Debug`
+/// text or "(none)".
+fn snapshot_focus_text(report: &SnapshotFocus) -> String {
+    let describe = |node: &verbatim_model::NodeSnapshot| format!("{node:?}");
+    let none = || "(none)".to_owned();
+    let focus = report.focus.as_ref().map_or_else(none, describe);
+    let mut text = format!("focus:\n{focus}\n\nancestors, outermost first:\n");
+    for ancestor in &report.ancestors {
+        let _ = writeln!(text, "{}", describe(ancestor));
+    }
+    let navigator = report.navigator.as_ref().map_or_else(none, describe);
+    let _ = writeln!(text, "\nnavigator:\n{navigator}");
+    text
 }
 
 #[cfg(test)]

@@ -777,6 +777,7 @@ pub use features::announcement::{Change, Rewrite};
 pub use features::probe;
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
+pub use machinery::dump::{DumpAnswer, DumpFailed, Dumped, DumpedNode};
 pub use machinery::event::{Event, EventElement, EventObject};
 pub use machinery::events::{
     Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,

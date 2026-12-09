@@ -16,9 +16,6 @@ use crate::protocol::{PROTOCOL_VERSION, Program, read_message, write_message};
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
 
-/// How long a test waits to see that nothing comes.
-const QUIET: Duration = Duration::from_millis(200);
-
 /// A pipe name no other test or Verbatim uses.
 fn pipe_name() -> String {
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -38,16 +35,12 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        Self::with_synth(Box::new(|| None))
-    }
-
-    fn with_synth(synth: SynthName) -> Self {
         let name = pipe_name();
         let (sink, forwarded) = mpsc::channel();
         let core: CoreSink = Box::new(move |item| {
             let _ = sink.send(item);
         });
-        let plane = ControlPlane::start_on(&name, core, synth).expect("the plane starts");
+        let plane = ControlPlane::start_on(&name, core).expect("the plane starts");
         Self {
             name,
             plane,
@@ -82,15 +75,26 @@ impl Rig {
             .expect("a request is forwarded")
     }
 
-    fn nothing_forwarded(&self) {
-        match self.forwarded.recv_timeout(QUIET) {
-            Err(RecvTimeoutError::Timeout) => {}
-            other => panic!("nothing is forwarded, but {other:?}"),
-        }
+    /// Shows that nothing was forwarded before a `Status` that `client`
+    /// sends now as request `id`: the plane forwards in the order it
+    /// reads, so anything forwarded earlier would come first.
+    fn nothing_forwarded_before(&self, client: &mut Client, id: u64) {
+        client.send(id, Request::Status);
+        let Forwarded::Status(status) = self.forwarded() else {
+            panic!("the status is forwarded next");
+        };
+        status.answer(Answer::Error("probe".into()));
+        assert_eq!(
+            client.frame(),
+            Frame::Error {
+                to: id,
+                message: "probe".into()
+            }
+        );
     }
 
-    fn post(&self, frame: Frame) {
-        self.plane.inbox().post(frame).expect("posted");
+    fn post(&self, broadcast: Broadcast) {
+        self.plane.inbox().post(broadcast).expect("posted");
     }
 }
 
@@ -138,21 +142,27 @@ impl Client {
     }
 }
 
-fn speech_ended(utterance: u64) -> Frame {
-    Frame::SpeechEnded {
-        utterance: UtteranceId(utterance),
-        ending: UtteranceEnding::Completed,
-    }
+fn speech_ended(utterance: u64) -> Broadcast {
+    Broadcast::speech_ended(UtteranceId(utterance), UtteranceEnding::Completed)
 }
 
-fn outpost_ended() -> Frame {
-    Frame::OutpostEnded {
-        program: Program {
-            pid: Pid(5),
-            created_ms: 9,
-        },
-        end: ChildEnd::Deliberate(ReaderEnd::ProgramGone),
-    }
+fn outpost_ended() -> Broadcast {
+    let program = Program {
+        pid: Pid(5),
+        created_ms: 9,
+    };
+    Broadcast::outpost_ended(program, ChildEnd::Deliberate(ReaderEnd::ProgramGone))
+}
+
+/// A speech frame of `text` for utterance `index`.
+fn speech(index: u64, text: &str) -> Broadcast {
+    Broadcast::speech(
+        UtteranceId(index),
+        verbatim_model::TraceId::mint(),
+        text.to_owned(),
+        None,
+        0,
+    )
 }
 
 #[test]
@@ -168,7 +178,8 @@ fn a_first_request_not_hello_is_answered_with_an_error_and_the_end() {
         }
     );
     client.end();
-    rig.nothing_forwarded();
+    let mut next = rig.client();
+    rig.nothing_forwarded_before(&mut next, 2);
 }
 
 #[test]
@@ -194,7 +205,8 @@ fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
     let Forwarded::Status(first) = rig.forwarded() else {
         panic!("the status is forwarded first");
     };
-    rig.nothing_forwarded();
+    let mut other = rig.client();
+    rig.nothing_forwarded_before(&mut other, 2);
     first.answer(Answer::Error("first".into()));
     assert_eq!(
         client.frame(),
@@ -324,34 +336,43 @@ fn an_answer_for_an_ended_connection_is_dropped() {
     );
 }
 
-/// The active synthesizer is read on the plane's thread as a status reply
-/// is written.
+/// A status reply names no synthesizer before speech has started, and the
+/// active one, read on the plane's thread as the reply is written, after.
 #[test]
-fn a_status_reply_carries_the_active_synthesizer() {
-    let rig = Rig::with_synth(Box::new(|| Some("espeak".into())));
+fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
+    let rig = Rig::new();
     let mut client = rig.client();
-    client.send(2, Request::Status);
-    let Forwarded::Status(reply) = rig.forwarded() else {
-        panic!("the status is forwarded");
-    };
-    let status = StatusInfo {
+    let core_status = || CoreStatus {
         pid: Pid(1),
         version: "v".into(),
-        active_synth: None,
         outposts: Vec::new(),
         ready: true,
     };
-    reply.answer(Answer::Reply(ReplyPayload::Status(status.clone())));
-    assert_eq!(
-        client.frame(),
-        Frame::Reply {
-            to: 2,
-            payload: ReplyPayload::Status(StatusInfo {
-                active_synth: Some("espeak".into()),
-                ..status
-            })
+    let status = |active_synth: Option<&str>| StatusInfo {
+        pid: Pid(1),
+        version: "v".into(),
+        active_synth: active_synth.map(str::to_owned),
+        outposts: Vec::new(),
+        ready: true,
+    };
+    for (id, synth) in [(2, None), (3, Some("espeak"))] {
+        if synth.is_some() {
+            let name = SynthName::new(|| "espeak".to_owned());
+            rig.plane.inbox().synthesizer(name).expect("posted");
         }
-    );
+        client.send(id, Request::Status);
+        let Forwarded::Status(reply) = rig.forwarded() else {
+            panic!("the status is forwarded");
+        };
+        reply.answer(Answer::Status(core_status()));
+        assert_eq!(
+            client.frame(),
+            Frame::Reply {
+                to: id,
+                payload: ReplyPayload::Status(status(synth)),
+            }
+        );
+    }
 }
 
 /// What the plane answers itself, until what each needs is built.
@@ -374,7 +395,7 @@ fn requests_not_built_are_answered_with_their_errors() {
             }
         );
     }
-    rig.nothing_forwarded();
+    rig.nothing_forwarded_before(&mut client, 100);
 }
 
 /// A quit is forwarded with no reply, and no later line is read.
@@ -385,8 +406,12 @@ fn a_quit_is_forwarded_with_no_reply_and_nothing_after_it_is_read() {
     client.send(2, Request::Quit);
     client.send(3, Request::Status);
     assert!(matches!(rig.forwarded(), Forwarded::Quit));
-    rig.nothing_forwarded();
     assert_eq!(rig.plane.finish(BOUND), Finished::Done);
+    // The plane's thread has ended, so it forwards nothing more.
+    match rig.forwarded.recv_timeout(BOUND) {
+        Err(RecvTimeoutError::Disconnected) => {}
+        other => panic!("nothing after the quit is forwarded, but {other:?}"),
+    }
     client.end();
 }
 
@@ -419,9 +444,9 @@ fn a_speech_subscriber_gets_the_history_then_live_frames() {
         }
     );
     for utterance in 1..=3 {
-        assert_eq!(speech.frame(), speech_ended(utterance));
+        assert_eq!(speech.frame(), *speech_ended(utterance).frame());
     }
-    assert_eq!(events.frame(), outpost_ended());
+    assert_eq!(events.frame(), *outpost_ended().frame());
     // A second subscriber gets no history, only what follows.
     let mut later = rig.client();
     later.send(2, Request::SubscribeSpeech);
@@ -433,8 +458,8 @@ fn a_speech_subscriber_gets_the_history_then_live_frames() {
         }
     );
     rig.post(speech_ended(4));
-    assert_eq!(later.frame(), speech_ended(4));
-    assert_eq!(speech.frame(), speech_ended(4));
+    assert_eq!(later.frame(), *speech_ended(4).frame());
+    assert_eq!(speech.frame(), *speech_ended(4).frame());
 }
 
 /// Frames posted from two threads reach a subscriber in the inbox's
@@ -472,8 +497,8 @@ fn frames_and_answers_are_written_in_the_order_posted() {
         rig.post(speech_ended(utterance));
     }
     rig.post(speech_ended(1000));
-    reply.answer(Answer::Reply(ReplyPayload::Idle));
     other.join().expect("the other thread posts");
+    reply.answer(Answer::Reply(ReplyPayload::Idle));
     let mut ours = Vec::new();
     let mut theirs = Vec::new();
     loop {
@@ -502,9 +527,11 @@ fn frames_and_answers_are_written_in_the_order_posted() {
         ours, expected,
         "this thread's frames, all, in order, before its answer"
     );
-    assert!(
-        theirs.iter().zip(theirs.iter().skip(1)).all(|(a, b)| a < b),
-        "the other thread's frames in its order"
+    // The other thread posted all of its frames before this one answered.
+    let expected: Vec<u64> = (100..200).collect();
+    assert_eq!(
+        theirs, expected,
+        "the other thread's frames, all, in its order, before the answer"
     );
 }
 
@@ -529,43 +556,64 @@ fn a_subscriber_that_reads_nothing_is_dropped_and_the_others_go_on() {
     let frames = OUTBOUND_QUEUE_DEPTH + 40;
     let mut taken = 0;
     for index in 0..frames {
-        rig.post(Frame::Speech {
-            utterance: UtteranceId(index as u64),
-            trace_id: verbatim_model::TraceId::mint(),
-            text: text.clone(),
-            event_observed_at_ms: None,
-            queued_at_ms: 0,
-        });
-        // The reader keeps up.
+        rig.post(speech(index as u64, &text));
+        // The reader keeps up, and reads every frame, in order.
         if index % 8 == 7 {
             while taken <= index {
-                let _ = reading.frame();
+                read_speech(&mut reading, taken);
                 taken += 1;
             }
         }
     }
     while taken < frames {
-        let Frame::Speech { utterance, .. } = reading.frame() else {
-            panic!("speech");
-        };
-        assert_eq!(utterance.0, taken as u64);
+        read_speech(&mut reading, taken);
         taken += 1;
     }
-    // The stalled one was dropped: what it reads ends before the last.
-    let mut read = 0;
+    // The stalled one was dropped: it reads its reply, then the frames
+    // from the first, in order, and its connection ends before the last.
+    let mut lines = Vec::new();
     loop {
         let mut line = String::new();
         match stalled.reader.read_line(&mut line) {
             Ok(0) => break,
             Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => break,
             Err(error) => panic!("reading the stalled connection: {error}"),
-            Ok(_) => read += 1,
+            Ok(_) => lines.push(line),
         }
     }
-    assert!(
-        read < frames,
-        "the stalled subscriber was dropped, after {read} frames"
+    let mut lines = lines
+        .iter()
+        .map(|line| serde_json::from_str::<Frame>(line).expect("each line a frame"));
+    assert_eq!(
+        lines.next(),
+        Some(Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Ok
+        })
     );
+    let utterances: Vec<u64> = lines
+        .map(|frame| {
+            let Frame::Speech { utterance, .. } = frame else {
+                panic!("speech, not {frame:?}");
+            };
+            utterance.0
+        })
+        .collect();
+    let expected: Vec<u64> = (0..utterances.len() as u64).collect();
+    assert_eq!(utterances, expected);
+    assert!(
+        utterances.len() < frames,
+        "the stalled subscriber was dropped, after {} frames",
+        utterances.len()
+    );
+}
+
+/// Reads speech frame `index` from `client`.
+fn read_speech(client: &mut Client, index: usize) {
+    let Frame::Speech { utterance, .. } = client.frame() else {
+        panic!("speech");
+    };
+    assert_eq!(utterance.0, index as u64);
 }
 
 /// `finish` writes every frame posted before it, queued behind a client
@@ -577,14 +625,7 @@ fn finish_writes_what_was_posted_before_it_and_nothing_after() {
     let mut client = rig.client();
     client.send(2, Request::SubscribeSpeech);
     let text = "x".repeat(64 * 1024);
-    let speech = |index: u64| Frame::Speech {
-        utterance: UtteranceId(index),
-        trace_id: verbatim_model::TraceId::mint(),
-        text: text.clone(),
-        event_observed_at_ms: None,
-        queued_at_ms: 0,
-    };
-    let frames: Vec<Frame> = (0..20).map(speech).collect();
+    let frames: Vec<Broadcast> = (0..20).map(|index| speech(index, &text)).collect();
     for frame in &frames {
         rig.post(frame.clone());
     }
@@ -598,14 +639,11 @@ fn finish_writes_what_was_posted_before_it_and_nothing_after() {
         }
     );
     for frame in frames {
-        assert_eq!(client.frame(), frame);
+        assert_eq!(client.frame(), *frame.frame());
     }
     client.end();
     assert_eq!(finishing.join().expect("finished"), Finished::Done);
-    assert!(matches!(
-        inbox.post(speech_ended(1)),
-        Err(Refused::Unposted)
-    ));
+    assert_eq!(inbox.post(speech_ended(1)), Err(PlaneGone));
 }
 
 /// `finish` returns at its bound for a client that reads nothing.
@@ -616,20 +654,18 @@ fn finish_returns_at_its_bound_for_a_client_that_reads_nothing() {
     client.send(2, Request::SubscribeSpeech);
     let text = "x".repeat(64 * 1024);
     for index in 0..8 {
-        rig.post(Frame::Speech {
-            utterance: UtteranceId(index),
-            trace_id: verbatim_model::TraceId::mint(),
-            text: text.clone(),
-            event_observed_at_ms: None,
-            queued_at_ms: 0,
-        });
+        rig.post(speech(index, &text));
     }
     let started = std::time::Instant::now();
     assert_eq!(
         rig.plane.finish(Duration::from_millis(300)),
         Finished::TimedOut
     );
-    assert!(started.elapsed() < BOUND);
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_millis(300) && waited < BOUND,
+        "it waited its bound, {waited:?}"
+    );
     drop(client);
 }
 
@@ -637,17 +673,26 @@ fn finish_returns_at_its_bound_for_a_client_that_reads_nothing() {
 #[test]
 fn a_held_pipe_fails_the_start() {
     let rig = Rig::new();
-    let error = ControlPlane::start_on(&rig.name, Box::new(|_| {}), Box::new(|| None))
-        .expect_err("the pipe is held");
+    let error = ControlPlane::start_on(&rig.name, Box::new(|_| {})).expect_err("the pipe is held");
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
 }
 
+/// A dropped plane's thread has ended and its pipe is released: a client
+/// connected to it reads its end, and a new plane starts on its name.
 #[test]
-fn a_reply_is_not_posted_as_a_broadcast() {
-    let rig = Rig::new();
-    let refused = rig.plane.inbox().post(Frame::Reply {
-        to: 1,
-        payload: ReplyPayload::Ok,
-    });
-    assert!(matches!(refused, Err(Refused::NotBroadcast(_))));
+fn a_dropped_plane_ends_and_releases_its_pipe() {
+    let Rig {
+        name,
+        plane,
+        forwarded,
+    } = Rig::new();
+    let mut client = Client::open(&name);
+    drop(plane);
+    match forwarded.recv_timeout(BOUND) {
+        Err(RecvTimeoutError::Disconnected) => {}
+        other => panic!("the plane's thread has ended, but {other:?}"),
+    }
+    let again = ControlPlane::start_on(&name, Box::new(|_| {}));
+    assert!(again.is_ok(), "the pipe is released: {:?}", again.err());
+    client.end();
 }

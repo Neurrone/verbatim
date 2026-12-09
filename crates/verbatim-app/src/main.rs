@@ -61,8 +61,8 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use verbatim_audio::{Lane, MixerBuilder, WavRecorder};
 use verbatim_config::ConfigStore;
-use verbatim_control::protocol::{OutpostState, OutpostStatus, Program, StatusInfo};
-use verbatim_control::server::NO_FOCUS_REPORT;
+use verbatim_control::protocol::{OutpostState, OutpostStatus, Program, SnapshotFocus, StatusInfo};
+
 use verbatim_control::server::{ControlServer, ServerHandlers};
 use verbatim_core::{ReducerRecorder, SrState, reduce};
 use verbatim_gui::{GuiCommand, GuiEvent, GuiHandle, ShellItemKind, run_gui};
@@ -962,7 +962,7 @@ pub(crate) enum ShellCommand {
     /// ([`ShellCommand::InputHandled`]) and a round finds everything idle.
     AwaitIdle(harness::IdleWaiter),
     /// Answer the control plane's `DumpFocus` on the channel.
-    DumpFocus(Sender<()>),
+    DumpFocus(Sender<SnapshotFocus>),
     /// The tray or taskbar list dialog wants the shell's items, or where a
     /// clicked item is: ask the outpost of the process that owns the
     /// taskbar, and hand the outcome to the delivery callback.
@@ -1397,13 +1397,11 @@ impl ReducerThread<'_> {
             }
             ShellCommand::DumpFocus(reply) => {
                 let (focus, ancestors, navigator) = self.state.focus_report();
-                tracing::debug!(
-                    ?focus,
-                    ?ancestors,
-                    ?navigator,
-                    "Core's focus, which protocol version 6 does not carry from the old app"
-                );
-                let _ = reply.send(());
+                let _ = reply.send(SnapshotFocus {
+                    focus: focus.cloned(),
+                    ancestors,
+                    navigator: navigator.cloned(),
+                });
             }
         }
     }
@@ -2456,19 +2454,18 @@ fn control_handlers(config: ControlHandlersConfig) -> ServerHandlers {
                 .send(ShellCommand::DumpFocus(reply_tx))
                 .map_err(|_| "the reducer is gone".to_owned());
             sent?;
-            reply_rx
-                .recv_timeout(DUMP_FOCUS_TIMEOUT)
-                .map_err(|error| match error {
-                    RecvTimeoutError::Timeout => {
-                        format!("the reducer did not answer within {DUMP_FOCUS_TIMEOUT:?}")
-                    }
-                    RecvTimeoutError::Disconnected => {
-                        "the reducer dropped the request unanswered".to_owned()
-                    }
-                })?;
-            // The reducer logged its focus; protocol version 6's focus
-            // report holds facts the old app does not keep.
-            Err(NO_FOCUS_REPORT.to_owned())
+            let report =
+                reply_rx
+                    .recv_timeout(DUMP_FOCUS_TIMEOUT)
+                    .map_err(|error| match error {
+                        RecvTimeoutError::Timeout => {
+                            format!("the reducer did not answer within {DUMP_FOCUS_TIMEOUT:?}")
+                        }
+                        RecvTimeoutError::Disconnected => {
+                            "the reducer dropped the request unanswered".to_owned()
+                        }
+                    })?;
+            Ok(report)
         }),
     }
 }

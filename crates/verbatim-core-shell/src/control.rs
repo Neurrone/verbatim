@@ -5,20 +5,17 @@
 
 use std::time::Duration;
 
-use verbatim_control::plane::{Answer, Forwarded, Responder};
+use verbatim_control::plane::{Answer, CoreStatus, Forwarded, Responder};
 use verbatim_control::protocol::{
     self, App, AskedRequest, CommittedFocus, FocusEntry, FocusLine, HeldIds, OutpostState,
-    PendingEntry, Program, ReplyPayload, ServedBy, StatusInfo,
+    PendingEntry, Program, ReplyPayload, ServedBy, WaitsAt,
 };
 use verbatim_core_rewrite::{
-    Answered, Committed, FocusReport, HarnessNumber, Idleness, Outstanding, Reply, ReportedEntry,
-    ReportedLine, Status,
+    Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
+    Outstanding, Reply, ReportedEntry, ReportedLine, Status,
 };
 use verbatim_model::Pid;
 use verbatim_model::peer::{AppName, ProcessKey};
-
-/// The answer to a tree dump until the rewrite's Core builds it.
-pub const NO_TREE_DUMP: &str = "the tree dump is not built in the rewrite's Core yet";
 
 /// A request the plane forwarded, as Core's thread takes it.
 #[derive(Debug)]
@@ -34,8 +31,13 @@ pub enum Control {
         /// Its answer.
         reply: Responder,
     },
-    /// `DumpTree`, answered with an error until the dump is built.
-    DumpTree(Responder),
+    /// `DumpTree`, stepped.
+    DumpTree {
+        /// Whether each node's location is read.
+        locations: bool,
+        /// Its answer.
+        reply: Responder,
+    },
     /// `Quit`, stepped once the keyboard hook is stopped.
     Quit,
 }
@@ -68,7 +70,7 @@ impl Control {
                 within,
                 reply,
             },
-            Forwarded::DumpTree { reply, .. } => Self::DumpTree(reply),
+            Forwarded::DumpTree { locations, reply } => Self::DumpTree { locations, reply },
             Forwarded::Quit => Self::Quit,
             Forwarded::PlaneFailed(error) => return Err(error),
         })
@@ -80,7 +82,7 @@ impl Read {
     /// request that names them.
     pub fn answer(self, status: impl FnOnce() -> Status, focus: impl FnOnce() -> FocusReport) {
         match self {
-            Self::Status(reply) => reply.answer(Answer::Reply(status_reply(&status()))),
+            Self::Status(reply) => reply.answer(Answer::Status(status_reply(&status()))),
             Self::Focus(reply) => {
                 reply.answer(Answer::Reply(ReplyPayload::Focus(focus_reply(&focus()))));
             }
@@ -102,10 +104,45 @@ pub fn idle_reply(responder: Responder) -> Reply<Idleness> {
     })
 }
 
-/// `Status`'s reply: Core's process and version, and the outposts the
-/// reducer lists. The plane fills in the active synthesizer.
+/// The reply token the reducer holds for a tree dump's `responder`.
 #[must_use]
-pub fn status_reply(status: &Status) -> ReplyPayload {
+pub fn dump_reply(responder: Responder) -> Reply<DumpAnswer> {
+    Reply::new(move |answered: Answered<DumpAnswer>| match answered {
+        Answered::Given(Ok(dumped)) => responder.answer(Answer::Reply(ReplyPayload::DumpTree {
+            root: node_reply(dumped.root()),
+            truncated: dumped.truncated(),
+            locations: dumped.locations(),
+        })),
+        Answered::Given(Err(failed)) => responder.answer(Answer::Error(dump_failure(&failed))),
+        // The responder's drop answers it abandoned.
+        Answered::Abandoned => drop(responder),
+    })
+}
+
+/// Why a tree dump failed, as its error says it.
+fn dump_failure(failed: &DumpFailed) -> String {
+    match failed {
+        DumpFailed::NoFocus => "no focus is committed".to_owned(),
+        DumpFailed::NoProgram => "the focus's window has no program Verbatim could read".to_owned(),
+        DumpFailed::NotRead(why) => format!("the focus's window was not walked: {why:?}"),
+    }
+}
+
+fn node_reply(node: &DumpedNode) -> protocol::DumpedNode {
+    protocol::DumpedNode {
+        role: node.role(),
+        name: node.name().map(str::to_owned),
+        value: node.value().map(str::to_owned),
+        states: node.states(),
+        details: node.details().clone(),
+        children: node.children().iter().map(node_reply).collect(),
+    }
+}
+
+/// `Status`'s reply: Core's process and version, and the outposts the
+/// reducer lists. The plane adds the active synthesizer.
+#[must_use]
+pub fn status_reply(status: &Status) -> CoreStatus {
     let outposts = status.outposts().iter().map(|outpost| {
         let state = match outpost.state() {
             verbatim_core_rewrite::OutpostState::Starting(outpost) => {
@@ -119,13 +156,12 @@ pub fn status_reply(status: &Status) -> ReplyPayload {
             state,
         }
     });
-    ReplyPayload::Status(StatusInfo {
+    CoreStatus {
         pid: Pid(std::process::id()),
         version: env!("CARGO_PKG_VERSION").to_owned(),
-        active_synth: None,
         outposts: outposts.collect(),
         ready: status.ready(),
-    })
+    }
 }
 
 fn outstanding_reply(outstanding: &Outstanding) -> protocol::Outstanding {
@@ -158,7 +194,11 @@ pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
     };
     let pending = report.pending().iter().map(|(job, waits)| PendingEntry {
         job: (*job).to_owned(),
-        waits: waits.as_ref().map(|point| format!("{point:?}")),
+        waits: waits.as_ref().map(|point| WaitsAt {
+            file: point.at().file().to_owned(),
+            line: point.at().line(),
+            column: point.at().column(),
+        }),
     });
     let asked = report.asked().map(|asked| AskedRequest {
         number: asked.number().0.get(),
@@ -167,7 +207,7 @@ pub fn focus_reply(report: &FocusReport) -> protocol::FocusReport {
     });
     let held = report.held().iter().map(|(reader, ids)| HeldIds {
         reader: reader.0.0.get(),
-        ids: *ids,
+        ids: ids.clone(),
     });
     protocol::FocusReport {
         focus,
@@ -188,7 +228,8 @@ fn entry_reply(entry: &ReportedEntry) -> FocusEntry {
     let window = entry.window();
     let served_by = match window.process {
         verbatim_model::peer::ServedBy::Process(ProcessKey::Run(run)) => {
-            ServedBy::Process(Program::of(run))
+            let Program { pid, created_ms } = Program::of(run);
+            ServedBy::Process { pid, created_ms }
         }
         verbatim_model::peer::ServedBy::Process(ProcessKey::Unopenable(pid)) => {
             ServedBy::Unopenable(pid)
@@ -214,6 +255,7 @@ mod tests {
     use verbatim_control::plane::Forwarded;
     use verbatim_control::protocol;
     use verbatim_core_rewrite::Outstanding;
+    use verbatim_model::Pid;
 
     use super::{Control, outstanding_reply};
 
@@ -227,21 +269,22 @@ mod tests {
         assert!(matches!(quit, Control::Quit), "{quit:?}");
     }
 
-    /// Every field of Core's outstanding work reaches the reply.
+    /// Every field of Core's outstanding work reaches its own field of the
+    /// reply: each is set, and each to a value no other has.
     #[test]
     fn the_outstanding_work_is_written_field_for_field() {
         assert_eq!(
-            outstanding_reply(&Outstanding::default()),
+            outstanding_reply(&Outstanding::fixture()),
             protocol::Outstanding {
-                awaited_input: None,
-                handled_input: None,
-                unanswered: Vec::new(),
-                queue: 0,
-                front: None,
-                requests: 0,
-                unsettled: 0,
-                utterances: 0,
-                dues: 0,
+                awaited_input: Some(1),
+                handled_input: Some(2),
+                unanswered: vec![Pid(3)],
+                queue: 4,
+                front: Some("five".to_owned()),
+                requests: 6,
+                unsettled: 7,
+                utterances: 8,
+                dues: 9,
             }
         );
     }

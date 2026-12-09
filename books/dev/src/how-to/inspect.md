@@ -55,9 +55,11 @@ subcommand name:
 
 The subcommands:
 
-- `status` prints the process id, version, active synthesizer, and one line
-  per known outpost (its target pid, its own outpost pid once spawned, and
-  its lifecycle state).
+- `status` prints the process id, version, active synthesizer (none before
+  speech has started), and one line per known outpost: the program it
+  reads, as its process id and creation time in milliseconds since 1601,
+  and its state, starting (with its own pid once it runs), ready with its
+  pid, or restarting.
 - `watch-events` subscribes to normalized accessibility events and prints
   one line per event: the trace id, the source, the backend (UIA or MSAA),
   and a summary (a focus change's role and name, a property change's new
@@ -153,11 +155,15 @@ command the listener reads, "listener's pipe to
 verbatim.exe" (or "outpost's pipe to verbatim.exe") for each pong, and a
 menu's or switcher's end with its listener handling, listener queue and
 pipe, each in microseconds.
-- `dump-tree` asks the outpost for the foreground application's
-  accessibility tree, walked from its top-level window, and prints one node
-  per line indented two spaces per depth level, reusing the same
-  role-and-name summary the event stream uses. Each element's children
-  are read in one call. Where each node is and whether it is off the
+- `dump-tree` asks for the accessibility tree of the window holding the
+  focus, walked from its top-level window, and prints one node per line
+  indented two spaces per depth level, reusing the same role-and-name
+  summary the event stream uses, with "(role not read)" for a node whose
+  role could not be read. The rewrite's Core asks the outpost of the
+  focus's program, in order behind that outpost's other requests, and
+  answers an error with no focus, or when the focus's program could not
+  be read; the old app dumped the main window of the application holding
+  attention. Each element's children are read in one call. Where each node is and whether it is off the
   screen are not read unless asked for with `--locations`, since for some
   elements, a top-level window's title bar and its buttons among them, UIA
   asks the application's UI thread for them (`WM_GETTITLEBARINFOEX`),
@@ -175,7 +181,9 @@ pipe, each in microseconds.
   `flight-<UTC timestamp>.jsonl`) and prints the path it wrote to. Useful
   for capturing a live session as a `verbatim-core` replay fixture without
   waiting for a crash.
-- `quit` asks Verbatim to exit cleanly through the control plane.
+- `quit` asks Verbatim to exit cleanly through the control plane, prints
+  "quitting", and waits for the connection's end, which comes once
+  Verbatim has written everything it sent before the quit.
 
 Reading `watch`'s output: each `event` line names the trace id that a
 following `speech` line will usually share, so scanning down the interleaved

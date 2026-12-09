@@ -265,12 +265,13 @@ fn summarize_event(event: &NormalizedEvent) -> String {
 }
 
 fn summarize_node(node: &NodeSnapshot) -> String {
-    summary(node.role, node.name.as_deref())
+    summary(Some(node.role), node.name.as_deref())
 }
 
-/// A node's role and name.
-fn summary(role: Role, name: Option<&str>) -> String {
-    format!("{role:?} {}", name.unwrap_or("(no name)"))
+/// A node's role, or that it was not read, and its name.
+fn summary(role: Option<Role>, name: Option<&str>) -> String {
+    let role = role.map_or_else(|| "(role not read)".to_owned(), |role| format!("{role:?}"));
+    format!("{role} {}", name.unwrap_or("(no name)"))
 }
 
 fn watch_speech(client: &mut Client) -> io::Result<()> {
@@ -445,7 +446,10 @@ fn location_of(node: &DumpedNode) -> String {
             )
         },
     );
-    if node.states.contains(verbatim_model::State::Offscreen) {
+    if node
+        .states
+        .is_some_and(|states| states.contains(verbatim_model::State::Offscreen))
+    {
         place.push_str(", off screen");
     }
     place
@@ -466,10 +470,23 @@ fn dump_recorder(client: &mut Client) -> io::Result<()> {
     Ok(())
 }
 
+/// Sends `Quit`, which has no reply: its one answer is the connection's
+/// end, after every frame Verbatim sent before it.
 fn quit(client: &mut Client) -> io::Result<()> {
-    ok_or_error(client.request(Request::Quit)?)?;
-    println!("Verbatim is exiting");
-    Ok(())
+    let id = client.send(Request::Quit)?;
+    println!("quitting");
+    loop {
+        match client.next_frame() {
+            Ok(frame @ (Frame::Reply { to, .. } | Frame::Error { to, .. })) if to == id => {
+                return Err(io::Error::other(format!(
+                    "Verbatim answered Quit, which only its end answers: {frame:?}"
+                )));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 #[cfg(test)]

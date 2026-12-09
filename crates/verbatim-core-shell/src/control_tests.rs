@@ -52,7 +52,7 @@ fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
 
 /// A shell serving a pipe of the test's own, and that pipe's name.
 fn shell() -> (CoreShell<NoWindows, Detached>, String) {
-    let pipe = test_pipe("shell");
+    let pipe = test_pipe();
     let shell = start(&pipe).expect("the shell starts");
     (shell, pipe)
 }
@@ -167,17 +167,24 @@ fn an_idle_wait_is_stepped_and_its_token_answers_the_client() {
     }
 }
 
-/// A tree dump is answered that it is not built, and nothing is stepped.
+/// A tree dump is stepped with whether locations are read, and a token
+/// whose answer is the client's reply.
 #[test]
-fn a_tree_dump_is_answered_that_it_is_not_built() {
+fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
     let (mut shell, pipe) = shell();
     let reducer = reducer(&shell);
-    let client = ask(&pipe, Request::DumpTree { locations: false });
-    assert!(taken(&mut shell, &reducer).is_empty());
+    let client = ask(&pipe, Request::DumpTree { locations: true });
+    let mut inputs = taken(&mut shell, &reducer);
+    let Some(Input::Control(ControlInput::DumpTree { locations, reply })) = inputs.pop() else {
+        panic!("a tree dump");
+    };
+    assert!(inputs.is_empty(), "{inputs:?}");
+    assert!(locations);
+    reply.answer(Err(verbatim_core_rewrite::DumpFailed::NoFocus));
     let Frame::Error { message, .. } = client.join().expect("the client") else {
         panic!("an error");
     };
-    assert_eq!(message, crate::control::NO_TREE_DUMP);
+    assert_eq!(message, "no focus is committed");
 }
 
 /// A quit is stepped, and the client is sent nothing.
@@ -215,7 +222,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     );
     let program = ProcessRun {
         pid: Pid(40),
-        created: 116_444_736_000_000_000 + 30_000,
+        created: 30_000,
     };
     let end = ChildEnd::Deliberate(ReaderEnd::ProgramGone);
     let mut inline = Vec::new();

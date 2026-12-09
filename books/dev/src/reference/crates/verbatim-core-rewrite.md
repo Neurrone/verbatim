@@ -544,7 +544,7 @@ has no `Exited`, and gives none.
 ## The harness
 
 `machinery/harness.rs` answers the control plane's `AwaitIdle` and `Quit`
-from the reducer's records. `Input::HarnessKey` sets the highest number
+from the reducer's records, and `machinery/dump.rs` its `DumpTree`. `Input::HarnessKey` sets the highest number
 the keyboard hook read back from a key the harness injected
 (`HarnessNumber`). `ControlInput::AwaitIdle` makes a waiter, keyed by a
 request number it mints, with a `Timed::Idle` due at its deadline on
@@ -580,8 +580,25 @@ of each key it holds down) and then `Effect::Exit`, once.
 `Reducer::focus_report` reads, between two steps, what the control
 plane's `DumpFocus` reports: the committed focus with its line
 (`Focus::report`), the queue's entries front first with where each
-waits, the front's request with its program and due time, and how many
-ids Core holds of each reader.
+waits, the front's request with its program and due time, and the ids
+Core holds of each reader (`Links::held`).
+
+`ControlInput::DumpTree { locations, reply }` reads the committed focus's
+window. With no focus it is answered `DumpFailed::NoFocus`, and with a
+window whose program Core could not read, `DumpFailed::NoProgram`;
+otherwise it asks that program's outpost, as a job's request is asked,
+one `Descendants` step of the window's top-level window through UIA,
+raw, with its subject, to `MAX_DEPTH` and `MAX_NODES`, reading `DumpRead`
+or, with `locations`, `DumpReadAt`, with `HANDLING_DEADLINE`. Its owner
+is `Owner::Control`, which holds the answer to give, so it is no work for
+idle, holds no queue entry and no key, and is processed on the outpost
+in order behind its other requests. The answer's parse turns the walk
+into `Dumped`, each node under its parent (`Prepared::parsed`), a second
+node with no parent being a broken protocol, logged as malformed; every
+ending is answered by `Effect::Answer` in the step it arrives, a walk not
+answered as `DumpFailed::NotRead` with its reason. The answer's ids are
+dropped with it at the end of that step, so no later held view keeps
+them.
 
 ## The half-second check
 
@@ -803,15 +820,20 @@ refusal of it.
 
 `tests/control.rs` holds the harness's rules: a round asks each reader up
 and no outpost with no program, and answers once each has answered; a
-waiter waits for its numbered key; a request sent during a round makes a
-later round answer; a waiter arriving mid-round is answered by a later
-round; a barrier given up answers `NotIdle` naming its reader, with every
-field exact; a reader's end mid-round answers its barrier; a child
-starting keeps idle back; a waiter's due answers with what was
+waiter waits for its numbered key; a request sent, or an outpost brought
+up, during a round makes a later round answer; a waiter arriving
+mid-round is answered by a later round; a barrier given up answers
+`NotIdle` naming its reader, with every field exact; a reader's end
+mid-round answers its barrier; a child starting, an utterance not ended,
+a feature's due, a job in the queue and a held key each keep idle back,
+and a watch or a ping does not; a waiter's due answers with what was
 outstanding; a dropped reducer answers every waiter abandoned; a quit
-closes every child and exits once after the last; and the focus report
-reads the committed focus. `machinery/keys.rs`'s test holds the key
-line's exit.
+closes every child, closes one launching at its launch, releases the
+keys held before it exits, and exits once after the last; the focus
+report reads the committed focus; and the tree dump walks the focus's
+top-level window through its program's outpost, gives each ending its
+exact answer, and leaves its ids in no later held view.
+`machinery/keys.rs`'s test holds the key line's exit.
 
 The doctests in `lib.rs` keep their tickets in the probe's record, so the
 crate is its own dev-dependency with the `sim` feature, and

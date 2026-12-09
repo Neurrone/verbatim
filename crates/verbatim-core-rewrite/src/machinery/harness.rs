@@ -17,6 +17,7 @@ use std::time::Duration;
 use verbatim_model::peer::{ListenerAsk, OutpostAsk, PeerGeneration, RequestNumber};
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
+use super::dump::DumpAnswer;
 use super::links::{Owner, Pair, Paired};
 use super::reducer::{Effect, Shared};
 use super::tickets::{Due, Timed, after};
@@ -122,6 +123,24 @@ pub struct Outstanding {
 }
 
 impl Outstanding {
+    /// One with each field set, each to a value no other field has, for a
+    /// test of where each field goes.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn fixture() -> Self {
+        Self {
+            awaited_input: Some(HarnessNumber(1)),
+            handled_input: Some(HarnessNumber(2)),
+            unanswered: vec![Pid(3)],
+            queue: 4,
+            front: Some("five"),
+            requests: 6,
+            unsettled: 7,
+            utterances: 8,
+            dues: 9,
+        }
+    }
+
     /// The numbered key the request waited for, if any.
     #[must_use]
     pub const fn awaited_input(&self) -> Option<HarnessNumber> {
@@ -192,25 +211,47 @@ pub enum ControlInput {
     },
     /// Quit: close every child, and exit once each has exited.
     Quit,
+    /// Dump the tree of the committed focus's top-level window, with each
+    /// node's location when `locations`.
+    DumpTree {
+        /// Whether each node's location is read.
+        locations: bool,
+        /// The answer.
+        reply: Reply<DumpAnswer>,
+    },
 }
 
 /// An answer the shell gives as it applies the effect.
 #[derive(Debug)]
-pub struct Answer {
-    reply: Reply<Idleness>,
-    idleness: Idleness,
+pub struct Answer(Given);
+
+#[derive(Debug)]
+enum Given {
+    Idleness(Reply<Idleness>, Idleness),
+    Dump(Reply<DumpAnswer>, DumpAnswer),
 }
 
 impl Answer {
-    /// Gives it.
-    pub fn give(self) {
-        self.reply.answer(self.idleness);
+    /// A tree dump's answer.
+    pub(super) const fn dump(reply: Reply<DumpAnswer>, dump: DumpAnswer) -> Self {
+        Self(Given::Dump(reply, dump))
     }
 
-    /// What it answers.
+    /// Gives it.
+    pub fn give(self) {
+        match self.0 {
+            Given::Idleness(reply, idleness) => reply.answer(idleness),
+            Given::Dump(reply, dump) => reply.answer(dump),
+        }
+    }
+
+    /// What it answers, for a log.
     #[must_use]
-    pub const fn idleness(&self) -> &Idleness {
-        &self.idleness
+    pub fn shown(&self) -> String {
+        match &self.0 {
+            Given::Idleness(_, idleness) => format!("{idleness:?}"),
+            Given::Dump(_, dump) => format!("{dump:?}"),
+        }
     }
 }
 
@@ -299,6 +340,7 @@ impl Shared {
                 self.harness.waiters.insert(key, waiter);
             }
             ControlInput::Quit => self.quit(),
+            ControlInput::DumpTree { locations, reply } => self.dump_tree(locations, reply),
         }
     }
 
@@ -425,7 +467,8 @@ impl Shared {
                 | Owner::Call(_)
                 | Owner::Watch(_)
                 | Owner::Ping(_)
-                | Owner::Filters(_) => None,
+                | Owner::Filters(_)
+                | Owner::Control(_) => None,
             })
             .collect()
     }
@@ -453,7 +496,8 @@ impl Shared {
             | Owner::Call(_)
             | Owner::Watch(_)
             | Owner::Ping(_)
-            | Owner::Filters(_) => None,
+            | Owner::Filters(_)
+            | Owner::Control(_) => None,
         });
         Outstanding {
             awaited_input: awaited,
@@ -478,7 +522,9 @@ impl Shared {
         let Waiter { reply, .. } = waiter;
         self.effects.push(match idleness {
             Idleness::Idle => Effect::AnswerAfterSpeech(IdleAnswer(reply)),
-            idleness @ Idleness::NotIdle(_) => Effect::Answer(Answer { reply, idleness }),
+            idleness @ Idleness::NotIdle(_) => {
+                Effect::Answer(Answer(Given::Idleness(reply, idleness)))
+            }
         });
     }
 

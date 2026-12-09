@@ -13,8 +13,8 @@ use std::io::{self, BufRead, Write};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use verbatim_model::peer::ProcessRun;
 use verbatim_model::peer::end::ChildEnd;
+use verbatim_model::peer::{Id, ProcessRun};
 use verbatim_model::{
     Backend, NodeDetails, NodeSnapshot, NormalizedEvent, Pid, Role, StateSet, TraceId, TreeNode,
     UtteranceEnding, UtteranceId, WindowFacts,
@@ -271,6 +271,21 @@ pub enum ReplyPayload {
     NotIdle(Outstanding),
     /// Answer to [`Request::DumpFocus`].
     Focus(FocusReport),
+    /// The old app's answer to [`Request::DumpFocus`].
+    FocusSnapshots(Box<SnapshotFocus>),
+}
+
+/// The old app's answer to [`Request::DumpFocus`], in version 5's shape,
+/// which it keeps until it is deleted: its focus, ancestors and navigator
+/// object as snapshots.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotFocus {
+    /// The focused object, if Core knows one.
+    pub focus: Option<NodeSnapshot>,
+    /// The focus's ancestors, outermost first.
+    pub ancestors: Vec<NodeSnapshot>,
+    /// The navigator object, if there is one.
+    pub navigator: Option<NodeSnapshot>,
 }
 
 /// Core's focus and what it is doing, for [`Request::DumpFocus`]. The
@@ -341,7 +356,12 @@ pub struct FocusEntry {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServedBy {
     /// This run of a process.
-    Process(Program),
+    Process {
+        /// Its process id.
+        pid: Pid,
+        /// When it was created, as [`Program::created_ms`] gives it.
+        created_ms: u64,
+    },
     /// A process Windows lets no one open, so its creation time is not
     /// known.
     Unopenable(Pid),
@@ -364,7 +384,18 @@ pub struct PendingEntry {
     /// Its job.
     pub job: String,
     /// Where its job waits, once it has started and waited.
-    pub waits: Option<String>,
+    pub waits: Option<WaitsAt>,
+}
+
+/// The line of code where a job waits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitsAt {
+    /// The source file.
+    pub file: String,
+    /// The line, counted from 1.
+    pub line: u32,
+    /// The column, counted from 1.
+    pub column: u32,
 }
 
 /// The request the front entry awaits.
@@ -379,13 +410,13 @@ pub struct AskedRequest {
     pub due_ms: Option<u64>,
 }
 
-/// How many ids Core holds of one reader's objects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The ids Core holds of one reader's objects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldIds {
     /// The reader's generation.
     pub reader: u64,
-    /// How many.
-    pub ids: usize,
+    /// The ids, in order.
+    pub ids: Vec<Id>,
 }
 
 /// A status snapshot.
@@ -424,22 +455,19 @@ pub struct OutpostStatus {
 pub struct Program {
     /// Its process id.
     pub pid: Pid,
-    /// When it was created, in milliseconds since the Unix epoch.
+    /// When it was created, in milliseconds since 1 January 1601, Windows'
+    /// own epoch, so that every creation time Windows gives has one.
     pub created_ms: u64,
 }
 
-/// Windows' count of 100-nanosecond intervals since 1601 at the Unix epoch.
-const UNIX_EPOCH_IN_WINDOWS_COUNT: u64 = 116_444_736_000_000_000;
-
 impl Program {
-    /// The run `run` names, its creation time turned from Windows' count
-    /// to milliseconds since the Unix epoch; a time before the epoch, which
-    /// no process of this system has, reads as the epoch.
+    /// The run `run` names, its creation time turned from Windows' count of
+    /// 100-nanosecond intervals to milliseconds.
     #[must_use]
     pub const fn of(run: ProcessRun) -> Self {
         Self {
             pid: run.pid,
-            created_ms: run.created.saturating_sub(UNIX_EPOCH_IN_WINDOWS_COUNT) / 10_000,
+            created_ms: run.created / 10_000,
         }
     }
 }
@@ -491,14 +519,14 @@ pub struct Outstanding {
 /// dump's ids name nothing once it is answered.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DumpedNode {
-    /// Its role.
-    pub role: Role,
+    /// Its role, if read.
+    pub role: Option<Role>,
     /// Its name.
     pub name: Option<String>,
     /// Its value.
     pub value: Option<String>,
-    /// Its states.
-    pub states: StateSet,
+    /// Its states, if read.
+    pub states: Option<StateSet>,
     /// Its other facts.
     pub details: NodeDetails,
     /// Its children, in order.
@@ -519,10 +547,10 @@ impl DumpedNode {
             ..
         } = snapshot;
         Self {
-            role,
+            role: Some(role),
             name,
             value,
-            states,
+            states: Some(states),
             details,
             children: children.into_iter().map(Self::of).collect(),
         }
@@ -823,13 +851,13 @@ mod tests {
         }
     }
 
-    /// A run's creation time in Windows' count reads as milliseconds since
-    /// the Unix epoch.
+    /// A run's creation time in Windows' count reads as whole milliseconds,
+    /// the part of a millisecond left out.
     #[test]
     fn a_programs_creation_time_is_read_from_windows_count() {
         let run = ProcessRun {
             pid: Pid(7),
-            created: 116_444_736_000_000_000 + 12_345 * 10_000 + 9_999,
+            created: 12_345 * 10_000 + 9_999,
         };
         assert_eq!(
             Program::of(run),
@@ -867,10 +895,10 @@ mod tests {
             ],
         };
         let leaf = |name: &str| DumpedNode {
-            role: Role::Button,
+            role: Some(Role::Button),
             name: Some(name.into()),
             value: Some("v".into()),
-            states: StateSet::default(),
+            states: Some(StateSet::default()),
             details: NodeDetails::default(),
             children: Vec::new(),
         };

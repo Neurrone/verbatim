@@ -15,7 +15,7 @@ use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled,
-    HeldView, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
+    HeldView, Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
     ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
@@ -449,8 +449,8 @@ pub struct FocusReport {
     pending: Vec<(&'static str, Option<WaitPoint>)>,
     /// The request the front entry awaits.
     asked: Option<AskedRequest>,
-    /// How many of each reader's objects Core holds.
-    held: Vec<(PeerGeneration, usize)>,
+    /// The ids of each reader's objects Core holds.
+    held: Vec<(PeerGeneration, Vec<Id>)>,
 }
 
 /// The request the front entry awaits.
@@ -484,9 +484,9 @@ impl FocusReport {
         self.asked
     }
 
-    /// How many of each reader's objects Core holds.
+    /// The ids of each reader's objects Core holds.
     #[must_use]
-    pub fn held(&self) -> &[(PeerGeneration, usize)] {
+    pub fn held(&self) -> &[(PeerGeneration, Vec<Id>)] {
         &self.held
     }
 }
@@ -722,7 +722,12 @@ impl Reducer {
             requests: requests.map(|(number, _)| number).collect(),
             utterances: core.utterances.awaited(),
             subjects: core.utterances.subjects(),
-            held: core.links.held(),
+            held: core
+                .links
+                .held()
+                .into_iter()
+                .map(|(of, ids)| (of, ids.len()))
+                .collect(),
         }
     }
 
@@ -1354,6 +1359,11 @@ impl Shared {
                 };
                 self.barrier_ended(reader, answered);
             }
+            Owner::Control(deliver) => {
+                let Delivered { outcome, malformed } = deliver(ending);
+                self.refused(from, malformed);
+                self.effects.push(Effect::Answer(outcome));
+            }
         }
     }
 
@@ -1408,7 +1418,7 @@ impl Shared {
 
     /// Asks `reader` what the running job posed, whose results `owner` takes.
     /// It is awaited until `due`, or for as long as it lasts.
-    fn ask<T>(
+    pub(super) fn ask<T>(
         &mut self,
         reader: Reader,
         posed: Posed<T>,

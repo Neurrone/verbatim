@@ -17,8 +17,8 @@ use windows::core::HSTRING;
 
 use crate::overlapped::{wait_milliseconds, win32_error};
 
-/// An unnamed manual-reset event: set, it stays set until reset, or until
-/// an overlapped operation it is given to starts.
+/// A manual-reset event: set, it stays set until reset, or until an
+/// overlapped operation it is given to starts.
 #[derive(Debug)]
 pub struct Event {
     handle: OwnedHandle,
@@ -34,6 +34,24 @@ impl Event {
         // SAFETY: a manual-reset event, unnamed, with default security; the
         // handle returned is owned below.
         let event = unsafe { CreateEventW(None, true, false, None) }.map_err(win32_error)?;
+        Ok(Self {
+            // SAFETY: a valid handle just returned, owned by nothing else.
+            handle: unsafe { OwnedHandle::from_raw_handle(event.0) },
+        })
+    }
+
+    /// A new event named `name`, not set, which another process can set
+    /// by its name ([`set_named`]), as the end-to-end harness makes its
+    /// readiness event; an event of that name already made is opened.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the event cannot be created.
+    pub fn named(name: &str) -> io::Result<Self> {
+        // SAFETY: a manual-reset event of the caller's name, with default
+        // security; the handle returned is owned below.
+        let event = unsafe { CreateEventW(None, true, false, &HSTRING::from(name)) }
+            .map_err(win32_error)?;
         Ok(Self {
             // SAFETY: a valid handle just returned, owned by nothing else.
             handle: unsafe { OwnedHandle::from_raw_handle(event.0) },
@@ -165,16 +183,10 @@ mod tests {
     #[test]
     fn a_named_event_is_set_by_its_name() {
         let name = format!("Local\\verbatim-process-test-{}", std::process::id());
-        // SAFETY: a manual-reset event of a name of the test's own.
-        let made =
-            unsafe { CreateEventW(None, true, false, &HSTRING::from(name.as_str())) }.unwrap();
-        // SAFETY: the handle just made, owned below.
-        let made = unsafe { OwnedHandle::from_raw_handle(made.0) };
-        // SAFETY: a zero wait on the open event only reads its state.
-        let state = || unsafe { WaitForSingleObject(HANDLE(made.as_raw_handle()), 0) };
-        assert_ne!(state(), WAIT_OBJECT_0);
+        let made = Event::named(&name).unwrap();
+        assert!(!made.is_set());
         set_named(&name).unwrap();
-        assert_eq!(state(), WAIT_OBJECT_0);
+        assert!(made.is_set());
         let missing = set_named(&format!("{name}-none")).unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
     }
