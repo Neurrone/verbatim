@@ -596,3 +596,7 @@ unsafe fn read_safearray<T: Copy + Default>(array: *mut SAFEARRAY) -> Vec<T> {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "com_tests.rs"]
+mod tests;

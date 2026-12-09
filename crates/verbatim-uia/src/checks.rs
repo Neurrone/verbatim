@@ -177,3 +177,22 @@ fn formatting_of(pattern: &IUIAutomationTextPattern) -> windows::core::Result<bo
     let font = range.attribute(UIA_FontNameAttributeId)?;
     Ok(font.vt() == VT_BSTR)
 }
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::E_FAIL;
+    use windows::Win32::UI::Accessibility::UIA_E_TIMEOUT;
+    use windows::core::HRESULT;
+
+    use super::answer;
+
+    /// A check that timed out says nothing; any other failure is a no.
+    #[test]
+    fn a_checks_timeout_is_no_answer_and_another_failure_is_a_no() {
+        assert_eq!(answer(Ok(true)), Some(true));
+        assert_eq!(answer(Ok(false)), Some(false));
+        let timeout = HRESULT(UIA_E_TIMEOUT.cast_signed());
+        assert_eq!(answer(Err(timeout.into())), None);
+        assert_eq!(answer(Err(E_FAIL.into())), Some(false));
+    }
+}
