@@ -14,6 +14,7 @@ use verbatim_core_rewrite::{
     Answered, Committed, DumpAnswer, DumpFailed, DumpedNode, FocusReport, HarnessNumber, Idleness,
     Outstanding, Reply, ReportedEntry, ReportedLine, Status,
 };
+use verbatim_gui::Posted;
 use verbatim_model::Pid;
 use verbatim_model::peer::{AppName, ProcessKey};
 
@@ -40,6 +41,9 @@ pub enum Control {
     },
     /// `Quit`, stepped once the keyboard hook is stopped.
     Quit,
+    /// `OpenMenu`, taken between turns without stepping, as a click on
+    /// the tray icon: the menu is asked to open at the pointer.
+    OpenMenu(Responder),
 }
 
 /// A read of Core's records, answered between two steps.
@@ -72,6 +76,7 @@ impl Control {
             },
             Forwarded::DumpTree { locations, reply } => Self::DumpTree { locations, reply },
             Forwarded::Quit => Self::Quit,
+            Forwarded::OpenMenu(reply) => Self::OpenMenu(reply),
             Forwarded::PlaneFailed(error) => return Err(error),
         })
     }
@@ -89,6 +94,18 @@ impl Read {
         }
     }
 }
+
+/// Answers `OpenMenu`'s `responder` with what became of its post to the
+/// GUI: `Ok` once taken, an error once the GUI's loop has ended.
+pub fn answer_open_menu(responder: Responder, posted: Posted) {
+    responder.answer(match posted {
+        Posted::Taken => Answer::Reply(ReplyPayload::Ok),
+        Posted::Ended => Answer::Error(MENU_ENDED.to_owned()),
+    });
+}
+
+/// What `OpenMenu` is answered once the GUI's loop has ended.
+pub const MENU_ENDED: &str = "Verbatim's menu has ended";
 
 /// The reply token the reducer holds for `responder`: its answer or its
 /// drop answers the responder once.

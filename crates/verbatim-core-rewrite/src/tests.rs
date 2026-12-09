@@ -67,7 +67,7 @@ use crate::machinery::tickets::after;
 use crate::probe::{Focused, Job, Nothing};
 use crate::{
     AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, InUse, Input, Integrity, KeySpeech,
-    LaunchTicket, Peer, Press, Reducer, Speech, ToChild, probe,
+    LaunchTicket, Leaving, Peer, Press, Reducer, Speech, ToChild, probe,
 };
 
 /// The process of every child Core's shell launches.
@@ -377,7 +377,9 @@ impl Rig {
                 answer.give();
                 "answer idle after speech".to_owned()
             }
-            Effect::Exit => "exit".to_owned(),
+            Effect::ShowMenu => "show menu".to_owned(),
+            Effect::Exit(Leaving::Quit) => "exit with the exit sound".to_owned(),
+            Effect::Exit(Leaving::Replaced) => "exit silently".to_owned(),
             Effect::OutpostEnded(run, end) => {
                 self.outposts_ended.push((run, end));
                 return None;
@@ -642,7 +644,8 @@ impl Rig {
             | Effect::OutpostEnded(..)
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
-            | Effect::Exit
+            | Effect::ShowMenu
+            | Effect::Exit(_)
             | Effect::Log(..)) => panic!("{effect:?} is no effect on a child"),
         }
     }

@@ -975,6 +975,43 @@ The guardian and the recording's writers are built before live focus, so this bu
 - Recorded live end-to-end runs of `mockapp_dialog`, `explorer_focus`, `switching_windows`, `dialog_in_notepad` and `notepad_caret` against the real applications, each beside NVDA's live reference run of the same scenario (`docs/design/rewrite/scenarios.md` 79 to 80). Each step's speech is compared with NVDA's by hand in the build's report, which stays the comparison until the replay build exists; every difference is either a row of section 11 or a defect fixed in the build. The runs' recordings are kept as the scenarios' worlds, so they answer the build's new calls: the focus read's four new properties, the caret passes' reads and the acceptance work.
 - The captures the jobs and pump design names as still to make (an MSAA focus during a caret key, a `SysListView32` list's focus and item, the Start menu opening; the Import a Theme dialog is dropped with the postponement, Dickson's ruling of 2026-12-09) are made as recorded live runs in this build, before the scenarios that need them, so the rig tests taken from NVDA's source for those sequences are each checked against a recording.
 - The replay over the recordings, and the snapshots it writes, are a later build: until it lands, the recordings are evidence of what the applications did and the live runs' speech is the comparison with NVDA. No replay is marked passing by this build.
+- Verbatim's menu and exit, moved here from the shell's tray and sounds build ([its design](shell-tray-and-sounds.md), section 10), which built the menu and the sounds but could not add their scenario files: the scenario parser refuses a verb it does not know (`crates/verbatim-scenario/src/scenario.rs`, `Scenario::header` and `Action::parse`), and every file it parses is registered as an end-to-end test against the old app. This build adds the verbs they need, from `docs/design/rewrite/scenarios.md`: the header fields `reference none <reason>` and `start body`, the actions `start-reader` and `quit-reader`, the evidence `until exit`, and the line `check exit-code <code>`, each with the harness's request that carries it out, and then the two files in a `scenarios` folder beside `crates/verbatim-core-rewrite/src/features/gui.rs`. `verbatim_menu_exit.scenario`:
+
+  ```
+  # Verbatim's own menu, opened by Verbatim+V, and Exit chosen in it: the start
+  # sound first, the menu's one item, and the exit sound last.
+  reference none Verbatim's own menu, which NVDA has no counterpart of
+  start body
+
+  body
+  start-reader
+    until handled
+  press verbatim+v
+    then press downarrow
+    until focus Exit
+  press enter
+    until exit
+  check exit-code 0
+  ```
+
+  `quit_inside_the_verbatim_menu.scenario`:
+
+  ```
+  # Verbatim quit while its own menu is open: the menu ends with the reader,
+  # which exits cleanly.
+  reference none Verbatim's own menu, which NVDA has no counterpart of
+  start body
+
+  body
+  start-reader
+    until handled
+  press verbatim+v
+    until handled
+  quit-reader
+    until exit
+  check exit-code 0
+  ```
+
 - The live end-to-end scenario `stale_focus_behind_a_caret_key` on the old Core stays as it is until the deletion; its case is re-expressed in step 5's rig tests and, recorded, in `notepad_caret`'s live run.
 
 ### 8.4 The measurements

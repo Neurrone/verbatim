@@ -40,7 +40,7 @@ use verbatim_synth_capture::CaptureSynth;
 
 use crate::harness::Audio;
 use crate::latency::Ledger;
-use crate::shell::{Item, ToCore};
+use crate::shell::{Heard, Item, ToCore};
 
 /// The synthesizer host beside Core's executable, which runs every native
 /// synthesizer (decision D18).
@@ -240,9 +240,23 @@ impl Speech {
         }
     }
 
-    /// Plays the error sound, as the theme gives it.
-    pub fn error_sound(&mut self) {
-        self.manager.play_earcon(&mut self.token, Earcon::Error);
+    /// Plays `earcon` as the theme gives it: its sound, its words or
+    /// nothing.
+    pub fn play(&mut self, earcon: Earcon) {
+        self.manager.play_earcon(&mut self.token, earcon);
+    }
+
+    /// Plays the exit sound as the theme gives it, and waits until it has
+    /// been heard to its end, or `until`.
+    pub fn farewell(&mut self, until: std::time::Instant) -> Heard {
+        let heard = self
+            .manager
+            .play_earcon_heard(&mut self.token, Earcon::Exit);
+        if heard.wait_until(until) {
+            Heard::Heard
+        } else {
+            Heard::NotHeard
+        }
     }
 
     /// Gives `answer` once the speech queue has taken everything posted

@@ -10,16 +10,19 @@ use verbatim_control::plane::ABANDONED;
 use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, Program, ReplyPayload, Request, StatusInfo,
 };
-use verbatim_core_rewrite::{ControlInput, Effect, HarnessNumber, Idleness, Input, Reducer};
+use verbatim_core_rewrite::{
+    ControlInput, Effect, HarnessNumber, Idleness, Input, Leaving, Reducer,
+};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_model::{Pid, ReaderSettings, WindowHandle};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::held::IgnoredProcesses;
 
+use crate::control::MENU_ENDED;
 use crate::harness::{Fault, ReadyEvent};
 use crate::launch::Launcher;
-use crate::shell::{CoreShell, Detached, Unstarted, Watched, test_pipe};
+use crate::shell::{CoreShell, Detached, Devices, Item, Stop, Unstarted, Watched, test_pipe};
 use crate::windows::Windows;
 use crate::{Shell, Taken};
 
@@ -39,6 +42,20 @@ impl Windows for NoWindows {
 }
 
 fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
+    start_with(pipe, Detached::attach)
+}
+
+/// A shell serving `pipe`, with the devices `attach` makes.
+fn start_with<D: Devices>(
+    pipe: &str,
+    attach: impl FnOnce(
+        &mut verbatim_process::link::RootPort<crate::shell::ToCore>,
+        (
+            &verbatim_process::link::Inbox<crate::shell::ToCore>,
+            &verbatim_control::plane::PlaneInbox,
+        ),
+    ) -> std::io::Result<D>,
+) -> Result<CoreShell<NoWindows, D>, Unstarted> {
     let launcher = Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
     let control = (pipe, ReadyEvent::Unnamed);
     CoreShell::start(
@@ -47,7 +64,7 @@ fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
         NoWindows,
         control,
         (Watched::unwatched().0, Fault::None),
-        Detached::attach,
+        attach,
     )
 }
 
@@ -59,7 +76,7 @@ fn shell() -> (CoreShell<NoWindows, Detached>, String) {
 }
 
 /// A reducer as Core's thread makes it.
-fn reducer(shell: &CoreShell<NoWindows, Detached>) -> Reducer {
+fn reducer<D: Devices>(shell: &CoreShell<NoWindows, D>) -> Reducer {
     let own = ProcessRun {
         pid: Pid(std::process::id()),
         created: 1,
@@ -69,14 +86,14 @@ fn reducer(shell: &CoreShell<NoWindows, Detached>) -> Reducer {
 
 /// What Core's thread takes from its next wake, which must come by the
 /// bound.
-fn taken(shell: &mut CoreShell<NoWindows, Detached>, reducer: &Reducer) -> Vec<Input> {
+fn taken<D: Devices>(shell: &mut CoreShell<NoWindows, D>, reducer: &Reducer) -> Vec<Input> {
     let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(due)).expect("the wait");
     assert_eq!(woken.len(), 1, "one item: {woken:?}");
     let woken = woken.into_iter().next().expect("one");
     match shell.take(woken, reducer) {
         Taken::Inputs(inputs) => inputs,
-        Taken::Release(released) => panic!("no thread panicked: {released:?}"),
+        Taken::Release(lost) => panic!("no thread is lost: {lost:?}"),
     }
 }
 
@@ -191,18 +208,43 @@ fn a_tree_dump_is_stepped_and_its_token_answers_the_client() {
     assert_eq!(message, "no focus is committed");
 }
 
-/// A quit is stepped, and the client is sent nothing.
+/// Each of the four quit sources stops the keyboard hook and steps its
+/// way of leaving: the control plane's `Quit`, the menu's Exit and the
+/// guardian's `stop_quit` quit, and its `stop_replaced` is a replacement.
+/// The control plane's client is sent nothing.
 #[test]
-fn a_quit_is_stepped() {
-    let (mut shell, pipe) = shell();
+fn each_quit_source_stops_the_hook_and_steps_how_core_leaves() {
+    let (mut shell, pipe, noted) = noted_shell();
     let reducer = reducer(&shell);
     let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
     client.send(Request::Quit).expect("sent");
-    let inputs = taken(&mut shell, &reducer);
-    assert!(
-        matches!(&inputs[..], [Input::Control(ControlInput::Quit)]),
-        "{inputs:?}"
+    let mut taken_by = vec![taken(&mut shell, &reducer)];
+    for item in [
+        Item::Quit,
+        Item::Stop(Stop::Quit),
+        Item::Stop(Stop::Replaced),
+    ] {
+        shell
+            .inbox
+            .send(item.into())
+            .expect("Core's inbox takes it");
+        taken_by.push(taken(&mut shell, &reducer));
+    }
+    let leaving = |inputs: &[Input]| match inputs {
+        [Input::Quit(leaving)] => *leaving,
+        other => panic!("one quit: {other:?}"),
+    };
+    let leaving: Vec<Leaving> = taken_by.iter().map(|inputs| leaving(inputs)).collect();
+    assert_eq!(
+        leaving,
+        [
+            Leaving::Quit,
+            Leaving::Quit,
+            Leaving::Quit,
+            Leaving::Replaced
+        ]
     );
+    assert_eq!(*noted.lock().expect("noted"), ["stop keys"; 4]);
 }
 
 /// An outpost's end is posted once to the plane, which writes it to an
@@ -244,10 +286,20 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     );
 }
 
-/// Devices that count the error sounds played, and do nothing else.
-struct Sounds(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+/// What Core's shell asked of the devices, in order.
+type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
-impl crate::shell::Devices for Sounds {
+/// Devices that note what Core's shell asks of them, whose menu takes every
+/// post, and that do nothing else.
+struct Noting(Noted);
+
+impl Noting {
+    fn note(&self, what: String) {
+        self.0.lock().expect("noted").push(what);
+    }
+}
+
+impl Devices for Noting {
     fn speak(&self, _: crate::speech::SpeechEffect) {}
 
     fn keys(
@@ -261,47 +313,112 @@ impl crate::shell::Devices for Sounds {
         answer.give();
     }
 
-    fn stop_keys(&mut self) {}
-
-    fn error_sound(&mut self) {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    fn stop_keys(&mut self) {
+        self.note("stop keys".to_owned());
     }
+
+    fn play(&mut self, earcon: verbatim_model::Earcon) {
+        self.note(format!("play {earcon:?}"));
+    }
+
+    fn farewell(&mut self, _: std::time::Instant) -> crate::shell::Heard {
+        self.note("farewell".to_owned());
+        crate::shell::Heard::Heard
+    }
+
+    fn show_menu(&self, at: verbatim_gui::Placement) -> verbatim_gui::Posted {
+        self.note(format!("show menu {at:?}"));
+        verbatim_gui::Posted::Taken
+    }
+
+    fn end_menu(&self) -> verbatim_gui::Ending {
+        self.note("end menu".to_owned());
+        let (gone, _) = verbatim_gui::menu();
+        gone.end()
+    }
+}
+
+/// A shell with devices that note what they are asked, serving a pipe of
+/// the test's own, that pipe's name and what the devices noted.
+fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
+    let noted = Noted::default();
+    let devices = Noting(std::sync::Arc::clone(&noted));
+    let pipe = test_pipe();
+    let shell = start_with(&pipe, |_, _| Ok(devices)).expect("the shell starts");
+    (shell, pipe, noted)
 }
 
 /// An error logged in Core's process, posted to Core's thread as the log's
 /// hook posts it, plays the error sound there and steps nothing.
 #[test]
 fn an_error_logged_plays_the_error_sound_on_cores_thread() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let played = Arc::new(AtomicUsize::new(0));
-    let pipe = test_pipe();
-    let launcher = Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
-    let devices = Sounds(Arc::clone(&played));
-    let mut shell = CoreShell::start(
-        launcher,
-        IgnoredProcesses::default(),
-        NoWindows,
-        (&pipe, ReadyEvent::Unnamed),
-        (Watched::unwatched().0, Fault::None),
-        |_, _| Ok(devices),
-    )
-    .expect("the shell starts");
-    let own = ProcessRun {
-        pid: Pid(std::process::id()),
-        created: 1,
-    };
-    let reducer = Reducer::new(shell.now(), &ReaderSettings::default(), own);
+    let (mut shell, _pipe, noted) = noted_shell();
+    let reducer = reducer(&shell);
     shell
         .inbox
-        .send(crate::shell::Item::ErrorLogged.into())
+        .send(Item::ErrorLogged.into())
+        .expect("Core's inbox takes it");
+    assert!(taken(&mut shell, &reducer).is_empty());
+    assert_eq!(*noted.lock().expect("noted"), ["play Error"]);
+}
+
+/// `OpenMenu` is taken between turns, stepping nothing: the menu is asked
+/// to pop at the pointer, as a tray click pops it, and the client is
+/// answered `Ok` once the GUI takes the post.
+#[test]
+fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
+    let (mut shell, pipe, noted) = noted_shell();
+    let reducer = reducer(&shell);
+    let client = ask(&pipe, Request::OpenMenu);
+    assert!(taken(&mut shell, &reducer).is_empty());
+    let Frame::Reply { payload, .. } = client.join().expect("the client") else {
+        panic!("a reply");
+    };
+    assert_eq!(payload, ReplyPayload::Ok);
+    assert_eq!(*noted.lock().expect("noted"), ["show menu Pointer"]);
+}
+
+/// `OpenMenu` once the GUI's loop has ended is answered with the error
+/// saying so.
+#[test]
+fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
+    let (mut shell, pipe) = shell();
+    let reducer = reducer(&shell);
+    let client = ask(&pipe, Request::OpenMenu);
+    assert!(taken(&mut shell, &reducer).is_empty());
+    let Frame::Error { message, .. } = client.join().expect("the client") else {
+        panic!("an error");
+    };
+    assert_eq!(message, MENU_ENDED);
+}
+
+/// A lost GUI loop's `ReleaseHeldKeys`, posted as the main thread posts it,
+/// ends Core's loop with the GUI's own reason, logged as the GUI's and not
+/// as a panic's, on Core's restart path.
+#[test]
+fn a_lost_gui_loop_ends_core_with_its_own_reason() {
+    let (mut shell, _pipe) = shell();
+    let reducer = reducer(&shell);
+    shell
+        .inbox
+        .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded).into())
         .expect("Core's inbox takes it");
     let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(due)).expect("the wait");
     let [woken] = <[_; 1]>::try_from(woken).expect("one item");
-    let Taken::Inputs(inputs) = shell.take(woken, &reducer) else {
-        panic!("no thread panicked")
+    let Taken::Release(lost) = shell.take(woken, &reducer) else {
+        panic!("the loop's loss is taken between turns");
     };
-    assert!(inputs.is_empty(), "{inputs:?}");
-    assert_eq!(played.load(Ordering::Relaxed), 1);
+    assert_eq!(lost, crate::Lost::GuiLoopEnded);
+    let ended = crate::Ended::Released(lost);
+    let lines = crate::tests::defect_lines(|| {
+        assert_eq!(
+            crate::shell::why_ended(ended),
+            verbatim_model::peer::end::CoreEnd::Panicked
+        );
+    });
+    assert_eq!(
+        lines,
+        ["the GUI's loop ended without being asked; the process ends"]
+    );
 }

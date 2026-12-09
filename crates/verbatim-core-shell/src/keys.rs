@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use verbatim_config::Settings;
+use verbatim_core_rewrite::features::gui::SHOW_GUI;
 use verbatim_input::{DecisionConfig, FromHook, Tables};
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, LastKey};
 use verbatim_model::GestureId;
@@ -20,9 +21,6 @@ use verbatim_speech::QueueItem;
 /// own thread for the next key: far more than a hand can press while
 /// Core's thread is busy.
 pub const RING_KEYS: usize = 1024;
-
-/// The gesture of the old app's menu, which the gesture table binds.
-const SHOW_MENU_GESTURE: &str = "kb:verbatim+v";
 
 /// What the hook is started with, read from the settings at start.
 #[derive(Debug)]
@@ -40,7 +38,8 @@ impl KeysStart {
     /// The error of a gesture name that does not parse, a defect.
     pub fn new(settings: &Settings) -> std::io::Result<Self> {
         let keyboard = &settings.keyboard;
-        let menu = GestureId::parse(SHOW_MENU_GESTURE).map_err(std::io::Error::other)?;
+        // The menu's gesture, which the hook swallows, is Core's command's.
+        let menu = GestureId::parse(SHOW_GUI).map_err(std::io::Error::other)?;
         Ok(Self {
             config: DecisionConfig {
                 keys: settings.verbatim_keys,

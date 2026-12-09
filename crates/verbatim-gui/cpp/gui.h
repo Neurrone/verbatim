@@ -13,21 +13,21 @@
 namespace verbatim_gui {
 
 struct GuiCore;
+struct Pages;
 struct ShellText;
-struct ScreenPoint;
 struct SettingsDialog;
 struct ListDialog;
 struct SynthesizerSwitch;
 enum class DialogKind : std::uint8_t;
+enum class PopAt : std::uint8_t;
 
 std::int32_t run_event_loop(const GuiCore& core, const ShellText& text);
 void wake_event_loop();
 
 std::size_t frame_handle();
-ScreenPoint centre_frame();
 void show_frame();
 void hide_frame();
-bool popup_menu();
+bool pop_menu(PopAt at);
 
 void open_settings_dialog(const SettingsDialog& dialog);
 void open_list_dialog(const ListDialog& dialog);

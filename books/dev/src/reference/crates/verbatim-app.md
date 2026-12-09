@@ -597,11 +597,12 @@ knowing for review:
   withdraws the request from Core, whose cancel drops the dump if it has
   not started; `dump_recorder` calls `flight_dump::dump_now` directly, no
   outpost round trip needed; `open_menu` sends the GUI
-  `GuiCommand::ShowMenu`, as a click on the tray icon does, with no key
+  `GuiCommand::ShowMenu(Placement::Pointer)`, as a click on the tray icon
+  does, with no key
   number, or answers "the GUI is not up"), the startup announcement, and
   finally the GUI loop on the main thread. The reducer thread speaks each
   `Effect::Speak` with `speak_for_key` and the key number Core stamped on
-  it. Verbatim+V's script opens the menu (`Effect::Show`), Verbatim+F12's
+  it. Verbatim+V's script opens the menu at the desktop's centre (`Effect::Show`), Verbatim+F12's
   reads the time and Verbatim+F11's opens the system tray list
   (`GuiCommand::OpenShellItemList`), each waiting behind a held caret key
   as a review command does; a quick second press speaks the date or lists

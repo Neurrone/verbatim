@@ -1,0 +1,66 @@
+//! Verbatim's own windows opened by a command: NVDA's `script_showGui`
+//! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu. It lives
+//! here until the extensions phase places NVDA's global commands
+//! (`docs/porting/map.md` 37 to 38).
+
+use super::CommandName;
+use crate::machinery::commands::{Command, Flags, Pressed, Scope};
+use crate::machinery::cx::Cx;
+use crate::machinery::failure::GaveUp;
+use crate::machinery::queue::{Entry, Running};
+
+/// The gesture that opens Verbatim's menu, NVDA+N's place in Verbatim
+/// (`docs/parity/input.md` 9), written as gestures are normalized. The
+/// hook's table takes it from here.
+pub const SHOW_GUI: &str = "kb:v+verbatim";
+
+/// The scripts of Verbatim's own windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Script {
+    /// `script_showGui`.
+    ShowGui,
+}
+
+/// The commands that open Verbatim's own windows.
+pub const COMMANDS: &[Command] = &[Command::new(
+    CommandName::Gui(Script::ShowGui),
+    Scope::Global(|press| Job { press }.into()),
+    &[SHOW_GUI],
+    Flags::DEFAULT,
+)];
+
+/// The job of a press that opens Verbatim's menu.
+#[derive(Debug)]
+pub struct Job {
+    press: Pressed,
+}
+
+impl Job {
+    /// The press it was bound to.
+    pub(crate) const fn pressed(&self) -> &Pressed {
+        &self.press
+    }
+}
+
+impl From<Job> for super::Job {
+    fn from(job: Job) -> Self {
+        Self::Gui(job)
+    }
+}
+
+impl Entry for Job {
+    fn name(&self) -> &'static str {
+        "show gui"
+    }
+
+    /// `script_showGui`: the menu is opened, NVDA's `gui.showGui`, which
+    /// moves the pointer to the desktop's centre and pops the menu there;
+    /// Core's shell does both as it applies the effect. NVDA's block while a
+    /// modal dialog is open is the GUI's own.
+    fn run(self, mut cx: Cx) -> Running {
+        Box::pin(async move {
+            cx.show_menu();
+            Ok::<(), GaveUp>(())
+        })
+    }
+}

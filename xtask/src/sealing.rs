@@ -89,8 +89,10 @@ const OPEN: &[(&str, &[&str])] = &[
     ("shell.rs", &["FromChild", "Item", "ToCore"]),
     // What a wait of Core's shell brings, and why Core's loop stopped, pass
     // from the loop to the shell and to Core's end, which ends the process
-    // by it (Claude, 2026-12-09).
-    ("lib.rs", &["Taken", "Ended"]),
+    // by it (Claude, 2026-12-09); what thread of Core's was lost passes
+    // from the panic hook and the GUI's thread through them (Claude,
+    // 2026-12-10).
+    ("lib.rs", &["Taken", "Ended", "Lost"]),
     // A program's integrity level is an input the shell steps as it opens
     // the program (Claude, 2026-12-08).
     // What Core sends a child passes to the shell in `Effect::Send`

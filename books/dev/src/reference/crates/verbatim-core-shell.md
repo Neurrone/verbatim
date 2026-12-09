@@ -42,16 +42,34 @@ executable's start, which changes the environment before any thread runs.
   configured theme, its sounds loaded, or the built-in one when it cannot
   load); parses what the end-to-end harness sets (`harness`: the ready
   event, the test audio, which a value other than `null` refuses, ending
-  the start with `StartFailed`'s code, and the audio recording); then
-  spawns Core's thread and waits for it.
+  the start with `StartFailed`'s code, and the audio recording); makes both
+  ends of the GUI's channel (`verbatim_gui::menu`), the handle going to
+  Core's thread in its `Start`; spawns Core's thread; waits once for
+  Core's inbox, which the shell publishes as it starts
+  (`core_exit::inbox`); and then runs the GUI, Verbatim's tray icon and
+  exit-only menu ([verbatim-gui](verbatim-gui.md)), on this thread for the
+  process's life, its Exit posting `Item::Quit` to Core's inbox. A loop
+  ended by Core's exit (`LoopEnd::Asked`) parks the thread while Core's
+  thread ends the process; a loop that ended unasked restarts Core
+  through the panic path's `ReleaseHeldKeys`, carrying
+  `Lost::GuiLoopEnded`, which Core's thread logs as the GUI's loss and
+  ends with `Panicked`'s code, since a Core without its GUI cannot open
+  its menu; and wxWidgets failing to start ends the process with
+  `StartFailed`'s code. The executable embeds the application manifest
+  (`build.rs`), whose Common Controls v6 declaration wxWidgets needs to
+  start without a modal warning box.
 - Core's thread, named verbatim-core, at `Highest`, runs `shell::run_core`,
   which takes everything it owns by value in a `Start`, so the main thread
-  may call it or spawn a thread that does. It starts the shell: the
+  may call it or spawn a thread that does; the thread ends the process
+  itself when `run_core` returns, which is only when Core could not
+  start, or panics before Core's loop. It starts the shell: the
   control plane on the control pipe, a pipe another process holds ending
   the start with `StartFailed`'s code (`shell::Unstarted::ControlPipe`);
   then its devices (`shell::Attached`): speech first, then the keyboard hook,
   telling Core's inbox the hook is installed (`Input::Hooked`, a fact of
-  Core's readiness); then the reducer, and serves them (`serve_to_end`) until a wait fails, when it
+  Core's readiness); then it plays the start sound (`Earcon::Start`)
+  before anything else Core plays or says, at every start, a restart's
+  included; then the reducer, and serves them (`serve_to_end`) until a wait fails, when it
   logs the defect and ends the process with the defect's code, the
   reducer still held, as the panic hook ends it before unwinding: dropped,
   the reducer would drop every live child's open pipe, each logged as a
@@ -240,6 +258,20 @@ An error logged anywhere in Core's process posts `Item::ErrorLogged`
 (`log::on_error`), and Core's thread plays the error sound
 (`Earcon::Error`) through speech's token; the reducer is not stepped.
 
+`Effect::ShowMenu`, Verbatim+V's, posts the GUI `show` with
+`Placement::CentreOfDesktop`, NVDA's placement; a post the GUI refuses,
+once its loop has ended, is logged as a warning. `Effect::Exit(Leaving)`
+runs `CoreShell::exit`, which never returns, in this order: `exiting` is
+set, so the guardian judges only its exiting limit; one deadline is
+fixed, `EXIT_LIMIT`, 2 seconds from now; the GUI is asked to end; for
+`Leaving::Quit` the exit sound is played and waited for until the
+deadline (`Devices::farewell`, a warning when it is not heard), and for
+`Leaving::Replaced`, nothing is played; the GUI's end is
+waited for until the same deadline, a warning when it does not come; the
+control plane finishes within `PLANE_FINISH`, writing the `sound: exit`
+frame among the rest; the log's writer drains; and the process ends with
+`Stopped`'s code.
+
 ## The control plane
 
 The plane ([verbatim-control](verbatim-control.md), "The control plane")
@@ -262,7 +294,12 @@ entry's wait as the place in Verbatim's source it waits at
 the plane's `Responder` once (`control::idle_reply` and
 `control::dump_reply`, which turns the reducer's `Dumped` into the
 protocol's nodes and its `DumpFailed` into an error); `Quit` stops the
-keyboard hook, so no key joins the key line after it, and is stepped.
+keyboard hook, so no key joins the key line after it, and is stepped as
+`Input::Quit(Leaving::Quit)`; `OpenMenu` steps nothing: the GUI is asked
+to pop the menu at the pointer, as a click on the tray icon does, and the
+client is answered `Ok` once the GUI's channel takes the post, or with
+`MENU_ENDED`'s error once the GUI's loop has ended
+(`control::answer_open_menu`).
 The hook's report that it handled the harness's numbered key is stepped
 as `Input::HarnessKey`. Once speech has started it posts the plane a
 reader of the active synthesizer (`SynthName`), which the plane reads as
@@ -270,9 +307,8 @@ it writes a `Status` reply; before then a reply names none. Speech's
 events post, through the plane's `Broadcast` constructors, `Speech` as an
 utterance is queued, `SpeechStarted`, `Sound` and `SpeechPaused`, and
 `SpeechEnded` before Core is told of the end, so a harness answered idle
-has been sent every end first. At `Effect::Exit` Core's thread finishes
-the plane, which writes every frame posted before it, then the process
-ends.
+has been sent every end first. Core's exit finishes the plane, which
+writes every frame posted before it ("The effects").
 
 ## Under the guardian
 
@@ -298,14 +334,17 @@ Core runs only under [verbatim-guardian](verbatim-guardian.md)
   turn (`CoreShell::mark_started`).
 - The guardian's two stop events are waited on Windows' thread pool
   (`watch_stops`), whose callback posts `Item::Stop` to Core's inbox;
-  Core's thread stops the keyboard hook and steps a quit. Core's exit
-  sets `exiting` before it ends with `Stopped`'s code.
+  Core's thread stops the keyboard hook and steps a quit, its `Leaving`
+  saying which: `stop_quit`'s is `Leaving::Quit`, and `stop_replaced`'s,
+  a new launch's, `Leaving::Replaced`, which leaves with no exit sound.
+  Core's exit sets `exiting` before it ends with `Stopped`'s code.
 - A panic: the hook writes the runtime's own panic line straight to
   standard error (`log::write_panic_line`). On the hook's thread the
   process then ends at once with `Panicked`'s code. On any other thread the hook first asks the guardian
   for a snapshot through the crash record (`handshake`) and waits for it;
-  a thread other than Core's then posts `Item::ReleaseHeldKeys` and parks,
-  and Core's thread ends the process with `Panicked`'s code at its turn;
+  a thread other than Core's then posts `Item::ReleaseHeldKeys`, carrying
+  `Lost::Panicked` with the thread's name, and parks, and Core's thread
+  ends the process with `Panicked`'s code at its turn;
   on Core's thread the unwind ends it so. A native exception runs the
   same handshake from the exception filter and ends the process with the
   exception's code; a second crashing thread parks.
@@ -369,7 +408,8 @@ Right Control, which the hook names no gesture for, reach Core as presses
 that pass, and F as one that is unbound; Insert, the Verbatim modifier,
 pressed and released alone reaches Core as one press that cuts speech, is
 a modifier and runs nothing. The shell's other tests and
-`tests/children.rs` run with `shell::Detached`, no hook and no speech.
+`tests/children.rs` run with `shell::Detached`, no hook, no speech and a
+GUI whose loop has gone, so every menu post is answered `Ended`.
 `shell`'s test fails Core's wait with the shell I/O thread's failed wait,
 which then ends the process as Core's own failed wait does.
 `shell`'s control tests (`src/control_tests.rs`) run a shell with a real
@@ -377,7 +417,12 @@ reducer and a client over a real pipe of each test's own: a held control
 pipe fails the start; `Status` is answered from the reducer's records
 with nothing stepped; `AwaitIdle` is stepped with a token whose answer is
 the client's reply and whose drop answers it abandoned; a tree dump is
-answered that it is not built; a quit is stepped; and an outpost's end
+answered that it is not built; each of the four quit sources (the
+plane's `Quit`, the menu's Exit and the guardian's two stops) stops the
+hook and steps its `Leaving`; `OpenMenu` pops the menu at the pointer
+and is answered `Ok`, and once the GUI has ended is answered with the
+error; an error logged plays the error sound; a lost GUI loop ends Core's
+loop with the GUI's own reason and log line; and an outpost's end
 reaches an event subscriber. `control`'s and `harness`'s tests hold each
 field of the idle report, the plane's failure, and each value of the
 harness's variables.

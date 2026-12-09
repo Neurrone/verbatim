@@ -4,14 +4,12 @@
 use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-use tracing_subscriber::layer::SubscriberExt as _;
 use verbatim_core_rewrite::Unsaid;
 use verbatim_input_windows::LastKey;
 use verbatim_model::cause::{Began, Cause, TraceNumber};
 use verbatim_model::peer::Time;
-use verbatim_model::{DEFECT_TARGET, UtteranceId};
+use verbatim_model::UtteranceId;
 use verbatim_process::clock::Unplaced;
 
 use super::{CAPACITY, Ledger, Record};
@@ -64,22 +62,7 @@ const LINE: &str = "11.6 ms for \"Voice combo box\": 8.9 ms to speech and 2.7 ms
 
 /// The defect lines `run` logs.
 fn defects(run: impl FnOnce()) -> usize {
-    struct Defects(Arc<AtomicUsize>);
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
-        fn on_event(
-            &self,
-            event: &tracing::Event<'_>,
-            _: tracing_subscriber::layer::Context<'_, S>,
-        ) {
-            if event.metadata().target() == DEFECT_TARGET {
-                self.0.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-    }
-    let count = Arc::new(AtomicUsize::new(0));
-    let subscriber = tracing_subscriber::registry().with(Defects(Arc::clone(&count)));
-    tracing::subscriber::with_default(subscriber, run);
-    count.load(Ordering::Relaxed)
+    crate::tests::defect_lines(run).len()
 }
 
 /// With no device clock, the line is written as the device takes the

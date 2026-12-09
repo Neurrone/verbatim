@@ -229,6 +229,7 @@ fn launch(
         | Input::SpeechProgress(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
+        | Input::Quit(_)
         | Input::Probe(_) => None,
     })
 }
@@ -291,6 +292,7 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
         | Input::SpeechProgress(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
+        | Input::Quit(_)
         | Input::Probe(_) => None,
     })
 }
@@ -355,6 +357,7 @@ fn a_launch_of_a_missing_executable_fails() {
         | Input::SpeechProgress(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
+        | Input::Quit(_)
         | Input::Probe(_) => None,
     });
     assert!(!shell.holds(child));

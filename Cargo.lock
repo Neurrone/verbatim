@@ -2038,6 +2038,7 @@ dependencies = [
  "verbatim-config",
  "verbatim-control",
  "verbatim-core-rewrite",
+ "verbatim-gui",
  "verbatim-i18n",
  "verbatim-input",
  "verbatim-input-windows",
@@ -2122,6 +2123,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-win32",
+ "windows",
  "workspace-hack",
 ]
 

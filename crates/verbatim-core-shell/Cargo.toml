@@ -20,6 +20,7 @@ verbatim-audio-wasapi.workspace = true
 verbatim-config.workspace = true
 verbatim-control.workspace = true
 verbatim-core-rewrite.workspace = true
+verbatim-gui.workspace = true
 verbatim-i18n.workspace = true
 verbatim-input.workspace = true
 verbatim-input-windows.workspace = true

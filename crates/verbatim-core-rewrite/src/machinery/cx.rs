@@ -30,7 +30,7 @@ use super::kinds::Kind;
 use super::links::Peer;
 use super::queue::{Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
-use super::reducer::{Shared, Traced};
+use super::reducer::{Effect, Shared, Traced};
 use super::speech::{Marked, Speech};
 use super::thing::Thing;
 use super::tickets::Ticket;
@@ -292,6 +292,12 @@ impl Cx {
                 shared.say(&turn.borrow(), speech);
             }
         });
+    }
+
+    /// Opens Verbatim's menu, as NVDA's `gui.showGui` does
+    /// (`gui/__init__.py` 202 to 207, 939 to 940).
+    pub fn show_menu(&mut self) {
+        self.with(true, |shared| shared.effects.push(Effect::ShowMenu));
     }
 
     /// Speaks the announcement of the committed focus `focus`, unless there

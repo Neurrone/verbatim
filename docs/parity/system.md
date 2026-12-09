@@ -12,6 +12,14 @@ Verbatim:
 - A Verbatim being replaced plays no exit sound and stops at once, which saves about a second (the exit sound took 1.08 of the 1.4 seconds a replacement took); every other way Verbatim quits still plays it. **Approved** (Dickson, 2026-10-10).
 - When ending the old process fails, or it does not exit once ended, Verbatim shows the box "Couldn't end the running Verbatim, abandoning start.", without the exception, which is logged, and does not start. **Pending**: built with no recorded decision.
 
+### The menu's Exit
+
+NVDA's menu's Exit, with `askToExit` on, its default (`config/configSpec.py` 26), shows its Exit dialog, and NVDA exits only from that dialog; with it off, Exit exits at once (`gui/__init__.py` 331 to 340).
+
+Verbatim's Exit, in the rewrite's exit-only menu as in the old app's, cuts speech, plays the exit sound and exits at once, with no Exit dialog. The Exit dialog and `askToExit` are the product phase's items.
+
+**Pending** (Claude, 2026-12-10).
+
 ### The error sound
 
 NVDA plays its error sound for a logged error only in its test versions: `playErrorSound` defaults to "only in test versions" (`config/configSpec.py` 373), and `shouldPlayErrorSound` then returns `buildVersion.isTestVersion` (`logHandler.py` 185 to 203), so a release plays nothing.

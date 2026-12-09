@@ -45,8 +45,9 @@ fn main() {
     copy_sounds(&manifest_dir.join("../../sounds"));
     source_commit::source_commit(&manifest_dir);
 
-    let manifest = manifest_dir.join("verbatim.exe.manifest");
-    println!("cargo:rerun-if-changed=verbatim.exe.manifest");
+    // The one manifest, which the rewrite's Core embeds too.
+    let manifest = manifest_dir.join("../verbatim-core-shell/verbatim-core-rewrite.exe.manifest");
+    println!("cargo:rerun-if-changed=../verbatim-core-shell/verbatim-core-rewrite.exe.manifest");
 
     let target = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target != "msvc" {

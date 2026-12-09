@@ -8,7 +8,8 @@
 //!   posts `ReleaseHeldKeys` to Core's inbox ([`restart`]) and parks for
 //!   good; Core's loop takes it between turns and ends. A Core's thread
 //!   that never takes it is stuck in a turn, a hang the guardian judges, so
-//!   the post has no bound of its own.
+//!   the post has no bound of its own. The main thread takes the same path
+//!   when the GUI's loop it runs ends without being asked.
 //! - On the keyboard hook's thread, inside a hook procedure that must not
 //!   wait, the panic hook ends the process at once, as before: the hook's
 //!   own path to a restart is containment's (`docs/design/containment.md`,
@@ -24,7 +25,7 @@ use verbatim_process::guardian::page::crash::{self, Claim, Snapshot};
 use verbatim_process::link::Inbox;
 use verbatim_process::report_error;
 
-use crate::Released;
+use crate::Lost;
 use crate::shell::{Item, ToCore};
 
 /// The name of Core's thread, the one that runs the reducer.
@@ -34,8 +35,15 @@ pub const CORE_THREAD: &str = "verbatim-core";
 pub const HOOK_THREAD: &str = "verbatim-input-hook";
 
 /// Core's inbox, set once its shell has started, where another thread's
-/// panic posts `ReleaseHeldKeys`.
+/// panic posts `ReleaseHeldKeys`, and the GUI's quit posts.
 static INBOX: OnceLock<Inbox<ToCore>> = OnceLock::new();
+
+/// Core's inbox, waiting until Core's shell has started and connected it.
+/// When Core's thread fails before it connects, it ends the process, and
+/// this wait with it.
+pub fn inbox() -> Inbox<ToCore> {
+    INBOX.wait().clone()
+}
 
 /// Connects the panic path to Core's inbox, once its shell has started.
 pub fn connect(inbox: Inbox<ToCore>) {
@@ -57,7 +65,7 @@ pub fn install_panic_hook() {
         }
         handshake(CrashReason::Panicked, 0);
         if name != CORE_THREAD {
-            restart(name);
+            restart(Lost::Panicked { thread: name });
         }
     }));
 }
@@ -82,13 +90,13 @@ pub fn handshake(reason: CrashReason, pointers: usize) {
 }
 
 /// Asks Core's thread to release its held keys and end, from a thread that
-/// panicked, then parks this thread for good. Before Core's shell has
+/// is `lost`, then parks this thread for good. Before Core's shell has
 /// started there is nothing to release, and the process ends at once.
-pub fn restart(thread: String) -> ! {
+pub fn restart(lost: Lost) -> ! {
     match INBOX.get() {
         Some(inbox) => {
             // Refused only as the process ends.
-            let _ = inbox.send(ToCore::Item(Item::ReleaseHeldKeys(Released::new(thread))));
+            let _ = inbox.send(ToCore::Item(Item::ReleaseHeldKeys(lost)));
             crash::park_forever()
         }
         None => end_without_detach(CoreEnd::Panicked.code()),

@@ -1,25 +1,32 @@
 //! GUI (decision D4).
 //!
-//! The Verbatim menu and settings UI, built on wxWidgets through a small C++
-//! layer (`cpp/gui.cpp`) that this crate's build script compiles and links
-//! against static wxWidgets. Rust keeps all the logic; the C++ layer only
-//! builds and wires widgets (see the `bridge` module). It runs on the process main
-//! thread inside Core: [`run_gui`] takes over that thread with wxWidgets'
-//! event loop and hands the rest of the app a [`GuiHandle`] (through the
-//! `on_ready` callback) for posting commands back in. wxWidgets
-//! accessibility is proven in exactly this role — NVDA's own GUI is wxPython
-//! — and the M1 prototype's defining test is Verbatim reading this GUI
-//! through a real outpost over ordinary UIA, with no self-voicing side
-//! channel.
+//! Verbatim's menu and, for the old app, its settings UI, built on
+//! wxWidgets through a small C++ layer (`cpp/gui.cpp`) that this crate's
+//! build script compiles and links against static wxWidgets. Rust keeps all
+//! the logic; the C++ layer only builds and wires widgets (see the `bridge`
+//! module). It runs on the process's main thread, with two entries:
+//!
+//! - [`menu`], the rewrite's: the exit-only menu, whose [`MenuHandle`] is
+//!   made before the GUI runs and can only show the menu or end the GUI, and
+//!   whose [`MenuLoop::run`] runs the loop, calling the quit closure it is
+//!   given when Exit is chosen (`docs/design/shell-tray-and-sounds.md`).
+//! - [`run_gui`], the old app's: the full menu, Settings and Exit, with the
+//!   settings pages and list dialogs, handing the app a [`GuiHandle`]
+//!   (through the `on_ready` callback) for posting commands back in.
+//!
+//! wxWidgets accessibility is proven in exactly this role — NVDA's own GUI
+//! is wxPython — and Verbatim reads this GUI through a real outpost over
+//! ordinary UIA, with no self-voicing side channel.
 //!
 //! Threading model. wxWidgets objects are not thread-safe and live only on the
-//! GUI thread. Any thread may call [`GuiHandle::send`]; it sends a
-//! [`GuiCommand`] down the GUI's channel and wakes the GUI thread, which
-//! drains the channel and acts on each message. What a request means for the
-//! menu, the dialogs, and the hidden frame is decided by the pure `lifecycle`
-//! state machine. Outbound, the Exit menu item does not tear down the process
-//! itself — it sends [`GuiEvent::QuitRequested`] and lets the app orchestrate
-//! shutdown, which comes back as [`GuiCommand::Shutdown`].
+//! GUI thread. Any thread may post to the GUI through its handle, which
+//! sends down the GUI's channel and wakes the GUI thread, which drains the
+//! channel and acts on each message. What a request means for the menu, the
+//! dialogs, and the hidden frame is decided by the pure `lifecycle` state
+//! machine. Outbound, the Exit menu item does not tear down the process
+//! itself: the exit-only menu calls its quit closure, and the full menu
+//! sends [`GuiEvent::QuitRequested`]; the app orchestrates shutdown, which
+//! comes back as [`MenuHandle::end`] or [`GuiCommand::Shutdown`].
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -51,6 +58,7 @@ mod keys;
 #[doc(hidden)]
 pub mod lifecycle;
 mod list_dialog;
+mod pages;
 mod plan;
 mod settings;
 pub mod shell_items;
@@ -59,11 +67,16 @@ mod theme_panel;
 mod tray_list;
 
 use std::cell::RefCell;
+use std::convert::Infallible;
 use std::fmt;
 use std::sync::Arc;
+use std::time::Instant;
 
-use crossbeam_channel::{Receiver, Sender, unbounded};
-use verbatim_speech::{SettingId, SettingValue, SpeechSettingsHost};
+use crossbeam_channel::{
+    Receiver, RecvTimeoutError, SendError, Sender, TryRecvError, bounded, unbounded,
+};
+use verbatim_model::DEFECT_TARGET;
+use verbatim_speech::SpeechSettingsHost;
 
 pub use shell_items::{
     ShellAsk, ShellCandidate, ShellCandidates, ShellItem, ShellItemKind, ShellItemsHost,
@@ -73,12 +86,30 @@ pub use theme_panel::ThemeHost;
 
 use bridge::{GuiThread, ffi};
 use lifecycle::{BoxShown, Exit, Frame, Lifecycle, OpenSettings, OpenShellList};
-use list_dialog::{ButtonVerdict, ListDialogButtons};
-use settings::{ControlChange, SpeechControls};
-use terminal_panel::TerminalPanel;
-use theme_panel::ThemePanel;
+use pages::{Hosts, PageCommand, PageMessage, Pages};
 
-/// A command posted to the GUI thread from anywhere in the app.
+/// Where Verbatim's menu pops: NVDA's two ways (`gui/__init__.py` 202 to
+/// 207 and 763 to 775).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// At the desktop's centre: the pointer is moved there first, and the
+    /// menu pops at it, as NVDA's `showGui` does for NVDA+N.
+    CentreOfDesktop,
+    /// At the pointer, as a click on the tray icon pops it.
+    Pointer,
+}
+
+impl Placement {
+    /// The bridge's form.
+    const fn pop_at(self) -> ffi::PopAt {
+        match self {
+            Self::CentreOfDesktop => ffi::PopAt::CentreOfDesktop,
+            Self::Pointer => ffi::PopAt::Pointer,
+        }
+    }
+}
+
+/// A command posted to the old app's GUI thread from anywhere in the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GuiCommand {
     /// Show an OK-only warning box with this title and text.
@@ -88,8 +119,8 @@ pub enum GuiCommand {
         /// Its text.
         text: String,
     },
-    /// Pop the Verbatim menu at screen centre (the gesture-driven entry point).
-    ShowMenu,
+    /// Pop the Verbatim menu, as this says.
+    ShowMenu(Placement),
     /// Open the settings dialog, or focus it if it is already open.
     OpenSettings,
     /// Open the system tray or taskbar items list dialog (the systrayList
@@ -100,7 +131,7 @@ pub enum GuiCommand {
     Shutdown,
 }
 
-/// An event the GUI raises for the app to handle.
+/// An event the old app's GUI raises for the app to handle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GuiEvent {
     /// The user chose Exit. The GUI does not exit the process; the app decides
@@ -126,44 +157,190 @@ pub enum GuiEvent {
     BlockedByMessageBox,
 }
 
-/// A message for the GUI thread: a command from the app, or the outcome of
-/// work the GUI started on another thread.
+/// A message on the GUI's own channel, which both menus have.
+#[derive(Debug)]
 enum GuiMessage {
-    /// A command from the app.
-    Command(GuiCommand),
-    /// A shell item enumeration finished: `None` when it failed or ran out
-    /// of time (already logged).
-    ShellItems(ShellItemKind, Option<Vec<shell_items::ShellItem>>),
-    /// The switch to the synthesizer with this display name, started from
-    /// the Select Synthesizer dialog, has ended.
-    SynthesizerSwitched(String, Result<(), verbatim_speech::SynthError>),
-    /// The synth thread answered a setting change or a revert with the
-    /// driver's values.
-    SettingsAnswered(verbatim_speech::SettingsAnswer),
+    /// Pop the menu, as this says.
+    ShowMenu(Placement),
+    /// Shut the GUI down; the token is dropped once the shutdown has
+    /// removed the tray icon and ended the nested loops.
+    Shutdown(EndToken),
 }
 
-/// A thread-safe handle for posting [`GuiCommand`]s to the GUI thread.
+/// Held by a shutdown message until the GUI has carried it out, then
+/// dropped, which ends its [`Ending`]'s wait.
+#[derive(Debug)]
+struct EndToken(#[expect(dead_code, reason = "held for its drop")] Sender<Infallible>);
+
+/// Sends `message` down `sender` and wakes the GUI thread to drain it: the
+/// one way anything is posted to the GUI. Once the GUI's loop has returned
+/// and dropped its receiver, the message is dropped and nothing is woken.
+fn post<M>(sender: &Sender<M>, message: M) -> Posted {
+    match sender.send(message) {
+        Ok(()) => {
+            ffi::wake_event_loop();
+            Posted::Taken
+        }
+        Err(SendError(_)) => Posted::Ended,
+    }
+}
+
+/// What became of a post to the GUI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum Posted {
+    /// The GUI's channel took it.
+    Taken,
+    /// The GUI's loop has returned and dropped its channel.
+    Ended,
+}
+
+/// How the wait for the GUI's end ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum Ended {
+    /// The GUI has removed its tray icon and ended its nested loops, or its
+    /// loop had already returned.
+    Gone,
+    /// The deadline came first.
+    TimedOut,
+}
+
+/// The answer to [`MenuHandle::end`], waited on once.
+#[derive(Debug)]
+#[must_use]
+pub struct Ending(Receiver<Infallible>);
+
+impl Ending {
+    /// Waits until the GUI has carried out the shutdown, or `deadline`.
+    pub fn wait(self, deadline: Instant) -> Ended {
+        match self.0.recv_deadline(deadline) {
+            Ok(never) => match never {},
+            Err(RecvTimeoutError::Disconnected) => Ended::Gone,
+            Err(RecvTimeoutError::Timeout) => Ended::TimedOut,
+        }
+    }
+}
+
+/// How the exit-only GUI's loop ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum LoopEnd {
+    /// By [`MenuHandle::end`]'s shutdown.
+    Asked,
+    /// Any other way, such as a `WM_QUIT` another program posted.
+    Unasked,
+}
+
+/// The rewrite's handle on the exit-only GUI, made before the GUI runs: it
+/// can only pop the menu or end the GUI. Cloneable and `Send`.
+#[derive(Clone, Debug)]
+pub struct MenuHandle {
+    sender: Sender<GuiMessage>,
+}
+
+impl MenuHandle {
+    /// Asks the GUI to pop the menu, as `at` says.
+    pub fn show(&self, at: Placement) -> Posted {
+        post(&self.sender, GuiMessage::ShowMenu(at))
+    }
+
+    /// Asks the GUI to shut down: its tray icon removed, its nested loops
+    /// ended and its loop ended. A GUI whose loop has returned is gone at
+    /// once.
+    pub fn end(&self) -> Ending {
+        let (token, ending) = bounded(0);
+        // A refused post drops the token with the message.
+        let _ = post(&self.sender, GuiMessage::Shutdown(EndToken(token)));
+        Ending(ending)
+    }
+}
+
+/// The exit-only GUI, to run on the process's main thread.
+#[derive(Debug)]
+pub struct MenuLoop {
+    receiver: Receiver<GuiMessage>,
+}
+
+/// What the exit-only menu's Exit calls, on the GUI thread.
+pub type Quit = Box<dyn Fn() + Send>;
+
+/// The rewrite's GUI: its handle and its loop, both ends of its channel made
+/// before it runs, so a command posted before the loop runs is taken as it
+/// starts.
+#[must_use]
+pub fn menu() -> (MenuHandle, MenuLoop) {
+    let (sender, receiver) = unbounded();
+    (MenuHandle { sender }, MenuLoop { receiver })
+}
+
+impl MenuLoop {
+    /// Runs the exit-only GUI on the calling thread until its loop ends,
+    /// calling `quit` on this thread when Exit is chosen and allowed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GuiError`] if wxWidgets fails to initialize, or if the GUI
+    /// has already run in this process.
+    pub fn run(self, quit: Quit) -> Result<LoopEnd, GuiError> {
+        let gui = gui_thread()?;
+        let core = GuiCore {
+            gui,
+            receiver: self.receiver,
+            menu: Menu::ExitOnly(quit),
+            lifecycle: RefCell::new(Lifecycle::new()),
+        };
+        let text = shell_text(exit_only_items());
+        run_loop(&core, &text)?;
+        Ok(if core.lifecycle.borrow().shutting_down() {
+            LoopEnd::Asked
+        } else {
+            LoopEnd::Unasked
+        })
+    }
+}
+
+/// A thread-safe handle for posting [`GuiCommand`]s to the old app's GUI
+/// thread.
 ///
 /// Cloneable and `Send`/`Sync`: hand copies to whatever threads need to drive
-/// the GUI. Every [`send`](GuiHandle::send) sends the command down the GUI's
-/// channel and wakes the GUI thread.
+/// the GUI. Every [`send`](GuiHandle::send) sends the command down one of the
+/// GUI's channels and wakes the GUI thread.
 #[derive(Clone)]
 pub struct GuiHandle {
+    /// The channel both menus have.
     sender: Sender<GuiMessage>,
+    /// The channel of the old app's own commands and its pages' answers.
+    pages: Sender<PageMessage>,
 }
 
 impl GuiHandle {
     /// Posts a command to the GUI thread. Safe to call from any thread.
     pub fn send(&self, command: GuiCommand) {
-        self.post(GuiMessage::Command(command));
+        let _ = match command {
+            GuiCommand::ShowMenu(at) => post(&self.sender, GuiMessage::ShowMenu(at)),
+            // The old app waits for no shutdown's end.
+            GuiCommand::Shutdown => {
+                let (token, _ending) = bounded(0);
+                post(&self.sender, GuiMessage::Shutdown(EndToken(token)))
+            }
+            GuiCommand::ShowMessage { title, text } => post(
+                &self.pages,
+                PageMessage::Command(PageCommand::ShowMessage { title, text }),
+            ),
+            GuiCommand::OpenSettings => {
+                post(&self.pages, PageMessage::Command(PageCommand::OpenSettings))
+            }
+            GuiCommand::OpenShellItemList(kind) => post(
+                &self.pages,
+                PageMessage::Command(PageCommand::OpenShellItemList(kind)),
+            ),
+        };
     }
 
-    /// Sends a message and wakes the GUI thread to drain it. Once the GUI
-    /// has ended, the message is dropped and the wake does nothing.
-    fn post(&self, message: GuiMessage) {
-        if self.sender.send(message).is_ok() {
-            ffi::wake_event_loop();
-        }
+    /// Posts a page's message.
+    fn post_page(&self, message: PageMessage) {
+        let _ = post(&self.pages, message);
     }
 }
 
@@ -179,7 +356,66 @@ impl fmt::Display for GuiError {
 
 impl std::error::Error for GuiError {}
 
-/// Runs the GUI on the calling thread, blocking until the event loop exits.
+/// The token of the GUI thread, made once per process: wxWidgets keeps one
+/// application in process-wide state and does not support starting again
+/// after it ends, so a second start fails.
+fn gui_thread() -> Result<GuiThread, GuiError> {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return Err(GuiError(
+            "the GUI has already run in this process".to_owned(),
+        ));
+    }
+    // SAFETY: the caller runs the event loop on this thread, so it is the
+    // GUI thread, and the check above makes it the only one.
+    Ok(unsafe { GuiThread::new() })
+}
+
+/// The strings of the hidden frame, the tray icon and a menu of `items`.
+/// The hidden main frame doubles as the dialog parent and the old app's
+/// single-instance rendezvous window, found by this title. It is never
+/// shown except around popups and never appears in the taskbar.
+fn shell_text(items: Vec<ffi::MenuItem>) -> ffi::ShellText {
+    ffi::ShellText {
+        title: verbatim_model::HIDDEN_FRAME_TITLE.to_owned(),
+        tooltip: verbatim_i18n::t!("tray-tooltip"),
+        items,
+    }
+}
+
+/// The exit-only menu's items: Exit alone (Dickson, 2026-12-10).
+fn exit_only_items() -> Vec<ffi::MenuItem> {
+    vec![exit_item()]
+}
+
+/// The old app's menu's items: Settings, then Exit, which the C++ layer
+/// puts a separator before.
+fn full_items() -> Vec<ffi::MenuItem> {
+    let settings = ffi::MenuItem {
+        choice: ffi::MenuChoice::Settings,
+        label: verbatim_i18n::t!("menu-settings"),
+    };
+    vec![settings, exit_item()]
+}
+
+/// The menu's Exit item.
+fn exit_item() -> ffi::MenuItem {
+    ffi::MenuItem {
+        choice: ffi::MenuChoice::Exit,
+        label: verbatim_i18n::t!("menu-exit"),
+    }
+}
+
+/// Runs the event loop over `core`, blocking until it ends.
+fn run_loop(core: &GuiCore, text: &ffi::ShellText) -> Result<(), GuiError> {
+    match core.gui.run_event_loop(core, text) {
+        -1 => Err(GuiError("wxWidgets could not start".to_owned())),
+        _ => Ok(()),
+    }
+}
+
+/// Runs the old app's GUI on the calling thread, blocking until the event
+/// loop exits.
 ///
 /// The app calls this from the process main thread. Once the hidden main frame
 /// and tray icon exist, `on_ready` is invoked with a [`GuiHandle`] so the app
@@ -190,10 +426,6 @@ impl std::error::Error for GuiError {}
 /// `theme_host` its Theme page, and `terminal_host` its Terminal page;
 /// `shell_host` enumerates the shell's items for the tray and taskbar list
 /// dialogs; `events` carries [`GuiEvent`]s out to the app.
-///
-/// The GUI runs at most once per process: wxWidgets keeps one application
-/// in process-wide state and does not support starting again after it
-/// ends, so a second call fails.
 ///
 /// # Errors
 ///
@@ -207,96 +439,67 @@ pub fn run_gui(
     events: Sender<GuiEvent>,
     on_ready: impl FnOnce(GuiHandle) + Send + 'static,
 ) -> Result<(), GuiError> {
-    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
-        return Err(GuiError(
-            "the GUI has already run in this process".to_owned(),
-        ));
-    }
-    // SAFETY: this thread runs the event loop below, so it is the GUI
-    // thread, and the check above makes it the only one.
-    let gui = unsafe { GuiThread::new() };
+    let gui = gui_thread()?;
     let (sender, receiver) = unbounded();
+    let (pages_sender, pages_receiver) = unbounded();
+    let handle = GuiHandle {
+        sender,
+        pages: pages_sender,
+    };
     // The synth thread's answers come to this thread, which snaps a
     // control the driver refused or clamped back to the driver's value.
-    let answers = GuiHandle {
-        sender: sender.clone(),
-    };
+    let answers = handle.clone();
     settings_host.answer_to(Box::new(move |answer| {
-        answers.post(GuiMessage::SettingsAnswered(answer));
+        answers.post_page(PageMessage::SettingsAnswered(answer));
     }));
+    let hosts = Hosts {
+        settings: settings_host,
+        theme: theme_host,
+        terminal: terminal_host,
+        shell: shell_host,
+    };
+    let pages = Pages::new(
+        gui,
+        hosts,
+        events,
+        (handle, pages_receiver),
+        Box::new(on_ready),
+    );
     let core = GuiCore {
         gui,
-        host: settings_host,
-        theme_host,
-        theme: RefCell::new(None),
-        terminal_host,
-        terminal: RefCell::new(None),
-        shell_host,
-        events,
-        handle: GuiHandle { sender },
         receiver,
-        on_ready: RefCell::new(Some(Box::new(on_ready))),
+        menu: Menu::Full(Box::new(pages)),
         lifecycle: RefCell::new(Lifecycle::new()),
-        speech: RefCell::new(SpeechControls::default()),
-        switching: std::cell::Cell::new(false),
-        list_buttons: RefCell::new(None),
     };
-    // The hidden main frame doubles as the dialog parent and the
-    // single-instance rendezvous window, found by this title. It is never
-    // shown except around popups and never appears in the taskbar.
-    let text = ffi::ShellText {
-        title: verbatim_model::HIDDEN_FRAME_TITLE.to_owned(),
-        tooltip: verbatim_i18n::t!("tray-tooltip"),
-        settings_item: verbatim_i18n::t!("menu-settings"),
-        exit_item: verbatim_i18n::t!("menu-exit"),
-    };
-    match gui.run_event_loop(&core, &text) {
-        -1 => Err(GuiError("wxWidgets could not start".to_owned())),
-        _ => Ok(()),
-    }
+    run_loop(&core, &shell_text(full_items()))
 }
 
-/// The callback `run_gui` hands the GUI handle to once the GUI is up.
-type OnReady = Box<dyn FnOnce(GuiHandle) + Send>;
+/// Which menu the GUI shows, set once at its start.
+enum Menu {
+    /// The old app's: Settings and Exit, with the settings pages.
+    Full(Box<Pages>),
+    /// The rewrite's: Exit alone, which calls this.
+    ExitOnly(Quit),
+}
 
 /// The GUI's Rust half: the state behind the widgets, and the methods the
-/// C++ layer calls when the user acts.
+/// C++ layer calls when the user acts on the menu, the tray icon or the
+/// frame.
 ///
-/// It lives on `run_gui`'s stack for the whole event loop and is used only
-/// on the GUI thread. Every method takes `&self`, because a call into C++
-/// can run a nested event loop that calls back in; for the same reason no
-/// `RefCell` borrow is ever held across a call into C++.
+/// It lives on the stack of the call that runs the loop for the whole event
+/// loop and is used only on the GUI thread. Every method takes `&self`,
+/// because a call into C++ can run a nested event loop that calls back in;
+/// for the same reason no `RefCell` borrow is ever held across a call into
+/// C++.
 pub(crate) struct GuiCore {
     /// The GUI thread's token, through which every call into C++ goes; it
     /// also keeps `GuiCore` from leaving the GUI thread.
     gui: GuiThread,
-    host: Arc<dyn SpeechSettingsHost>,
-    /// What the Theme page reads and changes.
-    theme_host: Arc<dyn ThemeHost>,
-    /// The Theme page's state while the settings dialog is open and the
-    /// page has been shown.
-    theme: RefCell<Option<ThemePanel>>,
-    /// What the Terminal page reads and changes.
-    terminal_host: Arc<dyn TerminalHost>,
-    /// The Terminal page's state while the settings dialog is open and the
-    /// page has been shown.
-    terminal: RefCell<Option<TerminalPanel>>,
-    /// What enumerates the shell's items for the list dialogs.
-    shell_host: Arc<dyn ShellItemsHost>,
-    events: Sender<GuiEvent>,
-    /// The GUI's own handle, for work it hands to other threads.
-    handle: GuiHandle,
-    /// The GUI's end of its channel.
+    /// The GUI's end of the channel both menus have.
     receiver: Receiver<GuiMessage>,
-    on_ready: RefCell<Option<OnReady>>,
+    /// Which menu, with what only it holds.
+    menu: Menu,
     lifecycle: RefCell<Lifecycle>,
-    /// The Speech page's current controls.
-    speech: RefCell<SpeechControls>,
-    /// Whether a synthesizer switch is under way.
-    switching: std::cell::Cell<bool>,
-    /// The open list dialog's button callbacks.
-    list_buttons: RefCell<Option<ListDialogButtons>>,
 }
 
 /// Where a native modal box is in its life.
@@ -351,18 +554,26 @@ fn native_modal_returned(
 }
 
 impl GuiCore {
-    /// The frame, tray icon, and menu exist: marks the frame and hands the
-    /// app its handle.
-    fn ready(&self) {
+    /// The frame, tray icon, and menu exist: marks the frame, hands the old
+    /// app its handle, and wakes the loop, so that its first drain, of
+    /// whatever was posted before the GUI ran, runs from the main loop
+    /// once it runs, never inside wxWidgets' start, where a shutdown would
+    /// find no main loop to end.
+    fn ready(&self, tray_icon: bool) {
         // Mark the frame so every outpost can recognize and suppress
         // announcing it (decision D9); see `hidden_frame`'s module doc.
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
             hidden_frame::mark(hwnd);
         }
-        let on_ready = self.on_ready.borrow_mut().take();
-        if let Some(on_ready) = on_ready {
-            on_ready(self.handle.clone());
+        if tray_icon {
+            tracing::info!("Verbatim's frame, tray icon and menu are up");
+        } else {
+            tracing::warn!("the tray icon could not be added; the menu still opens by its gesture");
         }
+        if let Menu::Full(pages) = &self.menu {
+            pages.ready();
+        }
+        ffi::wake_event_loop();
     }
 
     /// A native modal box titled `title` is about to show
@@ -389,48 +600,92 @@ impl GuiCore {
         self.post_popup(after);
     }
 
-    /// Acts on every message waiting in the channel.
+    /// Acts on every message waiting in the GUI's channels: the one both
+    /// menus have first, so that a shutdown is carried out before any page
+    /// command posted beside it, which the shut-down GUI then ignores; then
+    /// the old app's pages'. The two keep no order between them otherwise.
     fn drain(&self) {
-        while let Ok(message) = self.receiver.try_recv() {
-            match message {
-                GuiMessage::Command(command) => self.dispatch(command),
-                GuiMessage::ShellItems(kind, items) => self.present_shell_items(kind, items),
-                GuiMessage::SynthesizerSwitched(name, outcome) => {
-                    self.synthesizer_switched(&name, &outcome);
+        loop {
+            match self.receiver.try_recv() {
+                Ok(GuiMessage::ShowMenu(at)) => {
+                    self.show_menu(at);
+                    continue;
                 }
-                GuiMessage::SettingsAnswered(answer) => self.settings_answered(&answer),
+                Ok(GuiMessage::Shutdown(token)) => {
+                    self.shut_down();
+                    drop(token);
+                    continue;
+                }
+                // Nothing waits, or every handle has gone: the pages'
+                // channel is next.
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
+            }
+            match &self.menu {
+                Menu::Full(pages) => match pages.next() {
+                    Some(message) => self.page_message(pages, message),
+                    None => break,
+                },
+                Menu::ExitOnly(_) => break,
             }
         }
     }
 
-    /// Acts on one command.
-    fn dispatch(&self, command: GuiCommand) {
-        match command {
-            GuiCommand::ShowMenu => self.show_menu(),
-            GuiCommand::OpenSettings => self.open_settings(),
-            GuiCommand::OpenShellItemList(kind) => self.open_shell_item_list(kind),
-            GuiCommand::Shutdown => self.shut_down(),
-            GuiCommand::ShowMessage { title, text } => {
+    /// The old app's pages, which only the dialogs `Menu::Full` opens call
+    /// back into, so the exit-only GUI reaching here is a logic bug that
+    /// must not leave Verbatim running, as cxx aborts on a panic.
+    fn pages(&self) -> &Pages {
+        match &self.menu {
+            Menu::Full(pages) => pages,
+            Menu::ExitOnly(_) => {
+                tracing::error!(target: DEFECT_TARGET, "a page was called in the exit-only GUI, which opens none");
+                std::process::abort()
+            }
+        }
+    }
+
+    /// Acts on one message of the old app's pages' channel.
+    fn page_message(&self, pages: &Pages, message: PageMessage) {
+        match message {
+            PageMessage::Command(PageCommand::OpenSettings) => self.open_settings(pages),
+            PageMessage::Command(PageCommand::OpenShellItemList(kind)) => {
+                self.open_shell_item_list(pages, kind);
+            }
+            PageMessage::Command(PageCommand::ShowMessage { title, text }) => {
                 self.pre_popup();
                 // The box counts itself as it shows, and its return hides
                 // the frame when nothing needs it (`native_modal_returned`).
                 self.gui.show_message(&title, &text);
             }
+            PageMessage::ShellItems(kind, items) => self.present_shell_items(pages, kind, items),
+            PageMessage::SynthesizerSwitched(name, outcome) => {
+                pages.synthesizer_switched(&name, &outcome);
+            }
+            PageMessage::SettingsAnswered(answer) => pages.settings_answered(&answer),
         }
     }
 
+    /// Either button on the tray icon pops the menu at the pointer, as
+    /// NVDA binds both to `onActivate` (`gui/__init__.py` 752 to 753).
     fn tray_clicked(&self) {
-        self.show_menu();
+        self.show_menu(Placement::Pointer);
     }
 
     fn menu_chosen(&self, choice: ffi::MenuChoice) {
-        match choice {
-            ffi::MenuChoice::Settings => self.open_settings(),
-            ffi::MenuChoice::Exit => {
+        match (choice, &self.menu) {
+            (ffi::MenuChoice::Exit, Menu::Full(pages)) => {
                 let exit = self.lifecycle.borrow().request_exit();
-                exit_chosen(exit, self);
+                exit_chosen(exit, &FullMenu { core: self, pages });
             }
-            _ => {}
+            (ffi::MenuChoice::Exit, Menu::ExitOnly(quit)) => {
+                let exit = self.lifecycle.borrow().request_exit();
+                exit_only_chosen(exit, quit);
+            }
+            (ffi::MenuChoice::Settings, Menu::Full(pages)) => self.open_settings(pages),
+            // The exit-only menu has no Settings item, and the C++ layer
+            // makes no other choice; `cxx` requires the arm.
+            (choice, _) => {
+                tracing::error!(target: DEFECT_TARGET, ?choice, "a choice the menu does not hold");
+            }
         }
     }
 
@@ -474,30 +729,28 @@ impl GuiCore {
         }
     }
 
-    /// Pops the Verbatim menu at screen centre.
-    fn show_menu(&self) {
+    /// Pops the Verbatim menu as `at` says, NVDA's `onActivate` between
+    /// `prePopup` and `postPopup` (`gui/__init__.py` 763 to 775).
+    fn show_menu(&self, at: Placement) {
         let pop = self.lifecycle.borrow_mut().request_menu();
         if !pop {
             return;
         }
-        let at = self.gui.centre_frame();
-        let (x, y) = (at.x, at.y);
         self.pre_popup();
         // The menu's nested loop dispatches the chosen item (which may open
         // settings) before this returns. Its start is logged, and how long
         // it was held, so a menu that reaches the outposts late can be told
         // from one the GUI showed late.
-        tracing::debug!(x, y, "popping the Verbatim menu");
-        let popped = std::time::Instant::now();
-        let shown = self.gui.popup_menu();
+        tracing::debug!(?at, "popping the Verbatim menu");
+        let popped = Instant::now();
+        let shown = self.gui.pop_menu(at.pop_at());
         // Info, not debug: whether the popup actually showed is the first
         // fact needed when diagnosing a menu that opened silently or not at
         // all, and it fires only on an explicit user gesture, so it cannot
         // flood the log.
         tracing::info!(
             shown,
-            x,
-            y,
+            ?at,
             held_ms = popped.elapsed().as_secs_f64() * 1_000.0,
             "popped the Verbatim menu"
         );
@@ -506,11 +759,11 @@ impl GuiCore {
     }
 
     /// Opens the settings dialog, or focuses the existing one.
-    fn open_settings(&self) {
+    fn open_settings(&self, pages: &Pages) {
         let action = self.lifecycle.borrow_mut().request_settings();
         match action {
             OpenSettings::Ignore => {}
-            OpenSettings::Blocked => refuse(self),
+            OpenSettings::Blocked => refuse(&FullMenu { core: self, pages }),
             OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Settings),
             OpenSettings::Create => {
                 // Take the foreground before the dialog exists, so the
@@ -524,10 +777,10 @@ impl GuiCore {
 
     /// Opens the shell item list dialog for `kind`: focuses the existing
     /// one when open, otherwise asks the [`ShellItemsHost`] for the items,
-    /// whose outcome comes back through the GUI's channel. The GUI thread
+    /// whose outcome comes back through the pages' channel. The GUI thread
     /// never blocks on the shell (see [`shell_items`]' module
     /// documentation).
-    fn open_shell_item_list(&self, kind: ShellItemKind) {
+    fn open_shell_item_list(&self, pages: &Pages, kind: ShellItemKind) {
         let action = self.lifecycle.borrow_mut().request_shell_list();
         match action {
             OpenShellList::Ignore => {
@@ -535,11 +788,11 @@ impl GuiCore {
             }
             OpenShellList::FocusExisting => self.focus_foreground(ffi::DialogKind::ShellList),
             OpenShellList::Enumerate => {
-                let handle = self.handle.clone();
-                self.shell_host.request(
+                let handle = pages.handle.clone();
+                pages.shell_host.request(
                     kind,
                     ShellAsk::Items(verbatim_model::protocol::Responder::new(move |items| {
-                        handle.post(GuiMessage::ShellItems(kind, items));
+                        handle.post_page(PageMessage::ShellItems(kind, items));
                     })),
                 );
             }
@@ -549,7 +802,12 @@ impl GuiCore {
     /// Presents an enumeration outcome when the lifecycle says to. A failed
     /// or timed-out enumeration (already logged by the worker) presents
     /// nothing.
-    fn present_shell_items(&self, kind: ShellItemKind, items: Option<Vec<shell_items::ShellItem>>) {
+    fn present_shell_items(
+        &self,
+        pages: &Pages,
+        kind: ShellItemKind,
+        items: Option<Vec<shell_items::ShellItem>>,
+    ) {
         let present = self
             .lifecycle
             .borrow_mut()
@@ -557,7 +815,7 @@ impl GuiCore {
         let (true, Some(items)) = (present, items) else {
             return;
         };
-        let events = self.events.clone();
+        let events = pages.events.clone();
         let missed: tray_list::OnMissed = Arc::new(move |name, why| {
             let _ = events.send(match why {
                 tray_list::Missed::Gone => GuiEvent::ShellItemGone(name),
@@ -566,8 +824,8 @@ impl GuiCore {
             });
         });
         let (model, buttons) =
-            tray_list::shell_list_dialog(kind, items, &self.shell_host, &missed).split();
-        *self.list_buttons.borrow_mut() = Some(buttons);
+            tray_list::shell_list_dialog(kind, items, &pages.shell_host, &missed).split();
+        *pages.list_buttons.borrow_mut() = Some(buttons);
         // Same discipline as settings: take the foreground before the
         // dialog exists, so the process already owns it when the dialog
         // asks.
@@ -590,294 +848,35 @@ impl GuiCore {
     /// loop.
     fn shut_down(&self) {
         self.lifecycle.borrow_mut().shut_down();
-        self.list_buttons.borrow_mut().take();
+        if let Menu::Full(pages) = &self.menu {
+            pages.list_buttons.borrow_mut().take();
+        }
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
             hidden_frame::unmark(hwnd);
         }
         self.gui.shut_down();
     }
 
+    /// A dialog closed: only the old app's GUI opens one.
     fn dialog_closed(&self, dialog: ffi::DialogKind) {
         let which = match dialog {
             ffi::DialogKind::Settings => {
-                self.theme.borrow_mut().take();
-                self.terminal.borrow_mut().take();
+                if let Menu::Full(pages) = &self.menu {
+                    pages.theme.borrow_mut().take();
+                    pages.terminal.borrow_mut().take();
+                }
                 lifecycle::Dialog::Settings
             }
             ffi::DialogKind::ShellList => {
-                self.list_buttons.borrow_mut().take();
+                if let Menu::Full(pages) = &self.menu {
+                    pages.list_buttons.borrow_mut().take();
+                }
                 lifecycle::Dialog::ShellList
             }
             _ => return,
         };
         let after = self.lifecycle.borrow_mut().closed(which);
         self.post_popup(after);
-    }
-
-    fn speech_page(&self) -> ffi::SpeechPage {
-        self.speech.borrow_mut().rebuild(self.host.as_ref())
-    }
-
-    /// Applies a change to one of the Speech page's controls live.
-    fn apply_change(&self, generation: u32, control: usize, change: ControlChange) {
-        let setting = self
-            .speech
-            .borrow()
-            .setting_for(generation, control, change);
-        if let Some((id, value)) = setting {
-            self.set_setting(&id, value);
-        }
-    }
-
-    /// Sends a change, numbered, and keeps it as outstanding until the
-    /// synth thread answers it.
-    fn set_setting(&self, id: &SettingId, value: SettingValue) {
-        let change = self.speech.borrow_mut().sent(id, &value);
-        if let Err(error) = self.host.set_setting(id, value, change) {
-            self.speech.borrow_mut().unsent(change);
-            tracing::warn!(%error, setting = %id, "could not apply a setting");
-        }
-    }
-
-    /// The synth thread answered: each control whose change it answered
-    /// and whose value the driver refused or clamped snaps back to the
-    /// driver's value (`books/dev/src/explanation/design/ownership.md`).
-    fn settings_answered(&self, answer: &verbatim_speech::SettingsAnswer) {
-        let snaps = self.speech.borrow_mut().answered(answer);
-        for snap in snaps {
-            self.gui
-                .set_speech_control(snap.generation, snap.control, snap.value);
-        }
-    }
-
-    fn slider_changed(&self, generation: u32, control: usize, value: i32) {
-        self.apply_change(generation, control, ControlChange::Number(value));
-    }
-
-    fn choice_changed(&self, generation: u32, control: usize, option: usize) {
-        self.apply_change(generation, control, ControlChange::Option(option));
-    }
-
-    fn toggle_changed(&self, generation: u32, control: usize, checked: bool) {
-        self.apply_change(generation, control, ControlChange::Toggle(checked));
-    }
-
-    /// OK or Apply. A theme that could not be saved is reported in a
-    /// message box over the dialog, which stays open with its changes.
-    fn commit_settings(&self) -> ffi::SettingsCommit {
-        if let Err(error) = self.host.commit() {
-            tracing::warn!(%error, "could not save the settings");
-        }
-        let mut commit = ffi::SettingsCommit {
-            error: String::new(),
-            error_title: String::new(),
-        };
-        if let Some(theme) = self.theme.borrow_mut().as_mut()
-            && let Err(failures) = theme.apply()
-        {
-            tracing::warn!(failures, "could not save the theme settings");
-            commit = ffi::SettingsCommit {
-                error: failures,
-                error_title: theme.error_title(),
-            };
-        }
-        if let Some(terminal) = self.terminal.borrow().as_ref() {
-            terminal.apply();
-        }
-        commit
-    }
-
-    fn revert_settings(&self) {
-        self.host.revert();
-        if let Some(theme) = self.theme.borrow_mut().as_mut() {
-            theme.cancel();
-        }
-    }
-
-    /// Runs `act` on the Theme page's state, opening it from the
-    /// configuration the first time the page is used.
-    fn with_theme<R>(&self, act: impl FnOnce(&mut ThemePanel) -> R) -> R {
-        let mut theme = self.theme.borrow_mut();
-        let panel = theme.get_or_insert_with(|| ThemePanel::open(Arc::clone(&self.theme_host)));
-        act(panel)
-    }
-
-    fn theme_page(&self) -> ffi::ThemePage {
-        self.with_theme(|theme| theme.page())
-    }
-
-    fn theme_tree(&self) -> Vec<ffi::ThemeTreeCategory> {
-        self.with_theme(|theme| theme.tree())
-    }
-
-    fn indication_controls(&self) -> ffi::IndicationControls {
-        self.with_theme(ThemePanel::controls)
-    }
-
-    fn theme_chosen(&self, index: usize) {
-        self.with_theme(|theme| theme.choose(index));
-    }
-
-    fn theme_filter_changed(&self, text: &str) {
-        self.with_theme(|theme| theme.set_filter(text));
-    }
-
-    fn indication_selected(&self, indication: i64) {
-        let index = usize::try_from(indication).ok();
-        self.with_theme(|theme| theme.select(index));
-    }
-
-    fn report_changed(&self, option: usize) -> ffi::ThemeEdit {
-        self.with_theme(|theme| theme.set_report(option))
-    }
-
-    fn sound_changed(&self, option: usize) -> ffi::ThemeEdit {
-        self.with_theme(|theme| theme.set_sound(option))
-    }
-
-    fn sound_browsed(&self, path: &str) -> ffi::ThemeEdit {
-        self.with_theme(|theme| theme.add_sound(std::path::Path::new(path)))
-    }
-
-    fn words_changed(&self, text: &str) -> ffi::ThemeEdit {
-        self.with_theme(|theme| theme.set_words(text))
-    }
-
-    fn voice_changed(&self, option: usize) -> ffi::ThemeEdit {
-        self.with_theme(|theme| theme.set_voice(option))
-    }
-
-    fn reset_indication(&self) -> ffi::ThemeEdit {
-        self.with_theme(ThemePanel::reset)
-    }
-
-    fn theme_named(&self, name: &str, accepted: bool) -> ffi::ThemeEdit {
-        self.with_theme(|theme| theme.named(name, accepted))
-    }
-
-    fn preview_indication(&self) {
-        self.with_theme(|theme| theme.preview());
-    }
-
-    fn play_indication_sound(&self) {
-        self.with_theme(|theme| theme.play_sound());
-    }
-
-    fn volume_changed(&self, volume: i32) {
-        self.with_theme(|theme| theme.set_volume(volume));
-    }
-
-    fn say_all_changed(&self, checked: bool) {
-        self.with_theme(|theme| theme.set_say_all(checked));
-    }
-
-    fn speak_sounded_changed(&self, checked: bool) {
-        self.with_theme(|theme| theme.set_speak_sounded(checked));
-    }
-
-    fn new_theme(&self, name: &str) -> String {
-        self.with_theme(|theme| theme.new_theme(name))
-    }
-
-    fn rename_theme(&self, name: &str) -> String {
-        self.with_theme(|theme| theme.rename(name))
-    }
-
-    fn import_theme(&self, path: &str) -> String {
-        self.with_theme(|theme| theme.import(std::path::Path::new(path)))
-    }
-
-    fn export_theme(&self, path: &str) -> String {
-        self.with_theme(|theme| theme.export(std::path::Path::new(path)))
-    }
-
-    fn remove_theme(&self) -> String {
-        self.with_theme(ThemePanel::remove)
-    }
-
-    /// Runs `act` on the Terminal page's state, opening it from the reader
-    /// settings as they are now the first time the page is used.
-    fn with_terminal<R>(&self, act: impl FnOnce(&mut TerminalPanel) -> R) -> R {
-        let mut terminal = self.terminal.borrow_mut();
-        let panel =
-            terminal.get_or_insert_with(|| TerminalPanel::open(Arc::clone(&self.terminal_host)));
-        act(panel)
-    }
-
-    fn terminal_page(&self) -> ffi::TerminalPage {
-        self.with_terminal(|terminal| terminal.page())
-    }
-
-    fn terminal_report_output_changed(&self, checked: bool) {
-        self.with_terminal(|terminal| terminal.set_report_output(checked));
-    }
-
-    fn terminal_full_lines_changed(&self, value: i32) {
-        self.with_terminal(|terminal| terminal.set_full_lines(value));
-    }
-
-    fn terminal_last_lines_changed(&self, value: i32) {
-        self.with_terminal(|terminal| terminal.set_last_lines(value));
-    }
-
-    fn terminal_speak_passwords_changed(&self, checked: bool) {
-        self.with_terminal(|terminal| terminal.set_speak_passwords(checked));
-    }
-
-    fn synthesizer_picker(&self) -> ffi::SynthesizerPicker {
-        settings::synthesizer_picker(self.host.as_ref())
-    }
-
-    /// Starts the switch to the synthesizer at `index`, without waiting
-    /// for it: the GUI thread never waits on a synthesizer. Its outcome
-    /// comes back through the channel ([`GuiMessage::SynthesizerSwitched`]).
-    fn choose_synthesizer(&self, index: usize) -> ffi::SynthesizerChoice {
-        if self.switching.get() {
-            return ffi::SynthesizerChoice::Busy;
-        }
-        let synthesizers = self.host.synthesizers();
-        let active = self.host.active_synthesizer().id;
-        let Some(chosen) = settings::synthesizer_to_switch_to(&synthesizers, &active, index) else {
-            return ffi::SynthesizerChoice::Unchanged;
-        };
-        let name = synthesizers
-            .iter()
-            .find(|synthesizer| synthesizer.id == chosen)
-            .map_or_else(
-                || chosen.0.clone(),
-                |synthesizer| synthesizer.display_name.clone(),
-            );
-        self.switching.set(true);
-        let handle = self.handle.clone();
-        self.host.switch_synthesizer(
-            &chosen,
-            verbatim_speech::switch_done(move |outcome| {
-                handle.post(GuiMessage::SynthesizerSwitched(name, outcome));
-            }),
-        );
-        ffi::SynthesizerChoice::Switching
-    }
-
-    /// A synthesizer switch has ended: the C++ layer rebuilds the Speech
-    /// page and closes the Select Synthesizer dialog, or shows why it
-    /// failed.
-    fn synthesizer_switched(&self, name: &str, outcome: &Result<(), verbatim_speech::SynthError>) {
-        self.switching.set(false);
-        if let Err(error) = outcome {
-            tracing::warn!(%error, synthesizer = name, "failed to switch synthesizer; keeping the current one");
-        }
-        let outcome = settings::switch_outcome(name, outcome);
-        self.gui.synthesizer_switched(&outcome);
-    }
-
-    fn list_button(&self, button: usize, item: usize) -> bool {
-        // The callback is taken out of the borrow before it runs.
-        let callback = self
-            .list_buttons
-            .borrow()
-            .as_ref()
-            .and_then(|buttons| buttons.callback(button));
-        callback.is_some_and(|callback| callback(item) == ButtonVerdict::Close)
     }
 }
 
@@ -938,8 +937,9 @@ fn next_category(current: usize, count: usize, forward: bool) -> usize {
     plan::cycle_index(current, count, forward)
 }
 
-/// What the GUI does when it acts on a refusal or the menu's Exit; the
-/// GUI's own core, or a test's recorder of the order.
+/// What the old app's GUI does when it acts on a refusal or the menu's
+/// Exit; the GUI's own core with its pages, or a test's recorder of the
+/// order.
 trait Act {
     /// Raises every message box up and focuses the newest.
     fn focus_message_boxes(&self);
@@ -947,15 +947,22 @@ trait Act {
     fn raise(&self, event: GuiEvent);
 }
 
-impl Act for GuiCore {
+/// The old app's GUI: its core and its pages.
+struct FullMenu<'a> {
+    core: &'a GuiCore,
+    pages: &'a Pages,
+}
+
+impl Act for FullMenu<'_> {
     fn focus_message_boxes(&self) {
-        if let Some(newest) = foreground::hwnd_of(self.gui.raise_message_boxes()) {
-            foreground::force_foreground(self.gui, newest);
+        let gui = self.core.gui;
+        if let Some(newest) = foreground::hwnd_of(gui.raise_message_boxes()) {
+            foreground::force_foreground(gui, newest);
         }
     }
 
     fn raise(&self, event: GuiEvent) {
-        let _ = self.events.send(event);
+        self.pages.raise(event);
     }
 }
 
@@ -967,11 +974,22 @@ fn refuse(gui: &impl Act) {
     gui.raise(GuiEvent::BlockedByMessageBox);
 }
 
-/// Carries out the menu's Exit as the lifecycle decided it.
+/// Carries out the full menu's Exit as the lifecycle decided it.
 fn exit_chosen(exit: Exit, gui: &impl Act) {
     match exit {
         Exit::Quit => gui.raise(GuiEvent::QuitRequested),
         Exit::Blocked => refuse(gui),
+    }
+}
+
+/// Carries out the exit-only menu's Exit as the lifecycle decided it: the
+/// quit is posted. That GUI shows no modal box, so a refusal is a defect.
+fn exit_only_chosen(exit: Exit, quit: &dyn Fn()) {
+    match exit {
+        Exit::Quit => quit(),
+        Exit::Blocked => {
+            tracing::error!(target: DEFECT_TARGET, "Exit was refused under a modal box in a GUI that shows none");
+        }
     }
 }
 
@@ -982,7 +1000,8 @@ mod tests {
     use std::fmt::Write as _;
 
     /// Keeps each event logged while it is the thread's subscriber, as its
-    /// message and fields, `name=value`, in order.
+    /// message and fields, `name=value`, in order, a defect's after
+    /// `defect: `.
     #[derive(Default)]
     struct Lines(std::sync::Mutex<Vec<String>>);
 
@@ -1011,6 +1030,9 @@ mod tests {
         fn event(&self, event: &tracing::Event<'_>) {
             let mut line = Line(String::new());
             event.record(&mut line);
+            if event.metadata().target() == DEFECT_TARGET {
+                line.0.insert_str(0, "defect: ");
+            }
             self.0.lock().expect("the lines").push(line.0);
         }
         fn enter(&self, _: &tracing::span::Id) {}
@@ -1126,5 +1148,71 @@ mod tests {
             native_modal_returned(&lifecycle, outer, "Synthesizer Error", 2_000),
             Frame::Hide
         );
+    }
+
+    /// Exit under the exit-only menu, allowed, calls the quit once, and
+    /// raises no event, since that GUI has no channel for one.
+    #[test]
+    fn exit_under_the_exit_only_menu_posts_the_quit() {
+        let quits = std::cell::Cell::new(0);
+        exit_only_chosen(Lifecycle::new().request_exit(), &|| {
+            quits.set(quits.get() + 1);
+        });
+        assert_eq!(quits.get(), 1);
+    }
+
+    /// A refused Exit under the exit-only menu, which shows no box, posts
+    /// no quit and is logged as a defect.
+    #[test]
+    fn a_blocked_exit_under_the_exit_only_menu_is_a_defect() {
+        let lifecycle = Lifecycle::new();
+        let _shown = lifecycle.message_box_shown();
+        let quits = std::cell::Cell::new(0);
+        let lines = std::sync::Arc::new(Lines::default());
+        tracing::subscriber::with_default(std::sync::Arc::clone(&lines), || {
+            exit_only_chosen(lifecycle.request_exit(), &|| quits.set(quits.get() + 1));
+        });
+        assert_eq!(quits.get(), 0);
+        assert_eq!(
+            *lines.0.lock().expect("the lines"),
+            ["defect: Exit was refused under a modal box in a GUI that shows none"]
+        );
+    }
+
+    /// The full menu's allowed Exit raises `QuitRequested`, as the old app
+    /// takes it.
+    #[test]
+    fn exit_under_the_full_menu_raises_quit_requested() {
+        let acts = Acts::default();
+        exit_chosen(Lifecycle::new().request_exit(), &acts);
+        assert_eq!(*acts.0.borrow(), ["QuitRequested"]);
+    }
+
+    /// The exit-only menu holds Exit alone; the full menu Settings, then
+    /// Exit.
+    #[test]
+    fn the_exit_only_menu_holds_exit_alone() {
+        let choices = |items: Vec<ffi::MenuItem>| -> Vec<ffi::MenuChoice> {
+            items.into_iter().map(|item| item.choice).collect()
+        };
+        assert_eq!(choices(exit_only_items()), [ffi::MenuChoice::Exit]);
+        assert_eq!(
+            choices(full_items()),
+            [ffi::MenuChoice::Settings, ffi::MenuChoice::Exit]
+        );
+    }
+
+    /// Once the loop has returned and dropped its channel, a show is
+    /// `Ended` and an end is `Gone` at once; while it holds its channel and
+    /// has not run, an end waits to its deadline.
+    #[test]
+    fn a_menu_handle_after_its_loop_has_gone_is_answered_at_once() {
+        let (handle, menu_loop) = menu();
+        let ending = handle.end();
+        assert_eq!(ending.wait(Instant::now()), Ended::TimedOut);
+        drop(menu_loop);
+        assert_eq!(handle.show(Placement::Pointer), Posted::Ended);
+        // A deadline already passed: only an end already known is `Gone`.
+        assert_eq!(handle.end().wait(Instant::now()), Ended::Gone);
     }
 }

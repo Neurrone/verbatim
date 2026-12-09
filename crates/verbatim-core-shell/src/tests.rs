@@ -45,6 +45,40 @@ pub(crate) fn defects_logged(run: impl FnOnce()) -> usize {
     count.load(Ordering::Relaxed)
 }
 
+/// The messages of the events `run` logs on the defect target, in order.
+pub(crate) fn defect_lines(run: impl FnOnce()) -> Vec<String> {
+    use std::sync::Mutex;
+    use tracing_subscriber::layer::SubscriberExt;
+    /// Keeps the message of each event logged on the defect target.
+    struct Lines(Arc<Mutex<Vec<String>>>);
+    /// An event's message.
+    struct Message(String);
+    impl tracing::field::Visit for Message {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            if field.name() == "message" {
+                self.0 = format!("{value:?}");
+            }
+        }
+    }
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Lines {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == verbatim_model::DEFECT_TARGET {
+                let mut message = Message(String::new());
+                event.record(&mut message);
+                self.0.lock().expect("the lines").push(message.0);
+            }
+        }
+    }
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let subscriber = tracing_subscriber::registry().with(Lines(Arc::clone(&lines)));
+    tracing::subscriber::with_default(subscriber, run);
+    lines.lock().expect("the lines").clone()
+}
+
 /// What the stand-in shell saw, in order.
 #[derive(Debug, PartialEq, Eq)]
 enum Seen {
@@ -98,7 +132,8 @@ impl Shell for Recording {
             | Effect::OutpostEnded(..)
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
-            | Effect::Exit) => format!("{other:?}")
+            | Effect::ShowMenu
+            | Effect::Exit(_)) => format!("{other:?}")
                 .chars()
                 .take_while(|c| c.is_alphanumeric())
                 .collect(),
@@ -223,6 +258,7 @@ fn an_inline_result_is_stepped_after_its_list() {
             | Input::SpeechProgress(_)
             | Input::HarnessKey(_)
             | Input::Control(_)
+            | Input::Quit(_)
             | Input::Probe(_) => Vec::new(),
         },
         taken: Vec::new(),

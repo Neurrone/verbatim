@@ -606,10 +606,25 @@ what was outstanding (`Outstanding`). An idle waiter is answered by
 `Effect::AnswerAfterSpeech`, which the shell gives once speech has taken
 everything said before it; a not-idle one by `Effect::Answer`.
 
-`ControlInput::Quit` moves Core's lifetime to quitting, once: every child
-not launching is closed, none is run again, and the same step ends with
-`Effect::SendKeys` of the key line's exit (`KeyLine::exit`, the release
-of each key it holds down) and then `Effect::Exit`. Core does not wait
+`Input::Quit(Leaving)` moves Core's lifetime to quitting, once, from any
+of its four sources: the control plane's `Quit`, the menu's Exit and the
+guardian's `stop_quit` give `Leaving::Quit`, and its `stop_replaced`, a
+new launch's, `Leaving::Replaced`. Every child not launching is closed,
+none is run again, and the same step ends with `Effect::SendKeys` of the
+key line's exit (`KeyLine::exit`, the release of each key it holds down)
+and then, for a quit, `Effect::StopAllSpeech` and
+`Effect::Exit(Leaving::Quit)`, NVDA's cut before its exit sound
+(`core.py` 1138 to 1145), or for a replacement `Effect::Exit(Leaving::Replaced)`,
+since the new launch plays its own start sound (`docs/parity/system.md`,
+"Replacing a running instance"). The records of the quit (`Lifetime`, `quit`,
+`exit_rule`) are in `machinery/reducer.rs`. A second quit does nothing.
+The shell carries the exit out (verbatim-core-shell, "The effects").
+
+Verbatim+V (`kb:v+verbatim`, `features::gui::SHOW_GUI`, NVDA's
+`script_showGui`) runs the `gui` feature's one global command, whose job
+gives `Effect::ShowMenu` through `Cx::show_menu`; under input help it is
+described, not run. The shell pops the menu at the desktop's centre.
+Core does not wait
 for its children's exits: a launching child's pipe closes with Core's
 process, and the guardian waits out the generation
 ([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md),

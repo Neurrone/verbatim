@@ -111,38 +111,33 @@ pub trait Shell {
     fn take<D: Steps>(&mut self, woken: Self::Woken, reducer: &D) -> Taken;
 }
 
-/// What a thing a wait brought comes to: inputs to step, or another
-/// thread's panic, which Core's loop takes between turns as a shell
-/// command, never as an input of the reducer's
-/// (`docs/design/guardian.md`, section 2.2).
+/// What a thing a wait brought comes to: inputs to step, or a thread of
+/// Core's lost, which Core's loop takes between turns as a shell command,
+/// never as an input of the reducer's (`docs/design/guardian.md`, section
+/// 2.2).
 #[derive(Debug)]
 pub enum Taken {
     /// Inputs to step, in order.
     Inputs(Vec<Input>),
-    /// Another thread of Core's panicked and asks Core to release its held
+    /// Another thread of Core's is lost and asks Core to release its held
     /// keys and end.
-    Release(Released),
+    Release(Lost),
 }
 
-/// Another thread's panic, as its `ReleaseHeldKeys` carries it.
+/// A thread of Core's that Core cannot trust any more, as its
+/// `ReleaseHeldKeys` carries it: Core ends on the restart path
+/// (`docs/design/containment.md`, section 1.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Released {
-    /// The name of the thread that panicked.
-    thread: String,
-}
-
-impl Released {
-    /// The panic of the thread named `thread`.
-    #[must_use]
-    pub const fn new(thread: String) -> Self {
-        Self { thread }
-    }
-
-    /// The name of the thread that panicked.
-    #[must_use]
-    pub fn thread(&self) -> &str {
-        &self.thread
-    }
+pub enum Lost {
+    /// The thread of this name panicked.
+    Panicked {
+        /// Its name.
+        thread: String,
+    },
+    /// The GUI's loop, on the process's main thread, ended without being
+    /// asked, as on a `WM_QUIT` another program posted
+    /// (`docs/design/shell-tray-and-sounds.md`, section 4.6).
+    GuiLoopEnded,
 }
 
 /// Why Core's loop stopped (`docs/design/guardian.md`, section 2.2), handed
@@ -153,7 +148,7 @@ pub enum Ended {
     /// it.
     WaitFailed(std::io::Error),
     /// Another thread's `ReleaseHeldKeys` was taken.
-    Released(Released),
+    Released(Lost),
     /// A panic on Core's thread unwound out of the loop.
     Panicked(Box<dyn Any + Send>),
 }
@@ -162,7 +157,7 @@ pub enum Ended {
 /// brings out the effects `Reducer::new` queued, the listener's launch
 /// among them; then, for each thing a wait brings, `Input::Time` first when
 /// the reducer's next wake is due, then what it brought. Returns only when a
-/// wait fails or another thread's panic is taken.
+/// wait fails or a lost thread's `ReleaseHeldKeys` is taken.
 pub fn serve<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> Ended {
     steps(reducer, shell, vec![Input::Time]);
     loop {
@@ -176,7 +171,7 @@ pub fn serve<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> Ended {
             }
             match shell.take(woken, reducer) {
                 Taken::Inputs(inputs) => steps(reducer, shell, inputs),
-                Taken::Release(released) => return Ended::Released(released),
+                Taken::Release(lost) => return Ended::Released(lost),
             }
         }
     }

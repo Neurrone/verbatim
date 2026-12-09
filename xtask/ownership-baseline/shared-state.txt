@@ -53,7 +53,11 @@ crates/verbatim-core/src/event_queue/driver.rs 3
 # nothing of the guardian's, and must clear the screen reader flag only if
 # the guardian raised it.
 crates/verbatim-guardian/src/run.rs 1
-crates/verbatim-gui/src/lib.rs 8
+crates/verbatim-gui/src/lib.rs 2
+# reason: the old app's pages' state, moved unchanged from `lib.rs` into `Pages`,
+# which the settings and list dialogs call back into on the GUI thread
+# during their nested loops; it goes with the old app.
+crates/verbatim-gui/src/pages.rs 6
 crates/verbatim-i18n/src/lib.rs 1
 crates/verbatim-ia2/src/dialog.rs 4
 crates/verbatim-ia2/src/equality.rs 1

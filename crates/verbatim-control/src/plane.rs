@@ -46,10 +46,6 @@ pub const NO_RECORDER: &str = "no input ring in this build";
 /// latency are built.
 pub const NO_LATENCY: &str = "no latency records in this build";
 
-/// What the plane answers a request to open Verbatim's menu, until the tray
-/// icon is built.
-pub const NO_MENU: &str = "Verbatim's menu is not built in the rewrite's Core";
-
 /// What a client reads when Core drops its request unanswered.
 pub const ABANDONED: &str = "Core dropped the request unanswered";
 
@@ -80,6 +76,9 @@ pub enum Forwarded {
     },
     /// [`Request::Quit`], which the connection's end answers.
     Quit,
+    /// [`Request::OpenMenu`]: answered with [`ReplyPayload::Ok`] once the
+    /// menu is asked to open, as a click on the tray icon opens it.
+    OpenMenu(Responder),
     /// The plane's port wait failed: its thread has returned, and no
     /// request will come.
     PlaneFailed(io::Error),
@@ -931,8 +930,8 @@ impl Plane {
                 return;
             }
             Request::OpenMenu => {
-                connection.send(&error(NO_MENU));
-                return;
+                connection.session = Session::Answering { to };
+                Forwarded::OpenMenu(responder())
             }
             Request::Latency { .. } => {
                 connection.send(&error(NO_LATENCY));

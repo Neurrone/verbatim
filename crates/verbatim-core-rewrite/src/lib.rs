@@ -801,8 +801,8 @@ pub use machinery::links::{
 };
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
-    AskedRequest, Decision, Defect, Dump, Effect, FocusReport, InUse, Input, NotKept, PlanFault,
-    Reducer, SpeechProgress, Traced, WatchEnd,
+    AskedRequest, Decision, Defect, Dump, Effect, FocusReport, InUse, Input, Leaving, NotKept,
+    PlanFault, Reducer, SpeechProgress, Traced, WatchEnd,
 };
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};

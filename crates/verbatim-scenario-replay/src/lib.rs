@@ -672,13 +672,14 @@ impl Replay {
                 return self.send(self.now, Coming::Core(opened));
             }
             // A replay steps no control request, so Core answers none and
-            // never quits.
+            // never quits; and no recording holds Verbatim's menu yet.
             Effect::ClosePipe(_)
             | Effect::EndChild(_)
             | Effect::Press(_)
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
-            | Effect::Exit => self.stop(effect),
+            | Effect::ShowMenu
+            | Effect::Exit(_) => self.stop(effect),
             Effect::Log(_, decision) => match decision {
                 Decision::Defect(_)
                 | Decision::Malformed(..)

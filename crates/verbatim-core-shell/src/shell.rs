@@ -23,7 +23,7 @@
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use verbatim_model::peer::end::CoreEnd;
 use verbatim_process::guardian::page::{
@@ -34,13 +34,14 @@ use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, Plane
 use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
     ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, Integrity, LaunchTicket,
-    Reducer, SpeechProgress, ToChild, WorkDone,
+    Leaving, Reducer, SpeechProgress, ToChild, WorkDone,
 };
+use verbatim_gui::{Ended as GuiEnded, Ending, MenuHandle, Placement, Posted};
 use verbatim_input::FromHook;
 use verbatim_input_windows::{InputHook, LastKey};
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
-use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
+use verbatim_model::{DEFECT_TARGET, Earcon, Pid, ReaderSettings};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::link::{
@@ -54,7 +55,7 @@ use verbatim_process::{Kept, report_error};
 
 use verbatim_win32::process::{ExitWait, Exiting, RunRead, open_run};
 
-use crate::control::{Control, dump_reply, idle_reply};
+use crate::control::{Control, answer_open_menu, dump_reply, idle_reply};
 use crate::harness::{Fault, ReadyEvent};
 use crate::keys::{KeysStart, RING_KEYS};
 use crate::latency::Ledger;
@@ -62,7 +63,7 @@ use crate::launch::{Launcher, Resources};
 use crate::speech::{Speech, SpeechEffect, SpeechStart};
 use crate::table::{Closed, Settles, Table};
 use crate::windows::Windows;
-use crate::{Ended, Released, Taken};
+use crate::{Ended, Lost, Taken};
 
 /// The priority of the threads that move messages: Core's thread and the
 /// shell I/O thread (`verbatim_process::scheduling`; Dickson, 2026-10-08
@@ -120,10 +121,13 @@ pub enum Item {
     Control(Control),
     /// A stop event of the guardian's was set, told by its pool wait.
     Stop(Stop),
-    /// Another thread of Core's panicked: Core releases its held keys and
+    /// Another thread of Core's is lost: Core releases its held keys and
     /// ends (`docs/design/guardian.md`, section 2.2). Taken between turns,
     /// never stepped.
-    ReleaseHeldKeys(Released),
+    ReleaseHeldKeys(Lost),
+    /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim
+    /// quits.
+    Quit,
     /// An error was logged on some thread of Core's process: the shell
     /// plays the error sound, as NVDA plays it for a logged error, with no
     /// input to the reducer.
@@ -255,6 +259,8 @@ pub struct Start {
     speech: SpeechStart,
     /// The event set at readiness.
     ready: ReadyEvent,
+    /// The handle on the GUI, which the main thread runs.
+    menu: MenuHandle,
     /// Core's side of its guardian's link.
     link: GuardianLink,
     /// The control pipe Core serves.
@@ -266,16 +272,16 @@ pub struct Start {
 impl Start {
     /// What Core's run takes: the `[reader]` settings, what each launch is
     /// given, the processes Verbatim ignores, Core's own process, what the
-    /// keyboard hook and speech start with, the event set at readiness,
-    /// Core's side of its guardian's link, the control pipe it serves and
-    /// a test's fault.
+    /// keyboard hook and speech start with, the event set at readiness, the
+    /// handle on the GUI, Core's side of its guardian's link, the control
+    /// pipe it serves and a test's fault.
     #[must_use]
     pub fn new(
         settings: ReaderSettings,
         launcher: Launcher,
         ignored: IgnoredProcesses,
         own: ProcessRun,
-        (keys, speech, ready): (KeysStart, SpeechStart, ReadyEvent),
+        (keys, speech, ready, menu): (KeysStart, SpeechStart, ReadyEvent, MenuHandle),
         (link, pipe, fault): (GuardianLink, String, Fault),
     ) -> Self {
         Self {
@@ -286,6 +292,7 @@ impl Start {
             keys,
             speech,
             ready,
+            menu,
             link,
             pipe,
             fault,
@@ -374,6 +381,21 @@ impl Watched {
 /// posted to it.
 const PLANE_FINISH: Duration = Duration::from_secs(1);
 
+/// How long Core waits at its exit for the exit sound and the GUI's end,
+/// both until one deadline: the old app's bound for the exit sound, inside
+/// the guardian's 15-second exiting limit.
+pub const EXIT_LIMIT: Duration = Duration::from_secs(2);
+
+/// Whether the exit sound was heard to its end by the exit's deadline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum Heard {
+    /// It was.
+    Heard,
+    /// The deadline came first: a stalled device, or a lane that refused it.
+    NotHeard,
+}
+
 /// The keyboard hook and speech, as Core's shell holds them: [`Attached`]
 /// in Verbatim, and none in a test of the shell's other work.
 pub trait Devices {
@@ -391,8 +413,18 @@ pub trait Devices {
     /// line after it; the keys already in Core's ring are still taken.
     fn stop_keys(&mut self);
 
-    /// Plays the error sound, for an error logged.
-    fn error_sound(&mut self);
+    /// Plays `earcon` outside any utterance, as the theme gives it: the
+    /// start sound as Core starts, the error sound for an error logged.
+    fn play(&mut self, earcon: Earcon);
+
+    /// Plays the exit sound and waits until it has been heard, or `until`.
+    fn farewell(&mut self, until: Instant) -> Heard;
+
+    /// Asks the GUI to pop Verbatim's menu, as `at` says.
+    fn show_menu(&self, at: Placement) -> Posted;
+
+    /// Asks the GUI to end.
+    fn end_menu(&self) -> Ending;
 }
 
 /// The keyboard hook and today's speech pipeline, started with Core's
@@ -402,6 +434,8 @@ pub struct Attached {
     keys: RingTaker<FromHook>,
     hook: Hook,
     speech: Speech,
+    /// The GUI, which the main thread runs.
+    menu: MenuHandle,
 }
 
 /// The keyboard hook, installed until a quit stops it.
@@ -423,14 +457,14 @@ impl Attached {
     /// Starts speech, telling Core's inbox `core` what it reaches and
     /// reporting it to the control plane's `plane`, then installs the
     /// keyboard hook, whose ring wakes `port`: speech first, so that the
-    /// hook's first cut has a queue.
+    /// hook's first cut has a queue. It holds `menu`, the GUI's handle.
     ///
     /// # Errors
     ///
     /// The error of a port that could not be made, of speech that could
     /// not start or of a hook that could not be installed.
     pub fn start(
-        (keys, speech): (KeysStart, SpeechStart),
+        (keys, speech, menu): (KeysStart, SpeechStart, MenuHandle),
         port: &mut RootPort<ToCore>,
         (core, plane): (&Inbox<ToCore>, &PlaneInbox),
     ) -> std::io::Result<Self> {
@@ -455,6 +489,7 @@ impl Attached {
             keys: taker,
             hook: Hook::Installed { _held: hook },
             speech,
+            menu,
         })
     }
 }
@@ -477,15 +512,31 @@ impl Devices for Attached {
         self.hook = Hook::Stopped;
     }
 
-    fn error_sound(&mut self) {
-        self.speech.error_sound();
+    fn play(&mut self, earcon: Earcon) {
+        self.speech.play(earcon);
+    }
+
+    fn farewell(&mut self, until: Instant) -> Heard {
+        self.speech.farewell(until)
+    }
+
+    fn show_menu(&self, at: Placement) -> Posted {
+        self.menu.show(at)
+    }
+
+    fn end_menu(&self) -> Ending {
+        self.menu.end()
     }
 }
 
-/// No keyboard hook and no speech, for a shell tested on its other work:
-/// it takes no key, and drops each speech effect.
+/// No keyboard hook, no speech and no GUI, for a shell tested on its other
+/// work: it takes no key, drops each speech effect and earcon, hears the
+/// exit sound at once, and holds a GUI whose loop has gone, so it answers
+/// every menu post `Ended`.
 #[derive(Debug)]
-pub struct Detached;
+pub struct Detached {
+    menu: MenuHandle,
+}
 
 impl Detached {
     /// Attaches nothing, in the shape [`CoreShell::start`] takes.
@@ -497,7 +548,9 @@ impl Detached {
         _: &mut RootPort<ToCore>,
         _: (&Inbox<ToCore>, &PlaneInbox),
     ) -> std::io::Result<Self> {
-        Ok(Self)
+        // The loop is dropped unrun, so the handle's posts are refused.
+        let (menu, _gone) = verbatim_gui::menu();
+        Ok(Self { menu })
     }
 }
 
@@ -517,7 +570,21 @@ impl Devices for Detached {
 
     fn stop_keys(&mut self) {}
 
-    fn error_sound(&mut self) {}
+    fn play(&mut self, earcon: Earcon) {
+        tracing::debug!(?earcon, "a shell with no speech drops an earcon");
+    }
+
+    fn farewell(&mut self, _: Instant) -> Heard {
+        Heard::Heard
+    }
+
+    fn show_menu(&self, at: Placement) -> Posted {
+        self.menu.show(at)
+    }
+
+    fn end_menu(&self) -> Ending {
+        self.menu.end()
+    }
 }
 
 /// Core's shell, on Core's thread.
@@ -575,6 +642,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         keys,
         speech,
         ready,
+        menu,
         link,
         pipe,
         fault,
@@ -589,7 +657,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         windows,
         control,
         (watched, fault),
-        |port, core| Attached::start((keys, speech), port, core),
+        |port, core| Attached::start((keys, speech, menu), port, core),
     )?;
     crate::core_exit::connect(shell.inbox.clone());
     let errors = shell.inbox.clone();
@@ -598,6 +666,11 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         let _ = errors.send(Item::ErrorLogged.into());
     });
     let _stops = watch_stops(stops, &shell.inbox)?;
+    // The start sound, before anything else Core plays or says, as NVDA
+    // plays it (`core.py` 737 to 741), and before Core's first step: every
+    // start plays it, a restart's included (`docs/design/guardian.md`,
+    // section 2.5).
+    shell.devices.play(Earcon::Start);
     let reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
     if let Err(error) = shell.mark_started(started) {
         tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it started");
@@ -630,20 +703,32 @@ fn watch_stops(stops: Stops, inbox: &Inbox<ToCore>) -> std::io::Result<[ExitWait
 /// deferred until Core publishes a hook view, and Core's shell sends no key
 /// yet, both with live focus, so the line is always empty here.
 fn end_core(ended: Ended, _held: Reducer) -> Infallible {
-    let end = match ended {
+    end_without_detach(why_ended(ended).code())
+}
+
+/// Logs why Core's loop stopped, and gives Core's end for it.
+pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
+    match ended {
         Ended::WaitFailed(error) => {
             tracing::error!(target: DEFECT_TARGET, %error, "Core's wait failed; the process ends");
             report_error!("Core's wait failed: {error}");
             CoreEnd::Defect
         }
-        Ended::Released(released) => {
-            tracing::error!(target: DEFECT_TARGET, thread = released.thread(), "another thread of Core's panicked; the process ends");
+        Ended::Released(Lost::Panicked { thread }) => {
+            tracing::error!(target: DEFECT_TARGET, thread, "another thread of Core's panicked; the process ends");
+            CoreEnd::Panicked
+        }
+        // Core's restart path: a Core without its GUI cannot open its menu.
+        Ended::Released(Lost::GuiLoopEnded) => {
+            tracing::error!(target: DEFECT_TARGET, "the GUI's loop ended without being asked; the process ends");
+            // Unlike a panic's end, the log's writer is healthy here, so
+            // the line is written before the process ends.
+            verbatim_process::log::finish();
             CoreEnd::Panicked
         }
         // The panic hook logged it.
         Ended::Panicked(_) => CoreEnd::Panicked,
-    };
-    end_without_detach(end.code())
+    }
 }
 
 impl<W: Windows, D: Devices> CoreShell<W, D> {
@@ -698,16 +783,38 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         started.set(&self.watched.stamp)
     }
 
-    /// Carries out Core's exit: the guardian is told Core is exiting, the
-    /// control plane writes what was posted to it, up to its bound, and the
-    /// process ends with Core's code for a quit.
-    fn exit(&self) -> ! {
+    /// Carries out Core's exit, in order: the guardian is told Core is
+    /// exiting, so that it judges only its exiting limit; the GUI is asked
+    /// to end; the exit sound is played and waited for, unless Core is
+    /// replaced, and then the GUI's end, both until one deadline,
+    /// [`EXIT_LIMIT`] from the exit's start; the control plane writes what
+    /// was posted to it, the `sound: exit` frame among it, up to its bound;
+    /// the log's writer drains; and the process ends with Core's code for a
+    /// quit. Nothing is applied after it.
+    fn exit(&mut self, leaving: Leaving) -> ! {
         if let ExitTold::Guardian(exiting) = &self.watched.exiting
             && let Err(error) = exiting.set()
         {
             tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it is exiting");
         }
         self.fault.at_exit();
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "a clock reading plus two seconds stays in the clock's range"
+        )]
+        let deadline = Instant::now() + EXIT_LIMIT;
+        let ending = self.devices.end_menu();
+        match leaving {
+            Leaving::Quit => {
+                if self.devices.farewell(deadline) == Heard::NotHeard {
+                    tracing::warn!(bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound");
+                }
+            }
+            Leaving::Replaced => tracing::info!("Core is replaced, and plays no exit sound"),
+        }
+        if ending.wait(deadline) == GuiEnded::TimedOut {
+            tracing::warn!(bound = ?EXIT_LIMIT, "the GUI did not end by its bound");
+        }
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
             Finished::TimedOut => {
@@ -983,7 +1090,12 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             }
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
-            Effect::Exit => self.exit(),
+            Effect::ShowMenu => {
+                if self.devices.show_menu(Placement::CentreOfDesktop) == Posted::Ended {
+                    tracing::warn!("Verbatim's menu was asked for after the GUI ended");
+                }
+            }
+            Effect::Exit(leaving) => self.exit(leaving),
             Effect::Say(id, key, speech, unsaid) => {
                 // Stamped as the shell applies it, after the step.
                 let path = unsaid.said(Time(verbatim_process::clock::now_us()));
@@ -1066,17 +1178,26 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Waking::Item(Item::Spoke(progress)) => vec![Input::SpeechProgress(progress)],
             Waking::Item(Item::Hooked) => vec![Input::Hooked],
             Waking::Item(Item::Control(control)) => self.control(control, reducer),
-            // The hook stops before the quit is stepped, as at the control
-            // plane's quit; today's Core plays no exit sound, so a
-            // replacement's stop is the same quit.
+            // The hook stops before each quit is stepped, so that no key
+            // joins the key line after it; a replaced Core leaves with no
+            // exit sound (`docs/parity/system.md`, "Replacing a running
+            // instance").
             Waking::Item(Item::Stop(stop)) => {
                 tracing::info!(?stop, "the guardian asked Core to stop");
                 self.devices.stop_keys();
-                vec![Input::Control(ControlInput::Quit)]
+                vec![Input::Quit(match stop {
+                    Stop::Quit => Leaving::Quit,
+                    Stop::Replaced => Leaving::Replaced,
+                })]
             }
-            Waking::Item(Item::ReleaseHeldKeys(released)) => return Taken::Release(released),
+            Waking::Item(Item::Quit) => {
+                tracing::info!("Exit was chosen in Verbatim's menu");
+                self.devices.stop_keys();
+                vec![Input::Quit(Leaving::Quit)]
+            }
+            Waking::Item(Item::ReleaseHeldKeys(lost)) => return Taken::Release(lost),
             Waking::Item(Item::ErrorLogged) => {
-                self.devices.error_sound();
+                self.devices.play(Earcon::Error);
                 Vec::new()
             }
             Waking::Hooked(FromHook::Key(key)) => reducer.key(&key),
@@ -1100,7 +1221,8 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
 
 impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// Takes a request of the control plane's: a read answered at once
-    /// from the reducer's records, or an input to step.
+    /// from the reducer's records, a menu opened at once, or an input to
+    /// step.
     fn control<S: crate::Steps>(&mut self, control: Control, reducer: &S) -> Vec<Input> {
         match control {
             Control::Read(read) => {
@@ -1126,7 +1248,13 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             // joins the key line after it.
             Control::Quit => {
                 self.devices.stop_keys();
-                vec![Input::Control(ControlInput::Quit)]
+                vec![Input::Quit(Leaving::Quit)]
+            }
+            // As a click on the tray icon: at the pointer, without Core's
+            // queue (`verbatim_control::protocol::Request::OpenMenu`).
+            Control::OpenMenu(reply) => {
+                answer_open_menu(reply, self.devices.show_menu(Placement::Pointer));
+                Vec::new()
             }
         }
     }

@@ -563,6 +563,30 @@ fn an_edit_fields_caret_keys_are_its_commands() {
     assert_eq!(named(resolved), "Unbound");
 }
 
+/// Verbatim+V runs `script_showGui` wherever the focus is, whose job shows
+/// the menu; under input help it is described, not run.
+#[test]
+fn verbatim_v_runs_show_gui_and_shows_the_menu() {
+    let mut rig = Rig::new();
+    let none = UserMap::default();
+    let show = gesture(features::gui::SHOW_GUI);
+    let resolved = |gate| resolve_in(&rig.reducer.core(), &show, features::COMMANDS, &none, gate);
+    let help = Gate::new(Session::Unlocked, Sleep::Awake, Help::On);
+    assert_eq!(named(resolved(help)), "Described");
+    let runs = resolved(OPEN);
+    let Resolved::Runs(job) = &runs else {
+        panic!("{runs:?} runs no job");
+    };
+    assert_eq!(
+        job.command(),
+        Some(CommandName::Gui(features::gui::Script::ShowGui))
+    );
+    // The hook swallows the gesture its table binds, so holds nothing.
+    let press = Press::new(KeySeq::new(1), None, rig.now, KeySpeech::Cancels, false);
+    assert_eq!(rig.step(Input::Pressed(press, runs)), ["show menu"]);
+    assert!(rig.idle());
+}
+
 #[test]
 fn every_commands_gestures_are_written_normalized() {
     let every = features::COMMANDS.iter().flat_map(|feature| feature.iter());

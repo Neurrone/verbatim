@@ -23,6 +23,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-control.workspace = true
+windows.workspace = true
 
 [lints]
 workspace = true

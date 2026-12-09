@@ -3,7 +3,9 @@
 // decision: which dialogs open, what a key does, what a setting change sets.
 // This file builds widgets from the page models Rust hands over (the shared
 // structs in crates/verbatim-gui/src/bridge.rs) and calls the opaque
-// GuiCore when the user acts.
+// GuiCore when the user acts on the menu, the tray icon or the frame, and
+// the opaque Pages, which only the old app's GUI holds, when the user acts
+// in the settings or list dialog.
 //
 // Threading: everything here runs on the GUI thread, except
 // wake_event_loop, which any thread may call. It posts kWakeMessage to the
@@ -82,28 +84,27 @@ struct NativeQuestion {
     wxString title;
 };
 
-class TrayIcon;
 class SettingsDialogWindow;
 class ListDialogWindow;
 
 // The GUI's widgets, alive for one run of the event loop.
 struct Shell {
     explicit Shell(const GuiCore& core_, const ShellText& text)
-        : core(core_),
-          title(Text(text.title)),
-          tooltip(Text(text.tooltip)),
-          settings_item(Text(text.settings_item)),
-          exit_item(Text(text.exit_item)) {}
+        : core(core_), title(Text(text.title)), tooltip(Text(text.tooltip)) {
+        for (const MenuItem& item : text.items) {
+            items.emplace_back(item.choice, Text(item.label));
+        }
+    }
 
     const GuiCore& core;
     wxString title;
     wxString tooltip;
-    wxString settings_item;
-    wxString exit_item;
+    // The menu's items, in order, as Rust gave them.
+    std::vector<std::pair<MenuChoice, wxString>> items;
     // The hidden main frame: the dialogs' parent and the single-instance
     // rendezvous window, found by its title.
     wxFrame* frame = nullptr;
-    TrayIcon* tray = nullptr;
+    wxTaskBarIcon* tray = nullptr;
     // The menu Verbatim+V pops from the frame.
     wxMenu* menu = nullptr;
     SettingsDialogWindow* settings = nullptr;
@@ -122,6 +123,16 @@ struct Shell {
 
 // GUI thread only. Set for the duration of run_event_loop.
 Shell* g_shell = nullptr;
+
+// The pages the open settings or list dialog calls, which GuiCore holds
+// for the old app's GUI alone; a call with no GUI running, or in the
+// exit-only GUI, is a logic bug, which must not leave Verbatim running.
+const Pages& OpenPages() {
+    if (g_shell == nullptr) {
+        std::abort();
+    }
+    return g_shell->core.pages();
+}
 
 // Guards g_wake_window, which wake_event_loop reads from any thread.
 std::mutex g_wake_mutex;
@@ -261,12 +272,24 @@ void EndNativeModalLoops() {
         0);
 }
 
-// The Verbatim menu: Settings, a separator, Exit.
+// The Verbatim menu: Rust's items in order, with a separator before Exit
+// when another item precedes it.
 wxMenu* BuildMenu() {
     auto* menu = new wxMenu;
-    menu->Append(kMenuSettings, g_shell->settings_item);
-    menu->AppendSeparator();
-    menu->Append(kMenuExit, g_shell->exit_item);
+    for (const auto& [choice, label] : g_shell->items) {
+        if (choice == MenuChoice::Exit) {
+            if (menu->GetMenuItemCount() > 0) {
+                menu->AppendSeparator();
+            }
+            menu->Append(kMenuExit, label);
+        } else if (choice == MenuChoice::Settings) {
+            menu->Append(kMenuSettings, label);
+        } else {
+            // Rust gives only the choices above; another is a logic bug,
+            // which must not leave Verbatim running.
+            std::abort();
+        }
+    }
     return menu;
 }
 
@@ -282,14 +305,6 @@ void OnMenu(wxCommandEvent& event) {
         event.Skip();
     }
 }
-
-// The tray icon. A right click pops a fresh copy of the menu, which
-// wxWidgets deletes afterwards; its choices arrive as menu events on the
-// icon.
-class TrayIcon : public wxTaskBarIcon {
-protected:
-    wxMenu* CreatePopupMenu() override { return BuildMenu(); }
-};
 
 void ClickButton(wxButton* button) {
     wxCommandEvent click(wxEVT_BUTTON, button->GetId());
@@ -307,7 +322,7 @@ class SpeechPanel : public wxPanel {
 public:
     SpeechPanel(wxWindow* parent, wxWindow* dialog)
         : wxPanel(parent), dialog_(dialog) {
-        const SpeechPage page = g_shell->core.speech_page();
+        const SpeechPage page = OpenPages().speech_page();
         sizer_ = new wxBoxSizer(wxVERTICAL);
 
         auto* group = new wxStaticBoxSizer(wxVERTICAL, this, Text(page.synthesizer_group));
@@ -336,7 +351,7 @@ public:
     // The active synthesizer changed: rebuilds the generated controls for
     // it and names it.
     void Rebuild() {
-        const SpeechPage page = g_shell->core.speech_page();
+        const SpeechPage page = OpenPages().speech_page();
         // Hidden first so the old controls give up their share of the
         // sizer at once; destroying a child window detaches it.
         controls_->Hide();
@@ -383,7 +398,7 @@ private:
                 sizer->Add(slider, 0, wxEXPAND | wxALL, 3);
                 controls_by_index_[index] = slider;
                 slider->Bind(wxEVT_SLIDER, [generation, index, slider](wxCommandEvent&) {
-                    g_shell->core.slider_changed(generation, index, slider->GetValue());
+                    OpenPages().slider_changed(generation, index, slider->GetValue());
                 });
             } else if (control.kind == ControlKind::Choice) {
                 auto* label = new wxStaticText(panel, wxID_ANY, Text(control.label));
@@ -407,7 +422,7 @@ private:
                 choice->Bind(wxEVT_CHOICE, [generation, index, choice](wxCommandEvent&) {
                     const int selection = choice->GetSelection();
                     if (selection != wxNOT_FOUND) {
-                        g_shell->core.choice_changed(generation, index,
+                        OpenPages().choice_changed(generation, index,
                                                      static_cast<std::size_t>(selection));
                     }
                 });
@@ -420,7 +435,7 @@ private:
                 sizer->Add(check, 0, wxALL, 3);
                 controls_by_index_[index] = check;
                 check->Bind(wxEVT_CHECKBOX, [generation, index](wxCommandEvent& event) {
-                    g_shell->core.toggle_changed(generation, index, event.IsChecked());
+                    OpenPages().toggle_changed(generation, index, event.IsChecked());
                 });
             }
         }
@@ -434,7 +449,7 @@ private:
     // controls and closes the dialog once it succeeds, or says it failed
     // and leaves the dialog open, as NVDA's does.
     void ChangeSynthesizer() {
-        const SynthesizerPicker picker = g_shell->core.synthesizer_picker();
+        const SynthesizerPicker picker = OpenPages().synthesizer_picker();
         {
             wxDialog dialog(dialog_, wxID_ANY, Text(picker.title), wxDefaultPosition,
                             wxDefaultSize, wxDEFAULT_DIALOG_STYLE);
@@ -475,7 +490,7 @@ private:
                     dialog.EndModal(wxID_OK);
                     return;
                 }
-                switch (g_shell->core.choose_synthesizer(static_cast<std::size_t>(selection))) {
+                switch (OpenPages().choose_synthesizer(static_cast<std::size_t>(selection))) {
                 case SynthesizerChoice::Unchanged:
                     dialog.EndModal(wxID_OK);
                     break;
@@ -570,7 +585,7 @@ private:
 class ThemePanel : public wxPanel {
 public:
     ThemePanel(wxWindow* parent, wxWindow* dialog) : wxPanel(parent), dialog_(dialog) {
-        page_ = g_shell->core.theme_page();
+        page_ = OpenPages().theme_page();
         auto* sizer = new wxBoxSizer(wxVERTICAL);
 
         // Each label is made just before its control, so the control is
@@ -663,7 +678,7 @@ public:
     wxChoice* sound() const { return sound_; }
 
     // Space on the sound choice: plays the sound it shows.
-    void PlaySound() { g_shell->core.play_indication_sound(); }
+    void PlaySound() { OpenPages().play_indication_sound(); }
 
     // The page as Rust has it after OK or Apply, whose choice can change
     // the list (the configured theme not installed leaves it once another
@@ -676,21 +691,21 @@ private:
         theme_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
             const int selection = theme_->GetSelection();
             if (selection != wxNOT_FOUND) {
-                g_shell->core.theme_chosen(static_cast<std::size_t>(selection));
+                OpenPages().theme_chosen(static_cast<std::size_t>(selection));
                 RefreshAll();
             }
         });
         volume_->Bind(wxEVT_SLIDER,
-                      [this](wxCommandEvent&) { g_shell->core.volume_changed(volume_->GetValue()); });
+                      [this](wxCommandEvent&) { OpenPages().volume_changed(volume_->GetValue()); });
         say_all_->Bind(wxEVT_CHECKBOX, [](wxCommandEvent& event) {
-            g_shell->core.say_all_changed(event.IsChecked());
+            OpenPages().say_all_changed(event.IsChecked());
         });
         speak_sounded_->Bind(wxEVT_CHECKBOX, [](wxCommandEvent& event) {
-            g_shell->core.speak_sounded_changed(event.IsChecked());
+            OpenPages().speak_sounded_changed(event.IsChecked());
         });
         find_->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
             const std::string text = Utf8(find_->GetValue());
-            g_shell->core.theme_filter_changed(Str(text));
+            OpenPages().theme_filter_changed(Str(text));
             RebuildTree();
         });
         tree_->Bind(wxEVT_TREE_SEL_CHANGED, [this](wxTreeEvent& event) {
@@ -701,7 +716,7 @@ private:
         report_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
             const int selection = report_->GetSelection();
             if (selection != wxNOT_FOUND) {
-                Edit(g_shell->core.report_changed(static_cast<std::size_t>(selection)));
+                Edit(OpenPages().report_changed(static_cast<std::size_t>(selection)));
             }
         });
         sound_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
@@ -712,48 +727,48 @@ private:
             if (selection == sound_browse_) {
                 BrowseSound();
             } else {
-                Edit(g_shell->core.sound_changed(static_cast<std::size_t>(selection)));
+                Edit(OpenPages().sound_changed(static_cast<std::size_t>(selection)));
             }
         });
         words_->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
             const std::string text = Utf8(words_->GetValue());
-            Edit(g_shell->core.words_changed(Str(text)));
+            Edit(OpenPages().words_changed(Str(text)));
         });
         voice_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
             const int selection = voice_->GetSelection();
             if (selection != wxNOT_FOUND) {
-                Edit(g_shell->core.voice_changed(static_cast<std::size_t>(selection)));
+                Edit(OpenPages().voice_changed(static_cast<std::size_t>(selection)));
             }
         });
-        preview_->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { g_shell->core.preview_indication(); });
+        preview_->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { OpenPages().preview_indication(); });
         reset_->Bind(wxEVT_BUTTON,
-                     [this](wxCommandEvent&) { Edit(g_shell->core.reset_indication()); });
+                     [this](wxCommandEvent&) { Edit(OpenPages().reset_indication()); });
         new_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             std::string name;
             if (AskName(page_.prompts.new_prompt, page_.prompts.new_title, page_.prompts.new_name,
                         name)) {
-                Report(g_shell->core.new_theme(Str(name)));
+                Report(OpenPages().new_theme(Str(name)));
             }
         });
         rename_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             std::string name;
             if (AskName(page_.prompts.rename_prompt, page_.prompts.rename_title,
                         page_.prompts.name, name)) {
-                Report(g_shell->core.rename_theme(Str(name)));
+                Report(OpenPages().rename_theme(Str(name)));
             }
         });
         import_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             std::string path;
             if (AskFile(page_.prompts.import_title, rust::String(), page_.prompts.package_filter,
                         wxFD_OPEN | wxFD_FILE_MUST_EXIST, path)) {
-                Report(g_shell->core.import_theme(Str(path)));
+                Report(OpenPages().import_theme(Str(path)));
             }
         });
         export_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             std::string path;
             if (AskFile(page_.prompts.export_title, page_.prompts.export_file,
                         page_.prompts.package_filter, wxFD_SAVE | wxFD_OVERWRITE_PROMPT, path)) {
-                Report(g_shell->core.export_theme(Str(path)));
+                Report(OpenPages().export_theme(Str(path)));
             }
         });
         remove_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
@@ -779,7 +794,7 @@ private:
                 return;
             }
             if (answer == wxID_YES) {
-                Report(g_shell->core.remove_theme());
+                Report(OpenPages().remove_theme());
             }
         });
     }
@@ -841,7 +856,7 @@ private:
             if (g_shell->shutting_down) {
                 return;
             }
-            edit = g_shell->core.theme_named(Str(name), accepted);
+            edit = OpenPages().theme_named(Str(name), accepted);
         }
         Report(edit.error);
     }
@@ -850,7 +865,7 @@ private:
         std::string path;
         if (AskFile(page_.prompts.sound_title, rust::String(), page_.prompts.sound_filter,
                     wxFD_OPEN | wxFD_FILE_MUST_EXIST, path)) {
-            Edit(g_shell->core.sound_browsed(Str(path)));
+            Edit(OpenPages().sound_browsed(Str(path)));
         } else if (!g_shell->shutting_down) {
             RefreshControls();
         }
@@ -863,7 +878,7 @@ private:
                 indication = data->indication();
             }
         }
-        g_shell->core.indication_selected(indication);
+        OpenPages().indication_selected(indication);
         RefreshControls();
     }
 
@@ -877,7 +892,7 @@ private:
                 selected = data->indication();
             }
         }
-        const rust::Vec<ThemeTreeCategory> categories = g_shell->core.theme_tree();
+        const rust::Vec<ThemeTreeCategory> categories = OpenPages().theme_tree();
         const bool filtered = !find_->GetValue().empty();
         rebuilding_ = true;
         tree_->Freeze();
@@ -923,7 +938,7 @@ private:
     // Updates the tree's labels after a change, rebuilding it only when the
     // find field now lists other indications.
     void RefreshTree() {
-        const rust::Vec<ThemeTreeCategory> categories = g_shell->core.theme_tree();
+        const rust::Vec<ThemeTreeCategory> categories = OpenPages().theme_tree();
         std::size_t count = 0;
         bool same = true;
         for (const ThemeTreeCategory& category : categories) {
@@ -950,7 +965,7 @@ private:
     // The page, the tree's labels, and the indication's controls as Rust
     // now has them.
     void RefreshAll() {
-        page_ = g_shell->core.theme_page();
+        page_ = OpenPages().theme_page();
         SetChoice(theme_, page_.themes, page_.selected);
         SetValue(description_, page_.description);
         if (volume_->GetValue() != page_.volume) {
@@ -970,7 +985,7 @@ private:
     }
 
     void RefreshControls() {
-        const IndicationControls controls = g_shell->core.indication_controls();
+        const IndicationControls controls = OpenPages().indication_controls();
         SetChoice(report_, controls.report_options, controls.report);
         EnableKeepingFocus(report_, controls.report_enabled, tree_);
         SetChoice(sound_, controls.sound_options, controls.sound);
@@ -1040,7 +1055,7 @@ private:
 class TerminalPanel : public wxPanel {
 public:
     explicit TerminalPanel(wxWindow* parent) : wxPanel(parent) {
-        const TerminalPage page = g_shell->core.terminal_page();
+        const TerminalPage page = OpenPages().terminal_page();
         auto* sizer = new wxBoxSizer(wxVERTICAL);
 
         report_output_ = new wxCheckBox(this, wxID_ANY, Text(page.report_output_label));
@@ -1077,16 +1092,16 @@ public:
         SetSizer(sizer);
 
         report_output_->Bind(wxEVT_CHECKBOX, [](wxCommandEvent& event) {
-            g_shell->core.terminal_report_output_changed(event.IsChecked());
+            OpenPages().terminal_report_output_changed(event.IsChecked());
         });
         full_lines_->Bind(wxEVT_SLIDER, [this](wxCommandEvent&) {
-            g_shell->core.terminal_full_lines_changed(full_lines_->GetValue());
+            OpenPages().terminal_full_lines_changed(full_lines_->GetValue());
         });
         last_lines_->Bind(wxEVT_SLIDER, [this](wxCommandEvent&) {
-            g_shell->core.terminal_last_lines_changed(last_lines_->GetValue());
+            OpenPages().terminal_last_lines_changed(last_lines_->GetValue());
         });
         speak_passwords_->Bind(wxEVT_CHECKBOX, [](wxCommandEvent& event) {
-            g_shell->core.terminal_speak_passwords_changed(event.IsChecked());
+            OpenPages().terminal_speak_passwords_changed(event.IsChecked());
         });
     }
 
@@ -1156,7 +1171,7 @@ public:
             }
         }, wxID_OK);
         Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
-            g_shell->core.revert_settings();
+            OpenPages().revert_settings();
             CloseDialog(DialogKind::Settings);
         }, wxID_CANCEL);
         Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Commit(false); }, wxID_APPLY);
@@ -1222,7 +1237,7 @@ private:
     // the Theme page showing the changes that were not saved. The page is
     // brought up to date unless OK is about to close the dialog.
     bool Commit(bool closing) {
-        const SettingsCommit commit = g_shell->core.commit_settings();
+        const SettingsCommit commit = OpenPages().commit_settings();
         const bool saved = commit.error.empty();
         if (!saved) {
             {
@@ -1429,7 +1444,7 @@ private:
         if (selection == wxNOT_FOUND) {
             return;
         }
-        if (g_shell->core.list_button(index, static_cast<std::size_t>(selection))) {
+        if (OpenPages().list_button(index, static_cast<std::size_t>(selection))) {
             CloseDialog(DialogKind::ShellList);
         }
     }
@@ -1491,7 +1506,7 @@ public:
         shell_.frame->Bind(wxEVT_MENU, &OnMenu);
         shell_.menu = BuildMenu();
 
-        shell_.tray = new TrayIcon;
+        shell_.tray = new wxTaskBarIcon;
         // A blank, fully transparent icon: there is no artwork yet.
         wxImage image(16, 16, true);
         image.InitAlpha();
@@ -1499,13 +1514,15 @@ public:
         for (int pixel = 0; pixel < 16 * 16; ++pixel) {
             alpha[pixel] = 0;
         }
-        shell_.tray->SetIcon(wxBitmapBundle(wxBitmap(image)), shell_.tooltip);
-        shell_.tray->Bind(wxEVT_MENU, &OnMenu);
+        const bool added = shell_.tray->SetIcon(wxBitmapBundle(wxBitmap(image)), shell_.tooltip);
+        // Either button pops the menu, as NVDA binds both to onActivate.
         shell_.tray->Bind(wxEVT_TASKBAR_LEFT_DOWN,
+                          [](wxTaskBarIconEvent&) { g_shell->core.tray_clicked(); });
+        shell_.tray->Bind(wxEVT_TASKBAR_RIGHT_DOWN,
                           [](wxTaskBarIconEvent&) { g_shell->core.tray_clicked(); });
 
         SetWakeWindow(shell_.frame->GetHWND());
-        shell_.core.ready();
+        shell_.core.ready(added);
         return true;
     }
 
@@ -1575,15 +1592,6 @@ std::size_t frame_handle() {
     return reinterpret_cast<std::size_t>(g_shell->frame->GetHWND());
 }
 
-ScreenPoint centre_frame() {
-    if (g_shell == nullptr || g_shell->frame == nullptr) {
-        return ScreenPoint{0, 0};
-    }
-    g_shell->frame->CentreOnScreen();
-    const wxPoint position = g_shell->frame->GetPosition();
-    return ScreenPoint{position.x, position.y};
-}
-
 void show_frame() {
     if (g_shell != nullptr && g_shell->frame != nullptr) {
         g_shell->frame->Show(true);
@@ -1597,13 +1605,21 @@ void hide_frame() {
     }
 }
 
-bool popup_menu() {
+bool pop_menu(PopAt at) {
     if (g_shell == nullptr || g_shell->frame == nullptr || g_shell->menu == nullptr) {
         return false;
     }
-    // PopupMenu takes a position relative to the window it is called on, so
-    // the frame's own origin, which centre_frame put at the screen's centre.
-    return g_shell->frame->PopupMenu(g_shell->menu, 0, 0);
+    // NVDA's showGui: the menu pops at the pointer, so the pointer is first
+    // moved to the centre of the desktop window's rectangle.
+    if (at == PopAt::CentreOfDesktop) {
+        RECT desktop;
+        if (::GetWindowRect(::GetDesktopWindow(), &desktop)) {
+            ::SetCursorPos(desktop.left + (desktop.right - desktop.left) / 2,
+                           desktop.top + (desktop.bottom - desktop.top) / 2);
+        }
+    }
+    // The default position is the pointer's, as NVDA's onActivate pops it.
+    return g_shell->frame->PopupMenu(g_shell->menu);
 }
 
 void open_settings_dialog(const SettingsDialog& dialog) {

@@ -197,7 +197,8 @@ mod sim {
             | Effect::OutpostEnded(..)
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
-            | Effect::Exit
+            | Effect::ShowMenu
+            | Effect::Exit(_)
             | Effect::Log(..) => None,
         });
         found.collect()

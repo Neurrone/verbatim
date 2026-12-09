@@ -17,8 +17,8 @@ use crate::machinery::dump::DumpRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
 use crate::{
-    Answered, Committed, ControlInput, Cx, DumpAnswer, HarnessNumber, Idleness, Input, Peer,
-    PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech, SpeechProgress,
+    Answered, Committed, ControlInput, Cx, DumpAnswer, HarnessNumber, Idleness, Input, Leaving,
+    Peer, PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech, SpeechProgress,
     WorkDone,
 };
 
@@ -265,20 +265,45 @@ fn a_dropped_reducer_answers_every_waiter_abandoned() {
     assert_eq!(answered(&answers), Some(Answered::Abandoned));
 }
 
-/// At a quit every child is closed and Core exits in the same step,
-/// without waiting for its children's exits, which its guardian waits out;
-/// and a second quit, which no shell steps after the exit, says nothing
-/// again.
+/// At a quit every child is closed, speech is cut, and Core exits with the
+/// exit sound, the last effect, in the same step, as NVDA cancels speech and
+/// then plays `exit.wav` (`core.py` 1138 to 1145), without waiting for its
+/// children's exits, which its guardian waits out; and a second quit, which
+/// no shell steps after the exit, says nothing again.
 #[test]
-fn a_quit_closes_every_child_and_exits_at_once() {
+fn a_quit_cuts_speech_then_exits_with_the_exit_sound() {
     let mut rig = Rig::listening_with(&[APP]);
     let listener = rig.generation(Peer::Listener);
     let outpost = rig.generation(APP);
     rig.lingering.insert(listener);
     rig.lingering.insert(outpost);
-    let did = rig.step(Input::Control(ControlInput::Quit));
-    assert_eq!(did, ["close gone", "close gone", "exit"]);
-    rig.step(Input::Control(ControlInput::Quit)).nothing();
+    let did = rig.step(Input::Quit(Leaving::Quit));
+    assert_eq!(
+        did,
+        [
+            "close gone",
+            "close gone",
+            "stop all speech",
+            "exit with the exit sound"
+        ]
+    );
+    rig.step(Input::Quit(Leaving::Quit)).nothing();
+    rig.step(Input::Quit(Leaving::Replaced)).nothing();
+    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
+}
+
+/// A replaced Core cuts nothing and exits silently: the new Verbatim's
+/// start sound is the next heard (`docs/parity/system.md` 12).
+#[test]
+fn a_replacement_exits_with_no_sound() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let listener = rig.generation(Peer::Listener);
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(listener);
+    rig.lingering.insert(outpost);
+    let did = rig.step(Input::Quit(Leaving::Replaced));
+    assert_eq!(did, ["close gone", "close gone", "exit silently"]);
+    rig.step(Input::Quit(Leaving::Quit)).nothing();
     assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
 }
 
@@ -318,8 +343,17 @@ fn a_quit_releases_the_keys_held_before_it_exits() {
     rig.lingering.insert(outpost);
     super::keys::press(&mut rig, 1, says("key")).nothing();
     rig.step(super::keys::deferred(1, false)).nothing();
-    let did = rig.step(Input::Control(ControlInput::Quit));
-    assert_eq!(did, ["close gone", "close gone", "keys up 1", "exit"]);
+    let did = rig.step(Input::Quit(Leaving::Quit));
+    assert_eq!(
+        did,
+        [
+            "close gone",
+            "close gone",
+            "keys up 1",
+            "stop all speech",
+            "exit with the exit sound"
+        ]
+    );
     assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
 }
 
@@ -331,7 +365,10 @@ fn a_child_launching_at_the_quit_does_not_hold_the_exit() {
     let mut rig = Rig::new();
     let listener = rig.generation(Peer::Listener);
     rig.lingering.insert(listener);
-    assert_eq!(rig.step(Input::Control(ControlInput::Quit)), ["exit"]);
+    assert_eq!(
+        rig.step(Input::Quit(Leaving::Quit)),
+        ["stop all speech", "exit with the exit sound"]
+    );
 }
 
 /// An outpost brought up during a round mints its numbers since the round

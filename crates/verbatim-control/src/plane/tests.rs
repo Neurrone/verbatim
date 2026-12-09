@@ -381,7 +381,6 @@ fn requests_not_built_are_answered_with_their_errors() {
     let rig = Rig::new();
     let mut client = rig.client();
     let cases = [
-        (Request::OpenMenu, NO_MENU),
         (Request::Latency { last_n: 3 }, NO_LATENCY),
         (Request::DumpRecorder, NO_RECORDER),
     ];
@@ -396,6 +395,38 @@ fn requests_not_built_are_answered_with_their_errors() {
         );
     }
     rig.nothing_forwarded_before(&mut client, 100);
+}
+
+/// A request to open the menu is forwarded to Core, and its answer, `Ok`
+/// or an error, is the client's reply.
+#[test]
+fn an_open_menu_is_forwarded_and_answered_by_core() {
+    let rig = Rig::new();
+    let mut client = rig.client();
+    client.send(2, Request::OpenMenu);
+    let Forwarded::OpenMenu(reply) = rig.forwarded() else {
+        panic!("the request to open the menu is forwarded");
+    };
+    reply.answer(Answer::Reply(ReplyPayload::Ok));
+    assert_eq!(
+        client.frame(),
+        Frame::Reply {
+            to: 2,
+            payload: ReplyPayload::Ok,
+        }
+    );
+    client.send(3, Request::OpenMenu);
+    let Forwarded::OpenMenu(reply) = rig.forwarded() else {
+        panic!("the request to open the menu is forwarded");
+    };
+    reply.answer(Answer::Error("ended".into()));
+    assert_eq!(
+        client.frame(),
+        Frame::Error {
+            to: 3,
+            message: "ended".into()
+        }
+    );
 }
 
 /// A quit is forwarded with no reply, and no later line is read.

@@ -209,8 +209,6 @@ pub enum ControlInput {
         /// The answer.
         reply: Reply<Idleness>,
     },
-    /// Quit: close every child, and exit once each has exited.
-    Quit,
     /// Dump the tree of the committed focus's top-level window, with each
     /// node's location when `locations`.
     DumpTree {
@@ -304,17 +302,6 @@ enum Round {
     },
 }
 
-/// Whether Core is quitting.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Lifetime {
-    #[default]
-    Running,
-    /// Every child's pipe is closed; Core exits at the end of the step.
-    Quitting,
-    /// Core has said to exit, once.
-    Exiting,
-}
-
 impl Shared {
     /// The harness's key numbered `number` reached Core, after every
     /// transition of its stroke.
@@ -339,7 +326,6 @@ impl Shared {
                 };
                 self.harness.waiters.insert(key, waiter);
             }
-            ControlInput::Quit => self.quit(),
             ControlInput::DumpTree { locations, reply } => self.dump_tree(locations, reply),
         }
     }
@@ -526,40 +512,5 @@ impl Shared {
                 Effect::Answer(Answer(Given::Idleness(reply, idleness)))
             }
         });
-    }
-
-    /// Quits, once: every child's pipe is closed, and Core exits at the
-    /// end of the step, without waiting for its children's exits, which
-    /// its guardian waits out (`docs/design/guardian.md`, section 7); a
-    /// child still launching ends as its pipe to Core closes with Core's
-    /// process.
-    fn quit(&mut self) {
-        if self.lifetime != Lifetime::Running {
-            return;
-        }
-        self.lifetime = Lifetime::Quitting;
-        for generation in self.core.links.generations() {
-            if !self.core.links.launching(generation) {
-                self.close(generation, verbatim_model::peer::Unanswered::ReaderEnded);
-            }
-        }
-    }
-
-    /// Whether Core is quitting, so runs no child.
-    pub(super) fn quitting(&self) -> bool {
-        self.lifetime != Lifetime::Running
-    }
-
-    /// The exit rule, at the end of every step: once Core quits, the keys
-    /// Windows has down are released, and Core exits, once.
-    pub(super) fn exit_rule(&mut self) {
-        if self.lifetime == Lifetime::Quitting {
-            self.lifetime = Lifetime::Exiting;
-            let released = self.core.keys.exit();
-            if !released.is_empty() {
-                self.effects.push(Effect::SendKeys(released));
-            }
-            self.effects.push(Effect::Exit);
-        }
     }
 }

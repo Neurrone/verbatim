@@ -5,8 +5,10 @@
   <!--
     Common Controls v6. wxWidgets refuses to start without this declaration:
     it puts up a modal warning dialog before any window exists, which hangs
-    GUI startup. It is also what gives the settings dialog themed, modern
-    native controls.
+    GUI startup. It is also what gives Verbatim's menu and the old app's
+    settings dialog themed, modern native controls. Both executables whose
+    main thread runs the GUI embed it: the rewrite's Core, and the old app
+    until it is deleted.
   -->
   <dependency>
     <dependentAssembly>
@@ -35,7 +37,7 @@
 
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>
-      <!-- Per-monitor v2 so the settings dialog scales correctly on mixed-DPI setups. -->
+      <!-- Per-monitor v2 so the GUI's windows scale correctly on mixed-DPI setups. -->
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
       <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
     </windowsSettings>

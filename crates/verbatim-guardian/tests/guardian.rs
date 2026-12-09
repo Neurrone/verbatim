@@ -6,9 +6,11 @@
 //! Core's executable and its readers' must be built first:
 //! `cargo build -p verbatim-core-shell -p verbatim-reader-windows --bins`.
 
+// One test calls Windows directly to end Core's GUI loop from outside.
 // Test code may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
 #![allow(
+    unsafe_code,
     clippy::arithmetic_side_effects,
     clippy::expect_used,
     clippy::indexing_slicing,
@@ -25,7 +27,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
-use verbatim_control::protocol::Request;
+use verbatim_control::protocol::{Frame, Request};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ENDED_BY_GUARDIAN;
 use verbatim_process::guardian::job::{Access, ExitRead, ProcessHandle};
@@ -183,6 +185,30 @@ impl Guardian {
         }
     }
 
+    /// Gives the line holding `needle` if one was already read, or waits
+    /// for it: for a line that comes once, in no fixed order with the
+    /// lines other waits read.
+    fn expect_once(&mut self, needle: &str) -> String {
+        match self.log.iter().find(|line| line.contains(needle)) {
+            Some(line) => line.clone(),
+            None => self.expect(needle),
+        }
+    }
+
+    /// Every line of its log until it closes, as the guardian exits, read
+    /// after its exit.
+    fn whole_log(&mut self) -> &[String] {
+        let until = Instant::now() + BOUND;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match self.lines.recv_timeout(left) {
+                Ok(line) => self.log.push(line),
+                Err(RecvTimeoutError::Disconnected) => return &self.log,
+                Err(RecvTimeoutError::Timeout) => panic!("the guardian's log did not close"),
+            }
+        }
+    }
+
     /// Waits for Core's start, giving its pid.
     fn core_started(&mut self) -> u32 {
         let line = self.expect("Core started");
@@ -236,16 +262,195 @@ fn quit(names: &Names) {
     client.send(Request::Quit).expect("the quit is sent");
 }
 
-/// Core's quit from the control plane ends the guardian, cleanly.
+/// What a speech subscriber on `names`' control pipe reads from its
+/// subscription on, each frame as it comes, a sound as `sound: ` and the
+/// indication's id and any other frame as its debug form, those `keep`
+/// takes; the channel closes as Core's pipe does. The first subscriber is
+/// given what was played before it.
+fn subscribe(names: &Names, keep: fn(&str) -> bool) -> Receiver<String> {
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let asked = client.send(Request::SubscribeSpeech).expect("subscribed");
+    let (send, frames) = channel();
+    std::thread::spawn(move || {
+        while let Ok(frame) = client.next_frame() {
+            let line = match frame {
+                Frame::Sound { indication, .. } => format!("sound: {indication}"),
+                Frame::Reply { to, .. } if to == asked => continue,
+                other => format!("{other:?}"),
+            };
+            if keep(&line) && send.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    frames
+}
+
+/// Every frame a speech subscriber reads, of any kind.
+fn frames(names: &Names) -> Receiver<String> {
+    subscribe(names, |_| true)
+}
+
+/// The sounds Core played, as a speech subscriber reads them.
+fn sounds(names: &Names) -> Receiver<String> {
+    subscribe(names, |line| line.starts_with("sound: "))
+}
+
+/// The sounds among `frames`, as they come.
+fn sounds_of(frames: Receiver<String>) -> Receiver<String> {
+    let (send, sounds) = channel();
+    std::thread::spawn(move || {
+        for line in frames {
+            if line.starts_with("sound: ") && send.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    sounds
+}
+
+/// The next sound played, which must come within the bound.
+fn next_sound(sounds: &Receiver<String>) -> String {
+    sounds
+        .recv_timeout(BOUND)
+        .expect("a sound within the bound")
+}
+
+/// Every sound played until Core's pipe closes, which must be within the
+/// bound.
+fn sounds_to_the_end(sounds: &Receiver<String>) -> Vec<String> {
+    let until = Instant::now() + BOUND;
+    let mut played = Vec::new();
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match sounds.recv_timeout(left) {
+            Ok(sound) => played.push(sound),
+            Err(RecvTimeoutError::Disconnected) => return played,
+            Err(RecvTimeoutError::Timeout) => panic!("Core's pipe did not close: {played:?}"),
+        }
+    }
+}
+
+/// Core's quit from the control plane, sent once Core's start sound is
+/// heard, ends Core within the guardian's exiting limit, its GUI ended by
+/// its exit, and the guardian, cleanly: a GUI that did not end would leave
+/// Core's exit at its deadline's warning.
 #[test]
-fn a_core_that_quits_ends_its_guardian() {
+fn a_quit_ends_core_and_its_gui() {
     let names = Names::new("quit");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
+    let sounds = sounds(&names);
+    assert_eq!(next_sound(&sounds), "sound: start");
     quit(&names);
     guardian.expect("Core exited");
     assert_eq!(guardian.exited(), 0);
+    let log = guardian.whole_log();
+    assert!(
+        log.iter().all(|line| !line.contains("the GUI did not end")),
+        "{log:#?}"
+    );
     assert_eq!(names.dumps(), Vec::<String>::new());
+}
+
+/// Core plays the start sound before anything else, and, at a quit, the
+/// exit sound last; the guardian, judging Core's steps, takes the exit's
+/// waits for no hang and exits cleanly.
+#[test]
+fn a_core_plays_the_start_sound_first_and_the_exit_sound_last() {
+    let names = Names::new("sounds");
+    let mut guardian = Guardian::start(&names, &["--judge-steps"], None);
+    guardian.core_started();
+    // The first frame of any kind, so nothing said or played comes before
+    // the start sound.
+    let heard = frames(&names);
+    assert_eq!(next_sound(&heard), "sound: start");
+    let sounds = sounds_of(heard);
+    quit(&names);
+    assert_eq!(sounds_to_the_end(&sounds), ["sound: exit"]);
+    assert_eq!(guardian.exited(), 0);
+}
+
+/// A Core restarted after it was ended from outside plays the start sound
+/// again, first.
+#[test]
+fn a_restarted_core_plays_the_start_sound_again() {
+    let names = Names::new("restart-sound");
+    let mut guardian = Guardian::start(&names, &[], None);
+    let first = guardian.core_started();
+    ProcessHandle::open(first, Access::WatchAndEnd)
+        .expect("Core opens")
+        .terminate(1)
+        .expect("Core ends");
+    guardian.core_started();
+    let sounds = sounds(&names);
+    assert_eq!(next_sound(&sounds), "sound: start");
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+}
+
+/// Core's hidden frame, found by its title among the top-level windows
+/// of process `pid`.
+fn hidden_frame_of(pid: u32) -> windows::Win32::Foundation::HWND {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
+    use windows::core::{HSTRING, PCWSTR};
+    let title = HSTRING::from(verbatim_model::HIDDEN_FRAME_TITLE);
+    let mut after = None;
+    loop {
+        // SAFETY: the title outlives the call, and `after` is a window
+        // this loop found or none.
+        let found = unsafe { FindWindowExW(None, after, PCWSTR::null(), &title) }
+            .expect("Core's hidden frame among the top-level windows");
+        let mut owner = 0;
+        // SAFETY: `found` is a window just found, and `owner` is a local.
+        unsafe { GetWindowThreadProcessId(found, Some(&raw mut owner)) };
+        if owner == pid {
+            return found;
+        }
+        after = Some(found);
+    }
+}
+
+/// A GUI loop that ends without Core asking, here on a `WM_QUIT` posted to
+/// Core's hidden frame as a replacing old app posts it, ends Core with
+/// `Panicked`'s code after its defect line is written, and Core restarts.
+#[test]
+fn a_gui_loop_that_ends_unasked_restarts_core_with_its_line() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_QUIT};
+    let names = Names::new("gui-loop-ended");
+    let mut guardian = Guardian::start(&names, &[], None);
+    let first = guardian.core_started();
+    guardian.expect_once("Verbatim's frame, tray icon and menu are up");
+    let frame = hidden_frame_of(first);
+    // SAFETY: a message with no pointers, posted to a window of Core's.
+    unsafe { PostMessageW(Some(frame), WM_QUIT, WPARAM(0), LPARAM(0)) }.expect("posted");
+    guardian.expect("the GUI's loop ended without being asked; the process ends");
+    let line = guardian.expect("Core exited abnormally");
+    assert!(line.contains("Panicked"), "{line}");
+    let second = guardian.core_started();
+    assert_ne!(first, second);
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+}
+
+/// A Core a new launch replaces plays no exit sound: its sounds end with
+/// its start sound, and the new Core plays its own.
+#[test]
+fn a_replaced_core_plays_no_exit_sound() {
+    let names = Names::new("replaced-sound");
+    let mut old = Guardian::start(&names, &[], None);
+    old.core_started();
+    let old_sounds = sounds(&names);
+    assert_eq!(next_sound(&old_sounds), "sound: start");
+    let mut new = Guardian::start(&names, &[], None);
+    assert_eq!(sounds_to_the_end(&old_sounds), Vec::<String>::new());
+    assert_eq!(old.exited(), 0);
+    new.core_started();
+    let new_sounds = sounds(&names);
+    assert_eq!(next_sound(&new_sounds), "sound: start");
+    quit(&names);
+    assert_eq!(new.exited(), 0);
 }
 
 /// A malformed `RUST_LOG` is passed over and warned of once, in the

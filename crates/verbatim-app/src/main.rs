@@ -65,7 +65,7 @@ use verbatim_control::protocol::{OutpostState, OutpostStatus, Program, SnapshotF
 
 use verbatim_control::server::{ControlServer, ServerHandlers};
 use verbatim_core::{ReducerRecorder, SrState, reduce};
-use verbatim_gui::{GuiCommand, GuiEvent, GuiHandle, ShellItemKind, run_gui};
+use verbatim_gui::{GuiCommand, GuiEvent, GuiHandle, Placement, ShellItemKind, run_gui};
 use verbatim_input::DecisionConfig;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts};
 use verbatim_model::peer::ProcessRun;
@@ -1683,7 +1683,9 @@ impl ReducerThread<'_> {
             Effect::Show(request) => send_gui_command(
                 &self.context.gui_handle,
                 match request {
-                    GuiRequest::Menu => GuiCommand::ShowMenu,
+                    // NVDA's `showGui`: the pointer moved to the desktop's
+                    // centre, and the menu popped there.
+                    GuiRequest::Menu => GuiCommand::ShowMenu(Placement::CentreOfDesktop),
                     GuiRequest::ShellList(kind) => GuiCommand::OpenShellItemList(kind),
                 },
             ),
@@ -2438,7 +2440,7 @@ fn control_handlers(config: ControlHandlersConfig) -> ServerHandlers {
             menu_gui
                 .get()
                 .ok_or_else(|| "the GUI is not up".to_owned())
-                .map(|gui| gui.send(GuiCommand::ShowMenu))
+                .map(|gui| gui.send(GuiCommand::ShowMenu(Placement::Pointer)))
         }),
         quit: Box::new(move || request_shutdown(&gui_handle)),
         await_idle: Box::new(move |after_input, timeout| {

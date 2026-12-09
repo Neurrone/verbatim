@@ -173,7 +173,8 @@ Public API:
   `speech_paused`, `outpost_ended`), and answers `PlaneGone` once the
   plane has ended; `PlaneInbox::synthesizer`, which hands the plane a
   `SynthName` once speech has started; and the errors it answers itself
-  (`NO_RECORDER`, `NO_LATENCY`, `NO_MENU`, `ABANDONED`).
+  (`NO_RECORDER`, `NO_LATENCY`, `ABANDONED`). `OpenMenu` is forwarded
+  as `Forwarded::OpenMenu(Responder)` and answered by Core's shell.
 - `ServerHandlers` — the old app's injected callbacks answering status, the
   menu's opening, latency queries, tree dumps, flight-recorder dumps, the idle
   barrier, Core's focus report, and quit,

@@ -300,6 +300,12 @@ impl Lifecycle {
     pub(crate) fn shut_down(&mut self) {
         self.stage = Stage::ShuttingDown;
     }
+
+    /// Whether shutdown began, by which the end of the GUI's loop is told
+    /// to have been asked.
+    pub(crate) const fn shutting_down(&self) -> bool {
+        matches!(self.stage, Stage::ShuttingDown)
+    }
 }
 
 impl Default for Lifecycle {

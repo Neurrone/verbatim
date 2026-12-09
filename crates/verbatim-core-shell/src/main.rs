@@ -9,8 +9,11 @@
 //! hands it to every child as `RUST_LOG`, parses the launch's log folder
 //! the guardian made, starts the log's writer
 //! (`docs/design/logging-latency.md`, section 3.1), holds the processes the
-//! end-to-end harness names in `VERBATIM_IGNORE_PIDS`, then spawns Core's
-//! thread and waits for it.
+//! end-to-end harness names in `VERBATIM_IGNORE_PIDS`, makes the GUI's
+//! channel, spawns Core's thread, waits once for Core's inbox, and then
+//! runs the GUI, Verbatim's tray icon and exit-only menu, on this thread
+//! for the process's life (`docs/design/protocol.md` 117, Dickson,
+//! 2026-12-08; `docs/design/shell-tray-and-sounds.md`, section 4.3).
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -31,6 +34,7 @@
     )
 )]
 
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -38,15 +42,18 @@ use verbatim_config::{ConfigStore, Settings};
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
-use verbatim_core_shell::shell::{Start, Unstarted, run_core};
+use verbatim_core_shell::shell::{Item, Start, ToCore, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::System;
+use verbatim_core_shell::{Lost, core_exit};
+use verbatim_gui::LoopEnd;
 use verbatim_model::peer::ProcessRun;
 use verbatim_model::peer::end::CoreEnd;
 use verbatim_model::{DEFECT_TARGET, Pid, TraceId};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::child::end_without_detach;
-use verbatim_process::guardian::page::{GuardianLink, LinkMiss, crash};
+use verbatim_process::guardian::page::crash::{self, park_forever};
+use verbatim_process::guardian::page::{GuardianLink, LinkMiss};
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::log::{self, LogFolder};
 use verbatim_process::report_error;
@@ -182,25 +189,58 @@ fn main() -> ExitCode {
     let record = harness::record_audio(std::env::var_os(harness::RECORD_AUDIO));
     let ready = ReadyEvent::parse(std::env::var_os(harness::READY_EVENT));
     let speech = SpeechStart::new(&settings, &folder, (audio, record));
+    // Both ends of the GUI's channel are made before Core's thread, which
+    // uses the handle, so a command it posts before the GUI runs is taken
+    // as the GUI starts.
+    let (menu, menu_loop) = verbatim_gui::menu();
     let start = Start::new(
         settings.reader,
         launcher,
         ignored,
         own,
-        (keys, speech, ready),
+        (keys, speech, ready, menu),
         (link, pipe.clone(), fault),
     );
     let core = std::thread::Builder::new()
-        .name(verbatim_core_shell::core_exit::CORE_THREAD.to_owned())
-        .spawn(move || run_core(start, System));
-    let ended = match core {
-        Ok(core) => core.join(),
+        .name(core_exit::CORE_THREAD.to_owned())
+        .spawn(move || {
+            let ran = std::panic::catch_unwind(AssertUnwindSafe(|| run_core(start, System)));
+            core_unstarted(ran, &pipe)
+        });
+    if let Err(error) = core {
+        tracing::error!(%error, "Core's thread could not start");
+        end_without_detach(CoreEnd::Defect.code());
+    }
+    // The main thread's one wait, before it is the GUI thread: it ends as
+    // Core's shell starts, or with the process when Core's thread fails
+    // before it.
+    let inbox = core_exit::inbox();
+    let quit = Box::new(move || {
+        // Refused only as the process ends.
+        let _ = inbox.send(ToCore::Item(Item::Quit));
+    });
+    match menu_loop.run(quit) {
+        // Core's thread is ending the process in its exit.
+        Ok(LoopEnd::Asked) => park_forever(),
+        Ok(LoopEnd::Unasked) => core_exit::restart(Lost::GuiLoopEnded),
+        // wxWidgets failing to start fails Verbatim's start, with no
+        // restart (`docs/design/containment.md`, section 1.4).
         Err(error) => {
-            tracing::error!(%error, "Core's thread could not start");
-            end_without_detach(CoreEnd::Defect.code());
+            tracing::error!(%error, "Verbatim's GUI could not start; the process ends");
+            report_error!("Verbatim's GUI could not start: {error}");
+            end_without_detach(CoreEnd::StartFailed.code());
         }
-    };
-    match ended {
+    }
+}
+
+/// Ends the process for `run_core`'s end on Core's thread: it returns only
+/// when Core could not start, and a panic before Core's loop is caught
+/// here, so the main thread, which runs the GUI, joins nothing.
+fn core_unstarted(
+    ran: std::thread::Result<Result<std::convert::Infallible, Unstarted>>,
+    pipe: &str,
+) -> ! {
+    match ran {
         // A port or a thread that could not be made before Core ran: the
         // restart path, as at a panic (`docs/design/guardian.md`). A failed
         // wait ends the process on Core's thread (`run_core`).

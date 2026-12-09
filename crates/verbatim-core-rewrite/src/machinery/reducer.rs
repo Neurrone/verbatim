@@ -33,7 +33,7 @@ use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{GaveUp, NeverSent};
 use super::focus::{self, Committed, FocusHandle};
-use super::harness::{self, ControlInput, Harness, HarnessNumber, IdleAnswer, Lifetime};
+use super::harness::{self, ControlInput, Harness, HarnessNumber, IdleAnswer};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::{Kind, Teller};
 use super::links::{
@@ -135,6 +135,9 @@ pub enum Input {
     HarnessKey(HarnessNumber),
     /// A request of the control plane's.
     Control(ControlInput),
+    /// Quit, in this way: every child is closed, and Core exits at the end
+    /// of the step. A second quit does nothing.
+    Quit(Leaving),
     /// A probe to queue.
     #[cfg(any(test, feature = "sim"))]
     Probe(probe::Job),
@@ -215,8 +218,13 @@ pub enum Effect {
     /// Answer that Core is idle once speech has taken in every utterance
     /// said before.
     AnswerAfterSpeech(IdleAnswer),
-    /// Every child has exited after a quit: Core's process ends.
-    Exit,
+    /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
+    /// does (`gui/__init__.py` 202 to 207).
+    ShowMenu,
+    /// Core quits: its process ends, after the exit sound for
+    /// `Leaving::Quit` and with none for `Leaving::Replaced`. The last
+    /// effect Core gives.
+    Exit(Leaving),
     /// Log a decision, with the trace of the entry it is about.
     Log(Traced, Decision),
 }
@@ -422,6 +430,72 @@ enum Readiness {
     Waiting { hooked: bool, filtered: bool },
     /// It has.
     Said,
+}
+
+/// How Core leaves when it quits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaving {
+    /// Asked to quit: by the menu's Exit, the control plane or the guardian.
+    Quit,
+    /// A new Verbatim replaces this one, which stops at once and plays
+    /// nothing (`docs/parity/system.md` 12).
+    Replaced,
+}
+
+/// Whether Core is quitting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Lifetime {
+    #[default]
+    Running,
+    /// Every child's pipe is closed; Core exits at the end of the step, in
+    /// this way.
+    Quitting(Leaving),
+    /// Core has said to exit, once.
+    Exiting,
+}
+
+impl Shared {
+    /// Quits, once: every child's pipe is closed, and Core exits at the
+    /// end of the step, without waiting for its children's exits, which
+    /// its guardian waits out (`docs/design/guardian.md`, section 7); a
+    /// child still launching ends as its pipe to Core closes with Core's
+    /// process.
+    fn quit(&mut self, leaving: Leaving) {
+        if self.lifetime != Lifetime::Running {
+            return;
+        }
+        self.lifetime = Lifetime::Quitting(leaving);
+        for generation in self.core.links.generations() {
+            if !self.core.links.launching(generation) {
+                self.close(generation, Unanswered::ReaderEnded);
+            }
+        }
+    }
+
+    /// Whether Core is quitting, so runs no child.
+    pub(super) fn quitting(&self) -> bool {
+        self.lifetime != Lifetime::Running
+    }
+
+    /// The exit rule, at the end of every step: once Core quits, the keys
+    /// Windows has down are released, then, unless Core is replaced,
+    /// speech is cut, and Core exits, once, with its farewell, as NVDA
+    /// cancels speech and then plays its exit sound (`core.py` 1138 to
+    /// 1145).
+    fn exit_rule(&mut self) {
+        let Lifetime::Quitting(leaving) = self.lifetime else {
+            return;
+        };
+        self.lifetime = Lifetime::Exiting;
+        let released = self.core.keys.exit();
+        if !released.is_empty() {
+            self.effects.push(Effect::SendKeys(released));
+        }
+        if leaving == Leaving::Quit {
+            self.effects.push(Effect::StopAllSpeech);
+        }
+        self.effects.push(Effect::Exit(leaving));
+    }
 }
 
 impl Shared {
@@ -901,6 +975,7 @@ impl Shared {
             Input::SpeechProgress(progress) => self.speech_progress(progress),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),
+            Input::Quit(leaving) => self.quit(leaving),
             #[cfg(any(test, feature = "sim"))]
             Input::Probe(job) => self.queue(job.into()),
         }

@@ -2,14 +2,37 @@
 
 The GUI (decision D4): the hidden main frame, the
 tray icon and Verbatim menu, the NVDA-style settings dialog, and the
-systrayList replica. The widgets are wxWidgets, built by a small C++ layer
+systrayList replica. It runs as one of two GUIs: the old app's, with the
+full menu (Settings, then Exit) and its pages, and the rewrite's Core's,
+with the exit-only menu, Exit alone, and no pages
+([the design](https://github.com/Neurrone/verbatim/blob/main/docs/design/shell-tray-and-sounds.md),
+section 4.3). The widgets are wxWidgets, built by a small C++ layer
 (`cpp/gui.cpp`) that the crate's build script compiles against static
 wxWidgets; Rust keeps `main`, the event loop's lifetime, and every
 decision.
 
 Public API:
 
-- `GuiCommand` (`ShowMessage`, `ShowMenu`, `OpenSettings`,
+- `menu()` — the rewrite's Core's GUI, as both ends of its channel, made
+  before Core's thread so a post made before the loop runs is taken as it
+  starts. `MenuHandle` is Core's thread's end: `show(Placement)` asks for
+  the menu and `end()` asks the GUI to end, each a post to the channel
+  that wakes the loop. `show` answers `Posted::Taken`, or `Posted::Ended`
+  once the loop has returned and dropped its receiver; `end` answers an
+  `Ending`, whose `wait(deadline)` is `Ended::Gone` once the GUI has
+  carried out the shutdown (the shutdown's token, a sender of a channel
+  that carries nothing, is dropped then, and a post refused drops it at
+  once) or `Ended::TimedOut` at the deadline. `MenuLoop::run(quit)` runs
+  the exit-only GUI on the calling thread, the process's main thread, and
+  returns how its loop ended: `LoopEnd::Asked` after `end`'s shutdown, or
+  `LoopEnd::Unasked` when it ended without one, such as on a replacing
+  instance's `WM_QUIT`; its Exit calls `quit`, a `Quit` closure that
+  posts Core's quit. It fails with `GuiError` when wxWidgets cannot start.
+- `Placement` — where a menu pops: `CentreOfDesktop`, NVDA's `showGui`,
+  which moves the pointer to the desktop window's centre first, for
+  Verbatim+V; or `Pointer`, for a click on the tray icon and the control
+  plane's `OpenMenu`.
+- `GuiCommand` (`ShowMessage`, `ShowMenu(Placement)`, `OpenSettings`,
   `OpenShellItemList(ShellItemKind)`, `Shutdown`) and `GuiEvent`
   (`QuitRequested`; `ShellItemGone` and `ShellItemUnclickable` with the
   name of a tray icon or taskbar button the list dialog could not click,
@@ -90,12 +113,21 @@ The private modules:
   shutdown and when the loop ends; a window message because every modal
   loop on the thread dispatches it, a popped menu's and a message box's
   included, whereas wxWidgets' `CallAfter` wakes only through an event
-  object its own loop waits on), centre, show, and hide the frame, pop the
-  menu, open, raise, and focus a dialog, read a window's native handle,
-  and shut down. C++ calls methods of the opaque `GuiCore` when the user
-  acts: a menu choice, a tray click, a setting change, commit, revert, the
-  Select Synthesizer choice, a list dialog button, a dialog closing, every
-  control of the Theme page; and two pure functions, the key router and
+  object its own loop waits on), show and hide the frame, pop the menu as
+  its `PopAt` says (`pop_menu`, which for the desktop's centre moves the
+  pointer there with `SetCursorPos` and then pops the menu at the
+  pointer, NVDA's placement), open, raise, and focus a dialog, read a
+  window's native handle, and shut down. The menu is built from the item
+  list Rust hands over in `ShellText`, with a separator before Exit when
+  an item comes before it. C++ calls methods of the opaque `GuiCore` for
+  the frame and menu: `ready`, with whether the tray icon was added; a
+  menu choice; a tray click, from either button, as NVDA binds both to
+  `onActivate`; a dialog closing; and the settings and list dialogs, which
+  only the old app opens, call methods of the opaque `Pages`, which C++
+  asks `GuiCore::pages` for, `Menu::Full`'s alone, the exit-only GUI
+  aborting there: a setting change, commit, revert, the Select
+  Synthesizer choice, a list dialog button, every control of the Theme
+  and Terminal pages. Two pure functions cross too, the key router and
   category cycling. Pages cross as shared structs Rust fills and C++ only
   reads: `SettingsDialog` and its `Category` list, `SpeechPage` and its
   `SettingControl`s, `SynthesizerPicker`, `ListDialog`, and for the Theme
@@ -115,8 +147,27 @@ The private modules:
   rather than unwind across the boundary by design, and a panic in GUI
   state should end Core visibly rather than leave it running half-broken.
 - `GuiCore` (in `lib.rs`) — the GUI's Rust half. It lives on `run_gui`'s
-  stack for the whole loop and is used only on the GUI thread; it keeps
-  the `GuiThread` token, which also keeps it on that thread. Menus and
+  or `MenuLoop::run`'s stack for the whole loop and is used only on the
+  GUI thread; it keeps the `GuiThread` token, which also keeps it on that
+  thread. Its `Menu` says which GUI it is: `Full` with the old app's
+  `Pages`, or `ExitOnly` with the `Quit` closure, so the exit-only GUI
+  holds no page state and no code path can open a page under it. `ready`
+  marks the frame, logs a warning when the tray icon was not added, hands
+  the old app its handle, and wakes the loop, which drains what was
+  posted before it: the channel both menus have first, which carries
+  `ShowMenu` and the shutdown, so a shutdown is carried out before a page
+  command posted beside it, which the shut-down GUI then ignores; then the
+  old app's pages' channel. The two channels keep no order between them
+  otherwise. Exit under
+  the full menu raises `QuitRequested`; under the exit-only menu it calls
+  `quit`, and a refusal there is logged as a defect, since that GUI shows
+  no modal box.
+- `pages` — the old app's pages, `Pages`: the settings, theme, terminal
+  and shell item hosts, the open pages' models, the old app's events and
+  its channel of `PageMessage`s (its `ShowMessage`, `OpenSettings` and
+  `OpenShellItemList` commands, the shell's items, a synthesizer switch's
+  outcome and a settings answer), with the callbacks the dialogs make.
+  It goes when the old app is deleted, with `Menu::Full` and `run_gui`. Menus and
   modal dialogs run nested event loops that call back into it, so every
   method takes `&self`, its state sits in `RefCell`s, and no borrow is
   ever held across a call into C++. Every native modal box the C++ layer
@@ -220,8 +271,9 @@ is up, with the `verbatim_model::HIDDEN_FRAME_WINDOW_PROP` window property
 judges, dropping a focus on the frame's own object
 ([verbatim-core](verbatim-core.md)), so the frame's transit through real focus during the popup dance
 below is never spoken as a nameless "Verbatim" window with role unknown.
-Closing the frame hides it; only shutdown destroys it. The Verbatim+V
-popup and the tray icon's right-click menu have the same two items.
+Closing the frame hides it; only shutdown destroys it. Verbatim+V's menu
+and the tray icon's have the same items: Settings and Exit in the old
+app, Exit alone in the rewrite's Core.
 Showing the menu or a dialog shows the frame, raises it, as NVDA's
 `prePopup` does, and forces it to the foreground through the native
 window handle, because a popup from a hidden background window never receives
@@ -268,7 +320,7 @@ thread never waits for a synthesizer, and the time limit is where the
 synthesizer host is waited for ([verbatim-synth-hosted](verbatim-synth-hosted.md)).
 The dialog then says "Switching synthesizer" under the list, and stays
 open; a second OK meanwhile does nothing. The outcome comes back through
-the GUI's channel (`GuiMessage::SynthesizerSwitched`) to
+the GUI's channel (`PageMessage::SynthesizerSwitched`) to
 `synthesizer_switched` in the C++ layer: on success the generated controls
 are destroyed and rebuilt from a fresh page and the dialog closes, so focus
 returns to the Change button only once the new synthesizer is active; on

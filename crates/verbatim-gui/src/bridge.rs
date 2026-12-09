@@ -4,9 +4,11 @@
 //! The boundary is coarse and message-shaped. Rust calls C++ to run the
 //! event loop, wake it, pop the menu, open, raise, and focus a dialog, show
 //! and hide the hidden frame, and shut down. C++ calls methods of the
-//! opaque [`GuiCore`](crate::GuiCore) when the user acts: a menu choice, a
-//! setting change, a dialog button, a dialog closing. Pages are described
-//! by the shared structs below, which Rust fills and C++ only reads.
+//! opaque [`GuiCore`](crate::GuiCore) when the user acts on the menu, the
+//! tray icon or the frame, and of the opaque [`Pages`](crate::pages::Pages),
+//! which only the old app's GUI holds, when the user acts in the settings or
+//! list dialog: a setting change, a dialog button. Pages are described by
+//! the shared structs below, which Rust fills and C++ only reads.
 //!
 //! Every string crosses already resolved: Rust looks it up through the
 //! typed message functions in `verbatim-i18n`, so C++ never sees a Fluent
@@ -28,6 +30,7 @@
 use std::marker::PhantomData;
 
 use crate::lifecycle::BoxShown;
+use crate::pages::Pages;
 use crate::{GuiCore, next_category, route_settings_key};
 
 /// Proof that the code holding it runs on the GUI thread, and so may call
@@ -76,12 +79,6 @@ impl GuiThread {
         unsafe { ffi::frame_handle() }
     }
 
-    /// Centres the hidden frame on the screen and returns its position.
-    pub(crate) fn centre_frame(self) -> ffi::ScreenPoint {
-        // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::centre_frame() }
-    }
-
     /// Shows and raises the hidden frame.
     pub(crate) fn show_frame(self) {
         // SAFETY: `self` shows this is the GUI thread.
@@ -94,20 +91,23 @@ impl GuiThread {
         unsafe { ffi::hide_frame() }
     }
 
-    /// Pops the Verbatim menu at the hidden frame's own origin, running a
-    /// nested loop until it closes. True when it was shown.
-    pub(crate) fn popup_menu(self) -> bool {
+    /// Pops the Verbatim menu at the pointer, first moving the pointer to
+    /// the desktop's centre when `at` says so, running a nested loop until
+    /// it closes. True when it was shown.
+    pub(crate) fn pop_menu(self, at: ffi::PopAt) -> bool {
         // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::popup_menu() }
+        unsafe { ffi::pop_menu(at) }
     }
 
-    /// Builds and shows the settings dialog.
+    /// Builds and shows the settings dialog, whose pages call
+    /// [`GuiCore::pages`].
     pub(crate) fn open_settings_dialog(self, dialog: &ffi::SettingsDialog) {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::open_settings_dialog(dialog) }
     }
 
-    /// Builds and shows a list dialog.
+    /// Builds and shows a list dialog, whose buttons call
+    /// [`GuiCore::pages`].
     pub(crate) fn open_list_dialog(self, dialog: &ffi::ListDialog) {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::open_list_dialog(dialog) }
@@ -184,10 +184,26 @@ pub(crate) mod ffi {
         title: String,
         /// The tray icon's tooltip.
         tooltip: String,
-        /// The menu's Settings item, with its mnemonic.
-        settings_item: String,
-        /// The menu's Exit item, with its mnemonic.
-        exit_item: String,
+        /// The menu's items, in order.
+        items: Vec<MenuItem>,
+    }
+
+    /// An item of the menu, and its label with its mnemonic.
+    struct MenuItem {
+        /// What it does.
+        choice: MenuChoice,
+        /// Its label.
+        label: String,
+    }
+
+    /// Where the menu pops: NVDA's two ways.
+    #[derive(Debug)]
+    #[repr(u8)]
+    enum PopAt {
+        /// At the pointer, moved first to the desktop's centre.
+        CentreOfDesktop,
+        /// At the pointer where it is.
+        Pointer,
     }
 
     /// An item of the Verbatim menu.
@@ -207,15 +223,6 @@ pub(crate) mod ffi {
         Settings,
         /// The system tray or taskbar item list.
         ShellList,
-    }
-
-    /// A point on the screen, in pixels.
-    #[derive(Debug)]
-    struct ScreenPoint {
-        /// Horizontal position.
-        x: i32,
-        /// Vertical position.
-        y: i32,
     }
 
     /// The settings dialog's frame: its categories and buttons.
@@ -644,16 +651,20 @@ pub(crate) mod ffi {
         /// The GUI's Rust half, which C++ calls when the user acts.
         type GuiCore;
 
-        /// The frame, tray icon, and menu exist.
-        fn ready(self: &GuiCore);
-        /// Acts on every message waiting in the GUI's channel.
+        /// The frame, tray icon, and menu exist; `tray_icon` says whether
+        /// the icon was added to the taskbar.
+        fn ready(self: &GuiCore, tray_icon: bool);
+        /// Acts on every message waiting in the GUI's channels.
         fn drain(self: &GuiCore);
-        /// The tray icon was clicked with the left button.
+        /// The tray icon was clicked with either button.
         fn tray_clicked(self: &GuiCore);
         /// A menu item was chosen.
         fn menu_chosen(self: &GuiCore, choice: MenuChoice);
         /// A dialog closed and was destroyed.
         fn dialog_closed(self: &GuiCore, dialog: DialogKind);
+        /// The old app's pages, which only its settings and list dialogs
+        /// call; the exit-only GUI, which opens neither, aborts.
+        fn pages(self: &GuiCore) -> &Pages;
         /// A modal box shown and not yet returned, which the C++ layer's
         /// `NativeModal` guard holds while its box is up.
         type BoxShown;
@@ -673,94 +684,98 @@ pub(crate) mod ffi {
             returned_after_ms: u64,
         );
 
+        /// The settings pages' and list dialog's state, which only the old
+        /// app's GUI holds, and which their dialogs call.
+        type Pages;
+
         /// The Speech page, built afresh from the settings host.
-        fn speech_page(self: &GuiCore) -> SpeechPage;
+        fn speech_page(self: &Pages) -> SpeechPage;
         /// A slider moved.
-        fn slider_changed(self: &GuiCore, generation: u32, control: usize, value: i32);
+        fn slider_changed(self: &Pages, generation: u32, control: usize, value: i32);
         /// A combo box selection changed.
-        fn choice_changed(self: &GuiCore, generation: u32, control: usize, option: usize);
+        fn choice_changed(self: &Pages, generation: u32, control: usize, option: usize);
         /// A check box was toggled.
-        fn toggle_changed(self: &GuiCore, generation: u32, control: usize, checked: bool);
+        fn toggle_changed(self: &Pages, generation: u32, control: usize, checked: bool);
         /// OK or Apply: keep the live changes, and say whether a theme
         /// could not be saved.
-        fn commit_settings(self: &GuiCore) -> SettingsCommit;
+        fn commit_settings(self: &Pages) -> SettingsCommit;
         /// Cancel: undo the live changes.
-        fn revert_settings(self: &GuiCore);
+        fn revert_settings(self: &Pages);
         /// The Select Synthesizer dialog's contents.
-        fn synthesizer_picker(self: &GuiCore) -> SynthesizerPicker;
+        fn synthesizer_picker(self: &Pages) -> SynthesizerPicker;
         /// The user chose a synthesizer: switches to it without waiting
         /// for it to start.
-        fn choose_synthesizer(self: &GuiCore, index: usize) -> SynthesizerChoice;
+        fn choose_synthesizer(self: &Pages, index: usize) -> SynthesizerChoice;
 
         /// The Theme page, built afresh from the theme panel's state.
-        fn theme_page(self: &GuiCore) -> ThemePage;
+        fn theme_page(self: &Pages) -> ThemePage;
         /// The indications tree, filtered by the find field.
-        fn theme_tree(self: &GuiCore) -> Vec<ThemeTreeCategory>;
+        fn theme_tree(self: &Pages) -> Vec<ThemeTreeCategory>;
         /// The selected indication's controls.
-        fn indication_controls(self: &GuiCore) -> IndicationControls;
+        fn indication_controls(self: &Pages) -> IndicationControls;
         /// A theme was chosen in the list: it applies at once.
-        fn theme_chosen(self: &GuiCore, index: usize);
+        fn theme_chosen(self: &Pages, index: usize);
         /// The find field changed.
-        fn theme_filter_changed(self: &GuiCore, text: &str);
+        fn theme_filter_changed(self: &Pages, text: &str);
         /// An indication was selected in the tree, by its catalogue index,
         /// or a category or nothing (-1).
-        fn indication_selected(self: &GuiCore, indication: i64);
+        fn indication_selected(self: &Pages, indication: i64);
         /// "Report as" changed.
-        fn report_changed(self: &GuiCore, option: usize) -> ThemeEdit;
+        fn report_changed(self: &Pages, option: usize) -> ThemeEdit;
         /// The sound choice changed to an option other than Browse.
-        fn sound_changed(self: &GuiCore, option: usize) -> ThemeEdit;
+        fn sound_changed(self: &Pages, option: usize) -> ThemeEdit;
         /// A sound file was chosen through Browse.
-        fn sound_browsed(self: &GuiCore, path: &str) -> ThemeEdit;
+        fn sound_browsed(self: &Pages, path: &str) -> ThemeEdit;
         /// The words field changed.
-        fn words_changed(self: &GuiCore, text: &str) -> ThemeEdit;
+        fn words_changed(self: &Pages, text: &str) -> ThemeEdit;
         /// The voice choice changed.
-        fn voice_changed(self: &GuiCore, option: usize) -> ThemeEdit;
+        fn voice_changed(self: &Pages, option: usize) -> ThemeEdit;
         /// Reset: the indication goes back to the default theme's setting.
-        fn reset_indication(self: &GuiCore) -> ThemeEdit;
+        fn reset_indication(self: &Pages) -> ThemeEdit;
         /// The answer to a `ThemeEdit`'s name prompt: the change waiting
         /// for it is made in a new theme of that name, or dropped when the
         /// prompt was cancelled.
-        fn theme_named(self: &GuiCore, name: &str, accepted: bool) -> ThemeEdit;
+        fn theme_named(self: &Pages, name: &str, accepted: bool) -> ThemeEdit;
         /// Preview: a sample of the indication, through the theme.
-        fn preview_indication(self: &GuiCore);
+        fn preview_indication(self: &Pages);
         /// Space on the sound choice: plays the sound it shows.
-        fn play_indication_sound(self: &GuiCore);
+        fn play_indication_sound(self: &Pages);
         /// The sound volume slider moved.
-        fn volume_changed(self: &GuiCore, volume: i32);
+        fn volume_changed(self: &Pages, volume: i32);
         /// The "play sounds during say all" check box was toggled.
-        fn say_all_changed(self: &GuiCore, checked: bool);
+        fn say_all_changed(self: &Pages, checked: bool);
         /// The "also speak indications that play a sound" check box was
         /// toggled.
-        fn speak_sounded_changed(self: &GuiCore, checked: bool);
+        fn speak_sounded_changed(self: &Pages, checked: bool);
         /// New theme based on the selected one, named `name`. Returns why
         /// it failed, or an empty string.
-        fn new_theme(self: &GuiCore, name: &str) -> String;
+        fn new_theme(self: &Pages, name: &str) -> String;
         /// Renames the selected theme. Returns why it failed, or empty.
-        fn rename_theme(self: &GuiCore, name: &str) -> String;
+        fn rename_theme(self: &Pages, name: &str) -> String;
         /// Installs the theme package at `path`. Returns why it failed, or
         /// empty.
-        fn import_theme(self: &GuiCore, path: &str) -> String;
+        fn import_theme(self: &Pages, path: &str) -> String;
         /// Writes the selected theme as a package at `path`. Returns why it
         /// failed, or empty.
-        fn export_theme(self: &GuiCore, path: &str) -> String;
+        fn export_theme(self: &Pages, path: &str) -> String;
         /// Removes the selected theme. Returns why it failed, or empty.
-        fn remove_theme(self: &GuiCore) -> String;
+        fn remove_theme(self: &Pages) -> String;
 
         /// The Terminal page, as its state has it.
-        fn terminal_page(self: &GuiCore) -> TerminalPage;
+        fn terminal_page(self: &Pages) -> TerminalPage;
         /// "Report new output" was toggled.
-        fn terminal_report_output_changed(self: &GuiCore, checked: bool);
+        fn terminal_report_output_changed(self: &Pages, checked: bool);
         /// "Lines spoken in full" moved.
-        fn terminal_full_lines_changed(self: &GuiCore, value: i32);
+        fn terminal_full_lines_changed(self: &Pages, value: i32);
         /// "Last lines to speak" moved.
-        fn terminal_last_lines_changed(self: &GuiCore, value: i32);
+        fn terminal_last_lines_changed(self: &Pages, value: i32);
         /// The check box for speaking passwords typed in terminals was
         /// toggled.
-        fn terminal_speak_passwords_changed(self: &GuiCore, checked: bool);
+        fn terminal_speak_passwords_changed(self: &Pages, checked: bool);
 
         /// A list dialog button was activated with an item selected; true
         /// when the dialog should close.
-        fn list_button(self: &GuiCore, button: usize, item: usize) -> bool;
+        fn list_button(self: &Pages, button: usize, item: usize) -> bool;
 
         /// What a key does in the settings dialog.
         fn route_settings_key(
@@ -793,20 +808,20 @@ pub(crate) mod ffi {
 
         /// The hidden frame's native window handle.
         unsafe fn frame_handle() -> usize;
-        /// Centres the hidden frame on the screen and returns its position.
-        unsafe fn centre_frame() -> ScreenPoint;
         /// Shows and raises the hidden frame.
         unsafe fn show_frame();
         /// Hides the hidden frame.
         unsafe fn hide_frame();
-        /// Pops the Verbatim menu at the hidden frame's own origin (screen
-        /// centre, once [`centre_frame`] has run), running a nested loop
-        /// until it closes. True when it was shown.
-        unsafe fn popup_menu() -> bool;
+        /// Pops the Verbatim menu at the pointer, which `CentreOfDesktop`
+        /// first moves to the desktop's centre, running a nested loop until
+        /// it closes. True when it was shown.
+        unsafe fn pop_menu(at: PopAt) -> bool;
 
-        /// Builds and shows the settings dialog.
+        /// Builds and shows the settings dialog, whose pages call the
+        /// GUI's `pages` while it is open.
         unsafe fn open_settings_dialog(dialog: &SettingsDialog);
-        /// Builds and shows a list dialog.
+        /// Builds and shows a list dialog, whose buttons call the GUI's
+        /// `pages` while it is open.
         unsafe fn open_list_dialog(dialog: &ListDialog);
         /// A dialog's native window handle, or 0 when it is not open.
         unsafe fn dialog_handle(dialog: DialogKind) -> usize;
