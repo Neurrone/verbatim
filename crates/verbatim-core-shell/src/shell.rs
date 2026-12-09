@@ -607,8 +607,8 @@ fn end_core(ended: Ended, _held: Reducer) -> Infallible {
             report_error!("Core's wait failed: {error}");
             CoreEnd::Defect
         }
-        Ended::Released(Released { thread }) => {
-            tracing::error!(target: DEFECT_TARGET, thread, "another thread of Core's panicked; the process ends");
+        Ended::Released(released) => {
+            tracing::error!(target: DEFECT_TARGET, thread = released.thread(), "another thread of Core's panicked; the process ends");
             CoreEnd::Panicked
         }
         // The panic hook logged it.

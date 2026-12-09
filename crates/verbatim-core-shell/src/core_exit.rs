@@ -88,7 +88,7 @@ pub fn restart(thread: String) -> ! {
     match INBOX.get() {
         Some(inbox) => {
             // Refused only as the process ends.
-            let _ = inbox.send(ToCore::Item(Item::ReleaseHeldKeys(Released { thread })));
+            let _ = inbox.send(ToCore::Item(Item::ReleaseHeldKeys(Released::new(thread))));
             crash::park_forever()
         }
         None => end_without_detach(CoreEnd::Panicked.code()),

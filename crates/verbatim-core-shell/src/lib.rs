@@ -127,7 +127,21 @@ pub enum Taken {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Released {
     /// The name of the thread that panicked.
-    pub thread: String,
+    thread: String,
+}
+
+impl Released {
+    /// The panic of the thread named `thread`.
+    #[must_use]
+    pub const fn new(thread: String) -> Self {
+        Self { thread }
+    }
+
+    /// The name of the thread that panicked.
+    #[must_use]
+    pub fn thread(&self) -> &str {
+        &self.thread
+    }
 }
 
 /// Why Core's loop stopped (`docs/design/guardian.md`, section 2.2), handed
