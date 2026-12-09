@@ -21,7 +21,10 @@ each idle worker its next job.
   waiting, running, or withdrawn while it ran. A slot keeps its jobs in order
   when its worker is replaced, and a worker's id is never used twice (Claude,
   2026-12-04). A job for a slot that has ended gets a worker of its own, since
-  an object is let go only on a worker. A foreground stop of a running batch
+  an object is let go only on a worker; that slot, like one its reader
+  closes, is closing: it ends once idle with no job waiting. Closing is how
+  long a slot lasts and its stage what its worker does now, so every pair of
+  the two is valid. A foreground stop of a running batch
   abandons its worker (`Effect::Abandon`), which is given no job again: a
   job names its worker as a `Posted`, which only the crew makes, from a post
   an abandoned worker has left. Its shell refuses its further calls (`CallError::Refused`, which every step
@@ -40,7 +43,7 @@ each idle worker its next job.
   message that tells it (`Reader::send_kept`) records it among the ids, so
   no element is kept for a message not sent. A `Kept` dropped untold
   drops its element in transit, which strays like any other: a defect its
-  platform reports (the world counts it and fails the step), with the
+  platform reports (a test's counts it and fails the step), with the
   element released on the registration thread and its id never held. An object is released
   when a held view leaves it out and nothing waits to bring it.
 - `outbox` sends messages in order, 64 at most beyond what Core has stepped.
@@ -61,7 +64,8 @@ elements (`registration::Following`) and, by a follow's number, its end.
 `ReleaseOnRegistration`, shared by both, releases elements no worker keeps.
 Each registration is answered once, with the reader's own kind of answer
 (`Role::Answer`) (`docs/design/protocol.md`, change 10). The bench makes them
-in order, on its own queue beside the jobs (`Bench::register`).
+in order, on its own queue beside the jobs (`Bench::register`), and a
+reducer test answers each from the rig's desk (`rig::Desk::asked`).
 
 What only one reader does is typed by its role, the message type it writes
 Core (`role::Role`, for `FromListener` and `FromOutpost`): a worker's job of
@@ -130,11 +134,7 @@ is not fetched until a step needs it (`Reached::Window`, kept as
 `correctAPIForRelation`: from an element, the API changes only where the
 parent is its own window's root and that window is not the element's; from
 an MSAA object, a window's own object goes up by window and any other by
-`accParent`, its API changed where its window differs. A window's API is
-chosen in NVDA's order (`Finder::api`): a hung window is plain; then its
-class; then a verdict the step carries; then a probe, which the walk returns
-in its `Ancestry` for Core to write. Through MSAA the window's object is its
-client at `(window, OBJID_CLIENT, 0)`. The program's focus
+`accParent`, its API changed where its window differs. A program's focus
 (`Finder::focus`) is UI Automation's focused element, with no choice of
 API: only a UI Automation focus job asks for it, once Core has judged the
 focus's window by its own verdict. A focus event's redirect to a list's
@@ -142,6 +142,30 @@ focused child makes that child of the list's own object, with no call, as
 NVDA does. A run that reads owners, the
 listener's, stops at the first MSAA window with `WalkEnd::Msaa`, since the
 program's outpost completes the walk.
+
+Each of these choices is a pure function of its facts in `node.rs`, which
+the finder calls inline on the worker's thread with the facts it reads by
+local calls, so the executor stays a loop of calls and decisions:
+
+- `api_of` chooses a window's API in NVDA's order: a hung window is plain;
+  then its class (`backend_by_class`); then a verdict the step carries; and
+  with neither, a probe, which the finder makes and the walk returns in its
+  `Ancestry` for Core to write. `probed` reads the probe's answer, and
+  `provider_used` says which classes' providers NVDA uses.
+- `into_window` says what a step into a window reaches: the object it reached
+  when that is in the window's API, else the window's own element or its
+  client at `(window, OBJID_CLIENT, 0)`, a hung window read plain, and the
+  listener's walk stopping at an MSAA window.
+- `names_a_list` and `redirected` are the list redirect: whether a focus
+  event may be about a list's focused child, its role read only at child 0,
+  and which child its `accFocus` names.
+- `walk_step`, `depth_reached` and `after_failed_parent` are a walk up's
+  next step: take the node above, or end at the top, the desktop, its
+  process's edge, a hung window, an MSAA window or its depth, or go on from
+  the window above when a parent cannot be read.
+
+Each is unit-tested in `node.rs`'s `decision_tests` against NVDA's pinned
+source.
 
 `EventCheck` is the calls NVDA's handler makes as an event is delivered, in
 its order. `Crew::check` replaces a waiting check that the new event merges
@@ -175,23 +199,40 @@ with one, and the Windows platform's is `verbatim_win32::threads::MayBlock`,
 which only such a thread has, so a reducer or a callback cannot open one. The
 world's `WorldMayBlock` opens only the world's elements. One dropped on its way strays (`Platform::stray`):
 the Windows platform logs a defect and has the registration thread release
-the element, never the dropping thread; the world's counts it, and a reducer's
-step and the bench's workers and registration thread fail a test that
-dropped one (`world::unstrayed`).
+the element, never the dropping thread; a test's platform counts it, and a
+reducer's step and a test's workers and registration thread fail a test that
+dropped one (`rig::unstrayed`). An element released while a reducer steps
+(`rig::stepping`) fails it too.
 
-With the feature `world`, `WorldPlatform` answers the same calls from
-[verbatim-world](verbatim-world.md), and `Bench` runs a reducer's workers for a
-test, lists every effect, and counts the new connections its platforms make
-(`Bench::connections`, calls of `window_element`). Every way a test takes
-effects must be used and drops none: `Bench::did` hands it all of them;
+The executor's calls are tested over `scripted::Scripted`, a platform whose
+every call a test scripts in order with its answer: a call not scripted, or
+scripted and never made, fails the test, and an element's cached values are
+answered from the test's table, as a cache read is no call into the
+application (`execute/calls_tests.rs`).
+
+With the feature `rig`, `rig` is a test's side of a reader's root with no
+world, for the outpost's and listener's reducer tests: `rig::Element`, a
+named element whose every copy counts its release; `rig::unopened`, one on
+its way to a root; and `rig::Desk`, which takes a root's effects as `Did`s
+for the test to assert, holds each job and each ask of the process for the
+test to answer with the message a worker or the registration thread would
+send, and fails the test at its end on an effect never taken.
+`Run::answer_kept` answers a run's next step as a worker would, and
+`Lent::placed` makes a check's placed element.
+
+With the feature `world`, which brings `rig`, `WorldPlatform` answers the
+same calls from [verbatim-world](verbatim-world.md), and `Bench` runs a
+reducer's workers over a recorded world for scenario replay, lists every
+effect, and counts the new connections its platforms make
+(`Bench::connections`, calls of `window_element`). Every way it takes
+effects must be used and drops none: `Bench::did` hands all of them;
 `Bench::sent` the messages, failing on any other effect; `Bench::result` a
 batch's answer, failing on any other effect or a second answer; and
-`Bench::sent_and` and `Bench::result_and` the same with every other effect
-for the test to assert. `Bench::untaken` names the effects not yet taken,
-which each rig's end checks is none. `tests/conformance.rs` holds `WorldPlatform` to a
-recorded world. An element of the world released while its reducer steps
-(`world::stepping`) panics, as does a recorded process neither refused nor
-given its creation time (`world::program`), a broken record.
+`Bench::sent_and` and `Bench::result_and` the same with every other effect.
+`Bench::untaken` names the effects not yet taken. The bench does not fail on
+a read its world could not answer: scenario replay reports the world's
+misses itself (`Server::misses`). A recorded process neither refused nor
+given its creation time (`world::program`) is a broken record, and panics.
 
 ## Limits
 
