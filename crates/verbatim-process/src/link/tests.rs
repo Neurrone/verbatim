@@ -218,6 +218,78 @@ fn an_inbox_whose_port_has_gone_gives_the_item_back() {
     assert!(matches!(inbox.send(4), Err(Unposted::Gone(4))));
 }
 
+/// Waits on `port` until `ring` has given `count` items, failing at any
+/// other wake.
+fn drain_ring(port: &mut RootPort<()>, ring: &mut RingTaker<u32>, count: usize) -> Vec<u32> {
+    let mut taken = Vec::new();
+    while taken.len() < count {
+        match port.wait(Some(BOUND)).expect("waited") {
+            Woke::Io(completion) if ring.woke(&completion) => taken.extend(ring.take()),
+            other @ (Woke::Io(_) | Woke::Inbox(_) | Woke::Due) => {
+                panic!("an item was lost: {other:?} after {}", taken.len())
+            }
+        }
+    }
+    taken
+}
+
+#[test]
+fn no_ring_item_is_lost_when_sends_race_the_drains() {
+    const ITEMS: u32 = 20_000;
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (mut poster, mut ring) = port.ring::<u32>(ITEMS as usize).expect("a ring");
+    let sender = thread::spawn(move || {
+        for item in 0..ITEMS {
+            poster.send(item).expect("sent");
+        }
+    });
+    let taken = drain_ring(&mut port, &mut ring, ITEMS as usize);
+    sender.join().expect("the sender ends");
+    assert!(taken.into_iter().eq(0..ITEMS), "every item, in order");
+}
+
+#[test]
+fn a_full_ring_gives_the_item_back_and_takes_it_once_drained() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (mut poster, mut ring) = port.ring::<u32>(2).expect("a ring");
+    poster.send(1).expect("sent");
+    poster.send(2).expect("sent");
+    assert_eq!(poster.send(3), Err(RingRefused::Full(3)));
+    assert_eq!(drain_ring(&mut port, &mut ring, 2), [1, 2]);
+    poster.send(3).expect("sent");
+    assert_eq!(drain_ring(&mut port, &mut ring, 1), [3]);
+}
+
+#[test]
+fn a_ring_whose_taker_has_gone_gives_the_item_back() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (mut poster, ring) = port.ring::<u32>(4).expect("a ring");
+    drop(ring);
+    assert_eq!(poster.send(4), Err(RingRefused::Gone(4)));
+}
+
+#[test]
+fn each_ring_takes_only_its_own_wakes() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (mut first, mut first_ring) = port.ring::<u32>(4).expect("a ring");
+    let (mut second, mut second_ring) = port.ring::<u32>(4).expect("a ring");
+    second.send(2).expect("sent");
+    first.send(1).expect("sent");
+    let mut taken = Vec::new();
+    for _ in 0..2 {
+        let Woke::Io(completion) = port.wait(Some(BOUND)).expect("waited") else {
+            panic!("only the rings wake the port");
+        };
+        assert_ne!(first_ring.woke(&completion), second_ring.woke(&completion));
+        if first_ring.woke(&completion) {
+            taken.push(("first", first_ring.take()));
+        } else {
+            taken.push(("second", second_ring.take()));
+        }
+    }
+    assert_eq!(taken, [("second", vec![2]), ("first", vec![1])]);
+}
+
 #[test]
 fn a_message_round_trips_through_the_codec_and_a_raw_section_is_refused() {
     let frame = encode(&Note(7)).expect("encoded");

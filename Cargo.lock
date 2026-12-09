@@ -1955,6 +1955,7 @@ dependencies = [
  "tracing",
  "verbatim-audio",
  "verbatim-model",
+ "verbatim-process",
  "windows",
  "windows-core",
  "workspace-hack",
@@ -2020,6 +2021,7 @@ name = "verbatim-core-rewrite"
 version = "0.1.0"
 dependencies = [
  "verbatim-core-rewrite",
+ "verbatim-input",
  "verbatim-model",
  "workspace-hack",
 ]
@@ -2030,10 +2032,17 @@ version = "0.1.0"
 dependencies = [
  "tracing",
  "tracing-subscriber",
+ "verbatim-audio",
+ "verbatim-audio-wasapi",
  "verbatim-config",
  "verbatim-core-rewrite",
+ "verbatim-i18n",
+ "verbatim-input",
+ "verbatim-input-windows",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-speech",
+ "verbatim-synth-hosted",
  "verbatim-win32",
  "workspace-hack",
 ]
@@ -2295,6 +2304,7 @@ dependencies = [
 name = "verbatim-process"
 version = "0.1.0"
 dependencies = [
+ "rtrb",
  "serde",
  "serde_json",
  "simdutf8",

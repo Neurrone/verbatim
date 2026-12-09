@@ -57,6 +57,7 @@ impl QueueItem {
             | QueueEvent::SynthFinished
             | QueueEvent::TogglePause
             | QueueEvent::DropExpired(_)
+            | QueueEvent::Drop(_)
             | QueueEvent::Ended(..)
             | QueueEvent::AfterQueued(_)
             | QueueEvent::Shutdown => None,
@@ -78,6 +79,7 @@ impl QueueItem {
             | QueueEvent::Cancel(_)
             | QueueEvent::TogglePause
             | QueueEvent::DropExpired(_)
+            | QueueEvent::Drop(_)
             | QueueEvent::Ended(..)
             | QueueEvent::AfterQueued(_)
             | QueueEvent::Shutdown => None,

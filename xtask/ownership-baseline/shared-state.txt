@@ -17,7 +17,6 @@ crates/verbatim-app/src/screen_reader_flag.rs 1
 crates/verbatim-app/src/session_lock.rs 1
 crates/verbatim-app/src/terminal_settings.rs 1
 crates/verbatim-app/src/themes.rs 2
-crates/verbatim-audio-wasapi/src/lib.rs 1
 crates/verbatim-audio/src/lib.rs 1
 crates/verbatim-audio/src/mixer/mod.rs 7
 crates/verbatim-audio/src/mixer/room_waits.rs 1

@@ -44,14 +44,14 @@
 use std::marker::PhantomData;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tracing::{info, warn};
 use verbatim_audio::{
-    AudioDevice, AudioError, ClockReading, CondvarSignal, DeviceEvents, DeviceFormat,
-    DeviceNotices, MixerBuilder, Signal, Waker,
+    AudioDevice, AudioError, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices, MixerBuilder,
+    Signal, Waker,
 };
+use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE};
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
@@ -65,10 +65,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::{
-    AvSetMmThreadCharacteristicsW, CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
-    WaitForSingleObject,
+    CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows::core::{GUID, HRESULT, PCWSTR, w};
+use windows::core::{GUID, HRESULT, PCWSTR};
 
 use watcher::DeviceWatcher;
 
@@ -304,16 +303,10 @@ pub fn mixer() -> Result<MixerBuilder, AudioError> {
 }
 
 /// What the mixer's other threads need of the WASAPI device before it
-/// exists ([`DeviceEvents`]): the event that ends its wait, and whether an
-/// event for the mixer could not be made.
+/// exists ([`DeviceEvents`]): the event that ends its wait.
 #[derive(Clone)]
 pub struct WasapiEvents {
     wake: Arc<Event>,
-    /// An event for the mixer could not be made, so a portable signal,
-    /// which takes a lock, stands in for it: the device then never opens,
-    /// and the mixer plays its silence, the one place such a signal is
-    /// expected.
-    signal_failed: Arc<AtomicBool>,
 }
 
 impl WasapiEvents {
@@ -325,7 +318,6 @@ impl WasapiEvents {
     pub fn new() -> Result<Self, AudioError> {
         Ok(Self {
             wake: Arc::new(Event::new()?),
-            signal_failed: Arc::new(AtomicBool::new(false)),
         })
     }
 }
@@ -335,19 +327,9 @@ impl DeviceEvents for WasapiEvents {
         waker(&self.wake)
     }
 
-    /// A Windows auto-reset event. When Windows cannot make one, the
-    /// portable signal stands in, which takes a lock, and the device then
-    /// refuses to open, so the mixer plays silence rather than take a lock
-    /// on the audio thread while it plays to a device.
-    fn signal(&self) -> Arc<dyn Signal> {
-        match Event::new() {
-            Ok(event) => Arc::new(event),
-            Err(error) => {
-                warn!(target: "verbatim::audio", %error, "an event for the mixer could not be made; the audio device will not open");
-                self.signal_failed.store(true, Ordering::Relaxed);
-                Arc::new(CondvarSignal::default())
-            }
-        }
+    /// A Windows auto-reset event, so that no thread takes a lock to wait.
+    fn signal(&self) -> Result<Arc<dyn Signal>, AudioError> {
+        Ok(Arc::new(Event::new()?))
     }
 }
 
@@ -410,18 +392,11 @@ impl WasapiDevice {
                 hr.0
             )));
         }
-        // This runs once, on the audio thread that drives the device: tell
-        // the Multimedia Class Scheduler Service it renders audio, so it is
-        // scheduled ahead of ordinary work and keeps the small buffer fed
-        // while Verbatim or the system is busy (decision D15). The thread
-        // keeps the registration for its life.
-        let mut task_index = 0u32;
-        // SAFETY: a constant task name and a valid out-pointer.
-        let registered =
-            unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &raw mut task_index) };
-        if let Err(error) = registered {
-            warn!(target: "verbatim::audio", %error, "the audio thread could not be registered with MMCSS");
-        }
+        // This runs once, on the audio thread that drives the device: it
+        // renders audio, so it is scheduled ahead of ordinary work and keeps
+        // the small buffer fed while Verbatim or the system is busy
+        // (decision D15).
+        prioritize_role("audio render", ThreadPriority::ProAudio);
         // SAFETY: standard activation of the system device enumerator.
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
@@ -588,14 +563,6 @@ impl AudioDevice for WasapiDevice {
         self.stop();
         self.stream = None;
         self.notices.opening();
-        if self.events.signal_failed.load(Ordering::Relaxed) {
-            // Nothing Windows reports makes the events, so no reopen is
-            // asked for.
-            self.notices.failed(None);
-            return Err(AudioError::Device(
-                "an event for the mixer could not be made".to_owned(),
-            ));
-        }
         match self.open_stream() {
             Ok((stream, format)) => {
                 info!(
@@ -732,11 +699,11 @@ impl AudioDevice for WasapiDevice {
         let now = u128::try_from(counter)
             .ok()?
             .checked_mul(10_000_000)?
-            .checked_div(u128::try_from(frequency).ok()?.max(1))?;
+            .checked_div(u128::try_from(frequency).ok()?)?;
         let age_units = now.saturating_sub(u128::from(taken));
         let frames = u128::from(position)
             .checked_mul(u128::from(stream.sample_rate))?
-            .checked_div(u128::from(stream.clock_frequency.max(1)))?;
+            .checked_div(u128::from(stream.clock_frequency))?;
         Some(ClockReading {
             frames: u64::try_from(frames).ok()?,
             age: Duration::from_nanos(u64::try_from(age_units.checked_mul(100)?).ok()?),

@@ -437,20 +437,22 @@ fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -> Harness {
     let made = device.clone();
     let mut builder = MixerBuilder::new(Box::new(device.clone()), move || Box::new(made));
     let (speech_listener, events) = listener();
-    let speech = builder.source(speech_listener);
+    let speech = builder.source(speech_listener).expect("a source");
     let control = builder.control(speech);
     let lane = builder.speech_lane(speech);
     let sounds = builder.lane(speech);
     let (earcon_listener, earcon_events) = listener();
-    let earcon_source = builder.source(earcon_listener);
+    let earcon_source = builder.source(earcon_listener).expect("a source");
     let earcons = builder.lane(earcon_source);
     let (probe_tx, probed) = mpsc::channel();
     let probe_tx = Mutex::new(probe_tx);
-    let probe_source = builder.source(Arc::new(move |event, _| {
-        if let PlaybackEvent::Ended { utterance, .. } = event {
-            let _ = probe_tx.lock().unwrap().send(utterance);
-        }
-    }));
+    let probe_source = builder
+        .source(Arc::new(move |event, _| {
+            if let PlaybackEvent::Ended { utterance, .. } = event {
+                let _ = probe_tx.lock().unwrap().send(utterance);
+            }
+        }))
+        .expect("a source");
     let probe = builder.speech_lane(probe_source);
     if let Some(tap) = tap {
         builder.tap(tap);

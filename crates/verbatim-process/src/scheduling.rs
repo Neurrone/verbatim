@@ -23,9 +23,11 @@
 use std::io;
 
 use windows::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY, THREAD_PRIORITY_ABOVE_NORMAL,
-    THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL, THREAD_PRIORITY_TIME_CRITICAL,
+    AvSetMmThreadCharacteristicsW, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY,
+    THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL,
+    THREAD_PRIORITY_TIME_CRITICAL,
 };
+use windows::core::w;
 
 /// A thread's priority within its process's normal priority class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,15 +41,24 @@ pub enum ThreadPriority {
     Highest,
     /// Base priority 15, the highest outside the real-time class.
     TimeCritical,
+    /// Registered with the Multimedia Class Scheduler Service as its
+    /// "Pro Audio" task, for the thread that renders audio, which the
+    /// service schedules ahead of ordinary work so that a small device
+    /// buffer stays fed while the system is busy. The thread keeps the
+    /// registration for its life.
+    ProAudio,
 }
 
 impl ThreadPriority {
-    fn value(self) -> THREAD_PRIORITY {
+    /// Its priority within the normal class, or `None` for one the
+    /// Multimedia Class Scheduler Service sets.
+    fn value(self) -> Option<THREAD_PRIORITY> {
         match self {
-            ThreadPriority::Normal => THREAD_PRIORITY_NORMAL,
-            ThreadPriority::AboveNormal => THREAD_PRIORITY_ABOVE_NORMAL,
-            ThreadPriority::Highest => THREAD_PRIORITY_HIGHEST,
-            ThreadPriority::TimeCritical => THREAD_PRIORITY_TIME_CRITICAL,
+            ThreadPriority::Normal => Some(THREAD_PRIORITY_NORMAL),
+            ThreadPriority::AboveNormal => Some(THREAD_PRIORITY_ABOVE_NORMAL),
+            ThreadPriority::Highest => Some(THREAD_PRIORITY_HIGHEST),
+            ThreadPriority::TimeCritical => Some(THREAD_PRIORITY_TIME_CRITICAL),
+            ThreadPriority::ProAudio => None,
         }
     }
 }
@@ -59,10 +70,19 @@ impl ThreadPriority {
 ///
 /// Returns the error if Windows refuses the request.
 pub fn prioritize_current_thread(priority: ThreadPriority) -> io::Result<()> {
+    let Some(value) = priority.value() else {
+        let mut task_index = 0u32;
+        // SAFETY: a constant task name and a valid out-pointer. The handle
+        // it returns is never reverted: the registration lasts the
+        // thread's life.
+        return unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &raw mut task_index) }
+            .map(|_| ())
+            .map_err(io::Error::other);
+    };
     // SAFETY: returns a pseudo-handle and has no preconditions.
     let thread = unsafe { GetCurrentThread() };
     // SAFETY: the pseudo-handle of the calling thread.
-    unsafe { SetThreadPriority(thread, priority.value()) }.map_err(io::Error::other)
+    unsafe { SetThreadPriority(thread, value) }.map_err(io::Error::other)
 }
 
 /// [`prioritize_current_thread`] for the thread playing `role`, logging a

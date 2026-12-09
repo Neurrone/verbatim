@@ -77,8 +77,11 @@ use crate::theme::{ActiveTheme, ThemeHandle, ThemePresenter};
 use crate::trim::Trimmer;
 use crate::{SettingsHost, SwitchDone};
 
-/// The mint counter for utterance ids, process-wide.
-static NEXT_UTTERANCE: AtomicU64 = AtomicU64::new(1);
+/// The mint counter for the ids of the utterances the manager names
+/// itself ([`SpeechManager::speak`] and the earcons), process-wide. It
+/// starts at 2^63, so that its ids never meet those a caller names
+/// ([`SpeechManager::say_as`]), which the rewrite's Core mints from 1.
+static NEXT_UTTERANCE: AtomicU64 = AtomicU64::new(1 << 63);
 
 /// Reads every current setting value from a driver, in descriptor order.
 fn snapshot_values(driver: &dyn SynthDriver) -> Vec<(SettingId, SettingValue)> {
@@ -189,6 +192,9 @@ pub(crate) enum QueueEvent {
     TogglePause,
     /// The focus moved: drop focus speech that no longer holds.
     DropExpired(Box<FocusNow>),
+    /// Drop these utterances wherever they still are
+    /// ([`SpeechControl::drop_utterances`]).
+    Drop(Vec<UtteranceId>),
     /// The mixer ended an utterance it had been handed, as `ending` says.
     Ended(UtteranceId, UtteranceEnding),
     /// Run this once every event sent before it has been handled.
@@ -243,6 +249,16 @@ impl SpeechControl {
     /// against this when its turn comes.
     pub fn drop_expired(&self, now: FocusNow) {
         let _ = inbox::post(&*self.inbox, QueueEvent::DropExpired(Box::new(now)));
+    }
+
+    /// Drops the utterances `ids`, each where the queue still holds it, as
+    /// NVDA's speech manager drops cancelled speech: one waiting in a lane
+    /// ends cancelled, unspoken; and when one has been handed to the
+    /// synthesizer and the mixer, everything handed on is stopped, as a
+    /// focus change stops expired speech ([`drop_expired`](Self::drop_expired)).
+    /// An id the queue no longer holds is ignored.
+    pub fn drop_utterances(&self, ids: Vec<UtteranceId>) {
+        let _ = inbox::post(&*self.inbox, QueueEvent::Drop(ids));
     }
 }
 
@@ -334,22 +350,26 @@ impl SpeechManager {
             waiters: Arc::clone(&waiters),
         });
         let listener_events: Arc<dyn SpeechEvents> = events.clone();
-        let speech = builder.source(playback_listener(listener_events, Arc::clone(&inbox)));
+        let unavailable =
+            |error: verbatim_audio::AudioError| SynthError::Unavailable(error.to_string());
+        let speech = builder
+            .source(playback_listener(listener_events, Arc::clone(&inbox)))
+            .map_err(unavailable)?;
         let control = builder.control(speech);
         let mut lane = builder.speech_lane(speech);
         let earcons = {
             let waiters = Arc::clone(&waiters);
-            builder.source(Arc::new(move |event, _| {
-                if let PlaybackEvent::Ended { utterance, .. } = event {
-                    waiters.ended(utterance);
-                }
-            }))
+            builder
+                .source(Arc::new(move |event, _| {
+                    if let PlaybackEvent::Ended { utterance, .. } = event {
+                        waiters.ended(utterance);
+                    }
+                }))
+                .map_err(unavailable)?
         };
         let token_lane = builder.lane(earcons);
         let gui_lane = builder.lane(earcons);
-        let mixer = builder
-            .start()
-            .map_err(|error| SynthError::Unavailable(error.to_string()))?;
+        let mixer = builder.start().map_err(unavailable)?;
 
         let (synth_tx, synth_rx) = unbounded::<SynthCommand>();
         let (startup_tx, startup_rx) = bounded::<Result<Arc<Mirror>, SynthError>>(1);
@@ -461,6 +481,34 @@ impl SpeechManager {
     /// Enqueues `utterance` under an id already minted.
     fn speak_as(&self, id: UtteranceId, utterance: Utterance) {
         self.post_speech(id, utterance, None);
+    }
+
+    /// Speaks `segments` under `id`, which the caller minted, as
+    /// [`speak_for_key`](Self::speak_for_key) does for key press `key`:
+    /// the rewrite's Core names its own utterances, and hears their
+    /// progress by the same ids. The caller's ids are below 2^63, where
+    /// the manager's own begin. The utterance is queued behind what is
+    /// said, as NVDA's speech is unless cancelled, with no focus validity,
+    /// since Core names its stale speech itself
+    /// ([`SpeechControl::drop_utterances`]), and no say-all sound, since the
+    /// rewrite's say-all speaks plain text, which no theme gives a sound;
+    /// its trace id is minted here, a tag for the log alone.
+    pub fn say_as(
+        &self,
+        _token: &SpeakToken,
+        id: UtteranceId,
+        segments: Vec<UtteranceSegment>,
+        key: KeySeq,
+    ) {
+        let utterance = Utterance {
+            trace_id: TraceId::mint(),
+            priority: SpeechPriority::Queued,
+            segments,
+            source: None,
+            validity: None,
+            say_all: false,
+        };
+        self.post_speech(id, utterance, Some(key));
     }
 
     /// Posts `utterance` to the speech queue as `id`. One the queue's inbox
@@ -935,6 +983,7 @@ impl QueueThread {
                     self.report_pause();
                 }
                 QueueEvent::DropExpired(now) => self.drop_expired(*now),
+                QueueEvent::Drop(ids) => self.drop_utterances(&ids),
                 QueueEvent::Ended(id, ending) => {
                     self.handed_on.retain(|(handed, _)| *handed != id);
                     if let Some((trace_id, marks)) = self.marked.remove(&id) {
@@ -1002,6 +1051,27 @@ impl QueueThread {
             .any(|(_, validity)| validity.is_some_and(|validity| !validity.holds(&now)));
         self.focus_now = Some(now);
         if expired {
+            self.stop_handed_on();
+        }
+    }
+
+    /// Drops the utterances `ids`: those waiting end cancelled; when any
+    /// was handed on, everything handed on is stopped, as for expired
+    /// focus speech.
+    fn drop_utterances(&mut self, ids: &[UtteranceId]) {
+        let named = |waiting: &Waiting| ids.contains(&waiting.sequence.utterance);
+        let mut dropped = Vec::new();
+        for lane in [&mut self.next_lane, &mut self.queued_lane] {
+            let (out, kept): (VecDeque<_>, VecDeque<_>) = lane.drain(..).partition(named);
+            *lane = kept;
+            dropped.extend(out);
+        }
+        self.end_waiting(dropped);
+        if self
+            .handed_on
+            .iter()
+            .any(|(handed, _)| ids.contains(handed))
+        {
             self.stop_handed_on();
         }
     }

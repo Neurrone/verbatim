@@ -315,7 +315,12 @@ impl MixerBuilder {
     }
 
     /// Adds a source whose playback events go to `listener`.
-    pub fn source(&mut self, listener: PlaybackListener) -> SourceKey {
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::Device`] when the event its producers wait for room on
+    /// cannot be made.
+    pub fn source(&mut self, listener: PlaybackListener) -> Result<SourceKey, AudioError> {
         let key = SourceKey(self.sources.len());
         self.sources.push(BuiltSource {
             listener,
@@ -323,14 +328,14 @@ impl MixerBuilder {
                 cancel_generation: AtomicU64::new(0),
                 paused: AtomicBool::new(false),
                 released: AtomicU64::new(0),
-                room: self.events.signal(),
+                room: self.events.signal()?,
                 #[cfg(feature = "faults")]
                 room_waits: room_waits::RoomWaits::default(),
             }),
             takes_frames: false,
             lanes: Vec::new(),
         });
-        key
+        Ok(key)
     }
 
     /// The control of `source`'s cancel generation and pause, for the one
@@ -425,8 +430,8 @@ impl MixerBuilder {
             on_delivery_thread,
         } = self;
         let (out, ring) = RingBuffer::new(OUTBOUND);
-        let delivery = events.signal();
-        let tap_signal = events.signal();
+        let delivery = events.signal()?;
+        let tap_signal = events.signal()?;
         let listeners: Vec<PlaybackListener> = sources
             .iter()
             .map(|source| Arc::clone(&source.listener))

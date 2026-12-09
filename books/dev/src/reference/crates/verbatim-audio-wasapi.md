@@ -6,8 +6,7 @@ is a separate crate so that the mixer, and everything coded against it,
 carries no Windows dependency.
 
 Public API: `mixer()`, a `MixerBuilder` on the WASAPI device;
-`WasapiEvents`, the device's `DeviceEvents` (its wake event, and whether
-an event for the mixer could not be made); and `WasapiDevice`,
+`WasapiEvents`, the device's `DeviceEvents` (its wake event); and `WasapiDevice`,
 constructed with `new(&events)`, which opens nothing. The mixer's audio
 thread makes the device and calls `open`, so COM, the MMCSS registration
 and the stream live on that thread, and the device is dropped there. The
@@ -22,8 +21,13 @@ further conversion. The requested buffer is about 40 ms; the mixer
 counts underruns to check it is not too small. COM is initialized on the
 audio thread as MTA, tolerating `RPC_E_CHANGED_MODE`, and the audio
 thread is registered with the Multimedia Class Scheduler Service as a
-"Pro Audio" task (the scheduling policy, `verbatim_process::scheduling`), so it is scheduled ahead of ordinary
-work while Verbatim or the system is busy.
+"Pro Audio" task (`prioritize_role` with `ThreadPriority::ProAudio`, the
+scheduling policy of `verbatim_process::scheduling`), so it is scheduled
+ahead of ordinary work while Verbatim or the system is busy. The stream
+keeps whether it is started (`Stream.running`), its own Windows object's
+state, which `start` reads to start it once and `wait` to choose the
+handles it waits on; the mixer's `Device` is its own record of what it
+asked, and neither judges the other's.
 
 `queued_frames` is the stream's current padding, `write` copies into the
 render buffer, `start` starts the stream, and `stop` issues Stop plus
@@ -34,11 +38,11 @@ each push to the mixer, one `SetEvent`. `WasapiEvents::signal` makes another Win
 auto-reset event for the mixer's other threads (a producer's room, the
 delivery thread, the WAV tap's writer), whose set stays until the next
 wait takes it, so no wake is lost. When Windows cannot make one, the
-portable `CondvarSignal` stands in and the device refuses every open, so
-the mixer plays its silence rather than take a lock on the audio thread
-while playing to the device. `clock_position` reads the
+error is the mixer's, which then does not build, so no thread ever waits
+on a lock in its place. `clock_position` reads the
 stream's `IAudioClock` position, converted to frames, and how long ago it
-was taken, from the performance counter's value the position carries.
+was taken, from the performance counter's value the position carries; a
+frequency of zero from either clock gives no reading.
 
 Recovery. An `IMMNotificationClient`, registered once with the device
 enumerator on the audio thread, passes Windows' endpoint notifications

@@ -308,6 +308,10 @@ impl SynthDriver for ControlSynth {
     }
 }
 
+fn said(text: &str) -> Vec<UtteranceSegment> {
+    vec![UtteranceSegment::text(text)]
+}
+
 fn queued(text: &str) -> Utterance {
     utterance(text, SpeechPriority::Queued)
 }
@@ -422,11 +426,13 @@ fn control_manager_reporting(cut: Option<Sender<Unheard>>) -> ControlHarness {
     let (progress_tx, progress_rx) = unbounded::<Progress>();
     let mut mixer = mixer();
     let (ended_tx, probe_ended) = unbounded::<UtteranceEnding>();
-    let probe_source = mixer.source(Arc::new(move |event, _| {
-        if let PlaybackEvent::Ended { ending, .. } = event {
-            let _ = ended_tx.send(ending);
-        }
-    }));
+    let probe_source = mixer
+        .source(Arc::new(move |event, _| {
+            if let PlaybackEvent::Ended { ending, .. } = event {
+                let _ = ended_tx.send(ending);
+            }
+        }))
+        .expect("a source");
     let probe = mixer.speech_lane(probe_source);
 
     let mut registry = SynthRegistry::new();
@@ -1052,6 +1058,52 @@ fn expired_focus_speech_is_dropped_with_what_came_before_it() {
             (first, UtteranceEnding::Cancelled),
             (second, UtteranceEnding::Cancelled),
             (message, UtteranceEnding::Completed),
+        ]
+    );
+}
+
+/// Utterances Core names stale are dropped where the queue holds them: a
+/// waiting one ends cancelled, unspoken, while the one being spoken and
+/// one not named are heard; then a named one being spoken is stopped. An
+/// id the queue no longer holds is ignored. Core names its own ids, which
+/// never meet the manager's.
+#[test]
+fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
+    let harness = control_manager();
+    let (playing, stale, kept) = (UtteranceId(1), UtteranceId(2), UtteranceId(3));
+    let key = KeySeq::new(1);
+    harness
+        .manager
+        .say_as(&harness.token, playing, said("playing"), key);
+    assert_eq!(recv_started(&harness.started), "playing");
+    harness
+        .manager
+        .say_as(&harness.token, stale, said("stale"), key);
+    harness
+        .manager
+        .say_as(&harness.token, kept, said("kept"), key);
+
+    harness
+        .manager
+        .control()
+        .drop_utterances(vec![stale, UtteranceId(99)]);
+    harness.finish.send(()).unwrap();
+    assert_eq!(recv_started(&harness.started), "kept");
+    // Its ending first, so that nothing but the named one is handed on.
+    harness.recorder.endings_through(playing);
+    harness.manager.control().drop_utterances(vec![kept]);
+
+    let own = harness.manager.speak(&harness.token, queued("own"));
+    assert!(own.0 >= 1 << 63, "the manager's own ids are apart: {own:?}");
+    assert_eq!(recv_started(&harness.started), "own");
+    harness.finish.send(()).unwrap();
+    assert_eq!(
+        harness.endings_before_a_marker(),
+        vec![
+            (playing, UtteranceEnding::Completed),
+            (stale, UtteranceEnding::Cancelled),
+            (kept, UtteranceEnding::Cancelled),
+            (own, UtteranceEnding::Completed),
         ]
     );
 }

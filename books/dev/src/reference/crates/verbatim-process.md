@@ -152,7 +152,15 @@ Public API:
   `Woke::Inbox(items)`, everything the channel holds, or `Woke::Due`. A
   wake whose drain finds nothing, its item taken by an earlier drain, is
   not returned. `associate(handle)` joins a file under a key never used
-  twice. `PipeWriter` is a writing end owned by one thread, one value for
+  twice. `ring(capacity)` makes a ring under another such key, for one
+  thread that may not block, the keyboard hook's: its `RingPoster`, not
+  `Clone`, puts each item in a bounded single-writer ring whose push is
+  wait-free (the `rtrb` crate's) and then posts a wake with the ring's key
+  and no pointer, giving the item back as `RingRefused::Full` while the
+  ring is full or `Gone` once its taker has gone; a refused wake leaves
+  the item for the next push's wake, since every drain takes all. The
+  port's thread's `RingTaker` says which completion is its wake (`woke`)
+  and drains the ring (`take`). `PipeWriter` is a writing end owned by one thread, one value for
   its lifecycle (`Idle`, `InFlight` with its queue, `Closing` with its
   queue, `Closed`, `Failed`): it writes every frame it is sent, whole and
   in order, one write in flight, with no merge, rank or drop; `close`
@@ -411,7 +419,7 @@ The transport and the thread model it serves were decided by Dickson between 202
 - One write per frame, so a frame never costs its reader a second wake; at most one write in flight per pipe, so frames never interleave; and the thread that produces a message writes it itself when no write is in flight, so in the common case no writer thread wakes. Producers writing inline has no precedent among the 21 Rust projects with multi-process communication surveyed; it is kept because it removes a wake on every message.
 - A started frame is never cancelled, and a child never exits with a write in flight, since exit cancels outstanding I/O. A frame cut part-way would make every later frame on a byte-mode pipe misread, and for a synthesizer host would look like a misbehaving host and cost a restart. A frame cut by the pipe's end is the pipe's end with a fault logged, never a message.
 - The order across processes is one arrival order: verbatim.exe's relay thread reads every outpost's pipe and posts each whole frame to the reducer's completion port, where keys, speech marks and commands are posted too. So an outpost's frame written before a key is reduced before that key however busy the reducer is, as NVDA queues UIA events as they come; and the pipes drain continuously, so the outposts' merge rules act only when the relay itself falls behind. The reducer reading the pipes itself would save one wake per outpost message, and was rejected for the order it would lose under load, the merging a busy reducer would cause, and pongs that would wait on the reducer. The cost is that a flood's backlog waits in verbatim.exe's memory, unbounded, in front of the reducer, which every backlog in this design does, the keyboard hook's included.
-- The scheduling policy (`scheduling`): a thread that only moves messages, microseconds per wake, runs at `Highest`, because a thread made ready at normal priority waits out a running normal-priority thread's quantum, about 31 ms on client Windows, which matched the measured tails of 2 to 30 ms. Measured on 2026-10-13, raising them took verbatim.exe's own stage's maximum from about 4 ms to under half a millisecond, with no change in wake-ups or processor time per key. Starvation is not a risk, since only threads that run for microseconds per wake are raised. Threads Verbatim does not own, such as UIA's callback threads, keep their priority and do no lasting work. The audio thread keeps MMCSS "Pro Audio". The power plan stays Balanced: only thread priorities are used (Dickson, 2026-10-11). NVDA sets no thread priority, process priority, power-throttling state or timer resolution.
+- The scheduling policy (`scheduling`): a thread that only moves messages, microseconds per wake, runs at `Highest`, because a thread made ready at normal priority waits out a running normal-priority thread's quantum, about 31 ms on client Windows, which matched the measured tails of 2 to 30 ms. Measured on 2026-10-13, raising them took verbatim.exe's own stage's maximum from about 4 ms to under half a millisecond, with no change in wake-ups or processor time per key. Starvation is not a risk, since only threads that run for microseconds per wake are raised. Threads Verbatim does not own, such as UIA's callback threads, keep their priority and do no lasting work. The audio render thread is registered with MMCSS as its "Pro Audio" task, through the same `prioritize_role` (`ThreadPriority::ProAudio`). The power plan stays Balanced: only thread priorities are used (Dickson, 2026-10-11). NVDA sets no thread priority, process priority, power-throttling state or timer resolution.
 - Every child is pinged every 3 seconds, idle or not; its I/O thread answers, and the relay reads the pong itself, so a stalled reducer never makes a healthy child look wedged.
 - The control plane keeps its own overlapped pipe code, off the path.
 
