@@ -196,8 +196,7 @@ no focus yet; `Live`, with the commit's number, its line (the focus and its ance
 identity, nearest window, its program's name and `features::FocusRead`, and
 each ancestor with `Kept`: the outpost's node of it, or `Unkept` for one the
 listener read), whether the program's
-node of it was found, with that node, its watch and the review position in
-it, and the late results
+node of it was found, with that node and its watch, and the late results
 begun for it; and `Detached` once a reader whose node the line holds ended,
 keeping the number and a `Line<()>`, which can hold no reference. Beside it
 is the last focus accepted: the listener's token of a UI Automation focus, or
@@ -236,7 +235,7 @@ job, `focus::Job::reattach(run)`: if the focus is detached in a window `run`
 serves, it asks the new outpost for its focus (`plan::focus_of`), and if the
 focus is still detached under the same commit and the element read is the
 detached focus, the focus becomes `Live` again under a new commit's number,
-watched, its ancestors `Unkept`, its review position unset, with nothing
+watched, its ancestors `Unkept`, with nothing
 spoken. Each line entry keeps `Reported`, what was last said of
 the control (`features/announcement.rs`); only the announcement's `speak` and
 `remember` write it. Each also keeps the control's behaviours ("Behaviours"),
@@ -281,19 +280,56 @@ committed; otherwise it drops it and logs `Decision::NotFocused(NotKept::Late)`.
 of the same object again keeps every slot, as the `fake_focus` ruling (Dickson,
 2026-11-20) has it, widened to every slot (Claude, 2026-12-05), and the commit of another drops them.
 
-The review position is a `Review` in the found node's `Reach::Watched`:
-`Unset`, NVDA's review position of `None`, or `Text` with a `HeldRange`
-(`machinery/text.rs`), two `TextPos`es each an anchor the reader keeps and
-an offset into it. With no object navigation the navigator is the committed
-focus, so no record holds it. Each commit, of the same object too, starts
-the position `Unset`, as NVDA's `setNavigatorObject(obj, isFocus=True)`
-drops it, and the reader's end drops it with the node. Only
-`Cx::review_to(&FocusNode, Review)` writes it, while the node's commit is
-the one held; otherwise a `Text` is dropped and logged as
-`Decision::NotFocused(NotKept::Review)`, and an `Unset` dropped silently,
-as NVDA's `handleCaretMove` returns. `Core::focus().review()` gives the
-node and the position from one commit. A caret key's job writes `Unset`
-once it has spoken, while the `FollowCaret` setting is on.
+## The navigator
+
+`machinery/navigator.rs` holds the navigator object and its review position
+in one record, `Navigation`, whose private state is `Unheld`, `Focus { review }`
+or `Object { node, review }`: the navigator is the committed focus, another
+object held by its node, or none. `Review` is `Unset`, NVDA's review position
+of `None`, or `Text` with a `HeldRange` (`machinery/text.rs`), two `TextPos`es
+each an anchor the reader keeps and an offset into it. No other record holds
+either fact.
+
+Its transitions are each one writer's:
+
+- `followed()`, from `Core::commit` while `FollowFocus` is on: `Focus` with the
+  review `Unset`, for a commit of the same object too, as NVDA's
+  `setNavigatorObject` drops the review.
+- `left(old)`, from the same commit while `FollowFocus` is off: a navigator on
+  the focus becomes `Object` of the old focus's node, which stays held.
+- `moved(object, reached)`, from the navigator commands: `Focus` when the
+  batch's `IsOneOf` found the object reached is the focus, else `Object`, the
+  review `Unset` in both.
+- `back_to_focus(review)`, from to focus, with the caret's collapsed range.
+- `ended(run)`, from the peers job beside `focus.ended`: an `Object` of the
+  ended reader becomes `Unheld`, and a `Text` review of it `Unset`.
+- `Cx::review_to(&FocusNode, Review)` writes the review only while the
+  navigator is `Focus` and the commit held is the one the `FocusNode` names;
+  otherwise a `Text` is dropped and logged as
+  `Decision::NotFocused(NotKept::Review)`, and an `Unset` dropped silently,
+  as NVDA's `handleCaretMove` returns. A caret key's job writes `Unset` once
+  it has spoken, while `FollowCaret` is on.
+
+`Core::navigator()` gives `At`: `Unheld`, `Focus` with the `FocusNode`, or
+`Object` with a `NavigatorObject`, each with its review. `Core::review()`
+gives the focus and its review while the navigator is the focus.
+`NavigatorObject::plan` makes a `NavigatorPlan` for `Cx::ask`, and
+`candidates_beside(focus)` gives the `IsOneOf` candidates only when the
+object and the focus are of the same reader, since a move compares only
+within one program.
+
+The commands are in `features/navigator.rs`. The full-tree moves ask
+`Related<ControlRead>` with the `IsOneOf` in one batch; the simple-tree moves
+(`simpleReviewMode` on, and next and previous in flow always) walk with
+`features/navigator/simple.rs`'s `Walk`, a port of NVDA's `_findSimpleNext`,
+`simpleFirstChild` and `simpleLastChild` as a stack of frames, one relation
+asked per turn, each object classified by `classify`, NVDA's base
+`presentationType`. A walk is cut after 1,000 objects (`GaveUp::CUT`), and an
+element whose content flags were not read gives up (`GaveUp::UNCLASSIFIED`).
+Activate clicks through `Shell::click`, a blocking work whose `Clicked` says
+whether it clicked, found no point or found the window not in the
+foreground, and only then does the default action, walking up parents that
+have none. The object's speech is empty until the announcement port.
 
 `FocusNode::keep` makes a `KeptNode`, the node without its commit's number,
 which say-all holds as NVDA's reader object while the focus moves on; only

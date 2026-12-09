@@ -12,9 +12,9 @@ Verbatim: simple review is off by default, where NVDA's is on; both the full tre
 
 NVDA has no re-take: its navigator stays the same focus object, and its review position stays where it was.
 
-Verbatim: a silent re-take in a live outpost that reads the same focus under a new node keeps the navigator on the focus, but a review position in the old node's text starts again at the caret; flat review and review at the caret keep their place.
+Verbatim: a silent re-take is a commit of the focus, so with `followFocus` on the navigator is the focus again with its review position unset, which the next review command starts at the caret; with `followFocus` off the navigator stays on the old node, as NVDA's stays on its object.
 
-**Pending** (Claude, 2026-11-27).
+**Pending** (Claude, 2026-12-09).
 
 ### Capitals when spelling
 
@@ -98,6 +98,22 @@ Verbatim makes the one fetch, since NVDA's second fetch is incidental, two reads
 
 NVDA, on the second and third press, spells and then copies the object's name followed by its selection, or by its caret's line where nothing is selected, for any object with a text interface, and the name and value only for one without (`globalCommands.py` 1530 to 1557). An object has a text interface by its backend, not its role: a UI Automation element with the Text pattern of any role (`NVDAObjects/UIA/__init__.py` 1802 to 1814), such as a text element that supports it.
 
-Verbatim: chooses by role, so only an edit field, a document or a terminal is read for its selection or line; every other object spells and copies its name and value. On an element of another role with the Text pattern, NVDA spells its name and the line it holds, where Verbatim spells its name and its value.
+Verbatim: an object has a text interface when it reports the Text pattern or has the edit field's behaviour, so an IAccessible2 object with `IAccessibleText` and neither, or a window NVDA reads through the display model, is spelled and copied by its name and value, where NVDA spells its name and the line it holds.
 
-**Pending**: built with no recorded decision.
+**Pending** (Claude, 2026-12-09).
+
+### Simple review's presentation classes
+
+NVDA classifies a window's root, the desktop, a generic client, a list view's pane and a title bar by their own `presentationType` before the base rules (`NVDAObjects/window/__init__.py`, `NVDAObjects/IAccessible/__init__.py`), and a landmark with `reportLandmarks` off as layout (`NVDAObjects/__init__.py` 915 to 919).
+
+Verbatim classifies every object by the base rules, because an MSAA object reached by a walk carries no window and its client role reads as a pane, so none of the five can be told apart yet: a window root or a title bar can be entered where NVDA passes it, and a generic client is passed as a pane where NVDA's rule may keep it. Landmarks are not classified, since no role of the model is one.
+
+**Pending** (Claude, 2026-12-09).
+
+### To focus with no focus
+
+NVDA always has a focus object, so `navigatorObject_toFocus` always says "Move to focus" and the focus (`globalCommands.py` 1669 to 1683).
+
+Verbatim says "No focus" when no focus is committed, as at start-up before the first focus or after the focus's reader ended, and moves nothing.
+
+**Pending** (Claude, 2026-12-09).
