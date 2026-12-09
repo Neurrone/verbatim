@@ -391,7 +391,11 @@ impl<L: CoreLine> Posts<L> {
         match sent {
             Ok(report) => Ok(report),
             Err(item) if self.core.is_open() => Err(item),
-            Err(_) => Ok(None),
+            // Core's thread has gone: the process is ending.
+            Err(closed) => {
+                drop(closed);
+                Ok(None)
+            }
         }
     }
 }
