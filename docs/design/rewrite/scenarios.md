@@ -79,7 +79,7 @@ Settling, per reader:
 - Verbatim's live run: once the evidence holds, the runner waits for the step's speech in the scenario's snapshot (with `live.txt`'s spans, planned) to arrive, then for the control protocol's idle report for the step's input (Core has handled every key the harness numbered, has had every reader answer a `Barrier`, which a reader answers once it has no work left, and its queue and speech are done). This is today's harness: every step waits for its expected speech (`expect_sequence_within`, `crates/verbatim-e2e/src/speech.rs`) and then for idle, never for idle alone, since idle can come before a late event reaches Core, as a File Explorer focus 2.08 s late did (`docs/flaky-tests.md`, "UI Automation focus never delivered on GitHub's runner"). For `until handled` the idle report is the evidence. Speech beyond the snapshot falls into the next step's span, or the run's end, which also waits for idle, and fails there.
 - NVDA's reference run: once the evidence holds, the capture loaded into NVDA reports when NVDA has executed the event that carries the evidence (the focus event for the element named, the caret script or caret event for the key, the foreground event for the window) or, for `until handled`, the script or pass-through of the step's input, and its event and speech queues are empty, as NVDA itself answers. The step ends after the settle time for its kind with nothing requested since. A late event therefore delays the end rather than slipping into the next step.
 - The settle time is measured, never chosen: the first batch's NVDA runs wait a long bound after each step, and the settle time for each step kind (by its last verb and evidence kind) is the longest gap the batch shows from the capture's report to that step's last speech, kept in the runner's table with the batch that measured it, and never under NVDA's 500 ms multi-press timeout, so that a key is not taken as a double press. A kind not yet measured waits 10 seconds, and its run prints the gap.
-- Before the body's first step, the runner waits for the setup's last step to settle, so that no setup speech is counted in the body.
+- Before the body's first step, the runner waits for the setup's last step to settle, so that no setup speech is counted in the body. Verbatim's live run holds everything said as its fixtures open, up to that settling, whole to the snapshot's `opening` (Claude, 2026-12-09).
 
 Each wait's timeout is the testing standard's ("Waits are for evidence"). A setup step whose evidence never comes is the harness's failure (the design's triage); a body step's is the scenario's.
 
@@ -158,7 +158,7 @@ In `target/e2e-artifacts`, not committed, in `<name>` for the live run and `<nam
 
 ### The speech files
 
-`nvda.txt` and `snapshot.txt` share one layout, so they read side by side. A heading line per body step, `step <n>: <the step as in the scenario>`, with a unit's joined steps as consecutive headings (planned); under it, one line per utterance:
+`nvda.txt` and `snapshot.txt` share one layout, so they read side by side. A heading line per body step, after the snapshot's `opening`, the heading of what Verbatim says as the fixtures open, which `nvda.txt` does not have, `step <n>: <the step as in the scenario>`, with a unit's joined steps as consecutive headings (planned); under it, one line per utterance:
 
 - `say <text>`: heard in full. The white space around an utterance is left out, since NVDA removes its own before speaking.
 - `cut <text>`: not heard to its end, whether or not it had started.
@@ -189,7 +189,7 @@ The replay never reads `live.txt`.
 - Each scenario parses, names a unique stem, and has an `until` on each body step.
 - Each scenario's world loads in the current format, and its `step` lines match the scenario's steps.
 - (planned) A `reference none` scenario has no `nvda.txt`.
-- `snapshot.txt` and `nvda.txt` have the scenario's body steps as headings, in order.
+- `snapshot.txt` and `nvda.txt` have the scenario's body steps as headings, in order, the snapshot's after its `opening` when it has one.
 - Each step where the snapshot differs from NVDA's reference speech cites a parity entry that exists, and no step equal to it does.
 - (planned) Each span in `live.txt` names a span in the snapshot and has its `allowed-by`.
 - (planned) The replay of each touched recording gives its snapshot exactly (on GitHub, of every recording).

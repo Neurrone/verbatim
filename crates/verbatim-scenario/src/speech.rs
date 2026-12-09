@@ -133,6 +133,11 @@ fn parse_lines(lines: &[&str]) -> Result<Vec<Line>, String> {
 /// What a speech file holds for each step: its heading and its speech.
 pub type Steps<T> = Vec<(String, T)>;
 
+/// The heading of the snapshot's speech as its fixtures open, before the
+/// first step: Verbatim's, held whole as a step's is. NVDA's speech files
+/// have none, since NVDA's run is compared by step.
+pub const OPENING: &str = "opening";
+
 /// What Verbatim is expected to say in one step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Expected {
@@ -211,7 +216,7 @@ fn parse_steps<T>(
     text: &str,
     parse: impl Fn(&[&str]) -> Result<T, String>,
 ) -> Result<Steps<T>, String> {
-    let is_heading = |line: &&str| line.starts_with("step ");
+    let is_heading = |line: &&str| line.starts_with("step ") || *line == OPENING;
     let mut lines = text
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
