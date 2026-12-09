@@ -218,15 +218,19 @@ waits on one completion port where every pipe operation completes (the
 pending connect, each connection's read and writes) and other threads
 post. `start_on` makes the first pipe instance on the calling thread,
 first-instance only, so a pipe another Verbatim holds fails the start,
-then starts the thread, which makes its port. A connection reads and
+then starts the thread, which makes its port. As a client connects, the
+next instance is made before the connection is read, since its first
+read can complete at once and be answered before the plane goes on, and a
+client opening its next connection on that answer would otherwise find
+every instance busy. A connection reads and
 writes through two handles to the one file, so its read and its writes
 are each in flight at once, and its connect, read and writes are each an
 overlapped operation of `verbatim-process` (`PipeIo::connect`,
 `PipeWriter`), whose completion the port brings. A connection must say
 `Hello` first, or is answered an error and closed. It answers `Hello`,
 the subscriptions, `SendKeys` (injected on its own thread with
-`SendInput`), `OpenMenu`, `Latency` and `DumpRecorder` itself, and hands
-`Status`, `DumpFocus`, `AwaitIdle`, `DumpTree` and `Quit` to Core through
+`SendInput`), `Latency` and `DumpRecorder` itself, and hands
+`Status`, `DumpFocus`, `AwaitIdle`, `DumpTree`, `OpenMenu` and `Quit` to Core through
 its `CoreSink`, each with a `Responder` whose answer, or whose drop
 unanswered, posts the one reply back, `ABANDONED` for a drop. A
 connection's requests are taken one at a time: while one is out to Core,

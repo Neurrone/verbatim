@@ -590,9 +590,15 @@ impl Plane {
         }
     }
 
-    /// A client connected to `file`: it becomes a connection, and a new
-    /// instance waits for the next client.
+    /// A client connected to `file`: a new instance waits for the next
+    /// client first, then `file` becomes a connection. In that order
+    /// because the connection's first read can complete at once, with a
+    /// request the client wrote as it opened, and be answered before this
+    /// returns: a client that opens its next connection on that answer
+    /// would otherwise find no instance waiting, and be refused with
+    /// `ERROR_PIPE_BUSY`.
     fn connected(&mut self, file: PortFile) {
+        self.listen();
         match file.duplicate() {
             Ok(written) => {
                 let key = file.key();
@@ -614,7 +620,6 @@ impl Plane {
                 tracing::error!(%error, "a control connection's handle could not be duplicated; it is closed");
             }
         }
-        self.listen();
     }
 
     /// Makes a new instance for the next client.
