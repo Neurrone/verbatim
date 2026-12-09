@@ -153,7 +153,7 @@ captures and troubleshooting.
     to Core with its reason, and the sweep of the protocol's misses.
   - [classic-edit.md](design/classic-edit.md) — the skeleton phase: classic
     edit text through window messages, NVDA's `EditTextInfo` for the caret,
-    the line, and review's words and characters in the harness's text box.
+    the line, words and characters in the harness's text box.
   - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
     writes `settings.toml`, reviewed once, its writing thread for Dickson.
   - [jobs-and-pump.md](design/jobs-and-pump.md) — the skeleton phase: Core's
