@@ -171,7 +171,7 @@ Each shared file has one owner. A change to one lands first as its own small com
 
 Each lane's cell gives its own dates, which come from the loads by the method below (Claude, 2026-12-08); a lane's row starts when its own row before it ends. Loads are effort-hours, low to high. The desktop's hours are booked per row, and the Core lane's NVDA reference runs take it first.
 
-The Windows lane builds in the order of builds in [the skeleton phase](roadmap/skeleton.md), "Shells first" (Dickson, 2026-12-09): after the hardening, the protocol changes, the hook and speech, the tests' rework and the control plane, all built, come the guardian (built), a failed call saying why, logging and latency, the run recording's writers with `verbatim-recorder`, live focus, classic edit text, and the replay. The rows below predate that order and keep their dates until the plan is next derived. Until the Core lane starts, the Windows lane claims the other lanes' files the hardening needs (Claude, 2026-12-08).
+The Windows lane builds in the order of builds in [the skeleton phase](roadmap/skeleton.md), "Shells first" (Dickson, 2026-12-09): after the hardening, the protocol changes, the hook and speech, the tests' rework and the control plane, all built, come the guardian (built), a failed call saying why, logging and latency, the run recording's writers with `verbatim-recorder`, live focus, the replay, and classic edit text. The rows below predate that order and keep their dates until the plan is next derived. Until the Core lane starts, the Windows lane claims the other lanes' files the hardening needs (Claude, 2026-12-08).
 
 | Windows lane | Core lane | Tooling lane, with the desktop hours booked |
 |---|---|---|
