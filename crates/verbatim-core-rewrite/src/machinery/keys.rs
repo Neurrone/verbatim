@@ -7,13 +7,16 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use verbatim_model::KeySeq;
+use verbatim_input::state::VK_MASK;
+use verbatim_input::{Act, HookedKey, KeySpeechEffect, Verdict};
 use verbatim_model::peer::Time;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
+use verbatim_model::{GestureId, KeySeq};
 
-use super::commands::{SayAllAtPress, SayAllMode};
+use super::commands::{self, Refused, Resolved, SayAllAtPress, SayAllMode};
+use super::reducer::Input;
 use super::tickets::{Due, Notice};
-use crate::core::NotSend;
+use crate::core::{Core, NotSend};
 
 /// How long after its press a held key is sent if no job has passed it, so
 /// the keyboard stays alive.
@@ -274,4 +277,76 @@ impl KeyLine {
         }
         sent
     }
+}
+
+/// What a key the keyboard hook decided comes to in Core's inputs, as Core
+/// takes it, in Core's thread, against the records stepped so far: its
+/// press, resolved by `command` (`commands::resolve` but in tests) when
+/// the hook named a gesture, or as a key it names nothing for
+/// (`commands::unmapped`), or as passing when it is the Verbatim modifier
+/// swallowed alone; then the transition deferred behind a held key, or a
+/// gesture's mask, the unknown key pressed and released, as the hook passes
+/// it on behind the gesture (`docs/nvda/input.md`, "What a key press does
+/// to speech"). The hook has carried out the press's effect on speech.
+pub fn hooked(
+    core: &Core,
+    hooked: &HookedKey,
+    command: fn(&Core, &GestureId) -> Resolved,
+) -> Vec<Input> {
+    let (event, decision) = (hooked.event(), hooked.decision());
+    let stroke = |sequence| Stroke {
+        vk: event.vk,
+        scan_code: event.scan_code,
+        extended: event.extended,
+        sequence,
+    };
+    let mut inputs = Vec::new();
+    if hooked.reaches_core() {
+        let held = match decision.verdict() {
+            // Its modifiers are down already.
+            Verdict::Hold(place) => Some(HeldStroke {
+                stroke: stroke(place),
+                modifiers: Vec::new(),
+            }),
+            Verdict::Pass | Verdict::Swallow | Verdict::Defer(_) => None,
+        };
+        let speech = match decision.speech {
+            Some(KeySpeechEffect::Cancel) => KeySpeech::Cancels,
+            Some(KeySpeechEffect::TogglePause) => KeySpeech::TogglesPause,
+            None => KeySpeech::Untouched,
+        };
+        let at = Time(hooked.at_us());
+        let press = Press::new(hooked.key(), held, at, speech, decision.modifier);
+        let named = decision.emitted().or(decision.observed());
+        let resolved = match named {
+            Some(raised) => command(core, &raised.gesture),
+            None if decision.verdict() == Verdict::Swallow => Resolved::Refused(Refused::Passes),
+            None => Resolved::Refused(commands::unmapped(event.vk)),
+        };
+        inputs.push(Input::Pressed(press, resolved));
+    }
+    if let Verdict::Defer(place) = decision.verdict() {
+        inputs.push(Input::Deferred {
+            stroke: stroke(place),
+            pressed: event.pressed,
+        });
+    }
+    if let Act::Gesture {
+        mask: Some((press, release)),
+        ..
+    } = decision.act
+    {
+        for (place, pressed) in [(press, true), (release, false)] {
+            inputs.push(Input::Deferred {
+                stroke: Stroke {
+                    vk: VK_MASK,
+                    scan_code: 0,
+                    extended: false,
+                    sequence: place,
+                },
+                pressed,
+            });
+        }
+    }
+    inputs
 }

@@ -160,6 +160,33 @@ impl<T> RootPort<T> {
         self.port.associate(file, key)
     }
 
+    /// A ring of `capacity` items, which one other thread writes
+    /// ([`RingPoster`]) and this port's thread drains when its wake's
+    /// completion comes ([`RingTaker::woke`]), under a key no file or other
+    /// ring of this port has had.
+    ///
+    /// # Errors
+    ///
+    /// The error if every key has been given.
+    pub fn ring<U>(&mut self, capacity: usize) -> io::Result<(RingPoster<U>, RingTaker<U>)> {
+        let key = self.next_key;
+        self.next_key = key
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("every port key has been given"))?;
+        let (producer, consumer) = rtrb::RingBuffer::new(capacity);
+        Ok((
+            RingPoster {
+                ring: producer,
+                port: Arc::clone(&self.port),
+                key,
+            },
+            RingTaker {
+                ring: consumer,
+                key,
+            },
+        ))
+    }
+
     /// Waits up to `timeout`, or for ever when `None`, and returns what
     /// woke the port: one completion at a time, in the order the port gave
     /// them, or everything the inbox holds. A wake whose drain finds
@@ -189,6 +216,94 @@ impl<T> RootPort<T> {
                 return Ok(Woke::Inbox(items));
             }
         }
+    }
+}
+
+/// Where one thread, which may not block, sends a [`RootPort`]'s thread
+/// items, each waking it: the keyboard hook's way to Core
+/// (`books/dev/src/reference/crates/verbatim-input-windows.md`, "Core's
+/// ports"). The items wait in a bounded ring with one writer, whose push
+/// takes no lock and never waits (the `rtrb` crate's), and each push posts
+/// a wake with no pointer under a key of the ring's own, after which the
+/// port's thread drains the ring ([`RingTaker::take`]). It is not `Clone`:
+/// one thread writes it.
+pub struct RingPoster<T> {
+    ring: rtrb::Producer<T>,
+    port: Arc<Port>,
+    key: usize,
+}
+
+impl<T> std::fmt::Debug for RingPoster<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("RingPoster").finish_non_exhaustive()
+    }
+}
+
+/// Why an item was not put in a ring.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RingRefused<T> {
+    /// The ring is full, its thread not having drained it: the item is
+    /// given back, to be sent again.
+    Full(T),
+    /// The port's thread has dropped its taker; the item is given back.
+    Gone(T),
+}
+
+impl<T> RingPoster<T> {
+    /// Whether the port's thread still holds the ring's taker.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        !self.ring.is_abandoned()
+    }
+
+    /// Puts `item` in the ring, behind every item put before it, then posts
+    /// the wake that has the port's thread drain the ring. Never waits.
+    /// A wake the port refuses, which only a system out of memory does,
+    /// leaves the item in the ring for the next item's wake to bring,
+    /// since every drain takes all the ring holds.
+    ///
+    /// # Errors
+    ///
+    /// The item, given back, when the ring is full or its taker has gone.
+    pub fn send(&mut self, item: T) -> Result<(), RingRefused<T>> {
+        if self.ring.is_abandoned() {
+            return Err(RingRefused::Gone(item));
+        }
+        self.ring
+            .push(item)
+            .map_err(|rtrb::PushError::Full(item)| RingRefused::Full(item))?;
+        // The item stays for the next wake (above).
+        let _ = self.port.post(self.key);
+        Ok(())
+    }
+}
+
+/// The port's thread's end of a ring ([`RootPort::ring`]).
+pub struct RingTaker<T> {
+    ring: rtrb::Consumer<T>,
+    key: usize,
+}
+
+impl<T> std::fmt::Debug for RingTaker<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RingTaker")
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T> RingTaker<T> {
+    /// Whether `completion` is a wake of this ring's.
+    #[must_use]
+    pub fn woke(&self, completion: &Completion) -> bool {
+        completion.is_posted() && completion.key == self.key
+    }
+
+    /// Everything the ring holds, in the order sent: empty for a wake
+    /// whose items an earlier drain took.
+    pub fn take(&mut self) -> Vec<T> {
+        std::iter::from_fn(|| self.ring.pop().ok()).collect()
     }
 }
 

@@ -9,29 +9,39 @@
 //! frame once, as its child's pair's message, and posts it and each pipe's
 //! end to Core's inbox. Core's thread writes every pipe itself, through each
 //! child's `PipeWriter`.
+//!
+//! The keyboard hook's thread ([`crate::keys`]) puts each key Core takes
+//! something from in Core's ring, which wakes Core's port, and today's
+//! speech pipeline ([`crate::speech`]) carries out Core's speech effects
+//! and tells Core's inbox what speech reached.
 
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 
 use verbatim_core_rewrite::{
-    ChildKind, Effect, Input, Integrity, LaunchTicket, Reducer, ToChild, WorkDone,
+    ChildKind, Effect, Input, Integrity, LaunchTicket, Reducer, SpeechProgress, ToChild, WorkDone,
 };
+use verbatim_input::FromHook;
+use verbatim_input_windows::InputHook;
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE, ReaderEnd};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::link::{
-    Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RootPort, Unsent, Woke, WriterState,
-    decode, encode,
+    Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingTaker, RootPort, Unsent, Woke,
+    WriterState, decode, encode,
 };
 use verbatim_process::overlapped::Completion;
+use verbatim_process::port_queue::port_queue;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::{Kept, report_error};
 use verbatim_win32::process::{ExitWait, Exiting, RunRead, open_run};
 
+use crate::keys::{KeysStart, RING_KEYS};
 use crate::launch::{Launcher, Resources};
+use crate::speech::{Speech, SpeechEffect, SpeechStart};
 use crate::table::{Closed, Settles, Table};
 use crate::windows::Windows;
 
@@ -82,6 +92,11 @@ pub enum Item {
     /// A launched child's open pipe was dropped undischarged, a defect: the
     /// child is ended ([`verbatim_core_rewrite::Open`]).
     Strayed(PeerGeneration),
+    /// What speech reached of an utterance Core said.
+    Spoke(SpeechProgress),
+    /// The keyboard hook is installed, a fact of Core's readiness, posted
+    /// once as it starts.
+    Hooked,
 }
 
 /// A closing child's exit, as its exit wait posts it: only the close that
@@ -124,6 +139,8 @@ enum Waking {
     Item(Item),
     /// A write's completion.
     Io(Completion),
+    /// What the keyboard hook told, in the order it decided keys.
+    Hooked(FromHook),
     /// The wake asked for is due.
     Due,
 }
@@ -189,29 +206,131 @@ pub struct Start {
     ignored: IgnoredProcesses,
     /// Core's own process, whose outpost the reducer opens.
     own: ProcessRun,
+    /// The keyboard hook's settings.
+    keys: KeysStart,
+    /// Speech's settings.
+    speech: SpeechStart,
 }
 
 impl Start {
     /// What Core's run takes: the `[reader]` settings, what each launch is
-    /// given, the processes Verbatim ignores and Core's own process.
+    /// given, the processes Verbatim ignores, Core's own process, and what
+    /// the keyboard hook and speech start with.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         settings: ReaderSettings,
         launcher: Launcher,
         ignored: IgnoredProcesses,
         own: ProcessRun,
+        (keys, speech): (KeysStart, SpeechStart),
     ) -> Self {
         Self {
             settings,
             launcher,
             ignored,
             own,
+            keys,
+            speech,
         }
     }
 }
 
+/// The keyboard hook and speech, as Core's shell holds them: [`Attached`]
+/// in Verbatim, and none in a test of the shell's other work.
+pub trait Devices {
+    /// Carries out one of Core's speech effects.
+    fn speak(&self, effect: SpeechEffect);
+
+    /// What the hook told, when `completion` is its ring's wake; `None`
+    /// for any other completion.
+    fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>>;
+}
+
+/// The keyboard hook and today's speech pipeline, started with Core's
+/// shell and held for the process's life.
+pub struct Attached {
+    /// Where the keyboard hook's keys wait for Core's thread.
+    keys: RingTaker<FromHook>,
+    _hook: InputHook,
+    speech: Speech,
+}
+
+impl std::fmt::Debug for Attached {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Attached")
+    }
+}
+
+impl Attached {
+    /// Starts speech, telling Core's inbox `core` what it reaches, then
+    /// installs the keyboard hook, whose ring wakes `port`: speech first,
+    /// so that the hook's first cut has a queue.
+    ///
+    /// # Errors
+    ///
+    /// The error of a port that could not be made, of speech that could
+    /// not start or of a hook that could not be installed.
+    pub fn start(
+        (keys, speech): (KeysStart, SpeechStart),
+        port: &mut RootPort<ToCore>,
+        core: &Inbox<ToCore>,
+    ) -> std::io::Result<Self> {
+        let (cuts, queue) = port_queue()?;
+        let speech = Speech::start(speech, (cuts.clone(), queue), core.clone())?;
+        let (ring, taker) = port.ring(RING_KEYS)?;
+        let hook = crate::keys::start(keys, ring, cuts)?;
+        // Taken at Core's first wait, after its first `Time`.
+        core.send(ToCore::Item(Item::Hooked)).map_err(|unposted| {
+            std::io::Error::other(format!(
+                "Core could not be told its hook is installed: {unposted:?}"
+            ))
+        })?;
+        Ok(Self {
+            keys: taker,
+            _hook: hook,
+            speech,
+        })
+    }
+}
+
+impl Devices for Attached {
+    fn speak(&self, effect: SpeechEffect) {
+        self.speech.apply(effect);
+    }
+
+    fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>> {
+        self.keys.woke(completion).then(|| self.keys.take())
+    }
+}
+
+/// No keyboard hook and no speech, for a shell tested on its other work:
+/// it takes no key, and drops each speech effect.
+#[derive(Debug)]
+pub struct Detached;
+
+impl Detached {
+    /// Attaches nothing, in the shape [`CoreShell::start`] takes.
+    ///
+    /// # Errors
+    ///
+    /// None: the shape's.
+    pub fn attach(_: &mut RootPort<ToCore>, _: &Inbox<ToCore>) -> std::io::Result<Self> {
+        Ok(Self)
+    }
+}
+
+impl Devices for Detached {
+    fn speak(&self, effect: SpeechEffect) {
+        tracing::debug!(?effect, "a shell with no speech drops a speech effect");
+    }
+
+    fn keys(&mut self, _: &Completion) -> Option<Vec<FromHook>> {
+        None
+    }
+}
+
 /// Core's shell, on Core's thread.
-pub struct CoreShell<W> {
+pub struct CoreShell<W, D> {
     port: RootPort<ToCore>,
     inbox: Inbox<ToCore>,
     /// The I/O thread's inbox.
@@ -220,9 +339,10 @@ pub struct CoreShell<W> {
     launcher: Launcher,
     ignored: IgnoredProcesses,
     windows: W,
+    devices: D,
 }
 
-impl<W> std::fmt::Debug for CoreShell<W> {
+impl<W, D> std::fmt::Debug for CoreShell<W, D> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("CoreShell")
@@ -232,14 +352,16 @@ impl<W> std::fmt::Debug for CoreShell<W> {
 }
 
 /// Runs Core on this thread, at `Highest` priority: the shell and its I/O
-/// thread started, and the reducer made and served until a wait fails,
-/// when the process ends ([`end_core`]). The process's main thread calls
-/// it, or spawns a thread that does; it depends on neither.
+/// thread started, speech and the keyboard hook started, and the reducer
+/// made and served until a wait fails, when the process ends
+/// ([`end_core`]). The process's main thread calls it, or spawns a thread
+/// that does; it depends on neither.
 ///
 /// # Errors
 ///
-/// The error of a port or a thread that could not be made, before Core
-/// runs.
+/// The error of a port or a thread that could not be made, of an audio
+/// device or a synthesizer that could not start, or of a hook that could
+/// not be installed, before Core runs.
 pub fn run_core(start: Start, windows: impl Windows) -> std::io::Result<Infallible> {
     prioritize_role("verbatim-core", PRIORITY);
     let Start {
@@ -247,8 +369,12 @@ pub fn run_core(start: Start, windows: impl Windows) -> std::io::Result<Infallib
         launcher,
         ignored,
         own,
+        keys,
+        speech,
     } = start;
-    let mut shell = CoreShell::start(launcher, ignored, windows)?;
+    let mut shell = CoreShell::start(launcher, ignored, windows, |port, core| {
+        Attached::start((keys, speech), port, core)
+    })?;
     let reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
     match crate::serve_to_end(reducer, &mut shell, end_core) {}
 }
@@ -264,20 +390,24 @@ fn end_core(error: &std::io::Error, _held: Reducer) -> Infallible {
     end_without_detach(ReaderEnd::Defect.code())
 }
 
-impl<W: Windows> CoreShell<W> {
-    /// The shell, with its I/O thread started.
+impl<W: Windows, D: Devices> CoreShell<W, D> {
+    /// The shell, with its I/O thread started and its devices made by
+    /// `attach` on its port and inbox.
     ///
     /// # Errors
     ///
-    /// The error of a port or a thread that could not be made.
+    /// The error of a port or a thread that could not be made, or of
+    /// devices that could not start.
     pub fn start(
         launcher: Launcher,
         ignored: IgnoredProcesses,
         windows: W,
+        attach: impl FnOnce(&mut RootPort<ToCore>, &Inbox<ToCore>) -> std::io::Result<D>,
     ) -> std::io::Result<Self> {
-        let port = RootPort::<ToCore>::new()?;
+        let mut port = RootPort::<ToCore>::new()?;
         let inbox = port.inbox();
         let io = start_io(inbox.clone())?;
+        let devices = attach(&mut port, &inbox)?;
         Ok(Self {
             port,
             inbox,
@@ -286,6 +416,7 @@ impl<W: Windows> CoreShell<W> {
             launcher,
             ignored,
             windows,
+            devices,
         })
     }
 
@@ -514,7 +645,7 @@ fn exit_input(generation: PeerGeneration, read: Option<std::io::Result<u32>>) ->
     }
 }
 
-impl<W: Windows> crate::Shell for CoreShell<W> {
+impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     type Woken = Woken;
 
     fn now(&self) -> Time {
@@ -547,15 +678,19 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             Effect::OutpostEnded(program, end) => {
                 tracing::debug!(?program, ?end, "Core's shell has no control plane yet");
             }
-            // The speech item's (`docs/design/protocol.md`, change 11): until
-            // it, no speech or key is made.
-            Effect::Say(..)
-            | Effect::Profiles(_)
-            | Effect::StopAllSpeech
-            | Effect::DropStaleSpeech(_)
-            | Effect::SendKeys(_)
-            | Effect::Press(_) => {
-                tracing::debug!(?effect, "Core's shell has no speech or keys yet");
+            Effect::Say(id, key, speech) => self.devices.speak(SpeechEffect::say(id, key, speech)),
+            Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all()),
+            Effect::DropStaleSpeech(ids) => self.devices.speak(SpeechEffect::drop_stale(ids)),
+            // Today's speech speaks under the settings it started with:
+            // configuration profiles come with the speech reducer.
+            Effect::Profiles(stack) => {
+                tracing::debug!(?stack, "today's speech takes no profile stack");
+            }
+            // No key is held or deferred until Core publishes a hook view
+            // with live focus, and no command presses a chord yet.
+            Effect::SendKeys(_) | Effect::Press(_) => {
+                tracing::error!(target: DEFECT_TARGET, ?effect,
+                    "Core sent keys, which no key held or command makes yet");
             }
             Effect::Work(number, work, _) => {
                 tracing::error!(target: DEFECT_TARGET, ?number, ?work,
@@ -580,12 +715,18 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
                     ToCore::IoFailed(error) => Err(error),
                 })
                 .collect::<std::io::Result<_>>()?,
-            Woke::Io(completion) => vec![Woken(Waking::Io(completion))],
+            Woke::Io(completion) => match self.devices.keys(&completion) {
+                Some(told) => told
+                    .into_iter()
+                    .map(|told| Woken(Waking::Hooked(told)))
+                    .collect(),
+                None => vec![Woken(Waking::Io(completion))],
+            },
             Woke::Due => vec![Woken(Waking::Due)],
         })
     }
 
-    fn take(&mut self, woken: Woken) -> Vec<Input> {
+    fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S) -> Vec<Input> {
         match woken.0 {
             Waking::Item(Item::Arrived(Arrived::Message(generation, message))) => {
                 vec![message.input(generation)]
@@ -600,6 +741,15 @@ impl<W: Windows> crate::Shell for CoreShell<W> {
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
             Waking::Item(Item::Strayed(generation)) => self.strayed(generation),
+            Waking::Item(Item::Spoke(progress)) => vec![Input::SpeechProgress(progress)],
+            Waking::Item(Item::Hooked) => vec![Input::Hooked],
+            Waking::Hooked(FromHook::Key(key)) => reducer.key(&key),
+            // The control plane's `InputHandled` answers it once the new
+            // shell has a control server.
+            Waking::Hooked(FromHook::Handled(number)) => {
+                tracing::debug!(number, "a harness's key stroke was handled");
+                Vec::new()
+            }
             Waking::Io(completion) => {
                 self.complete(&completion);
                 Vec::new()
@@ -703,7 +853,7 @@ mod tests {
     use verbatim_process::arguments::OutpostOptions;
     use verbatim_process::held::IgnoredProcesses;
 
-    use super::{CoreShell, PipeWriter, RootPort, Settles, ToCore, Writer};
+    use super::{CoreShell, Detached, PipeWriter, RootPort, Settles, ToCore, Writer};
     use crate::launch::Launcher;
     use crate::windows::Windows;
 
@@ -725,8 +875,13 @@ mod tests {
     fn the_io_threads_failed_wait_fails_cores_wait() {
         let launcher =
             Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
-        let mut shell = CoreShell::start(launcher, IgnoredProcesses::default(), NoWindows)
-            .expect("the shell starts");
+        let mut shell = CoreShell::start(
+            launcher,
+            IgnoredProcesses::default(),
+            NoWindows,
+            Detached::attach,
+        )
+        .expect("the shell starts");
         let failed = std::io::Error::other("the I/O thread's wait failed");
         shell
             .inbox
@@ -744,7 +899,8 @@ mod tests {
     fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         let launcher =
             Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
-        let shell = CoreShell::start(launcher, ignored, NoWindows).expect("the shell starts");
+        let shell = CoreShell::start(launcher, ignored, NoWindows, Detached::attach)
+            .expect("the shell starts");
         let pid = std::process::id();
         let read = verbatim_win32::process::read_process(pid);
         let verbatim_win32::process::ProcessRead::Running { created, .. } = read else {

@@ -262,7 +262,7 @@ const AUDIO_FORBIDDEN: [&str; 26] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 13] = [
+const HOOK_ALLOWED: [&str; 15] = [
     "std::cell",
     "std::collections",
     "std::sync::Arc",
@@ -273,6 +273,9 @@ const HOOK_ALLOWED: [&str; 13] = [
     "verbatim_model",
     "verbatim_process::clock",
     "verbatim_process::port_queue::Poster",
+    // Core's ring, whose push is wait-free, for the rewrite's Core.
+    "verbatim_process::link::RingPoster",
+    "verbatim_process::link::RingRefused",
     // Its cancel and pause toggle, posted to the speech queue's completion port.
     "verbatim_speech::QueueItem",
     "crate",

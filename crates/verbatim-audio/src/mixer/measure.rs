@@ -69,11 +69,11 @@ impl AudioDevice for Drained {
 fn the_audio_pass_fits_a_device_period_at_its_worst() {
     let events = SilentWake::default();
     let mut builder = MixerBuilder::new(Box::new(events.clone()), || Box::new(Drained));
-    let speech = builder.source(Arc::new(|_, _| {}));
+    let speech = builder.source(Arc::new(|_, _| {})).expect("a source");
     let mut lane = builder.speech_lane(speech);
     let (out, mut ring) = RingBuffer::new(OUTBOUND);
-    let delivery = events.signal();
-    let tap_signal = events.signal();
+    let delivery = events.signal().expect("an event");
+    let tap_signal = events.signal().expect("an event");
     let MixerBuilder {
         shared, sources, ..
     } = builder;

@@ -7,10 +7,18 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use verbatim_core_rewrite::{ChildKind, Decision, Effect, Input, LaunchTicket, Reducer, ToChild};
+use verbatim_core_rewrite::commands::{Refused, Resolved};
+use verbatim_core_rewrite::{
+    ChildKind, Decision, Effect, Input, KeySpeech, LaunchTicket, Press, Reducer, ToChild,
+};
+use verbatim_input::{
+    DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource,
+    KeyboardLayout, Tables,
+};
 use verbatim_model::Pid;
 use verbatim_model::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
+use verbatim_model::{GestureId, KeySeq};
 use verbatim_model::{ReaderSettings, WindowHandle};
 
 use crate::{Shell, Steps, serve, serve_to_end, steps};
@@ -80,7 +88,7 @@ impl Shell for Recording {
             .ok_or_else(|| std::io::Error::other("the test's end"))
     }
 
-    fn take(&mut self, woken: Input) -> Vec<Input> {
+    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Vec<Input> {
         vec![woken]
     }
 }
@@ -103,6 +111,10 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
 
     fn next_due(&self) -> Option<Time> {
         self.due
+    }
+
+    fn key(&self, hooked: &HookedKey) -> Vec<Input> {
+        panic!("a scripted reducer is given no key: {hooked:?}")
     }
 }
 
@@ -238,7 +250,7 @@ impl Shell for Launching {
         Err(std::io::Error::other("Core's wait failed"))
     }
 
-    fn take(&mut self, woken: Input) -> Vec<Input> {
+    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Vec<Input> {
         vec![woken]
     }
 }
@@ -264,4 +276,113 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
         (strays.load(Ordering::Relaxed), reducer)
     });
     assert_eq!(ended.0, 0);
+}
+
+/// The keyboard hook's wiring as Core's shell runs it: a decision machine
+/// over the gesture table the hook is started with, each key it decides
+/// told to Core as the hook tells it ([`HookedKey::for_core`]) and turned
+/// into Core's inputs by the reducer's own records ([`Steps::key`]).
+struct Wiring {
+    machine: DecisionMachine,
+    reducer: Reducer,
+    last_key: KeySeq,
+}
+
+/// The time every key of these tests is decided at.
+const KEY_AT_US: u64 = 5_000;
+
+impl Wiring {
+    /// The hook as the default settings start it, on the desktop layout,
+    /// and a new reducer.
+    fn new() -> Self {
+        let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
+        let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
+        let own = ProcessRun {
+            pid: Pid(4),
+            created: 1,
+        };
+        Self {
+            machine: DecisionMachine::new(DecisionConfig::default(), tables.gesture_map()),
+            reducer: Reducer::new(Time(1_000), &ReaderSettings::default(), own),
+            last_key: KeySeq::NONE_YET,
+        }
+    }
+
+    /// What Core is given of the key `vk`, extended or not, pressed or
+    /// released, as the hook decides it with no hook view.
+    fn key(&mut self, vk: u16, extended: bool, pressed: bool) -> Vec<Input> {
+        let event = KeyEvent {
+            vk,
+            scan_code: 0,
+            extended,
+            injected: false,
+            pressed,
+        };
+        let decision = self.machine.on_key(KeyInput {
+            event,
+            now: KEY_AT_US,
+            num_lock: false,
+            source: KeySource::User,
+            permit: HoldPermit::None,
+            may_mask: false,
+        });
+        if pressed {
+            self.last_key = KeySeq::after(self.last_key);
+        }
+        HookedKey::for_core(self.last_key, KEY_AT_US, event, decision)
+            .map_or_default(|hooked| self.reducer.key(&hooked))
+    }
+}
+
+/// What a press reached Core as, and what it resolved to: `None` for
+/// anything but one press.
+fn pressed(inputs: &[Input]) -> Option<(&Press, Refused)> {
+    match inputs {
+        [Input::Pressed(press, Resolved::Refused(refused))] => Some((press, *refused)),
+        _ => None,
+    }
+}
+
+/// A modifier the hook names no gesture for, Shift or Right Control,
+/// reaches Core as a press that passes, as NVDA's `isModifier` keys do,
+/// and forgets no command; any other key with no gesture, F, is unbound.
+#[test]
+fn a_modifier_the_hook_names_nothing_for_passes_and_another_key_is_unbound() {
+    let mut wiring = Wiring::new();
+    for (vk, extended, refused) in [
+        (0x10, false, Refused::Passes),
+        (0xA3, true, Refused::Passes),
+        (0x46, false, Refused::Unbound),
+    ] {
+        let inputs = wiring.key(vk, extended, true);
+        assert_eq!(
+            pressed(&inputs).map(|(_, refused)| refused),
+            Some(refused),
+            "key {vk:#04x}: {inputs:?}"
+        );
+        assert!(wiring.key(vk, extended, false).is_empty(), "its release");
+    }
+}
+
+/// The Verbatim modifier, Insert, pressed and released alone reaches Core
+/// as one press that cuts speech, is a modifier and runs nothing; its
+/// release is told nothing.
+#[test]
+fn the_verbatim_modifier_alone_reaches_core_as_a_press_that_cuts_speech_and_runs_nothing() {
+    let mut wiring = Wiring::new();
+    let inputs = wiring.key(0x2D, true, true);
+    let expected = Press::new(
+        KeySeq::new(1),
+        None,
+        Time(KEY_AT_US),
+        KeySpeech::Cancels,
+        true,
+    );
+    assert_eq!(
+        pressed(&inputs),
+        Some((&expected, Refused::Passes)),
+        "{inputs:?}"
+    );
+    let released = wiring.key(0x2D, true, false);
+    assert!(released.is_empty(), "{released:?}");
 }

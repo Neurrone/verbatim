@@ -12,7 +12,9 @@ commands, speech, last_key)` over the reducer's port (a `Poster` of any
 command type that converts from `KeyCommand`), the speech queue's port
 (a `Poster<QueueItem>`, so no inbox whose post takes a lock can be given,
 which a `compile_fail` doctest holds), and the `LastKey` the latency
-line reads. The hook
+line reads; or, for the rewrite's Core, with `KeyPorts::to_core(core,
+speech)` over Core's ring (a `RingPoster<FromHook>`) and the speech
+queue's port ([Core's ports](#cores-ports)). The hook
 thread takes nothing from another thread but the `WM_QUIT` that stops
 it: every input it numbers is a key. It hooks nothing else and sends
 nowhere but its ports (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): what it
@@ -136,6 +138,35 @@ hook gives them to the machine as `KeySource::Own`, which still decides
 them but holds and defers none, and gives no speech effect, observed
 gesture or typing to report, as NVDA ignores the keys it injects itself.
 
+## Core's ports
+
+`KeyPorts::to_core` is the rewrite's form, which Core's shell installs
+([verbatim-core-shell](verbatim-core-shell.md)). Each key's effect on
+speech is posted to the speech queue's port as above, then the key's
+decision is handed to the ports (`Outlet::decided`, after the effect and
+the `Alt` report, before the other reports), which put it in Core's ring
+as `FromHook::Key(HookedKey)` when Core takes something from it
+(`HookedKey::for_core`, [verbatim-input](verbatim-input.md)): a press that
+does something to speech or is not the Verbatim modifier swallowed alone,
+a transition deferred behind a held key, or a gesture with a mask. An
+ordinary release is put nowhere, so it wakes no thread. The only report
+Core is told is `Handled(n)`, as `FromHook::Handled(n)`, behind
+everything the stroke caused; Core makes its own commands from each key,
+resolving it on its thread as it takes it, so no gesture table is looked
+up and no `KeyCommand` made on the hook thread, and no speech cut is
+posted to Core beside the speech queue's: the press carries its
+`KeySpeech`.
+
+Core's ring is `verbatim_process::link`'s: a bounded single-writer ring
+whose push is wait-free (the `rtrb` crate's), each push followed by a
+wake with no pointer on Core's completion port, under a key of the ring's
+own. Its posts go through the same `Posts::post` as the speech queue's,
+so a key's cancel and its key are kept or made together: a ring full
+because Core's thread has not drained it, or a refused wake's packet,
+keeps the post on the hook thread for the next key, as a refused port
+post does. The old app's form, `KeyPorts::new`, ignores the decision; the
+rewrite's ignores every report but `Handled`.
+
 ## The message loop
 
 The hook thread's `GetMessageW` loop (`hook::pump_messages`) runs until
@@ -231,13 +262,14 @@ for the window in front (`holds_keys`) and what text the focus has
 (`focus_text`, a `FocusTextKind`: `None`,
 or `Field` or `Terminal` while the focus has text or may have, as for
 the caret keys whose evidence is watched).
-The hook makes one load of it per key, so it never waits. When the
-view's desktop part (`desktop_switches`) differs from the one it last
-read, a switch away from the user's input desktop came between, whose
-releases never reach the hook: the machine forgets every key down and
+The hook makes one load of it per key, so it never waits. It hands the
+view's desktop part (`desktop_switches`) to the machine before each key
+(`DecisionMachine::desktop`), which keeps the count it last took: at
+another, a switch away from the user's input desktop came between, whose
+releases never reach the hook, and the machine forgets every key down and
 its line, all but each Alt key the asynchronous key state has down
-(`GetAsyncKeyState` of Left and Right Alt, local reads), which it keeps
-down (`DecisionMachine::desktop_switched`). It reads the
+(`GetAsyncKeyState` of Left and Right Alt, local reads, made only then),
+which it keeps down. With no view, no switch is taken. It reads the
 window in front (`GetForegroundWindow`, a local read) only when the view
 lets keys be held and either the focus has text or a key waits in the
 machine's line, and the permit is `HoldAndDefer` (the focus has text,
@@ -285,7 +317,12 @@ does):
   console is in front, the focus listener reports the thread its
   foreground event names. A console window
   whose thread is not known yet, or a view Core has not brought up to
-  date, falls back to the answer Windows gives. Alt alone, or the Windows key,
+  date, falls back to the answer Windows gives. With no thread to read a
+  layout from (no window in front, or Windows naming none), the key types
+  nothing and no input method is taken to compose, rather than reading
+  the hook thread's own layout. The hook's unit tests name their own
+  thread as the keyboard thread of the window in front, so they translate
+  with its layout. Alt alone, or the Windows key,
   make a shortcut, which types nothing. The result counts when it is text
   other than control characters, a tab and the carriage return of Enter
   excepted, reported `KeyReport::Typed`.

@@ -80,7 +80,12 @@ Public API:
   utterance's milestones and ending are reported under; `settings_host()`;
   and `settle(deadline)`, which cancels speech, as a key does, and waits
   until the synth thread has carried out everything posted before, a
-  commit included, for Verbatim's exit. `speak` and `speak_for_key` take
+  commit included, for Verbatim's exit. `say_as(token, id, segments,
+  key)` speaks under an id the caller minted, as `speak_for_key` does for
+  key press `key`, queued, with no focus validity and no say-all sound: the rewrite's Core names its own utterances, from 1,
+  and hears their progress by those ids, while the ids the manager mints
+  itself, for `speak`, `speak_for_key` and its earcons, start at 2^63, so
+  the two never meet. `speak`, `speak_for_key` and `say_as` take
   `&SpeakToken`, and `play_earcon` and `play_earcon_heard` take
   `&mut SpeakToken`, which holds the speaking
   thread's lane to the mixer's events' source; its fields are private to
@@ -162,8 +167,9 @@ Public API:
   inbox took it, and `is_open()` whether a cancel given back may be posted
   again; `toggle_pause()` pauses speech where it is, or resumes it when paused,
   and returns, as `cancel_through` does, whether the inbox took it; `drop_expired(now)` drops focus speech whose `FocusValidity` no
-  longer holds for the `FocusNow` given (see "When speech is cut off"
-  below).
+  longer holds for the `FocusNow` given, and `drop_utterances(ids)` the
+  utterances named, Core's stale focus speech (see "When speech is cut
+  off" below).
 - `SpeechSettingsHost` (trait) and `SettingsHost` (implementation) — the
   GUI's live handle (`books/dev/src/explanation/design/ownership.md`): list synthesizers, switch the active one
   (`switch_synthesizer`, which returns at once and hands the outcome to a
@@ -400,6 +406,11 @@ three things end speech early, all carried to the queue thread as events:
   the earlier keys' scripts, and the fence keeps that order without making
   the cancel wait. `SpeechControl::cancel` cancels the same way with no
   fence, for the reducer's own stops.
+- `SpeechControl::drop_utterances(ids)`, the rewrite's Core's
+  `DropStaleSpeech`, drops the utterances it names wherever the queue
+  thread still holds them: one waiting in a lane ends cancelled, unspoken,
+  and when one has been handed on, everything handed on is stopped, as
+  for expired focus speech below. An id it no longer holds is ignored.
 - `SpeechControl::drop_expired`, which every focus change calls, drops
   expired focus speech, judged as NVDA judges it. The queue thread
   remembers the validity of every utterance it has handed on whose ending

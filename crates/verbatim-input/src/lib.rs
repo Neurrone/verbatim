@@ -36,6 +36,7 @@
 )]
 
 pub mod harness;
+pub mod hooked;
 pub mod keys;
 pub mod map;
 pub mod scripts;
@@ -43,6 +44,7 @@ pub mod state;
 pub mod tables;
 pub mod toggle;
 
+pub use hooked::{FromHook, HookedKey};
 pub use map::GestureMap;
 pub use scripts::{
     KeyboardLayout, ScriptAction, bindings_for, caret_bindings, clearing_keys, editing_chords,

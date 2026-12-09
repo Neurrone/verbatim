@@ -29,8 +29,10 @@ use std::process::ExitCode;
 
 use tracing_subscriber::EnvFilter;
 use verbatim_config::{ConfigStore, Settings};
+use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{Start, run_core};
+use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::System;
 use verbatim_model::peer::ProcessRun;
 use verbatim_model::peer::end::ReaderEnd;
@@ -92,7 +94,15 @@ fn main() -> ExitCode {
         remote_operations: settings.uia.remote_operations,
     };
     let launcher = Launcher::beside(&folder, options, ignored.pids());
-    let start = Start::new(settings.reader, launcher, ignored, own);
+    let keys = match KeysStart::new(&settings) {
+        Ok(keys) => keys,
+        Err(error) => {
+            report_error!("Verbatim's Core cannot read its gestures: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let speech = SpeechStart::new(&settings, &folder);
+    let start = Start::new(settings.reader, launcher, ignored, own, (keys, speech));
     let core = std::thread::Builder::new()
         .name("verbatim-core".to_owned())
         .spawn(move || run_core(start, System));

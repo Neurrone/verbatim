@@ -18,7 +18,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT,
-    LLKHF_EXTENDED, LLKHF_INJECTED, MSG, TranslateMessage, WM_KEYDOWN, WM_SYSKEYDOWN,
+    LLKHF_EXTENDED, LLKHF_INJECTED, MSG, TranslateMessage, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP,
 };
 
 use verbatim_input::state::{
@@ -51,9 +52,6 @@ pub(crate) struct HookState {
     /// Reads the window in front: `GetForegroundWindow`, a local read, or
     /// a fixed window in tests.
     front: fn() -> HWND,
-    /// The view's desktop part as last read: how many switches away from
-    /// the user's input desktop Core has handled.
-    desktop_switches: u32,
 }
 
 impl HookState {
@@ -73,7 +71,6 @@ impl HookState {
                 // SAFETY: a local read with no preconditions.
                 unsafe { GetForegroundWindow() }
             },
-            desktop_switches: 0,
         }
     }
 
@@ -139,29 +136,39 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
         let kbd = unsafe {
             &*std::ptr::with_exposed_provenance::<KBDLLHOOKSTRUCT>(lparam.0.cast_unsigned())
         };
-        // The message id (a small constant) and the virtual-key code (0..=254)
-        // always fit; a hypothetical out-of-range value degrades to a
-        // pass-through, which is the safe default.
-        let message = u32::try_from(wparam.0).unwrap_or(0);
-        let event = KeyEvent {
-            vk: u16::try_from(kbd.vkCode).unwrap_or(0),
-            scan_code: kbd.scanCode,
-            extended: kbd.flags.contains(LLKHF_EXTENDED),
-            injected: kbd.flags.contains(LLKHF_INJECTED),
-            pressed: message == WM_KEYDOWN || message == WM_SYSKEYDOWN,
-        };
+        // Windows documents the four key messages and virtual-key codes up to
+        // 254 only; a transition that is neither is not decided, and passes
+        // on untouched.
+        let pressed = u32::try_from(wparam.0)
+            .ok()
+            .and_then(|message| match message {
+                WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
+                WM_KEYUP | WM_SYSKEYUP => Some(false),
+                _undocumented => None,
+            });
+        let event = pressed
+            .zip(u16::try_from(kbd.vkCode).ok())
+            .map(|(pressed, vk)| KeyEvent {
+                vk,
+                scan_code: kbd.scanCode,
+                extended: kbd.flags.contains(LLKHF_EXTENDED),
+                injected: kbd.flags.contains(LLKHF_INJECTED),
+                pressed,
+            });
 
-        let decision = HOOK_STATE.with(|state| {
-            // A key delivered while another is still being handled, should a
-            // post ever dispatch sent messages, passes through untouched
-            // rather than panicking on the borrow, which would abort.
-            let Ok(mut state) = state.try_borrow_mut() else {
-                return KeyDecision::Pass;
-            };
-            let Some(state) = state.as_mut() else {
-                return KeyDecision::Pass;
-            };
-            decide(state, event, kbd.scanCode, kbd.dwExtraInfo)
+        let decision = event.map_or(KeyDecision::Pass, |event| {
+            HOOK_STATE.with(|state| {
+                // A key delivered while another is still being handled, should a
+                // post ever dispatch sent messages, passes through untouched
+                // rather than panicking on the borrow, which would abort.
+                let Ok(mut state) = state.try_borrow_mut() else {
+                    return KeyDecision::Pass;
+                };
+                let Some(state) = state.as_mut() else {
+                    return KeyDecision::Pass;
+                };
+                decide(state, event, kbd.scanCode, kbd.dwExtraInfo)
+            })
         });
 
         if decision == KeyDecision::Swallow {
@@ -313,11 +320,8 @@ fn source_of(extra_info: usize) -> KeySource {
 /// judge the task switcher (NVDA: `appModules/explorer.py` 40 to 45).
 fn read_view(state: &mut HookState) -> Option<HookForeground> {
     let view = state.foreground.get();
-    if let Some(view) = view
-        && view.desktop_switches != state.desktop_switches
-    {
-        state.desktop_switches = view.desktop_switches;
-        state.machine.desktop_switched(&alts_down());
+    if let Some(view) = view {
+        state.machine.desktop(view.desktop_switches, alts_down);
     }
     view
 }
@@ -419,6 +423,7 @@ pub(crate) fn decide(
     if let Some(effect) = decision.speech {
         state.ports.speech(effect, key_seq);
     }
+    state.ports.decided(key_seq, now_us, event, &decision);
     let verdict = decision.verdict();
     match decision.act {
         Act::Swallowed => {}
@@ -513,6 +518,8 @@ mod tests {
     impl Outlet for Recorded {
         fn speech(&mut self, _: verbatim_input::KeySpeechEffect, _: KeySeq) {}
 
+        fn decided(&mut self, _: KeySeq, _: u64, _: KeyEvent, _: &verbatim_input::Decision) {}
+
         fn report(&mut self, report: KeyReport) {
             self.0.lock().unwrap().push(report);
         }
@@ -568,7 +575,7 @@ mod tests {
         )]);
         let sink = Arc::clone(reports);
         let foreground = Arc::new(ForegroundView::new());
-        foreground.set(Some(IN_FRONT));
+        foreground.set(Some(in_front()));
         let mut state = HookState::new(
             DecisionMachine::new(DecisionConfig::default(), map),
             (Recorded::ports(&sink), foreground),
@@ -579,21 +586,27 @@ mod tests {
     }
 
     /// The window the hook's tests have in front: not a real window, so
-    /// that nothing depends on the desktop the tests run on; its keys are
-    /// translated with the test thread's own keyboard layout.
+    /// that nothing depends on the desktop the tests run on; Core's view of
+    /// it ([`in_front`]) names the test thread as its keyboard thread, so
+    /// its keys are translated with the test thread's own layout.
     fn window_in_front() -> HWND {
         HWND(7 as *mut core::ffi::c_void)
     }
 
     /// Core's view of [`window_in_front`], whose keys may be held, with
-    /// the focus in text.
-    const IN_FRONT: HookForeground = HookForeground {
-        window: WindowHandle(7),
-        holds_keys: true,
-        focus_text: FocusTextKind::Field,
-        keyboard_thread: None,
-        desktop_switches: 0,
-    };
+    /// the focus in text, typed with the calling thread's layout.
+    fn in_front() -> HookForeground {
+        HookForeground {
+            window: WindowHandle(7),
+            holds_keys: true,
+            focus_text: FocusTextKind::Field,
+            // SAFETY: no preconditions.
+            keyboard_thread: Some(unsafe {
+                windows::Win32::System::Threading::GetCurrentThreadId()
+            }),
+            desktop_switches: 0,
+        }
+    }
 
     /// The letter X, a key neither held nor observed, pressed or released.
     fn letter_x(pressed: bool) -> KeyEvent {
@@ -693,7 +706,7 @@ mod tests {
         let id = |raw| GestureId::parse(raw).expect("valid id");
         let sink = Arc::clone(&reports);
         let foreground = Arc::new(ForegroundView::new());
-        foreground.set(Some(IN_FRONT));
+        foreground.set(Some(in_front()));
         let mut state = HookState::new(
             DecisionMachine::new(
                 DecisionConfig::default(),
@@ -735,7 +748,7 @@ mod tests {
         for focus_text in [FocusTextKind::Terminal, FocusTextKind::None] {
             state.foreground.set(Some(HookForeground {
                 focus_text,
-                ..IN_FRONT
+                ..in_front()
             }));
             assert_eq!(press(&mut state, 0x0D, false), [pass, pass]);
         }
@@ -752,7 +765,7 @@ mod tests {
         // Control+Enter in the field passes, never held; what it types is
         // read from the keyboard's own modifiers, which the test does not
         // press (`typed`'s tests state its line feed ends the word).
-        state.foreground.set(Some(IN_FRONT));
+        state.foreground.set(Some(in_front()));
         let before = reports.lock().unwrap().len();
         assert_eq!(decide(&mut state, key(0xA2, false, true), 0, 0), pass);
         assert_eq!(press(&mut state, 0x0D, false), [pass, pass]);
@@ -774,10 +787,10 @@ mod tests {
         const RIGHT: u16 = 0x27;
         let composing = |_| true;
         let not = |_| false;
-        let field = Some(IN_FRONT);
+        let field = Some(in_front());
         let terminal = Some(HookForeground {
             focus_text: FocusTextKind::Terminal,
-            ..IN_FRONT
+            ..in_front()
         });
         let permit_of = |view, vk, composes: &dyn Fn(HWND) -> bool| {
             permit(view, (false, vk), window_in_front, composes).0
@@ -807,7 +820,7 @@ mod tests {
         );
         state.foreground.set(Some(HookForeground {
             holds_keys: false,
-            ..IN_FRONT
+            ..in_front()
         }));
         assert_eq!(
             decide(&mut state, right_arrow(false), 0x4D, 0),
@@ -826,7 +839,7 @@ mod tests {
             ["held kb:rightarrow #1", "typed x", "observed kb:rightarrow"]
         );
         // Back at a window where keys may be held, they are held again.
-        state.foreground.set(Some(IN_FRONT));
+        state.foreground.set(Some(in_front()));
         assert_eq!(
             decide(&mut state, right_arrow(true), 0x4D, 0),
             KeyDecision::Swallow
@@ -843,7 +856,7 @@ mod tests {
         let mut state = holding_state(&reports);
         state.foreground.set(Some(HookForeground {
             window: WindowHandle(8),
-            ..IN_FRONT
+            ..in_front()
         }));
         assert_eq!(
             decide(&mut state, right_arrow(true), 0x4D, 0),
@@ -856,7 +869,7 @@ mod tests {
         );
         state.foreground.set(Some(HookForeground {
             focus_text: FocusTextKind::None,
-            ..IN_FRONT
+            ..in_front()
         }));
         assert_eq!(
             decide(&mut state, right_arrow(true), 0x4D, 0),
@@ -870,7 +883,7 @@ mod tests {
                 "observed kb:rightarrow"
             ]
         );
-        state.foreground.set(Some(IN_FRONT));
+        state.foreground.set(Some(in_front()));
         assert_eq!(
             decide(&mut state, right_arrow(true), 0x4D, 0),
             KeyDecision::Swallow
@@ -939,7 +952,7 @@ mod tests {
         let foreground = Arc::new(ForegroundView::new());
         foreground.set(Some(HookForeground {
             focus_text: FocusTextKind::None,
-            ..IN_FRONT
+            ..in_front()
         }));
         let map = GestureMap::new([GestureId::parse("kb:verbatim+alt+home").expect("valid id")]);
         let mut state = HookState::new(

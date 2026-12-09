@@ -787,7 +787,7 @@ pub use machinery::focus::{
     AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
     KeptNode, KeptPlan, Review,
 };
-pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press};
+pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press, hooked};
 pub use machinery::kinds::Teller;
 #[cfg(any(test, feature = "sim"))]
 pub use machinery::links::AppOutpost;

@@ -21,7 +21,9 @@ Public API:
   `waker` (a `Waker` handle that ends the device's `wait` early from any
   thread: the audio thread's wake event) and `signal` (a new `Signal` of
   the device's kind, for the mixer's other threads to wait on; a
-  `CondvarSignal` by default).
+  `CondvarSignal` by default), which is an `AudioError::Device` when the
+  system cannot make one, so `MixerBuilder::source` and `start` fail
+  with it rather than wait on another kind.
 - `AudioDevice` — the device seam, made, driven and dropped only by the
   mixer's audio thread, so it need not be `Send`, and a device bound to
   that thread cannot be made elsewhere and moved in: `open` (or reopen) returning the `DeviceFormat`, or an error

@@ -26,16 +26,20 @@
 )]
 #![forbid(unsafe_code)]
 
+pub mod keys;
 pub mod launch;
 pub mod log;
 pub mod shell;
+pub mod speech;
 pub mod table;
 pub mod windows;
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
+use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{Effect, Input, Reducer};
+use verbatim_input::HookedKey;
 use verbatim_model::peer::Time;
 
 /// What steps Core: its reducer.
@@ -46,6 +50,11 @@ pub trait Steps {
     /// When it is next to step `Input::Time`: the one record of its wake,
     /// read after each step, never copied.
     fn next_due(&self) -> Option<Time>;
+
+    /// What a key the keyboard hook decided comes to in inputs, its gesture
+    /// resolved against the records as they are now, when the key is taken
+    /// to be stepped next (ADR 0003, "Keys and commands").
+    fn key(&self, hooked: &HookedKey) -> Vec<Input>;
 }
 
 impl Steps for Reducer {
@@ -55,6 +64,10 @@ impl Steps for Reducer {
 
     fn next_due(&self) -> Option<Time> {
         Self::next_due(self)
+    }
+
+    fn key(&self, hooked: &HookedKey) -> Vec<Input> {
+        verbatim_core_rewrite::hooked(&self.core(), hooked, commands::resolve)
     }
 }
 
@@ -80,8 +93,9 @@ pub trait Shell {
 
     /// What a thing a wait brought comes to for the reducer, taken just
     /// before it is stepped, so that the shell's records move with the
-    /// reducer's.
-    fn take(&mut self, woken: Self::Woken) -> Vec<Input>;
+    /// reducer's, and a key is resolved against `reducer`'s records as
+    /// they are then ([`Steps::key`]).
+    fn take<D: Steps>(&mut self, woken: Self::Woken, reducer: &D) -> Vec<Input>;
 }
 
 /// Runs Core's loop on this thread: first `Input::Time` at the start, which
@@ -100,7 +114,7 @@ pub fn serve<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> std::io::Res
             if reducer.next_due().is_some_and(|due| due <= shell.now()) {
                 steps(reducer, shell, vec![Input::Time]);
             }
-            let inputs = shell.take(woken);
+            let inputs = shell.take(woken, reducer);
             steps(reducer, shell, inputs);
         }
     }

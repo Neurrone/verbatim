@@ -811,3 +811,100 @@ mod tests {
         assert!(!events_agree(held(Some(event(3))), held(Some(event(4)))));
     }
 }
+
+/// The API of a window crossed, in NVDA's order, over a world written
+/// here.
+#[cfg(test)]
+#[cfg(feature = "world")]
+mod api_tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use verbatim_model::peer::batch::Verdict;
+    use verbatim_model::{Backend, WindowHandle};
+    use verbatim_world::{Server, World};
+
+    use super::{Api, Crossing, Finder};
+    use crate::arena::{Arena, Names};
+    use crate::crew::WorkerId;
+    use crate::world::{WorldMayBlock, WorldPlatform};
+
+    /// A File Explorer window under the desktop, holding a bridge window,
+    /// whose class says UI Automation, and two windows whose class decides
+    /// nothing: a text box with no provider, and a hung window with one.
+    const WORLD: &str = r##"{"header":{"format":4,"windows_build":26100,"display_version":"24H2","revision":1,"uia_core":"10.0.26100.1","recorder":"by hand","clock_frequency":10000000,"dpi":96,"monitors":[[0,0,1920,1080]],"keyboard_layout":"00000809","sticky_keys":false,"locale":"en-GB","time_format":"HH:mm","date_format":"dd/MM/yyyy","custom_properties":{},"custom_annotations":{}}}
+{"process":{"t":0,"pid":7000,"created":1,"image":"explorer.exe","identity":"explorer","event":"start","helper":"absent","product":null,"version":null,"architecture":"x64"}}
+{"desktop":{"t":0,"input_desktop":"Default","locked":false}}
+{"window":{"t":0,"hwnd":10,"class":"#32769","text":"","style":2516582400,"exstyle":0,"control_id":0,"parent":null,"owner":null,"pid":600,"tid":604,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
+{"window":{"t":0,"hwnd":20,"class":"CabinetWClass","text":"","style":349110272,"exstyle":0,"control_id":0,"parent":10,"owner":null,"pid":7000,"tid":7004,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
+{"window":{"t":0,"hwnd":21,"class":"Microsoft.UI.Content.DesktopChildSiteBridge","text":"","style":1442840576,"exstyle":0,"control_id":0,"parent":20,"owner":null,"pid":7000,"tid":7004,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
+{"window":{"t":0,"hwnd":22,"class":"TextBox","text":"","style":1442840576,"exstyle":0,"control_id":0,"parent":20,"owner":null,"pid":7000,"tid":7004,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
+{"window":{"t":0,"hwnd":23,"class":"TextBox","text":"","style":1442840576,"exstyle":0,"control_id":0,"parent":20,"owner":null,"pid":7000,"tid":7004,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":true,"uia_server_side":true,"ghost":null}}
+"##;
+
+    /// The bridge window, whose class says UI Automation and which has no
+    /// provider.
+    const BRIDGE: WindowHandle = WindowHandle(21);
+
+    /// The text box window, whose class decides nothing and which has no
+    /// provider.
+    const TEXT_BOX: WindowHandle = WindowHandle(22);
+
+    /// The hung window, whose class decides nothing and which has a
+    /// provider.
+    const HUNG: WindowHandle = WindowHandle(23);
+
+    /// The API `window` is read through, with `verdicts` sent, and the
+    /// windows probed.
+    fn api(window: WindowHandle, verdicts: &[Verdict]) -> (Api, Vec<WindowHandle>) {
+        let world = World::load(WORLD).expect("the world loads");
+        let mut platform = WorldPlatform::new(Rc::new(RefCell::new(Server::new(world))));
+        let (arena, names) = (Arena::new(WorkerId::mint(1), WorldMayBlock), Names::new());
+        let mut finder = Finder {
+            platform: &mut platform,
+            reads: &mut super::AnswerPrograms::default(),
+            arena: &arena,
+            names: &names,
+        };
+        let mut crossing = Crossing {
+            verdicts,
+            stops_at_msaa: false,
+            probes: Vec::new(),
+        };
+        let api = finder.api(window, &mut crossing);
+        let probed = crossing.probes.iter().map(|probe| probe.window);
+        (api, probed.collect())
+    }
+
+    const fn verdict(window: WindowHandle, backend: Backend) -> Verdict {
+        Verdict { window, backend }
+    }
+
+    /// A window's class decides before Core's verdict on it, and with no
+    /// probe (`NVDAObjects/window/__init__.py` 84 to 121).
+    #[test]
+    fn a_windows_class_decides_before_a_verdict() {
+        let sent = [verdict(BRIDGE, Backend::Msaa)];
+        assert_eq!(api(BRIDGE, &sent), (Api::Of(Backend::Uia), Vec::new()));
+    }
+
+    /// Core's verdict on a window its class decides nothing for decides
+    /// with no probe; with none sent, the window is probed, and one with no
+    /// provider is read through MSAA (`NVDAObjects/window/__init__.py` 84
+    /// to 121).
+    #[test]
+    fn a_verdict_decides_before_a_probe_and_with_none_the_window_is_probed() {
+        let sent = [verdict(TEXT_BOX, Backend::Uia)];
+        assert_eq!(api(TEXT_BOX, &sent), (Api::Of(Backend::Uia), Vec::new()));
+        assert_eq!(api(TEXT_BOX, &[]), (Api::Of(Backend::Msaa), vec![TEXT_BOX]));
+    }
+
+    /// A hung window is read only by plain calls, whatever is sent, and is
+    /// not probed (`NVDAObjects/window/__init__.py` 84 to 121).
+    #[test]
+    fn a_hung_window_is_read_plain_and_never_probed() {
+        let sent = [verdict(HUNG, Backend::Uia)];
+        assert_eq!(api(HUNG, &sent), (Api::Plain, Vec::new()));
+        assert_eq!(api(HUNG, &[]), (Api::Plain, Vec::new()));
+    }
+}

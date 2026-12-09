@@ -1,0 +1,301 @@
+//! Speech in Core's process (`docs/design/protocol.md`, change 11): today's
+//! `verbatim-speech` pipeline, run until the speech reducer replaces it in
+//! the product phase (`docs/roadmap/skeleton.md`, the keyboard hook and
+//! today's speech wired into the shells). Core's speech effects are carried
+//! out on Core's thread, each a post to the speech queue's completion port,
+//! and what speech reaches comes back to Core's inbox as
+//! `Input::SpeechProgress`.
+//!
+//! The pipeline mints ids of its own only for what Core never says through
+//! it, from 2^63 up; Core's utterances keep Core's ids, so that their
+//! progress is told by the ids Core holds
+//! (`verbatim_speech::SpeechManager::say_as`).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use verbatim_config::themes::{self, LoadedTheme};
+use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
+use verbatim_core_rewrite::SpeechProgress;
+use verbatim_model::{DEFECT_TARGET, KeySeq, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_process::link::Inbox;
+use verbatim_process::port_queue::{PortQueue, Poster};
+use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
+use verbatim_speech::hosting::synth_ids;
+use verbatim_speech::{
+    ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
+    SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsStore,
+    SynthId, SynthRegistry,
+};
+
+use crate::shell::{Item, ToCore};
+
+/// The synthesizer host beside Core's executable, which runs every native
+/// synthesizer (decision D18).
+const SYNTH_HOST_EXE: &str = "verbatim-synth-host.exe";
+
+/// What speech is started with, read from the settings at start.
+pub struct SpeechStart {
+    /// The speech section, read only: the new shell saves no settings
+    /// until the rewrite decides who writes `settings.toml`.
+    section: SpeechConfig,
+    /// The configured theme, its sounds loaded.
+    theme: ActiveTheme,
+    /// The synthesizer host's executable.
+    host: PathBuf,
+}
+
+impl std::fmt::Debug for SpeechStart {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SpeechStart")
+            .field("host", &self.host)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SpeechStart {
+    /// Speech as `settings` configure it, with the synthesizer host, the
+    /// themes and the shared sounds in `folder`, as the settings file is. A
+    /// theme that cannot be loaded is logged, and the built-in default
+    /// theme is used in its place, so speech never depends on a theme
+    /// file.
+    #[must_use]
+    pub fn new(settings: &Settings, folder: &Path) -> Self {
+        let id = &settings.theme.id;
+        let options = settings.theme.options;
+        let sounds = folder.join(ConfigStore::SOUNDS_DIR);
+        let themes = folder.join(ConfigStore::THEMES_DIR);
+        let loaded = themes::find_theme(&themes, &sounds, id).unwrap_or_else(|error| {
+            tracing::warn!(%error, theme = id, "the configured theme cannot be loaded; using the default theme");
+            LoadedTheme::builtin()
+        });
+        for problem in &loaded.problems {
+            tracing::warn!(theme = %loaded.theme.id, %problem, "theme problem");
+        }
+        let theme = ActiveTheme::new(
+            loaded.theme.clone(),
+            |file| loaded.sound_path(file, &sounds),
+            options,
+        );
+        Self {
+            section: settings.speech.clone(),
+            theme,
+            host: folder.join(SYNTH_HOST_EXE),
+        }
+    }
+}
+
+/// Today's speech pipeline as Core's shell holds it: the manager, the one
+/// right to speak, and the settings dialog's lane, kept for the pipeline's
+/// life.
+pub struct Speech {
+    manager: SpeechManager,
+    token: SpeakToken,
+    _settings_lane: verbatim_audio::Lane,
+}
+
+impl std::fmt::Debug for Speech {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Speech")
+    }
+}
+
+impl Speech {
+    /// Starts the pipeline: the configured synthesizer, or eSpeak NG when
+    /// none is configured, through the speech queue's port `queue`, the
+    /// default audio device, and `core`, Core's inbox, where what speech
+    /// reaches is told.
+    ///
+    /// # Errors
+    ///
+    /// The error when the audio device cannot open or no registered
+    /// synthesizer can start.
+    pub fn start(
+        start: SpeechStart,
+        queue: (Poster<QueueItem>, PortQueue<QueueItem>),
+        core: Inbox<ToCore>,
+    ) -> std::io::Result<Self> {
+        let SpeechStart {
+            section,
+            theme,
+            host,
+        } = start;
+        let mut registry = SynthRegistry::new();
+        // eSpeak NG is the default, so it is listed first, and is the
+        // fallback tried first.
+        for (id, name) in [
+            (synth_ids::ESPEAK, verbatim_i18n::t!("synth-name-espeak")),
+            (synth_ids::ONECORE, verbatim_i18n::t!("synth-name-onecore")),
+        ] {
+            let factory = verbatim_synth_hosted::factory(host.clone(), SynthId::new(id));
+            registry.register(SynthId::new(id), name, factory);
+        }
+        let initial_synth = section
+            .synthesizer
+            .as_deref()
+            .map_or_else(|| SynthId::new(synth_ids::ESPEAK), SynthId::new);
+        let mut mixer = verbatim_audio_wasapi::mixer().map_err(std::io::Error::other)?;
+        // The mixer's delivery thread only moves messages, so it runs
+        // raised (`verbatim_process::scheduling`).
+        mixer.on_delivery_thread(Box::new(|| {
+            prioritize_role("the audio events delivery", ThreadPriority::Highest);
+        }));
+        let (posts, waiting) = queue;
+        let (manager, token, settings_lane) = SpeechManager::new(SpeechManagerConfig {
+            registry,
+            initial_synth,
+            settings: Box::new(ReadOnly(section)),
+            mixer,
+            events: Arc::new(ToCoreEvents(core)),
+            theme,
+            inbox: (Arc::new(PortInbox(posts)), Box::new(PortTaker(waiting))),
+        })
+        .map_err(std::io::Error::other)?;
+        Ok(Self {
+            manager,
+            token,
+            _settings_lane: settings_lane,
+        })
+    }
+
+    /// Carries out one of Core's speech effects.
+    pub fn apply(&self, effect: SpeechEffect) {
+        match effect.0 {
+            // Caused while `key` was the newest key, so that a later key's
+            // cut fences it off.
+            Said::Say(id, key, speech) => {
+                self.manager
+                    .say_as(&self.token, id, speech.segments().to_vec(), key);
+            }
+            Said::StopAll => self.manager.control().cancel(),
+            Said::DropStale(ids) => self.manager.control().drop_utterances(ids),
+        }
+    }
+}
+
+/// One of Core's effects that today's speech carries out, made only from
+/// one of the three effects it names.
+#[derive(Debug)]
+pub struct SpeechEffect(Said);
+
+#[derive(Debug)]
+enum Said {
+    Say(UtteranceId, KeySeq, verbatim_core_rewrite::Speech),
+    StopAll,
+    DropStale(Vec<UtteranceId>),
+}
+
+impl SpeechEffect {
+    /// `Effect::Say`.
+    #[must_use]
+    pub const fn say(id: UtteranceId, key: KeySeq, speech: verbatim_core_rewrite::Speech) -> Self {
+        Self(Said::Say(id, key, speech))
+    }
+
+    /// `Effect::StopAllSpeech`.
+    #[must_use]
+    pub const fn stop_all() -> Self {
+        Self(Said::StopAll)
+    }
+
+    /// `Effect::DropStaleSpeech`.
+    #[must_use]
+    pub const fn drop_stale(ids: Vec<UtteranceId>) -> Self {
+        Self(Said::DropStale(ids))
+    }
+}
+
+/// The speech section, read only: the values it holds are applied whenever
+/// a synthesizer starts, and nothing is saved.
+struct ReadOnly(SpeechConfig);
+
+impl SpeechSettingsStore for ReadOnly {
+    fn saved(&self, synth: &SynthId) -> Vec<(SettingId, SettingValue)> {
+        self.0
+            .synth_settings
+            .get(&synth.0)
+            .into_iter()
+            .flatten()
+            .filter_map(|(id, value)| {
+                let value = match value {
+                    ConfigValue::Integer(number) => {
+                        let Ok(number) = i32::try_from(*number) else {
+                            tracing::warn!(%synth, setting = id, number, "a saved number is out of range; the synthesizer keeps its own value");
+                            return None;
+                        };
+                        SettingValue::Number(number)
+                    }
+                    ConfigValue::Text(option) => SettingValue::Choice(option.clone()),
+                    ConfigValue::Flag(flag) => SettingValue::Toggle(*flag),
+                };
+                Some((SettingId::new(id.clone()), value))
+            })
+            .collect()
+    }
+
+    /// Nothing commits a setting in the new shell, which has no settings
+    /// dialog yet; a commit would be a defect.
+    fn persist(&mut self, synth: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {
+        tracing::error!(target: DEFECT_TARGET, %synth, "a speech setting was committed with no settings dialog");
+    }
+}
+
+/// Tells Core what speech reached of the utterances Core said: each mark
+/// reached and each ending. An id the pipeline minted itself, from 2^63
+/// up, is no utterance of Core's and is not told.
+struct ToCoreEvents(Inbox<ToCore>);
+
+impl ToCoreEvents {
+    /// Tells Core `progress` of utterance `utterance`, when it is Core's.
+    fn tell(&self, utterance: UtteranceId, progress: SpeechProgress) {
+        if utterance.0 >= 1 << 63 {
+            return;
+        }
+        // Core gone means the process is ending.
+        let _ = self.0.send(ToCore::Item(Item::Spoke(progress)));
+    }
+}
+
+impl SpeechEvents for ToCoreEvents {
+    fn utterance_queued(&self, _: UtteranceId, _: TraceId, _: &str, _: Instant) {}
+
+    fn audio_started(&self, _: UtteranceId, _: TraceId, _: bool, _: Instant) {}
+
+    fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: IndexMark, _: Instant) {
+        let Ok(mark) = u32::try_from(mark.0) else {
+            tracing::error!(target: DEFECT_TARGET, ?utterance, mark = mark.0,
+                "speech reached a mark Core never numbers");
+            return;
+        };
+        self.tell(utterance, SpeechProgress::Mark { utterance, mark });
+    }
+
+    fn utterance_ended(&self, utterance: UtteranceId, _: TraceId, _: &UtteranceEnding, _: Instant) {
+        self.tell(utterance, SpeechProgress::Ended { utterance });
+    }
+}
+
+/// The speech queue's inbox as a completion port's posting end: one
+/// `PostQueuedCompletionStatus`, which takes no lock and never waits.
+struct PortInbox(Poster<QueueItem>);
+
+impl SpeechInbox for PortInbox {
+    fn post(&self, item: QueueItem) -> Result<(), QueueItem> {
+        self.0.send(item)
+    }
+
+    fn is_open(&self) -> bool {
+        self.0.is_open()
+    }
+}
+
+/// The speech queue thread's end of its completion port.
+struct PortTaker(PortQueue<QueueItem>);
+
+impl SpeechInboxTaker for PortTaker {
+    fn take(&mut self) -> Option<QueueItem> {
+        self.0.recv()
+    }
+}

@@ -31,7 +31,7 @@ use verbatim_core_rewrite::ToChild;
 use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open};
 use verbatim_core_shell::Shell;
 use verbatim_core_shell::launch::Launcher;
-use verbatim_core_shell::shell::CoreShell;
+use verbatim_core_shell::shell::{CoreShell, Detached};
 use verbatim_core_shell::windows::Windows;
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::message::{
@@ -106,8 +106,8 @@ fn ping(kind: ChildKind, number: u64) -> ToChild {
 }
 
 /// The shell.
-fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell<Hung> {
-    CoreShell::start(launcher, ignored, Hung(hung)).expect("the shell starts")
+fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell<Hung, Detached> {
+    CoreShell::start(launcher, ignored, Hung(hung), Detached::attach).expect("the shell starts")
 }
 
 fn launcher(folder: &Path) -> Launcher {
@@ -115,15 +115,36 @@ fn launcher(folder: &Path) -> Launcher {
 }
 
 /// Applies `effect`, and returns what it gave at once.
-fn apply(shell: &mut CoreShell<Hung>, effect: Effect) -> Vec<Input> {
+fn apply(shell: &mut CoreShell<Hung, Detached>, effect: Effect) -> Vec<Input> {
     let mut inline = Vec::new();
     shell.apply(effect, &mut inline);
     inline
 }
 
+/// The reducer a detached shell's takes are given: it is asked for no key,
+/// since the shell has no keyboard hook, and steps nothing.
+struct NoKeys;
+
+impl verbatim_core_shell::Steps for NoKeys {
+    fn step(&mut self, input: Input, _: Time) -> Vec<Effect> {
+        panic!("these tests step no reducer: {input:?}")
+    }
+
+    fn next_due(&self) -> Option<Time> {
+        None
+    }
+
+    fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
+        panic!("a detached shell takes no key: {hooked:?}")
+    }
+}
+
 /// Takes what the shell's waits bring until an input `wanted` picks, each
 /// wait woken at the test's bound as the reducer's next wake.
-fn until<T>(shell: &mut CoreShell<Hung>, mut wanted: impl FnMut(Input) -> Option<T>) -> T {
+fn until<T>(
+    shell: &mut CoreShell<Hung, Detached>,
+    mut wanted: impl FnMut(Input) -> Option<T>,
+) -> T {
     let bound = Time(shell.now().0 + BOUND_US);
     let mut passed = Vec::new();
     loop {
@@ -132,7 +153,7 @@ fn until<T>(shell: &mut CoreShell<Hung>, mut wanted: impl FnMut(Input) -> Option
                 shell.now() < bound,
                 "the bound passed; inputs taken meanwhile: {passed:?}"
             );
-            for input in shell.take(woken) {
+            for input in shell.take(woken, &NoKeys) {
                 let taken = format!("{input:?}");
                 if let Some(found) = wanted(input) {
                     return found;
@@ -152,7 +173,11 @@ fn pinged<R>(answer: &Answer<R>, number: u64, pong: impl Fn(&R) -> bool) -> bool
 
 /// Launches a child of `kind` as `generation`, and waits for its
 /// `Launched`, which gives its open pipe and names its process.
-fn launch(shell: &mut CoreShell<Hung>, generation: PeerGeneration, kind: ChildKind) -> (Open, Pid) {
+fn launch(
+    shell: &mut CoreShell<Hung, Detached>,
+    generation: PeerGeneration,
+    kind: ChildKind,
+) -> (Open, Pid) {
     let ticket = LaunchTicket::fixture(generation);
     assert!(apply(shell, Effect::Launch(ticket, kind)).is_empty());
     until(shell, |input| match input {
@@ -191,7 +216,7 @@ fn sent(open: &Open, message: ToChild, window: Option<WindowHandle>) -> Effect {
 }
 
 /// Pings a child, and waits for the answer.
-fn ping_answered(shell: &mut CoreShell<Hung>, open: &Open, kind: ChildKind, number: u64) {
+fn ping_answered(shell: &mut CoreShell<Hung, Detached>, open: &Open, kind: ChildKind, number: u64) {
     let generation = open.generation();
     assert!(apply(shell, sent(open, ping(kind, number), None)).is_empty());
     until(shell, |input| match (kind, input) {
@@ -217,7 +242,7 @@ fn ping_answered(shell: &mut CoreShell<Hung>, open: &Open, kind: ChildKind, numb
 }
 
 /// Waits for a closing child's exit, and returns its end.
-fn exited(shell: &mut CoreShell<Hung>, generation: PeerGeneration) -> ChildEnd {
+fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> ChildEnd {
     until(shell, |input| match input {
         Input::Exited(ended, end) if ended == generation => Some(end),
         Input::Listener(..)
@@ -405,7 +430,8 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
         false,
     );
     let outpost = generation(1);
-    let open = |shell: &mut CoreShell<Hung>, run| apply(shell, Effect::Open(outpost, run));
+    let open =
+        |shell: &mut CoreShell<Hung, Detached>, run| apply(shell, Effect::Open(outpost, run));
     let level = verbatim_win32::integrity::process_integrity(run.pid.0).expect("a level");
     let opened = open(&mut shell, run);
     assert!(

@@ -162,8 +162,12 @@ pub trait DeviceEvents: Send + Sync {
     /// A new event of the device's kind, for the mixer's other threads to
     /// wait on: a producer waiting for room, the delivery thread, a tap's
     /// writer. A [`CondvarSignal`] by default.
-    fn signal(&self) -> Arc<dyn Signal> {
-        Arc::new(CondvarSignal::default())
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::Device`] when the system cannot make one.
+    fn signal(&self) -> Result<Arc<dyn Signal>, AudioError> {
+        Ok(Arc::new(CondvarSignal::default()))
     }
 }
 

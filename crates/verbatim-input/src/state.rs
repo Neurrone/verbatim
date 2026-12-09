@@ -620,6 +620,9 @@ pub struct DecisionMachine {
     line: VecDeque<Waiting>,
     /// The last place in line given out.
     last_place: u32,
+    /// Core's count of desktop switches the machine last took
+    /// ([`DecisionMachine::desktop`]).
+    desktop_switches: u32,
 }
 
 impl DecisionMachine {
@@ -637,6 +640,7 @@ impl DecisionMachine {
             repeat_count: 0,
             line: VecDeque::new(),
             last_place: 0,
+            desktop_switches: 0,
         }
     }
 
@@ -761,23 +765,31 @@ impl DecisionMachine {
         }
     }
 
-    /// The input desktop switched away from the user's and Core dropped
-    /// the keys it held: no release will come for a key down before the
-    /// switch, so the machine forgets every key down, its modifiers among
-    /// them, and its line, as NVDA clears its recorded modifiers
-    /// (`books/dev/src/reference/crates/verbatim-core.md`, "The secure desktop and the lock
-    /// state"). The Alt keys in `alts_down`, each a
-    /// virtual-key code and extended flag, are the ones the keyboard's
-    /// own state has physically down now; they stay down, their presses
-    /// having reached the application, since NVDA judges a held Alt, the
-    /// task switcher's, from the keyboard's physical state
-    /// (`docs/nvda/app-modules-mechanism.md`, "App modules").
-    pub fn desktop_switched(&mut self, alts_down: &[(u16, bool)]) {
+    /// Takes Core's count of the switches away from the user's input
+    /// desktop it has handled, `switches`, read before a key. At a count
+    /// other than the last one taken, the input desktop switched away and
+    /// Core dropped the keys it held: no release will come for a key down
+    /// before the switch, so the machine forgets every key down, its
+    /// modifiers among them, and its line, as NVDA clears its recorded
+    /// modifiers (`books/dev/src/reference/crates/verbatim-core.md`, "The
+    /// secure desktop and the lock state"). The Alt keys `alts_down` gives,
+    /// each a virtual-key code and extended flag, read only then, are the
+    /// ones the keyboard's own state has physically down now; they stay
+    /// down, their presses having reached the application, since NVDA
+    /// judges a held Alt, the task switcher's, from the keyboard's
+    /// physical state (`docs/nvda/app-modules-mechanism.md`, "App
+    /// modules"). The count and the forgetting are one step, so that
+    /// neither is held without the other.
+    pub fn desktop(&mut self, switches: u32, alts_down: impl FnOnce() -> Vec<(u16, bool)>) {
+        if switches == self.desktop_switches {
+            return;
+        }
+        self.desktop_switches = switches;
         self.held_modifiers.clear();
         self.keys_down.clear();
         self.lone_modifier = LoneModifier::Idle;
         self.line.clear();
-        for &key in alts_down {
+        for key in alts_down() {
             self.held_modifiers.insert(key);
             self.keys_down.insert(key, KeyDown { reached: true });
         }
@@ -1502,7 +1514,7 @@ mod tests {
             m.on_key(key(down(CAPS, false), t)),
             decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
         );
-        m.desktop_switched(&[]);
+        m.desktop(1, Vec::new);
         let v_down = m.on_key(key(down(V, false), t));
         assert_eq!(
             v_down,
@@ -1530,14 +1542,14 @@ mod tests {
                 true
             )
         );
-        m.desktop_switched(&[(ALT, false)]);
+        m.desktop(1, || vec![(ALT, false)]);
         assert!(m.alt_down());
         assert_eq!(
             m.on_key(key(up(ALT, false), t)),
             decided(None, passes(PressReport::Nothing), false)
         );
         assert!(!m.alt_down());
-        m.desktop_switched(&[]);
+        m.desktop(2, Vec::new);
         assert!(!m.alt_down());
     }
 

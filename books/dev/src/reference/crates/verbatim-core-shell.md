@@ -8,11 +8,16 @@ effects: it launches, holds and ends Core's children, the listener and the
 outposts of [verbatim-reader-windows](verbatim-reader-windows.md), writes
 their pipes and reads them
 ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md),
-change 1). It is a Windows-specific crate and depends on
-`verbatim-core-rewrite`, `verbatim-model`, `verbatim-process`,
-`verbatim-win32` and `verbatim-config`, on no reader crate; its code is
-safe but for the executable's start, which changes the environment before
-any thread runs.
+change 1). It also runs the keyboard hook of
+[verbatim-input-windows](verbatim-input-windows.md) and today's speech
+pipeline, [verbatim-speech](verbatim-speech.md), until the speech reducer
+replaces it in the product phase (Dickson, 2026-12-06). It is a
+Windows-specific crate and depends on `verbatim-core-rewrite`,
+`verbatim-model`, `verbatim-process`, `verbatim-win32`, `verbatim-config`,
+`verbatim-input`, `verbatim-input-windows`, `verbatim-speech`,
+`verbatim-audio`, `verbatim-audio-wasapi`, `verbatim-synth-hosted` and
+`verbatim-i18n`, on no reader crate; its code is safe but for the
+executable's start, which changes the environment before any thread runs.
 
 ## The process and its threads
 
@@ -23,11 +28,18 @@ any thread runs.
   inherit; reads `settings.toml` once and writes nothing, a file that
   cannot be read giving the defaults with a warning; holds the processes
   `VERBATIM_IGNORE_PIDS` names (`IgnoredProcesses`); prepares
-  `logs\<Core's pid>\`; then spawns Core's thread and waits for it.
+  `logs\<Core's pid>\`; reads what the keyboard hook starts with
+  (`keys::KeysStart`: the Verbatim keys, NVDA's two speech interrupt
+  settings and the keyboard layout's gesture table) and what speech starts
+  with (`speech::SpeechStart`: the speech section, read only, and the
+  configured theme, its sounds loaded, or the built-in one when it cannot
+  load); then spawns Core's thread and waits for it.
 - Core's thread, named verbatim-core, at `Highest`, runs `shell::run_core`,
   which takes everything it owns by value in a `Start`, so the main thread
-  may call it or spawn a thread that does. It starts the shell, then the
-  reducer, and serves them (`serve_to_end`) until a wait fails, when it
+  may call it or spawn a thread that does. It starts the shell, with its
+  devices (`shell::Attached`): speech first, then the keyboard hook,
+  telling Core's inbox the hook is installed (`Input::Hooked`, a fact of
+  Core's readiness); then the reducer, and serves them (`serve_to_end`) until a wait fails, when it
   logs the defect and ends the process with the defect's code, the
   reducer still held, as the panic hook ends it before unwinding: dropped,
   the reducer would drop every live child's open pipe, each logged as a
@@ -39,6 +51,20 @@ any thread runs.
   child was launched as, given with its pipe), and posts it, or that it did
   not decode, and each pipe's end to Core's inbox. It only reads and
   decodes; Core's thread turns each message into the reducer's input.
+- The keyboard hook's thread, `verbatim-input-hook`, at `Highest`
+  ([verbatim-input-windows](verbatim-input-windows.md), "Core's ports"):
+  it posts each key's effect on speech to the speech queue's completion
+  port, then puts each key Core takes something from in Core's ring
+  (`RootPort::ring`, `keys::RING_KEYS` keys), whose push wakes Core's
+  port under the ring's own key; Core's wait drains the ring, each key a
+  thing taken in turn.
+- Today's speech pipeline's threads, in this process: its queue thread,
+  taking the speech queue's port, its synth thread, which drives a
+  synthesizer host (`verbatim-synth-host.exe`, beside the executable,
+  eSpeak NG or OneCore), and the mixer's audio thread, registered with
+  MMCSS as "Pro Audio", and its delivery thread, at `Highest`. Their
+  report of a mark reached or an utterance ended of Core's is posted to
+  Core's inbox as `SpeechProgress`.
 - A launch thread, `verbatim-launch-<generation>`, per launch.
 - Windows' pool runs each exit wait's callback, which posts the exit's
   generation to Core's inbox and nothing else.
@@ -61,7 +87,11 @@ wait ends at that wake, read from the reducer before each wait, so the shell
 holds no copy of it. Each thing is turned into inputs
 (`Shell::take`) just before it is stepped, so the resource table moves
 with the reducer: a launch's resources are taken in when its `Launched` is
-stepped, not when the wait brought it.
+stepped, not when the wait brought it. A key the hook told is turned into
+inputs there too, by the reducer's records as they are then
+(`Steps::key`, `verbatim_core_rewrite::hooked`), so a key behind another
+in the same drain is resolved after the first is stepped (ADR 0003, "Keys
+and commands").
 
 `steps` applies a step's effects in the order given. An effect whose result
 is known at once puts its input on a list, stepped only once the whole
@@ -123,17 +153,25 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `Log(decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
   section 3.4 (`log::level`).
-- `Ready`: logged at info. It needs `Input::Hooked`, which nothing steps
-  until the keyboard hook is wired in, so no run says it yet.
+- `Ready`: logged at info.
 - `OutpostEnded`: logged at debug, until the control plane is wired into
   the shell to send it to its event subscribers; `Decision::Exited` logs
   the exit at info. Nothing serves `Reducer::status` yet either, for the
   same reason.
-- `Say`, `Profiles`, `StopAllSpeech`, `DropStaleSpeech`, `SendKeys`, `Press`: logged at debug
-  and dropped, until the keyboard hook and speech are wired in. A run
-  without speech keeps every utterance said in the reducer's record, since
-  only `SpeechProgress::Ended` drops one, so such a run is for a
-  developer's look, not for long use.
+- `Say(id, key, speech)`: spoken by today's pipeline under Core's own id
+  (`SpeechManager::say_as`), queued behind what is said, fenced by its
+  key, so that a later key's cut drops it if it arrives after. The three
+  speech effects reach the devices as a `speech::SpeechEffect`, a sealed
+  record made by one constructor each. `StopAllSpeech`: `SpeechControl::cancel`.
+  `DropStaleSpeech(ids)`: `SpeechControl::drop_utterances`. Each is one
+  post to the speech queue's port. Their marks and endings come back as
+  `SpeechProgress`; an id the pipeline minted itself, at 2^63 and above,
+  is no utterance of Core's and is not told.
+- `Profiles`: logged at debug; today's pipeline speaks under the settings
+  it started with.
+- `SendKeys`, `Press`: logged on the defect target. No key is held or
+  deferred until Core publishes a hook view, with live focus, and no
+  command presses a chord yet.
 - `Work`: no job emits it yet; it is logged on the defect target and
   answered `Worked(number, Some(WorkDone::Failed))`, so `AbandonWork` does
   nothing.
@@ -168,6 +206,19 @@ tested without processes.
 
 ## Limits
 
+- The hook's gesture table is today's (`verbatim_input::Tables`), as the
+  replay's is: it swallows the review keys, the menu's and the time keys,
+  for which the rewrite's Core has no command yet, so they do nothing.
+- No hook view is published: no key is held or deferred, and a switch
+  away from the user's input desktop does not reset the machine's
+  modifiers.
+- Speech settings are read once and never saved, and no profile applies.
+  The interface language is not loaded, so the synthesizers' names are
+  the built-in English ones.
+- A synthesizer or audio device that cannot start, or a hook that cannot
+  be installed, ends Core's start with the `Defect` code; the guardian's
+  item gives these their own codes.
+
 - Until the guardian: Core runs as the root of its run, with no Core page,
   so its busy stamp is not written; a crash of Core is not restarted; and
   the children are in no generation job, so a reader stuck in a call
@@ -179,7 +230,14 @@ tested without processes.
 
 `src/tests.rs` runs Core's loop over a stand-in shell: the listener's
 launch is applied before the first wait, an inline result is stepped
-after the rest of its list, and `Time` is stepped first when due.
+after the rest of its list, and `Time` is stepped first when due. Its key
+tests run the hook's wiring with a real decision machine over the gesture
+table the hook starts with and a real reducer (`Steps::key`): Shift and
+Right Control, which the hook names no gesture for, reach Core as presses
+that pass, and F as one that is unbound; Insert, the Verbatim modifier,
+pressed and released alone reaches Core as one press that cuts speech, is
+a modifier and runs nothing. The shell's other tests and
+`tests/children.rs` run with `shell::Detached`, no hook and no speech.
 `shell`'s test fails Core's wait with the shell I/O thread's failed wait,
 which then ends the process as Core's own failed wait does.
 `table`'s tests hold an entry until both its write's completion and its
