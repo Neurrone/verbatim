@@ -67,10 +67,9 @@ impl CallerUtteranceId {
     /// at a million utterances a second to reach it.
     #[must_use]
     pub const fn next(self) -> Self {
-        if self.0 + 1 < UtteranceId::PIPELINE_FIRST.0 {
-            Self(self.0 + 1)
-        } else {
-            self
+        match self.0.checked_add(1) {
+            Some(next) if next < UtteranceId::PIPELINE_FIRST.0 => Self(next),
+            Some(_) | None => self,
         }
     }
 
