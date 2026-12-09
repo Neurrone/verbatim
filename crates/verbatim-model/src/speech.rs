@@ -27,6 +27,65 @@ impl fmt::Display for UtteranceId {
     }
 }
 
+impl UtteranceId {
+    /// The first id the speech pipeline mints for the utterances it names
+    /// itself (its own `speak` and its sounds). Every id below it is one a
+    /// caller of the pipeline minted ([`CallerUtteranceId`]), so the two
+    /// minters' ids never meet.
+    pub const PIPELINE_FIRST: Self = Self(1 << 63);
+
+    /// The caller's id this is, or `None` when the speech pipeline minted
+    /// it itself.
+    #[must_use]
+    pub const fn caller(self) -> Option<CallerUtteranceId> {
+        if self.0 < Self::PIPELINE_FIRST.0 {
+            Some(CallerUtteranceId(self.0))
+        } else {
+            None
+        }
+    }
+}
+
+/// An utterance id a caller of the speech pipeline mints, the rewrite's
+/// Core: from 1, always below [`UtteranceId::PIPELINE_FIRST`], where the
+/// pipeline's own ids begin. Only [`CallerUtteranceId::FIRST`],
+/// [`CallerUtteranceId::next`] and [`UtteranceId::caller`] make one, so no
+/// id of the pipeline's can be named as a caller's:
+///
+/// ```compile_fail,E0423
+/// let _ = verbatim_model::CallerUtteranceId(1 << 63);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CallerUtteranceId(u64);
+
+impl CallerUtteranceId {
+    /// A caller's first id.
+    pub const FIRST: Self = Self(1);
+
+    /// The id after this one. The last a caller has, `2^63 - 1`, is given
+    /// again rather than one of the pipeline's: a run would take centuries
+    /// at a million utterances a second to reach it.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self.0.checked_add(1) {
+            Some(next) if next < UtteranceId::PIPELINE_FIRST.0 => Self(next),
+            Some(_) | None => self,
+        }
+    }
+
+    /// The utterance id it is.
+    #[must_use]
+    pub const fn id(self) -> UtteranceId {
+        UtteranceId(self.0)
+    }
+}
+
+impl fmt::Display for CallerUtteranceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.id().fmt(f)
+    }
+}
+
 /// How an utterance ended (decision D17). Every utterance the speech
 /// pipeline accepts ends exactly once.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -536,6 +595,19 @@ mod tests {
     use super::*;
 
     use crate::{Backend, WindowHandle};
+
+    /// A caller's ids stay below the pipeline's first, its last given
+    /// again rather than crossing; the pipeline's first is no caller's.
+    #[test]
+    fn a_callers_utterance_ids_never_reach_the_pipelines() {
+        let last = UtteranceId(UtteranceId::PIPELINE_FIRST.0 - 1)
+            .caller()
+            .expect("the id below the pipeline's first is a caller's");
+        assert_eq!(last.next(), last);
+        assert_eq!(UtteranceId::PIPELINE_FIRST.caller(), None);
+        assert_eq!(CallerUtteranceId::FIRST.id(), UtteranceId(1));
+        assert_eq!(CallerUtteranceId::FIRST.next().id(), UtteranceId(2));
+    }
 
     /// Window `handle`'s object, read through `backend`, a stand-in above
     /// the process boundary when `stand_in` is set.

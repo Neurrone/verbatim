@@ -108,7 +108,9 @@ pub(crate) fn recover(
 /// ends cancelled, and every ending and every voice leaves through the
 /// outbound ring, waiting on the device between tries while the delivery
 /// thread makes room. Every producer waiting for room is woken, to find the
-/// mixer stopped.
+/// mixer stopped. A failed wait, a defect logged where the audio thread
+/// first met it, stops the tries: the endings the ring had no room for are
+/// lost.
 pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Fallback) {
     device.stop();
     audio.queue.device = audio.queue.device.stopped();
@@ -126,7 +128,11 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Fallback) {
             break;
         }
         // The delivery thread wakes it once it has taken half the ring.
-        device.wait(Duration::MAX);
+        if let Err(error) = device.wait(Duration::MAX) {
+            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error,
+                "the audio thread's wait failed while stopping; endings the ring had no room for are lost");
+            break;
+        }
     }
     for run in &audio.sources {
         run.control.room.set();

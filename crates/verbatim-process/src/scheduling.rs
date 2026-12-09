@@ -27,7 +27,7 @@ use windows::Win32::System::Threading::{
     THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL,
     THREAD_PRIORITY_TIME_CRITICAL,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 /// A thread's priority within its process's normal priority class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,16 +49,24 @@ pub enum ThreadPriority {
     ProAudio,
 }
 
+/// How a [`ThreadPriority`] is set.
+enum Setting {
+    /// A priority within the normal class, set on the thread.
+    Priority(THREAD_PRIORITY),
+    /// A task of the Multimedia Class Scheduler Service's, by name, which
+    /// sets the thread's priority itself.
+    Task(PCWSTR),
+}
+
 impl ThreadPriority {
-    /// Its priority within the normal class, or `None` for one the
-    /// Multimedia Class Scheduler Service sets.
-    fn value(self) -> Option<THREAD_PRIORITY> {
+    /// How it is set.
+    fn setting(self) -> Setting {
         match self {
-            ThreadPriority::Normal => Some(THREAD_PRIORITY_NORMAL),
-            ThreadPriority::AboveNormal => Some(THREAD_PRIORITY_ABOVE_NORMAL),
-            ThreadPriority::Highest => Some(THREAD_PRIORITY_HIGHEST),
-            ThreadPriority::TimeCritical => Some(THREAD_PRIORITY_TIME_CRITICAL),
-            ThreadPriority::ProAudio => None,
+            ThreadPriority::Normal => Setting::Priority(THREAD_PRIORITY_NORMAL),
+            ThreadPriority::AboveNormal => Setting::Priority(THREAD_PRIORITY_ABOVE_NORMAL),
+            ThreadPriority::Highest => Setting::Priority(THREAD_PRIORITY_HIGHEST),
+            ThreadPriority::TimeCritical => Setting::Priority(THREAD_PRIORITY_TIME_CRITICAL),
+            ThreadPriority::ProAudio => Setting::Task(w!("Pro Audio")),
         }
     }
 }
@@ -70,19 +78,23 @@ impl ThreadPriority {
 ///
 /// Returns the error if Windows refuses the request.
 pub fn prioritize_current_thread(priority: ThreadPriority) -> io::Result<()> {
-    let Some(value) = priority.value() else {
-        let mut task_index = 0u32;
-        // SAFETY: a constant task name and a valid out-pointer. The handle
-        // it returns is never reverted: the registration lasts the
-        // thread's life.
-        return unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &raw mut task_index) }
-            .map(|_| ())
-            .map_err(io::Error::other);
-    };
-    // SAFETY: returns a pseudo-handle and has no preconditions.
-    let thread = unsafe { GetCurrentThread() };
-    // SAFETY: the pseudo-handle of the calling thread.
-    unsafe { SetThreadPriority(thread, value) }.map_err(io::Error::other)
+    match priority.setting() {
+        Setting::Priority(value) => {
+            // SAFETY: returns a pseudo-handle and has no preconditions.
+            let thread = unsafe { GetCurrentThread() };
+            // SAFETY: the pseudo-handle of the calling thread.
+            unsafe { SetThreadPriority(thread, value) }.map_err(io::Error::other)
+        }
+        Setting::Task(task) => {
+            let mut task_index = 0u32;
+            // SAFETY: a constant task name and a valid out-pointer. The
+            // handle it returns is never reverted: the registration lasts
+            // the thread's life.
+            unsafe { AvSetMmThreadCharacteristicsW(task, &raw mut task_index) }
+                .map(|_| ())
+                .map_err(io::Error::other)
+        }
+    }
 }
 
 /// [`prioritize_current_thread`] for the thread playing `role`, logging a
@@ -109,6 +121,17 @@ mod tests {
             // SAFETY: the pseudo-handle of the calling thread.
             let priority = unsafe { GetThreadPriority(thread) };
             assert_eq!(priority, THREAD_PRIORITY_HIGHEST.0);
+        })
+        .join()
+        .expect("the thread ran");
+    }
+
+    /// The audio render thread's role registers it with the Multimedia
+    /// Class Scheduler Service's "Pro Audio" task, which Windows accepts.
+    #[test]
+    fn a_pro_audio_thread_is_registered_with_its_task() {
+        std::thread::spawn(|| {
+            prioritize_current_thread(ThreadPriority::ProAudio).expect("registered");
         })
         .join()
         .expect("the thread ran");

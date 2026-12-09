@@ -91,7 +91,9 @@ stepped, not when the wait brought it. A key the hook told is turned into
 inputs there too, by the reducer's records as they are then
 (`Steps::key`, `verbatim_core_rewrite::hooked`), so a key behind another
 in the same drain is resolved after the first is stepped (ADR 0003, "Keys
-and commands").
+and commands"). A `FromHook::WakeRefused` the hook put behind a key whose
+wake Windows refused is logged as a defect there, since the hook thread
+may not log.
 
 `steps` applies a step's effects in the order given. An effect whose result
 is known at once puts its input on a list, stepped only once the whole

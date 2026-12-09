@@ -329,7 +329,7 @@ impl Wiring {
         if pressed {
             self.last_key = KeySeq::after(self.last_key);
         }
-        HookedKey::for_core(self.last_key, KEY_AT_US, event, decision)
+        HookedKey::for_core(self.last_key, KEY_AT_US, event, KeySource::User, decision)
             .map_or_default(|hooked| self.reducer.key(&hooked))
     }
 }
@@ -344,8 +344,9 @@ fn pressed(inputs: &[Input]) -> Option<(&Press, Refused)> {
 }
 
 /// A modifier the hook names no gesture for, Shift or Right Control,
-/// reaches Core as a press that passes, as NVDA's `isModifier` keys do,
-/// and forgets no command; any other key with no gesture, F, is unbound.
+/// reaches Core as a press that passes, as NVDA's `isModifier` keys do
+/// (`nvda/source/keyboardHandler.py` 553 to 554, `_get_isModifier`), and
+/// forgets no command; any other key with no gesture, F, is unbound.
 #[test]
 fn a_modifier_the_hook_names_nothing_for_passes_and_another_key_is_unbound() {
     let mut wiring = Wiring::new();
@@ -365,8 +366,9 @@ fn a_modifier_the_hook_names_nothing_for_passes_and_another_key_is_unbound() {
 }
 
 /// The Verbatim modifier, Insert, pressed and released alone reaches Core
-/// as one press that cuts speech, is a modifier and runs nothing; its
-/// release is told nothing.
+/// as one press that cuts speech, is a modifier, as NVDA's modifier key
+/// is (`nvda/source/keyboardHandler.py` 553 to 554, `_get_isModifier`),
+/// and runs nothing; its release is told nothing.
 #[test]
 fn the_verbatim_modifier_alone_reaches_core_as_a_press_that_cuts_speech_and_runs_nothing() {
     let mut wiring = Wiring::new();

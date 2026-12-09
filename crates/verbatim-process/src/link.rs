@@ -239,6 +239,19 @@ impl<T> std::fmt::Debug for RingPoster<T> {
     }
 }
 
+/// An item put in a ring, and whether its wake went.
+#[derive(Debug)]
+#[must_use = "a wake the port refused is reported by the sender"]
+pub enum RingSent {
+    /// The wake that has the port's thread drain the ring was posted.
+    Woken,
+    /// The port refused the wake, which only a system out of memory does:
+    /// the item waits in the ring for the next item's wake, since every
+    /// drain takes all the ring holds, and the sender reports the refusal,
+    /// so that a failure of Windows' is never silent.
+    Unwoken(io::Error),
+}
+
 /// Why an item was not put in a ring.
 #[derive(Debug, PartialEq, Eq)]
 pub enum RingRefused<T> {
@@ -257,24 +270,24 @@ impl<T> RingPoster<T> {
     }
 
     /// Puts `item` in the ring, behind every item put before it, then posts
-    /// the wake that has the port's thread drain the ring. Never waits.
-    /// A wake the port refuses, which only a system out of memory does,
-    /// leaves the item in the ring for the next item's wake to bring,
-    /// since every drain takes all the ring holds.
+    /// the wake that has the port's thread drain the ring. Never waits,
+    /// and never logs, since the keyboard hook's thread sends: a wake the
+    /// port refuses is given to the sender to report ([`RingSent`]).
     ///
     /// # Errors
     ///
     /// The item, given back, when the ring is full or its taker has gone.
-    pub fn send(&mut self, item: T) -> Result<(), RingRefused<T>> {
+    pub fn send(&mut self, item: T) -> Result<RingSent, RingRefused<T>> {
         if self.ring.is_abandoned() {
             return Err(RingRefused::Gone(item));
         }
         self.ring
             .push(item)
             .map_err(|rtrb::PushError::Full(item)| RingRefused::Full(item))?;
-        // The item stays for the next wake (above).
-        let _ = self.port.post(self.key);
-        Ok(())
+        Ok(match self.port.post(self.key) {
+            Ok(()) => RingSent::Woken,
+            Err(error) => RingSent::Unwoken(error),
+        })
     }
 }
 

@@ -7,7 +7,7 @@
 use verbatim_model::KeySeq;
 
 use crate::KeyEvent;
-use crate::state::{Act, Decision, Verdict};
+use crate::state::{Act, Decision, KeySource, Verdict};
 
 /// What the hook tells Core, in the order it decided keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +17,13 @@ pub enum FromHook {
     /// An end-to-end harness's numbered key stroke has been decided
     /// (`crate::harness`): everything it caused was told before this.
     Handled(u64),
+    /// Windows refused the wake of the item told before this, which only
+    /// a system out of memory does; the item came with a later wake. Core's
+    /// thread logs it as a defect, since the hook's thread may not log.
+    WakeRefused {
+        /// Windows' error code, when it gave one.
+        os_error: Option<i32>,
+    },
 }
 
 /// A key transition the hook decided, with its number and its time.
@@ -30,13 +37,27 @@ pub struct HookedKey {
 
 impl HookedKey {
     /// The transition `event`, numbered `key` (a press's own number, a
-    /// release its press's), decided at `at_us` on the run's clock as
-    /// `decision` says, when Core takes something from it: a press that
-    /// does something to speech or is not swallowed alone, a transition
-    /// deferred behind a held key, or a gesture with a mask. Any other,
-    /// an ordinary release, is told nothing, so that it wakes no thread.
+    /// release its press's), sent by `source` and decided at `at_us` on
+    /// the run's clock as `decision` says, when Core takes something from
+    /// it: a press that does something to speech or is not swallowed
+    /// alone, a transition deferred behind a held key, or a gesture with a
+    /// mask. Any other, an ordinary release, is told nothing, so that it
+    /// wakes no thread; nor is a key Verbatim sent itself, the Control tap
+    /// that lets it take the foreground, as NVDA ignores the keys it
+    /// injects (`keyboardHandler.py` 120 to 127, `ignoreInjection`, and
+    /// 226 to 227, where `internal_keyDownEvent` passes such a key on
+    /// before reading it).
     #[must_use]
-    pub fn for_core(key: KeySeq, at_us: u64, event: KeyEvent, decision: Decision) -> Option<Self> {
+    pub fn for_core(
+        key: KeySeq,
+        at_us: u64,
+        event: KeyEvent,
+        source: KeySource,
+        decision: Decision,
+    ) -> Option<Self> {
+        if source == KeySource::Own {
+            return None;
+        }
         let hooked = Self {
             key,
             at_us,
@@ -80,5 +101,60 @@ impl HookedKey {
     #[must_use]
     pub const fn decision(&self) -> &Decision {
         &self.decision
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::GestureId;
+
+    use super::*;
+    use crate::state::{DecisionConfig, DecisionMachine, HoldPermit, KeyInput};
+    use crate::{KeySpeechEffect, KeyboardLayout, Tables};
+
+    /// Left Control, which Verbatim taps itself to take the foreground.
+    const VK_LCONTROL: u16 = 0xA2;
+
+    /// What Core is told of a Left Control press and its release, sent by
+    /// `source`, as the hook decides them with no hook view.
+    fn control_tap(source: KeySource) -> Vec<Option<HookedKey>> {
+        let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
+        let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
+        let mut machine = DecisionMachine::new(DecisionConfig::default(), tables.gesture_map());
+        [true, false]
+            .into_iter()
+            .map(|pressed| {
+                let event = KeyEvent {
+                    vk: VK_LCONTROL,
+                    scan_code: 0x1D,
+                    extended: false,
+                    injected: source == KeySource::Own,
+                    pressed,
+                };
+                let decision = machine.on_key(KeyInput {
+                    event,
+                    now: 1_000,
+                    num_lock: false,
+                    source,
+                    permit: HoldPermit::None,
+                    may_mask: false,
+                });
+                HookedKey::for_core(KeySeq::new(1), 1_000, event, source, decision)
+            })
+            .collect()
+    }
+
+    /// A Control tap Verbatim sends itself tells Core nothing, as NVDA
+    /// ignores the keys it injects, while the user's own reaches Core as
+    /// a press that cuts speech.
+    #[test]
+    fn a_key_verbatim_sends_itself_never_reaches_core() {
+        assert_eq!(control_tap(KeySource::Own), [None, None]);
+        let user = control_tap(KeySource::User);
+        let [Some(press), None] = user.as_slice() else {
+            panic!("the user's press alone reaches Core: {user:?}");
+        };
+        assert!(press.reaches_core());
+        assert_eq!(press.decision().speech, Some(KeySpeechEffect::Cancel));
     }
 }

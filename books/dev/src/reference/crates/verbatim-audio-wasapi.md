@@ -37,7 +37,9 @@ event that the mixer's `Waker` signals: every producer sets it after
 each push to the mixer, one `SetEvent`. `WasapiEvents::signal` makes another Windows
 auto-reset event for the mixer's other threads (a producer's room, the
 delivery thread, the WAV tap's writer), whose set stays until the next
-wait takes it, so no wake is lost. When Windows cannot make one, the
+wait takes it, so no wake is lost. A wait Windows answers `WAIT_FAILED`
+is returned as an `AudioError::Device` with Windows' error, never taken
+for a wake. When Windows cannot make one, the
 error is the mixer's, which then does not build, so no thread ever waits
 on a lock in its place. `clock_position` reads the
 stream's `IAudioClock` position, converted to frames, and how long ago it

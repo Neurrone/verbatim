@@ -60,8 +60,8 @@ use verbatim_audio::{
     Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, SourceControl, SpeechLane,
 };
 use verbatim_model::{
-    Earcon, FocusNow, FocusValidity, Indication, KeySeq, SegmentContent, SpeechPriority, TraceId,
-    Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
+    CallerUtteranceId, Earcon, FocusNow, FocusValidity, Indication, KeySeq, SegmentContent,
+    SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 
 use crate::driver::{
@@ -79,9 +79,10 @@ use crate::{SettingsHost, SwitchDone};
 
 /// The mint counter for the ids of the utterances the manager names
 /// itself ([`SpeechManager::speak`] and the earcons), process-wide. It
-/// starts at 2^63, so that its ids never meet those a caller names
-/// ([`SpeechManager::say_as`]), which the rewrite's Core mints from 1.
-static NEXT_UTTERANCE: AtomicU64 = AtomicU64::new(1 << 63);
+/// starts at [`UtteranceId::PIPELINE_FIRST`], so that its ids never meet
+/// those a caller names ([`SpeechManager::say_as`]), which are a
+/// [`CallerUtteranceId`], below it.
+static NEXT_UTTERANCE: AtomicU64 = AtomicU64::new(UtteranceId::PIPELINE_FIRST.0);
 
 /// Reads every current setting value from a driver, in descriptor order.
 fn snapshot_values(driver: &dyn SynthDriver) -> Vec<(SettingId, SettingValue)> {
@@ -255,8 +256,10 @@ impl SpeechControl {
     /// NVDA's speech manager drops cancelled speech: one waiting in a lane
     /// ends cancelled, unspoken; and when one has been handed to the
     /// synthesizer and the mixer, everything handed on is stopped, as a
-    /// focus change stops expired speech ([`drop_expired`](Self::drop_expired)).
-    /// An id the queue no longer holds is ignored.
+    /// focus change stops expired speech ([`drop_expired`](Self::drop_expired)),
+    /// valid speech handed on after it included, where NVDA speaks that
+    /// speech again (`docs/parity/focus-events.md`, "When speech is cut
+    /// off"). An id the queue no longer holds is ignored.
     pub fn drop_utterances(&self, ids: Vec<UtteranceId>) {
         let _ = inbox::post(&*self.inbox, QueueEvent::Drop(ids));
     }
@@ -486,8 +489,9 @@ impl SpeechManager {
     /// Speaks `segments` under `id`, which the caller minted, as
     /// [`speak_for_key`](Self::speak_for_key) does for key press `key`:
     /// the rewrite's Core names its own utterances, and hears their
-    /// progress by the same ids. The caller's ids are below 2^63, where
-    /// the manager's own begin. The utterance is queued behind what is
+    /// progress by the same ids. A [`CallerUtteranceId`] is below
+    /// [`UtteranceId::PIPELINE_FIRST`], where the manager's own begin, so
+    /// no id of the manager's can be given here. The utterance is queued behind what is
     /// said, as NVDA's speech is unless cancelled, with no focus validity,
     /// since Core names its stale speech itself
     /// ([`SpeechControl::drop_utterances`]), and no say-all sound, since the
@@ -496,7 +500,7 @@ impl SpeechManager {
     pub fn say_as(
         &self,
         _token: &SpeakToken,
-        id: UtteranceId,
+        id: CallerUtteranceId,
         segments: Vec<UtteranceSegment>,
         key: KeySeq,
     ) {
@@ -508,7 +512,7 @@ impl SpeechManager {
             validity: None,
             say_all: false,
         };
-        self.post_speech(id, utterance, Some(key));
+        self.post_speech(id.id(), utterance, Some(key));
     }
 
     /// Posts `utterance` to the speech queue as `id`. One the queue's inbox

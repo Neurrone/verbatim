@@ -240,7 +240,7 @@ fn no_ring_item_is_lost_when_sends_race_the_drains() {
     let (mut poster, mut ring) = port.ring::<u32>(ITEMS as usize).expect("a ring");
     let sender = thread::spawn(move || {
         for item in 0..ITEMS {
-            poster.send(item).expect("sent");
+            assert!(matches!(poster.send(item), Ok(RingSent::Woken)));
         }
     });
     let taken = drain_ring(&mut port, &mut ring, ITEMS as usize);
@@ -252,11 +252,11 @@ fn no_ring_item_is_lost_when_sends_race_the_drains() {
 fn a_full_ring_gives_the_item_back_and_takes_it_once_drained() {
     let mut port = RootPort::<()>::new().expect("a port");
     let (mut poster, mut ring) = port.ring::<u32>(2).expect("a ring");
-    poster.send(1).expect("sent");
-    poster.send(2).expect("sent");
-    assert_eq!(poster.send(3), Err(RingRefused::Full(3)));
+    assert!(matches!(poster.send(1), Ok(RingSent::Woken)));
+    assert!(matches!(poster.send(2), Ok(RingSent::Woken)));
+    assert!(matches!(poster.send(3), Err(RingRefused::Full(3))));
     assert_eq!(drain_ring(&mut port, &mut ring, 2), [1, 2]);
-    poster.send(3).expect("sent");
+    assert!(matches!(poster.send(3), Ok(RingSent::Woken)));
     assert_eq!(drain_ring(&mut port, &mut ring, 1), [3]);
 }
 
@@ -265,7 +265,7 @@ fn a_ring_whose_taker_has_gone_gives_the_item_back() {
     let mut port = RootPort::<()>::new().expect("a port");
     let (mut poster, ring) = port.ring::<u32>(4).expect("a ring");
     drop(ring);
-    assert_eq!(poster.send(4), Err(RingRefused::Gone(4)));
+    assert!(matches!(poster.send(4), Err(RingRefused::Gone(4))));
 }
 
 #[test]
@@ -273,8 +273,8 @@ fn each_ring_takes_only_its_own_wakes() {
     let mut port = RootPort::<()>::new().expect("a port");
     let (mut first, mut first_ring) = port.ring::<u32>(4).expect("a ring");
     let (mut second, mut second_ring) = port.ring::<u32>(4).expect("a ring");
-    second.send(2).expect("sent");
-    first.send(1).expect("sent");
+    assert!(matches!(second.send(2), Ok(RingSent::Woken)));
+    assert!(matches!(first.send(1), Ok(RingSent::Woken)));
     let mut taken = Vec::new();
     for _ in 0..2 {
         let Woke::Io(completion) = port.wait(Some(BOUND)).expect("waited") else {

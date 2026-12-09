@@ -18,7 +18,9 @@ use std::time::Instant;
 use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_core_rewrite::SpeechProgress;
-use verbatim_model::{DEFECT_TARGET, KeySeq, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{
+    CallerUtteranceId, DEFECT_TARGET, KeySeq, TraceId, UtteranceEnding, UtteranceId,
+};
 use verbatim_process::link::Inbox;
 use verbatim_process::port_queue::{PortQueue, Poster};
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
@@ -182,7 +184,7 @@ pub struct SpeechEffect(Said);
 
 #[derive(Debug)]
 enum Said {
-    Say(UtteranceId, KeySeq, verbatim_core_rewrite::Speech),
+    Say(CallerUtteranceId, KeySeq, verbatim_core_rewrite::Speech),
     StopAll,
     DropStale(Vec<UtteranceId>),
 }
@@ -190,7 +192,11 @@ enum Said {
 impl SpeechEffect {
     /// `Effect::Say`.
     #[must_use]
-    pub const fn say(id: UtteranceId, key: KeySeq, speech: verbatim_core_rewrite::Speech) -> Self {
+    pub const fn say(
+        id: CallerUtteranceId,
+        key: KeySeq,
+        speech: verbatim_core_rewrite::Speech,
+    ) -> Self {
         Self(Said::Say(id, key, speech))
     }
 
@@ -243,14 +249,15 @@ impl SpeechSettingsStore for ReadOnly {
 }
 
 /// Tells Core what speech reached of the utterances Core said: each mark
-/// reached and each ending. An id the pipeline minted itself, from 2^63
-/// up, is no utterance of Core's and is not told.
+/// reached and each ending. An id the pipeline minted itself
+/// ([`UtteranceId::caller`] none) is no utterance of Core's and is not
+/// told.
 struct ToCoreEvents(Inbox<ToCore>);
 
 impl ToCoreEvents {
     /// Tells Core `progress` of utterance `utterance`, when it is Core's.
     fn tell(&self, utterance: UtteranceId, progress: SpeechProgress) {
-        if utterance.0 >= 1 << 63 {
+        if utterance.caller().is_none() {
             return;
         }
         // Core gone means the process is ending.

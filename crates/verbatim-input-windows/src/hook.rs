@@ -136,9 +136,9 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
         let kbd = unsafe {
             &*std::ptr::with_exposed_provenance::<KBDLLHOOKSTRUCT>(lparam.0.cast_unsigned())
         };
-        // Windows documents the four key messages and virtual-key codes up to
-        // 254 only; a transition that is neither is not decided, and passes
-        // on untouched.
+        // Windows documents four key messages; a transition with any other,
+        // or a virtual-key code beyond 16 bits, which no documented code
+        // is, is not decided, and passes on untouched.
         let pressed = u32::try_from(wparam.0)
             .ok()
             .and_then(|message| match message {
@@ -239,7 +239,8 @@ fn key_permit(
 /// deferred, did: the text it types, or, for a key that types nothing and
 /// may have edited the text ([`PressReport::TranslatedOrPassed`]), that it
 /// was passed. `foreground` is Core's view and the window in front, when
-/// it was read for the key's permit.
+/// it was read for the key's permit. Ports that take no typing, Core's,
+/// are told nothing, and the key is not translated for them.
 fn report_passed(
     state: &mut HookState,
     (vk, scan_code): (u16, u32),
@@ -248,6 +249,9 @@ fn report_passed(
     pressed_at_us: u64,
     (view, window): (Option<HookForeground>, Option<HWND>),
 ) {
+    if !state.ports.takes_typing() {
+        return;
+    }
     let trace_id = TraceId::mint();
     let deferred: Vec<(u16, bool)> = state.machine.deferred_transitions().collect();
     let front = state.front;
@@ -423,7 +427,9 @@ pub(crate) fn decide(
     if let Some(effect) = decision.speech {
         state.ports.speech(effect, key_seq);
     }
-    state.ports.decided(key_seq, now_us, event, &decision);
+    state
+        .ports
+        .decided(key_seq, now_us, (event, source), &decision);
     let verdict = decision.verdict();
     match decision.act {
         Act::Swallowed => {}
@@ -505,24 +511,86 @@ mod tests {
     use crate::{PASSED_ON_TAG, passed_on_info};
 
     /// Ports that collect each report, in order, and carry out no effect
-    /// on speech.
-    struct Recorded(Arc<Mutex<Vec<KeyReport>>>);
+    /// on speech, and whether they take typing.
+    struct Recorded(Arc<Mutex<Vec<KeyReport>>>, bool);
 
     impl Recorded {
-        /// Ports collecting into `reports`.
+        /// Ports collecting into `reports`, taking typing as the old
+        /// reducer's do.
         fn ports(reports: &Arc<Mutex<Vec<KeyReport>>>) -> KeyPorts {
-            KeyPorts::of(Self(Arc::clone(reports)))
+            KeyPorts::of(Self(Arc::clone(reports), true))
+        }
+
+        /// Ports collecting into `reports` that take no typing, as Core's.
+        fn untyped(reports: &Arc<Mutex<Vec<KeyReport>>>) -> KeyPorts {
+            KeyPorts::of(Self(Arc::clone(reports), false))
         }
     }
 
     impl Outlet for Recorded {
         fn speech(&mut self, _: verbatim_input::KeySpeechEffect, _: KeySeq) {}
 
-        fn decided(&mut self, _: KeySeq, _: u64, _: KeyEvent, _: &verbatim_input::Decision) {}
+        fn decided(
+            &mut self,
+            _: KeySeq,
+            _: u64,
+            _: (KeyEvent, verbatim_input::KeySource),
+            _: &verbatim_input::Decision,
+        ) {
+        }
 
         fn report(&mut self, report: KeyReport) {
             self.0.lock().unwrap().push(report);
         }
+
+        fn takes_typing(&self) -> bool {
+            self.1
+        }
+    }
+
+    std::thread_local! {
+        /// How many times this test thread's hook read the window in front
+        /// through [`counted_front`].
+        static FRONT_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// The window in front, which a key's translation reads when no view
+    /// gave it, each read counted.
+    fn counted_front() -> HWND {
+        FRONT_READS.with(|reads| reads.set(reads.get() + 1));
+        window_in_front()
+    }
+
+    /// A letter passed to the application is not translated for ports
+    /// that take no typing, Core's, and they are told nothing of it; the
+    /// old reducer's ports are told the text it typed.
+    #[test]
+    fn a_key_is_translated_only_for_ports_that_take_typing() {
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let mut state = HookState::new(
+            DecisionMachine::new(DecisionConfig::default(), GestureMap::new([])),
+            (Recorded::untyped(&reports), Arc::new(ForegroundView::new())),
+            typed::Typing::default(),
+        );
+        state.front = counted_front;
+        assert_eq!(
+            decide(&mut state, letter_x(true), 0x2D, 0),
+            KeyDecision::Pass
+        );
+        assert_eq!(described(&reports.lock().unwrap()), Vec::<String>::new());
+        assert_eq!(FRONT_READS.with(std::cell::Cell::get), 0, "not translated");
+
+        let mut state = HookState::new(
+            DecisionMachine::new(DecisionConfig::default(), GestureMap::new([])),
+            (Recorded::ports(&reports), Arc::new(ForegroundView::new())),
+            typed::Typing::default(),
+        );
+        state.front = counted_front;
+        assert_eq!(
+            decide(&mut state, letter_x(true), 0x2D, 0),
+            KeyDecision::Pass
+        );
+        assert_eq!(FRONT_READS.with(std::cell::Cell::get), 1, "translated");
     }
 
     /// Enter's virtual-key code, the main keyboard's and the numpad's.

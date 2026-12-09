@@ -146,6 +146,9 @@ struct ManualDevice {
     fail: Arc<AtomicBool>,
     /// The next write fails, as a device invalidated under it does.
     fail_write: Arc<AtomicBool>,
+    /// Every wait fails at once, as one on a handle that is no live event
+    /// does.
+    fail_wait: Arc<AtomicBool>,
     /// The format the device comes back in when reopened, if not [`FORMAT`].
     reopened_format: Arc<Mutex<Option<DeviceFormat>>>,
     /// What the device's clock reads, if it has one.
@@ -170,6 +173,7 @@ impl Default for ManualDevice {
             reopen: Arc::default(),
             fail: Arc::default(),
             fail_write: Arc::default(),
+            fail_wait: Arc::default(),
             reopened_format: Arc::default(),
             clock: Arc::default(),
             clockless: false,
@@ -368,11 +372,14 @@ impl AudioDevice for ManualDevice {
         state.stops += 1;
     }
 
-    fn wait(&mut self, timeout: Duration) {
+    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
         self.count_allocations();
         let (state, condvar) = &*self.state;
         let mut state = state.lock().unwrap();
         state.waits += 1;
+        if self.fail_wait.load(Ordering::SeqCst) {
+            return Err(AudioError::Device("the wait failed".to_owned()));
+        }
         state.in_wait = true;
         state.wait_limits.push(timeout);
         // For `settle`, which waits on the same condition variable.
@@ -382,6 +389,7 @@ impl AudioDevice for ManualDevice {
             .unwrap();
         state.woken = false;
         state.in_wait = false;
+        Ok(())
     }
 
     fn needs_reopen(&self) -> bool {
@@ -1063,6 +1071,29 @@ fn a_reopened_device_is_given_again_what_had_not_played() {
     harness.play(6);
     assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
     assert_eq!(harness.device.written()[10..], [1_000.0 / 32_768.0; 6]);
+}
+
+/// A failed wait on the device, a defect, stops the mixer as at shutdown
+/// rather than spinning: the utterance not yet heard ends cancelled, a
+/// producer's next write finds the mixer stopped, and the audio thread
+/// waits no more.
+#[test]
+fn a_failed_device_wait_stops_the_mixer() {
+    let mut harness = harness();
+    let trace = harness.speak(1, 10);
+    harness.device.settle();
+    harness.device.fail_wait.store(true, Ordering::SeqCst);
+    harness.device.play(0);
+    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Cancelled));
+    harness.register(2);
+    assert_eq!(harness.write(2, 10), ControlFlow::Break(()));
+    let waits = harness.device.waits();
+    drop(harness.mixer);
+    assert_eq!(
+        harness.device.waits(),
+        waits,
+        "no wait after the failed one"
+    );
 }
 
 #[test]

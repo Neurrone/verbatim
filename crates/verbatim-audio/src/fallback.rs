@@ -124,11 +124,11 @@ impl AudioDevice for Fallback {
     /// device's, since the mixer's waker and the device's notifications end
     /// that one; it lasts at most one period while the silence is playing,
     /// as the silent device's own wait does.
-    fn wait(&mut self, timeout: Duration) {
+    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
         if self.failed() && self.silent.is_playing() {
-            self.device.wait(timeout.min(SILENT_PERIOD));
+            self.device.wait(timeout.min(SILENT_PERIOD))
         } else {
-            self.device.wait(timeout);
+            self.device.wait(timeout)
         }
     }
 

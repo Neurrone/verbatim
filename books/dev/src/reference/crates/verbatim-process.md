@@ -158,7 +158,9 @@ Public API:
   wait-free (the `rtrb` crate's) and then posts a wake with the ring's key
   and no pointer, giving the item back as `RingRefused::Full` while the
   ring is full or `Gone` once its taker has gone; a refused wake leaves
-  the item for the next push's wake, since every drain takes all. The
+  the item for the next push's wake, since every drain takes all, and is
+  given to the sender as `RingSent::Unwoken` to report, since the
+  sender may not log. The
   port's thread's `RingTaker` says which completion is its wake (`woke`)
   and drains the ring (`take`). `PipeWriter` is a writing end owned by one thread, one value for
   its lifecycle (`Idle`, `InFlight` with its queue, `Closing` with its

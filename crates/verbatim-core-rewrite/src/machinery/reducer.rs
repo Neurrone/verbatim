@@ -22,7 +22,9 @@ use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, Probe};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
-use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
+use verbatim_model::{
+    CallerUtteranceId, HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle,
+};
 
 use super::applications;
 use super::commands::{self, Chord, Emulated, Refused, Resolved};
@@ -173,7 +175,7 @@ pub enum Effect {
     /// End a child that did not exit in time.
     EndChild(PeerGeneration),
     /// Speak.
-    Say(UtteranceId, KeySeq, Speech),
+    Say(CallerUtteranceId, KeySeq, Speech),
     /// Tell the speech root the profile stack, which changed here, in order
     /// with speech.
     Profiles(Stack),
@@ -1889,7 +1891,7 @@ impl Shared {
         let utterance = self.core.utterances.mint();
         self.effects
             .push(Effect::Say(utterance, latest_key, speech));
-        utterance
+        utterance.id()
     }
 
     /// The same, and awaits the speech's marks.
