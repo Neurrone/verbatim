@@ -62,7 +62,9 @@ enum Stage {
 /// none ([`Crew::dispatch`]); a worker replaced after it was abandoned
 /// keeps the slot's closing. The test
 /// `a_closing_slot_ends_only_when_idle_with_no_jobs_in_every_stage` takes a
-/// closing slot through each stage.
+/// closing slot through each stage, and
+/// `a_closing_slots_new_worker_after_an_abandon_ends_when_idle` through an
+/// abandon.
 #[derive(Debug)]
 struct Post<E: Debug, M: Role<E>> {
     worker: WorkerId,
@@ -441,5 +443,31 @@ mod tests {
         let ran = crew.completed(FIRST, Outcome::Ran(run(3)));
         assert_eq!(format!("{ran:?}"), "None");
         assert_eq!(dispatched(&mut crew), ended());
+    }
+
+    /// A closing slot whose running worker a foreground stop abandons keeps
+    /// its closing: its new worker, idle with no job, ends, and the
+    /// abandoned worker's late answer goes to no one, the worker ending
+    /// with it.
+    #[test]
+    fn a_closing_slots_new_worker_after_an_abandon_ends_when_idle() {
+        let mut crew = Outposts::default();
+        let slot = opened(&mut crew);
+        crew.give(slot, steps(3));
+        assert_eq!(dispatched(&mut crew), given(steps(3)));
+        crew.close(slot);
+        let abandoned = crew.withdraw(request(3), CancelReason::ForegroundStop);
+        assert_eq!(abandoned, Some(FIRST));
+        let next = WorkerId::mint(1);
+        let replaced: &Effects = &[Effect::Start(next), Effect::End(next, Outcome::Done)];
+        assert_eq!(dispatched(&mut crew), text(&replaced));
+        let ran = crew.completed(FIRST, Outcome::Ran(run(3)));
+        assert_eq!(format!("{ran:?}"), "None");
+        // The abandoned worker ends, its outcome let go with it.
+        let late: &Effects = &[
+            Effect::End(FIRST, Outcome::Ran(run(3))),
+            Effect::Log("an abandoned worker's answer"),
+        ];
+        assert_eq!(dispatched(&mut crew), text(&late));
     }
 }
