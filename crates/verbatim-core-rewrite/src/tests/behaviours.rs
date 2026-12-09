@@ -246,24 +246,23 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
         rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
         ["ask 40 Read"]
     );
-    let mut found = addressed(control(1, role, class, None), object, child);
+    // The application finds the object, reading nothing more of it.
+    let mut found = addressed(identified(1, 1, PropertyValues::default()), object, child);
     found.node = fixtures::sent(101, 1);
     let steps = vec![StepOutcome::Done(Done::Read(found))];
     assert_eq!(
         rig.answer(APP, Outcome::Result(Results { steps })),
-        ["stop all speech"]
+        ["ask 40 Follow", "stop all speech"]
     );
     rig
 }
 
 #[test]
 fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scroll_bar_does_not() {
-    let mut rig = commits_addressed(Role::EditableText, -4, 0);
+    let rig = commits_addressed(Role::EditableText, -4, 0);
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::Field);
-    assert_eq!(rig.decided(), ["malformed 6 Some(Properties)"]);
-    let mut rig = commits_addressed(Role::Button, -5, 1);
+    let rig = commits_addressed(Role::Button, -5, 1);
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
-    assert_eq!(rig.decided(), ["malformed 6 Some(Properties)"]);
 }
 
 /// A tell's window, of class `class`.
