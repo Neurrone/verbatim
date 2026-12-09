@@ -283,7 +283,7 @@ Global modules for NVDA's overlays on the Delphi, Qt and DevExpress toolkits, ch
 
 - The contract suite for extensions: a test component per import and export round-tripping every type; refusal of each import outside the world, with the exact message; capability derivation as a generated test; the matcher grammar and the rules' layering as generated tests; the package reader against paths that escape.
 - The synthesizer contract suite, run against every synthesizer in this file; WASAPI by loopback capture on this machine; the one local audible scenario family.
-- Each built-in that ports NVDA is recorded with live NVDA, its module or `globalCommands` script the reference; the tray lists use transcripts Dickson approves.
+- Each built-in that ports NVDA has its scenarios run with live NVDA, its module or `globalCommands` script the reference; the tray lists use transcripts Dickson approves.
 - Recordings and live scenarios for: Report title, time and date, Report focus, the shortcut key report, clipboard text, the tray and taskbar lists (`tray_list_and_task_bar`), File Explorer (`explorer_folder_window`, `quick_link_menu`, `alt_tab_switcher`, its tab switch and notification area), Notepad's tabs and status bar, Calculator, Settings (`settings_combo_box_expanded`, `settings_search_suggestions_reentered`), Task Manager once UIAccess exists, Quick Settings, Open With, Start search (after the `browse` phase, since its results are a Chromium document read through IAccessible2), the emoji panel and clipboard history, Windows Terminal's two identities, and `switch_to_onecore`. Eloquence: the `eloquence_` scenarios, run by Dickson by hand.
 - Each third-party application above counts as supported only once it has live scenarios on the runner, which needs the application installed there; until then its module is replayed only.
 - Matrix cells this phase fills: the UI Automation events `window-opened`, `item-status` and `live-region-change` as registered by the listener; every read, step and effect an extension can name, through Core, for UI Automation plain and remote, MSAA and window messages.
@@ -293,7 +293,7 @@ Global modules for NVDA's overlays on the Delphi, Qt and DevExpress toolkits, ch
 - Every item above checked or ruled; the interface additions decided by Dickson.
 - An app module can be edited and hot-reloaded without restarting Verbatim; a host function a module did not import is unreachable from it, and a manifest item outside the design is refused at load, both tested.
 - Every synthesizer passes the contract suite; Eloquence speaks through Verbatim under the sandbox, with the latency scenario green in Dickson's run of the `eloquence_` scenarios.
-- The inbox built-ins' scenarios are green, and their NVDA recordings come down once every NVDA item of their module is implemented.
+- The inbox built-ins' scenarios are green, and their NVDA reference runs come down once every NVDA item of their module is implemented.
 
 ## Progress
 

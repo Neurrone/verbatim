@@ -302,7 +302,7 @@ NVDA's behaviours follow, by area. Document formatting settings map onto the the
 
 ## Exit
 
-Every item above checked or ruled; the earcon theme ships beside the default theme, whose output is unchanged; Verbatim ships in at least two languages. Each area's NVDA recordings are retired once all NVDA functionality in it is implemented.
+Every item above checked or ruled; the earcon theme ships beside the default theme, whose output is unchanged; Verbatim ships in at least two languages. Each area's NVDA reference runs are retired once all NVDA functionality in it is implemented.
 
 ## Progress
 

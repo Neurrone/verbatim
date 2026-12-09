@@ -1,12 +1,12 @@
 # Tests, scenarios and recordings
 
-Part of [the porting guide](readme.md). What a ported behaviour carries to prove it. [The testing standard](../../books/dev/src/reference/testing.md) governs every test; the decisions are [the rewrite's design](../design/rewrite/design.md)'s "Verification, end to end", and their reasons ADR 0007's "Verification".
+Part of [the porting guide](readme.md). What a ported behaviour carries to prove it. [The testing standard](../../books/dev/src/reference/testing.md) governs every test; the decisions are [the rewrite's design](../design/rewrite/design.md)'s "Verification, end to end", and their reasons ADR 0007's "Verification" and [ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md).
 
 ## Each layer covers one kind of fact
 
 - Compile-time checks cover structure: sealed records, `NamesIds`, typed answers, exhaustive matches.
 - Record tests, the unit tests of a feature, cover logic that needs no recording.
-- Recordings, replayed, cover speech.
+- Verbatim's recordings of its live runs, replayed against live NVDA's speech, cover speech.
 - The real-API matrix covers what Windows and applications answer.
 - Live end-to-end scenarios cover what only a desktop shows.
 
@@ -16,7 +16,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 - Record tests beside the code, built from the record's one `fixture`, never a struct literal. Tests drive whole jobs, not their stages.
 - At least one scenario in the folder's `scenarios/` for each sequence the item changes, in [the scenario format](../design/rewrite/scenarios.md).
-- NVDA's speech recorded live before the expectation is written, twice, always, in the batch's NVDA runs, with Verbatim not running ([the design](../design/rewrite/design.md#scenarios-and-recordings)).
+- NVDA's speech from a live NVDA run of the scenario, taken before the expectation is written, in the batch's NVDA runs, with Verbatim not running ([the design](../design/rewrite/design.md#scenarios-and-recordings)).
 - Verbatim's snapshot, its own expected speech, stored beside NVDA's. Each difference between the two is explained by a parity ledger entry, pending until Dickson approves it (CLAUDE.md, "Who decides").
 - A real-API matrix cell, supported, planned or not applicable, for every step, read, event and action the item adds, for each backend; a remote-program kind it adds gets a contract-suite case.
 - For an application, live end-to-end scenarios before it counts as supported.
@@ -24,10 +24,10 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 ## Replaying a recording
 
-`cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's two recordings, with no desktop, and compares what Verbatim says in each step with what NVDA said. Replay only the recordings your change touches.
+`cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's recordings of Verbatim's live runs, with no desktop, and compares what Verbatim says in each step with what NVDA said. Replay only the recordings your change touches.
 
 - Each recording prints `passed`, or `FAILED` for each step that fails, with NVDA's speech, Verbatim's, and the path of a trace of every event, input and effect. Start at the first failed step.
-- `missing from the recording` is a read or an action of Verbatim's that the recording has no answer for. If NVDA's code does not make it there, correct yours. Otherwise stop and report it: never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.
+- `missing from the recording` is a read or an action of Verbatim's that the recording has no answer for, because Verbatim's code now asks something its recorded run did not. If NVDA's code does not make it there, correct yours; otherwise the scenario is recorded again live ([ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)). Never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.
 - `the run stopped` gives a panic's message. If it names something the replay does not handle, report that too.
 
 A live run's checks, and what to do when one fails, are in [the design](../design/rewrite/design.md#scenarios-and-recordings); a failure is never rerun on chance.

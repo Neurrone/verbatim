@@ -226,7 +226,7 @@ One item per driver: its display's keys bound to NVDA's global commands, carried
 
 ## Verification
 
-- The headless harness replaces NVDA's braille stub with its braille handler and its no-display driver, and compares regions and cursor position per step, as speech is compared ([the rewrite's design](../design/rewrite/design.md), "The braille phase").
+- Braille regions and cursor position per step are compared with live NVDA's, as speech is, by a means this phase settles ([the rewrite's design](../design/rewrite/design.md), "The braille phase").
 - Recordings carry braille regions: a display stand-in with a fixed cell count, captured at `braille.extensions.pre_writeCells`, with braille off in speech-only runs.
 - Each driver's contract suite: a stand-in device sending its protocol's frames, malformed reports included.
 - Live end-to-end: the braille viewer in Notepad, a dialog and a browser document.
@@ -236,7 +236,7 @@ One item per driver: its display's keys bound to NVDA's global commands, carried
 
 - Every item above is checked, or ruled out with its reason written on the item.
 - Each difference from NVDA's speech in this phase's recordings has its parity ledger entry.
-- Once all of NVDA's functionality in this area is implemented, the area's NVDA recordings are retired.
+- Once all of NVDA's functionality in this area is implemented, the area's NVDA reference runs are retired.
 - Braille viewer end-to-end scenarios pass; at least one hardware display is verified when hardware is available.
 
 ## Progress

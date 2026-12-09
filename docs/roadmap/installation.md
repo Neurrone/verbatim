@@ -170,7 +170,7 @@ NVDA's behaviours follow, by area.
 
 ## Exit
 
-Every item above checked or ruled; a UAC prompt, an elevated console and, once placed, the sign-in screen are read in the VM; a user can reproduce a bug, open the log viewer and read what happened without developer tooling. Each area's NVDA recordings are retired once all NVDA functionality in it is implemented.
+Every item above checked or ruled; a UAC prompt, an elevated console and, once placed, the sign-in screen are read in the VM; a user can reproduce a bug, open the log viewer and read what happened without developer tooling. Each area's NVDA reference runs are retired once all NVDA functionality in it is implemented.
 
 ## Progress
 

@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). What research into an NVDA behaviour est
 
 ## NVDA's causal path
 
-Start from `tools/nvda-headless/trace.py`'s output for the behaviour (the ground rules), then trace the whole path that produces it, searching callers and consumers rather than stopping at the handler whose name sounds right, because a plausible name is no proof the path is understood. As each applies, establish:
+Start from the NVDA functions that produce the behaviour in its pinned source under `nvda/` (the ground rules), then trace the whole path that produces it, searching callers and consumers rather than stopping at the handler whose name sounds right, because a plausible name is no proof the path is understood. As each applies, establish:
 
 - where the raw input or platform event starts, and the registrations, hooks, callbacks, RPC or injected sources it passes through;
 - early filtering and event acceptance;

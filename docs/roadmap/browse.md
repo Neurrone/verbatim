@@ -389,7 +389,7 @@ Statements in `docs/nvda/` that the pinned source contradicts, each corrected wh
 
 ## Exit
 
-Every item above checked or ruled; real browsing works day to day in Firefox, Chrome and Edge; the large-page scenario passes; the corpus report against NVDA is written. Each area's NVDA recordings are retired once all NVDA functionality in it is implemented.
+Every item above checked or ruled; real browsing works day to day in Firefox, Chrome and Edge; the large-page scenario passes; the corpus report against NVDA is written. Each area's NVDA reference runs are retired once all NVDA functionality in it is implemented.
 
 ## Progress
 

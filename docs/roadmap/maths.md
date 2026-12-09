@@ -105,7 +105,7 @@ Each item is one section of NVDA's `math` configuration, whose values MathCAT re
 
 ## Verification
 
-- Recordings: MathML in a browser document read inline, then interacted with by subexpression; the oracle runs NVDA's MathCAT on the same recorded MathML, and Verbatim's speech is compared against it (Dickson, 2026-11-28).
+- Recordings: MathML in a browser document read inline, then interacted with by subexpression; Verbatim's speech is compared with live NVDA's MathCAT speech in the same scenarios (Dickson, 2026-11-28; [ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)).
 - The engine's answers are recorded as inputs, so replays need no engine.
 - Live end-to-end: MathML in Edge, and Word's native maths once the office phase supports Word.
 - Matrix cells: the MathML property reads by IAccessible2 and UI Automation.
@@ -114,7 +114,7 @@ Each item is one section of NVDA's `math` configuration, whose values MathCAT re
 
 - Every item above is checked, or ruled out with its reason written on the item.
 - Each difference from NVDA's speech in this phase's recordings has its parity ledger entry.
-- Once all of NVDA's functionality in this area is implemented, the area's NVDA recordings are retired.
+- Once all of NVDA's functionality in this area is implemented, the area's NVDA reference runs are retired.
 - MathML in a browser document is spoken and navigable by subexpression.
 
 ## Progress

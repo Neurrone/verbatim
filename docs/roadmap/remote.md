@@ -107,7 +107,7 @@ Every row of the port list in this phase (30 rows), one item per behaviour, with
 
 - Every item above is checked, or ruled out with its reason written on the item.
 - Each difference from NVDA's speech in this phase's recordings has its parity ledger entry.
-- Once all of NVDA's functionality in this area is implemented, the area's NVDA recordings are retired.
+- Once all of NVDA's functionality in this area is implemented, the area's NVDA reference runs are retired.
 - One Verbatim controls a second instance between the VM and the host end to end.
 
 ## Progress

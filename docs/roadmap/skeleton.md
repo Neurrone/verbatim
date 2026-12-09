@@ -141,25 +141,22 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 - [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's reducer, world capture when wanted (design.md, "World capture", "The trace").
 - [ ] The trace's ring bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19); a dump never blocks a reducer.
 - [ ] A dump replays across all processes in scenario replay, and becomes a permanent replay test at once.
-- [ ] World capture: the snapshot policy, JSON Lines with a versioned header, raw calls and raw variants written with the parse applied only at replay.
+- [ ] World capture, Verbatim's recording of its own live runs ([ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)): JSON Lines with a versioned header, raw calls and raw variants written with the parse applied only at replay. It covers as much as possible, up to and including the Windows API calls Verbatim makes and their answers where feasible, so that a bug such as a COM threading bug can be debugged from the replay without making it happen again; whether the `verbatim-capture` crate is deleted or reused is decided when this recording is built (Dickson, 2026-12-09).
 - [x] The test corpus kept current by a one-way converter per format change and a CI load check; ad-hoc dumps carry no compatibility.
 - [ ] The cost of world capture per event at the worst case (a terminal flood, a busy web page), measured before it stays on in live runs.
 - [x] The world server, written once in Rust with a C interface, with its conformance test.
 
 ### Verification tooling
 
-- [ ] The scenario file: one file drives NVDA's two recording runs, each with the recorder beside NVDA capturing the world, and the live run with video, with Verbatim replayed headless over both worlds; the recording is the whole run with setup; speech compared from the body's first step; each step's end, judged as [scenarios.md](../design/rewrite/scenarios.md) says ("How a step ends"), saved as a marker; common setups as named fixtures.
+- [ ] The scenario file: one file drives NVDA's live run for the reference speech, then Verbatim's live run with video, in which Verbatim records its own world, then Verbatim's replay of that recording against the reference (Dickson, 2026-12-09; [ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)); the recording is the whole run with setup; speech compared from the body's first step; each step's end, judged as [scenarios.md](../design/rewrite/scenarios.md) says ("How a step ends"), saved as a marker; common setups as named fixtures.
 - [ ] A scenario expecting silence after a key waits for evidence that the key's effects have all been raised.
-- [ ] Each recording stores Verbatim's snapshot beside live NVDA's speech; CI checks Verbatim against its snapshot exactly; every difference from NVDA's speech cites a parity ledger entry; a script regenerates the known-differences list.
-- [ ] NVDA's recordings made twice, always, in a batch's serial NVDA runs with Verbatim not running, while headless work runs concurrently; recorded facts nobody used are reported.
+- [ ] Each scenario stores Verbatim's snapshot beside live NVDA's speech; CI checks Verbatim against its snapshot exactly; every difference from NVDA's speech cites a parity ledger entry; a script regenerates the known-differences list.
+- [ ] NVDA's reference runs made in a batch's serial NVDA runs with Verbatim not running, while work that needs no desktop runs concurrently; recorded facts nobody used are reported.
 - [ ] Failures grouped by where speech first differs.
-- [ ] The detail only NVDA needs captured behind a setting passed to Verbatim, always on in development and on the runner.
-- [ ] Headless NVDA under the harness rules (strict stand-ins, simulated clock, full pump, the stand-in synthesizer, both capture streams, the limiter on), checked against live NVDA's logged calls, its native in-process code included.
 - [ ] The real-API matrix with its build check, and the remote-program contract suite: every kind of program the builder produces runs against the real UI Automation core and real providers, checked against the same reads by ordinary calls; a kind with no case fails the build. The suite runs on the ARM64 runner too, which settles the architecture's risk R3 (remote operations on ARM64).
-- [x] The disturbance experiment, before NVDA's worlds are trusted and needing no new code: NVDA alone four times, and four times with the recorder beside it, on File Explorer's focus steps, a Notepad caret key and review key, and console output; per step, the speech, NVDA's time to first speech, and the caret watch's timeouts compared (Dickson, 2026-12-03). A step passes when its speech is equal across the runs and NVDA's first speech is at most about 0.22 s later beside the recorder than alone (Dickson, 2026-12-07). The light recorder passed its steps ([the experiment](../../experiments/nvda-beside-the-recorder/readme.md)), and Notepad's Open dialog, which a later run spoke about 2 s later beside the recorder than alone, passes since the recorder reads children without `IsOffscreen`. With that recorder Notepad's caret and review steps pass too, 16.7 and 1.0 ms later in the mean (2026-12-08).
 - [ ] Every scenario moved into the one-file format is checked for timing races, each fixed by waiting for evidence, never by a longer bound.
 - [ ] Every scenario runs live on every push, recordings and scenarios kept short enough to afford it.
-- [ ] CI's jobs changed for the rewrite (Claude, 2026-12-03): a Windows x64 job for headless NVDA, with Python 3.13, comtypes and an NVDA build's `lib`; a Linux job that replays the corpus; the real-API matrix's job on Windows runners with a desktop; the `e2e` job kept green through the deletion's order and moved onto the new shells; `e2e-plan` sizing its groups from scenarios found by walking feature folders.
+- [ ] CI's jobs changed for the rewrite (Claude, 2026-12-03): a Linux job that replays the corpus; the real-API matrix's job on Windows runners with a desktop; the `e2e` job kept green through the deletion's order and moved onto the new shells; `e2e-plan` sizing its groups from scenarios found by walking feature folders.
 - [ ] The checks print one greppable line per failure (design.md, "Checks from the first commit").
 - [ ] One startup and exit scenario asserting startup speech, the only place it is asserted.
 - [ ] The end-to-end harness opens folder windows without minimizing a window left behind, so File Explorer's list keeps its focus.
@@ -189,8 +186,7 @@ The prototype is the model's real test. A third change to the design of the queu
 - [x] Core's reducer, queue, `Out` records and held views against scripted fake peers.
 - [x] Core's whole-run checks: the rig's scripted peers, and scenario replay's leak and run-twice checks, which replaced the simulator over Core with fake peers.
 - [ ] The world server and `Platform`, the listener's and outpost's reducers and executors under scenario replay, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
-- [ ] Headless NVDA on the same world, compared step by step.
-- [ ] World capture of mockapp's UI Automation dialog and the Explorer steps, checked against live NVDA captures.
+- [ ] Verbatim's world capture of mockapp's UI Automation dialog and the Explorer steps, replayed against live NVDA's speech.
 - [ ] The two worked examples built and their lines and outside touches measured against the 2-times target.
 
 ### Replaced and removed
@@ -203,9 +199,9 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] `crates/verbatim-listener` and `crates/verbatim-listener-logic`: replaced by the listener's reducer and executor; deleted in the deletion's order.
 - [ ] `crates/verbatim-supervisor`: replaced by Core's shell launching, holding and ending its children; deleted in the deletion's order.
 - [ ] `crates/verbatim-app`'s idle query (`crates/verbatim-app/src/idle.rs`), flight dump (`crates/verbatim-app/src/flight_dump.rs`) and the decisions in `main.rs`: replaced by the `Barrier` step, the trace's dump and the shells over the new reducers; rewritten with the shells.
-- [ ] `crates/verbatim-event-record`: its hooks and writer move into the readers' one recorder, and its command line becomes the recorder's recording-only process, which runs beside NVDA (Dickson, 2026-12-03); the crate is deleted once that process records the prototype's worlds.
+- [ ] `crates/verbatim-event-record`: its hooks and writer move into the readers' one recorder (Dickson, 2026-12-03); the crate is deleted once Verbatim's world capture records the prototype's worlds.
 - [ ] The flight recorder (`crates/verbatim-core/src/flight_recorder.rs`): replaced by the trace; deleted with Core.
-- [ ] `cargo xtask nvda compare`: superseded by recording each scenario with live NVDA; deleted once the scenario format records NVDA.
+- [ ] `cargo xtask nvda compare`: superseded by each scenario's live NVDA run; deleted once the scenario format runs NVDA for its reference.
 - [ ] No end-to-end scenario, local-only or not, is deleted as scenarios move to the new format without Dickson's explicit approval, each proposed deletion naming what still covers it, and never the only end-to-end test of a feature or a protected scenario (the quit scenarios, `controlled_list_selections`) (Dickson, 2026-11-21).
 - [ ] The central scenario registry (`crates/verbatim-e2e/src/registry.rs`): replaced by scenarios found by walking feature folders; deleted when the runner walks them, with `crates/verbatim-e2e`'s scenarios rewritten into the one-file format area by area.
 - [ ] The compare tool's allowlist of differences (`crates/verbatim-e2e/src/compare.rs`): replaced by the snapshot beside NVDA's speech, each difference citing its parity entry; deleted with compare mode.
@@ -221,7 +217,7 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] `crates/verbatim-reader-rules` (NVDA's class verdict and thread limit, shared by both readers): rewritten into the readers' logic; deleted when the readers' reducers carry its rules (Claude, 2026-12-03).
 - [ ] `crates/verbatim-term-sim` and the terminal conformance commands (`cargo xtask regenerate-terminal-conformance-expectations`, `conformance-player`, `record-terminal-streams`): kept until terminal recordings cover their cases, then deleted (Claude, 2026-12-03).
 - [ ] The ownership check's pure-owner rule (`xtask/src/ownership.rs`): its scanner is dropped in favour of the determinism `clippy.toml` on the logic crates and the tier rules; the hook and audio thread rules stay (Claude, 2026-12-03).
-- [ ] `cargo xtask nvda capture` and the NVDA transcript add-on: replaced by recording each scenario with live NVDA; deleted once the scenario format records NVDA (Claude, 2026-12-03).
+- [ ] `cargo xtask nvda capture` and the NVDA transcript add-on: replaced by each scenario's live NVDA run; deleted once the scenario format runs NVDA for its reference (Claude, 2026-12-03).
 - [ ] `crates/verbatim-ext` and `crates/verbatim-ext-api`: replaced whole by the rewrite's extensions design in the extensions phase (Claude, 2026-12-03).
 - [ ] Once today's crates are deleted, a new worktree's first build made faster, by removing the tree's own path from the crates that remain, so that worktrees can reuse their builds too (Dickson, 2026-12-04).
 
@@ -233,7 +229,7 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/dev/src/reference/crates/verbatim-listener.md` and `verbatim-listener-logic.md`: deleted with their crates; the listener's new reducer gets its own guide.
 - [ ] `books/dev/src/reference/crates/verbatim-supervisor.md`: deleted with `crates/verbatim-supervisor`.
 - [ ] `books/dev/src/reference/crates/verbatim-reader-rules.md`: deleted with `crates/verbatim-reader-rules`.
-- [ ] `books/dev/src/reference/crates/verbatim-event-record.md`: replaced by the recording-only process's guide when the crate is deleted.
+- [ ] `books/dev/src/reference/crates/verbatim-event-record.md`: replaced by world capture's guide when the crate is deleted.
 - [ ] `books/dev/src/reference/crates/verbatim-app.md`: rewritten with the shells over the new reducers.
 - [ ] `books/dev/src/reference/crates/verbatim-model.md`: rewritten with the shared step list and its typed answers.
 - [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech reducer replaces the priority lanes and shared locks.
@@ -256,7 +252,7 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/dev/src/reference/glossary.md`: each term of deleted code removed with it.
 - [ ] `books/dev/src/reference/performance.md`: each entry measured again or removed as the code it measures is replaced.
 - [ ] `books/dev/src/reference/test-coverage.md`: each row rewritten as its tests move into feature folders and recordings.
-- [ ] `books/dev/src/how-to/nvda.md`: rewritten when recording with live NVDA replaces `cargo xtask nvda capture` and `cargo xtask nvda compare`.
+- [ ] `books/dev/src/how-to/nvda.md`: rewritten when each scenario's live NVDA run replaces `cargo xtask nvda capture` and `cargo xtask nvda compare`.
 - [ ] `books/dev/src/how-to/e2e.md`: rewritten with the one-file scenario format and the runner that walks feature folders.
 - [ ] `books/dev/src/how-to/mockapp.md`: its tests that drive Core removed with them.
 - [ ] `books/extensions/src/` (every page) and `books/user/src/reference/extension-install-dialog.md`: rewritten from the rewrite's extensions design when the extensions phase replaces `crates/verbatim-ext`.
@@ -290,7 +286,7 @@ Also kept, with the same check, with the audit's findings in them: `verbatim-inp
 
 ### NVDA items in the prototype slice
 
-Generated from the port list; each is built in the slice and its NVDA recording kept until its area is complete.
+Generated from the port list; each is built in the slice and its NVDA reference runs kept until its area is complete.
 
 #### Event intake
 
@@ -315,8 +311,8 @@ Generated from the port list; each is built in the slice and its NVDA recording 
 
 ## Verification
 
-- Scenarios: the slice's three sequences live (a focus change, an outpost generation ending, an application exiting), three runs each; the startup and exit scenario; a caret key in Notepad, recorded in NVDA's two runs with the recorder beside it and replayed onto Verbatim.
-- Recordings: mockapp's UI Automation dialog and File Explorer's steps, checked against live NVDA captures.
+- Scenarios: the slice's three sequences live (a focus change, an outpost generation ending, an application exiting), three runs each; the startup and exit scenario; a caret key in Notepad, run with live NVDA for its reference, then with Verbatim live, recorded and replayed.
+- Recordings: Verbatim's own of mockapp's UI Automation dialog and File Explorer's steps, replayed against live NVDA's speech.
 - Matrix cells: the focus slice's steps (focus read, ancestors, the foreground, follow) for UI Automation plain and remote and MSAA, and every remote-program kind in the contract suite.
 - Live applications: File Explorer and Notepad.
 
@@ -324,7 +320,7 @@ Generated from the port list; each is built in the slice and its NVDA recording 
 
 - Every item above is checked or ruled, and every crate in "Kept after a check" has passed its check.
 - The slice's scenarios pass live on every push.
-- The prototype's NVDA recordings stay until their areas are complete in the product phase.
+- The prototype's NVDA reference runs stay until their areas are complete in the product phase.
 
 ## Progress
 

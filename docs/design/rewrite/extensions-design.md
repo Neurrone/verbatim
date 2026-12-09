@@ -76,7 +76,7 @@ From the rulings (Dickson, 2026-11-28 unless dated):
 - Module settings, on the settings dialog and in the settings file, and reading Verbatim's settings: yes.
 - Alt held as a matchable property: yes.
 - Commands that pass their key through and do not hold the queue: yes.
-- Extensions are replayable in scenario replay and not compared with NVDA, except built-ins that port NVDA behaviour, which are compared with NVDA's own app modules and `globalCommands` in the headless oracle.
+- Extensions are replayable in scenario replay and not compared with NVDA, except built-ins that port NVDA behaviour, which are compared with the speech of NVDA's own app modules and `globalCommands`, run live in the same scenarios.
 
 ## 2. The line between Core and extensions
 
@@ -474,7 +474,7 @@ Data Core applies on the hot path with no call: `sleep-mode` (sleep mode stays a
 
 - An extension's strings are Fluent files under `locale/<language>/`, English the fallback, and the language follows Verbatim's interface language. Every user-facing text in a manifest (names, descriptions, command descriptions, setting labels) is a message id.
 - `speak(message)` takes text read from the application or a message id with arguments. Reason: a module's own words are then translatable without code changes.
-- A built-in's strings are in its own `locale/` folder, as an installed extension's are (Claude, 2026-12-03). A built-in that ports an NVDA behaviour uses NVDA's English text, so the oracle comparison matches word for word, and NVDA's spoken vocabulary is matched for familiarity. NVDA's non-English translations are never imported (CLAUDE.md, NVDA provenance).
+- A built-in's strings are in its own `locale/` folder, as an installed extension's are (Claude, 2026-12-03). A built-in that ports an NVDA behaviour uses NVDA's English text, so the comparison with NVDA's speech matches word for word, and NVDA's spoken vocabulary is matched for familiarity. NVDA's non-English translations are never imported (CLAUDE.md, NVDA provenance).
 - Translating speech is a different matter, the speech-text stage of section 9: it receives each utterance's text segments with their language tags and returns new ones.
 
 ## 16. The API as a public contract
@@ -490,8 +490,8 @@ The extension API is Dickson's (item 1).
 ## 17. Verification
 
 - Scenario replay: a host is a peer under the seeded scheduler like any other, its reducer and lanes run as they do in the product, and the guest runs for real in Wasmtime, deterministic given its imports, with time, randomness and the network served by scenario replay. Its reads are answered through Core from the world, so a different path through the module still gets answers. Faults: slow answers, a trap, a lane stuck in native code, the host's end at any step, the breaker. Invariants, besides the skeleton's: an instance holds no id beyond what Core's records name, and at quiet Core's `held` equals the host's last `Holding` report; every call, read and instance has one ending, and an instance's end resolves every call due or running on it; no effect is applied after its call's ticket resolved; a holding call never waits behind a non-holding one beyond that call's computation to its next import; no `on-node` call is owed for a `Wants` or record-owned read; nothing below the lock screen reaches a guest while Windows is locked; an unhandled event has no extension stage; and a lane runs one call at a time. Cancellation is cooperative, so the replay needs no model of epoch timing for it [review S2].
-- The oracle, for built-ins: a built-in that ports NVDA behaviour joins the comparison corpus with NVDA's own app module as its oracle, loaded in the headless harness by executable name through the replaced `getAppNameFromProcessID` (`appModuleHandler.py` 145; `design.md`, "The extensions phase: extensions"). A built-in global module that ports a `globalCommands` script (the time and date at 486, Report focus at 2956, Report title at 3210) is compared with that script. The tray and taskbar lists port an add-on outside the pinned source, so they have the add-on run headless on the same world, optionally, or transcripts Dickson approved.
-- Third-party extensions: replayed in scenario replay and verified by the contract checks, the invariants and approved transcripts; where an extension ports an NVDA add-on, the add-on can run headless on the same world as an optional comparison (Dickson, 2026-11-28).
+- The reference, for built-ins: a built-in that ports NVDA behaviour is compared with the speech of NVDA's own app module, run live in the built-in's scenarios ([ADR 0008](../../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)). A built-in global module that ports a `globalCommands` script (the time and date at 486, Report focus at 2956, Report title at 3210) is compared with that script's speech. The tray and taskbar lists port an add-on outside the pinned source, so they have the add-on run live in the same scenarios, optionally, or transcripts Dickson approved.
+- Third-party extensions: replayed in scenario replay and verified by the contract checks, the invariants and approved transcripts; where an extension ports an NVDA add-on, the add-on can run live in the same scenarios as an optional comparison (Dickson, 2026-11-28).
 - Contract tests: a test component per import and export round-tripping every type; refusal of each import outside the world, a WASI interface outside the mapping included, with the exact message; capability derivation (every import maps to a row or to nothing, as a generated test); the matcher grammar and the rules' layering as generated tests; the package reader against paths that escape.
 - Live tests: the host's container, memory cap and Wasmtime on ARM64 run in the host's own tests and on `ci-arm64`. End to end, one scenario per ported behaviour asserts its captured utterance.
 - The dependency: linking Wasmtime into scenario replay, so built-ins run in replay tests on `ci-linux` too, is the same dependency used in test tooling. Claude's, unless Dickson counts it as a new adoption.
@@ -533,7 +533,7 @@ NVDA's `script_title` reads the foreground's name, falls back to the application
 
 - Manifest: `kind = "global"`, `reads = ["focus", "foreground"]`, three commands on `verbatim+t` with `presses` 1, 2 and 3; a fourth press runs the third again, as NVDA's repeat count of 3 or more copies.
 - Code: from the context, the foreground; when it is `outside` because Windows is locked and it lies below the lock screen, speak "Action unavailable while Windows is locked"; otherwise one read of the foreground's name, or none if the context's snapshot holds it; then `speak`, `speak-spelling` or `copy-text(text, announce = true)` by command. The code is `extension-api-additions.md`'s, with `outside` in place of none.
-- Cost: none or one read, so one to three crossings (estimate 1 to 4.5 ms). Does not hold the queue; its speech is judged by the key fence. Compared with `script_title` in the oracle.
+- Cost: none or one read, so one to three crossings (estimate 1 to 4.5 ms). Does not hold the queue; its speech is judged by the key fence. Compared with `script_title`'s speech, run live.
 
 ### File Explorer's tab switch
 
@@ -635,7 +635,7 @@ NVDA's counterparts, counted with `wc -l`: `appModuleHandler.py` 952, `globalPlu
 - design.md's "The extensions phase: extensions" section: Core matching registrations; the costs of section 18; one read outstanding per instance, pending Dickson; the guide's "Where hooks run" and its single host clock replaced by section 11; the lock-screen rule at every send and arrival.
 - Tiers: built-in guests in a GPL guest tier, free to port NVDA's app modules, outside the product's tier check; the SDK and API crate original (ruling).
 - Verification, "Extensions": built-ins compared with NVDA; third-party extensions replayed only; Wasmtime linked into scenario replay; the invariants of section 17.
-- Adding a feature: two forms, a Core feature as today, or a module folder with `module.toml`, its guest crate if it has code, its strings, a world with NVDA's module or script as its oracle, and its parity entry.
+- Adding a feature: two forms, a Core feature as today, or a module folder with `module.toml`, its guest crate if it has code, its strings, scenarios with NVDA's module or script, run live, as their reference, and its parity entry.
 - Build order: rules and the lifecycle land with the readers; the host, with one built-in hook and the measurement of a crossing, instantiation and guest time against D15, comes before any built-in with a hook is ported.
 - Sizes: section 21's lines added.
 

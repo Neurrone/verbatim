@@ -671,14 +671,14 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 ## Verification
 
 - Scenarios, each one file recorded with NVDA and with Verbatim and run live: focus and announcements in File Explorer, the Settings app, System Information's tree, a Windows Forms dialog and the Alt+Tab switcher; menus, dialogs, toasts, progress bars, state and value changes, selection and table cells; Notepad and the Windows Forms text box for every caret key, selection, typed echo, review command and say-all; the console host and Windows Terminal for the terminal list above; key holding with a busy Core; speech cancel, pause and say-all with an interrupting notification; a hung application, a flood and an outpost failure; the settings dialog.
-- Recordings: each area's NVDA recordings before its expectations change, made twice, always (design.md, "Scenarios and recordings").
+- References: each area's live NVDA runs before its expectations change (design.md, "Scenarios and recordings").
 - Matrix cells: every batch step, read, event and action this phase uses, by UI Automation plain and remote, MSAA and window messages (Edit, RichEdit with `ITextDocument`, Scintilla, the list view and tree view messages), and the console host's and Windows Terminal's providers; the WASAPI device by loopback capture, with one local audible scenario family.
 - Live applications that need end-to-end scenarios before they count as supported: File Explorer, Notepad, the Settings app, System Information, the console host, Windows Terminal and mockapp's dialogs.
 
 ## Exit
 
 - Every item above is checked or ruled.
-- Each area's NVDA recordings are retired once every NVDA item in that area is implemented; mockapp's tests that drive Core in that area are removed once its recordings pass and the matrix covers its calls.
+- Each area's NVDA reference runs are retired once every NVDA item in that area is implemented; mockapp's tests that drive Core in that area are removed once its recordings pass and the matrix covers its calls.
 - Parity with today's Verbatim (Dickson, 2026-12-03): each re-recorded scenario starts from today's scenario's asserted speech as its snapshot; the parity ledger's rulings carry over; and every row of [the test coverage table](../../books/dev/src/reference/test-coverage.md) is covered again, a row dropped only with Dickson's yes, except the rows whose features move to built-in extensions and are covered in [the extensions phase](extensions.md): Report focus, Speak time and date, and the system tray list and taskbar. Nothing runs today's product live; the `pre-rewrite` branch is reference only.
 
 ## Progress

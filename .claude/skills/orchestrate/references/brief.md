@@ -39,8 +39,8 @@ two, "does not apply" with its reason included:
 
 1. The rulings, ADRs and parity entries that apply, by name.
    Where the work replaces old code, the old entry points to follow (gesture, command or event), so the subagent lists the old behaviour across every crate it touches and the old tests that cover it; a review brief asks the reviewer to follow them independently.
-2. If it copies or records what NVDA does: the output of
-   `tools/nvda-headless/trace.py` for it.
+2. If it copies what NVDA does: the NVDA functions under `nvda/` that
+   produce it, which it is ported from.
 3. If that step calls for a design: the reviewed design.
 4. The kinds of test it gets, from the verification strategy.
 

@@ -90,14 +90,14 @@ Elsewhere, and not repeated here:
 - An open question does not block a porter's other items: it goes in the phase file's questions, the item stays unchecked, and the porter goes on with the next item.
 - When a design comes first is `CLAUDE.md`'s to say ("How work is done", step 3).
 - Porters run on Sonnet only for a straight transcription of NVDA's source through the porting guide; anything else, the terminal and any work on Verbatim's own code included, runs on Opus, and reviewers always run on Opus. An item's third attempt starts a fresh agent, given a note of the approaches that failed.
-- NVDA's recordings are made twice, always ("Scenarios and recordings"). Recorded facts nobody used are reported. Failures are grouped by where speech first differs, one agent per group. A script regenerates the known-differences list. A failing generated world is shrunk automatically and its seed stored with the commit.
+- A batch's NVDA runs come first, on the one machine that runs NVDA ("Scenarios and recordings"). Recorded facts nobody used are reported. Failures are grouped by where speech first differs, one agent per group. A script regenerates the known-differences list.
 - The reviewer gets the diff and the item, not the porter's reasoning, and reads any file it needs (a `REVIEW.md` change); each review also checks the diff against the item's scope. A wrong output is fixed in the brief or guide that produced it as well. A workaround needing a paragraph of justification is wrong code, and no git command may let parallel agents destroy each other's work (CLAUDE.md changes). Work is batched around review as the bottleneck.
 - Each porter's report ends with one line naming what in its brief or the guide was missing or wrong, so the guide is fixed from it (Claude, 2026-12-03).
 - At each phase's end, one pass merges code duplicated across feature folders (Claude, 2026-12-03).
 
 ### Replaced tools
 
-One recorder in the readers, at two levels (the trace and world capture), replaces the flight recorder and the separate event recorder tool, whose hooks it reuses (Dickson, 2026-11-28). Recording with live NVDA replaces `cargo xtask nvda compare`, and scenarios found in feature folders replace the central scenario registry (Dickson, 2026-12-03). The skeleton phase lists every replaced tool, crate and command with when it goes ([skeleton](../../roadmap/skeleton.md), "Replaced and removed").
+One recorder in the readers, at two levels (the trace and world capture), replaces the flight recorder and the separate event recorder tool, whose hooks it reuses (Dickson, 2026-11-28). Each scenario's live NVDA run replaces `cargo xtask nvda compare`, and scenarios found in feature folders replace the central scenario registry (Dickson, 2026-12-03). The skeleton phase lists every replaced tool, crate and command with when it goes ([skeleton](../../roadmap/skeleton.md), "Replaced and removed").
 
 ## Terms
 
@@ -113,11 +113,11 @@ One recorder in the readers, at two levels (the trace and world capture), replac
 - Wait point: where a Core job waits: its job's name and the line of code. It shows in dumps and decision logs.
 - Fact type: a type in Core's records, owned by Core, and `!Send`.
 - Entry type: data owned by one queue entry, such as a parsed tell. It is `Send` and not `Clone`.
-- World: a world capture or a generated model of what Windows and the applications answered and raised over time. It is served to both screen readers.
+- World: a world capture, what Windows and the applications answered and raised over time in one of Verbatim's live runs. It is served to Verbatim's replay.
 - Trace: Verbatim's always-on record, kept by every process's reducer: its inputs and the answers to Verbatim's own calls, in a ring of the recent past, with no extra calls. A trace replays Verbatim's processes, not NVDA.
-- World capture: the same recorder at its second level, switched on when wanted. Verbatim's readers also read everything a world needs at each event, so a world capture replays onto both Verbatim and NVDA. "The recorder" below means it.
+- World capture: the same recorder at its second level, switched on when wanted and in every scenario's live run. Verbatim's readers then also record what a replay of the run needs ("World capture"). "The recorder" below means it.
 - World server: the one implementation that answers reads against a world at a simulated time.
-- Recording: a world capture made while a scenario runs, with live NVDA's speech and Verbatim's snapshot stored beside it.
+- Recording: a world capture made while a scenario runs Verbatim live, with live NVDA's speech and Verbatim's snapshot stored beside it.
 - Snapshot: Verbatim's own expected speech for a recording.
 - Decision log: the named decisions a run made, each with its subject, its outcome and a fingerprint.
 - Fingerprint: a hash of a decision's name, its subject's identity (runtime id and window, or the MSAA address) and its outcome. Two runs' decisions are matched by fingerprint, not by order of lines.
@@ -130,8 +130,6 @@ One recorder in the readers, at two levels (the trace and world capture), replac
 - Round: the entries that were queued when the round began, none of which a newer job replaces, as NVDA replaces nothing its limiter has flushed ("Core's queue and its async rules").
 - Caret watch: a question with a `WaitForCaret` step, the one wait that a waiting command or focus ends ("Core's queue and its async rules", rule 7).
 - Front view: a read-only, `Send` summary of the front entry for other code: its kind, its stage and its stamped facts.
-- Replay class: how a piece of NVDA's code runs over a world. R1 runs as it is; R2 needs a named stand-in; R3 needs the simulated clock or a thread-order seam; R4 needs Windows to react to NVDA's own actions; R5 is native or in-process code; R6 is not needed for speech. The NVDA inventories define these.
-- Strict stand-in: a stand-in module or object that raises on any attribute or call it does not implement, as against a stub that accepts everything.
 
 ## The protocol
 
@@ -601,7 +599,7 @@ The same shape in the listener, each outpost and the hosts:
 - A worker loops: it takes a job, runs it with the `Platform` trait, and posts `Completed { slot, gen, job, result }`. A completion whose `gen` is not the slot's current one is dropped and logged.
 - A hung call is a job that never completes. Only a transition ends it: abandonment on Core's `Cancel`, the process's exit, or the peer's own end.
 - The job runners are the step executor (`Read`, `Ancestors`, `Find` and the rest). They live in the GPL-tier logic crates, generic over `Platform`, so scenario replay runs the same executor code against the world. The Windows crates implement `Platform` over `verbatim-uia`, `verbatim-ia2` and `verbatim-win32`.
-- `Platform` is cut at the level of UI Automation's and MSAA's own calls: cached and current reads, plain and ignore-default, tree walkers by view, conditions, compare, focused element, element from handle, event registration, and the window functions. It also carries the edit control's messages (`EM_*`, `WM_GETTEXT`), the tree view's `TVM_*` messages and Uniscribe's `ScriptBreak` (Claude, 2026-11-28). The world server implements the same semantics the NVDA stand-ins implement, and the conformance test holds both to it.
+- `Platform` is cut at the level of UI Automation's and MSAA's own calls: cached and current reads, plain and ignore-default, tree walkers by view, conditions, compare, focused element, element from handle, event registration, and the window functions. It also carries the edit control's messages (`EM_*`, `WM_GETTEXT`), the tree view's `TVM_*` messages and Uniscribe's `ScriptBreak` (Claude, 2026-11-28). The world server implements the same semantics through Rust and its C interface, and the conformance test holds both to it.
 - Remote operations: `verbatim-uia-rops` is Windows-specific, so `Platform` is cut above the programs, at the batch segment: the executor hands each run of fusable steps to `Platform::run_segment` (Claude, 2026-11-28). The Windows `Platform` runs it through `verbatim-uia-rops`' generator as programs, wherever a program can do the read; the replay's `Platform` runs the same segment by ordinary calls, all served at one simulated instant, as one program would read ("Remote operations in the replay"). There is no interpreter of the instructions in the world server (Dickson, 2026-11-28).
 - Callbacks: a UI Automation or WinEvent callback is an I/O source. It makes no decision and keeps no record. It posts the event with the element in an `UnopenedElement` box to the root, which forwards the box to the application's check worker, which takes it into its arena; an `UnopenedElement` cannot be released except by a worker. The cost is one more thread hop per event, about two more wakes (estimate). The listener's background-event backlog measurement (ADR 0003) is repeated first, and the callback posts straight to the check worker only if that measurement misses its budget (Dickson, 2026-11-28).
 
@@ -637,206 +635,97 @@ Crashes, hangs and floods in real applications are steps of end-to-end scenarios
 
 ### Scenarios and recordings
 
-(Dickson, 2026-12-03)
+(Dickson, 2026-12-03; the workflow Dickson, 2026-12-09, [ADR 0008](../../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md))
 
-- Each scenario is one file that drives NVDA's two recording runs, each with world capture, and the live end-to-end run, with video, as separate runs. Its format, the recording's markers, named fixtures and the files it produces are in [scenarios.md](scenarios.md) (Claude, 2026-12-03).
-- Only one screen reader runs at a time: Verbatim is not running while NVDA records, and NVDA is not running while Verbatim runs live. The recorder runs beside NVDA as a recording-only process, with no Core, no speech and no keyboard hook, and is not a screen reader. NVDA's recordings are made twice, always, to learn their noise. NVDA is never recorded on a terminal flood scenario, since a flood crashes it.
-- One recording serves both screen readers: the recorder captures the world in both of NVDA's runs, and Verbatim is replayed headless over both worlds, each world with its own exact snapshot, compared with NVDA's run of that world, since the application can behave differently between NVDA's two runs (Claude, 2026-12-04). Verbatim has no recording run of its own. A world captured in Verbatim's live run, which has capture on, is used only for steps where Verbatim still misses after the capture widens, for behaviour NVDA lacks, and for every live run's honesty check (below). Only this machine can run NVDA, so a batch's NVDA runs are made first, serially, on the desktop, and all headless work (porting, replay, unit tests) runs concurrently with them and after them.
+- Each scenario is one file that drives, as separate runs, NVDA live for the reference speech, and Verbatim's live end-to-end run, with video, in which Verbatim's readers record its world. Verbatim is then replayed over that recording with no desktop. Its format, the recording's markers, named fixtures and the files it produces are in [scenarios.md](scenarios.md) (Claude, 2026-12-03).
+- Only one screen reader runs at a time: Verbatim is not running while NVDA runs, and NVDA is not running while Verbatim runs live. NVDA is never run on a terminal flood scenario, since a flood crashes it. Only this machine can run NVDA, so a batch's NVDA runs are made first, serially, on the desktop, and the work that needs no desktop (porting, replay, unit tests) runs concurrently with them and after them.
+- NVDA is not recorded: a scenario's recording is Verbatim's own, of its live run ("World capture"), and NVDA's behaviour is ported from its pinned source.
 - A recording is the whole run, setup included. Speech is compared from the first step of the scenario's body, marked in the recording. A step ends on the application's state plus the screen reader's speech having settled, and the end is saved as a marker. Settling is judged from the reader's own report that it handled the step, with any settle time measured, never a guessed timer ([scenarios.md](scenarios.md), "How a step ends") (Claude, 2026-12-04). Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
-- Each recording stores Verbatim's own expected speech (its snapshot) beside live NVDA's speech. CI checks Verbatim against its snapshot exactly. Each difference between the snapshot and NVDA's speech is explained by a parity ledger entry. NVDA's speech is a reference, never Verbatim's expectation.
-- A live run passes two checks (Dickson, 2026-12-04):
-  - Honesty: the replay of the run's own captured world must equal the live speech exactly. The one exception is speech the testing standard's three owner-approved exceptions leave to Verbatim's own timing, compared under `live.txt`'s allowances ([scenarios.md](scenarios.md), "The speech files"). A difference is a defect in the world server, the reaction model or the capture, or a timing between Verbatim's processes the replay does not reproduce, investigated from the run's traces to its root cause and fixed, or made a generated-world rule citing the run, before anything else; it is never rerun on chance (Claude, 2026-12-03).
-  - A known world: the captured world, compared step by step by its events and its answers with timing ignored, must match one of the scenario's known worlds (NVDA's two, `world-verbatim.jsonl` and each variant), whose snapshot CI already holds the replay to. The two checks together make the live speech that snapshot's.
-- A new world fails the run and goes to triage. It is first checked against `books/dev/src/reference/uia-bugs.md`: a differing fact that matches an entry's signature, such as a window read through its MSAA proxy after a probe answered "no" in about 3 s, is that known fault, handled as the entry says and never kept as a variant (Claude, 2026-12-04). Any other new world (another window, a late event, a changed property) becomes a variant recording of the scenario, replayed headless with its own reviewed snapshot; drift is re-recorded.
+- Each scenario stores Verbatim's own expected speech (its snapshot) beside live NVDA's speech. CI checks Verbatim's replay against its snapshot exactly. Each difference between the snapshot and NVDA's speech is explained by a parity ledger entry. NVDA's speech is a reference, never Verbatim's expectation.
+- A live run passes the honesty check (Dickson, 2026-12-04): the replay of the run's own captured world must equal the live speech exactly. The one exception is speech the testing standard's three owner-approved exceptions leave to Verbatim's own timing, compared under `live.txt`'s allowances ([scenarios.md](scenarios.md), "The speech files"). A difference is a defect in the world server, the reaction model or the capture, or a timing between Verbatim's processes the replay does not reproduce, investigated from the run's traces to its root cause and fixed before anything else; it is never rerun on chance (Claude, 2026-12-03).
+- When Verbatim's code asks something its recording does not hold, the scenario is recorded again live.
 - A run that failed in its setup (an application that did not start, a window that never appeared) is reported apart, as the harness's failure, and fixed there.
-- The detail only NVDA needs is captured behind a setting passed to Verbatim, always on in development and on the runner.
-- Headless NVDA runs when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps. A recording is checked against live NVDA's logged calls, including those its native in-process code makes.
-- Generated worlds follow four rules: cited evidence, measured timing, failures count only when reproduced live, headless NVDA judges. Further investment depends on how many real bugs they find.
-- NVDA is a scaffold: an area's NVDA recordings come down once Verbatim implements all of NVDA's functionality in that area, from the port list. No drift job.
+- NVDA is a scaffold: an area's NVDA reference runs come down once Verbatim implements all of NVDA's functionality in that area, from the port list. No drift job.
 - An application counts as supported only once it has live end-to-end scenarios.
 - Every scenario runs live on every push, kept affordable by keeping recordings and scenarios short.
 - An item's local checks replay only the recordings its change touches: its folder's, and those of any behaviour whose code it edits. The full corpus replays on GitHub (Claude, 2026-12-03).
 - mockapp's tests that drive Core are removed area by area, once that area's recordings pass and the matrix covers its calls.
 - Every synthesizer passes one contract suite. WASAPI is tested on this machine with loopback capture. There is one local audible scenario family.
-- `cargo xtask nvda compare` is superseded by recording with live NVDA.
+- `cargo xtask nvda compare` is superseded by each scenario's live NVDA run.
 
-The pipeline under them has six stages:
+The pipeline under them has five stages:
 
-1. A world is recorded by the recorder beside NVDA in each of NVDA's two live runs, or in Verbatim's live run where an NVDA world cannot serve, or generated from a model of application behaviour.
-2. The world server serves the world to both screen readers.
-3. NVDA runs over it: live when the world is recorded; headless with a simulated clock when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps. On a world from NVDA's own run, headless NVDA must give that run's speech exactly (the copy check).
-4. Verbatim runs over it in the replay's own loop ([verbatim-scenario-replay](../../../books/dev/src/reference/crates/verbatim-scenario-replay.md)), over both of a scenario's NVDA worlds.
-5. Verbatim's speech is checked exactly against its snapshot; each difference between the snapshot and NVDA's speech cites a parity ledger entry.
-6. NVDA's line coverage over the corpus is the gap list. Every live run's honesty check keeps the replay honest.
+1. NVDA runs live in the scenario, and its speech in each step is the reference.
+2. Verbatim runs live in the scenario, and its readers record the world.
+3. The world server serves that world to Verbatim's replay, in the replay's own loop ([verbatim-scenario-replay](../../../books/dev/src/reference/crates/verbatim-scenario-replay.md)).
+4. Verbatim's speech is checked exactly against its snapshot; each difference between the snapshot and NVDA's speech cites a parity ledger entry.
+5. Every live run's honesty check keeps the replay honest.
 
 ### Verifying extensions
 
 (Dickson, 2026-12-03, except where dated)
 
-- Built-in extensions are verified as Core's features are: scenarios, recordings and snapshot in the module's folder, replayed with the real module, NVDA's own app module or command as the reference, live end-to-end scenarios for an application, the synthesizer contract suite, and the guest test helper for unit tests. NVDA's app modules load in headless NVDA by executable name, through the replaced `getAppNameFromProcessID`, so a ported built-in is compared with NVDA's own app module over the same world.
-- Extensions are replayed in scenario replay, and third-party ones are not compared with NVDA (Dickson, 2026-11-28). An extension runs over a world as Verbatim does: its host is a peer in scenario replay and its reads are answered through Core from the world, so a different path through the extension still gets answers. A run is verified by the extension API's contract checks; by invariants (it holds no ids beyond Core's held views, every request has one answer, its calls are bounded); and by approved transcripts kept as expectations, never replayed. Faults are injected: slow answers and a host crash. Where an extension ports an NVDA add-on's behaviour, the add-on itself can run in headless NVDA on the same world, as an optional comparison.
-- Extension authors get the guest test helper, the same scenario format, a published headless replay tool that runs their recordings with their module on any operating system, contract checks (declared capabilities, no element held past its instance, each hook's cost on the path to speech) and live runs. No NVDA comparison is offered to authors.
+- Built-in extensions are verified as Core's features are: scenarios, recordings and snapshot in the module's folder, replayed with the real module, NVDA's own app module or command, run live, as the reference, live end-to-end scenarios for an application, the synthesizer contract suite, and the guest test helper for unit tests.
+- Extensions are replayed in scenario replay, and third-party ones are not compared with NVDA (Dickson, 2026-11-28). An extension runs over a world as Verbatim does: its host is a peer in scenario replay and its reads are answered through Core from the world. A run is verified by the extension API's contract checks; by invariants (it holds no ids beyond Core's held views, every request has one answer, its calls are bounded); and by approved transcripts kept as expectations, never replayed. Faults are injected: slow answers and a host crash.
+- Extension authors get the guest test helper, the same scenario format, a published replay tool that runs their recordings with their module on any operating system with no desktop, contract checks (declared capabilities, no element held past its instance, each hook's cost on the path to speech) and live runs. No NVDA comparison is offered to authors.
 - The scenario and recording formats become public contracts, versioned like the extension API. Authors may opt their recordings and snapshots into a compatibility corpus replayed before each Verbatim release.
 - The built-ins' verification is in the extensions phase; the author tools come later in that phase, once the extension API is stable.
 
 ### World capture
 
-One recorder, built into Verbatim's readers, with one format and two levels: the trace ("The trace") and world capture (Dickson, 2026-11-28).
+One recorder, built into Verbatim's readers, with one format and two levels: the trace ("The trace") and world capture (Dickson, 2026-11-28). World capture is Verbatim's recording of its own live run.
 
-- Switched on when wanted. The outposts and the listener then also read, at each event, everything a world needs: the properties NVDA reads, the tree, text and its boundaries, the window facts, and, through the in-process hooks, the display model's GDI stream and the IME's state. They read it next to their own reads, by remote programs where a program can do it, so the reads run inside the application's provider.
-- A world capture replays onto both Verbatim and NVDA.
-- Scenario recording is a world capture made in each of NVDA's two live runs of the scenario by the recorder running beside NVDA as a recording-only process: the readers' capture code with no Core, no speech and no keyboard hook, the successor to `verbatim-event-record` (Dickson, 2026-12-03). A live Verbatim run captures its own world through its readers ("Scenarios and recordings"). The scenario's steps (key presses, typed text, UI Automation's invoke, launching and closing) are driven as the end-to-end harness drives them.
-- It reuses `verbatim-event-record`'s MSAA and UI Automation hooks and JSON Lines writer, moved into the readers; that tool's command line becomes this recorder's (Dickson, 2026-11-28), and the recording-only process is built from the same code.
+- Switched on when wanted, and in every scenario's live run. The outposts and the listener then record, with each of Verbatim's reads, the application's answers, and the events they hear, so that a world answers what Verbatim asked in that run.
+- It covers as much as possible, up to and including the Windows API calls Verbatim makes and their answers where that is feasible, so that a bug such as a COM threading bug can be debugged from the replay without making it happen again (Dickson, 2026-12-09).
+- The scenario's steps (key presses, typed text, UI Automation's invoke, launching and closing) are driven as the end-to-end harness drives them.
+- It reuses `verbatim-event-record`'s MSAA and UI Automation hooks and JSON Lines writer, moved into the readers; that tool's command line becomes this recorder's (Dickson, 2026-11-28). Whether the `verbatim-capture` crate is deleted or reused is decided when this recording is built (Dickson, 2026-12-09).
 - It writes raw calls and raw variants, with Verbatim's parse applied only at replay, so a platform-layer misreading (such as a missing property read as false, 9e517cad) is caught in replay rather than baked into the world.
 - Its cost per event inside a real application is measured at the worst case, a terminal flood and a busy web page, before it stays on in live runs.
-- Snapshot policy. The recorder listens and reads as NVDA does, so that it adds as little as it can to the application threads NVDA waits on, and it names no program: every recording rule applies to every program, since per-program special cases make recordings unpredictable and grow without end, and the recorder may delay any of NVDA's speech by at most 1 s against a run without it (Dickson, 2026-12-09). NVDA's own lists of window classes are not program exceptions: the recorder may copy them to read what NVDA reads for each window, as Verbatim's port of them chooses (Dickson, 2026-12-09). At each round of events:
-  - It hears NVDA's UI Automation registrations: the focus, NVDA's global group on the desktop's element, and NVDA's local group on the focused element and its ancestors, moved as the focus moves, with text changes for every focus. Every `WinEvent` is hooked.
-  - Each sender with its children, its raw-view ancestors to the first one already read, and the nearest ancestor's children, which are its siblings.
-  - Only in a round with a focus or foreground event: the focused element with its children and ancestors, the foreground and focused windows' elements without their children, and the MSAA client and window objects of the windows above the focus.
-  - The children of each dialog in the focus's chain, by its own `IsDialog`, and below them those NVDA's dialog text descends into, with the texts it reads. No other window's children.
-  - The targets of the sender's and the focus's relations: every property whose value is an element (Dickson, 2026-12-03). MSAA's and IAccessible2's relations are not read.
-  - The MSAA object of each `WinEvent` NVDA hooks, of a window that is neither hung nor gone, but for a destroy and a location change or hide of anything but the caret: with its focused object, children, siblings on two levels and ancestors in a window with no UI Automation provider of its own, and in a window with one only the caret's, alone.
-  - On a terminal, the visible range and the formatting runs, colours included, at each change, read by the recorder itself, since NVDA asks for colours only with colour reporting on (Dickson, 2026-12-03).
-  - The focused field's caret and text sampled at least as often as either reader polls, not only at events: every 5 ms while a step runs and no key is held, Verbatim's console poll being the faster of the two (Dickson, 2026-12-03).
-  - The window facts of every window named, and of the foreground and focused windows.
-  - The window messages NVDA sends the focused control, chosen by its class, `Edit` or `SysListView32`, since those messages are a protocol only those classes answer: a fact of Windows, not a program exception (Dickson, 2026-12-07).
-  - In a step that holds a key, nothing is read until the step ends: each event is written with what came with it, and what the step's events named is read at the end as one round, dated from that read's start (Dickson, 2026-12-05).
-
-  A world answers only what was recorded. Every other read is a miss: logged and never defaulted. "None" is itself a recorded fact: a list of children, relations or attributes is recorded with whether it is complete, and a read of a list not recorded complete is a miss, never an empty answer, since a hand-built world that answered missing children as none gave the Run dialog a wrong description with no miss reported.
-
-  A miss fails its step; it never excludes it:
-  - A miss by Verbatim on a step NVDA read without one is a Verbatim failure when the read is one the recording policy covers: the elements and objects it reads, each with the properties the recorder reads (`READ` and `RELATIONS` in `crates/verbatim-capture/src/names.rs`). A Verbatim read outside the policy, such as a deeper walk, is a world failure: the policy widens and the world is re-recorded before the step is judged.
-  - A miss by NVDA, or by both, is a world failure: the world is not admitted to the corpus until the policy widens and it is re-recorded.
-  - On a world from NVDA's run, the first case is the main check. A Verbatim miss that remains after one widening and re-recording keeps a world from Verbatim's live run for that step (Dickson, 2026-12-03).
-  - A miss on a new recording blocks the commit of the feature it records until the world is admitted (Claude, 2026-12-03).
+- A world answers only what was recorded. Every other read is a miss: logged and never defaulted. "None" is itself a recorded fact: a list of children, relations or attributes is recorded with whether it is complete, and a read of a list not recorded complete is a miss, never an empty answer, since a hand-built world that answered missing children as none gave the Run dialog a wrong description with no miss reported.
+- A miss fails its step; it never excludes it. Since the world is Verbatim's own, a miss means Verbatim's code now asks what its recorded run did not, and the scenario is recorded again live. A miss on a new recording blocks the commit of the feature it records until the world is recorded again (Claude, 2026-12-03).
 - Format: JSON Lines with a versioned header. `crates/verbatim-world/src/format.rs` defines each line kind, with the details this list leaves open (Claude, 2026-12-04). Line kinds:
   - `header`: the format version, Windows build, display version and update build revision, UI Automation core version, recorder commit, the high-resolution clock's frequency, the DPI and monitor rectangles, the keyboard layout and sticky-keys setting, the locale with its time and date formats, and the recording machine's ids for custom UI Automation properties and annotation types by GUID.
-  - `process { t, pid, created, image, identity, event: start | exit }`, with `helper: registered | absent` (whether NVDA's in-process helper loaded and registered there, which decides typed-character source and UI Automation against object model in Word, Excel and Chromium; declared per world from the live NVDA capture's log, since a recorder with no screen reader cannot observe it), the product name and version and the architecture.
+  - `process { t, pid, created, image, identity, event: start | exit }`, with `helper: registered | absent` (whether NVDA's in-process helper loaded and registered there, which decides typed-character source and UI Automation against object model in Word, Excel and Chromium), the product name and version and the architecture.
   - `window { t, hwnd, class, text, style, exstyle, parent, owner, pid, tid, visible, enabled, rect, hung, uia_server_side, ghost }`, emitted at creation and at each change WinEvents report.
   - `foreground { t, hwnd, gui_thread: { active, focus, capture, caret, menu_owner, flags } }`.
   - `desktop { t, input_desktop, locked }`.
-  - `element { t0, t1, id, runtime_id, view: { control, content }, raw_parent, raw_children, props: { Name: { plain, ex, remote }, ... }, patterns: { Text: supported | not, ... } }`. `t0` and `t1` bound the read. `plain` is `GetCurrentPropertyValue`; `ex` is `GetCurrentPropertyValueEx` with ignore-default set, which records UI Automation's not-supported value; `remote` is the value a remote program read, recorded only where calibration found it differs from `plain`, so each access path is served its own value. The property set is a fixed list: the properties headless NVDA and Verbatim's replay were traced reading, with every element-valued property, and every MSAA field; any other read is a miss, and a replay's miss is what adds a property (Dickson, 2026-12-05). An event's sender comes with NVDA's base cache, the window's handle, the dialog and toggle states, and what Verbatim's replay reads of a sender, and the header's defaults are of those only.
+  - `element { t0, t1, id, runtime_id, view: { control, content }, raw_parent, raw_children, props: { Name: { plain, ex, remote }, ... }, patterns: { Text: supported | not, ... } }`. `t0` and `t1` bound the read. `plain` is `GetCurrentPropertyValue`; `ex` is `GetCurrentPropertyValueEx` with ignore-default set, which records UI Automation's not-supported value; `remote` is the value a remote program read, recorded only where calibration found it differs from `plain`, so each access path is served its own value. The property set is a fixed list, `READ` and `RELATIONS` in `crates/verbatim-capture/src/names.rs`, with every MSAA field; any other read is a miss, and a replay's miss is what adds a property (Dickson, 2026-12-05). An event's sender comes with NVDA's base cache, the window's handle, the dialog and toggle states, and what Verbatim's replay reads of a sender, and the header's defaults are of those only.
   - `gone { t, id }`: an element that answered "not available" when read again.
   - `msaa { t0, t1, hwnd, obj, child, role, states, name, value, description, default_action, location, parent, children }`, and from the browse phase the IAccessible2 interfaces.
-  - `text { t, element, model, content, runs, selection, visible, boundaries }`: a text model per element and step, by model (UI Automation's text pattern, IAccessibleText, the edit control, the text object model): the full text, attribute runs for every attribute either reader asks, the selection after each key, the visible range as offsets into the text, and the provider's word and line boundaries and end-of-text rule as boundary lists or a named rule. A world records the provider's behaviour, never what NVDA expects, since unit answers are provider-specific (the console host before its formatted API level is end-inclusive; Windows Terminal's paragraph spans the buffer). A provider rule the model lacks is a miss.
+  - `text { t, element, model, content, runs, selection, visible, boundaries }`: a text model per element and step, by model (UI Automation's text pattern, IAccessibleText, the edit control, the text object model): the full text, attribute runs for every attribute the reader asks, the selection after each key, the visible range as offsets into the text, and the provider's word and line boundaries and end-of-text rule as boundary lists or a named rule. A world records the provider's behaviour, never what a reader expects, since unit answers are provider-specific (the console host before its formatted API level is end-inclusive; Windows Terminal's paragraph spans the buffer). A provider rule the model lacks is a miss.
   - `message { t, hwnd, msg, wparam, lparam, answer, buffer }`: window messages a reader sends with their answers, including those that need cross-process memory (`EM_*`, `TVM_*`, the list view's `LVM_*` fallback).
-  - `event { t, kind, sender, cached }`, with each event's arrival time and sender runtime id. The kind is the UI Automation event id, or a property id and its value, or the WinEvent with its window, object, child, thread and time. The recorder registers for NVDA's events, so a world holds those and text changes, and replay filters delivery by each reader's own registrations.
+  - `event { t, kind, sender, cached }`, with each event's arrival time and sender runtime id. The kind is the UI Automation event id, or a property id and its value, or the WinEvent with its window, object, child, thread and time. A world holds the events the readers' registrations heard.
   - `key { t, vk, scan, flags, injected, chars, toggled }`. `chars` is what `ToUnicodeEx` gives under the recorded layout, and `toggled` the lock key's state after it. Key injection times are recorded, with the caret's change time and its caret event's time separately.
-  - `step { t, n, part, action, target, until }`, `end { t, n, evidence_t, handled_t }` and `reader { t, reader, event }`: the scenario's markers ([scenarios.md](scenarios.md), "The recording's markers"); and `resumed { t, n }`, when the recorder's read at the end of a step that held a key began. An application key is delivered to the application in the recording, and the world changes that follow it until the next step are its recorded reaction. A reader gesture is not sent to the application, since both screen readers consume it.
+  - `step { t, n, part, action, target, until }`, `end { t, n, evidence_t, handled_t }` and `reader { t, reader, event }`: the scenario's markers ([scenarios.md](scenarios.md), "The recording's markers"); and `resumed { t, n }`, when the read at the end of a step that held a key began. An application key is delivered to the application in the recording, and the world changes that follow it until the next step are its recorded reaction. A reader gesture is not sent to the application, since the screen reader consumes it.
   - `clipboard { t, text }` at each change.
   - The application's UI thread stopping and resuming, calls that blocked, and `GetGUIThreadInfo` answers.
-- The test corpus (world captures, trace dumps kept as permanent replay tests, and NVDA captures) stays readable: every format change ships a one-way converter, run once over the stored corpus, and the upgraded files are committed. A CI check loads every stored recording with the current format. The code reads only the current format; ad-hoc dumps carry no compatibility (Dickson, 2026-11-28).
+- The test corpus (world captures and trace dumps kept as permanent replay tests) stays readable: every format change ships a one-way converter, run once over the stored corpus, and the upgraded files are committed. A CI check loads every stored recording with the current format. The code reads only the current format; ad-hoc dumps carry no compatibility (Dickson, 2026-11-28).
 - Limits:
   - A value that holds for less time than one read is lost. So when a reader takes a second action before the first one's event, as in fast typing, a read between the two can get the value from before the first, with no miss logged (Claude, 2026-12-04). No replay covers those races, since worlds come only from recordings; only a live run shows them.
-  - An application can behave differently with a UI Automation client present. In Verbatim's live run its readers are the capture's client, as they are in use; beside NVDA the recorder is a second client, so NVDA's reference runs under a load users do not have. The skeleton's disturbance experiment measures whether NVDA's speech changes with it.
-  - The recorder delays NVDA beside it, since a separate client that hears NVDA's events cannot do less. A recording passes when NVDA's speech is equal to a run without the recorder and each utterance NVDA speaks at time t without it is spoken no later than t plus 1 s beside it (Dickson, 2026-12-09); the light recorder passes (`experiments/nvda-beside-the-recorder/readme.md`).
-  - NVDA's class lists are program exceptions and are not copied (Dickson, 2026-12-07): the recorder asks for text changes of every focus where NVDA asks of four classes, reads MSAA objects by the window's provider where NVDA decides by its lists of good and bad UI Automation classes, so a replay misses in a window of NVDA's bad classes that has a provider, reads the shows of every window with no provider where NVDA takes six classes, and makes a dialog only by `IsDialog`, where NVDA also makes dialogs of six window classes.
-  - The local group reaches a new focus only after the round that reads it, and in a held step only at the step's end, so an event of the new focus in that gap is not recorded, and an absent event is no miss to either reader.
-  - In a step that holds a key, what a reader asks of a sender beyond its event's cache, and of anything the step's events changed, is a miss until the step ends.
-  - Reads come after the event by the capture's latency, and the world serves, of the reads begun by simulated time t, the one that ended last, so that a reader reacting to an event reads what the recorder read for it and an overlapping read never brings an older value back. A read that spans an action this reader has not taken may hold the action's result, so it does not count yet and the read before it answers, unless the thing read raised an event after that earlier read began, which makes it a miss (Claude, 2026-12-04).
+  - Reads come after the event by the capture's latency, and the world serves, of the reads begun by simulated time t, the one that ended last, so that a reader reacting to an event reads what was recorded for it and an overlapping read never brings an older value back. A read that spans an action this reader has not taken may hold the action's result, so it does not count yet and the read before it answers, unless the thing read raised an event after that earlier read began, which makes it a miss (Claude, 2026-12-04).
 
 ### The replayed Windows
 
-- One world server, written once in Rust, platform-neutral, with a C interface. Scenario replay links it. The NVDA harness loads it with `ctypes`, and its stand-in COM objects become thin shells over it.
+- One world server, written once in Rust, platform-neutral, with a C interface. Scenario replay links it.
   - The semantics are written once: plain and ignore-default reads, cached against current, views, conditions, and the window functions.
-  - A conformance test runs both sides' calls over a fixed world and requires equal answers.
+  - A conformance test runs the same calls through Rust and through the C interface over a fixed world and requires equal answers.
 - Reactions to a reader's own actions. A world capture holds the reaction to an action only for the action taken at that time during the capture: Verbatim's own action (setting focus, invoking, moving the caret, selecting), or a scripted reader-action step.
   - At replay, the reaction is released only when the reader is observed to make the same action: the same kind, on the same target, within the step and before the recorded reaction's first event in simulated time. A reader that does not act, acts on another target or kind, or acts outside that window fails the step.
   - An action at another time or of another kind needs a re-recording. A stated model is allowed only for a reaction on the list below, each rule naming the recording that shows it.
   - The model list has one entry: forcing the foreground after a popup, which Verbatim's port of NVDA's postPopup does (commit d6012933). Its rule: the foreground moves, then `EVENT_SYSTEM_FOREGROUND`, then the window's focus event.
-  - The features whose worlds need this, for both readers: say-all (the caret moved line by line), moving the caret to the review position and the review following the caret, Activate, moving focus to the navigator, the shell list's click, and select-then-copy. Say-all's window depends on the speech duration model, so its worlds also pin that model.
-
-### NVDA headless
-
-The base is the oracle experiments' `boot.py`, `standins.py` and `run.py`, which run NVDA's own `UIAHandler`, `eventHandler`, `api`, NVDA objects and speech code on stand-in COM objects through real vtables; the experiments' results are in [their readme](../../../experiments/nvda-oracle/readme.md). The pinned NVDA is submodule commit 732d1ce2; the installed NVDA at `C:\Program Files\NVDA` is the same commit and holds the native libraries and generated data the source tree lacks. The harness loads NVDA's GPL binaries in its own process, so it is a GPL-tier test tool, outside the product, and x64 only where it does (Dickson, 2026-11-28).
-
-#### NVDA by replay class
-
-Each inventory classed every module in its area, by the class that blocks it. Lines are approximate; native lines are counted apart.
-
-| Area (inventory) | R1 as is | R2 stand-in | R3 clock or threads | R4 Windows reacts | R5 native or in-process | R6 not needed |
-|---|---|---|---|---|---|---|
-| Core, input, Windows bindings, config, the rest (`core.md`) | 23,500 | 11,100 | 800 | 550 | 6,600 | 48,300 |
-| Handlers: UI Automation, MSAA, Java (`handlers.md`) | 2,190 | 2,680 | 250 | 29, plus 436 native | 4,880, plus 1,122 native | 1,510, plus 389 native |
-| NVDA objects, app modules, control types (`objects.md`) | 5,157 | 17,797 | 3,388 | 2,051 | 9,910 | 257 |
-| Speech, synthesizers, symbols, braille, vision (`speech.md`) | 13,980 | 55 | 2,851 | parts only | 3,190 | 18,030 |
-| Text, editing, review, terminals, documents (`text.md`) | 4,200 | 6,000 | 1,500 | none alone | 2,700, plus 4,200 native | 2,150 |
-| Total | about 49,000 | about 37,600 | about 8,800 | about 2,600 | about 27,300 | about 70,200 |
-
-The totals count at least 7,200 lines twice (NVDA has 188,358 Python lines), so read them as shares. R1 is most of what Verbatim's built features need. R2 is where the work is: MSAA and IAccessible2 objects, UI Automation's text pattern and other patterns, window messages with cross-process memory, and the window and keyboard functions. R3 is small in lines but on every path: NVDA's pump and `core.callLater`, the caret watch, the speech manager, say-all, the watchdog. R4 is the key reaching the application inside NVDA's polls, and NVDA's own `setFocus`, clicks and cursor moves.
-
-#### Harness rules
-
-Each closes a way a harness silently changes NVDA's speech, found by the inventories in the experiments' harness.
-
-1. No stand-in silently accepts a call. Stubs whose every attribute is a `MagicMock` lose speech without an error: `core.callLater` through `wx.CallLater` drops every delayed call (the lock key's report 30 ms after Caps Lock, the virtual desktop's name, `ui.delayedMessage`, MSAA's fake focus and desktop check, the mouse shape's timer), and `gui.blockAction.when` turns 50 global commands into no-ops. The real `gui/blockAction.py` loads with a stand-in for `gui.message.isModalMessageBoxActive`.
-2. Stand-ins are strict: any attribute or call not implemented raises, and a raise is a miss, which fails its step and names the stand-in to widen. `wx`, `gui`, `braille` and the stubbed `comInterfaces` modules work as `winUser` does.
-3. Pure helpers pass through. A function whose answer depends only on its arguments runs for real, so replacement is by "reads the world", never by module: `winUser`'s arithmetic, and nvdaHelperLocal's string functions (`calculateCharacterBoundaries`, `calculateCharacterOffsets`, `calculateWordOffsets`) from the installed lib.
-4. Nothing reaches the live machine for a fact of the world. Every pass-through is listed and checked, and a no-leak check fails a run in which NVDA opens a process, reads a window or calls a system function not in the world or on the pass-through list:
-   - `eventHandler.shouldAcceptEvent` calls `winBindings.user32.GetWindowLong` directly (557 to 562), so it needs a `user32` stand-in reading the world's `exstyle`.
-   - `user32.OpenInputDesktop` comes from the world's `desktop` line.
-   - `appModuleHandler` binds `_getWindowThreadProcessID`, `_findTopLevelWindow` and `_getProcessHandleFromHwnd` at import, so they are replaced on that module.
-   - `winVersion.getWinVer` is pinned to the world's header, since it gates remote operations, selective registration, virtual desktop names and Word's UI Automation.
-   - Custom UI Automation property and annotation ids come from the world's GUID table.
-5. NVDA's full pump, in its order: the touch handler, `JABHandler.pumpAll`, `IAccessibleHandler.pumpAll`, `queueHandler.pumpAll`, `mouseHandler.pumpAll`, `braille.pumpAll`, `vision.pumpAll`, `winAPI.sessionTracking.pumpAll`, then `AutoPropertyObject.invalidateCaches` (`core.py` 1015 to 1048). An immediate pump cancels a pending delayed one; a delayed pump waits `PUMP_MAX_DELAY`, 10 ms; a pump requested during a pump runs again; `flushQueue` runs what was queued when it started and at most one more item (`queueHandler.py` 61 to 63). `CorePump` is taken from `core.main` unchanged.
-6. One simulated clock behind every timer: `time.time`, `perf_counter` and `sleep` in each module's namespace, `wx.CallLater`, `wx.CallAfter`, `wx.Timer`, `wx.Yield`, `threading.Timer`, `gui.NonReEntrantTimer` and so `core.callLater`, and the bound names (`watchdog._timer`, `keyboardHandler.time`, `scriptHandler.time`). Not reachable, and so a miss if NVDA's speech path reaches them: `datetime.now`, real-time lock and `Condition` waits with a timeout, and native clocks.
-7. Thread order is part of the world. Every producer onto NVDA's event queue enqueues at a declared point between pumps: UI Automation's thread, the keyboard hook thread, NVDAHelper's RPC threads, the MSAA win-event path and the limiter's flusher. Real OS threads run under a baton scheduler, in recorded or seeded order. `isPendingEvents` counts at that point, and `api.processPendingEvents` delivers the world events whose time has come during the script's wait.
-8. Capture where NVDA's speech is whole:
-   - Requested speech at `speech.extensions.pre_speech`, with a named handler kept alive by the harness, since extension points hold handlers weakly. It sees every sequence after the language filter, say-all included, with its priority, symbol level and commands.
-   - Delivered speech at `synthDriverHandler.pre_synthSpeak`, plus the stand-in synthesizer's `cancel()` calls and the index marks it reports. What a user hears is each delivered utterance up to the last index reported before a cancel.
-   - Sounds by deciders on `tones.decide_beep` and `nvwave.decide_playWaveFile` that return false.
-   - `pre_speechQueued` only for comparing with the captures of 2026-11-20, recorded with eSpeak NG's command set (Claude, 2026-11-28).
-9. A stand-in synthesizer that carries the real one's facts: its `name`, its voice's language and `availableLanguages`, `supportedCommands` and `supportedNotifications`, and index reports at simulated times from a duration model per utterance; optionally OneCore's skipping of indexes with no text between. Without them, spelling queued "(not supported)", capital pitch went, and the speech manager stalled after the first utterance.
-10. NVDA's data as installed: `cldr.dic` from the installed `locale\en`, `builtin.dic`, the capture's `nvda.ini` and profiles pinned per world, the generated `IAccessible2Lib` built with `midl` from the IDL at the pinned commit, and Python 3.13, whose pyc magic number matches the install.
-11. The native UI Automation event limiter is on, as NVDA's default (`enhancedEventProcessing`, `configSpec.py` 310). The real DLL is the oracle, driven deterministically by gating its flusher; the 32-line model is only a cross-check, and the saved run where the two disagree (`out_rl.txt`) is rerun, with the fixed `GetRuntimeId` stand-in, before either is trusted (Dickson, 2026-11-28).
-    - The gate: each batch starts with a primer event that the harness's inner handler holds, which keeps the flusher inside its first call while the batch's events are added; the harness swallows the primer's delivery (`rateLimitedEventHandler.cpp` 37, 56 to 59, 90 to 97).
-    - Plausible boundaries: a boundary may fall between two events only if the gap between their recorded arrival times is no shorter than the shortest measured run of NVDA's handler for the batch before it, and a batch can hold an event only if it arrived before that batch's flush could have started. The handler times come from a one-time desktop measurement, stored with its machine and re-taken on a runner change.
-    - The native limiter keeps the oldest of two duplicates (`rateLimitedEventHandler.cpp` 46 to 50). Verbatim's listener keeps the newer: a ruled difference (Dickson, 2026-11-28, commit deaf7553, `docs/parity/backends.md`), cited on each step where it applies.
-12. Live reads are answered as of each read, at the simulated time of the read: `CurrentHasKeyboardFocus` in the duplicate rule and `shouldAllowUIAFocusEvent`, `GetFocusedElement` on UI Automation's thread, `GetForegroundWindow` in foreground handling and the two-cycle foreground defer.
-13. NVDA's event registrations filter delivery. On Windows 11 22H2 and later selective registration is the default, so the stand-in delivers only what NVDA's registrations admit.
-14. The key reaches the application inside NVDA's polls. Keys are injected at `keyboardHandler.internal_keyDownEvent` and `internal_keyUpEvent`; their return value says whether the key reaches the application. A passed application key releases its recorded reaction at its recorded delays, so `editableText._hasCaretMoved`'s poll sees the caret move, the event or the timeout as NVDA would. A key NVDA passes that the recording did not deliver, or the reverse, is a miss for the rest of the world.
-15. Typed characters come from where NVDA takes them: with the in-process helper absent, from `ToUnicodeEx` on the hook thread, answered from the key line's `chars`; with it registered, from `nvdaControllerInternal_typedCharacterNotify`, called with the same characters at the recorded point; consoles by their own rule. The world's `helper` fact chooses (`keyboardHandler.shouldUseToUnicodeEx`, 178 to 202). A process that has the helper registers through NVDA's own callback at its first focus or foreground WinEvent, which is what loads the helper live. Anything else NVDA asks of the helper, such as drawn text or a browser's IAccessible2, is a miss that names it (Claude, 2026-12-04).
-16. Known limit: MSAA's `liveNVDAObjectTable` is a weak dictionary whose hits depend on when objects are collected, deterministic within a replay but not guaranteed to match live NVDA.
-
-Stand-ins keep the rules the browser run exposed: `QueryService` answers only the browser's three services; the world keeps objects alive; the document's parent is the window's system object; text length is -1; and the display attribute decides line breaks.
-
-Event injection stays at NVDA's own entry points: `HandleFocusChangedEvent` (874), `HandleAutomationEvent` (757), `HandlePropertyChangedEvent` (960), `HandleNotificationEvent` (1063), and `winEventCallback` (`IAccessibleHandler/internalWinEventHandler.py` 69). Patches to a copy of NVDA, outside `nvda/`, are made only where load time cannot reach, and the copy is checked against the existing live captures: every world that has a live NVDA capture must give the capture's speech, or the copy fails (the copy check).
-
-Outputs: the requested and delivered speech streams and sounds above, and decision log lines from wrapped decision points, which are a table, one file, from an NVDA function and outcome to a Verbatim decision name (for example `isNativeUIAElement`'s verdict, "Ignoring duplicate focus event", `doPreGainFocus`, the limiter's merges and the MSAA limiter's drops). From the braille phase, braille regions too: the display stand-in with a fixed cell count, captured at `braille.extensions.pre_writeCells`, with braille off in speech-only runs.
-
-#### In-process code, and what stays outside the oracle
-
-NVDA's shipped in-process helper loads into the harness's own process with no injection, so native code runs in the oracle. Each counts as an oracle only once its no-leak check passes (harness rule 4), NVDA reads the recorded world wherever the two readers must read one world (a rebuilt control passes a read-back check that it answers what the recording holds, with fonts and DPI pinned from the world's header, and where NVDA must use this machine's library, such as comctl32 or GDI, the difference is stated in the header), and a world recorded alongside a live NVDA capture gives the capture's speech.
-
-Runs in the oracle, not yet verified:
-
-- Browse buffers (`virtualBuffers`, the native `gecko_ia2` builder) and IAccessible2 live regions, with Python browse mode over them. Chromium in UI Automation mode uses UI Automation browse mode, which the UI Automation oracle covers.
-- List views: a real, hidden comctl32 version 6 `SysListView32` in the test process, rebuilt from everything the recorder reads by `LVM_*` messages (items, subitems, headers, column order, rectangles, states, styles, groups and win events), with NVDA's real `sysListView32` classes and helpers. A virtual list needs the rebuilt control to answer `LVN_GETDISPINFO` from the recording; owner-drawn lists fall back to the display model. Limit: a hidden control is never in the foreground, so focus has to be forced, and list-view worlds cannot judge focus rules until a rebuilt control can be shown in the foreground of a desktop the harness owns.
-- The display model: NVDA's real GDI hooks, installed in the test process only, over real GDI drawing into a hidden window; the replay redraws the recorded runs. The recorder runs hooks inside the recorded application to capture the GDI stream (Dickson, 2026-11-28).
-- The IME: IMM32 through `ime.cpp`'s real message hooks over stand-in IMM32 answers. The recorder runs hooks inside the recorded application (Dickson, 2026-11-28) and records the raw state only: the composition string and cursor, the candidate list with its page and selection, the open and conversion status, the keyboard layout and the IME file. The boundary calls are not recorded, since they are `ime.cpp`'s output (Claude, 2026-11-28). TSF's native code is not run, since it needs a registered text service; its output is the same boundary calls.
-- Classic Word and Excel: `winword.cpp`'s entry points and Excel's `getCellInfos` against stand-in `IDispatch` object models served through `WM_GETOBJECT(OBJID_NATIVEOM)`, fed by a model of recorded Word and Excel facts (word, line and sentence boundaries, `Move` and `EndOf` edge rules at the final paragraph mark, `Information` values, font values over mixed ranges), not a table replaying `Invoke` calls. Recording needs a machine with Office (Dickson, 2026-11-28).
-
-To try the same way: web editors' caret, first and last positions (`nvdaInProcUtils_IA2Text_findContentDescendant`), verified by captures until then.
-
-Outside the oracle:
-
-| Outside | Why | Verified by |
-|---|---|---|
-| Applications' object models other than classic Word's and Excel's helper paths (PowerPoint, Outlook, Visual Studio, Office charts, the text object model's embedded objects) | late-bound `IDispatch` models and event sinks | captures and the desktop suite, until a per-application recorder exists |
-| Touch, braille hardware, NVDA's GUI, Remote Access, the magnifier | not heard, or not yet in Verbatim's features | not verified (R6) |
-| The Java Access Bridge | not yet in Verbatim's features | brought into the replay later ("Coverage of the accessibility APIs") |
+  - The features whose worlds need this: say-all (the caret moved line by line), moving the caret to the review position and the review following the caret, Activate, moving focus to the navigator, the shell list's click, and select-then-copy. Say-all's window depends on the speech duration model, so its worlds also pin that model.
 
 #### Coverage of the accessibility APIs
 
-(Dickson, 2026-11-28) The replay covers MSAA, IAccessible2, UI Automation both classic and through remote operations, and later the Java Access Bridge, for Verbatim's replay and the NVDA oracle alike. Each is recorded once and served by the one world server to both.
+(Dickson, 2026-11-28) The replay covers MSAA, IAccessible2, UI Automation both classic and through remote operations, and later the Java Access Bridge. Each is recorded once and served by the one world server.
 
-| API | Recorded as | Served to Verbatim's replay | Served to NVDA |
-|---|---|---|---|
-| MSAA | the `msaa` and `window` lines: per window class, text, style, control id, parent, process, thread, whether a UI Automation provider is present, and the window and client objects' role, name, value, description, state bits, shortcut, default action, location and children | through `Platform`'s MSAA calls | the `oleacc` and `IAccessible` stand-ins over the world server |
-| IAccessible2 | per object: roles and states, the full attribute string, locale, text with embedded-object characters and attribute runs, hyperlinks, relations by type, table and cell extents and headers, actions; per window, handle, class and toolkit; events with the changed subtree and inserted live-region text | through `Platform`'s IAccessible2 calls | stand-in IAccessible2 objects with the type library built from the pinned IDL, and NVDA's helper loaded in process for buffers and live regions |
-| UI Automation, classic | the `element`, `text` and `event` lines | through `Platform`'s calls | the comtypes `IUIAutomation6` stand-in over the world server |
-| UI Automation, remote operations | the same world: a program's result is computed against the replay, never recorded | the ordinary-call path at one simulated instant per program | NVDA's own remote paths (Word, browse-mode headings) through NVDA's local executor |
-| Java Access Bridge (later) | a Java recorder capturing the accessible-context tree (each context's role, states, name, description, text and its attributes, table and relation data, key bindings and actions) and the bridge's events | through `Platform`'s Java calls | stand-ins at the boundary where `JABHandler` calls `windowsaccessbridge`'s functions (`_fixBridgeFuncs`, `JABHandler.py` 337 onward), with the bridge's callbacks raised from its events |
+| API | Recorded as | Served to Verbatim's replay |
+|---|---|---|
+| MSAA | the `msaa` and `window` lines: per window class, text, style, control id, parent, process, thread, whether a UI Automation provider is present, and the window and client objects' role, name, value, description, state bits, shortcut, default action, location and children | through `Platform`'s MSAA calls |
+| IAccessible2 | per object: roles and states, the full attribute string, locale, text with embedded-object characters and attribute runs, hyperlinks, relations by type, table and cell extents and headers, actions; per window, handle, class and toolkit; events with the changed subtree and inserted live-region text | through `Platform`'s IAccessible2 calls |
+| UI Automation, classic | the `element`, `text` and `event` lines | through `Platform`'s calls |
+| UI Automation, remote operations | the same world: a program's result is computed against the replay, never recorded | the ordinary-call path at one simulated instant per program |
+| Java Access Bridge (later) | the accessible-context tree (each context's role, states, name, description, text and its attributes, table and relation data, key bindings and actions) and the bridge's events | through `Platform`'s Java calls |
 
 #### Remote operations in the replay
 
@@ -846,63 +735,48 @@ Outside the oracle:
 - The contract suite, the real-API matrix's remote-program column, proves that path: every kind of program Verbatim's builder (`verbatim-uia-rops`) produces runs on a desktop against the real UI Automation core and real providers, in mockapp and real applications, and each result is checked against the same reads made by ordinary calls on the same element at once.
 - A kind of program, defined from the builder (`crates/verbatim-uia-rops/src/batch/mod.rs` 9 to 28; `batch/program.rs`, `LIMIT` 10,000): each fusable step's emitter alone; each pair of emitters the builder can fuse in one program, in each order; each way a program ends (after an act such as `Select`, after a walk down the tree, and at a split where the emitters' declared worst cases would pass the 10,000-instruction limit, for every emitter whose worst case can reach it); and each case of the fallback rule that reruns steps by calls after a program.
 - A build check fails when the builder's emitter table allows a kind with no case in the suite, so a new kind of program cannot reach the product without its proof. The limit's worst case runs and is measured in the suite. A difference between a program and its ordinary calls becomes a fix to the ordinary-call path or the builder, or an entry in `books/dev/src/reference/uia-bugs.md` with the recorder taught to capture it.
-- A program answers from the world only within the recording policy: one that walks further than the policy's elements misses, and the policy widens. The recorder uses remote operations itself only for facts only an extension reveals, such as Word's sentence boundaries through Word's extension, stored as boundaries, and it may snapshot the tree in remote batches for speed.
 - Calibration: each real application is recorded both by classic calls and by remote programs. A disagreement becomes that application's recorded behaviour, stored as the property's `remote` value, or a known provider quirk in `books/dev/src/reference/uia-bugs.md`.
-- NVDA reads by classic calls and Verbatim by remote programs over the same world, so they can differ for a real reason: a remote program reads a snapshot, while NVDA's sequential reads can see a value change partway. These are judged as snapshot differences ("Comparison").
-- NVDA's own remote paths change speech only in Word (sentence movement, a heading's collapsed state, page numbers) and in UI Automation browse mode's heading navigation, so the classic path is a sound oracle outside them. They run in the replay through NVDA's local executor, with Word's extension instructions implemented there against a text model.
 
 #### Math
 
-NVDA takes MathML from the object (Chromium's IA2 `math` attribute or `ISimpleDOMNode`'s data, Word over UI Automation's `word_mathml` property, classic Word through MathType's own DLL) and hands it to MathCAT, a native library whose output depends only on the MathML and its preferences. So the recorder captures the MathML, and for classic Word the MathType equation data or its converted MathML. MathCAT runs as it is in the oracle, math navigation included, and Verbatim's math is compared against it on the same recorded MathML (Dickson, 2026-11-28).
+NVDA takes MathML from the object (Chromium's IA2 `math` attribute or `ISimpleDOMNode`'s data, Word over UI Automation's `word_mathml` property, classic Word through MathType's own DLL) and hands it to MathCAT, a native library whose output depends only on the MathML and its preferences. So the recorder captures the MathML, and for classic Word the MathType equation data or its converted MathML, and Verbatim's math replays from it (Dickson, 2026-11-28).
 
 ### Verbatim over a world
 
-The same world, served through `Platform` to the listener's and the outposts' executors. Every process's reducer runs in one thread, in the replay's own loop, and Core's `Say` effects and decision log are collected. Invariant runs use any fault profile. Comparison runs use faults that both screen readers can meet in the same way, as world changes rather than process faults: event delays, elements gone between calls, hangs, and floods. A reader's calls take 5 ms (Claude, 2026-12-05). Limit: a defect that exists only because Verbatim reads later than NVDA would is judged only by the invariants and the desktop suite, since the world holds one snapshot per sampling.
+The same world, served through `Platform` to the listener's and the outposts' executors. Every process's reducer runs in one thread, in the replay's own loop, and Core's `Say` effects and decision log are collected. A reader's calls take 5 ms (Claude, 2026-12-05). Limit: a defect that exists only because Verbatim reads later than NVDA would is judged only by the invariants and the desktop suite, since the world holds one snapshot per sampling.
 
 ### Comparison
 
-- The unit is a world step: a recorded step, or an event burst between two steps. For each step, the sequence of spoken strings, each with whether it cut speech, is compared. The decision logs are compared as multisets of fingerprints.
-- Two streams are compared: Verbatim's `Say` effects against NVDA's requested speech, and the speech reducer's output, with its cancels, against NVDA's delivered speech.
+- The unit is a step. For each step, the sequence of spoken strings, each with whether it cut speech, is compared with live NVDA's speech in that step.
 - Verbatim's snapshot is checked exactly, on any host, Linux included, since it needs no NVDA. Where the snapshot differs from NVDA's speech on a step, the step cites its parity entry, which is pending until Dickson rules; a ruled systematic difference, such as the limiter's keep-newer coalescing, is cited on each step where it applies. No separate allowlist exists.
-- Where NVDA's output depends on thread order or batch boundaries, headless NVDA is run over the orders and plausible boundaries the harness enumerates at that point, under NVDA's real constants, so every member of its outcome set is reachable in a real NVDA. The terminal's `LiveText` showed why: with no stabilising delay, 8 of 13 orders said "42" and 5 were silent, while at the console's real 0.03 s all 13 said "42".
-- Verbatim is deterministic for a given event order and gives one output (Dickson, 2026-11-28). Where NVDA's set has several outcomes, an outcome rule decides which Verbatim gives: a general predicate tied to a ruling, applying to any world, such as "where NVDA's outcomes are silence and a text, Verbatim gives the text". It names the decision it applies to, the shape of NVDA's set it matches, the outcome Verbatim must give, and its ruling. Its form is open ("Open").
+- Verbatim is deterministic for a given event order and gives one output (Dickson, 2026-11-28). Where NVDA's source shows that a step can end in several outcomes, an outcome rule decides which Verbatim gives: a general predicate tied to a ruling, applying to any world, such as "where NVDA's outcomes are silence and a text, Verbatim gives the text". It names the decision it applies to, the shape of NVDA's set it matches, the outcome Verbatim must give, and its ruling. Its form is open ("Open").
   - Per-step outcome entries are only for one-off cases no rule covers.
-  - Generated worlds are judged by the rules alone. A generated seed whose NVDA set has several outcomes and matches no rule fails as an unruled race and is listed for a ruling.
-  - The check fails if no rule or entry applies, if the chosen outcome is not in NVDA's set, or if Verbatim gives anything else. A change in NVDA's set that keeps the chosen outcome is reported, not failed, since the set depends on the seed budget. So silence passes only where a rule or entry chose it under a ruling.
+  - The check fails if no rule or entry applies, if the chosen outcome is not in NVDA's set, or if Verbatim gives anything else. So silence passes only where a rule or entry chose it under a ruling.
   - Choosing among NVDA's outcomes is a parity decision: matching NVDA needs none, and a new rule or entry is listed in the report and pending until Dickson approves.
-  - The set, and which order gave each member, is in the report. Enumeration is bounded by the seed budget, and a point whose orders exceed it is listed, not sampled silently; a one-member set at a point the harness marks order-dependent is reported with the orders tried.
-- The schedules: NVDA over every thread order and plausible batch boundary the harness enumerates at the step; Verbatim over the recorded arrival order. Verbatim's own order dependence is judged too, by two rules:
+- Verbatim runs over the recorded arrival order. Its own order dependence is judged by two rules:
   - Events from two sources, an outpost's pipe and the listener's, have no common order, as NVDA's UI Automation events, queued from its UI Automation thread (`UIAHandler/__init__.py` 868 and 958), and its MSAA events, flushed on its main thread (`IAccessibleHandler/__init__.py` 1034), have none (Dickson, 2026-12-04). It is a stated limit of the process split: where the explored schedules differ in the order between two sources' messages and give different outcomes, each outcome must be one NVDA's set for the step holds, and the outcome rules judge it, as they judge NVDA's own set. For example, Space toggles a checkbox whose application then moves the focus: its outpost tells "checked" and the listener tells the new focus, and Core reads the two pipes in either order, so Verbatim says "checked" then the new focus, or the new focus alone, since a state change judged after the commit is no longer the focus's. Each passes where NVDA's set holds it, as when NVDA's two events came from its two event sources; an outcome outside NVDA's set fails and is listed in the parity ledger.
   - Every explored schedule that keeps the recorded order between the two sources' events must give the required outcome.
-- Snapshot differences: where Verbatim read by one remote program and NVDA by sequential reads across a world change, the step is judged by running NVDA's sequence against the same world with its reads served at one instant, the instant of Verbatim's program. Verbatim must equal NVDA's outcome there, or a ruling covers the difference as a general rule.
 - Where Verbatim deliberately differs over a whole behaviour, such as the terminal's row memory and flood policy, its reference is a model written by a separate agent from the rulings only, never from the implementation, and checked by invariants and approved transcripts.
-- Headless NVDA needs Python 3.13, comtypes and an NVDA build's `lib` folder on the runners.
-
-### Line coverage and generated inputs
-
-- NVDA runs under `coverage.py` across the corpus. The lines not run, in the NVDA functions each ported item of the roadmap's checklists names and in replay classes R1 to R4 plus the R5 code the harness loads, are the gap list. Each gap is closed by a recording or a generator, or recorded as out of scope. The covered set ratchets: a run that covers fewer of those lines fails.
-- Generated worlds come from a model of real application behaviour, taken from recordings and `books/dev/src/reference/uia-bugs.md`: the order of focus against property events, delays between a change and its event, duplicate, late and second-identity focus events, elements destroyed between calls, flood rates, and hangs. Every generated-world rule cites the recording that shows it, and the report gives the share of steps resting on worlds with no live NVDA capture. The oracle for every generated world is NVDA's own code, never Verbatim's design, and every seed is checked.
 
 ### Three kinds of test
 
 (Dickson, 2026-11-28) The replay uses no real API, so real API behaviour is tested by a kind of test of its own.
 
-- Replay tests: Verbatim's logic, with no desktop, over recordings of real programs, against NVDA's speech ([how to run one](../../porting/verification.md#replaying-a-recording)). They catch logic defects and departures from NVDA's speech. They cannot catch a recording's wrong assumption about a real API.
+- Replay tests: Verbatim's logic, with no desktop, over Verbatim's own recordings of its live runs in real programs, against its snapshot and live NVDA's reference speech ([how to run one](../../porting/verification.md#replaying-a-recording); [ADR 0008](../../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)). They catch logic defects and departures from NVDA's speech. They cannot catch a recording's wrong assumption about a real API.
 - The real-API matrix (Dickson, 2026-12-03): every batch step, read, event and action by UI Automation plain and remote, MSAA, window messages, IAccessible2, the Java bridge and Office's object models, each cell supported, planned or not applicable, with a build check. Its tests exercise Verbatim's `Platform` implementations against real applications and mockapp on a desktop, one targeted call or behaviour per test, with no Verbatim running: returned values, failures, timeouts, defaults, event timing and order, hangs, COM releases, remote programs on the real core against real providers (the contract suite), and application quirks. A difference from what recordings assume becomes a recorder fix or an entry in `books/dev/src/reference/uia-bugs.md`. They run on GitHub's Windows runners as well as locally, under the desktop rules.
 - End-to-end scenarios: the whole of Verbatim on a real desktop with real applications, a full layer. They catch what only a live run shows, such as the title bar served by the MSAA proxy hiding a remote-program import failure (7f7bebb6), UI Automation events arriving before their subscriptions (4008991b), and Windows Terminal's second identity (1db3e261).
 
 The three are tied together:
 
-- Every live run captures its world and is replayed: live Verbatim's speech must equal the replayed Verbatim's speech, and its world must be a known one ("Scenarios and recordings").
-- Headless NVDA on a recorded world must equal live NVDA's speech for the same steps: the copy check.
-- A real-API matrix test that finds an application behaving as no recording assumed adds that behaviour to the recorder or the generator's model.
+- Every live run captures its world and is replayed: live Verbatim's speech must equal the replayed Verbatim's speech ("Scenarios and recordings").
+- A real-API matrix test that finds an application behaving as no recording assumed adds that behaviour to the recorder.
 
 ## The trace
 
 The trace is the first level of the one recorder (Dickson, 2026-11-28):
 
 - Every process's reducer records its own inputs: the messages it received, its workers' completions with the application's answers, callback events, and the times of each. So a real failure replays across all processes together in the simulator.
-- The completions make a dump a partial world: everything Verbatim asked, as the application answered. A trace dump replays Verbatim but cannot be replayed onto NVDA, whose extra reads would be misses; comparing a moment of real use with NVDA needs world capture, the recorder's second level.
+- The completions make a dump a partial world: everything Verbatim asked, as the application answered. A trace dump replays Verbatim; world capture, the recorder's second level, records more of a run ("World capture").
 - The format follows the protocol: the three message kinds, held views, and ids tagged with their generation.
 - Each process's ring is bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19), and keeps a state snapshot per half window, so a dump's window starts at the oldest unfinished entry's checkpoint (async rule 6). A dump never blocks a reducer. It is written on demand from the control plane, or just before a process dies of a panic.
 - A dump takes the processes' common window. Each process's ring is in a section its parent created, as the guardian creates Core's page, so a ring outlives its process with no hand-off and one path reads every ring after a death (Claude, 2026-12-04); the parent maps the reserved space and little of it is committed. A mid-run dump's replay is checked in the simulator.
@@ -990,7 +864,6 @@ Speak the focus's new name when it changes. NVDA's `event_nameChange` speaks the
 A pre-mortem of this design ranked the bug classes its own mechanisms invite. A guard is adopted when it covers a case that realistic use meets, at modest cost (Dickson, 2026-11-28); each adopted guard is written in the section of its mechanism above:
 
 - world capture's raw calls ("World capture");
-- the cited recording for every generated-world rule ("Line coverage and generated inputs");
 - the position accounting table ("Parsing at the boundary");
 - the ticket's drop answering its request and a reference's drop ("Who owns a request", "References and held views");
 - interleaving and the window's liveness invariant ("Whole-run checks");
@@ -1028,7 +901,7 @@ What each later phase adds to the skeleton's mechanisms. The phases' work and or
 
 - Hung calls: a job that never completes, abandoned by Core's `Cancel`. The ghost window is world data that a recording captures.
 - Floods: the listener merges waiting events by the model's table, before their calls are made, as NVDA's UI Automation limiter does (`rateLimitedEventHandler.cpp` 30 to 97, ruled 2026-11-19), and items beyond the window are held there; an outpost does the same for follows. The window over `handled` is the one bound ("Messages", Dickson, 2026-12-04).
-- Verification: a recorded flood at measured rates, against NVDA with its limiter on (harness rule 11).
+- Verification: a recorded flood at measured rates, against live NVDA with its limiter on, as NVDA ships it.
 
 ### The browse phase: the in-process helper and browse mode
 
@@ -1037,7 +910,7 @@ What each later phase adds to the skeleton's mechanisms. The phases' work and or
 - The helper's posted work cannot be withdrawn, so it is a job that may never complete; a stop drops only the answer.
 - A buffer kept in the helper is a helper-held object that Core's document record names, released when the document leaves. A buffer kept in Core is a fact record.
 - A second lane is a second `WorkerSlot` in the outpost.
-- Verification: the recorder captures browser documents as "Coverage of the accessibility APIs" lists, and browse mode's parity is a corpus check against NVDA's own buffer builder in the oracle. Where the reading position lives, the second lane, and the helper's trust boundary are Dickson's, in the browse phase.
+- Verification: the recorder captures browser documents as "Coverage of the accessibility APIs" lists, and browse mode's parity is checked against live NVDA's speech in its scenarios. Where the reading position lives, the second lane, and the helper's trust boundary are Dickson's, in the browse phase.
 
 ### The installation phase: the secure desktop
 
@@ -1054,14 +927,14 @@ What each later phase adds to the skeleton's mechanisms. The phases' work and or
 - An object-model handle is an `Element` with `Backing::ObjectModel { source, id }`, named by a Core record like any other.
 - A named program run whole in the outpost is a step; whether each program is its own step kind, or one `Program(name)` step, is Dickson's, in the office phase.
 - An application's own event source, such as PowerPoint's sink, is a standing request whose registration the reducer re-issues as a job when the worker is replaced.
-- Verification: beyond classic Word's and Excel's helper paths, the object models rest on the desktop suite and captures until each has its own recorder and stand-ins (not estimated).
+- Verification: beyond classic Word's and Excel's helper paths, the object models rest on the desktop suite and captures until each has its own recorder (not estimated).
 
 ### The braille phase
 
 - Braille output is a Core effect, `Show(region)`, to the braille driver's host, a peer launched by Core's shell.
 - The display's state (what is shown and its anchors) is a Core record. The anchors are named by that record while shown, so the held view keeps them until the region is replaced.
 - Display gestures are items of a standing request Core opens on the driver host, so the driver tells nothing unasked.
-- Verification: headless NVDA replaces the `braille` stub with NVDA's braille handler and its no-display driver, and compares regions and cursor position per step.
+- Verification: braille regions and cursor position per step are compared with live NVDA's, as speech is, by a means the braille phase settles.
 
 ### Profiles and the highlight
 
@@ -1103,15 +976,10 @@ Verification tooling, all estimates:
 | World format, server with text models, C interface | 2,700 |
 | The real-API matrix's tests for the slice, with the remote-program contract suite and its build check | 1,500 |
 | World capture's hooks inside recorded applications: GDI, IMM and TSF | 800 |
-| List-view rebuild with its read-back check, and the display model's redraw | 600 |
-| Word and Excel fact models (about 745 lines measured in the experiment) and their recorder | 1,200 |
 | Whole-run checks: the rig's scripted peers, the replay's leak and run-twice checks, the world-change check | 2,500 |
 | Comparison, fingerprints, snapshots and their checks, outcome rules and entries, snapshot rule | 1,300 |
-| NVDA harness in Python for the slice: strict stand-ins, clock and baton scheduler, full pump, synthesizer stand-in, both capture streams, the gated limiter, the no-leak check, registration filter, live reads | 4,400 |
 | xtask checks: sealing, `!Send`, stages, snapshots and coverage | 500 |
-| Total | about 19,500 |
-
-The experiments' own code is the start of the harness line: 11,379 lines of Python across 65 files, with three copies of the stand-ins at about 660 lines each, which merge. The stand-ins beyond the slice, where the R2 class's roughly 37,600 lines of NVDA wait, are not estimated; they grow with the features that need them, and the measurement gate decides how far they are built.
+| Total | about 13,300 |
 
 ## Limits
 
@@ -1119,9 +987,9 @@ The experiments' own code is the start of the harness line: 11,379 lines of Pyth
 - World capture samples an application's state after each event, so a value that changes for less time than one read lasts is lost. No replay covers those races, since worlds come only from recordings; only a live run shows them.
 - NVDA's polls after a key observe the application's reaction to a key NVDA let through. A world can only replay the reaction it recorded, so a key that NVDA blocks but the recording delivered makes the rest of that world diverge; only a live run shows the difference.
 - Remote operations are never run in the replay; the contract suite proves the ordinary-call path against the real core instead. For NVDA they matter only in Word and in browse mode's heading search.
-- Applications' object models beyond classic Word's and Excel's helper paths are outside what the recorder captures. Loading NVDA's in-process helper works only on x64.
+- Applications' object models beyond classic Word's and Excel's helper paths are outside what the recorder captures.
 - A value carried across a wait, read from a monitor or before "run what's pending", is not rejected by the compiler; only the world-change check catches it.
-- Until the rewrite's shells exist, the new code has no end-to-end coverage; Core's rig, the replays and headless NVDA cover it in that period.
+- Until the rewrite's shells exist, the new code has no end-to-end coverage; Core's rig and the replays cover it in that period.
 - Events told by an outpost and by the listener have no common order in Core, as NVDA's UI Automation and MSAA events have none in NVDA; where they race, the outcome is judged against NVDA's set by the outcome rules ("Comparison", Dickson, 2026-12-04).
 - A job can lose an object it has just read, and say nothing, if a newer request for another window of that program gets stuck before the job's next question.
 - What happens between a listener's end and the next one's registration is not heard, such as an alert. Of it, only the programs that closed are told. A permission prompt that closes then still counts as open, until the feature that handles desktop switches asks after each restart (Claude, 2026-12-05).
@@ -1138,9 +1006,9 @@ The experiments' own code is the start of the harness line: 11,379 lines of Pyth
 - When the rewrite is ready for daily use.
 - The terminal model's `owed` field shape (Claude's).
 - The cost of full world capture in live runs, to be measured.
-- The outcome-rule form: general predicates tied to rulings, judging generated worlds, with per-step entries only for one-off cases, and the snapshot-difference rule class. Open by Dickson's choice (2026-11-28), revisited during implementation with worked examples on real cases.
+- The outcome-rule form: general predicates tied to rulings, with per-step entries only for one-off cases, and the snapshot-difference rule class. Open by Dickson's choice (2026-11-28), revisited during implementation with worked examples on real cases.
 - Reference sections generated from the code: not now, revisited later (Dickson, 2026-11-28).
 - An option, not decided: a real-use loop, Dickson's own day-to-day use of Verbatim with the trace always on and world capture switched on when he turns it on, each divergence or defect it finds becoming a recorded world and a permanent replay case.
-- Not yet estimated: the Java recorder and stand-ins.
+- Not yet estimated: the Java recorder.
 - The wait by which a holding call's entry takes the call's `Wants` items and its verdict, a new wait beside `cx.ask` or a call split into one-shot requests (Dickson's, at the extensions phase's design).
 - Call-scoped guest handles for the extensions phase: whether a host's ids live only for one call, so an instance's `Holding` report and its `held` set go (Dickson's, at that phase's design; [extensions-design.md](extensions-design.md), section 6).

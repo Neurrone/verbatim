@@ -1,9 +1,9 @@
 # The NVDA transcript
 
 How to record what NVDA says, so it can be compared with what Verbatim
-says. An expectation comes from NVDA's recordings of a scenario file,
-made twice by `cargo xtask scenario nvda` (below and `CLAUDE.md`, "How
-work is done"). The transcript add-on, its captures and its comparisons
+says. An expectation's reference comes from the live NVDA runs of a
+scenario file, made by `cargo xtask scenario nvda`
+([ADR 0008](../reference/adr/0008-verification-without-recordings-of-nvda.md)). The transcript add-on, its captures and its comparisons
 are exploration tools: they show what NVDA says for keys you choose or
 for a scenario's steps, and are never an expectation's source. Verbatim's
 tests never compare against a transcript, and NVDA never runs in

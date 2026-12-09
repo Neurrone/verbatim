@@ -191,7 +191,7 @@ The module `devenv` (`nvda/source/appModules/devenv.py:1`, `nvda/source/appModul
 ## Exit
 
 - Every item above checked or ruled, and every item of the second set used by at least one ported built-in or add-on, each boundary rule with its test, and the call ledger showing no cost for a module that imports none of them.
-- Each application's NVDA recordings come down once every NVDA item of its module is implemented.
+- Each application's NVDA reference runs come down once every NVDA item of its module is implemented.
 
 ## Progress
 

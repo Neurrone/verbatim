@@ -1,6 +1,6 @@
 # The rewrite's design records
 
-The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, written from 2026-11-28. The two designs are the records; the rest is the evidence behind them. Why each decision was taken is in [ADR 0007](../../../books/dev/src/reference/adr/0007-the-rewrite.md).
+The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, written from 2026-11-28. The two designs are the records; the rest is the evidence behind them. Why each decision was taken is in [ADR 0007](../../../books/dev/src/reference/adr/0007-the-rewrite.md), and for verifying against NVDA in [ADR 0008](../../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md).
 
 ## The designs
 

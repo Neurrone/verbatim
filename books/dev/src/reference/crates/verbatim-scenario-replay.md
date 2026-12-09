@@ -22,9 +22,7 @@ that keeps one for ever would. Each reader is then told what Core holds, as
 Core's next message would tell it (`Reducer::held_view`), and the replay stops
 if the reader keeps any other id.
 
-Nothing is random, so a replay always goes the same way:
-`each_recording_replays_the_same_twice` replays every recording twice and
-compares the traces line by line and the speech. Of the things due
+Nothing is random, so a replay always goes the same way. Of the things due
 together, what is on its way to a process comes first, then Core's wake, then a
 reader's, then the marks and ends of speech, then what the world releases. A message takes no time.
 
@@ -72,6 +70,11 @@ cancelled before that utterance was given, or one dropped before any was given, 
 a focus's expired speech is. An utterance of no request, such as the end of NVDA's
 say-all, times nothing (Claude, 2026-12-06).
 One cut at once takes none.
+
+This timing reads the recorded reader's `say` and `speech` lines, which NVDA's
+recordings held. Under [ADR 0008](../adr/0008-verification-without-recordings-of-nvda.md)
+a recording is of Verbatim's own live run, so where an utterance's length comes
+from is settled when that recording is built.
 
 The recording tells when an utterance began and ended, and nothing between: a mark
 before its words is reached as it starts, one after them as it ends, and one between

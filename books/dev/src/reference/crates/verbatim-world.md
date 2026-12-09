@@ -1,6 +1,6 @@
 # verbatim-world
 
-The world server: it answers accessibility reads from a recorded world at a simulated time. Scenario replay links it, and a harness that runs NVDA headless loads it through its C interface, so both readers meet one implementation of Windows' semantics. It is platform-neutral, holds only original code, and depends on no other Verbatim crate. What it is for is in the rewrite's design ([The replayed Windows](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#the-replayed-windows)).
+The world server: it answers accessibility reads from a recorded world at a simulated time. Scenario replay links it, and its C interface offers the same calls to a program in another language, with a conformance test holding the two to one implementation of Windows' semantics. It is platform-neutral, holds only original code, and depends on no other Verbatim crate. What it is for is in the rewrite's design ([The replayed Windows](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#the-replayed-windows)).
 
 ## The world
 
@@ -61,7 +61,6 @@ Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verba
 - Text is UI Automation's only. Text through IAccessibleText, an edit control or the text object model has no line yet; a window's recorded messages are served.
 - Only elements and MSAA objects have `began`, so an event between the one that caused a read and the read's calls can still make a right answer about text, a window, the foreground, the focus or a message a `stale` miss.
 - When a window gives a new element, the recorder writes the old one's last properties again with a new `began`, so an old answer can look fresh.
-- The `review_word` recordings hold no text lines, since their text box is an edit control, whose text has no line (the first limit above), so no review feature can be replayed over them.
 - Finding text, a point's range, a range's rectangles, and finding elements by condition are not served.
 - A foreground change the recording does not hold is a miss: the design's model of forcing the foreground after a popup waits for the recording its rule must name.
 - `GetParent`'s documentation says it fails for a window whose owner is a pop-up; the server gives the owner.
@@ -69,4 +68,4 @@ Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verba
 - Every change after an action waits for it, unrelated ones included, since a recording cannot tell them apart.
 - An action whose target raises no event, as a menu item that closes its menu may not, has until its step's end.
 - What a recording can lose between two actions is in the design's limits of [world capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture).
-- A replay's reads in a held step miss what the step changed until the recorder resumes at its end, so a held step's focus is not judged: `verbatim-scenario-replay`'s `tests/replay.rs` pins `switching_windows`' misses there (`HELD_STEP_MISSES`).
+- A replay's reads in a held step miss what the step changed until the recorder resumes at its end, so a held step's focus is not judged.
