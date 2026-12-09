@@ -24,10 +24,10 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 ## Replaying a recording
 
-`cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's recordings of Verbatim's live runs, with no desktop, and compares what Verbatim says in each step with what NVDA said. Replay only the recordings your change touches.
+`cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's recorded worlds, with no desktop, and compares what Verbatim says in each step with what NVDA said. The worlds are in today's format until world capture changes it, when they become Verbatim's recordings of its live runs ([the skeleton phase](../roadmap/skeleton.md), "The prototype"). Replay only the recordings your change touches.
 
 - Each recording prints `passed`, or `FAILED` for each step that fails, with NVDA's speech, Verbatim's, and the path of a trace of every event, input and effect. Start at the first failed step.
-- `missing from the recording` is a read or an action of Verbatim's that the recording has no answer for, because Verbatim's code now asks something its recorded run did not. If NVDA's code does not make it there, correct yours; otherwise the scenario is recorded again live ([ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)). Never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.
+- `missing from the recording` is a read or an action of Verbatim's that the recording has no answer for, because Verbatim's code now asks something its recorded run did not ask. If NVDA's code does not make it there, correct yours; otherwise the scenario is recorded again, as [the design](../design/rewrite/design.md#world-capture)'s "World capture" says. Never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.
 - `the run stopped` gives a panic's message. If it names something the replay does not handle, report that too.
 
 A live run's checks, and what to do when one fails, are in [the design](../design/rewrite/design.md#scenarios-and-recordings); a failure is never rerun on chance.

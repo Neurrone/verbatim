@@ -382,7 +382,7 @@ Statements in `docs/nvda/` that the pinned source contradicts, each corrected wh
 
 ## Verification
 
-- Scenarios, each recorded with NVDA and Verbatim and run live: quick navigation by each element type, the elements list, find and find next, browse and focus mode switching (automatic on focus and caret, NVDA+Space, Escape), forms and pass-through keys, table navigation, say-all on page load, a live region announcing, a long description and annotation details, and a very large page answering before it has rendered.
+- Scenarios, each run live with NVDA for the reference speech and with Verbatim, which records its run: quick navigation by each element type, the elements list, find and find next, browse and focus mode switching (automatic on focus and caret, NVDA+Space, Escape), forms and pass-through keys, table navigation, say-all on page load, a live region announcing, a long description and annotation details, and a very large page answering before it has rendered.
 - Live applications that need end-to-end scenarios before they count as supported: Firefox, Chrome, Edge, a WebView2 host, an HTML Help file (MSHTML), Adobe Acrobat Reader, Thunderbird and Visual Studio Code; a wxWidgets web view if an application using one can be installed on the runner.
 - The real-API matrix cells this phase fills: the IAccessible2 column for every batch step, read, event and action browse mode uses (text, hypertext, relations, attributes, unique ids, document load and page events); the MSAA live-region event; UI Automation text ranges and the active text position for Chromium documents, plain and remote; MSHTML through MSAA.
 - The page corpus measurement against NVDA, at the phase's end.

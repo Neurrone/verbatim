@@ -99,7 +99,7 @@ Every row of the port list in this phase (30 rows), one item per behaviour, with
 ## Verification
 
 - Unit tests: remote keys enter as key inputs, and mirrored speech equals local speech.
-- Recordings: the follower's and the leader's speech for a short session (connect, a few keys, disconnect), recorded with NVDA on both ends and with Verbatim on both ends, since Verbatim does not speak NVDA's protocol (Dickson, 2026-12-03).
+- Scenarios: the follower's and the leader's speech for a short session (connect, a few keys, disconnect), run live with NVDA on both ends for the reference speech and with Verbatim on both ends, which records its runs, since Verbatim does not speak NVDA's protocol (Dickson, 2026-12-03).
 - Live end-to-end: one Verbatim controlling a second instance between the VM and the host.
 - Matrix cells: none; Remote makes no accessibility API calls of its own.
 

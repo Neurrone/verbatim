@@ -164,7 +164,7 @@ NVDA's behaviours follow, by area.
 
 ## Verification
 
-- Scenarios, each recorded with NVDA and Verbatim and run live on an installed, UIAccess copy: a UAC prompt read, an elevated console read and typed in with held caret keys, the installer run through, a portable copy made, an update found and installed from a test server, the log viewer opened and read, the speech viewer shown, and a reported error.
+- Scenarios, each run live with NVDA for the reference speech and with Verbatim, which records its run, each on an installed, UIAccess copy: a UAC prompt read, an elevated console read and typed in with held caret keys, the installer run through, a portable copy made, an update found and installed from a test server, the log viewer opened and read, the speech viewer shown, and a reported error.
 - Live applications: an elevated Windows Terminal and console host, Consent UI, and the installer itself; the sign-in screen once its placement is decided.
 - The real-API matrix cells this phase fills: every reader's calls into a higher-integrity window with UIAccess, by UI Automation and MSAA.
 

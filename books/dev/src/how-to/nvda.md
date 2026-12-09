@@ -1,9 +1,10 @@
 # The NVDA transcript
 
 How to record what NVDA says, so it can be compared with what Verbatim
-says. An expectation's reference comes from the live NVDA runs of a
-scenario file, made by `cargo xtask scenario nvda`
-([ADR 0008](../reference/adr/0008-verification-without-recordings-of-nvda.md)). The transcript add-on, its captures and its comparisons
+says. An expectation's reference is NVDA's speech in a live NVDA run of
+a scenario file
+([ADR 0008](../reference/adr/0008-verification-without-recordings-of-nvda.md)),
+which `cargo xtask scenario nvda` makes (below). The transcript add-on, its captures and its comparisons
 are exploration tools: they show what NVDA says for keys you choose or
 for a scenario's steps, and are never an expectation's source. Verbatim's
 tests never compare against a transcript, and NVDA never runs in
@@ -29,7 +30,7 @@ step it takes, in its own order and with its own setup, so you see where
 its expectations and NVDA part, and whether each place they part is a
 difference the ledger records.
 
-To record NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off and run `cargo xtask scenario nvda <name>...`. It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the scenario design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md)).
+To make NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off and run `cargo xtask scenario nvda <name>...`. Today it runs each scenario four times, twice with NVDA alone and twice with a recorder beside NVDA, and keeps the recorded runs' worlds and NVDA's speech in them. World capture replaces that recording, leaving NVDA's one reference run ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md), "The prototype"). It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the scenario design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md)).
 
 ## Installing the add-on
 

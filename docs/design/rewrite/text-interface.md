@@ -237,7 +237,7 @@ Each prototype sequence speaks what NVDA's code above speaks, through the same r
 
 - Formatting: NVDA's `speakTextInfo` speaks the fields its default formatting settings enable; the prototype reports no formatting (below), so the claim holds where the slice's scenarios carry none.
 
-The NVDA recordings of the slice's caret key, review key and say-all (the skeleton phase's scenarios) check it.
+The scenarios of the slice's caret key, review key and say-all (the skeleton phase's) check it: Verbatim's replay of its recordings of them against NVDA's speech in their live reference runs.
 
 ## Size
 
