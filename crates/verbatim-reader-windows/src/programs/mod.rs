@@ -598,3 +598,6 @@ fn movement(movement: verbatim_model::TextMovement) -> Option<Movement> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fusing_tests;
