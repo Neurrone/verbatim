@@ -581,9 +581,9 @@ mod tests {
             assert_eq!(super::choose(&client), edit, "{window}");
         }
         let forms = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
-        // The parts of the window that share its class: the window's own
-        // object, its vertical scroll bar and that bar's line up button, as
-        // the `switching_windows` recording has them.
+        // The parts of a Windows Forms text box's window that share its
+        // class in MSAA: the window's own object, its vertical scroll bar
+        // and that bar's line up button.
         let window = msaa(Role::Window, forms, 0, 0);
         let scroll_bar = msaa(Role::ScrollBar, forms, -5, 0);
         let line_up = msaa(Role::Button, forms, -5, 1);

@@ -226,10 +226,9 @@ fn addressed(mut read: NodeRead, object: i32, child: i32) -> NodeRead {
 }
 
 /// The focus on a classic window's control, read as the MSAA object at
-/// `object` and `child` of it, as the `switching_windows` recording's
-/// Windows Forms text box is told by a UI Automation focus and read through
-/// MSAA, and found by the application at the same address: the commit is
-/// made.
+/// `object` and `child` of it, as a Windows Forms text box is told by a UI
+/// Automation focus and read through MSAA, and found by the application at
+/// the same address: the commit is made.
 fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let class = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
     let mut rig = super::focus::rig();

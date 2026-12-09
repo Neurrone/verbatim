@@ -189,12 +189,11 @@ pub const PROPERTIES: [&str; 175] = [
     "IsDialog",
 ];
 
-/// The properties read of an element: those that NVDA and Verbatim's
-/// replay were found reading in the steps of `dialog_in_notepad`,
-/// `explorer_focus`, `switching_windows`, `mockapp_dialog`, `notepad_caret`,
-/// `review_word` and `say_all_in_notepad`, the availability
-/// of each pattern NVDA asked about, the runtime id and whether an element
-/// has a text, which the recorder judges by (Dickson, 2026-12-05). With
+/// The properties read of an element: those Verbatim's replay was found
+/// reading in the first scenarios' steps, the availability of each pattern
+/// NVDA's UI Automation object fetches (the tests' `ASKED`), the runtime id
+/// and whether an element has a text, which the recorder judges by
+/// (Dickson, 2026-12-05). With
 /// [`RELATIONS`] and the custom properties NVDA registers, they are always
 /// read. Every other property is a miss in a world, and a replay's miss is
 /// what adds one here.

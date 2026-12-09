@@ -364,7 +364,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  scenario  nvda <name>...: record NVDA's two runs of scenario files; accept <name>: write its snapshot from its last live run"
+        "  scenario  nvda <name>...: NVDA's runs of scenario files, today two alone and two recorded, until world capture replaces the recording; accept <name>: write its snapshot from its last live run"
     );
     #[cfg(windows)]
     eprintln!(

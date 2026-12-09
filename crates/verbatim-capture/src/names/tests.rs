@@ -4,8 +4,10 @@ use verbatim_world::format::{Property, Value};
 
 use super::{EVENT_CACHE, PROPERTIES, READ, RELATIONS, patterns};
 
-/// The patterns NVDA asks an element whether it supports in the first
-/// scenarios' steps.
+/// The patterns NVDA's UI Automation object fetches from an element, by
+/// `_get_UIASelectionItemPattern`, `_get_UIASelectionPattern2` and
+/// `_get_UIATextPattern` (`nvda/source/NVDAObjects/UIA/__init__.py` 1693 to
+/// 1716 and 1767 to 1773).
 const ASKED: [&str; 3] = ["Selection2", "SelectionItem", "Text"];
 
 #[test]

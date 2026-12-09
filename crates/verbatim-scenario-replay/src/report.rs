@@ -157,28 +157,20 @@ impl Run {
                 stopped => stopped.filter(|_| n == last),
             };
             let said = self.said(replay, n);
-            let (expected, wrong) = match files::expected(&self.scenario, n, nvda) {
-                Ok(expected) => (expected, None),
-                Err(wrong) => (nvda.clone(), Some(wrong)),
-            };
-            for line in nvda.iter().filter(|line| !expected.contains(line)) {
-                let _ = writeln!(out, "not judged: {run}, {heading}: {line}");
-            }
-            let nvda = expected;
             let untimed = speech.clone().filter(|(step, _)| *step == Some(n));
             let untimed = untimed.map(|(_, miss)| format!("speech: {miss}"));
             let fails = misses.iter().filter(|miss| fails(miss, n)).map(missing);
             let mut fails = fails.chain(untimed).peekable();
-            let same = heard(&said) == heard(&nvda);
-            if same && wrong.is_none() && stopped.is_none() && fails.peek().is_none() {
+            let same = heard(&said) == heard(nvda);
+            if same && stopped.is_none() && fails.peek().is_none() {
                 continue;
             }
             passed = false;
             let _ = writeln!(out, "FAILED {run}, {heading}");
-            let [nvda, said] = [&nvda, &said].map(|lines| speech::listed(lines));
+            let [nvda, said] = [nvda, &said].map(|lines| speech::listed(lines));
             let _ = write!(out, "NVDA, run {}:\n{nvda}Verbatim:\n{said}", self.number);
             let stopped = stopped.map(|stopped| format!("the run stopped: {stopped}"));
-            for line in fails.chain(wrong).chain(stopped) {
+            for line in fails.chain(stopped) {
                 let _ = writeln!(out, "{line}");
             }
             let _ = writeln!(out, "trace: {}", self.trace());

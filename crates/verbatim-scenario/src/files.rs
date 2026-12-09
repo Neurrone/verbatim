@@ -10,7 +10,7 @@ use verbatim_world::World;
 
 use crate::mockapp;
 use crate::scenario::{Fixture, Scenario};
-use crate::speech::{self, Both, Expected, Line, Steps};
+use crate::speech::{self, Both, Expected, Steps};
 
 /// The folders whose features hold scenarios, from the repository's root.
 const ROOTS: [&str; 2] = [
@@ -24,43 +24,6 @@ pub const SNAPSHOT: &str = "snapshot.txt";
 pub const NVDA: &str = "nvda.txt";
 /// The worlds of NVDA's two runs.
 pub const WORLDS: [&str; 2] = ["world-1.jsonl", "world-2.jsonl"];
-
-/// A line of NVDA's that Verbatim cannot say yet.
-struct NotBuilt {
-    scenario: &'static str,
-    step: u32,
-    /// The line, as `nvda.txt` has it.
-    line: &'static str,
-    /// The piece of Verbatim that is missing. The entry goes with it.
-    piece: &'static str,
-}
-
-const NOT_BUILT: [NotBuilt; 1] = [NotBuilt {
-    scenario: "switching_windows",
-    step: 1,
-    line: "cut This line goes on for long enough to be playing when another window comes forward",
-    piece: "edit control text",
-}];
-
-/// What Verbatim is to say in a step, counted from 1, where NVDA said `nvda`:
-/// the same, but for what is not built yet.
-///
-/// # Errors
-///
-/// When NVDA did not say a line that is not built yet.
-pub fn expected(scenario: &str, step: u32, nvda: &[Line]) -> Result<Vec<Line>, String> {
-    let mut lines = nvda.to_vec();
-    let entries = NOT_BUILT.iter();
-    for entry in entries.filter(|entry| (entry.scenario, entry.step) == (scenario, step)) {
-        let at = lines.iter().position(|line| line.to_string() == entry.line);
-        let at = at.ok_or_else(|| {
-            let NotBuilt { line, piece, .. } = entry;
-            format!("NVDA did not say {line:?}, which waits for {piece}")
-        })?;
-        lines.remove(at);
-    }
-    Ok(lines)
-}
 
 /// A scenario and where it is.
 #[derive(Clone, Debug)]
@@ -267,10 +230,8 @@ fn check_folder(root: &Path, found: &Found) -> Vec<String> {
     }
     if problems.is_empty() {
         let steps = snapshot.iter().flatten().zip(nvda.iter().flatten());
-        let steps = (1..).zip(steps);
-        problems.extend(steps.filter_map(|(n, ((heading, expected), (_, nvda)))| {
-            let step = (&*scenario.name, n);
-            let error = check_differs(root, step, expected, nvda).err()?;
+        problems.extend(steps.filter_map(|((heading, expected), (_, nvda))| {
+            let error = check_differs(root, expected, nvda).err()?;
             Some(format!("{heading}: {error}"))
         }));
     }
@@ -284,18 +245,9 @@ fn check_headings<T>(name: &str, scenario: &Scenario, steps: &Steps<T>) -> Optio
 }
 
 /// A step cites a parity entry exactly where Verbatim differs from NVDA on
-/// the world of one of its runs, but for what is not built yet.
-fn check_differs(
-    root: &Path,
-    (scenario, step): (&str, u32),
-    snapshot: &Expected,
-    Both([one, two]): &Both,
-) -> Result<(), String> {
-    let nvda = Both([
-        expected(scenario, step, one)?,
-        expected(scenario, step, two)?,
-    ]);
-    match (snapshot.speech != nvda, &snapshot.differs) {
+/// the world of one of its runs.
+fn check_differs(root: &Path, snapshot: &Expected, nvda: &Both) -> Result<(), String> {
+    match (snapshot.speech != *nvda, &snapshot.differs) {
         (false, None) => Ok(()),
         (true, Some(entry)) => entry_exists(root, entry),
         (true, None) => Err("it differs from NVDA's and cites no parity entry".to_owned()),
@@ -418,44 +370,6 @@ press a
             findings("runs", &runs),
             ["keys: step 2: press a: it differs from NVDA's and cites no parity entry"]
         );
-    }
-
-    /// Whether a snapshot that says `said` is right, without citing an entry,
-    /// where NVDA said `nvda` in the step whose line is not built yet.
-    fn without_entry(said: &[Line], nvda: &[Line]) -> Result<(), String> {
-        let both = |lines: &[Line]| Both([lines.to_vec(), lines.to_vec()]);
-        let snapshot = Expected {
-            speech: both(said),
-            differs: None,
-        };
-        let step = ("switching_windows", 1);
-        check_differs(Path::new("."), step, &snapshot, &both(nvda))
-    }
-
-    #[test]
-    fn a_line_that_is_not_built_yet_is_not_expected() {
-        let text =
-            "This line goes on for long enough to be playing when another window comes forward";
-        let waits = Line::Cut(text.to_owned());
-        let [title, item] = ["Items", "Inner"].map(|said| Line::Say(said.to_owned()));
-        let nvda = [waits.clone(), title.clone(), item.clone()];
-        let rest = vec![title.clone(), item];
-        assert_eq!(expected("switching_windows", 1, &nvda), Ok(rest.clone()));
-        assert_eq!(expected("switching_windows", 2, &nvda), Ok(nvda.to_vec()));
-        assert_eq!(without_entry(&rest, &nvda), Ok(()));
-
-        let differs = Err("it differs from NVDA's and cites no parity entry".to_owned());
-        // Verbatim says it, or says too little.
-        assert_eq!(without_entry(&nvda, &nvda), differs);
-        assert_eq!(without_entry(&[title], &nvda), differs);
-        // NVDA did not say it, or said it to its end.
-        let said = [Line::Say(text.to_owned())];
-        for nvda in [&rest[..], &said] {
-            let error = without_entry(nvda, nvda).expect_err("a stale entry");
-            let stale =
-                format!("NVDA did not say \"cut {text}\", which waits for edit control text");
-            assert_eq!(error, stale);
-        }
     }
 
     #[test]

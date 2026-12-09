@@ -91,9 +91,9 @@ and has a recorded end, counts as said to its end.
 
 NVDA also cuts speech without a key: all of it when the front window changes
 (`NVDAObject.event_foreground`), and a focus's speech once the focus has moved on
-(`SpeechManager.removeCancelledSpeechCommands`). Core has no effect for either, and
-no line that the trial's recordings expect shows one. A feature that needs one adds
-the effect, and the loop does not compile until it is handled.
+(`SpeechManager.removeCancelledSpeechCommands`). Core has no effect for either. A
+feature that needs one adds the effect, and the loop does not compile until it is
+handled.
 
 ## The report
 
@@ -105,9 +105,7 @@ the recording's steps. Each failing step is printed, starting with `FAILED`, and
 is a run that a panic stopped. The traces are in `target/scenario-replay/<name>/`.
 
 What cannot be judged is printed too, starting with `not judged`: each step after the
-one a run stopped in, and each line of NVDA's that needs a piece of Verbatim that is
-not built, which `files::expected` of [verbatim-scenario](verbatim-scenario.md) takes
-out.
+one a run stopped in.
 
 A step also fails for a read or a deed that the recording does not answer. A key's
 fails every later step too. One before the first step is printed and fails nothing.
@@ -161,9 +159,9 @@ message, or an event no feature takes.
   - A key that Verbatim itself typed cancels no speech and is never held or deferred.
     Every recorded key counts as the user's.
   - A key that comes while the hook decides another passes.
-- A held key that repeats in a text gives a release for each press, and the
-  recording has one. The first step of `fast_keys_in_notepad` does that, so the
-  scenario always fails, its later steps with the first.
+- A held key that repeats in a text gives a release here for each press, where the
+  recording has one, so a step that holds such a key fails, and every later step
+  with it.
 - A caret that moved is found only once its UI Automation event comes, 8 to 18 ms
   after the key. Code that reads the caret once, at an earlier `WinEvent`, finds the
   old one here and may find the new one live.
@@ -171,7 +169,7 @@ message, or an event no feature takes.
 - Every call takes 5 ms. A slower call, other orders between processes, and a
   program that answers differently because it was asked later are not shown. The
   tests of real Windows behaviour and the end-to-end runs cover those.
-- A program's exit and a window's destruction are not told. `switching_windows`
-  closes a program in its first step. Core then keeps its reader, which changes
-  no speech. A watch on something that has gone does not end either.
+- A program's exit and a window's destruction are not told, so Core keeps the
+  reader of a program that closed. A watch on something that has gone does not end
+  either.
 - A terminal's events are not told.

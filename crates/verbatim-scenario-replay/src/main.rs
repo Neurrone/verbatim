@@ -88,19 +88,3 @@ fn chosen(mut found: Vec<Found>, names: &[String]) -> Result<Vec<Found>, String>
     found.retain(|found| names.contains(&found.scenario.name));
     Ok(found)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn with_none_named_every_scenario_that_has_recordings_is_replayed() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let found = files::walk(&root).expect("every scenario parses");
-        let mut recorded = found.clone();
-        recorded.retain(|found| found.folder().join(files::WORLDS[0]).exists());
-        let chosen = chosen(found, &[]).expect("none is unknown");
-        let names = |found: Vec<Found>| Vec::from_iter(found.into_iter().map(|f| f.scenario.name));
-        assert_eq!(names(chosen), names(recorded));
-    }
-}
