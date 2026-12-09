@@ -325,7 +325,7 @@ Generated from the port list; each is built in the slice and its NVDA reference 
 #### Focus and announcements
 
 - [ ] `NVDAObject.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/__init__.py:1365`. Core: prototype slice: focus. Verbatim has it: test-coverage "Focus announcement".
-- [ ] `NVDAObject.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/__init__.py:1424`. Core: prototype slice: a caret key. Verbatim has it: test-coverage "Caret keys".
+- [ ] `NVDAObject.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/__init__.py:1424`. Built with `Edit.event_caret`'s check that drops a caret event whose selection is unchanged (`nvda/source/NVDAObjects/window/edit.py`; [classic edit](../design/classic-edit.md), section 8) (Claude, 2026-12-10). Core: prototype slice: a caret key. Verbatim has it: test-coverage "Caret keys".
 
 #### MSAA objects
 
