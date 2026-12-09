@@ -23,7 +23,10 @@ Public API:
   so that every creation time Windows gives has one) and its state typed
   so that
   each holds only what is valid in it (`OutpostState::Starting { outpost:
-  Option<Pid> }`, `Ready { outpost }`, `Restarting`), `LatencyRecord`,
+  Option<Pid> }`, `Ready { outpost }`, `Restarting`). The old app leaves
+  out of `Status` an outpost whose program it cannot read, and sends no
+  `OutpostEnded` for it, since it has no program to name (Dickson,
+  2026-12-09); `LatencyRecord`,
   `FocusReport`, `Outstanding`, `DumpedNode` and the old app's
   `SnapshotFocus`; `PIPE_NAME`,
   `PROTOCOL_VERSION`; the
@@ -113,9 +116,13 @@ Public API:
   `ServedBy::Process { pid, created_ms }`, `Unopenable(pid)` for a
   program Core could not open, or `Unreadable`, and its application's
   executable), the queue's entries front first with where each waits
-  (`WaitsAt`, the file, line and column in Verbatim's source, `None` for
-  an entry not yet run), the front's request with its program and due
-  time, and the ids Core holds of each reader (`HeldIds`). The old app
+  (`PendingEntry.waits`, an `Option<WaitsAt { file, line, column }>` in
+  Verbatim's source, `None` for an entry not yet run), the front's
+  request with its program and due time, and the ids Core holds of each
+  reader (`held`, a `Vec<HeldIds { reader, ids }>`). These shapes are
+  Dickson's (2026-12-09): `ServedBy`'s three variants, the optional role
+  and states of `FocusEntry` and `DumpedNode`, `WaitsAt`, `HeldIds` and
+  `created_ms` counted from 1601. The old app
   keeps none of these facts, and answers with its own focus report in
   version 5's shape, `ReplyPayload::FocusSnapshots(SnapshotFocus)`: the
   focus's snapshot, its ancestors and the navigator object.
