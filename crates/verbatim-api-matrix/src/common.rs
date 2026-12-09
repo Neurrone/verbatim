@@ -32,6 +32,7 @@ use verbatim_reader_windows::events::{self, FollowHeard, Hearing};
 use verbatim_reader_windows::platform::Programs;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
+use verbatim_uia_rops::counting;
 use verbatim_win32::threads::{MayBlock, Mta};
 
 /// A job of an outpost's worker, the only reader the matrix runs.
@@ -233,9 +234,15 @@ fn mockapp_exe() -> PathBuf {
         })
 }
 
-/// A job given to an [`OnWorker`], with the way its outcome and the count
-/// of objects kept after come back.
-type Given = (Job, mpsc::Sender<(Outcome, usize)>);
+/// A job given to an [`OnWorker`], with the way what it gave comes back.
+enum Given {
+    /// A job whose outcome and the count of objects kept after come back.
+    Kept(Job, mpsc::Sender<(Outcome, usize)>),
+    /// A job run with the worker's thread counting the instructions of
+    /// each program it runs (`verbatim_uia_rops::counting`, which counts
+    /// per thread), whose outcome and those counts come back.
+    Counted(Job, mpsc::Sender<(Outcome, Vec<Option<u32>>)>),
+}
 
 /// A worker on a thread of its own where blocking is allowed, in the
 /// multithreaded apartment, as a reader's are: the test's thread hands it
@@ -258,9 +265,18 @@ impl OnWorker {
             let mta = Mta::join().expect("the thread joins the apartment");
             let platform = WinPlatform::new(mta, programs).expect("a platform");
             let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
-            while let Ok((job, answer)) = received.recv() {
-                let outcome = worker.run(job, Names::new());
-                let _ = answer.send((outcome, worker.kept()));
+            while let Ok(given) = received.recv() {
+                match given {
+                    Given::Kept(job, answer) => {
+                        let outcome = worker.run(job, Names::new());
+                        let _ = answer.send((outcome, worker.kept()));
+                    }
+                    Given::Counted(job, answer) => {
+                        counting::start();
+                        let outcome = worker.run(job, Names::new());
+                        let _ = answer.send((outcome, counting::stop()));
+                    }
+                }
             }
             worker.end().end().leave();
         });
@@ -279,7 +295,23 @@ impl OnWorker {
     pub fn run(&self, job: Job) -> (Outcome, usize) {
         let (answer, answered) = mpsc::channel();
         let jobs = self.jobs.as_ref().expect("held until dropped");
-        jobs.send((job, answer)).expect("the worker runs");
+        jobs.send(Given::Kept(job, answer))
+            .expect("the worker runs");
+        answered.recv().expect("the worker answers")
+    }
+
+    /// Runs `job` on the worker with its thread counting the instructions
+    /// of each program the job runs, and says what it gave and, in order,
+    /// each program's count (`verbatim_uia_rops::counting::stop`).
+    ///
+    /// # Panics
+    ///
+    /// When the worker's thread has ended.
+    pub fn run_counted(&self, job: Job) -> (Outcome, Vec<Option<u32>>) {
+        let (answer, answered) = mpsc::channel();
+        let jobs = self.jobs.as_ref().expect("held until dropped");
+        jobs.send(Given::Counted(job, answer))
+            .expect("the worker runs");
         answered.recv().expect("the worker answers")
     }
 }

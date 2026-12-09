@@ -33,7 +33,6 @@ use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_windows::platform::{Programs, WinPlatform};
 use verbatim_reader_windows::programs::{self, Next, Ran, RemoteCache};
 use verbatim_uia::text::{Endpoint, TextRangeExt};
-use verbatim_uia_rops::counting;
 
 use crate::common::{Child, MockApp, batch, reach};
 
@@ -270,6 +269,19 @@ impl Reader {
         }
     }
 
+    /// Runs `steps` as one batch as [`Self::keep`] does, with the worker's
+    /// thread counting each program's instructions: the outcomes, and the
+    /// counts in the order the programs ran.
+    fn keep_counted(&mut self, steps: Vec<Op>) -> (Vec<StepOutcome>, Vec<Option<u32>>) {
+        let job = Job::Steps(Run::new(request(1), None, batch(steps)));
+        match self.worker.run_counted(job) {
+            (Outcome::Ran(run), executed) => (run.finish(), executed),
+            (outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)), _) => {
+                panic!("a batch's job gave {outcome:?}")
+            }
+        }
+    }
+
     fn release(&mut self, sets: &mut [&mut Vec<StepOutcome>]) {
         let mut ids = Vec::new();
         for outcomes in sets.iter_mut() {
@@ -304,9 +316,7 @@ pub fn check(
     *reader.seen.lock().unwrap_or_else(PoisonError::into_inner) = Seen::default();
     let steps = steps(&|| Subject::Node(node.clone()));
     let count = steps.len();
-    counting::start();
-    let mut outcomes = reader.keep(steps);
-    let executed = counting::stop();
+    let (mut outcomes, executed) = reader.keep_counted(steps);
     let seen = std::mem::take(&mut *reader.seen.lock().unwrap_or_else(PoisonError::into_inner));
     assert!(
         !seen.programs.is_empty(),
