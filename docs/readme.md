@@ -148,6 +148,8 @@ captures and troubleshooting.
     spoken, with acceptance, the last queued focus, the foreground object,
     focus speech, the presentable ancestors, out-of-turn input and the
     startup focus read, built over the jobs and pump design.
+  - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
+    writes `settings.toml`, a draft not yet reviewed.
   - [jobs-and-pump.md](design/jobs-and-pump.md) — the skeleton phase: Core's
     jobs and queue as NVDA's pump, with the unsorted events and the pump
     job, `cx.drain`, `cx.sleep`, `cx.now`, `cx.queue_after` and
