@@ -82,14 +82,6 @@ fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() 
     }
 }
 
-/// The review positions dropped because the focus had moved.
-fn not_focused(rig: &Rig) -> Vec<&Decision> {
-    let decisions = rig.decisions.iter();
-    decisions
-        .filter(|it| matches!(it, Decision::NotFocused(_)))
-        .collect()
-}
-
 #[test]
 fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     let mut rig = rig();
@@ -106,7 +98,10 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     );
     stores_a_range(&mut rig, older.clone()).nothing();
     assert_eq!(review(&mut rig), "unset");
-    assert_eq!(not_focused(&rig), [&Decision::NotFocused(NotKept::Review)]);
+    assert_eq!(
+        rig.decided(),
+        super::lines(&[Decision::NotFocused(NotKept::Review)])
+    );
     assert!(!holds_anchor(&mut rig));
     // The newer commit's range, then an unset for the older: left, unlogged.
     let newer = focus_node(&mut rig);
@@ -114,7 +109,7 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     rig.does(move |cx| cx.review_to(&older, Review::Unset))
         .nothing();
     assert_eq!(review(&mut rig), "text");
-    assert_eq!(not_focused(&rig), [&Decision::NotFocused(NotKept::Review)]);
+    assert_eq!(rig.decided(), [""; 0]);
 }
 
 /// Asserting that `Focus::review` is `None` once detached would pass by
@@ -135,6 +130,15 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
     assert_eq!(rig.pass(std::time::Duration::ZERO), serves);
     assert_eq!(review(&mut rig), "none");
     assert!(rig.read(|core| core.focus().detached()));
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A caret key moves the caret in the focus, which holds a range as its

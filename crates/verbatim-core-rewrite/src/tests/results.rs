@@ -110,6 +110,16 @@ fn comes(rig: &mut Rig, of: Of, asked: RequestNumber, utterance: u64) -> Did {
     }
 }
 
+/// The same, after Core cancelled the request: a call's answer or a
+/// watch's event crosses the cancel, late.
+#[track_caller]
+fn comes_cancelled(rig: &mut Rig, of: Of, asked: RequestNumber, utterance: u64) -> Did {
+    if matches!(of, Of::Call | Of::Watch) {
+        rig.late();
+    }
+    comes(rig, of, asked, utterance)
+}
+
 /// Keeps the front busy until [`frees`].
 fn holds(rig: &mut Rig) {
     assert_eq!(
@@ -175,6 +185,8 @@ fn lets_go() -> Job {
 
 #[test]
 fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
+    // What each pass logs, in order.
+    let mut each_logged = [&["late 12"] as &[&str], &["late 12"] as &[&str], &[], &[]].into_iter();
     for of in EACH {
         let mut rig = rig();
         let asked = awaits(&mut rig, of, 0, first);
@@ -184,7 +196,7 @@ fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
         };
         assert_eq!(drops(&mut rig, 0), cancelled, "{of:?}");
         assert_eq!(
-            comes(&mut rig, of, asked, 1),
+            comes_cancelled(&mut rig, of, asked, 1),
             [""; 0],
             "{of:?}, dropped before it came"
         );
@@ -203,6 +215,7 @@ fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
             did,
             "{of:?}, as its job runs"
         );
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -228,6 +241,8 @@ fn a_ticket_put_in_anothers_place_cancels_the_older_result() {
 
 #[test]
 fn a_result_that_no_record_keeps_is_cancelled() {
+    // What each pass logs, in order.
+    let mut each_logged = [&["late 12"] as &[&str], &["late 12"] as &[&str], &[], &[]].into_iter();
     for of in EACH {
         let mut rig = rig();
         let cancelled = matches!(of, Of::Call | Of::Watch).then_some("cancel 40 Withdrawn");
@@ -235,7 +250,8 @@ fn a_result_that_no_record_keeps_is_cancelled() {
         let unkept = rig.does(move |cx| drop(unkept(cx, of, first)));
         assert_eq!(unkept, did, "{of:?}");
         let asked = rig.last(APP);
-        assert_eq!(comes(&mut rig, of, asked, 1), [""; 0], "{of:?}");
+        assert_eq!(comes_cancelled(&mut rig, of, asked, 1), [""; 0], "{of:?}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -260,6 +276,14 @@ fn dropping_one_ticket_leaves_anothers_job_in_the_line() {
 /// event's would.
 #[test]
 fn results_keep_their_order_and_survive_newer_jobs() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
+    ]
+    .into_iter();
     for of in EACH {
         let mut rig = rig();
         let older = awaits(&mut rig, of, 0, first);
@@ -282,6 +306,7 @@ fn results_keep_their_order_and_survive_newer_jobs() {
         }
         let gone = rig.answer(Peer::Listener, Outcome::NotThere);
         assert_eq!(gone, said, "{of:?}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 

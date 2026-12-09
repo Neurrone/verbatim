@@ -166,6 +166,11 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
     ] {
         assert_eq!(asks(&mut rig, about), ["say Err(NotThere)"]);
     }
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
@@ -177,6 +182,7 @@ fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
         assert_eq!(did, ["open 40", "say NotThere"]);
         assert!(!rig.reducer.core().peers().wants(APP.peer()));
     }
+    assert_eq!(rig.decided(), ["ended 40 5", "ended 40 7"]);
 }
 
 /// The question is one step, which names nothing.
@@ -254,11 +260,16 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     rig.lingering.insert(outpost);
     let exited = FromListener::ProcessExited(fixtures::RUN);
     assert_eq!(rig.tells(exited), ["close gone", "say NotThere"]);
-    assert_eq!(rig.decisions, [Decision::Ended(APP.peer(), outpost)]);
+    assert_eq!(
+        rig.decided(),
+        super::lines(&[Decision::Ended(APP.peer(), outpost)])
+    );
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
     assert!(!rig.reducer.core().peers().wants(APP.peer()));
+    assert_eq!(rig.decided(), ["exited 6 Deliberate(PipeClosed)"]);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// The other order: the outpost's pipe ends first, which answers its
@@ -282,12 +293,23 @@ fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
     assert!(!rig.reducer.core().peers().wants(APP.peer()));
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
 fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
     let left = [0, 1, 2].map(|told| {
-        let rig = closes(told);
+        let mut rig = closes(told);
+        // Told after it left, the exit is of a program whose outpost Core
+        // had begun to run again, which it ends unlaunched.
+        let again: &[&str] = if told == 2 { &["ended 40 8"] } else { &[] };
+        let logged = [&["ended 40 6", "exited 6 Deliberate(PipeClosed)"], again].concat();
+        assert_eq!(rig.decided(), logged, "told {told}");
+        assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"], "told {told}");
         let peers = format!("{:?}", rig.reducer.core().peers());
         (rig.reducer.dump(), peers)
     });
@@ -301,6 +323,11 @@ fn a_program_with_a_closed_ones_number_gets_its_own_reader() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), RUNS_APP);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A reader whose process is not launched by its deadline is given up at
@@ -322,7 +349,7 @@ fn a_reader_that_hangs_as_it_starts_is_ended_and_run_again() {
         Decision::Ended(Peer::Listener, started[0]),
         Decision::Ended(APP.peer(), started[1]),
     ];
-    assert_eq!(rig.decisions, ended);
+    assert_eq!(rig.decided(), super::lines(&ended));
 }
 
 /// A reader launched that does not answer its first `Ping` by its deadline
@@ -341,6 +368,11 @@ fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
     let passed = rig.pass(Duration::from_micros(1));
     assert_eq!(passed, ["close gone", "open 40", "launch Outpost"]);
     assert_ne!(rig.generation(APP), started);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A reader up is not ended at its start's deadline. A second launch of it

@@ -138,6 +138,15 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
         }),
         ["say Err(NotThere)"]
     );
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// Whether say-all keeps the ticket of another utterance, as it does only

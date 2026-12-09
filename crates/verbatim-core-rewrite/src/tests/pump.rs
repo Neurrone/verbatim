@@ -205,6 +205,15 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
         ..live_said(2, None, &line, &[4, 1], Some(4))
     };
     assert_eq!(held(&mut rig), detached);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]

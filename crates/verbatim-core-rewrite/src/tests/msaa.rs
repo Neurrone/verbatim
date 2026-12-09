@@ -310,6 +310,11 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
             (None, 5)
         ]
     );
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
@@ -512,6 +517,10 @@ fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict
     let read = fixtures::node_read(50, WINDOW, PropertyValues(vec![missing]));
     answers(&mut rig, vec![Done::Read(read)]).nothing();
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
+    assert_eq!(
+        rig.decided(),
+        ["gave up focus after waiting: GaveUp(Unanswered(Malformed))"]
+    );
 }
 
 /// A walk's answer with a probe of [`WINDOW`] that found no provider, begun
@@ -818,6 +827,7 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
     let malformed = Outcome::Result(Results { steps: Vec::new() });
     assert_eq!(rig.answer(APP, malformed), ["ask 40 Read"]);
     assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
+    assert_eq!(rig.decided(), ["malformed 6 Some(StepCount)"]);
 }
 
 /// A window of [`WINDOW`] whose class decides nothing.
@@ -983,13 +993,9 @@ fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
     rig.answer(APP, Outcome::Result(Results { steps }))
         .nothing();
     // The executed focus gave up at its read, before it reached the walk.
-    let decisions = std::mem::take(&mut rig.decisions);
-    let [crate::Decision::GaveUp(job, _, why)] = decisions.as_slice() else {
-        panic!("{decisions:?}");
-    };
     assert_eq!(
-        format!("{job} gave up: {why:?}"),
-        "probe gave up: GaveUp(Step(NotThere))"
+        rig.decided(),
+        ["gave up probe after waiting: GaveUp(Step(NotThere))"]
     );
     a_verdict_stands(&mut rig);
 }
@@ -1028,12 +1034,12 @@ fn an_answer_that_does_not_parse_writes_no_probe() {
     let read = fixtures::node_read(50, WINDOW, PropertyValues(vec![answer]));
     let extra = ancestry(Vec::new(), WalkEnd::Top);
     answers(&mut rig, vec![Done::Read(read), extra]).nothing();
-    let decisions = std::mem::take(&mut rig.decisions);
-    assert!(
-        decisions
-            .iter()
-            .any(|it| matches!(it, crate::Decision::Malformed(..))),
-        "{decisions:?}"
+    assert_eq!(
+        rig.decided(),
+        [
+            "malformed 6 Some(StepCount)",
+            "gave up focus after waiting: GaveUp(Unanswered(Malformed))"
+        ]
     );
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
 }

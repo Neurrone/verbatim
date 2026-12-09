@@ -58,6 +58,10 @@ fn a_newer_event_takes_the_last_place() {
     rig.tell(EventKind::NameChange, 2).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say 0 told"]);
     assert_eq!(told(&rig), names(&rig, &[2]));
+    assert_eq!(
+        rig.decided(),
+        ["replaced Listener(PeerGeneration(RequestNumber(2)))"]
+    );
 }
 
 /// So a steady stream of events never keeps one of their jobs from running.

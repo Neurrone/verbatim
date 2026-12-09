@@ -57,6 +57,12 @@ fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
 /// and in either order Core holds run 2's record alone (sequence 16).
 #[test]
 fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new_one() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["ended Listener 2", "exited 2 Deliberate(PipeClosed)"] as &[&str],
+        &["ended Listener 2", "exited 2 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
     for exited_first in [true, false] {
         let mut rig = Rig::new();
         rig.listening();
@@ -82,6 +88,7 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
             ["7 created 1", "40 created 2"],
             "{exited_first}"
         );
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 

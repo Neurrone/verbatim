@@ -250,6 +250,25 @@ type End = fn(&mut Rig) -> Did;
 /// each did, from its press to the other application's answer.
 #[test]
 fn a_key_goes_once_however_its_job_ends() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
+    let mut each_ended = [
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &["40 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
     let ok = "say Ok(None)";
     let held = "keys held 1";
     let next = "say next";
@@ -322,6 +341,8 @@ fn a_key_goes_once_however_its_job_ends() {
         };
         assert_eq!(rig.pass(Duration::from_secs(1)), again, "{name}");
         assert!(rig.idle(), "{name}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
+        assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
     }
 }
 
@@ -356,6 +377,10 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
         ["say Ok(None)", "keys held 1"]
     );
     assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+    );
 }
 
 #[test]

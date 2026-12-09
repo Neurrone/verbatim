@@ -537,10 +537,7 @@ fn a_value_told_of_another_type_is_logged_and_what_was_known_is_kept() {
     let number = PropertyValue::Number(Number(3.0));
     let said = property_now(&mut rig, watch, PropertyId::Value, number);
     assert_eq!(said, [r#"say value Some("on")"#]);
-    assert_eq!(
-        std::mem::take(&mut rig.decisions),
-        [Decision::Unusable(PropertyId::Value)]
-    );
+    assert_eq!(rig.decided(), ["unusable Value"]);
 }
 
 /// A hook that hands on nothing then passes, and one that hands on a state

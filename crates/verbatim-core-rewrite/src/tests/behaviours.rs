@@ -258,10 +258,12 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
 
 #[test]
 fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scroll_bar_does_not() {
-    let rig = commits_addressed(Role::EditableText, -4, 0);
+    let mut rig = commits_addressed(Role::EditableText, -4, 0);
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::Field);
-    let rig = commits_addressed(Role::Button, -5, 1);
+    assert_eq!(rig.decided(), ["malformed 6 Some(Properties)"]);
+    let mut rig = commits_addressed(Role::Button, -5, 1);
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
+    assert_eq!(rig.decided(), ["malformed 6 Some(Properties)"]);
 }
 
 /// A tell's window, of class `class`.

@@ -96,12 +96,13 @@ fn a_ticket_dropped_in_a_change_ends_its_request_once() {
         }),
         did
     );
-    rig.answer(APP, activated()).nothing();
+    rig.late().answer(APP, activated()).nothing();
     assert_eq!(
         rig.pass(verbatim_model::HANDLING_DEADLINE),
         ["launch Listener"]
     );
     assert_eq!(rig.woke(), []);
+    assert_eq!(rig.decided(), ["late 6", "ended Listener 2"]);
 }
 
 /// The world-change and decide checks.

@@ -98,13 +98,20 @@ struct Rig {
     did: Vec<String>,
     /// The steps whose effects went unasserted, which the rig's end fails.
     unasserted: Ledger,
+    /// The decisions logged and not yet read, which the rig's end fails
+    /// on: every one but a list's run.
     decisions: Vec<Decision>,
-    /// Each program whose outpost Core said ended, with why, in order.
+    /// Each program whose outpost Core said ended, with why, in order, not
+    /// yet read, which the rig's end fails on.
     outposts_ended: Vec<(ProcessRun, ChildEnd)>,
     /// What the events' lists ran, in order.
     ran: Vec<Decision>,
-    /// The defects a test expects.
+    /// The defects a test expects, the next last, which the rig's end fails
+    /// on if any never came.
     defects: Vec<Defect>,
+    /// Whether the next message a peer sends answers or follows a request
+    /// that has ended, as a test says ([`Rig::late`]).
+    late: bool,
     /// The peers that answer no ping by themselves.
     silent: BTreeSet<PeerGeneration>,
     /// The listeners that answer no filters by themselves, whose filters
@@ -195,6 +202,7 @@ impl Rig {
             outposts_ended: Vec::new(),
             ran: Vec::new(),
             defects: Vec::new(),
+            late: false,
             silent: BTreeSet::new(),
             deaf: BTreeSet::new(),
             owed: Vec::new(),
@@ -672,22 +680,48 @@ impl Rig {
         self.done()
     }
 
-    /// `from` sends `said`, as part of the step under way.
+    /// `from` sends `said`, as part of the step under way: of a request
+    /// still open unless the test said it is late ([`Self::late`]).
+    #[track_caller]
     fn sending(&mut self, from: PeerGeneration, said: Said) {
         let side = self.peers.entry(from).or_default();
-        // A test may answer a request that has ended.
-        match said {
+        let late = std::mem::take(&mut self.late);
+        let (open, input) = match said {
             Said::Listener(mut message) => {
                 let of = Of::listener(&message);
-                let _ = side.send(&mut message, of);
-                self.run(Input::Listener(from, message));
+                (side.send(&mut message, of), Input::Listener(from, message))
             }
             Said::Outpost(mut message) => {
                 let of = Of::outpost(&message);
-                let _ = side.send(&mut message, of);
-                self.run(Input::Outpost(from, message));
+                (side.send(&mut message, of), Input::Outpost(from, message))
             }
-        }
+        };
+        assert_eq!(
+            open, !late,
+            "a message of a request open only when the test does not call it late"
+        );
+        self.run(input);
+    }
+
+    /// The next message a peer sends answers or follows a request that has
+    /// ended, as one crossing Core's cancel does.
+    fn late(&mut self) -> &mut Self {
+        self.late = true;
+        self
+    }
+
+    /// The decisions logged since this was last asked, every one but a
+    /// list's run, each as a line ([`decision`]).
+    fn decided(&mut self) -> Vec<String> {
+        let decisions = std::mem::take(&mut self.decisions);
+        decisions.iter().map(decision).collect()
+    }
+
+    /// The outposts Core said ended since this was last asked, each as a
+    /// line ([`outpost_ended`]).
+    fn ended(&mut self) -> Vec<String> {
+        let ended = std::mem::take(&mut self.outposts_ended);
+        ended.iter().map(outpost_ended).collect()
     }
 
     /// The generation that serves `peer`.
@@ -718,6 +752,7 @@ impl Rig {
 
     /// `peer` answers the request last sent to it, as part of the step
     /// under way.
+    #[track_caller]
     fn answering(&mut self, peer: Peer, reply: Reply) {
         let number = self.last(peer);
         let from = self.generation(peer);
@@ -851,6 +886,27 @@ impl Rig {
     fn idle(&self) -> bool {
         let dump = self.reducer.dump();
         dump.front().is_none() && dump.waiting() == 0 && dump.paused().is_empty()
+    }
+}
+
+impl Drop for Rig {
+    /// The test's end: every decision and outpost ending was read, and
+    /// every defect expected came.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test that already failed is not failed again: a second panic would abort every test"
+    )]
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let decisions: Vec<_> = self.decisions.iter().map(decision).collect();
+        let ended: Vec<_> = self.outposts_ended.iter().map(outpost_ended).collect();
+        let unread = (decisions, ended, &self.defects);
+        assert!(
+            unread.0.is_empty() && unread.1.is_empty() && unread.2.is_empty(),
+            "decisions, outpost endings and expected defects no test read: {unread:#?}"
+        );
     }
 }
 
@@ -993,6 +1049,60 @@ impl Drop for Ledger {
             "steps whose effects no assertion read: {unasserted:#?}"
         );
     }
+}
+
+/// A request's number, as a line shows it.
+fn number(number: RequestNumber) -> u64 {
+    number.0.get()
+}
+
+/// A decision Core logged, as a line: a peer by its name, a job that gave
+/// up by its name and whether it had waited, with no line of code.
+fn decision(decision: &Decision) -> String {
+    let generation = |generation: &PeerGeneration| number(generation.0);
+    match decision {
+        Decision::Late(of) => format!("late {}", number(*of)),
+        Decision::Malformed(by, why) => format!("malformed {} {why:?}", generation(by)),
+        Decision::Untaken(of) => format!("untaken {}", number(*of)),
+        Decision::Replaced(teller) => format!("replaced {teller:?}"),
+        Decision::WatchEnded(of, end) => format!("watch {} ended {end:?}", number(*of)),
+        Decision::Aborted(of, by) => format!("aborted {} by {by:?}", number(*of)),
+        Decision::Left(of) => format!("left {}", number(*of)),
+        Decision::GaveUp(job, waited, why) => {
+            let waited = if waited.is_some() {
+                " after waiting"
+            } else {
+                ""
+            };
+            format!("gave up {job}{waited}: {why:?}")
+        }
+        Decision::NotFocused(kept) => format!("not focused {kept:?}"),
+        Decision::Ended(peer, by) => {
+            let peer = match peer {
+                Peer::Outpost(run) => run.pid.0.to_string(),
+                Peer::Listener | Peer::UnassignedOutpost => format!("{peer:?}"),
+            };
+            format!("ended {peer} {}", generation(by))
+        }
+        Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
+        Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
+        Decision::Unusable(property) => format!("unusable {property:?}"),
+        Decision::Entry { .. }
+        | Decision::Runs { .. }
+        | Decision::Unmade { .. }
+        | Decision::Refocused(_)
+        | Decision::Defect(_) => panic!("{decision:?} is a list's run or a defect"),
+    }
+}
+
+/// An outpost Core said ended, as a line: its program's process and why.
+fn outpost_ended((run, end): &(ProcessRun, ChildEnd)) -> String {
+    format!("{} {end:?}", run.pid.0)
+}
+
+/// Decisions a test expects, as [`Rig::decided`] gives them.
+fn lines(decisions: &[Decision]) -> Vec<String> {
+    decisions.iter().map(decision).collect()
 }
 
 /// The stack told to speech, as a line.
@@ -1339,6 +1449,69 @@ fn a_step_whose_effects_went_unasserted_fails_at_the_rigs_end() {
     let mut rig = Rig::new();
     rig.up(APP);
     drop(rig.probe(|cx| ask(cx, APP, 1)));
+}
+
+/// The rig's own check: a decision no assertion read fails the test when
+/// the rig ends.
+#[test]
+#[should_panic(expected = "decisions, outpost endings and expected defects no test read")]
+fn a_decision_no_test_read_fails_at_the_rigs_end() {
+    let mut rig = Rig::new();
+    rig.listening();
+    let listener = rig.generation(Peer::Listener);
+    assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
+    assert_eq!(rig.ended(), [""; 0]);
+}
+
+/// And an outpost's ending no assertion read.
+#[test]
+#[should_panic(expected = "decisions, outpost endings and expected defects no test read")]
+fn an_outpost_ending_no_test_read_fails_at_the_rigs_end() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    let outpost = rig.generation(APP);
+    rig.lingering.insert(outpost);
+    assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    rig.step(Input::Exited(outpost, closed)).nothing();
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+    );
+}
+
+/// And a defect a test expected that never came.
+#[test]
+#[should_panic(expected = "decisions, outpost endings and expected defects no test read")]
+fn an_expected_defect_that_never_came_fails_at_the_rigs_end() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.defects
+        .push(Defect::WroteMalformed(rig.generation(APP)));
+    assert_eq!(rig.decided(), [""; 0]);
+    assert_eq!(rig.ended(), [""; 0]);
+}
+
+/// A message of a request no longer open fails unless the test calls it
+/// late.
+#[test]
+#[should_panic(expected = "a message of a request open only when the test does not call it late")]
+fn a_late_message_the_test_did_not_call_late_fails() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    assert_eq!(rig.answer(APP, Outcome::NotThere), ["say NotThere"]);
+    drop(rig.answer(APP, Outcome::NotThere));
+}
+
+/// And a message the test calls late fails when its request is open.
+#[test]
+#[should_panic(expected = "a message of a request open only when the test does not call it late")]
+fn an_open_message_the_test_called_late_fails() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    drop(rig.late().answer(APP, Outcome::NotThere));
 }
 
 /// A step that did nothing needs no assertion.

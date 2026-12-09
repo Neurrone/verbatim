@@ -366,6 +366,13 @@ fn a_first_focus_not_found_is_committed_unfound() {
 /// element is read again, and the listener keeps nothing the job read.
 #[test]
 fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Step(Failed))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Step(Failed))"] as &[&str],
+    ]
+    .into_iter();
     let failures: [fn(&mut Rig) -> Did; 3] = [
         |rig| rig.answer(Peer::Listener, Outcome::NotThere),
         |rig| {
@@ -390,6 +397,7 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
         assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
         assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
         assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -403,6 +411,10 @@ fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
     rig.answer(APP, Outcome::NotResponding).nothing();
     assert_eq!(held(&mut rig), before);
     assert_eq!(reacted(&mut rig), []);
+    assert_eq!(
+        rig.decided(),
+        ["gave up focus after waiting: GaveUp(Unanswered(NotResponding))"]
+    );
 }
 
 /// It never has its focus, or is a repeat of the last focus accepted.
@@ -486,6 +498,15 @@ fn a_question_about_a_node_of_a_closed_reader_is_not_there_before_and_after_its_
     let runs = ["open 40", "launch Outpost"];
     assert_eq!(rig.pass(std::time::Duration::ZERO), runs);
     assert_eq!(asks(&mut rig, about), ["say Err(NotThere)"]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
@@ -509,6 +530,15 @@ fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
     assert_eq!(held(&mut rig), detached);
     // The focus's watch and the late call were the application's.
     assert_eq!(rig.woke(), [probe::Woke::Unanswered(ended())]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
@@ -539,6 +569,15 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
     );
     assert_eq!(held(&mut rig), live(2, Some(4), &[4, 2, 3]));
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// The focus's outpost ends and is run again, and the new outpost is up.
@@ -567,6 +606,15 @@ fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(rig.read(|core| core.focus().kept_ids()), [None, None]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// The focus's outpost ends while the focus job asks it for its focus: the
@@ -603,11 +651,35 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
     // Attached silently.
     assert_eq!(reacted(&mut rig), []);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// Another element focused, or a read that fails, leaves the focus detached.
 #[test]
 fn a_detached_focus_another_element_replaced_stays_detached() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &[
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)",
+        ] as &[&str],
+        &[
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)",
+        ] as &[&str],
+    ]
+    .into_iter();
+    let mut each_ended = [
+        &["40 Deliberate(PipeClosed)"] as &[&str],
+        &["40 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
     let detached = Held {
         detached: true,
         node: None,
@@ -624,6 +696,8 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
         }
         assert_eq!(held(&mut rig), detached, "{answered:?}");
         assert_eq!(reacted(&mut rig), [], "{answered:?}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
+        assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
     }
 }
 
@@ -713,12 +787,36 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
     assert_eq!(rig.pass(std::time::Duration::ZERO), reruns);
     let detached = held(&mut rig);
     assert!(detached.detached);
+    rig.late();
     finds(&mut rig, 1, 1).nothing();
     assert_eq!(held(&mut rig), detached);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 12 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)",
+            "ended 50 8",
+            "watch 27 ended Unanswered(ReaderEnded)",
+            "exited 8 Deliberate(PipeClosed)",
+            "late 15"
+        ]
+    );
+    assert_eq!(
+        rig.ended(),
+        ["40 Deliberate(PipeClosed)", "50 Deliberate(PipeClosed)"]
+    );
 }
 
 #[test]
 fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["ended Listener 2", "exited 2 Deliberate(PipeClosed)"] as &[&str],
+        &["ended 50 8", "exited 8 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
+    let mut each_ended = [&[], &["50 Deliberate(PipeClosed)"] as &[&str]].into_iter();
     // The reader that ends, and how it is run again.
     let readers: [(Peer, &[&str]); 2] = [
         (Peer::Listener, &["launch Listener"]),
@@ -737,6 +835,8 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
         let passed = rig.pass(std::time::Duration::ZERO);
         assert_eq!(passed, serves, "{ends:?}");
         assert_eq!(held(&mut rig), before, "{ends:?}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
+        assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
     }
 }
 
@@ -762,6 +862,11 @@ fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
         ["open 40", "launch Outpost"]
     );
     assert_eq!(held(&mut rig), before);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// Has the probe call the focus, and keep the call for it.
@@ -829,8 +934,8 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
     );
     // The old watch and the late call, cancelled together.
     assert_eq!(
-        not_focused(&rig),
-        [Decision::NotFocused(NotKept::Late(FocusSlot::Probe))]
+        rig.decided(),
+        super::lines(&[Decision::NotFocused(NotKept::Late(FocusSlot::Probe))])
     );
     // A fixture commit leaves the last focus accepted as it was.
     let fixture = Held {
@@ -840,13 +945,6 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
         ..live(2, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
-}
-
-/// The late results dropped because the focus had moved.
-fn not_focused(rig: &Rig) -> Vec<Decision> {
-    let decisions = rig.decisions.iter();
-    let dropped = decisions.filter(|it| matches!(it, Decision::NotFocused(_)));
-    dropped.cloned().collect()
 }
 
 /// The detach is the peers' job, behind the job that asked, so the handle is
@@ -879,10 +977,16 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     })
     .nothing();
     assert_eq!(
-        not_focused(&rig),
-        [Decision::NotFocused(NotKept::Late(FocusSlot::Probe))]
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)",
+            "not focused Late(Probe)"
+        ]
     );
     assert_eq!(held(&mut rig), detached);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
@@ -956,6 +1060,15 @@ fn each_commit_is_numbered_one_more_than_the_last() {
         ..live(3, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// The listener keeps the last focus accepted's element, and nothing it read
