@@ -593,7 +593,7 @@ What still differs is when an event reaches Core, a fact of the process split ([
 
 ### 6.9 The startup focus and NVDA's `objectWithFocus`
 
-In this build's scope, with the harness's environment variables (Dickson, 2026-12-09); starting with no window in front is handled here, not left as a difference (Dickson, 2026-12-09).
+In this build's scope (Dickson, 2026-12-09); the harness's environment variables it was ruled with are already built (82b9b6464). Starting with no window in front is handled here, not left as a difference (Dickson, 2026-12-09).
 
 NVDA (`core.py` 422 to 435, queued at 983): once its handlers are up, `_setInitialFocus` is queued as a function in the event queue. It does nothing if `lastQueuedFocusObject` is set; otherwise it queues `gainFocus` on `api.getDesktopObject().objectWithFocus()`, with no repeat test, and logs an exception. `objectWithFocus` (`NVDAObjects/__init__.py` 351 to 368) is not a read of the window in front: it is `findBestAPIClass(relation="focus")` then the object's `focusRedirect`, and that goes:
 
