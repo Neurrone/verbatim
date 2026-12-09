@@ -33,7 +33,8 @@ use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
-    Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Tell, Time, ToListener, Told,
+    Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Spent, Tell, Time, ToListener, Told,
+    Worked,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
@@ -60,8 +61,9 @@ const MOST_ABANDONED_EACH: usize = 2;
 pub enum Input<E: Debug> {
     /// A message from Core.
     Core(ToListener),
-    /// What a worker's job gave.
-    Completed(WorkerId, Outcome<E, FromListener>),
+    /// What a worker's job gave, and the job's figures, which its thread
+    /// took around it (`docs/design/logging-latency.md`, section 5).
+    Completed(WorkerId, Outcome<E, FromListener>, Worked),
     /// Whether a registration was made.
     Registered(Call<()>),
     /// An event.
@@ -290,9 +292,9 @@ impl<E: Clone + Debug> Listener<E> {
     ) -> Result<Vec<Effect<E, FromListener>>, StartFailed> {
         match input {
             Input::Core(message) => self.message(message),
-            Input::Completed(worker, outcome) => {
+            Input::Completed(worker, outcome, figures) => {
                 if let Some((slot, outcome)) = self.reader.crew.completed(worker, outcome) {
-                    self.completed(slot, outcome, now);
+                    self.completed(slot, outcome, figures, now);
                 }
             }
             Input::Registered(Ok(())) => self.registered(),
@@ -378,10 +380,15 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// Answers a request with its result.
+    /// Answers a request with its result, which no worker job gave.
     fn answer(&mut self, number: RequestNumber, result: ListenerResult) {
         let outcome = Ending::Result(result);
-        self.reader
-            .send(FromListener::Answer(Answer { number, outcome }));
+        let spent = Spent::NoWorker;
+        self.reader.send(FromListener::Answer(Answer {
+            number,
+            outcome,
+            spent,
+        }));
     }
 
     /// Applies filters, and answers the `SetFilters` that set them.
@@ -410,23 +417,29 @@ impl<E: Clone + Debug> Listener<E> {
     fn start(&mut self, run: Run) {
         match self.reader.ids.slot(run.ids()) {
             Some(slot) => self.reader.crew.give(slot, Job::Steps(run)),
-            None => self.reader.end(run.number, unreachable(&run)),
+            None => self
+                .reader
+                .end(run.number, unreachable(&run), Spent::NoWorker),
         }
     }
 
     /// Takes on a batch the worker in `slot` has run part of: gives its next
     /// step to the worker that reads for what it names, or answers it once
     /// every step has its outcome. The slot releases what it kept for it.
-    fn advance(&mut self, slot: Slot, mut run: Run) {
+    /// The job that ran its part is `worked`, which answers it when it is
+    /// its last; a batch whose next steps go to another worker is answered
+    /// with that worker's job.
+    fn advance(&mut self, slot: Slot, mut run: Run, worked: Worked) {
+        let spent = Spent::Worker(worked);
         if run.next().is_none() {
             let programs = run.take_programs();
             self.know_programs(programs);
-            return self.reader.answer(slot, run);
+            return self.reader.answer(slot, run, spent);
         }
         if let Some(next) = self.reader.ids.slot(run.ids()) {
             return self.reader.crew.give(next, Job::Steps(run));
         }
-        self.reader.end(run.number, unreachable(&run));
+        self.reader.end(run.number, unreachable(&run), spent);
         self.reader.crew.discard(slot, run);
     }
 
@@ -446,10 +459,16 @@ impl<E: Clone + Debug> Listener<E> {
         }
     }
 
-    fn completed(&mut self, slot: Slot, outcome: Completed<E, FromListener>, now: Time) {
+    fn completed(
+        &mut self,
+        slot: Slot,
+        outcome: Completed<E, FromListener>,
+        worked: Worked,
+        now: Time,
+    ) {
         match outcome {
-            Completed::Ran(run) => self.advance(slot, run),
-            Completed::Own(checked) => self.checked(slot, *checked, now),
+            Completed::Ran(run) => self.advance(slot, run, worked),
+            Completed::Own(checked) => self.checked(slot, *checked, worked, now),
             Completed::Done => {}
         }
     }
@@ -582,8 +601,8 @@ impl<E: Clone + Debug> Listener<E> {
         crew.check(workers.check, check);
     }
 
-    /// Tells Core an event whose calls are made.
-    fn checked(&mut self, slot: Slot, checked: CheckedEvent<E>, now: Time) {
+    /// Tells Core an event whose calls are made, by the worker job `worked`.
+    fn checked(&mut self, slot: Slot, checked: CheckedEvent<E>, worked: Worked, now: Time) {
         let CheckedEvent {
             about,
             runtime_id,
@@ -626,6 +645,7 @@ impl<E: Clone + Debug> Listener<E> {
             probe,
             keyboard_focus,
             kept,
+            worked,
         };
         self.know_programs(programs);
         let tell = |object| {
@@ -707,7 +727,7 @@ impl<E: Clone + Debug> Listener<E> {
         if let Some(Workers { check, reading, .. }) = app.and_then(|app| app.workers) {
             for number in self.reader.crew.requests(reading) {
                 self.reader.cancel(number, CancelReason::Withdrawn);
-                self.reader.end(number, Ending::NotThere);
+                self.reader.end(number, Ending::NotThere, Spent::NoWorker);
             }
             self.reader.ids.lose(|slot, _| slot == reading);
             self.reader.crew.close(check);

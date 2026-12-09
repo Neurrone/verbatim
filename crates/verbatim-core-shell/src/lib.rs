@@ -30,6 +30,7 @@ pub mod control;
 pub mod core_exit;
 pub mod harness;
 pub mod keys;
+pub mod latency;
 pub mod launch;
 pub mod log;
 pub mod shell;

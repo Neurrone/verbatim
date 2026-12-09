@@ -54,7 +54,7 @@ Listed mechanically from the code: every log target by grep of `target:` (`crate
 | `EventTiming { raised_ms_ago, observed_at_us, listener_handled_at_us, listener_written_at_us }`, `hop_us` | `verbatim-model/src/protocol/mod.rs` | `observed_at_us` is `Tell.at`, which exists; the listener's handling is the check's `Spent` (section 5); `raised_ms_ago` and the write stamp: not needed, since no stage has used them since control protocol version 5 removed the stages they fed |
 | `TraceId::mint`, `TraceId::namespace(pid)` | `verbatim-model/src/lib.rs` 113 to 140; minted in Core's process by `say_as` and by the earcon paths (`verbatim-speech/src/manager.rs` 508, 611, 680) | Core's reducer numbers traces as `TraceNumber`; `say_as` stops minting; the earcon paths keep minting, from a range disjoint from Core's numbers (section 4.1); kept for the old app until it is deleted |
 | `SpeechEvents` callbacks | `verbatim-speech/src/events.rs` | kept in the skeleton, feeding the ledger; the speech reducer's own inputs from the product phase (section 6) |
-| `Input::ErrorLogged` from `ErrorSoundLayer`, every error logged in Core's process playing the error sound | `verbatim-app/src/error_sound.rs` | built in part A, by this item (Dickson, 2026-12-07): the layer in Core's setup posts the error indication straight to the speech side, with no input to Core's reducer |
+| `Input::ErrorLogged` from `ErrorSoundLayer`, every error logged in Core's process playing the error sound | `verbatim-app/src/error_sound.rs` | built in part A, by this item (Dickson, 2026-12-07): the layer in Core's setup posts `Item::ErrorLogged` to Core's thread, whose shell plays the error indication, with no input to Core's reducer; the rule is pending in the parity ledger (`docs/parity/system.md`, "The error sound") |
 | `Request::Latency { last_n }`, `SubscribeSpeech`, `SubscribeEvents`, `DumpRecorder` | `verbatim-control/src/protocol.rs` | `Latency` in part B (section 4.5); the speech frames in part A; `DumpRecorder` with the input ring's dump |
 | `cargo xtask measure` and `trace scenario` flags and environment | `xtask/src/perf.rs` | unchanged; they drive the rewrite when the harness moves onto it (live focus's harness item); `CARGO_TARGET_DIR` is its own skeleton item |
 | The measure set, `measure_` scenarios | `verbatim-e2e/src/scenarios/measure.rs` | unchanged; run on the rewrite by live focus's measurements (section 12) |
@@ -262,8 +262,10 @@ One line per announcement on `verbatim::latency` at `info`, written when the dev
 
 ### 4.4 The ledger (part A)
 
-- One owner of the latency record: the ledger, in Core's process. It holds each utterance's record from its `Say` until its line is written or the utterance ends, and the newest completed records, 256 and about 1 MiB as today, an owed record evicted last.
-- Each record's life is one value: `Said { path } | Queued { path, queued, last_key } | Started { .. } | Playing { .. } | Done`, the speech stamps held in the variant reached, replacing the old ledger's flags. An utterance cut, dropped as stale or failed before its first frame drops its record with no line.
+- One owner of the latency record: the ledger, in Core's process. It holds each utterance's record from its `Say` until its line is written or the utterance ends, at most 256 live records, the oldest leaving unwritten past that (Claude, 2026-12-10).
+- Each record's life is one value: `Said { path } | Queued { path, queued, last_key } | Started { .. } | Playing { .. }`, the speech stamps held in the variant reached, replacing the old ledger's flags; a record leaves at its line. An utterance cut, dropped as stale or failed before its first frame drops its record with no line.
+- One line per trace, judged in constant time: the ledger keeps the newest trace measured, and an utterance of a trace no greater is not measured, since trace numbers only grow in a Core run (Claude, 2026-12-10).
+- Each callback reads the run's clock once for its event and hands that time to the ledger; the speech frame's queue time and the ledger's are one reading, and the device clock's time and a mark's `reached` are the callback's own `Instant`, placed on the run's clock. The line is formatted outside the ledger's lock.
 - The last key: the hook thread's one value, `LastKey` (`verbatim-input-windows/src/ports.rs` 47 to 75), unchanged in format: Unix-epoch microseconds on the run's clock, shifted left one bit, the low bit "typed". Its one read parses the word into `LastKey { NoneYet, Pressed { at: Time, typed: bool } }` by a nonzero-time rule: the word is zero only before the first key, since the run's clock reads microseconds since the Unix epoch (`verbatim-process/src/clock.rs` 1 to 12), so no key's time is zero and the word 0 decodes as `NoneYet` (Claude, 2026-12-10). It is a guess that can only cost a figure: a key the hook sees between the queue and the read replaces the key before it, and the line then leaves the sentence out, as today.
 
 ### 4.5 The speech frames (part A) and the control plane (part B)
@@ -477,7 +479,7 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 
 ### Lifecycle states added and removed
 
-- Added: the ledger record's `Said | Queued | Started | Playing | Done`; the writer thread, from the process's start to its end; `Finish`'s one answer.
+- Added: the ledger record's `Said | Queued | Started | Playing | Unmeasured`; the writer thread, from the process's start to its end; `Finish`'s one answer.
 - Removed: the old ledger's flags and optional stamps; the per-message replacement rule of `event_received`; Core's prune at each Core start; the old design's running `Spent` in the reader's request record, not built.
 - Timers: none. Waiting states: the writer's channel.
 
@@ -544,3 +546,6 @@ NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; 
 - The pipe alone is not a stage: the crossings include the reader's dispatch and Core's rest of the step; the `crossing` example measures the pipe itself.
 - Until live focus removes the outpost's caret watch, a watched request's wait for the caret is counted in "to the readers".
 - In the skeleton, Core's shell thread takes the ledger's lock once per utterance, until the speech reducer.
+- A trace whose first speech is said after a later trace's has no line, since the ledger judges one line per trace by the newest trace measured.
+- A listener batch handled across workers sends only the last worker's `Worked`.
+- The synthesizer host writes no end line at quit: it is killed with Core's job.

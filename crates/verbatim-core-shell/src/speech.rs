@@ -20,9 +20,12 @@ use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
+use verbatim_model::peer::Time;
+use verbatim_process::clock;
 
 use verbatim_model::{
-    CallerUtteranceId, DEFECT_TARGET, Indication, KeySeq, TraceId, UtteranceEnding, UtteranceId,
+    CallerUtteranceId, DEFECT_TARGET, Earcon, Indication, KeySeq, TraceId, UtteranceEnding,
+    UtteranceId,
 };
 use verbatim_process::link::Inbox;
 use verbatim_process::port_queue::{PortQueue, Poster};
@@ -31,11 +34,12 @@ use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
     ActiveTheme, IndexMark, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
     SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsHost,
-    SpeechSettingsStore, SynthId, SynthRegistry,
+    SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
 };
 use verbatim_synth_capture::CaptureSynth;
 
 use crate::harness::Audio;
+use crate::latency::Ledger;
 use crate::shell::{Item, ToCore};
 
 /// The synthesizer host beside Core's executable, which runs every native
@@ -112,6 +116,8 @@ pub struct Speech {
     manager: SpeechManager,
     token: SpeakToken,
     _settings_lane: verbatim_audio::Lane,
+    /// The latency ledger, which the speech callbacks complete.
+    ledger: Arc<Ledger>,
 }
 
 impl std::fmt::Debug for Speech {
@@ -135,6 +141,7 @@ impl Speech {
         start: SpeechStart,
         queue: (Poster<QueueItem>, PortQueue<QueueItem>),
         (core, plane): (Inbox<ToCore>, PlaneInbox),
+        ledger: Arc<Ledger>,
     ) -> std::io::Result<Self> {
         let SpeechStart {
             section,
@@ -198,6 +205,7 @@ impl Speech {
             mixer,
             events: Arc::new(ToCoreEvents {
                 sink: Shell { core, plane },
+                ledger: Arc::clone(&ledger),
             }),
             theme,
             inbox: (Arc::new(PortInbox(posts)), Box::new(PortTaker(waiting))),
@@ -210,6 +218,7 @@ impl Speech {
             manager,
             token,
             _settings_lane: settings_lane,
+            ledger,
         })
     }
 
@@ -218,13 +227,22 @@ impl Speech {
         match effect.0 {
             // Caused while `key` was the newest key, so that a later key's
             // cut fences it off.
-            Said::Say(id, key, speech) => {
-                self.manager
-                    .say_as(&self.token, id, speech.segments().to_vec(), key);
+            // The ledger has the utterance's path before speech's first
+            // callback, which comes after `say_as`.
+            Said::Say(id, key, speech, path) => {
+                self.ledger.said(id.id(), path);
+                let trace = TraceId::from_raw(path.cause().trace().get());
+                let segments = speech.segments().to_vec();
+                self.manager.say_as(&self.token, id, segments, (key, trace));
             }
             Said::StopAll => self.manager.control().cancel(),
             Said::DropStale(ids) => self.manager.control().drop_utterances(ids),
         }
+    }
+
+    /// Plays the error sound, as the theme gives it.
+    pub fn error_sound(&mut self) {
+        self.manager.play_earcon(&mut self.token, Earcon::Error);
     }
 
     /// Gives `answer` once the speech queue has taken everything posted
@@ -241,20 +259,26 @@ pub struct SpeechEffect(Said);
 
 #[derive(Debug)]
 enum Said {
-    Say(CallerUtteranceId, KeySeq, verbatim_core_rewrite::Speech),
+    Say(
+        CallerUtteranceId,
+        KeySeq,
+        verbatim_core_rewrite::Speech,
+        verbatim_core_rewrite::Path,
+    ),
     StopAll,
     DropStale(Vec<UtteranceId>),
 }
 
 impl SpeechEffect {
-    /// `Effect::Say`.
+    /// `Effect::Say`, its path completed as the shell applies it.
     #[must_use]
     pub const fn say(
         id: CallerUtteranceId,
         key: KeySeq,
         speech: verbatim_core_rewrite::Speech,
+        path: verbatim_core_rewrite::Path,
     ) -> Self {
-        Self(Said::Say(id, key, speech))
+        Self(Said::Say(id, key, speech, path))
     }
 
     /// `Effect::StopAllSpeech`.
@@ -312,6 +336,8 @@ impl SpeechSettingsStore for ReadOnly {
 /// to Core.
 struct ToCoreEvents<S = Shell> {
     sink: S,
+    /// The latency ledger, which keeps only Core's utterances.
+    ledger: Arc<Ledger>,
 }
 
 /// Where speech's progress goes: what is told, to Core, and what is
@@ -358,28 +384,84 @@ impl<S: Sink> ToCoreEvents<S> {
 
 /// Now, in milliseconds on the run's clock.
 fn now_ms() -> u64 {
-    verbatim_process::clock::now_us() / 1_000
+    clock::now_us() / 1_000
+}
+
+/// Now on the run's clock.
+fn now() -> Time {
+    Time(clock::now_us())
 }
 
 impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
+    /// The frame's event time is the cause's, for a key or a reader's
+    /// event, as the ledger gives it.
+    /// The frame's and the ledger's time are one reading of the run's
+    /// clock.
     fn utterance_queued(&self, utterance: UtteranceId, trace_id: TraceId, text: &str, _: Instant) {
-        // The time the event was observed is filled in by logging and
-        // latency's build.
-        let queued = Broadcast::speech(utterance, trace_id, text.to_owned(), None, now_ms());
-        self.report(queued);
+        let queued = now();
+        let observed = if utterance.caller().is_some() {
+            self.ledger.queued(utterance, text, queued)
+        } else {
+            None
+        };
+        let ms = queued.0 / 1_000;
+        let frame = Broadcast::speech(utterance, trace_id, text.to_owned(), observed, ms);
+        self.report(frame);
     }
 
-    fn audio_started(&self, utterance: UtteranceId, _: TraceId, _: bool, _: Instant) {
-        self.report(Broadcast::speech_started(utterance, now_ms()));
+    fn audio_started(&self, utterance: UtteranceId, _: TraceId, clocked: bool, _: Instant) {
+        let played = now();
+        self.ledger.audio_started(utterance, clocked, played);
+        self.report(Broadcast::speech_started(utterance, played.0 / 1_000));
     }
 
-    fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: IndexMark, _: Instant) {
+    fn audio_heard(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
+        self.ledger
+            .audio_heard(utterance, clock::at_us(at).map(Time));
+    }
+
+    fn synthesis_started(&self, utterance: UtteranceId, _: TraceId, _: Instant) {
+        self.ledger.synthesis_started(utterance, now());
+    }
+
+    fn synthesizer_audio(&self, utterance: UtteranceId, _: TraceId, _: Instant) {
+        self.ledger.synthesizer_audio(utterance, now());
+    }
+
+    fn synth_timing(&self, utterance: UtteranceId, _: TraceId, timing: SynthTiming) {
+        self.ledger.synth_timing(utterance, timing);
+    }
+
+    fn audio_to_mixer(&self, utterance: UtteranceId, _: TraceId, _: Instant) {
+        self.ledger.audio_to_mixer(utterance, now());
+    }
+
+    /// Stamped with the time the mixer's delivery thread reached it, the
+    /// callback's own: the time that begins the trace of what its job
+    /// says. One that cannot be placed on the run's clock is a defect, and
+    /// is stamped as it is told.
+    fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: IndexMark, at: Instant) {
         let Ok(mark) = u32::try_from(mark.0) else {
             tracing::error!(target: DEFECT_TARGET, ?utterance, mark = mark.0,
                 "speech reached a mark Core never numbers");
             return;
         };
-        self.tell(utterance, SpeechProgress::Mark { utterance, mark });
+        let reached = match clock::at_us(at) {
+            Ok(reached) => Time(reached),
+            Err(unplaced) => {
+                tracing::error!(target: DEFECT_TARGET, ?utterance, ?unplaced,
+                    "a mark's time could not be placed on the run's clock; it is stamped as told");
+                now()
+            }
+        };
+        self.tell(
+            utterance,
+            SpeechProgress::Mark {
+                utterance,
+                mark,
+                reached,
+            },
+        );
     }
 
     fn sound_played(&self, indication: Indication, _: Instant) {
@@ -400,6 +482,7 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
         ending: &UtteranceEnding,
         _: Instant,
     ) {
+        self.ledger.ended(utterance);
         self.report(Broadcast::speech_ended(utterance, ending.clone()));
         self.tell(utterance, SpeechProgress::Ended { utterance });
     }

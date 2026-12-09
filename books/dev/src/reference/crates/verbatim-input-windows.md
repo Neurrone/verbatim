@@ -13,8 +13,9 @@ command type that converts from `KeyCommand`), the speech queue's port
 (a `Poster<QueueItem>`, so no inbox whose post takes a lock can be given,
 which a `compile_fail` doctest holds), and the `LastKey` the latency
 line reads; or, for the rewrite's Core, with `KeyPorts::to_core(core,
-speech)` over Core's ring (a `RingPoster<FromHook>`) and the speech
-queue's port ([Core's ports](#cores-ports)). The hook
+speech, last_key)` over Core's ring (a `RingPoster<FromHook>`), the speech
+queue's port and the `LastKey` Core's latency ledger reads
+([Core's ports](#cores-ports)). The hook
 thread takes nothing from another thread but the `WM_QUIT` that stops
 it: every input it numbers is a key. It hooks nothing else and sends
 nowhere but its ports (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): what it
@@ -144,7 +145,10 @@ gesture or typing to report, as NVDA ignores the keys it injects itself.
 ## Core's ports
 
 `KeyPorts::to_core` is the rewrite's form, which Core's shell installs
-([verbatim-core-shell](verbatim-core-shell.md)). Each key's effect on
+([verbatim-core-shell](verbatim-core-shell.md)). Each key's report notes
+it in `LastKey`, as the old form does; `LastKey::read` parses it into a
+`SeenKey`, `NoneYet` or `Pressed { at, typed }`, since no key's time on
+the run's clock is zero. Each key's effect on
 speech is posted to the speech queue's port as above, then the key's
 decision is handed to the ports (`Outlet::decided`, after the effect and
 the `Alt` report, before the other reports), which put it in Core's ring

@@ -81,8 +81,8 @@ Public API:
   and `settle(deadline)`, which cancels speech, as a key does, and waits
   until the synth thread has carried out everything posted before, a
   commit included, for Verbatim's exit. `say_as(token, id, segments,
-  key)` speaks under an id the caller minted, as `speak_for_key` does for
-  key press `key`, queued, with no focus validity and no say-all sound: the rewrite's Core names its own utterances, from 1,
+  (key, trace))` speaks under an id the caller minted, with the caller's
+  trace id, as `speak_for_key` does for key press `key`, queued, with no focus validity and no say-all sound: the rewrite's Core names its own utterances, from 1,
   and hears their progress by those ids, while the ids the manager mints
   itself, for `speak`, `speak_for_key` and its earcons, start at 2^63, so
   the two never meet. `speak`, `speak_for_key` and `say_as` take

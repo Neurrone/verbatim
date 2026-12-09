@@ -68,6 +68,9 @@ const OPEN: &[(&str, &[&str])] = &[
             "WatchEnd",
             "NotKept",
             "SpeechProgress",
+            // The trace a logged decision is about, which the shell writes
+            // (Claude, 2026-12-10).
+            "Traced",
         ],
     ),
     ("event.rs", &["EventObject"]),

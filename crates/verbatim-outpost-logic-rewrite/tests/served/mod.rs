@@ -23,7 +23,7 @@ use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{
     Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromOutpost, Handled, HeldView, Id,
     IdRef, Keeper, Node, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Payload, Position,
-    PropertyReads, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, WorkerId,
+    PropertyReads, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, Worked, WorkerId,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::FollowGroup;
@@ -207,24 +207,40 @@ pub fn waited(waited: Waited) -> Step {
     }
 }
 
-/// The answer to request `number`, its steps' outcomes.
+/// The answer to request `number`, its steps' outcomes, which a worker's
+/// job gave.
 pub fn answered(number: u64, steps: Vec<StepOutcome>) -> Did<FromOutpost> {
-    Did::Sent(outpost(ended(
-        request(number),
-        Ending::Result(Results { steps }),
-    )))
+    let mut answer = ended(request(number), Ending::Result(Results { steps }));
+    answer.spent = Spent::Worker(job_worked());
+    Did::Sent(outpost(answer))
 }
 
-/// The ending of request `number`, other than its result.
+/// The ending of request `number`, other than its result, which no worker
+/// job gave.
 pub fn ending(number: u64, outcome: Ending<Results>) -> Did<FromOutpost> {
     Did::Sent(outpost(ended(request(number), outcome)))
 }
 
-/// The answer to request `number`, `outcome`.
+/// The ending of request `number`, other than its result, after a worker's
+/// job.
+pub fn ending_worked(number: u64, outcome: Ending<Results>) -> Did<FromOutpost> {
+    let mut answer = ended(request(number), outcome);
+    answer.spent = Spent::Worker(job_worked());
+    Did::Sent(outpost(answer))
+}
+
+/// Every worker job's figures, as the tests' workers give them.
+#[must_use]
+pub fn job_worked() -> Worked {
+    verbatim_model::peer::fixtures::worked(1, 2, 3)
+}
+
+/// The answer to request `number`, `outcome`, which no worker job gave.
 pub fn result(number: u64, outcome: OutpostResult) -> Did<FromOutpost> {
     Did::Sent(FromOutpost::Answer(Answer {
         number: request(number),
         outcome: Ending::Result(outcome),
+        spent: Spent::NoWorker,
     }))
 }
 
@@ -429,7 +445,7 @@ impl Served {
         let place = self.owed.iter().position(|owed| *owed == worker);
         let place = place.unwrap_or_else(|| panic!("{worker:?} has no job taken"));
         self.owed.remove(place);
-        self.input(Input::Completed(worker, outcome));
+        self.input(Input::Completed(worker, outcome, job_worked()));
     }
 
     /// Answers a taken job of request `number`'s steps as its worker: each

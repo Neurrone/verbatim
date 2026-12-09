@@ -15,7 +15,6 @@ path = "src/main.rs"
 
 [dependencies]
 tracing.workspace = true
-tracing-subscriber.workspace = true
 verbatim-audio.workspace = true
 verbatim-audio-wasapi.workspace = true
 verbatim-config.workspace = true
@@ -33,6 +32,7 @@ verbatim-win32.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
 verbatim-model = { workspace = true, features = ["fixtures"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
 # A test of the shell launches by itself, with a ticket only the `sim`

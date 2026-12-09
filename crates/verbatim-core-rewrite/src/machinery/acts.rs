@@ -35,7 +35,7 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::Answer(_)
         | Effect::AnswerAfterSpeech(_)
         | Effect::Exit
-        | Effect::Log(_) => None,
+        | Effect::Log(..) => None,
     }
 }
 

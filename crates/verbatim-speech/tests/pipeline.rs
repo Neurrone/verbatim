@@ -1106,16 +1106,19 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
     let playing = CallerUtteranceId::FIRST;
     let (stale, kept) = (playing.next(), playing.next().next());
     let key = KeySeq::new(1);
-    harness
-        .manager
-        .say_as(&harness.token, playing, said("playing"), key);
+    harness.manager.say_as(
+        &harness.token,
+        playing,
+        said("playing"),
+        (key, TraceId::mint()),
+    );
     assert_eq!(recv_started(&harness.started), "playing");
     harness
         .manager
-        .say_as(&harness.token, stale, said("stale"), key);
+        .say_as(&harness.token, stale, said("stale"), (key, TraceId::mint()));
     harness
         .manager
-        .say_as(&harness.token, kept, said("kept"), key);
+        .say_as(&harness.token, kept, said("kept"), (key, TraceId::mint()));
 
     harness
         .manager

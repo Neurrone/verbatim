@@ -3,7 +3,7 @@
 //!
 //! - `cargo xtask measure`: the measure set's scenarios, one after another,
 //!   then each latency stage's distribution over every announcement, with
-//!   the totals along the event's way (`stages.txt`).
+//!   each count a stage carries and the line's own totals (`stages.txt`).
 //! - `cargo xtask trace scenario`: one scenario with a CPU trace of a
 //!   window inside it, read with `verbatim-trace-waits` (each thread's
 //!   wake-ups, processor time and ready waits; their totals by thread name;
@@ -28,27 +28,6 @@ use verbatim_e2e::registry::{self, Group};
 /// The scenario a silent run leaves out of the measure set: it needs a
 /// real device and an audible run, so it is asked for by name.
 const AUDIBLE_ONLY: &str = "measure_speech_real";
-
-/// The stages summed per announcement into the totals `stages.txt` ends
-/// with: what the user waits on along each way, as named in the latency
-/// line.
-const TOTALS: &[(&str, &[&str])] = &[
-    (
-        "total: verbatim.exe, its hops to and from the outpost, and the wait for the reducer",
-        &[
-            "verbatim.exe",
-            "verbatim.exe to outpost",
-            "outpost to verbatim.exe",
-            "outpost outbound",
-            "outpost's pipe to verbatim.exe",
-            "waiting for the reducer",
-        ],
-    ),
-    (
-        "total: a key to its speech queued (hook to Core, to speech)",
-        &["hook to Core", "to speech"],
-    ),
-];
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -260,12 +239,14 @@ fn verdict(outcomes: &[(&str, bool)]) -> Result<(), String> {
 }
 
 /// Every `verbatim::latency` line under `folder`'s `stderr.log` files, as
-/// each stage's distribution: count, median, 99th and 99.9th percentiles,
-/// maximum, and the share over 1 and 2 ms; then the [`TOTALS`].
+/// each figure's distribution, a stage's, a count's or one of the line's
+/// totals: count, median, 99th and 99.9th percentiles, maximum, and the
+/// share over 1 and 2; and the lines that could not be read, each named.
 fn stages_report(folder: &Path) -> String {
     let mut stages: Vec<(String, Vec<f64>)> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut lines = 0usize;
+    let mut unread = Vec::new();
     let mut add = |stages: &mut Vec<(String, Vec<f64>)>, label: &str, ms: f64| {
         let at = *index.entry(label.to_owned()).or_insert_with(|| {
             stages.push((label.to_owned(), Vec::new()));
@@ -276,28 +257,22 @@ fn stages_report(folder: &Path) -> String {
     for log in stderr_logs(folder) {
         let text = fs::read_to_string(&log).unwrap_or_default();
         for line in text.lines() {
-            let Some(entries) = latency_entries(line) else {
-                continue;
-            };
-            lines += 1;
-            let mut sums: Vec<(&str, f64)> = Vec::new();
-            for (label, ms) in &entries {
-                add(&mut stages, label, *ms);
-                for (total, parts) in TOTALS {
-                    if parts.contains(&label.as_str()) {
-                        match sums.iter_mut().find(|(name, _)| name == total) {
-                            Some((_, sum)) => *sum += ms,
-                            None => sums.push((total, *ms)),
-                        }
+            match latency_entries(line) {
+                None => {}
+                Some(Err(why)) => unread.push(format!("{}: {why}: {line}", log.display())),
+                Some(Ok(entries)) => {
+                    lines += 1;
+                    for (label, figure) in &entries {
+                        add(&mut stages, label, *figure);
                     }
                 }
-            }
-            for (total, sum) in sums {
-                add(&mut stages, total, sum);
             }
         }
     }
     let mut report = format!("{lines} announcements\n");
+    for line in &unread {
+        let _ = writeln!(report, "unread: {line}");
+    }
     for (label, mut values) in stages {
         values.sort_by(f64::total_cmp);
         let at = |percent: f64| {
@@ -374,21 +349,43 @@ fn without_colours(line: &str) -> String {
 /// from the last key to the speech being queued.
 const LAST_KEY: &str = "from the last key to speech";
 
-/// A latency line's stages:`... verbatim::latency: ... Event: a 0.1, b
-/// 2.0 (3 calls). Speech: c 1.0.`, as (stage, milliseconds), and, when the
-/// line closes with ` From the last key to speech 3.5, a key that typed
-/// text.`, that time as [`LAST_KEY`].
-fn latency_entries(line: &str) -> Option<Vec<(String, f64)>> {
+/// The labels of a latency line's totals, from its opening sentence.
+const TOTAL: &str = "total";
+const TO_SPEECH: &str = "total to speech";
+const TO_SOUND: &str = "total to sound";
+const BEHIND: &str = "waiting behind earlier speech";
+
+/// A latency line's figures, `None` for a line that is no latency line:
+/// `... verbatim::latency: 12.3 ms for "a": 9.5 ms to speech and 2.8 ms to
+/// sound, not counting 0.0 ms waiting behind earlier speech. Event: a 0.1,
+/// b 2.0 (3 calls). Speech: c 1.0.` gives its totals as [`TOTAL`],
+/// [`TO_SPEECH`], [`TO_SOUND`] and [`BEHIND`], each stage as (stage,
+/// milliseconds), each count beside a stage as (`stage: unit`, count), and,
+/// when the line closes with ` From the last key to speech 3.5, a key that
+/// typed text.`, that time as [`LAST_KEY`].
+///
+/// # Errors
+///
+/// A latency line whose opening sentence or a count does not read: a
+/// count is a whole number with no comma (`docs/design/logging-latency.md`,
+/// section 4.5).
+fn latency_entries(line: &str) -> Option<Result<Vec<(String, f64)>, String>> {
     let line = without_colours(line);
-    let rest = &line[line.find("verbatim::latency:")?..];
+    let rest = &line[line.find("verbatim::latency:")? + "verbatim::latency:".len()..];
+    let opening = &rest[..rest.find(" Event: ")?];
     let event = &rest[rest.find(" Event: ")? + " Event: ".len()..];
     let (event, speech) = event.split_once(". Speech: ")?;
+    Some(entries_of(opening, event, speech))
+}
+
+/// The figures of a latency line's opening sentence and stage lists.
+fn entries_of(opening: &str, event: &str, speech: &str) -> Result<Vec<(String, f64)>, String> {
+    let mut entries = totals(opening)?;
     // The speech stages end at their full stop; a stage's time has a
     // decimal point but never a space after it.
     let (speech, after) = speech.split_once(". ").unwrap_or((speech, ""));
     let speech = speech.trim_end();
     let speech = speech.strip_suffix('.').unwrap_or(speech);
-    let mut entries = Vec::new();
     if let Some(time) = after
         .trim_start()
         .strip_prefix("From the last key to speech ")
@@ -399,18 +396,56 @@ fn latency_entries(line: &str) -> Option<Vec<(String, f64)>> {
     }
     for part in event.split(", ").chain(speech.split(", ")) {
         let part = part.trim();
-        let part = match part.rfind(" (") {
-            Some(at) if part.ends_with(" calls)") => &part[..at],
-            _ => part,
+        let (part, count) = match part
+            .strip_suffix(')')
+            .and_then(|part| part.rsplit_once(" ("))
+        {
+            Some((part, count)) => (part, Some(count)),
+            None => (part, None),
         };
         let Some((label, ms)) = part.rsplit_once(' ') else {
             continue;
         };
         if let Ok(ms) = ms.parse::<f64>() {
             entries.push((label.to_owned(), ms));
+            if let Some(count) = count {
+                let (number, unit) = count
+                    .split_once(' ')
+                    .ok_or_else(|| format!("the count {count:?} names no unit"))?;
+                let number: u32 = number
+                    .parse()
+                    .map_err(|error| format!("the count {count:?} does not read: {error}"))?;
+                entries.push((format!("{label}: {unit}"), f64::from(number)));
+            }
         }
     }
-    Some(entries)
+    Ok(entries)
+}
+
+/// The totals of a latency line's opening sentence: `12.3 ms for "a": 9.5
+/// ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind
+/// earlier speech.`, or, in an old line, `54.9 ms for "a": 0.4 ms to
+/// speech.`, whose other totals it does not give.
+fn totals(opening: &str) -> Result<Vec<(String, f64)>, String> {
+    let unread = || format!("the opening sentence does not read: {opening:?}");
+    let number = |text: &str| text.trim().parse::<f64>().map_err(|_| unread());
+    let (total, _) = opening.split_once(" ms for ").ok_or_else(unread)?;
+    let mut entries = vec![(TOTAL.to_owned(), number(total)?)];
+    let at = opening.rfind(" ms to speech").ok_or_else(unread)?;
+    let (_, to_speech) = opening[..at].rsplit_once(' ').ok_or_else(unread)?;
+    entries.push((TO_SPEECH.to_owned(), number(to_speech)?));
+    let after = &opening[at + " ms to speech".len()..];
+    if let Some(after) = after.strip_prefix(" and ") {
+        let (to_sound, after) = after
+            .split_once(" ms to sound, not counting ")
+            .ok_or_else(unread)?;
+        entries.push((TO_SOUND.to_owned(), number(to_sound)?));
+        let (behind, _) = after
+            .split_once(" ms waiting behind earlier speech")
+            .ok_or_else(unread)?;
+        entries.push((BEHIND.to_owned(), number(behind)?));
+    }
+    Ok(entries)
 }
 
 /// Entry point for `cargo xtask trace scenario`.
@@ -702,19 +737,34 @@ mod tests {
         );
     }
 
+    /// `entries` with each label owned, in the shape `latency_entries`
+    /// answers a line that reads.
+    #[expect(clippy::unnecessary_wraps, reason = "the shape it is compared with")]
+    fn owned(entries: &[(&str, f64)]) -> Option<Result<Vec<(String, f64)>, String>> {
+        let entries = entries
+            .iter()
+            .map(|(label, figure)| ((*label).to_owned(), *figure));
+        Some(Ok(entries.collect()))
+    }
+
+    /// An old line's opening gives the totals it has; a count beside a
+    /// stage is a figure of its own.
     #[test]
-    fn a_coloured_latency_line_reads_as_its_stages_with_calls_set_aside() {
+    fn a_coloured_latency_line_reads_as_its_stages_and_counts() {
         let line = "\u{1b}[2m2026-10-13T06:31:21.330982Z\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m \
                     \u{1b}[2mverbatim::latency\u{1b}[0m\u{1b}[2m:\u{1b}[0m 54.9 ms for \"Desktop list\": \
                     0.4 ms to speech. Event: verbatim.exe 0.0, outpost read 19.1 (99 calls). \
                     Speech: to speech 0.4, mixer and device 54.4.";
         assert_eq!(
             latency_entries(line),
-            Some(vec![
-                ("verbatim.exe".to_owned(), 0.0),
-                ("outpost read".to_owned(), 19.1),
-                ("to speech".to_owned(), 0.4),
-                ("mixer and device".to_owned(), 54.4),
+            owned(&[
+                (TOTAL, 54.9),
+                (TO_SPEECH, 0.4),
+                ("verbatim.exe", 0.0),
+                ("outpost read", 19.1),
+                ("outpost read: calls", 99.0),
+                ("to speech", 0.4),
+                ("mixer and device", 54.4),
             ])
         );
     }
@@ -731,13 +781,79 @@ mod tests {
                     a key that typed text.";
         assert_eq!(
             latency_entries(line),
-            Some(vec![
-                (LAST_KEY.to_owned(), 4.6),
-                ("to speech".to_owned(), 4.3),
-                ("synthesizer request".to_owned(), 0.0),
-                ("mixer and device".to_owned(), 8.2),
-                ("device clock".to_owned(), 9.9),
+            owned(&[
+                (TOTAL, 12.8),
+                (TO_SPEECH, 4.3),
+                (TO_SOUND, 8.5),
+                (BEHIND, 0.0),
+                (LAST_KEY, 4.6),
+                ("to speech", 4.3),
+                ("synthesizer request", 0.0),
+                ("mixer and device", 8.2),
+                ("device clock", 9.9),
             ])
+        );
+    }
+
+    /// Core's line, with its trace's field after it and its asks counted,
+    /// reads to the same totals' labels as the old app's line above.
+    #[test]
+    fn cores_line_reads_with_its_counts_and_the_old_lines_totals() {
+        let line = "2026-12-10T05:20:01.150652Z  INFO verbatim::latency: 12.3 ms for \"Voice combo box\": \
+                    9.5 ms to speech and 2.8 ms to sound, not counting 0.0 ms waiting behind earlier \
+                    speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 \
+                    (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech \
+                    0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0. From the \
+                    last key to speech 9.5, a key that typed nothing. trace=17";
+        assert_eq!(
+            latency_entries(line),
+            owned(&[
+                (TOTAL, 12.3),
+                (TO_SPEECH, 9.5),
+                (TO_SOUND, 2.8),
+                (BEHIND, 0.0),
+                (LAST_KEY, 9.5),
+                ("hook to Core", 0.1),
+                ("waiting in Core's queue", 0.0),
+                ("to the readers", 0.3),
+                ("to the readers: asks", 1.0),
+                ("reads", 8.6),
+                ("reads: calls", 36.0),
+                ("back from the readers", 0.2),
+                ("reducer", 0.1),
+                ("to speech", 0.2),
+                ("synthesis", 0.6),
+                ("leading silence", 0.1),
+                ("mixer and device", 2.0),
+            ])
+        );
+        let without_key = "INFO verbatim::latency: 2.0 ms for \"a\": 1.0 ms to speech and 1.0 ms to \
+                    sound, not counting 0.0 ms waiting behind earlier speech. Event: reducer 1.0. \
+                    Speech: mixer and device 1.0. trace=18";
+        assert_eq!(
+            latency_entries(without_key),
+            owned(&[
+                (TOTAL, 2.0),
+                (TO_SPEECH, 1.0),
+                (TO_SOUND, 1.0),
+                (BEHIND, 0.0),
+                ("reducer", 1.0),
+                ("mixer and device", 1.0),
+            ])
+        );
+    }
+
+    /// A count with a comma in it is no count, and the line reads as
+    /// unread rather than as a stage it is not.
+    #[test]
+    fn a_count_with_a_comma_does_not_read() {
+        let line = "INFO verbatim::latency: 3.5 ms for \"a\": 3.5 ms to speech. Event: reads \
+                    2.0 (1,036 calls). Speech: .";
+        assert_eq!(
+            latency_entries(line),
+            Some(Err(
+                "the count \"1,036 calls\" does not read: invalid digit found in string".to_owned()
+            ))
         );
     }
 
@@ -750,7 +866,13 @@ mod tests {
                     Speech: . From the last key to speech 3.5, a key that typed nothing.";
         assert_eq!(
             latency_entries(line),
-            Some(vec![(LAST_KEY.to_owned(), 3.5)])
+            owned(&[
+                (TOTAL, 3.5),
+                (TO_SPEECH, 3.5),
+                (TO_SOUND, 0.0),
+                (BEHIND, 0.0),
+                (LAST_KEY, 3.5)
+            ])
         );
     }
 

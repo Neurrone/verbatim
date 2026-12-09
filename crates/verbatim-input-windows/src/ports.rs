@@ -23,6 +23,7 @@ use verbatim_input::{
     Decision, EmittedGesture, FromHook, HookedKey, KeyEvent, KeySource, KeySpeechEffect,
     ScriptAction, Tables,
 };
+use verbatim_model::peer::Time;
 use verbatim_model::request::{Press, PressAction, QueueInput};
 use verbatim_model::stroke::HeldStroke;
 use verbatim_model::{Arrival, CaretKey, CaretMotion, Input, KeySeq, Script, TraceId};
@@ -72,6 +73,35 @@ impl LastKey {
         let word = self.0.load(Ordering::Relaxed);
         (word != 0).then_some((word >> 1, word & 1 == 1))
     }
+
+    /// The last key seen, parsed: the word is zero only before the first
+    /// key, since the run's clock reads microseconds since the Unix epoch,
+    /// so no key's time is zero (`docs/design/logging-latency.md`, section
+    /// 4.4).
+    #[must_use]
+    pub fn read(&self) -> SeenKey {
+        match self.get() {
+            None => SeenKey::NoneYet,
+            Some((at, typed)) => SeenKey::Pressed {
+                at: Time(at),
+                typed,
+            },
+        }
+    }
+}
+
+/// The last key the hook saw, as [`LastKey::read`] parses it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeenKey {
+    /// No key yet.
+    NoneYet,
+    /// A key pressed at `at`, which typed text when `typed`.
+    Pressed {
+        /// When the hook saw it, on the run's clock.
+        at: Time,
+        /// Whether it typed text.
+        typed: bool,
+    },
 }
 
 /// What the hook thread carries out for each key: its effect on speech,
@@ -153,17 +183,23 @@ impl KeyPorts {
     ///
     /// ```compile_fail,E0308
     /// # use verbatim_input::FromHook;
-    /// # use verbatim_input_windows::KeyPorts;
+    /// # use std::sync::Arc;
+    /// # use verbatim_input_windows::{KeyPorts, LastKey};
     /// # use verbatim_process::link::RootPort;
     /// # use verbatim_process::port_queue::port_queue;
     /// let port = RootPort::<FromHook>::new().expect("a port");
     /// let (speech, _taken) = port_queue().expect("a port");
-    /// let _ = KeyPorts::to_core(port.inbox(), speech);
+    /// let _ = KeyPorts::to_core(port.inbox(), speech, Arc::new(LastKey::new()));
     /// ```
     #[must_use]
-    pub fn to_core(core: RingPoster<FromHook>, speech: Poster<QueueItem>) -> Self {
+    pub fn to_core(
+        core: RingPoster<FromHook>,
+        speech: Poster<QueueItem>,
+        last_key: Arc<LastKey>,
+    ) -> Self {
         Self(Box::new(ToCore {
             posts: Posts::new(core, speech),
+            last_key,
         }))
     }
 
@@ -285,10 +321,11 @@ struct Ports<C: Send + 'static> {
     posts: Posts<Poster<C>>,
 }
 
-/// [`KeyPorts`]' form for the rewrite's Core: its ring and the speech
-/// queue's port.
+/// [`KeyPorts`]' form for the rewrite's Core: its ring, the speech
+/// queue's port, and the last key, which the latency line counts from.
 struct ToCore {
     posts: Posts<RingPoster<FromHook>>,
+    last_key: Arc<LastKey>,
 }
 
 /// Core's line and the speech queue's port, and the posts each refused
@@ -496,18 +533,19 @@ impl Outlet for ToCore {
 
     /// Core makes its own commands from each key, so the only report it is
     /// told is a harness's numbered stroke's end, behind everything the
-    /// stroke caused. Typed text, which the old reducer reads from the
-    /// reports, comes to Core with typing echo in the product phase.
+    /// stroke caused; each key the latency line counts from is noted.
+    /// Typed text, which the old reducer reads from the reports, comes to
+    /// Core with typing echo in the product phase.
     fn report(&mut self, report: KeyReport) {
         match report {
             KeyReport::Handled(number) => {
                 self.posts.core(FromHook::Handled(number), None);
             }
-            KeyReport::Typed { .. }
-            | KeyReport::Observed { .. }
-            | KeyReport::Held { .. }
-            | KeyReport::Passed { .. }
-            | KeyReport::Control { .. }
+            KeyReport::Typed { pressed_at_us, .. } => self.last_key.saw(pressed_at_us, true),
+            KeyReport::Observed { pressed_at_us, .. }
+            | KeyReport::Held { pressed_at_us, .. }
+            | KeyReport::Passed { pressed_at_us, .. } => self.last_key.saw(pressed_at_us, false),
+            KeyReport::Control { .. }
             | KeyReport::Gesture { .. }
             | KeyReport::Deferred { .. }
             | KeyReport::Alt { .. } => {}
@@ -779,6 +817,20 @@ mod tests {
 
     /// The gesture that shows the menu in these tests, the app's.
     const SHOW_MENU: &str = "kb:verbatim+v";
+
+    /// The empty word is no key yet; a key's time and its typing are read
+    /// back as stored.
+    #[test]
+    fn the_last_key_reads_no_key_before_the_first() {
+        let last = LastKey::new();
+        assert_eq!(last.read(), SeenKey::NoneYet);
+        last.saw(1_733_560_000_123_456, true);
+        let at = Time(1_733_560_000_123_456);
+        assert_eq!(last.read(), SeenKey::Pressed { at, typed: true });
+        last.saw(1_733_560_000_200_000, false);
+        let at = Time(1_733_560_000_200_000);
+        assert_eq!(last.read(), SeenKey::Pressed { at, typed: false });
+    }
 
     /// The app's gesture table for `layout`.
     fn tables(layout: KeyboardLayout) -> Tables {
@@ -1289,7 +1341,13 @@ mod tests {
         let mut port = RootPort::<()>::new().expect("Core's port");
         let (ring, taker) = port.ring(capacity).expect("Core's ring");
         let (speech, speech_taken) = port_queue().expect("the speech queue's port");
-        (KeyPorts::to_core(ring, speech), taker, port, speech_taken)
+        let last_key = Arc::new(LastKey::new());
+        (
+            KeyPorts::to_core(ring, speech, last_key),
+            taker,
+            port,
+            speech_taken,
+        )
     }
 
     /// Down Arrow, which cuts speech and reaches Core, pressed, numbered

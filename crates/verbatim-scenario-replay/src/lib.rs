@@ -611,7 +611,7 @@ impl Replay {
                 let (to, message, window) = sending.into_parts();
                 return self.message(to, message, window);
             }
-            Effect::Say(utterance, latest_key, speech) => {
+            Effect::Say(utterance, latest_key, speech, _) => {
                 let utterance = utterance.id();
                 let segments = speech.segments();
                 let spoken = self.speaker.say(self.now, utterance, latest_key, segments);
@@ -679,7 +679,7 @@ impl Replay {
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::Exit => self.stop(effect),
-            Effect::Log(decision) => match decision {
+            Effect::Log(_, decision) => match decision {
                 Decision::Defect(_)
                 | Decision::Malformed(..)
                 | Decision::Untaken(_)

@@ -11,14 +11,14 @@ use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{AbortedBy, Answers, CancelReason, RequestNumber, Time, Unanswered};
 
-use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared};
+use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared, Traced};
 use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Deliver, Halt, Owner, Posed};
-use crate::machinery::queue::{Entry, Front, Run, SharedTurn, Task, Turn, Waits};
+use crate::machinery::queue::{Entry, Front, SharedTurn, Task, Turn, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
 use crate::machinery::settings::MultiPressTimeout;
@@ -104,7 +104,11 @@ impl Shared {
         let more = if self.core.queue.front().is_some() {
             self.aborted()
         } else {
-            self.core.queue.resume() || self.start(task)
+            let (resumed, spoiled) = self.core.queue.resume(self.core.now);
+            if let Some((trace, backwards)) = spoiled {
+                self.spoiled(trace, Err(backwards));
+            }
+            resumed || self.start(task)
         };
         if more { Next::Again } else { Next::Idle }
     }
@@ -127,18 +131,9 @@ impl Shared {
                 .presses
                 .started(next.job.command(), self.core.now, timeout);
         }
-        let turn = Rc::new(RefCell::new(Turn {
-            latest_key: next.latest_key,
-            key: next.key,
-            job: next.job.name(),
-            at: None,
-            run: Run {
-                waits: Waits::Nothing { chain: None },
-                #[cfg(feature = "sim")]
-                reads: Reads::default(),
-            },
-        }));
-        let task = task(next.job, Rc::clone(&turn));
+        let (turn, job) = Turn::started(next, self.core.now);
+        let turn = Rc::new(RefCell::new(turn));
+        let task = task(job, Rc::clone(&turn));
         self.core.queue.begin(Front { task, turn });
         true
     }
@@ -163,11 +158,12 @@ impl Shared {
             Waits::Paused { resume, runs } => {
                 #[cfg(feature = "sim")]
                 self.judge_reads(&front.turn, Reads::stopped);
-                self.core.queue.hold(front, resume, runs);
+                self.core.queue.hold(front, resume, runs, self.core.now);
                 None
             }
             Waits::Nothing { .. } => {
-                self.log(Decision::Defect(Defect::StrayWait));
+                let trace = front.turn.borrow().cause.trace();
+                self.log_of(trace, Decision::Defect(Defect::StrayWait));
                 Some(front)
             }
             waits @ (Waits::Answer { .. } | Waits::CaretWatch { .. } | Waits::Work { .. }) => {
@@ -291,16 +287,20 @@ impl Shared {
     /// or something that ends its caret watch waits already.
     fn ask_at(&mut self, turn: &SharedTurn, reader: Reader, posed: Posed<Deliver<()>>, due: Time) {
         let ends = self.ends_watch(&turn.borrow().run.waits);
+        let trace = turn.borrow().cause.trace();
         let why = if let Some((number, by)) = ends {
-            self.log(Decision::Aborted(number, by));
+            self.log_of(trace, Decision::Aborted(number, by));
             Halt::Aborted(by)
         } else if due <= self.core.now {
             Unanswered::NotResponding.into()
         } else {
             let turn = Rc::clone(turn);
-            self.ask(reader, posed, Some(due), move |deliver| {
-                Owner::Front(deliver, turn)
-            });
+            self.ask(
+                (reader, Traced::Of(trace)),
+                posed,
+                Some(due),
+                move |deliver| Owner::Front(deliver, turn),
+            );
             return;
         };
         (posed.deliver)(Err(why));
@@ -323,11 +323,14 @@ impl Shared {
     /// whether it did. It runs between polls.
     fn aborted(&mut self) -> bool {
         let front = self.core.queue.front();
-        let ends = front.and_then(|front| self.ends_watch(&front.turn.borrow().run.waits));
-        let Some((number, by)) = ends else {
+        let ends = front.and_then(|front| {
+            let turn = front.turn.borrow();
+            Some((self.ends_watch(&turn.run.waits)?, turn.cause.trace()))
+        });
+        let Some(((number, by), trace)) = ends else {
             return false;
         };
-        self.log(Decision::Aborted(number, by));
+        self.log_of(trace, Decision::Aborted(number, by));
         self.withdraw(number, CancelReason::Withdrawn, Halt::Aborted(by));
         true
     }
@@ -337,12 +340,18 @@ impl Shared {
     /// logged as late.
     pub(super) fn worked(&mut self, number: RequestNumber, done: Option<WorkDone>) {
         let front = self.core.queue.front();
+        let now = self.core.now;
         let taken = front.and_then(|front| {
             let mut turn = front.turn.borrow_mut();
-            turn.run.waits.take_work(|awaited, _| awaited == number)
+            let (_, began, deliver) = turn.run.waits.take_work(|awaited, _| awaited == number)?;
+            let counted = turn.worked(began, now);
+            Some((deliver, turn.cause.trace(), counted))
         });
         match taken {
-            Some((_, deliver)) => deliver(done.ok_or(WorkFailed::NotStarted)),
+            Some((deliver, trace, counted)) => {
+                deliver(done.ok_or(WorkFailed::NotStarted));
+                self.spoiled(trace, counted);
+            }
             None => self.log(Decision::Late(number)),
         }
     }

@@ -9,7 +9,7 @@ use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::batch::Malformed;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    Checked, IdRef, Identity, Payload, ProcessKey, PropertyReads, Tell, ThreadId, Time, Token, Told,
+    Checked, IdRef, Identity, Kept, Payload, ProcessKey, PropertyReads, Tell, ThreadId, Token, Told,
 };
 use verbatim_model::request::MsaaIds;
 
@@ -19,12 +19,62 @@ pub struct Event<O = EventObject> {
     kind: EventKind,
     program: ProcessKey,
     window: TellWindow,
-    at: Time,
     cached: PropertyReads,
     payload: Payload,
     object: O,
     /// What the listener found at delivery, which Core's acceptance judges.
-    checked: Option<Checked>,
+    checked: Option<Found>,
+}
+
+/// What the listener found at an event's delivery, as Core's acceptance
+/// keeps it: the wire's check without the worker job's figures, which go
+/// into the entry's cause (`docs/design/logging-latency.md`, section 4.1),
+/// and without the probe, which the reducer writes as the tell arrives.
+#[derive(Debug)]
+pub(crate) struct Found {
+    /// Whether the element has the keyboard focus, when read, or why the
+    /// read has no answer.
+    keyboard_focus: Option<Result<bool, NoAnswer>>,
+    /// Of the elements kept with the event's runtime id.
+    kept: Kept,
+}
+
+/// Whether a UI Automation focus whose element's keyboard focus was read
+/// as `keyboard_focus` names an element with no keyboard focus: NVDA drops
+/// one as it arrives, before it is queued (`NVDAObjects/UIA/__init__.py`
+/// 1632 to 1636, judged at `UIAHandler/__init__.py` 947), so that
+/// `isPendingEvents("gainFocus")` never counts it (`eventHandler.py` 90 to
+/// 106). The one rule, for the tell as it arrives and the event it became.
+pub(crate) fn unfocused(keyboard_focus: Option<&Result<bool, NoAnswer>>) -> bool {
+    keyboard_focus == Some(&Ok(false))
+}
+
+impl Found {
+    /// Whether the element has the keyboard focus, when read, or why the
+    /// read has no answer.
+    pub(crate) const fn keyboard_focus(&self) -> Option<&Result<bool, NoAnswer>> {
+        self.keyboard_focus.as_ref()
+    }
+
+    /// Of the elements kept with the event's runtime id.
+    pub(crate) const fn kept(&self) -> &Kept {
+        &self.kept
+    }
+}
+
+impl From<Checked> for Found {
+    fn from(checked: Checked) -> Self {
+        let Checked {
+            probe: _,
+            keyboard_focus,
+            kept,
+            worked: _,
+        } = checked;
+        Self {
+            keyboard_focus,
+            kept,
+        }
+    }
 }
 
 /// The object an event of the desktop's follow names.
@@ -85,12 +135,6 @@ impl<O> Event<O> {
         &self.window
     }
 
-    /// When the reader received it.
-    #[must_use]
-    pub const fn at(&self) -> Time {
-        self.at
-    }
-
     /// The values cached with it.
     #[must_use]
     pub const fn cached(&self) -> &PropertyReads {
@@ -110,7 +154,7 @@ impl<O> Event<O> {
     }
 
     /// What the listener found at delivery: Core's acceptance alone judges it.
-    pub(crate) const fn checked(&self) -> Option<&Checked> {
+    pub(crate) const fn checked(&self) -> Option<&Found> {
         self.checked.as_ref()
     }
 
@@ -120,11 +164,10 @@ impl<O> Event<O> {
             kind: tell.kind,
             program: tell.program(),
             window: tell.window,
-            at: tell.at,
             cached: tell.cached,
             payload: tell.payload,
             object,
-            checked: tell.checked,
+            checked: tell.checked.map(Found::from),
         }
     }
 
@@ -134,7 +177,6 @@ impl<O> Event<O> {
             kind: self.kind,
             program: self.program,
             window: self.window,
-            at: self.at,
             cached: self.cached,
             payload: self.payload,
             object: about(self.object),

@@ -34,6 +34,7 @@ extern crate self as verbatim_model;
 pub mod act;
 pub mod batch;
 mod calls;
+pub mod cause;
 pub mod class;
 mod event;
 pub mod event_kind;

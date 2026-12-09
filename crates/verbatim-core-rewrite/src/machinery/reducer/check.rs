@@ -153,8 +153,11 @@ impl Shared {
             Some(focus) => left(focus) && lasted(began, CHECK),
             None => lasted(began, HANDLING_DEADLINE),
         };
-        if let Some((number, deliver)) = turn.run.waits.take_work(work_over) {
+        if let Some((number, began, deliver)) = turn.run.waits.take_work(work_over) {
+            let counted = turn.worked(began, self.core.now);
+            let trace = turn.cause.trace();
             drop(turn);
+            self.spoiled(trace, counted);
             self.log(Decision::Left(number));
             self.effects.push(Effect::AbandonWork(number));
             deliver(Err(WorkFailed::Left));

@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use verbatim_model::cause::{Began, Cause, Check, TraceNumber};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::Payload;
 use verbatim_model::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::plan::Prepared;
@@ -19,6 +19,7 @@ use verbatim_model::peer::{
     HeldView, Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
     ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
+use verbatim_model::peer::{Backwards, Payload, Spent};
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, Probe};
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -42,7 +43,7 @@ use super::links::{
     Sending, ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
-use super::queue::{Front, WaitPoint, Waits};
+use super::queue::{Front, Turn, Unsaid, WaitPoint, Waits};
 use super::settings::Stack;
 use super::speech::{Marked, Speech};
 use super::status::Status;
@@ -148,6 +149,9 @@ pub enum SpeechProgress {
         utterance: UtteranceId,
         /// The mark's number in it.
         mark: u32,
+        /// When speech reached it, which begins the trace of what its job
+        /// says (`docs/design/logging-latency.md`, section 4.1).
+        reached: Time,
     },
     /// An utterance was spoken to its end or dropped, once for every
     /// utterance.
@@ -172,8 +176,10 @@ pub enum Effect {
     Open(PeerGeneration, ProcessRun),
     /// End a child that did not exit in time.
     EndChild(PeerGeneration),
-    /// Speak.
-    Say(CallerUtteranceId, KeySeq, Speech),
+    /// Speak, with what the saying job hands speech: its cause, times and
+    /// figures, which Core's shell completes as it applies this
+    /// (`docs/design/logging-latency.md`, section 4.2).
+    Say(CallerUtteranceId, KeySeq, Speech, Unsaid),
     /// Tell the speech root the profile stack, which changed here, in order
     /// with speech.
     Profiles(Stack),
@@ -211,8 +217,18 @@ pub enum Effect {
     AnswerAfterSpeech(IdleAnswer),
     /// Every child has exited after a quit: Core's process ends.
     Exit,
-    /// Log a decision.
-    Log(Decision),
+    /// Log a decision, with the trace of the entry it is about.
+    Log(Traced, Decision),
+}
+
+/// The trace a decision is about (`docs/design/logging-latency.md`,
+/// section 7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Traced {
+    /// The trace of the entry it is about.
+    Of(TraceNumber),
+    /// None: it is about a peer, or the reducer's own records.
+    OutOfTurn,
 }
 
 /// A decision of the reducer's.
@@ -355,6 +371,13 @@ pub enum Defect {
     /// may do.
     #[cfg(feature = "sim")]
     DecidedLate(&'static std::panic::Location<'static>, Option<WaitPoint>),
+    /// Two stamps on the run's one clock came out of order, which spoils
+    /// the figures of the job they were taken for.
+    Backwards(Backwards),
+    /// One Core run began its 2^32nd trace, past which its numbers would
+    /// meet the earcons' trace ids (`docs/design/logging-latency.md`,
+    /// section 4.1).
+    TraceBound,
 }
 
 /// Core's reducer.
@@ -790,8 +813,45 @@ impl Shared {
         }
     }
 
+    /// Logs a decision about a peer or the reducer's own records.
     pub(in crate::machinery) fn log(&mut self, decision: Decision) {
-        self.effects.push(Effect::Log(decision));
+        self.effects.push(Effect::Log(Traced::OutOfTurn, decision));
+    }
+
+    /// Logs a decision on the trace `traced`.
+    pub(in crate::machinery) fn log_traced(&mut self, traced: Traced, decision: Decision) {
+        self.effects.push(Effect::Log(traced, decision));
+    }
+
+    /// Logs a decision about the entry of trace `trace`.
+    pub(in crate::machinery) fn log_of(&mut self, trace: TraceNumber, decision: Decision) {
+        self.effects.push(Effect::Log(Traced::Of(trace), decision));
+    }
+
+    /// Begins a trace at this step, as `began` says.
+    pub(in crate::machinery) fn begin_trace(&mut self, began: Began) -> Cause {
+        let (cause, bound) = self.core.queue.begin_trace(began, self.core.now);
+        if bound {
+            self.log_of(cause.trace(), Decision::Defect(Defect::TraceBound));
+        }
+        cause
+    }
+
+    /// A cause of Core's own, made at this step.
+    fn own_cause(&mut self) -> Cause {
+        self.begin_trace(Began::Core(self.core.now))
+    }
+
+    /// Logs the stamps out of order that spoiled the figures of trace
+    /// `trace`'s job, if they did.
+    pub(in crate::machinery) fn spoiled(
+        &mut self,
+        trace: TraceNumber,
+        counted: Result<(), Backwards>,
+    ) {
+        if let Err(backwards) = counted {
+            self.log_of(trace, Decision::Defect(Defect::Backwards(backwards)));
+        }
     }
 
     // Inputs.
@@ -850,9 +910,14 @@ impl Shared {
         self.core.queue.pressed(press.key);
         let reads = commands::say_all_reads(&self.core);
         self.core.keys.arrived(press.modifier, reads);
+        // One trace for what the key queues, begun by the first job it
+        // queues; a key that queues nothing begins none.
+        let began = Began::Key(press.at);
+        let mut cause = None;
         // The shell has cut speech already; say-all stops in turn.
         if press.speech == KeySpeech::Cancels {
-            self.arrive(Kind::Other, commands::Job::Cut.into(), None, None);
+            let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
+            self.arrive(Kind::Other, commands::Job::Cut.into(), (None, None), cause);
         }
         let held = press.held.map(|stroke| {
             let at = after(press.at, RELEASE_AFTER);
@@ -861,20 +926,29 @@ impl Shared {
             HeldKey::new(press.key, self.core.timers.drops())
         });
         // A key no job takes, if held, goes now.
-        self.comes_to(resolved, held);
+        self.comes_to(resolved, held, (&mut cause, began));
     }
 
-    /// Queues what a press came to, its command's job owning `held`; says
-    /// whether the key goes to the program, as NVDA's `executeGesture` raises
-    /// `NoInputGestureAction` (`inputCore.py` 564 to 654).
-    fn comes_to(&mut self, resolved: Resolved, held: Option<HeldKey>) -> KeyGoes {
+    /// Queues what a press came to, its command's job owning `held`, on the
+    /// trace `cause` holds, or one begun as `began` if it holds none yet;
+    /// says whether the key goes to the program, as NVDA's `executeGesture`
+    /// raises `NoInputGestureAction` (`inputCore.py` 564 to 654).
+    fn comes_to(
+        &mut self,
+        resolved: Resolved,
+        held: Option<HeldKey>,
+        (cause, began): (&mut Option<Cause>, Began),
+    ) -> KeyGoes {
         match resolved {
             Resolved::Runs(job) => {
-                self.arrive(Kind::Command, job, held, None);
+                let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
+                self.arrive(Kind::Command, job, (held, None), cause);
                 KeyGoes::No
             }
             Resolved::Refused(Refused::Unbound) => {
-                self.arrive(Kind::Other, commands::Job::Forget.into(), None, None);
+                let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
+                let forget = commands::Job::Forget.into();
+                self.arrive(Kind::Other, forget, (None, None), cause);
                 KeyGoes::Yes
             }
             Resolved::Refused(Refused::Passes) => KeyGoes::Yes,
@@ -889,7 +963,7 @@ impl Shared {
     /// 648); the chord takes its place in the line.
     pub(super) fn emulate(
         &mut self,
-        key: Option<KeySeq>,
+        (key, cause): (Option<KeySeq>, Cause),
         emulated: &Emulated,
     ) -> Result<(), NeverSent> {
         // Its chord goes in the key line, as a job's own key does: after the
@@ -903,7 +977,8 @@ impl Shared {
             return Err(NeverSent);
         }
         let resolved = commands::resolve(&self.core, emulated.gesture());
-        if self.comes_to(resolved, None) == KeyGoes::Yes {
+        let began = cause.began();
+        if self.comes_to(resolved, None, (&mut Some(cause), began)) == KeyGoes::Yes {
             self.effects.push(Effect::Press(emulated.chord().clone()));
         }
         let sent = self.core.keys.ready();
@@ -961,9 +1036,13 @@ impl Shared {
             return;
         };
         match message.parse(from, about, &mut linked.brought) {
-            FromListener::Answer(Answer { number, outcome }) => {
+            FromListener::Answer(Answer {
+                number,
+                outcome,
+                spent,
+            }) => {
                 let ending = ending(outcome.map(Replied::from));
-                self.settle(number, EndedBy::Peer(from), ending);
+                self.settle(number, EndedBy::Peer(from, spent), ending);
             }
             FromListener::Event(tell) => self.event(from, Teller::Listener(from), tell),
             FromListener::Process(key) => {
@@ -995,9 +1074,13 @@ impl Shared {
             return;
         };
         match message.parse(from, about, &mut linked.brought) {
-            FromOutpost::Answer(Answer { number, outcome }) => {
+            FromOutpost::Answer(Answer {
+                number,
+                outcome,
+                spent,
+            }) => {
                 let ending = ending(outcome.map(Replied::from));
-                self.settle(number, EndedBy::Peer(from), ending);
+                self.settle(number, EndedBy::Peer(from, spent), ending);
             }
             FromOutpost::Event { follow, tell } => {
                 self.event(from, Teller::Follow(follow), tell);
@@ -1097,9 +1180,16 @@ impl Shared {
     /// Takes what speech reached.
     fn speech_progress(&mut self, progress: SpeechProgress) {
         match progress {
-            SpeechProgress::Mark { utterance, mark } => {
+            SpeechProgress::Mark {
+                utterance,
+                mark,
+                reached,
+            } => {
+                let mut cause = None;
                 while let Some(job) = self.core.utterances.reached(utterance, mark) {
-                    self.result(Awaited::Utterance(utterance), job);
+                    let cause =
+                        *cause.get_or_insert_with(|| self.begin_trace(Began::Mark(reached)));
+                    self.result(Awaited::Utterance(utterance), job, cause);
                 }
             }
             // The jobs of the marks it reached stay in the line.
@@ -1123,6 +1213,11 @@ impl Shared {
         }
         let dropped = focus::dropped_on_arrival(&tell);
         let kind = Kind::of_event(teller, &tell, dropped);
+        let check = match &tell.checked {
+            Some(checked) => Check::Checked(checked.worked),
+            None => Check::Unchecked,
+        };
+        let began = Began::Event { at: tell.at, check };
         match teller {
             Teller::Follow(number) => {
                 let up = self.core.links.up(from);
@@ -1135,7 +1230,11 @@ impl Shared {
                 let probe = told_probe(&tell);
                 self.core.verdicts.write(probe, self.core.now);
                 match each(*tell) {
-                    Some(job) => self.arrive(kind, job, None, Some(Awaited::Request(number))),
+                    Some(job) => {
+                        let cause = self.begin_trace(began);
+                        let of = Some(Awaited::Request(number));
+                        self.arrive(kind, job, (None, of), cause);
+                    }
                     None => self.log(Decision::Untaken(number)),
                 }
             }
@@ -1156,37 +1255,50 @@ impl Shared {
                     return;
                 };
                 self.core.verdicts.write(probe, self.core.now);
-                self.arrive(kind, job, None, None);
+                let cause = self.begin_trace(began);
+                self.arrive(kind, job, (None, None), cause);
             }
         }
     }
 
-    /// Queues `job`, a result of `of`.
-    fn result(&mut self, of: Awaited, job: Job) {
-        self.arrive(Kind::Other, job, None, Some(of));
+    /// Queues `job`, a result of `of`, on the trace of `cause`.
+    fn result(&mut self, of: Awaited, job: Job, cause: Cause) {
+        self.arrive(Kind::Other, job, (None, Some(of)), cause);
     }
 
-    /// Queues `job`, with its press's key and what it is a result of, and drops
-    /// those it replaces.
-    fn arrive(&mut self, kind: Kind, job: Job, key: Option<HeldKey>, of: Option<Awaited>) {
+    /// Queues `job`, with its press's key and what it is a result of, on the
+    /// trace of `cause`, and drops those it replaces, each logged on its
+    /// own trace.
+    pub(super) fn arrive(
+        &mut self,
+        kind: Kind,
+        job: Job,
+        (key, of): (Option<HeldKey>, Option<Awaited>),
+        cause: Cause,
+    ) {
         let replaced = self.core.queue.replace(&kind);
         match kind {
             Kind::Event(teller, _) => {
-                for _ in 0..replaced {
-                    self.log(Decision::Replaced(teller));
+                for trace in replaced {
+                    self.log_of(trace, Decision::Replaced(teller));
                 }
             }
             // It replaces none.
             Kind::Command | Kind::Focus | Kind::Other => {}
         }
-        self.core.queue.join(kind, job, key, of);
+        self.core
+            .queue
+            .join((kind, job), (key, of), cause, self.core.now);
     }
 
     // Timers and dropped tickets.
 
     fn fired(&mut self, by: TimerNumber, timed: Timed) {
         match timed {
-            Timed::Job(job) => self.result(Awaited::Timer(by), job),
+            Timed::Job(job) => {
+                let cause = self.own_cause();
+                self.result(Awaited::Timer(by), job, cause);
+            }
             Timed::Request(number) => {
                 let why = Unanswered::NotResponding.into();
                 self.withdraw(number, CancelReason::Withdrawn, why);
@@ -1254,23 +1366,23 @@ impl Shared {
         let Some((out, sent_to)) = self.core.links.take(number) else {
             return;
         };
-        let from = match by {
-            EndedBy::Peer(from) => {
+        let (from, spent) = match by {
+            EndedBy::Peer(from, spent) => {
                 // A bare "not there" can come while the call is still stuck.
                 if let (Ok(_), Some(about), Some(up)) =
                     (&ending, out.about(), self.core.links.up(from))
                 {
                     up.returned(number, &about);
                 }
-                Some(from)
+                (Some(from), Some(spent))
             }
             EndedBy::Core(reason) => {
                 self.cancel(&out, number, sent_to, reason);
-                None
+                (None, None)
             }
-            EndedBy::Shell => None,
+            EndedBy::Shell => (None, None),
         };
-        self.deliver(out, number, from, ending);
+        self.deliver(out, number, (from, spent), ending);
     }
 
     /// Has the peer told, at the end of the step, that Core no longer
@@ -1292,13 +1404,15 @@ impl Shared {
         }
     }
 
-    /// Hands a request's owner its one ending: the front entry and the reducer
-    /// at once, a record by a job. A watch's is logged alone.
+    /// Hands a request's owner its one ending, with the peer that answered
+    /// and what it spent on it, if one did: the front entry and the reducer
+    /// at once, the front entry's figures counting it, a record by a job. A
+    /// watch's is logged alone.
     fn deliver(
         &mut self,
         out: Out,
         number: RequestNumber,
-        from: Option<PeerGeneration>,
+        (from, spent): (Option<PeerGeneration>, Option<Spent>),
         ending: Ending,
     ) {
         match out.owner {
@@ -1311,13 +1425,18 @@ impl Shared {
                 if let Some(answered) = turn.run.waits.answered() {
                     turn.run.waits = answered;
                 }
+                let counted = turn.delivered(out.sent, self.core.now, spent);
+                let trace = turn.cause.trace();
+                drop(turn);
+                self.spoiled(trace, counted);
             }
             Owner::Call(deliver) => {
                 let probes = answer_probes(&ending);
                 let Delivered { outcome, malformed } = deliver(ending);
                 self.write_answered(probes, malformed);
                 self.refused(from, malformed);
-                self.result(Awaited::Request(number), outcome);
+                let cause = self.own_cause();
+                self.result(Awaited::Request(number), outcome, cause);
             }
             Owner::Watch(_) => {
                 let how = match ending {
@@ -1408,11 +1527,12 @@ impl Shared {
         Ok((run, Pair::of(peer)))
     }
 
-    /// Asks `reader` what the running job posed, whose results `owner` takes.
-    /// It is awaited until `due`, or for as long as it lasts.
+    /// Asks `reader` what the running job posed, whose results `owner` takes,
+    /// a broken plan logged on the trace `traced`. It is awaited until
+    /// `due`, or for as long as it lasts.
     pub(super) fn ask<T>(
         &mut self,
-        reader: Reader,
+        (reader, traced): (Reader, Traced),
         posed: Posed<T>,
         due: Option<Time>,
         owner: impl FnOnce(T) -> Owner,
@@ -1453,15 +1573,15 @@ impl Shared {
             // change 3).
             Ok((_, Err(Asking::Steps(_) | Asking::Follow(_)))) => {
                 let unsent = PlanFault::unsent(posed.number);
-                self.log(Decision::Defect(Defect::Plan(unsent)));
-                self.deliver(out, posed.number, None, Err(Halt::Refused));
+                self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
+                self.deliver(out, posed.number, (None, None), Err(Halt::Refused));
             }
             Err(why) => {
                 if why == Unanswered::Malformed {
                     let unsent = PlanFault::unsent(posed.number);
-                    self.log(Decision::Defect(Defect::Plan(unsent)));
+                    self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
                 }
-                self.deliver(out, posed.number, None, Err(why.into()));
+                self.deliver(out, posed.number, (None, None), Err(why.into()));
             }
         }
     }
@@ -1520,11 +1640,20 @@ impl Shared {
             ask,
             mut out,
         } = unsent;
+        // The wait for its reader to start, if it waited, counts for the
+        // job that awaits it, before its time is overwritten.
+        if let Owner::Front(_, turn) = &out.owner {
+            let mut turn = turn.borrow_mut();
+            let counted = turn.started_reader(out.sent, self.core.now);
+            let trace = turn.cause.trace();
+            drop(turn);
+            self.spoiled(trace, counted);
+        }
         out.sent = self.core.now;
         let window = out.judged_by().map(|window| window.handle);
         let Some((_, linked, open)) = self.core.links.sending(generation) else {
             let ended = Unanswered::ReaderEnded.into();
-            self.deliver(out, number, None, Err(ended));
+            self.deliver(out, number, (None, None), Err(ended));
             return;
         };
         let held = match window {
@@ -2024,26 +2153,30 @@ impl Shared {
     /// that names one of its objects runs, and what it asks is not sent.
     fn answer_all(&mut self, out: Vec<(RequestNumber, Out)>, why: Unanswered) {
         for (number, out) in out {
-            self.deliver(out, number, None, Err(why.into()));
+            self.deliver(out, number, (None, None), Err(why.into()));
         }
     }
     // What jobs do at once.
 
-    /// Speaks for the running job, whose entry arrived when `latest_key` was
-    /// the newest key, after telling the speech root the stack it is spoken
-    /// under.
-    pub(super) fn say(&mut self, latest_key: KeySeq, speech: Speech) -> UtteranceId {
+    /// Speaks for the running job of `turn`, whose entry arrived when its
+    /// latest key was the newest key, after telling the speech root the
+    /// stack it is spoken under.
+    pub(super) fn say(&mut self, turn: &Turn, speech: Speech) -> UtteranceId {
         self.tell_stack();
         let utterance = self.core.utterances.mint();
-        self.effects
-            .push(Effect::Say(utterance, latest_key, speech));
+        self.effects.push(Effect::Say(
+            utterance,
+            turn.latest_key,
+            speech,
+            turn.unsaid(),
+        ));
         utterance.id()
     }
 
     /// The same, and awaits the speech's marks.
-    pub(super) fn say_marked(&mut self, latest_key: KeySeq, speech: Marked) -> Ticket {
+    pub(super) fn say_marked(&mut self, turn: &Turn, speech: Marked) -> Ticket {
         let (speech, marks) = speech.apart();
-        let utterance = self.say(latest_key, speech);
+        let utterance = self.say(turn, speech);
         self.core.utterances.expect(utterance, marks);
         self.ticket(Awaited::Utterance(utterance))
     }
@@ -2052,8 +2185,8 @@ impl Shared {
     /// it is about while `focus` names the commit held, so that a later
     /// commit drops it as stale; otherwise it is plain speech, as NVDA never cancels
     /// speech about an object that never had the focus.
-    pub(super) fn say_about(&mut self, latest_key: KeySeq, focus: &FocusHandle, speech: Speech) {
-        let utterance = self.say(latest_key, speech);
+    pub(super) fn say_about(&mut self, turn: &Turn, focus: &FocusHandle, speech: Speech) {
+        let utterance = self.say(turn, speech);
         if let Some(subject) = self.core.focus.subject(focus) {
             self.core.utterances.about(utterance, subject);
         }
@@ -2071,8 +2204,10 @@ impl Shared {
         self.effects.push(Effect::DropStaleSpeech(expired));
     }
 
+    /// Queues `job`, a job of Core's own, which begins its own trace.
     pub(super) fn queue(&mut self, job: Job) {
-        self.arrive(Kind::Other, job, None, None);
+        let cause = self.own_cause();
+        self.arrive(Kind::Other, job, (None, None), cause);
     }
 
     /// Queues `job` once `delay` has passed.
@@ -2108,9 +2243,11 @@ impl Shared {
         Some(state)
     }
 
-    /// Asks `asked` about `about`, whose outcome becomes the job `then` gives.
+    /// Asks `asked` about `about` for the job of trace `traced`, whose
+    /// outcome becomes the job `then` gives.
     pub(super) fn call<A: 'static, F: From<Unanswered> + 'static>(
         &mut self,
+        traced: Traced,
         about: Thing,
         asked: Prepared<A, F>,
         then: impl FnOnce(Result<A, F>) -> Job + Send + 'static,
@@ -2120,7 +2257,7 @@ impl Shared {
         let asked = asked.with_verdicts(|| self.core.walk_verdicts());
         let posed = Posed::new(asked, about.window, number, drops, |_by| None, then);
         let due = after(self.core.now, HANDLING_DEADLINE);
-        self.ask(about.reader, posed, Some(due), Owner::Call);
+        self.ask((about.reader, traced), posed, Some(due), Owner::Call);
         self.ticket(Awaited::Request(number))
     }
 
@@ -2130,7 +2267,7 @@ impl Shared {
         let number = self.core.mint();
         let about = Thing::from(node);
         let posed = Posed::watch(Follow::of(node, group), about.window, number, each);
-        self.ask(about.reader, posed, None, Owner::Watch);
+        self.ask((about.reader, Traced::OutOfTurn), posed, None, Owner::Watch);
         self.ticket(Awaited::Request(number))
     }
 
@@ -2208,7 +2345,8 @@ fn held(
     let handled = linked.counted.through();
     let many = !u32::try_from(ids.len()).is_ok_and(|held| held <= MOST_HELD);
     if many && !std::mem::replace(&mut linked.crowded, true) {
-        effects.push(Effect::Log(Decision::ManyHeld(generation, ids.len())));
+        let many = Decision::ManyHeld(generation, ids.len());
+        effects.push(Effect::Log(Traced::OutOfTurn, many));
     }
     HeldView { handled, ids }
 }
@@ -2238,8 +2376,8 @@ struct Dropped;
 /// What ended a request.
 #[derive(Clone, Copy)]
 enum EndedBy {
-    /// Its peer answered it.
-    Peer(PeerGeneration),
+    /// Its peer answered it, having spent this on it.
+    Peer(PeerGeneration, Spent),
     /// The shell did not send it.
     Shell,
     /// Core no longer awaits it, for this reason, which its peer is told.

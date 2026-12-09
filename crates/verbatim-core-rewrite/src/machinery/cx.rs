@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use verbatim_model::cause::Cause;
 use verbatim_model::peer::batch::Known;
 use verbatim_model::peer::plan::{Prepared, of_event};
 use verbatim_model::peer::step::Heard;
@@ -24,11 +25,12 @@ use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
 use super::focus::{FocusAfterKey, FocusGeneration, FocusHandle, FocusPlan};
+use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::{Pause, SharedTurn, Waits};
-use super::reducer::Shared;
 use super::reducer::runner::WaitsFor;
+use super::reducer::{Shared, Traced};
 use super::speech::{Marked, Speech};
 use super::thing::Thing;
 use super::tickets::Ticket;
@@ -271,6 +273,12 @@ impl Cx {
         })
     }
 
+    /// What began the running job's trace.
+    #[must_use]
+    pub fn cause(&self) -> Cause {
+        self.turn.borrow().cause
+    }
+
     /// Changes Core's records.
     pub fn change(&mut self, change: impl FnOnce(&mut Core) + Send + 'static) {
         self.with(true, |shared| change(&mut shared.core));
@@ -281,7 +289,7 @@ impl Cx {
         let speech = speech.into();
         self.with_turn(true, |shared, turn| {
             if !speech.is_empty() {
-                shared.say(turn.borrow().latest_key, speech);
+                shared.say(&turn.borrow(), speech);
             }
         });
     }
@@ -295,7 +303,7 @@ impl Cx {
         let speech = speech.into();
         self.with_turn(true, |shared, turn| {
             if !speech.is_empty() {
-                shared.say_about(turn.borrow().latest_key, focus, speech);
+                shared.say_about(&turn.borrow(), focus, speech);
             }
         });
     }
@@ -311,23 +319,26 @@ impl Cx {
         let speech = speech.into();
         self.with_turn(true, |shared, turn| {
             change(&mut shared.core);
-            shared.say(turn.borrow().latest_key, speech);
+            shared.say(&turn.borrow(), speech);
         });
     }
 
     /// Speaks, and queues the job of each mark once speech reaches it.
     pub fn say_marked(&mut self, speech: Marked) -> Unkept<'_> {
         let ticket = self.with_turn(true, |shared, turn| {
-            shared.say_marked(turn.borrow().latest_key, speech)
+            shared.say_marked(&turn.borrow(), speech)
         });
         let cx = Lent(self);
         Unkept { cx, ticket }
     }
 
-    /// Queues `job`.
+    /// Queues `job`, on the running job's trace.
     pub fn queue(&mut self, job: impl Into<Job>) {
         let job = job.into();
-        self.with(true, |shared| shared.queue(job));
+        self.with_turn(true, |shared, turn| {
+            let cause = turn.borrow().cause;
+            shared.arrive(Kind::Other, job, (None, None), cause);
+        });
     }
 
     /// Sends the program the job's key, if the hook still holds it, with every
@@ -368,7 +379,8 @@ impl Cx {
     /// As [`Cx::press`], when the chord is sent.
     pub(in crate::machinery) fn emulate(&mut self, emulated: &Emulated) -> Result<(), NeverSent> {
         self.with_turn(true, |shared, turn| {
-            shared.emulate(turn.borrow().key(), emulated)
+            let turn = turn.borrow();
+            shared.emulate((turn.key(), turn.cause), emulated)
         })
     }
 
@@ -413,7 +425,10 @@ impl Cx {
     {
         let about = about.into();
         let then = move |outcome| then(outcome).into();
-        let ticket = self.with(true, |shared| shared.call(about, asked.prepare(), then));
+        let ticket = self.with_turn(true, |shared, turn| {
+            let traced = Traced::Of(turn.borrow().cause.trace());
+            shared.call(traced, about, asked.prepare(), then)
+        });
         let cx = Lent(self);
         Unkept { cx, ticket }
     }
@@ -429,7 +444,10 @@ impl Cx {
     ) -> UnkeptFocus<'_> {
         let (about, of, asked) = asked.prepare();
         let then = move |outcome| then(outcome).into();
-        let ticket = self.with(true, |shared| shared.call(about, asked, then));
+        let ticket = self.with_turn(true, |shared, turn| {
+            let traced = Traced::Of(turn.borrow().cause.trace());
+            shared.call(traced, about, asked, then)
+        });
         let cx = Lent(self);
         UnkeptFocus { cx, ticket, of }
     }

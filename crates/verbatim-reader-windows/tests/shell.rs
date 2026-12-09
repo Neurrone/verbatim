@@ -33,7 +33,7 @@ use verbatim_model::peer::message::{
     Answer, Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult,
     OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
 };
-use verbatim_model::peer::{NonEmpty, Outcome, ProcessRun, RequestNumber};
+use verbatim_model::peer::{NonEmpty, Outcome, ProcessRun, RequestNumber, Spent};
 use verbatim_process::arguments::Pipes;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::link::{decode, encode};
@@ -194,7 +194,7 @@ fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
     let (ping, started) = listeners_next(started, "the ping is answered");
     let ping = ping.expect("an answer before the pipe's end");
     assert!(
-        matches!(&ping, FromListener::Answer(Answer { number, outcome: Outcome::Result(ListenerResult::Pong(_)) }) if *number == request(1)),
+        matches!(&ping, FromListener::Answer(Answer { number, outcome: Outcome::Result(ListenerResult::Pong(_)), spent: Spent::NoWorker }) if *number == request(1)),
         "{ping:?}"
     );
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
@@ -215,7 +215,7 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
     let answered = |started: &mut Started, of| {
         let reply = started.read::<FromOutpost>();
         assert!(
-            matches!(&reply, FromOutpost::Answer(Answer { number, outcome: Outcome::Result(OutpostResult::Pong(_)) }) if *number == request(of)),
+            matches!(&reply, FromOutpost::Answer(Answer { number, outcome: Outcome::Result(OutpostResult::Pong(_)), spent: Spent::NoWorker }) if *number == request(of)),
             "{reply:?}"
         );
     };

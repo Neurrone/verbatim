@@ -22,6 +22,7 @@
 
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
+use std::sync::Arc;
 use std::time::Duration;
 
 use verbatim_model::peer::end::CoreEnd;
@@ -36,7 +37,7 @@ use verbatim_core_rewrite::{
     Reducer, SpeechProgress, ToChild, WorkDone,
 };
 use verbatim_input::FromHook;
-use verbatim_input_windows::InputHook;
+use verbatim_input_windows::{InputHook, LastKey};
 use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
@@ -56,6 +57,7 @@ use verbatim_win32::process::{ExitWait, Exiting, RunRead, open_run};
 use crate::control::{Control, dump_reply, idle_reply};
 use crate::harness::{Fault, ReadyEvent};
 use crate::keys::{KeysStart, RING_KEYS};
+use crate::latency::Ledger;
 use crate::launch::{Launcher, Resources};
 use crate::speech::{Speech, SpeechEffect, SpeechStart};
 use crate::table::{Closed, Settles, Table};
@@ -122,6 +124,10 @@ pub enum Item {
     /// ends (`docs/design/guardian.md`, section 2.2). Taken between turns,
     /// never stepped.
     ReleaseHeldKeys(Released),
+    /// An error was logged on some thread of Core's process: the shell
+    /// plays the error sound, as NVDA plays it for a logged error, with no
+    /// input to the reducer.
+    ErrorLogged,
 }
 
 /// Which of the guardian's stop events was set.
@@ -384,6 +390,9 @@ pub trait Devices {
     /// Stops the keyboard hook, at a quit, so that no key joins Core's key
     /// line after it; the keys already in Core's ring are still taken.
     fn stop_keys(&mut self);
+
+    /// Plays the error sound, for an error logged.
+    fn error_sound(&mut self);
 }
 
 /// The keyboard hook and today's speech pipeline, started with Core's
@@ -426,9 +435,16 @@ impl Attached {
         (core, plane): (&Inbox<ToCore>, &PlaneInbox),
     ) -> std::io::Result<Self> {
         let (cuts, queue) = port_queue()?;
-        let speech = Speech::start(speech, (cuts.clone(), queue), (core.clone(), plane.clone()))?;
+        let last_key = Arc::new(LastKey::new());
+        let ledger = Arc::new(Ledger::new(Arc::clone(&last_key)));
+        let speech = Speech::start(
+            speech,
+            (cuts.clone(), queue),
+            (core.clone(), plane.clone()),
+            ledger,
+        )?;
         let (ring, taker) = port.ring(RING_KEYS)?;
-        let hook = crate::keys::start(keys, ring, cuts)?;
+        let hook = crate::keys::start(keys, ring, cuts, last_key)?;
         // Taken at Core's first wait, after its first `Time`.
         core.send(ToCore::Item(Item::Hooked)).map_err(|unposted| {
             std::io::Error::other(format!(
@@ -459,6 +475,10 @@ impl Devices for Attached {
     fn stop_keys(&mut self) {
         // Dropping the hook unhooks it and joins its thread.
         self.hook = Hook::Stopped;
+    }
+
+    fn error_sound(&mut self) {
+        self.speech.error_sound();
     }
 }
 
@@ -496,6 +516,8 @@ impl Devices for Detached {
     }
 
     fn stop_keys(&mut self) {}
+
+    fn error_sound(&mut self) {}
 }
 
 /// Core's shell, on Core's thread.
@@ -570,6 +592,11 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         |port, core| Attached::start((keys, speech), port, core),
     )?;
     crate::core_exit::connect(shell.inbox.clone());
+    let errors = shell.inbox.clone();
+    verbatim_process::log::on_error(move || {
+        // Refused only as the process ends.
+        let _ = errors.send(Item::ErrorLogged.into());
+    });
     let _stops = watch_stops(stops, &shell.inbox)?;
     let reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
     if let Err(error) = shell.mark_started(started) {
@@ -689,6 +716,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Finished::Gone => tracing::warn!("the control plane had already ended"),
         }
         tracing::info!("Core has quit; the process ends");
+        verbatim_process::log::finish();
         end_without_detach(CoreEnd::Stopped.code())
     }
 
@@ -942,7 +970,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 let hung = hung.map(|(number, _)| number).collect();
                 inline.push(Input::Checked(hung, self.windows.in_use()));
             }
-            Effect::Log(decision) => crate::log::decision(&decision),
+            Effect::Log(traced, decision) => crate::log::decision(traced, &decision),
             Effect::Ready => {
                 tracing::info!("Core is ready");
                 self.ready.set();
@@ -956,7 +984,11 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::Answer(answer) => answer.give(),
             Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
             Effect::Exit => self.exit(),
-            Effect::Say(id, key, speech) => self.devices.speak(SpeechEffect::say(id, key, speech)),
+            Effect::Say(id, key, speech, unsaid) => {
+                // Stamped as the shell applies it, after the step.
+                let path = unsaid.said(Time(verbatim_process::clock::now_us()));
+                self.devices.speak(SpeechEffect::say(id, key, speech, path));
+            }
             Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all()),
             Effect::DropStaleSpeech(ids) => self.devices.speak(SpeechEffect::drop_stale(ids)),
             // Today's speech speaks under the settings it started with:
@@ -1043,6 +1075,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 vec![Input::Control(ControlInput::Quit)]
             }
             Waking::Item(Item::ReleaseHeldKeys(released)) => return Taken::Release(released),
+            Waking::Item(Item::ErrorLogged) => {
+                self.devices.error_sound();
+                Vec::new()
+            }
             Waking::Hooked(FromHook::Key(key)) => reducer.key(&key),
             Waking::Hooked(FromHook::Handled(number)) => {
                 vec![Input::HarnessKey(HarnessNumber::new(number))]

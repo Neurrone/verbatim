@@ -9,7 +9,7 @@ use super::identity::Identity;
 use super::ids::{Id, IdRef, Keeper, NamesIds};
 use super::message::{
     Answer, FromListener, FromOutpost, Handled, HeldView, ListenerResult, Outcome, OutpostResult,
-    RequestNumber, Time,
+    RequestNumber, Spent, Time, Worked,
 };
 use super::position::{Counted, Position, WINDOW};
 use super::program::{
@@ -97,10 +97,29 @@ pub fn result(number: RequestNumber, step: StepOutcome) -> Answer<Results> {
     ended(number, Outcome::Result(Results { steps: vec![step] }))
 }
 
+/// One worker job's figures: begun at `began`, run for `took_us`, with
+/// `calls` calls.
+///
+/// # Panics
+///
+/// When its end passes the clock's last value, which no test gives.
+#[must_use]
+#[expect(
+    clippy::expect_used,
+    reason = "a test's figures end within the clock's range"
+)]
+pub fn worked(began: u64, took_us: u64, calls: u32) -> Worked {
+    Worked::new(Time(began), took_us, calls).expect("a test's job ends within the clock's range")
+}
+
 /// The ending of `number`.
 #[must_use]
 pub const fn ended(number: RequestNumber, outcome: Outcome<Results>) -> Answer<Results> {
-    Answer { number, outcome }
+    Answer {
+        number,
+        outcome,
+        spent: Spent::NoWorker,
+    }
 }
 
 /// A steps answer, as an outpost writes it.
@@ -109,6 +128,7 @@ pub fn outpost(answer: Answer<Results>) -> FromOutpost {
     FromOutpost::Answer(Answer {
         number: answer.number,
         outcome: answer.outcome.map(OutpostResult::Steps),
+        spent: answer.spent,
     })
 }
 
@@ -118,6 +138,7 @@ pub fn listener(answer: Answer<Results>) -> FromListener {
     FromListener::Answer(Answer {
         number: answer.number,
         outcome: answer.outcome.map(ListenerResult::Steps),
+        spent: answer.spent,
     })
 }
 

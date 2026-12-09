@@ -23,14 +23,19 @@ executable's start, which changes the environment before any thread runs.
 
 ## The process and its threads
 
-- The main thread hands the run's clock on (`clock::hand_on`), installs
-  the subscriber on standard error with `RUST_LOG`, else `settings.toml`'s
-  `log_filter`, else `info`, a filter that does not parse passed over with
-  a warning, and puts the filter in effect in `RUST_LOG` for every child to
-  inherit; reads `settings.toml` once and writes nothing, a file that
-  cannot be read giving the defaults with a warning; holds the processes
-  `VERBATIM_IGNORE_PIDS` names (`IgnoredProcesses`); prepares
-  `logs\<Core's pid>\`; reads what the keyboard hook starts with
+- The main thread hands the run's clock on (`clock::hand_on`); reads
+  `settings.toml` once and writes nothing, a file that cannot be read
+  giving the defaults with a warning; chooses the log filter, `RUST_LOG`,
+  else `settings.toml`'s `log_filter`, else `info`, a filter that does not
+  parse passed over with a warning, and puts it in `RUST_LOG` for every
+  child to inherit; parses the launch's log folder the guardian handed in
+  `VERBATIM_LOG_FOLDER`, a missing or malformed value ending the start with
+  `StartFailed`'s code; starts the log's writer last
+  ([verbatim-process](verbatim-process.md), `log`), so no thread runs
+  while the environment changes; namespaces the speech pipeline's own
+  trace ids by its pid, above Core's trace numbers, which stay below
+  2^32; holds the processes
+  `VERBATIM_IGNORE_PIDS` names (`IgnoredProcesses`); reads what the keyboard hook starts with
   (`keys::KeysStart`: the Verbatim keys, NVDA's two speech interrupt
   settings and the keyboard layout's gesture table) and what speech starts
   with (`speech::SpeechStart`: the speech section, read only, and the
@@ -163,9 +168,10 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `Check(windows)`: inline: the hung ones, and what is in use (the root
   owner of the window in front, a ghost taken as its hung window, and the
   thread with the keyboard focus), `None` with no window in front.
-- `Log(decision)`: at the levels of
+- `Log(traced, decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
-  section 3.4 (`log::level`).
+  section 3.4 (`log::level`), with the trace it is about as `trace=`, or
+  none for a decision out of any job's turn.
 - `Ready`: logged at info, and the harness's ready event set, when it
   named one.
 - `OutpostEnded`: posted once to the control plane, which writes it to
@@ -175,9 +181,13 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
   posted before it (`SpeechManager::after_queued`), so on a speech
   connection every utterance Core said first arrives before it.
 - `Exit`: the control plane writes what was posted to it, up to one
-  second (`ControlPlane::finish`), and the process ends with code 0.
-- `Say(id, key, speech)`: spoken by today's pipeline under Core's own id
-  (`SpeechManager::say_as`), queued behind what is said, fenced by its
+  second (`ControlPlane::finish`), the log writes what is queued
+  (`log::finish`), and the process ends with code 0.
+- `Say(id, key, speech, unsaid)`: stamped `said` on the run's clock as
+  the shell applies it, which completes its path (`Unsaid::said`); the
+  path goes to the latency ledger, then the utterance is spoken by
+  today's pipeline under Core's own id and its trace number as its trace
+  id (`SpeechManager::say_as`), queued behind what is said, fenced by its
   key, so that a later key's cut drops it if it arrives after. The three
   speech effects reach the devices as a `speech::SpeechEffect`, a sealed
   record made by one constructor each. `StopAllSpeech`: `SpeechControl::cancel`.
@@ -193,6 +203,42 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `Work`: no job emits it yet; it is logged on the defect target and
   answered `Worked(number, Some(WorkDone::Failed))`, so `AbandonWork` does
   nothing.
+
+## The latency ledger
+
+`latency::Ledger` keeps one record per utterance Core says, from its
+`Say` until its line is written
+([logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+section 4.4). The shell hands it each utterance's path before speech is
+given the utterance, so the record is there before any of speech's
+callbacks; those come on speech's threads, each a short lock, each
+handing the time it read once for its event (the queue's is the speech
+frame's too, and the device clock's comes from the callback's own
+`Instant`). A record's life is one value, `Said`, `Queued`, `Started`,
+then `Playing`, each stage's stamps held in the variant reached; it
+leaves at its line or its end. An utterance of a trace no greater than
+the newest measured is `Unmeasured`, so a trace has one line, for its
+first utterance said. The ledger keeps at most 256 live records, the
+oldest leaving unwritten past that. The line is formatted outside the
+lock.
+
+One line per trace, at info on `verbatim::latency` with `trace=`, when
+the device's clock passes the first frame, or, with no clock, when the
+device takes it, or when the utterance ends first; an utterance that ends
+before its first frame writes none. Its opening sentence gives the total,
+the time to speech and to sound and the wait behind earlier speech; the
+event's stages come from the path (the cause, the queue, each ask's
+crossings and calls, blocking work and running other jobs, the reducer
+and the hand to speech), the speech stages from the callbacks; it closes
+with the time from the last key (`LastKey`, which the hook writes and
+the ledger reads as a `SeenKey`) when that key came before the queue.
+Two stamps out of order leave the line out, with a defect. The speech
+frame's event time is the cause's, for a key or a reader's event, as the
+ledger gives it.
+
+An error logged anywhere in Core's process posts `Item::ErrorLogged`
+(`log::on_error`), and Core's thread plays the error sound
+(`Earcon::Error`) through speech's token; the reducer is not stepped.
 
 ## The control plane
 
@@ -239,7 +285,7 @@ Core runs only under [verbatim-guardian](verbatim-guardian.md)
   ends with `StartFailed`'s code; so does every failure before Core's
   thread runs. It installs the unhandled-exception filter, and reads
   `VERBATIM_CONTROL_PIPE`, which names the control pipe in place of the
-  default, and, in a debug build only, `VERBATIM_TEST_FAULT`
+  default, `VERBATIM_LOG_FOLDER`, the launch's log folder, and, in a debug build only, `VERBATIM_TEST_FAULT`
   (`harness::Fault`: `panic-core`, `panic-thread`, `crash`, `fast-fail`
   or `hang`, injected as Core's first wait returns; `hang-start`, which
   parks Core's thread before it sets `started`; or `crash-at-exit`, an
@@ -254,8 +300,9 @@ Core runs only under [verbatim-guardian](verbatim-guardian.md)
   (`watch_stops`), whose callback posts `Item::Stop` to Core's inbox;
   Core's thread stops the keyboard hook and steps a quit. Core's exit
   sets `exiting` before it ends with `Stopped`'s code.
-- A panic: on the hook's thread the process ends at once with
-  `Panicked`'s code. On any other thread the hook first asks the guardian
+- A panic: the hook writes the runtime's own panic line straight to
+  standard error (`log::write_panic_line`). On the hook's thread the
+  process then ends at once with `Panicked`'s code. On any other thread the hook first asks the guardian
   for a snapshot through the crash record (`handshake`) and waits for it;
   a thread other than Core's then posts `Item::ReleaseHeldKeys` and parks,
   and Core's thread ends the process with `Panicked`'s code at its turn;
@@ -305,9 +352,6 @@ tested without processes.
 - A synthesizer or audio device that cannot start, or a hook that cannot
   be installed, ends Core's start with the `Defect` code; the guardian's
   item gives these their own codes.
-
-- `Speech` frames carry no event observation time until logging and
-  latency's build.
 
 - No key is held, since no hook view is published, so releasing held
   keys at a panic only ends the process.

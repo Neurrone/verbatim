@@ -36,7 +36,7 @@ use verbatim_model::peer::{
     Answer, AppFailure, AppName, Ask, Cancel, CancelReason, Checked, FromListener, Handled,
     HeldView, Id, IdRef, Keeper, Kept, ListenerAsk, ListenerResult, NoAnswer, NodeWindow, NonEmpty,
     Outcome, Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads,
-    ServedBy, Tell, Time, ToListener, Token, Told, WorkerId,
+    ServedBy, Spent, Tell, Time, ToListener, Token, Told, Worked, WorkerId,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, ProviderAnswer};
@@ -415,7 +415,7 @@ impl Listening {
         let place = self.owed.iter().position(|owed| *owed == worker);
         let place = place.unwrap_or_else(|| panic!("{worker:?} has no job taken"));
         self.owed.remove(place);
-        self.input(Input::Completed(worker, outcome));
+        self.input(Input::Completed(worker, outcome, job_worked()));
     }
 
     /// Takes the job given first: the calls of the event `about` on the
@@ -648,6 +648,7 @@ fn focus_told(about: &About, process: ProcessKey, n: u64, kept: Kept) -> Tell {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: Some(Ok(true)),
             kept,
+            worked: job_worked(),
         }),
     }
 }
@@ -693,10 +694,24 @@ fn exit(run: ProcessRun) -> Did {
     Did::Sent(FromListener::ProcessExited(run))
 }
 
+/// Every worker job's figures, as the tests' workers give them.
+fn job_worked() -> Worked {
+    fixtures::worked(1, 2, 3)
+}
+
+/// An answer no worker job gave.
 fn answer(number: u64, result: ListenerResult) -> Did {
+    answer_spent(number, result, Spent::NoWorker)
+}
+
+fn answer_spent(number: u64, result: ListenerResult, spent: Spent) -> Did {
     let outcome = Outcome::Result(result);
     let number = request(number);
-    Did::Sent(FromListener::Answer(Answer { number, outcome }))
+    Did::Sent(FromListener::Answer(Answer {
+        number,
+        outcome,
+        spent,
+    }))
 }
 
 /// A request of steps ended as `outcome`.
@@ -707,9 +722,10 @@ fn ended(number: u64, outcome: Outcome<Results>) -> Did {
     )))
 }
 
-/// A request of steps answered with `steps`.
+/// A request of steps answered with `steps`, by a worker's job.
 fn results(number: u64, steps: Vec<StepOutcome>) -> Did {
-    answer(number, ListenerResult::Steps(Results { steps }))
+    let steps = ListenerResult::Steps(Results { steps });
+    answer_spent(number, steps, Spent::Worker(job_worked()))
 }
 
 fn filters_set(number: u64) -> Did {
@@ -1097,6 +1113,7 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
             probe: Some(probe(PANE, 0)),
             keyboard_focus: Some(Ok(true)),
             kept: none_kept(),
+            worked: job_worked(),
         }),
         ..focus_told(&about, KEY, 0, none_kept())
     };
@@ -1130,6 +1147,7 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
             probe: Some(fresh),
             keyboard_focus: Some(Ok(true)),
             kept: Kept::from_iter([(token(1), Ok(true))]),
+            worked: job_worked(),
         }),
         ..focus_told(&late, KEY, 2, none_kept())
     };
@@ -1148,6 +1166,7 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: Some(Ok(true)),
             kept,
+            worked: job_worked(),
         }),
         ..focus_told(&last, KEY, 3, none_kept())
     };
@@ -1213,6 +1232,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
             probe: Some(probe(EDIT, 0)),
             keyboard_focus: None,
             kept: none_kept(),
+            worked: job_worked(),
         }),
         ..focus_told(&selected, KEY, 1, none_kept())
     };
@@ -2098,7 +2118,7 @@ fn a_cancelled_barrier_is_never_answered() {
 /// end.
 #[test]
 #[should_panic(
-    expected = "effects never taken: [Sent(Answer(Answer { number: RequestNumber(10), outcome: Result(FiltersSet) }))]"
+    expected = "effects never taken: [Sent(Answer(Answer { number: RequestNumber(10), outcome: Result(FiltersSet), spent: NoWorker }))]"
 )]
 fn an_effect_never_taken_fails_the_test() {
     let mut listening = Listening::new(&[]);

@@ -4,7 +4,7 @@
 //! scenario; a lifecycle at info; Core's decisions about requests and
 //! entries at debug; its executed entries at trace.
 
-use verbatim_core_rewrite::Decision;
+use verbatim_core_rewrite::{Decision, Traced};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::PeerGeneration;
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
@@ -46,16 +46,21 @@ pub const fn level(decision: &Decision) -> Level {
     }
 }
 
-/// Writes `decision` at its level.
-pub fn decision(decision: &Decision) {
+/// Writes `decision` at its level, with the trace it is about as `trace=`,
+/// none for a decision out of any job's turn.
+pub fn decision(traced: Traced, decision: &Decision) {
+    let trace = match traced {
+        Traced::Of(trace) => Some(trace.get()),
+        Traced::OutOfTurn => None,
+    };
     match level(decision) {
         Level::Defect => {
-            tracing::error!(target: DEFECT_TARGET, ?decision, "Core found a defect");
+            tracing::error!(target: DEFECT_TARGET, trace, ?decision, "Core found a defect");
         }
-        Level::Warn => tracing::warn!(?decision, "Core decided"),
-        Level::Info => tracing::info!(?decision, "Core decided"),
-        Level::Debug => tracing::debug!(?decision, "Core decided"),
-        Level::Trace => tracing::trace!(?decision, "Core decided"),
+        Level::Warn => tracing::warn!(trace, ?decision, "Core decided"),
+        Level::Info => tracing::info!(trace, ?decision, "Core decided"),
+        Level::Debug => tracing::debug!(trace, ?decision, "Core decided"),
+        Level::Trace => tracing::trace!(trace, ?decision, "Core decided"),
     }
 }
 

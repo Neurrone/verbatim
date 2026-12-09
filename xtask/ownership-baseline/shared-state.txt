@@ -42,6 +42,11 @@ crates/verbatim-core-rewrite/src/machinery/reducer.rs 1
 # inbox, set once at the start, is how another thread's panic asks Core's
 # thread to end the process.
 crates/verbatim-core-shell/src/core_exit.rs 1
+# reason: the latency ledger's records, which Core's thread opens at each
+# Say and speech's callback threads complete; one lock over the one record
+# of each utterance, held for a short update, copies no fact
+# (logging-latency design 4.4).
+crates/verbatim-core-shell/src/latency.rs 1
 crates/verbatim-core/src/batch.rs 2
 crates/verbatim-core/src/event_queue/driver.rs 3
 # reason: the console-close handler runs on a thread Windows starts, with
@@ -87,6 +92,13 @@ crates/verbatim-process/src/guardian/page.rs 8
 # into values, and the handlers, are handed over through thread-local and
 # once-set values.
 crates/verbatim-process/src/guardian/window.rs 3
+# reason: the log's hand-offs, set once at the process's start: the
+# writer's sender, which every thread that logs posts to; the bytes queued
+# and lines dropped, counted by those threads against the bound; the
+# launch's folder, read by a child's launch; and the error hook. Each is
+# the hand-off itself, and the writer owns the lines (logging-latency
+# design 3.1).
+crates/verbatim-process/src/log.rs 5
 crates/verbatim-process/src/overlapped.rs 1
 crates/verbatim-process/src/port_queue.rs 3
 crates/verbatim-process/src/transport.rs 1
@@ -101,6 +113,11 @@ crates/verbatim-reader-rules-rewrite/src/rig.rs 2
 # and count their new connections to it together.
 crates/verbatim-reader-rules-rewrite/src/world.rs 2
 crates/verbatim-reader-rules/src/text/mod.rs 3
+# reason: the process's shared UI Automation client, which each callback
+# holds again (an AddRef) under the lock for its call; the lock hands the
+# client to UI Automation's callback threads and copies no fact (shells
+# design 3.4).
+crates/verbatim-reader-windows/src/events.rs 1
 # reason: the run recording's one lock per process, which every recording
 # thread appends its lines through and which holds only the log's bytes
 # written and its sink (the recording's design, section 8.1); each
@@ -109,11 +126,6 @@ crates/verbatim-reader-rules/src/text/mod.rs 3
 # their log, so that no log's numbers are taken for another's. None
 # copies a fact another record owns.
 crates/verbatim-recording/src/recorder.rs 3
-# reason: the process's shared UI Automation client, which each callback
-# holds again (an AddRef) under the lock for its call; the lock hands the
-# client to UI Automation's callback threads and copies no fact (shells
-# design 3.4).
-crates/verbatim-reader-windows/src/events.rs 1
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
 # function with no reference to the replay, as the world's unopened
 # elements do; the thread's count is the hand-off the step reads.

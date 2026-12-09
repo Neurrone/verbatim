@@ -45,8 +45,9 @@ page, so without it an install folder whose name the ANSI code page
 cannot represent (C:\Users\Zoë) kept eSpeak NG, the default synthesizer,
 from starting. `tests/hosting.rs` runs the host from such a folder.
 
-Implementation notes, lifecycle. The host installs a `tracing`
-subscriber writing to standard error, takes its two pipes with
+Implementation notes, lifecycle. The host starts its log
+(`verbatim_process::log::start`), which writes standard error from its
+own thread, and writes what is queued at its end (`log::finish`), takes its two pipes with
 `verbatim_process::inherited_pipe_handles`, and calls `serve`, which
 builds the driver. If that fails it sends `Unavailable(reason)` and exits
 with a failure code. Otherwise it sends `Ready` with a `HostDescription`:

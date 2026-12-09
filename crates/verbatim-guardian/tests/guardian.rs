@@ -111,8 +111,19 @@ struct Guardian {
 }
 
 impl Guardian {
-    /// Starts `exe` with `arguments` for `names`, Core given `fault`.
+    /// Starts `exe` with `arguments` for `names`, Core given `fault`, its
+    /// log filtered by `info`.
     fn start_at(exe: &Path, names: &Names, arguments: &[&str], fault: Option<&str>) -> Self {
+        Self::filtered(exe, names, (arguments, fault), "info")
+    }
+
+    /// Starts `exe` as [`Self::start_at`] does, its `RUST_LOG` `filter`.
+    fn filtered(
+        exe: &Path,
+        names: &Names,
+        (arguments, fault): (&[&str], Option<&str>),
+        filter: &str,
+    ) -> Self {
         let mut command = Command::new(exe);
         command
             .args(arguments)
@@ -121,7 +132,7 @@ impl Guardian {
             .env("VERBATIM_GUARDIAN_TEST_DUMPS", &names.dumps)
             .env("VERBATIM_CONTROL_PIPE", &names.control)
             .env("VERBATIM_TEST_AUDIO", "null")
-            .env("RUST_LOG", "info")
+            .env("RUST_LOG", filter)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
@@ -235,6 +246,21 @@ fn a_core_that_quits_ends_its_guardian() {
     guardian.expect("Core exited");
     assert_eq!(guardian.exited(), 0);
     assert_eq!(names.dumps(), Vec::<String>::new());
+}
+
+/// A malformed `RUST_LOG` is passed over and warned of once, in the
+/// guardian's log as in Core's.
+#[test]
+fn a_malformed_filter_is_warned_of() {
+    let names = Names::new("filter");
+    let _ = core();
+    let exe = Path::new(GUARDIAN);
+    let mut guardian = Guardian::filtered(exe, &names, (&[], None), "verbatim=loud");
+    let warned = guardian.expect("a log filter does not parse");
+    assert!(warned.contains("verbatim=loud"), "{warned}");
+    guardian.core_started();
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
 }
 
 /// A Core ended from outside, as from Task Manager, is counted and

@@ -7,7 +7,7 @@ use verbatim_names_ids::NamesIds;
 use super::failure::NoAnswer;
 use super::identity::Identity;
 use super::ids::{IdRef, Node, Token, names_no_ids};
-use super::message::Time;
+use super::message::{Time, Worked};
 use super::program::ProcessKey;
 use super::read::{PropertyReads, Reading};
 use super::window::TellWindow;
@@ -165,6 +165,9 @@ pub struct Checked {
     pub keyboard_focus: Option<Result<bool, NoAnswer>>,
     /// Of the elements kept with the event's runtime id.
     pub kept: Kept,
+    /// The one worker job that made the calls
+    /// (`docs/design/logging-latency.md`, section 5).
+    pub worked: Worked,
 }
 
 /// For each element the listener keeps with an event's runtime id, whether it
@@ -231,4 +234,4 @@ pub enum Payload {
     },
 }
 
-names_no_ids!(Time, Payload);
+names_no_ids!(Time, Payload, Worked);

@@ -26,7 +26,7 @@ use verbatim_model::peer::step::CaretWatch;
 use verbatim_model::peer::step::{Ancestors, Found, Read as ReadStep, Step};
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    AfterKey, Answers, Asks, Checked, Handle, IdRef, Identity, NoPlace, Node, NotRead, Object,
+    AfterKey, Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Object,
     PeerGeneration, Plan, Token, Unanswered,
 };
 use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun, ProgramOf, Told};
@@ -39,7 +39,7 @@ use verbatim_model::{Backend, Role, State, UtteranceId, WindowHandle};
 use super::commands::LineNode;
 use super::commands::{self, SayAllAtPress};
 use super::cx::Cx;
-use super::event::{Event, EventElement};
+use super::event::{self, Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Each;
@@ -1150,7 +1150,10 @@ pub(in crate::machinery) fn dropped_on_arrival(tell: &Tell) -> bool {
     match tell.kind {
         EventKind::UiaFocus => {
             matches!(tell.object, Told::Followed { .. })
-                || unfocused(tell.checked.as_ref())
+                || tell
+                    .checked
+                    .as_ref()
+                    .is_some_and(|checked| event::unfocused(checked.keyboard_focus.as_ref()))
                 || !native(tell)
         }
         EventKind::MsaaFocus => class_backend(&tell.window) == Some(Backend::Uia),
@@ -1246,26 +1249,17 @@ fn class_backend(window: &TellWindow) -> Option<Backend> {
     }
 }
 
-/// Whether a UI Automation focus told with `checked` names an element with
-/// no keyboard focus: NVDA drops one as it arrives, before it is queued
-/// (`NVDAObjects/UIA/__init__.py` 1632 to 1636, judged at
-/// `UIAHandler/__init__.py` 947), so that `isPendingEvents("gainFocus")`
-/// never counts it (`eventHandler.py` 90 to 106). It needs no fact of Core's,
-/// so the queue judges it at arrival.
-pub(in crate::machinery) fn unfocused(checked: Option<&Checked>) -> bool {
-    checked.and_then(|checked| checked.keyboard_focus) == Some(Ok(false))
-}
-
 /// Whether a UI Automation focus told with `checked` is dropped: its
 /// element has no keyboard focus, or it is the last focus accepted,
 /// `accepted`, again. An MSAA last focus never is (`UIAHandler/__init__.py`
 /// 902, its `isinstance`).
-fn drops(accepted: &Accept, checked: Option<&Checked>) -> bool {
+fn drops(accepted: &Accept, found: Option<&event::Found>) -> bool {
     let repeated = match accepted {
-        Accept::Element(token) => checked.and_then(|checked| checked.kept.of(token)),
+        Accept::Element(token) => found.and_then(|found| found.kept().of(token)),
         Accept::None | Accept::Object(_) => None,
     };
-    unfocused(checked) || repeated == Some(Ok(true))
+    let unfocused = found.is_some_and(|found| event::unfocused(found.keyboard_focus()));
+    unfocused || repeated == Some(Ok(true))
 }
 
 /// Whether an MSAA focus whose object was read as `identity` repeats the

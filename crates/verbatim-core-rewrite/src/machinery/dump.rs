@@ -16,7 +16,7 @@ use verbatim_model::{Backend, HANDLING_DEADLINE, NodeDetails, Role, StateSet};
 use super::failure::OrEmpty as _;
 use super::harness::{Answer, Reply};
 use super::links::{Owner, Posed};
-use super::reducer::Shared;
+use super::reducer::{Shared, Traced};
 use super::thing::{Reader, Thing};
 use super::tickets::after;
 
@@ -284,6 +284,11 @@ impl Shared {
         let drops = self.core.timers.drops();
         let posed = Posed::new(walk, about.window, number, drops, |_by| None, deliver);
         let due = after(self.core.now, HANDLING_DEADLINE);
-        self.ask(about.reader, posed, Some(due), Owner::Control);
+        self.ask(
+            (about.reader, Traced::OutOfTurn),
+            posed,
+            Some(due),
+            Owner::Control,
+        );
     }
 }

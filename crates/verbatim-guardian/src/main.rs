@@ -19,9 +19,9 @@ mod run;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use tracing_subscriber::EnvFilter;
 use verbatim_process::guardian::pipe::instance_name;
 use verbatim_process::guardian::window::{keep_error_reporting_away, on_console_close};
+use verbatim_process::log::{self, LogFolder};
 use verbatim_process::report_error;
 
 use crate::launch::{Launch, LaunchEnd};
@@ -66,7 +66,36 @@ fn main() -> ExitCode {
         report_error!("Verbatim cannot start: {error}");
         return ExitCode::FAILURE;
     }
-    init_tracing();
+    let Ok(own) = std::env::current_exe() else {
+        report_error!("Verbatim cannot find its own executable");
+        return ExitCode::FAILURE;
+    };
+    let Some(folder) = own.parent().map(std::path::Path::to_path_buf) else {
+        report_error!("Verbatim cannot find its own folder");
+        return ExitCode::FAILURE;
+    };
+    // The launch's log folder, made and pruned once, before any Core
+    // starts, and handed to each Core generation
+    // (`docs/design/logging-latency.md`, section 3.3).
+    let (logs, unmade) = match verbatim_process::make_launch_logs(&folder) {
+        Ok(path) => (LogFolder::Folder(path), None),
+        Err(error) => (LogFolder::Unmade, Some(error)),
+    };
+    #[expect(
+        unsafe_code,
+        reason = "the environment is changed before any thread starts"
+    )]
+    // SAFETY: no thread has started yet: the log's writer starts below.
+    unsafe {
+        std::env::set_var(log::FOLDER_VARIABLE, logs.value());
+    };
+    if let Err(error) = log::start(None, log::Chosen::from_env(None)) {
+        report_error!("Verbatim cannot start: {error}");
+        return ExitCode::FAILURE;
+    }
+    if let Some(error) = unmade {
+        tracing::warn!(%error, "the launch's log folder could not be made; no child has a log file");
+    }
     let mut judge_steps = false;
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
@@ -80,16 +109,9 @@ fn main() -> ExitCode {
     if let Err(refusal) = check_interactive_session() {
         tracing::error!(refusal, "Verbatim cannot start");
         report_error!("Verbatim cannot start: {refusal}");
+        log::finish();
         return ExitCode::FAILURE;
     }
-    let Ok(own) = std::env::current_exe() else {
-        report_error!("Verbatim cannot find its own executable");
-        return ExitCode::FAILURE;
-    };
-    let Some(folder) = own.parent().map(std::path::Path::to_path_buf) else {
-        report_error!("Verbatim cannot find its own folder");
-        return ExitCode::FAILURE;
-    };
     let name = match instance_name() {
         Ok(name) => match test_setting(TEST_INSTANCE) {
             Some(suffix) => format!("{name}-{}", suffix.display()),
@@ -97,13 +119,20 @@ fn main() -> ExitCode {
         },
         Err(error) => {
             tracing::error!(%error, "the instance pipe's name could not be read");
+            log::finish();
             return ExitCode::FAILURE;
         }
     };
     let pipe = match launch::launch(&name, &own) {
         Launch::Guardian(pipe) => pipe,
-        Launch::Exit(LaunchEnd::Declined) => return ExitCode::SUCCESS,
-        Launch::Exit(LaunchEnd::Failed) => return ExitCode::FAILURE,
+        Launch::Exit(LaunchEnd::Declined) => {
+            log::finish();
+            return ExitCode::SUCCESS;
+        }
+        Launch::Exit(LaunchEnd::Failed) => {
+            log::finish();
+            return ExitCode::FAILURE;
+        }
     };
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -127,28 +156,15 @@ fn main() -> ExitCode {
     };
     let ended = run::run(pipe, options);
     clear_flag();
-    match ended {
+    let code = match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(%error, "the guardian failed; Verbatim exits");
             ExitCode::FAILURE
         }
-    }
-}
-
-/// Logs to standard error, which Core inherits, under `RUST_LOG` or
-/// `info`.
-fn init_tracing() {
-    let filter = std::env::var("RUST_LOG")
-        .ok()
-        .and_then(|text| EnvFilter::try_new(text).ok())
-        .unwrap_or_else(|| EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .log_internal_errors(false)
-        .init();
+    };
+    log::finish();
+    code
 }
 
 /// Refuses a session no screen reader can work in, as `verbatim-app`

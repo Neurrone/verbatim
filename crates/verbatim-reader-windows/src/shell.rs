@@ -26,9 +26,10 @@ use std::time::Duration;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromListener, FromOutpost};
-use verbatim_model::peer::{ProcessRun, Time};
+use verbatim_model::peer::{ProcessRun, Time, Worked};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, encode};
+use verbatim_process::log;
 use verbatim_process::overlapped::Completion;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{Parts, PortReader, Reading};
@@ -48,8 +49,8 @@ use crate::worker::{self, Done, Lease, ToWorker};
 /// What a root takes besides Core's messages ([`Root::message`]).
 #[derive(Debug)]
 pub enum ShellInput<S: Served> {
-    /// What a worker's job gave.
-    Completed(WorkerId, Outcome<Element, S>),
+    /// What a worker's job gave, with the job's figures.
+    Completed(WorkerId, Outcome<Element, S>, Worked),
     /// The process's answer to what the root asked of it beyond the
     /// shared effects: a registration made, or a process's exit.
     Answered(S::Answer),
@@ -258,7 +259,7 @@ impl From<Undecoded> for Stop {
 /// What other threads send the main thread.
 #[derive(Debug)]
 enum Item<S: Served> {
-    Completed(WorkerId, Outcome<Element, S>),
+    Completed(WorkerId, Outcome<Element, S>, Worked),
     /// A worker that could not start, with why.
     Unstarted(WorkerId, String),
     /// The process's answer to what the root asked: the registration
@@ -306,8 +307,10 @@ enum Leased {
 }
 
 /// Ends the process at a panic on one of the reader's own threads (its main
-/// thread, which runs the root, and its workers and hook thread,
-/// each named `verbatim-…`), logging it first, before any unwinding, so
+/// thread, which runs the root, and its workers, hook thread and log
+/// writer, each named `verbatim-…`), writing the panic line straight to
+/// standard error first, never waiting for the writer, which may be the
+/// thread that panicked, and before any unwinding, so
 /// that no object the root holds is released on the main thread. A panic on one of
 /// UI Automation's threads goes on to the default hook and is caught by the
 /// handler's guard, which drops the event, as a callback's thread is UI
@@ -318,13 +321,21 @@ pub fn install_panic_hook() {
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("");
         if name == "main" || name.starts_with("verbatim-") {
-            tracing::error!(target: DEFECT_TARGET, thread = name, %info,
-                "a reader's thread panicked; the process ends");
-            verbatim_process::report_error!("{name} panicked: {info}");
+            log::write_panic_line(info);
             end_without_detach(ReaderEnd::Panicked.code());
         }
         default(info);
     }));
+}
+
+/// Starts the reader's log, on standard error, which Core made its log
+/// file (`docs/design/logging-latency.md`, section 3.1); a log that cannot
+/// start ends the process as `StartFailed`.
+pub fn start_log() {
+    if let Err(error) = log::start(None, log::Chosen::from_env(None)) {
+        verbatim_process::report_error!("the reader's log cannot start: {error}");
+        start_failed();
+    }
 }
 
 /// Ends the process as `StartFailed`, for a reader that could not start
@@ -344,6 +355,7 @@ fn defect_holding<T>(held: T, what: &str) -> ! {
 /// the root holds on the main thread.
 fn defect(what: &str) -> ! {
     tracing::error!(target: DEFECT_TARGET, what, "the reader ends at a defect");
+    log::finish();
     end_without_detach(ReaderEnd::Defect.code())
 }
 
@@ -484,7 +496,9 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
                 let mut items = items.into_iter();
                 while let Some(item) = items.next() {
                     let input = match item {
-                        Item::Completed(worker, outcome) => ShellInput::Completed(worker, outcome),
+                        Item::Completed(worker, outcome, figures) => {
+                            ShellInput::Completed(worker, outcome, figures)
+                        }
                         Item::Unstarted(worker, error) => {
                             self.left.items.extend(items);
                             return Err(Ending::WorkerUnstarted(worker, error));
@@ -679,7 +693,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         let inbox = self.process.inbox.clone();
         let done = move |worker, done| {
             let _ = inbox.send(match done {
-                Done::Ran(outcome) => Item::Completed(worker, outcome),
+                Done::Ran(outcome, worked) => Item::Completed(worker, outcome, worked),
                 Done::Unstarted(error) => Item::Unstarted(worker, error),
             });
         };
@@ -715,6 +729,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         Registration::close_every_key();
         drop(hooks);
         drop(std::mem::take(&mut self.process.waits));
+        log::finish();
         end_without_detach(code)
     }
 }

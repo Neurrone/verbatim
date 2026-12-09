@@ -177,6 +177,34 @@ pub fn now_us() -> u64 {
     clock.offset.saturating_add(counter_us(clock.frequency))
 }
 
+/// Why [`at_us`] could not place an instant on the run's clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unplaced {
+    /// It is later than now.
+    Later,
+    /// It is before the clock's first value.
+    BeforeTheClock,
+}
+
+/// When `at` was, in microseconds since the Unix epoch on this run's
+/// clock: now on the run's clock, less how long ago `at` was. It is
+/// within a microsecond of `at`, and later by at most the time between
+/// its two readings of the counter.
+///
+/// # Errors
+///
+/// [`Unplaced`], for an instant later than now or before the clock's first
+/// value, which only a defect gives.
+pub fn at_us(at: std::time::Instant) -> Result<u64, Unplaced> {
+    let now = std::time::Instant::now();
+    let us = now_us();
+    let ago = now.checked_duration_since(at).ok_or(Unplaced::Later)?;
+    let ago = u64::try_from(ago.as_micros())
+        .ok()
+        .ok_or(Unplaced::BeforeTheClock)?;
+    us.checked_sub(ago).ok_or(Unplaced::BeforeTheClock)
+}
+
 /// Hands this run's offset on to every process launched from now on.
 ///
 /// # Safety

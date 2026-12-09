@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
-    ChildKind, Decision, Effect, Input, KeySpeech, LaunchTicket, Press, Reducer, ToChild,
+    ChildKind, Decision, Effect, Input, KeySpeech, LaunchTicket, Press, Reducer, ToChild, Traced,
 };
 use verbatim_input::{
     DecisionConfig, DecisionMachine, HookedKey, KeyEvent, KeyInput, KeySource, KeyboardLayout,
@@ -79,7 +79,7 @@ impl Shell for Recording {
                 "Send".to_owned()
             }
             Effect::Launch(_, ChildKind::Listener) => "Launch(Listener)".to_owned(),
-            Effect::Log(decision) => format!("Log({decision:?})"),
+            Effect::Log(_, decision) => format!("Log({decision:?})"),
             other @ (Effect::Send(..)
             | Effect::ClosePipe(_)
             | Effect::Launch(..)
@@ -202,7 +202,9 @@ fn an_inline_result_is_stepped_after_its_list() {
                 effects.push(Effect::StopAllSpeech);
                 effects
             }
-            Input::RefusedHung(refused) => vec![Effect::Log(Decision::Late(*refused))],
+            Input::RefusedHung(refused) => {
+                vec![Effect::Log(Traced::OutOfTurn, Decision::Late(*refused))]
+            }
             Input::Listener(..)
             | Input::Outpost(..)
             | Input::Undecoded(_)

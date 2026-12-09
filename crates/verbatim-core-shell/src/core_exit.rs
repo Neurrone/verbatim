@@ -47,11 +47,11 @@ pub fn connect(inbox: Inbox<ToCore>) {
 /// Installs the panic hook of Core's process.
 pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
-        let thread = std::thread::current();
-        let name = thread.name().unwrap_or("").to_owned();
-        tracing::error!(target: DEFECT_TARGET, thread = name, %info,
-            "a thread of Core's panicked; Core ends");
-        report_error!("{name} panicked: {info}");
+        // The runtime's own line, written straight to standard error, so a
+        // panic on the log's writer is still told
+        // (`docs/design/logging-latency.md`, section 3.1).
+        verbatim_process::log::write_panic_line(info);
+        let name = std::thread::current().name().unwrap_or("").to_owned();
         if name == HOOK_THREAD {
             end_without_detach(CoreEnd::Panicked.code());
         }

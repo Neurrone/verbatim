@@ -292,6 +292,7 @@ fn a_focus_whose_keyboard_focus_read_failed_is_read() {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
         let checked = Checked {
+            worked: fixtures::worked(0, 0, 0),
             probe: None,
             keyboard_focus: Some(Err(why)),
             kept: std::iter::empty().collect(),
@@ -335,11 +336,13 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
 #[test]
 fn a_focus_that_is_not_accepted_is_dropped_unread() {
     let unfocused = Checked {
+        worked: fixtures::worked(0, 0, 0),
         probe: None,
         keyboard_focus: Some(Ok(false)),
         kept: std::iter::empty().collect(),
     };
     let repeated = Checked {
+        worked: fixtures::worked(0, 0, 0),
         probe: None,
         keyboard_focus: None,
         kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
@@ -366,6 +369,7 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     first(&mut rig);
     assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
     let still = Checked {
+        worked: fixtures::worked(0, 0, 0),
         probe: None,
         keyboard_focus: None,
         kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),

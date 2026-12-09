@@ -5,10 +5,12 @@
 //! (`docs/design/guardian.md`, section 1); started any other way it tells
 //! the user to run the guardian and ends. The main thread installs the
 //! panic hook, takes the link and installs the exception filter, hands the
-//! run's clock on, sets up logging, reads `settings.toml` once, holds the
-//! processes the end-to-end harness names in `VERBATIM_IGNORE_PIDS`,
-//! prepares this launch's log folder, then spawns Core's thread and waits
-//! for it.
+//! run's clock on, reads `settings.toml` once, chooses the log filter and
+//! hands it to every child as `RUST_LOG`, parses the launch's log folder
+//! the guardian made, starts the log's writer
+//! (`docs/design/logging-latency.md`, section 3.1), holds the processes the
+//! end-to-end harness names in `VERBATIM_IGNORE_PIDS`, then spawns Core's
+//! thread and waits for it.
 
 // Unit tests may panic, index, cast and compute freely
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -32,7 +34,6 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use tracing_subscriber::EnvFilter;
 use verbatim_config::{ConfigStore, Settings};
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
@@ -42,11 +43,12 @@ use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::System;
 use verbatim_model::peer::ProcessRun;
 use verbatim_model::peer::end::CoreEnd;
-use verbatim_model::{DEFECT_TARGET, Pid};
+use verbatim_model::{DEFECT_TARGET, Pid, TraceId};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::guardian::page::{GuardianLink, LinkMiss, crash};
 use verbatim_process::held::IgnoredProcesses;
+use verbatim_process::log::{self, LogFolder};
 use verbatim_process::report_error;
 use verbatim_win32::process::{ProcessRead, read_process};
 
@@ -94,17 +96,38 @@ fn main() -> ExitCode {
         end_without_detach(CoreEnd::StartFailed.code());
     };
     let (settings, unread) = read_settings(&folder);
-    let filter = init_tracing(settings.log_filter.as_deref());
+    let chosen = log::Chosen::from_env(settings.log_filter.as_deref());
     #[expect(
         unsafe_code,
         reason = "the environment is changed before any thread starts"
     )]
-    // SAFETY: no thread has started yet: tracing's subscriber starts none.
+    // SAFETY: no thread has started yet: the log's writer starts below.
     // Every child inherits Core's filter, so one setting governs every
     // process (`docs/design/logging-latency.md`, section 3.2).
     unsafe {
-        std::env::set_var("RUST_LOG", &filter);
+        std::env::set_var("RUST_LOG", chosen.text());
     };
+    let logs = match LogFolder::parse(std::env::var_os(log::FOLDER_VARIABLE)) {
+        Ok(logs) => logs,
+        Err(miss) => {
+            report_error!("Verbatim's Core cannot start: {miss}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    };
+    let filter = chosen.text().to_owned();
+    let unmade = matches!(logs, LogFolder::Unmade);
+    if let Err(error) = log::start(Some(logs), chosen) {
+        report_error!("Verbatim's Core cannot start: {error}");
+        end_without_detach(CoreEnd::StartFailed.code());
+    }
+    if unmade {
+        tracing::warn!(
+            "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
+        );
+    }
+    // Core's trace numbers stay below 2^32, the speech pipeline's own ids
+    // above it, so the two never meet in a speech frame.
+    TraceId::namespace(std::process::id());
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         filter,
@@ -122,7 +145,6 @@ fn main() -> ExitCode {
         created,
     };
     let ignored = IgnoredProcesses::from_env();
-    verbatim_process::prepare_launch_logs(&folder);
     let options = OutpostOptions {
         remote_operations: settings.uia.remote_operations,
     };
@@ -246,37 +268,4 @@ fn read_settings(folder: &Path) -> (Settings, Option<verbatim_config::ConfigErro
         Ok(store) => (store.settings().clone(), None),
         Err(error) => (Settings::default(), Some(error)),
     }
-}
-
-/// Installs the subscriber, on standard error, and returns its filter's
-/// text: `RUST_LOG` when it parses, else the settings' `log_filter` when it
-/// parses, else `info`; a filter that does not parse is passed over and
-/// logged once it can be.
-fn init_tracing(configured: Option<&str>) -> String {
-    let given = std::env::var("RUST_LOG").ok();
-    let mut passed = Vec::new();
-    let mut chosen = None;
-    for (source, text) in [("RUST_LOG", given.as_deref()), ("log_filter", configured)] {
-        let Some(text) = text else { continue };
-        match EnvFilter::try_new(text) {
-            Ok(filter) => {
-                chosen = Some((filter, text.to_owned()));
-                break;
-            }
-            Err(error) => passed.push((source, text.to_owned(), error)),
-        }
-    }
-    let (filter, text) = chosen.unwrap_or_else(|| (EnvFilter::new("info"), "info".to_owned()));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        // A write that fails is dropped, rather than reported with `eprint!`,
-        // which panics when standard error fails too.
-        .log_internal_errors(false)
-        .init();
-    for (source, malformed, error) in passed {
-        tracing::warn!(source, malformed, %error, "a log filter does not parse; it is passed over");
-    }
-    text
 }

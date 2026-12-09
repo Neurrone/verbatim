@@ -243,3 +243,65 @@ fn an_outposts_end_reaches_an_event_subscriber() {
         }
     );
 }
+
+/// Devices that count the error sounds played, and do nothing else.
+struct Sounds(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::shell::Devices for Sounds {
+    fn speak(&self, _: crate::speech::SpeechEffect) {}
+
+    fn keys(
+        &mut self,
+        _: &verbatim_process::overlapped::Completion,
+    ) -> Option<Vec<verbatim_input::FromHook>> {
+        None
+    }
+
+    fn after_speech(&self, answer: verbatim_core_rewrite::IdleAnswer) {
+        answer.give();
+    }
+
+    fn stop_keys(&mut self) {}
+
+    fn error_sound(&mut self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// An error logged in Core's process, posted to Core's thread as the log's
+/// hook posts it, plays the error sound there and steps nothing.
+#[test]
+fn an_error_logged_plays_the_error_sound_on_cores_thread() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let played = Arc::new(AtomicUsize::new(0));
+    let pipe = test_pipe();
+    let launcher = Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
+    let devices = Sounds(Arc::clone(&played));
+    let mut shell = CoreShell::start(
+        launcher,
+        IgnoredProcesses::default(),
+        NoWindows,
+        (&pipe, ReadyEvent::Unnamed),
+        (Watched::unwatched().0, Fault::None),
+        |_, _| Ok(devices),
+    )
+    .expect("the shell starts");
+    let own = ProcessRun {
+        pid: Pid(std::process::id()),
+        created: 1,
+    };
+    let reducer = Reducer::new(shell.now(), &ReaderSettings::default(), own);
+    shell
+        .inbox
+        .send(crate::shell::Item::ErrorLogged.into())
+        .expect("Core's inbox takes it");
+    let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
+    let woken = shell.wait(Some(due)).expect("the wait");
+    let [woken] = <[_; 1]>::try_from(woken).expect("one item");
+    let Taken::Inputs(inputs) = shell.take(woken, &reducer) else {
+        panic!("no thread panicked")
+    };
+    assert!(inputs.is_empty(), "{inputs:?}");
+    assert_eq!(played.load(Ordering::Relaxed), 1);
+}

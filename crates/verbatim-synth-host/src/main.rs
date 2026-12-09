@@ -38,6 +38,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use verbatim_process::event::Event;
+use verbatim_process::log;
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{SynthDriver, SynthError};
 use verbatim_synth_host::{parse_args, serve};
@@ -54,15 +55,20 @@ macro_rules! report_error {
 
 fn main() -> ExitCode {
     // Core redirects this process's output to a log file of its own.
-    init_tracing();
+    if let Err(error) = log::start(None, log::Chosen::from_env(None)) {
+        report_error!("the synthesizer host's log cannot start: {error}");
+        return ExitCode::FAILURE;
+    }
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
+        log::finish();
         return ExitCode::FAILURE;
     }
     let Some((pipe_in, pipe_out, synth)) = parse_args(&std::env::args().collect::<Vec<_>>()) else {
         report_error!(
             "usage: verbatim-synth-host --pipe-in <handle> --pipe-out <handle> --synth <id>"
         );
+        log::finish();
         return ExitCode::from(2);
     };
     // SAFETY: Core passes the values of the pipe ends it created for this
@@ -71,10 +77,11 @@ fn main() -> ExitCode {
     // a malformed command line fails here.
     let pipes = unsafe { verbatim_process::inherited_pipe_handles(pipe_in, pipe_out) };
     let Ok((commands, replies)) = pipes.inspect_err(|error| report_error!("{error}")) else {
+        log::finish();
         return ExitCode::from(2);
     };
 
-    serve(commands, replies, |command_event| {
+    let code = serve(commands, replies, |command_event| {
         // Logged before and after building the synthesizer, so a host that
         // never becomes ready shows in its log where it stopped.
         tracing::info!(%synth, "synthesizer host starting");
@@ -82,7 +89,9 @@ fn main() -> ExitCode {
         let driver = build(&synth, command_event)?;
         tracing::info!(%synth, elapsed_ms = building.elapsed().as_millis(), "synthesizer host ready");
         Ok(driver)
-    })
+    });
+    log::finish();
+    code
 }
 
 /// Builds the driver of the named synthesizer. `OneCore`, which waits for
@@ -97,18 +106,4 @@ fn build(synth: &str, command_event: &Arc<Event>) -> Result<Box<dyn SynthDriver>
             "this host has no synthesizer named {other}"
         ))),
     }
-}
-
-fn init_tracing() {
-    use tracing_subscriber::EnvFilter;
-
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        // A write that fails (a full disk, a closed pipe) is dropped: by
-        // default the formatter reports it with `eprint!`, which panics when
-        // standard error fails too.
-        .log_internal_errors(false)
-        .with_writer(std::io::stderr)
-        .try_init();
 }

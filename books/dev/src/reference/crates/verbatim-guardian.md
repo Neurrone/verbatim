@@ -18,12 +18,16 @@ It holds no unsafe code but for the clock's hand-on at the start of
 
 ## The modules
 
-- `main`: hands the clock on, logs to standard error with `RUST_LOG`,
-  else `info`, takes `--judge-steps`, refuses a non-interactive session
+- `main`: hands the clock on, makes the launch's log folder and hands it
+  to Core in `VERBATIM_LOG_FOLDER`, starts its log
+  ([verbatim-process](verbatim-process.md), `log`) on standard error with
+  `RUST_LOG`, else `info`, a filter that does not parse passed over with
+  a warning, takes `--judge-steps`, refuses a non-interactive session
   before anything else, as the old app does, runs the launch, keeps
   Windows Error Reporting away (`SEM_NOGPFAULTERRORBOX`, which Core
   inherits), raises the screen reader flag, clears it at a console
-  close, and runs the guardian's thread to its end, clearing the flag.
+  close, and runs the guardian's thread to its end, clearing the flag;
+  each of its ends writes what the log has queued (`log::finish`).
 - `launch`: a launch's steps (design, section 3.3). It creates the
   instance pipe; if it is held, it opens it, checks the holder's image
   against its own path, case-insensitively, and asks it `REPLACE`. A

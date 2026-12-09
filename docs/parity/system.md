@@ -16,9 +16,9 @@ Verbatim:
 
 NVDA plays its error sound for a logged error only in its test versions: `playErrorSound` defaults to "only in test versions" (`config/configSpec.py` 373), and `shouldPlayErrorSound` then returns `buildVersion.isTestVersion` (`logHandler.py` 185 to 203), so a release plays nothing.
 
-Verbatim plays the error sound for every error logged, on any thread.
+Verbatim plays the error sound, in every build, for every error logged on any thread of Core's process: the log's hook posts it to Core's thread, which plays it. An error in a reader or the synthesizer host plays nothing, nor does one when the log is filtered off.
 
-**Pending**: built with no recorded decision.
+**Pending** (Claude, 2026-12-10).
 
 ### The lock state's unknown value
 

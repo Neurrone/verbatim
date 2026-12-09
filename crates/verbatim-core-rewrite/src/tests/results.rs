@@ -77,6 +77,7 @@ fn marks(rig: &mut Rig, utterance: u64, mark: u32) -> Did {
     rig.step(Input::SpeechProgress(SpeechProgress::Mark {
         utterance,
         mark,
+        reached: rig.now,
     }))
 }
 
@@ -396,7 +397,7 @@ fn speech_in_parts_comes_after_its_mark() {
     });
     // The speech is the step's one effect.
     let effects = rig.reducer.step(Input::Probe(says), rig.now);
-    let [Effect::Say(_, _, said)] = <[Effect; 1]>::try_from(effects).expect("one effect") else {
+    let [Effect::Say(_, _, said, _)] = <[Effect; 1]>::try_from(effects).expect("one effect") else {
         panic!("it speaks");
     };
     let parts = said.segments().iter().map(|part| part.content.clone());

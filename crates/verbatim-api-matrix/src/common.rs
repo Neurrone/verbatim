@@ -715,7 +715,7 @@ pub fn abandoned(
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let send = move |_: WorkerId, done: Done<FromOutpost>| match done {
-        Done::Ran(outcome) => answers.send(outcome).expect("the test waits"),
+        Done::Ran(outcome, _) => answers.send(outcome).expect("the test waits"),
         Done::Unstarted(error) => panic!("the worker did not start: {error}"),
     };
     let thread = spawn(WorkerId::mint(2), CallsOnly, leased, jobs, send).expect("a worker thread");

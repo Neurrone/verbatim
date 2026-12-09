@@ -178,7 +178,7 @@ mod sim {
         let answer = Input::Outpost(rig.generation(APP), answer);
         let effects = rig.reducer.step(answer, rig.now).into_iter();
         let found = effects.filter_map(|effect| match effect {
-            Effect::Log(Decision::Defect(defect)) => Some(defect),
+            Effect::Log(_, Decision::Defect(defect)) => Some(defect),
             Effect::Send(..)
             | Effect::ClosePipe(_)
             | Effect::Launch(..)
@@ -198,7 +198,7 @@ mod sim {
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::Exit
-            | Effect::Log(_) => None,
+            | Effect::Log(..) => None,
         });
         found.collect()
     }

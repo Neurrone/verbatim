@@ -65,6 +65,7 @@ pub mod held;
 pub mod held_slot;
 pub mod instance;
 pub mod link;
+pub mod log;
 pub mod message;
 pub mod overlapped;
 pub mod port_queue;
@@ -662,22 +663,32 @@ pub fn launch_log_dir(exe_dir: &Path) -> PathBuf {
     exe_dir.join("logs").join(std::process::id().to_string())
 }
 
-/// Prepares this launch's log directory, best effort: empties it if an
+/// Prepares this launch's log directory, best effort, as
+/// [`make_launch_logs`] does, warning when it could not be made.
+pub fn prepare_launch_logs(exe_dir: &Path) {
+    if let Err(error) = make_launch_logs(exe_dir) {
+        tracing::warn!(%error, "could not create this launch's log directory");
+    }
+}
+
+/// Makes this launch's log directory, [`launch_log_dir`]: empties it if an
 /// earlier process with the same pid left one, and removes all but the
 /// newest [`KEPT_LAUNCH_LOGS`] launch directories (by the time a file was
 /// last created in each), along with any log the earlier layout left
 /// directly in `logs`. Removal is partial for a launch that is still
 /// running: the log files its processes hold open stay, and a later launch
 /// removes them.
-pub fn prepare_launch_logs(exe_dir: &Path) {
+///
+/// # Errors
+///
+/// The error of a directory that could not be created; a failed removal
+/// is passed over.
+pub fn make_launch_logs(exe_dir: &Path) -> std::io::Result<PathBuf> {
     let own = launch_log_dir(exe_dir);
     let _ = fs::remove_dir_all(&own);
-    if let Err(error) = fs::create_dir_all(&own) {
-        tracing::warn!(%error, "could not create this launch's log directory");
-        return;
-    }
+    fs::create_dir_all(&own)?;
     let Ok(entries) = fs::read_dir(exe_dir.join("logs")) else {
-        return;
+        return Ok(own);
     };
     let mut launches = Vec::new();
     for entry in entries.flatten() {
@@ -695,6 +706,7 @@ pub fn prepare_launch_logs(exe_dir: &Path) {
     for (_, path) in launches.into_iter().skip(KEPT_LAUNCH_LOGS - 1) {
         let _ = fs::remove_dir_all(path);
     }
+    Ok(own)
 }
 
 /// Opens (creating if needed) the log file a spawned child's output is
@@ -702,11 +714,13 @@ pub fn prepare_launch_logs(exe_dir: &Path) {
 /// or `None`
 /// if the logs directory or file could not be created, since logging is
 /// diagnostics and must never fail a spawn. `file_stem` names the file
-/// inside this launch's log directory ([`launch_log_dir`]), where the
-/// end-to-end harness reads it. Append mode so a crashed child's log and
-/// its replacement's both survive in one file.
+/// inside this launch's log folder ([`log::launch_folder`]): the one the
+/// guardian made, none when it could not, and for a process with no
+/// guardian [`launch_log_dir`], where the end-to-end harness reads it.
+/// Append mode so a crashed child's log and its replacement's both survive
+/// in one file.
 fn child_log_handle(exe_path: &Path, file_stem: &str) -> Option<HANDLE> {
-    let dir = launch_log_dir(exe_path.parent()?);
+    let dir = log::launch_folder(exe_path.parent()?)?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
         tracing::warn!(%error, "could not create the child logs directory");
         return None;

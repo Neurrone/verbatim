@@ -2117,7 +2117,6 @@ name = "verbatim-guardian"
 version = "0.1.0"
 dependencies = [
  "tracing",
- "tracing-subscriber",
  "verbatim-control",
  "verbatim-i18n",
  "verbatim-model",
@@ -2485,7 +2484,6 @@ version = "0.1.0"
 dependencies = [
  "libtest-mimic",
  "tracing",
- "tracing-subscriber",
  "verbatim-audio",
  "verbatim-model",
  "verbatim-process",

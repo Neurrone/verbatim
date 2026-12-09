@@ -311,6 +311,7 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
     assert_eq!(rig.answer(APP, caret_read()), did);
     let mut tell = fixtures::tell(EventKind::UiaFocus, 1);
     tell.checked = Some(Checked {
+        worked: fixtures::worked(0, 0, 0),
         probe: None,
         keyboard_focus: Some(Ok(false)),
         kept: std::iter::empty().collect(),
@@ -1065,6 +1066,7 @@ fn an_utterance_queues_the_jobs_of_its_own_marks() {
         rig.step(Input::SpeechProgress(SpeechProgress::Mark {
             utterance,
             mark: 0,
+            reached: rig.now,
         }))
         .nothing();
         rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
@@ -1088,6 +1090,7 @@ fn a_dropped_marks_ticket_removes_its_record() {
     rig.step(Input::SpeechProgress(SpeechProgress::Mark {
         utterance,
         mark: 0,
+        reached: rig.now,
     }))
     .nothing();
     rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
@@ -1180,7 +1183,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::Answer(_)
         | Effect::AnswerAfterSpeech(_)
         | Effect::Exit
-        | Effect::Log(_) => None,
+        | Effect::Log(..) => None,
     });
     assert_eq!(held.collect::<Vec<_>>(), [1, 0]);
 }

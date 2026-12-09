@@ -77,7 +77,7 @@ mod hook;
 mod ports;
 mod typed;
 
-pub use ports::{KeyCommand, KeyPorts, LastKey};
+pub use ports::{KeyCommand, KeyPorts, LastKey, SeenKey};
 
 use std::io;
 use std::sync::{Arc, mpsc};

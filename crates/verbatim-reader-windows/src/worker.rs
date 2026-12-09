@@ -7,6 +7,9 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Weak};
 use std::thread::JoinHandle;
 
+use verbatim_model::peer::{Time, Worked};
+use verbatim_process::clock;
+
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 
@@ -49,8 +52,10 @@ impl Charge for Leased {
 /// What a worker tells the root.
 #[derive(Debug)]
 pub enum Done<R: Served> {
-    /// A job's outcome.
-    Ran(Outcome<Element, R>),
+    /// A job's outcome, and its figures: when it began on the run's clock,
+    /// how long it ran and its calls (`docs/design/logging-latency.md`,
+    /// section 5).
+    Ran(Outcome<Element, R>, Worked),
     /// The worker could not start, with why: its first and only word, after
     /// which its thread ends.
     Unstarted(String),
@@ -110,10 +115,13 @@ fn run<R: Served, M: Programs>(
     while let Ok(message) = jobs.recv() {
         match message {
             ToWorker::Job(job, names) => {
+                let began = Time(clock::now_us());
                 let outcome = worker.run(job, names);
+                let ended = Time(clock::now_us());
                 let counts = calls::take();
                 tracing::trace!(worker = id.get(), ?counts, "a job ran");
-                done(id, Done::Ran(outcome));
+                let figures = timed(began, ended, counts.total());
+                done(id, Done::Ran(outcome, figures));
             }
             // What the root lets go of is released here, off its thread.
             ToWorker::End(outcome) => {
@@ -129,6 +137,17 @@ fn run<R: Served, M: Programs>(
     calls::uninstall();
     verbatim_uia::release_thread_state();
     mta.leave();
+}
+
+/// A job's figures from two readings of the run's clock on this thread,
+/// which is monotonic, so the second is never the earlier.
+#[expect(
+    clippy::expect_used,
+    reason = "the run's clock is the performance counter, which never goes back (Microsoft's \
+              QueryPerformanceCounter documentation), and its reading saturates at its last value"
+)]
+fn timed(began: Time, ended: Time, calls: u32) -> Worked {
+    Worked::between(began, ended, calls).expect("the run's clock never goes back")
 }
 
 #[cfg(test)]

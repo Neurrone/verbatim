@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 
 use verbatim_core_rewrite::SpeechProgress;
+use verbatim_model::peer::Time;
 use verbatim_model::{
     KeySeq, SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceId, UtteranceSegment,
 };
@@ -145,7 +146,17 @@ struct Queued {
     words: String,
     lasts: Lasts,
     /// Each mark and its end still to come, in order.
-    items: VecDeque<(Point, SpeechProgress)>,
+    items: VecDeque<(Point, Coming)>,
+}
+
+/// A mark or an utterance's end still to come, which becomes speech's
+/// progress at the time it is reached.
+#[derive(Debug, Clone, Copy)]
+enum Coming {
+    /// The mark numbered so.
+    Mark(u32),
+    /// The utterance's end.
+    Ended,
 }
 
 /// What is being said, and what waits.
@@ -213,9 +224,7 @@ impl Speaker {
                         if let Some(mark) = after.first().filter(|_| said) {
                             return Err(format!("the mark {mark} between words"));
                         }
-                        let marks = after
-                            .drain(..)
-                            .map(|mark| SpeechProgress::Mark { utterance, mark });
+                        let marks = after.drain(..).map(Coming::Mark);
                         items.extend(marks.map(|mark| (Point::Start, mark)));
                         said = true;
                     }
@@ -235,11 +244,9 @@ impl Speaker {
             let miss = None;
             return Ok(Spoken { words, cut, miss });
         }
-        let marks = after
-            .into_iter()
-            .map(|mark| SpeechProgress::Mark { utterance, mark });
+        let marks = after.into_iter().map(Coming::Mark);
         items.extend(marks.map(|mark| (Point::End, mark)));
-        items.push_back((Point::End, SpeechProgress::Ended { utterance }));
+        items.push_back((Point::End, Coming::Ended));
         let matched = self::words(&words);
         let lasts = self.recorded.take(&matched);
         let miss = (lasts == Lasts::Unrecorded).then(|| SpeechMiss::Unrecorded(matched.clone()));
@@ -332,7 +339,16 @@ impl Speaker {
     /// an end starts then.
     pub(crate) fn reached(&mut self, now: SimTime) -> Option<SpeechProgress> {
         let speaking = self.speaking.as_mut()?;
+        let utterance = speaking.now.utterance;
         let (_, item) = speaking.now.items.pop_front()?;
+        let item = match item {
+            Coming::Mark(mark) => SpeechProgress::Mark {
+                utterance,
+                mark,
+                reached: Time(now.0),
+            },
+            Coming::Ended => SpeechProgress::Ended { utterance },
+        };
         if speaking.now.items.is_empty() {
             let Speaking { then, .. } = self.speaking.take()?;
             let mut then = then;
@@ -440,7 +456,15 @@ mod tests {
 
     fn at_mark(at: u64, utterance: u64, mark: u32) -> (u64, String) {
         let utterance = UtteranceId(utterance);
-        (at, text(&SpeechProgress::Mark { utterance, mark }))
+        let reached = Time(at);
+        (
+            at,
+            text(&SpeechProgress::Mark {
+                utterance,
+                mark,
+                reached,
+            }),
+        )
     }
 
     fn ended(at: u64, utterance: u64) -> (u64, String) {

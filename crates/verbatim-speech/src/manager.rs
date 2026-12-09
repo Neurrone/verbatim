@@ -496,16 +496,17 @@ impl SpeechManager {
     /// since Core names its stale speech itself
     /// ([`SpeechControl::drop_utterances`]), and no say-all sound, since the
     /// rewrite's say-all speaks plain text, which no theme gives a sound;
-    /// its trace id is minted here, a tag for the log alone.
+    /// its trace id is `trace`, Core's trace number, which its callbacks
+    /// and the speech frames carry.
     pub fn say_as(
         &self,
         _token: &SpeakToken,
         id: CallerUtteranceId,
         segments: Vec<UtteranceSegment>,
-        key: KeySeq,
+        (key, trace): (KeySeq, TraceId),
     ) {
         let utterance = Utterance {
-            trace_id: TraceId::mint(),
+            trace_id: trace,
             priority: SpeechPriority::Queued,
             segments,
             source: None,

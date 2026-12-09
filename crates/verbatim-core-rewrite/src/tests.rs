@@ -13,6 +13,7 @@ mod front;
 mod gives_up;
 mod keys;
 mod kinds;
+mod latency;
 mod msaa;
 mod peers;
 mod pool;
@@ -48,8 +49,8 @@ use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
     Answer, Ask, Baseline, FromListener, FromOutpost, HeldView, Id, IdRef, ListenerAsk,
     ListenerResult, NamesIds, Node, NodeWindow, NonEmpty, Outcome, OutpostAsk, OutpostResult,
-    PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Tell, Time,
-    ToAssignedOutpost, ToListener, ToUnassignedOutpost, fixtures, step,
+    PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Spent, Tell,
+    Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, fixtures, step,
 };
 use verbatim_model::peer::{Checked, PropertyRead, PropertyReads, PropertySet, Told};
 use verbatim_model::property::{PropertyId, PropertyValue, RuntimeId};
@@ -164,6 +165,13 @@ struct Rig {
     stalled: bool,
     /// The last utterance's `latest_key`.
     latest_key: KeySeq,
+    /// What each utterance's saying job handed speech, in order.
+    unsaid: Vec<crate::Unsaid>,
+    /// The trace of each decision logged, in order.
+    traces: Vec<crate::Traced>,
+    /// The last step's time, which the next may not precede, as no clock's
+    /// can.
+    stepped: Time,
     /// What is in use.
     front: Option<InUse>,
 }
@@ -255,6 +263,9 @@ impl Rig {
             work: None,
             stalled: false,
             latest_key: KeySeq::NONE_YET,
+            unsaid: Vec::new(),
+            traces: Vec::new(),
+            stepped: Time(0),
             front: None,
         }
     }
@@ -284,6 +295,8 @@ impl Rig {
     /// When the step dropped a launched child's open pipe undischarged
     /// ([`stray`]).
     fn run(&mut self, input: Input) {
+        assert!(self.now >= self.stepped, "a step earlier than the last");
+        self.stepped = self.now;
         let strayed = STRAYED.get();
         for effect in self.reducer.step(input, self.now) {
             if let Some(line) = self.effect(effect) {
@@ -371,8 +384,9 @@ impl Rig {
             }
             Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
             Effect::Profiles(stack) => profiles(&stack),
-            Effect::Say(_, latest_key, speech) => {
+            Effect::Say(_, latest_key, speech, unsaid) => {
                 self.latest_key = latest_key;
+                self.unsaid.push(unsaid);
                 format!("say {}", text(&speech))
             }
             Effect::Press(chord) => format!("press {chord:?}"),
@@ -402,7 +416,8 @@ impl Rig {
                 assert_eq!(self.work, Some(number), "the work begun last");
                 "abandon work".to_owned()
             }
-            Effect::Log(decision) => {
+            Effect::Log(traced, decision) => {
+                self.traces.push(traced);
                 match decision {
                     Decision::Defect(defect) => assert_eq!(self.defects.pop(), Some(defect)),
                     Decision::Entry { .. }
@@ -628,7 +643,7 @@ impl Rig {
             | Effect::Answer(_)
             | Effect::AnswerAfterSpeech(_)
             | Effect::Exit
-            | Effect::Log(_)) => panic!("{effect:?} is no effect on a child"),
+            | Effect::Log(..)) => panic!("{effect:?} is no effect on a child"),
         }
     }
 
@@ -1298,20 +1313,35 @@ fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -
         (true, Reply::FiltersSet) => listened(number, Outcome::Result(ListenerResult::FiltersSet)),
         (false, Reply::Pong(vitals)) => {
             let outcome = Outcome::Result(OutpostResult::Pong(vitals));
-            FromOutpost::Answer(Answer { number, outcome }).into()
+            FromOutpost::Answer(Answer {
+                number,
+                outcome,
+                spent: Spent::NoWorker,
+            })
+            .into()
         }
         (false, Reply::FiltersSet) => panic!("an outpost sets no filters"),
         (true, Reply::Idle) => listened(number, Outcome::Result(ListenerResult::Idle)),
         (false, Reply::Idle) => {
             let outcome = Outcome::Result(OutpostResult::Idle);
-            FromOutpost::Answer(Answer { number, outcome }).into()
+            FromOutpost::Answer(Answer {
+                number,
+                outcome,
+                spent: Spent::NoWorker,
+            })
+            .into()
         }
     }
 }
 
 /// The listener's answer `outcome` to the request `number`.
 fn listened(number: RequestNumber, outcome: Outcome<ListenerResult>) -> Said {
-    FromListener::Answer(Answer { number, outcome }).into()
+    FromListener::Answer(Answer {
+        number,
+        outcome,
+        spent: Spent::NoWorker,
+    })
+    .into()
 }
 
 /// What a listener's ask names.
@@ -1483,6 +1513,7 @@ fn probe(window: u64, answer: ProviderAnswer, began_us: u64) -> Probe {
 /// provider, when it made one.
 fn checked(probe: Option<Probe>) -> Checked {
     Checked {
+        worked: fixtures::worked(0, 0, 0),
         probe,
         keyboard_focus: None,
         kept: std::iter::empty().collect(),

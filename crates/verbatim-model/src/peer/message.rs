@@ -22,6 +22,148 @@ use crate::request::FollowGroup;
 )]
 pub struct Time(pub u64);
 
+impl Time {
+    /// The microseconds from `earlier` to this time, or [`Backwards`] when
+    /// `earlier` is later: two stamps on the run's one clock taken out of
+    /// order, which breaks the clock's contract
+    /// (`docs/design/logging-latency.md`, section 4.2). Nothing is clamped
+    /// to zero.
+    ///
+    /// # Errors
+    ///
+    /// [`Backwards`], when `earlier` is after this time.
+    pub const fn since(self, earlier: Self) -> Result<u64, Backwards> {
+        match self.0.checked_sub(earlier.0) {
+            Some(us) => Ok(us),
+            None => Err(Backwards {
+                earlier,
+                later: self,
+            }),
+        }
+    }
+}
+
+/// Two stamps on the run's one clock taken out of order: `earlier`, which
+/// should come first, is after `later`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Backwards {
+    /// The stamp that should be the earlier.
+    pub earlier: Time,
+    /// The stamp that should be the later.
+    pub later: Time,
+}
+
+/// One worker job's account, as a reader's worker thread takes it around
+/// the job: when it began, how long it ran and the calls into applications
+/// it made (`docs/design/logging-latency.md`, section 5). It carries a
+/// length, not an end, so no end comes before its start; one whose end
+/// would pass the clock's last value does not decode, a reader's defect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "WorkedParts")]
+pub struct Worked {
+    began: Time,
+    took_us: u64,
+    calls: u32,
+}
+
+/// A [`Worked`] as it decodes, before its end is checked.
+#[derive(Deserialize)]
+struct WorkedParts {
+    began: Time,
+    took_us: u64,
+    calls: u32,
+}
+
+impl TryFrom<WorkedParts> for Worked {
+    type Error = WorkedOverflows;
+
+    fn try_from(parts: WorkedParts) -> Result<Self, Self::Error> {
+        Self::new(parts.began, parts.took_us, parts.calls)
+    }
+}
+
+/// A worker job's figures whose end passes the clock's last value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkedOverflows;
+
+impl std::fmt::Display for WorkedOverflows {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a worker job's end passes the clock's last value")
+    }
+}
+
+impl Worked {
+    /// The job that began at `began`, ran `took_us` microseconds and made
+    /// `calls` calls.
+    ///
+    /// # Errors
+    ///
+    /// [`WorkedOverflows`] when its end passes the clock's last value.
+    pub const fn new(began: Time, took_us: u64, calls: u32) -> Result<Self, WorkedOverflows> {
+        match began.0.checked_add(took_us) {
+            Some(_) => Ok(Self {
+                began,
+                took_us,
+                calls,
+            }),
+            None => Err(WorkedOverflows),
+        }
+    }
+
+    /// The job that began at `began` and ended at `ended`, two readings of
+    /// the run's clock on its worker's thread, with `calls` calls: its end
+    /// is a reading, so it cannot pass the clock's last value.
+    ///
+    /// # Errors
+    ///
+    /// [`Backwards`] when `ended` is before `began`.
+    pub const fn between(began: Time, ended: Time, calls: u32) -> Result<Self, Backwards> {
+        match ended.since(began) {
+            Ok(took_us) => Ok(Self {
+                began,
+                took_us,
+                calls,
+            }),
+            Err(backwards) => Err(backwards),
+        }
+    }
+
+    /// When it began.
+    #[must_use]
+    pub const fn began(&self) -> Time {
+        self.began
+    }
+
+    /// How long it ran, in microseconds.
+    #[must_use]
+    pub const fn took_us(&self) -> u64 {
+        self.took_us
+    }
+
+    /// The calls into applications it made.
+    #[must_use]
+    pub const fn calls(&self) -> u32 {
+        self.calls
+    }
+
+    /// When it ended, which its making keeps within the clock's range.
+    #[must_use]
+    pub const fn ended(&self) -> Time {
+        Time(self.began.0.saturating_add(self.took_us))
+    }
+}
+
+/// What a reader spent on one answer: the one worker job behind it, or none
+/// (`docs/design/logging-latency.md`, section 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Spent {
+    /// The worker job that answered it.
+    Worker(Worked),
+    /// No worker job: a `Ping`, a `Barrier`, the filters, or an ask
+    /// refused before a step ran.
+    NoWorker,
+}
+
 /// Core's number for a request, never used twice in a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RequestNumber(pub NonZeroU64);
@@ -47,6 +189,8 @@ pub struct Answer<R> {
     pub number: RequestNumber,
     /// How it ended.
     pub outcome: Outcome<R>,
+    /// What the reader spent on it.
+    pub spent: Spent,
 }
 
 /// How a request ended (ADR 0003).

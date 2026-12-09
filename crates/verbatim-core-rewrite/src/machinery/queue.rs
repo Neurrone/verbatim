@@ -11,7 +11,8 @@ use std::sync::mpsc::Sender;
 use std::task::{Context, Poll};
 
 use verbatim_model::KeySeq;
-use verbatim_model::peer::{AbortedBy, RequestNumber, Time};
+use verbatim_model::cause::{Began, Cause, TraceNumber};
+use verbatim_model::peer::{AbortedBy, Backwards, RequestNumber, Spent, Time};
 
 use super::cx::{Cx, Worked};
 use super::failure::GaveUp;
@@ -105,6 +106,10 @@ pub(crate) struct Waiting {
     /// What it is a result of, if its ticket can take it out of the line.
     pub(super) of: Option<Awaited>,
     pub(super) job: Job,
+    /// What began its trace.
+    pub(super) cause: Cause,
+    /// The step that queued it.
+    pub(super) joined: Time,
 }
 
 /// The running job.
@@ -127,7 +132,7 @@ pub(super) enum Waits {
     /// The answer of this request, which watches the caret: a command or a
     /// focus that waits ends it.
     CaretWatch { number: RequestNumber, began: Time },
-    /// Blocking work.
+    /// Blocking work, begun at `began`, the work's own start.
     Work {
         number: RequestNumber,
         began: Time,
@@ -152,19 +157,20 @@ impl Waits {
         }
     }
 
-    /// Takes the blocking work the job awaits, with its number, if `ends`
-    /// says its number and when it began end it: the job then waits for
-    /// nothing, and the caller hands the work's ending to what it gives.
+    /// Takes the blocking work the job awaits, with its number and its
+    /// start, if `ends` says its number and when it began end it: the job
+    /// then waits for nothing, and the caller hands the work's ending to
+    /// what it gives.
     pub(super) fn take_work(
         &mut self,
         ends: impl Fn(RequestNumber, Time) -> bool,
-    ) -> Option<(RequestNumber, Worked)> {
+    ) -> Option<(RequestNumber, Time, Worked)> {
         match std::mem::replace(self, Self::Nothing { chain: None }) {
             Self::Work {
                 number,
                 began,
                 deliver,
-            } if ends(number, began) => Some((number, deliver)),
+            } if ends(number, began) => Some((number, began, deliver)),
             waits @ (Self::Work { .. }
             | Self::Nothing { .. }
             | Self::Answer { .. }
@@ -209,9 +215,215 @@ pub(crate) struct Turn {
     /// Where it last waited, `None` until it has.
     pub(super) at: Option<&'static Location<'static>>,
     pub(super) run: Run,
+    /// What began its trace.
+    pub(super) cause: Cause,
+    /// The step that queued it.
+    pub(super) joined: Time,
+    /// The step it began running.
+    pub(super) ran: Time,
+    /// Its asks' figures, which the reducer alone writes as it delivers to
+    /// the job; spoiled once two stamps came out of order
+    /// (`docs/design/logging-latency.md`, section 4.2).
+    pub(super) asks: Result<Asks, Backwards>,
+}
+
+/// The figures of a running job's asks and waits, each derived from a time
+/// the reducer holds already, so no time is held twice
+/// (`docs/design/logging-latency.md`, section 4.2). Only requests the job
+/// awaits itself count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asks {
+    answered: u32,
+    calls: u32,
+    starting_us: u64,
+    to_readers_us: u64,
+    reads_us: u64,
+    from_readers_us: u64,
+    unanswered: u32,
+    unanswered_us: u64,
+    work_us: u64,
+    running_others_us: u64,
+}
+
+impl Asks {
+    /// The requests answered.
+    #[must_use]
+    pub const fn answered(&self) -> u32 {
+        self.answered
+    }
+
+    /// The calls into applications their worker jobs made.
+    #[must_use]
+    pub const fn calls(&self) -> u32 {
+        self.calls
+    }
+
+    /// The time waiting for a reader to start before a request could be
+    /// sent.
+    #[must_use]
+    pub const fn starting_us(&self) -> u64 {
+        self.starting_us
+    }
+
+    /// The time from each asking step, its own remaining work included, to
+    /// its reader's worker job; the whole time of an answer no worker gave.
+    #[must_use]
+    pub const fn to_readers_us(&self) -> u64 {
+        self.to_readers_us
+    }
+
+    /// The worker jobs' own time.
+    #[must_use]
+    pub const fn reads_us(&self) -> u64 {
+        self.reads_us
+    }
+
+    /// The time from each worker job's end to the step that took its
+    /// answer.
+    #[must_use]
+    pub const fn from_readers_us(&self) -> u64 {
+        self.from_readers_us
+    }
+
+    /// The requests that ended with no answer.
+    #[must_use]
+    pub const fn unanswered(&self) -> u32 {
+        self.unanswered
+    }
+
+    /// Their time.
+    #[must_use]
+    pub const fn unanswered_us(&self) -> u64 {
+        self.unanswered_us
+    }
+
+    /// Blocking work's time.
+    #[must_use]
+    pub const fn work_us(&self) -> u64 {
+        self.work_us
+    }
+
+    /// The time a drain ran the queue inside the job's turn.
+    #[must_use]
+    pub const fn running_others_us(&self) -> u64 {
+        self.running_others_us
+    }
+
+    /// Takes the ending of a request asked at `asked` and ended at `now`,
+    /// with what its reader spent on it if it answered.
+    ///
+    /// The figures here and below are saturating sums because the
+    /// arithmetic lint refuses a plain `+`: each sums lengths within one
+    /// job's turn on the run's clock, or counts of its asks and calls, far
+    /// below the largest value, so none saturates.
+    fn delivered(&mut self, asked: Time, now: Time, spent: Option<Spent>) -> Result<(), Backwards> {
+        match spent {
+            Some(Spent::Worker(worked)) => {
+                let to = worked.began().since(asked)?;
+                let back = now.since(worked.ended())?;
+                self.to_readers_us = self.to_readers_us.saturating_add(to);
+                self.reads_us = self.reads_us.saturating_add(worked.took_us());
+                self.from_readers_us = self.from_readers_us.saturating_add(back);
+                self.answered = self.answered.saturating_add(1);
+                self.calls = self.calls.saturating_add(worked.calls());
+            }
+            Some(Spent::NoWorker) => {
+                let whole = now.since(asked)?;
+                self.to_readers_us = self.to_readers_us.saturating_add(whole);
+                self.answered = self.answered.saturating_add(1);
+            }
+            None => {
+                let whole = now.since(asked)?;
+                self.unanswered_us = self.unanswered_us.saturating_add(whole);
+                self.unanswered = self.unanswered.saturating_add(1);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Turn {
+    /// The started turn of `waiting`, which began running at `ran`, and its
+    /// job.
+    pub(super) fn started(waiting: Waiting, ran: Time) -> (Self, Job) {
+        let turn = Self {
+            latest_key: waiting.latest_key,
+            key: waiting.key,
+            job: waiting.job.name(),
+            at: None,
+            run: Run {
+                waits: Waits::Nothing { chain: None },
+                #[cfg(feature = "sim")]
+                reads: super::reads::Reads::default(),
+            },
+            cause: waiting.cause,
+            joined: waiting.joined,
+            ran,
+            asks: Ok(Asks::default()),
+        };
+        (turn, waiting.job)
+    }
+
+    /// Counts what `count` adds to its figures, unless they are spoiled;
+    /// the two stamps out of order that spoil them, the first time.
+    fn count(
+        &mut self,
+        count: impl FnOnce(&mut Asks) -> Result<(), Backwards>,
+    ) -> Result<(), Backwards> {
+        let Ok(asks) = &mut self.asks else {
+            return Ok(());
+        };
+        let mut counted = *asks;
+        match count(&mut counted) {
+            Ok(()) => {
+                *asks = counted;
+                Ok(())
+            }
+            Err(backwards) => {
+                self.asks = Err(backwards);
+                Err(backwards)
+            }
+        }
+    }
+
+    /// Counts a request of its own asked at `asked`, which ended at `now`,
+    /// with what its reader spent on it if it answered.
+    pub(super) fn delivered(
+        &mut self,
+        asked: Time,
+        now: Time,
+        spent: Option<Spent>,
+    ) -> Result<(), Backwards> {
+        self.count(|asks| asks.delivered(asked, now, spent))
+    }
+
+    /// Counts the wait from `asked` to `now` for its reader to start, before
+    /// its request could be sent.
+    pub(super) fn started_reader(&mut self, asked: Time, now: Time) -> Result<(), Backwards> {
+        self.count(|asks| {
+            asks.starting_us = asks.starting_us.saturating_add(now.since(asked)?);
+            Ok(())
+        })
+    }
+
+    /// Counts blocking work begun at `began` that ended at `now`.
+    pub(super) fn worked(&mut self, began: Time, now: Time) -> Result<(), Backwards> {
+        self.count(|asks| {
+            asks.work_us = asks.work_us.saturating_add(now.since(began)?);
+            Ok(())
+        })
+    }
+
+    /// What it has to say with, as it says.
+    pub(super) const fn unsaid(&self) -> Unsaid {
+        Unsaid {
+            cause: self.cause,
+            joined: self.joined,
+            ran: self.ran,
+            asks: self.asks,
+        }
+    }
+
     /// The number of its press's key, `None` when the hook held none.
     pub(super) fn key(&self) -> Option<KeySeq> {
         self.key.as_ref().map(HeldKey::number)
@@ -240,6 +452,108 @@ impl Turn {
     }
 }
 
+/// The trace number at which Core's numbers would reach the earcons' trace
+/// ids, which start at Core's process id times 2^32: one Core run's
+/// 2^32nd trace, logged as a defect (`docs/design/logging-latency.md`,
+/// section 4.1).
+const TRACE_BOUND: u64 = 1 << 32;
+
+/// What a saying job hands speech with its utterance: its cause, when it
+/// joined the queue and began running, and its figures so far. Only
+/// [`Unsaid::said`], called by Core's shell as it applies the `Say`, makes
+/// it a [`Path`] (`docs/design/logging-latency.md`, section 4.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsaid {
+    cause: Cause,
+    joined: Time,
+    ran: Time,
+    asks: Result<Asks, Backwards>,
+}
+
+impl Unsaid {
+    /// What a job of `cause` that joined at `joined` and ran at `ran`
+    /// hands speech, having had `answered` requests answered by worker jobs
+    /// that made `calls` calls, with the three times of their crossings, for
+    /// a test of what reads a path.
+    #[cfg(feature = "sim")]
+    #[must_use]
+    pub fn fixture(
+        cause: Cause,
+        (joined, ran): (Time, Time),
+        (answered, calls, (to, reads, back)): (u32, u32, (u64, u64, u64)),
+    ) -> Self {
+        let asks = Asks {
+            answered,
+            calls,
+            to_readers_us: to,
+            reads_us: reads,
+            from_readers_us: back,
+            ..Asks::default()
+        };
+        Self {
+            cause,
+            joined,
+            ran,
+            asks: Ok(asks),
+        }
+    }
+
+    /// The path of the utterance said at `said`.
+    #[must_use]
+    pub const fn said(self, said: Time) -> Path {
+        Path { unsaid: self, said }
+    }
+
+    /// Its trace.
+    #[must_use]
+    pub const fn trace(&self) -> TraceNumber {
+        self.cause.trace()
+    }
+}
+
+/// An utterance's path: its saying job's cause, times and figures, and when
+/// Core's shell handed it to speech.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Path {
+    unsaid: Unsaid,
+    said: Time,
+}
+
+impl Path {
+    /// What began its trace.
+    #[must_use]
+    pub const fn cause(&self) -> Cause {
+        self.unsaid.cause
+    }
+
+    /// The step that queued its job.
+    #[must_use]
+    pub const fn joined(&self) -> Time {
+        self.unsaid.joined
+    }
+
+    /// The step its job began running.
+    #[must_use]
+    pub const fn ran(&self) -> Time {
+        self.unsaid.ran
+    }
+
+    /// Its job's figures, or the two stamps out of order that spoiled them.
+    ///
+    /// # Errors
+    ///
+    /// [`Backwards`], when they are spoiled.
+    pub const fn asks(&self) -> Result<Asks, Backwards> {
+        self.unsaid.asks
+    }
+
+    /// When Core's shell handed it to speech.
+    #[must_use]
+    pub const fn said(&self) -> Time {
+        self.said
+    }
+}
+
 /// An entry's turn, as its job and the reducer share it. No borrow of it is
 /// held across a call that can reach a job, as with `Shared`.
 pub(crate) type SharedTurn = Rc<RefCell<Turn>>;
@@ -262,12 +576,14 @@ impl Front {
     }
 }
 
-/// A job paused while what was pending runs.
+/// A job paused while what was pending runs, since the step of
+/// `since`.
 #[derive(Debug)]
 struct Paused {
     front: Front,
     resume: Resume,
     runs: Runs,
+    since: Time,
 }
 
 /// What a paused job waits to run.
@@ -299,6 +615,9 @@ pub(super) struct Resume(pub(super) Sender<()>);
 #[derive(Debug, Default)]
 pub struct Queue {
     last: EntryId,
+    /// The last trace begun, `None` before the first
+    /// (`docs/design/logging-latency.md`, section 4.1).
+    last_trace: Option<TraceNumber>,
     /// The last entry of the current round: what was queued when an entry
     /// past the round before it started, or when a job last paused. None of
     /// it is replaced, and a paused job waits for all of it.
@@ -311,9 +630,24 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// Queues `job` behind every entry, with its press's key and what it is a
-    /// result of.
-    pub(super) fn join(&mut self, kind: Kind, job: Job, key: Option<HeldKey>, of: Option<Awaited>) {
+    /// Begins a trace, at the step of `now`, as `began` says: its cause,
+    /// with whether its number reached the bound below which Core's numbers
+    /// stay apart from the earcons' ids, which is a defect (section 4.1).
+    pub(super) fn begin_trace(&mut self, began: Began, now: Time) -> (Cause, bool) {
+        let trace = TraceNumber::after(self.last_trace);
+        self.last_trace = Some(trace);
+        (Cause::new(trace, began, now), trace.get() == TRACE_BOUND)
+    }
+
+    /// Queues `job` behind every entry at the step of `now`, with its
+    /// press's key, what it is a result of, and what began its trace.
+    pub(super) fn join(
+        &mut self,
+        (kind, job): (Kind, Job),
+        (key, of): (Option<HeldKey>, Option<Awaited>),
+        cause: Cause,
+        now: Time,
+    ) {
         self.last = EntryId(self.last.0.saturating_add(1));
         self.waiting.push_back(Waiting {
             id: self.last,
@@ -322,6 +656,8 @@ impl Queue {
             key,
             of,
             job,
+            cause,
+            joined: now,
         });
     }
 
@@ -331,13 +667,14 @@ impl Queue {
     }
 
     /// Drops the waiting jobs that one of kind `newer` replaces, none of them
-    /// of the current round; how many there were.
-    pub(super) fn replace(&mut self, newer: &Kind) -> usize {
-        let before = self.waiting.len();
+    /// of the current round; the traces of those it dropped.
+    pub(super) fn replace(&mut self, newer: &Kind) -> Vec<TraceNumber> {
         let round = self.round;
-        self.waiting
-            .retain(|entry| entry.id <= round || !newer.replaces(&entry.kind));
-        before.saturating_sub(self.waiting.len())
+        let replaced = |entry: &Waiting| entry.id > round && newer.replaces(&entry.kind);
+        let dropped = self.waiting.iter().filter(|entry| replaced(entry));
+        let traces = dropped.map(|entry| entry.cause.trace()).collect();
+        self.waiting.retain(|entry| !replaced(entry));
+        traces
     }
 
     /// What the waiting entries end a caret watch as. A command is named
@@ -411,7 +748,7 @@ impl Queue {
     /// them and set back as the job resumes. Nothing arrives between its
     /// pause call and the end of its poll, as the job awaits its pause at
     /// once.
-    pub(super) fn hold(&mut self, front: Front, resume: Resume, pause: Pause) {
+    pub(super) fn hold(&mut self, front: Front, resume: Resume, pause: Pause, now: Time) {
         let runs = match pause {
             Pause::Round => Runs::Round,
             Pause::Of(of) => Runs::Of {
@@ -424,30 +761,44 @@ impl Queue {
             front,
             resume,
             runs,
+            since: now,
         });
     }
 
-    /// Brings the last paused job back to the front once none of what it
-    /// waits for is queued; whether it did. A job paused inside a pump began
-    /// a later round, which held what the outer one waits for too.
-    pub(super) fn resume(&mut self) -> bool {
+    /// Brings the last paused job back to the front at the step of `now`
+    /// once none of what it waits for is queued, counting the time it was
+    /// paused in its figures; whether it did, and the stamps out of order
+    /// that spoiled its figures, if they did. A job paused inside a pump
+    /// began a later round, which held what the outer one waits for too.
+    pub(super) fn resume(&mut self, now: Time) -> (bool, Option<(TraceNumber, Backwards)>) {
         let Some(runs) = self.paused.last().map(|paused| paused.runs) else {
-            return false;
+            return (false, None);
         };
         let round = self.round;
         if self.waiting.iter().any(|entry| runs.takes(entry, round)) {
-            return false;
+            return (false, None);
         }
         let Some(paused) = self.paused.pop() else {
-            return false;
+            return (false, None);
         };
         if let Runs::Of { before, .. } = paused.runs {
             self.round = before;
         }
+        let spoiled = {
+            let mut turn = paused.front.turn.borrow_mut();
+            let counted = turn.count(|asks| {
+                let ran = now.since(paused.since)?;
+                asks.running_others_us = asks.running_others_us.saturating_add(ran);
+                Ok(())
+            });
+            counted
+                .err()
+                .map(|backwards| (turn.cause.trace(), backwards))
+        };
         // The job waits at its pause, holding the receiver.
         let _ = paused.resume.0.send(());
         self.front = Some(paused.front);
-        true
+        (true, spoiled)
     }
 
     /// What the world-change check judges the front job's reads by: Core
@@ -495,5 +846,29 @@ impl Queue {
     /// A key was pressed: what arrives from now on is fenced by it.
     pub(super) fn pressed(&mut self, key: KeySeq) {
         self.newest_key = self.newest_key.max(key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use verbatim_model::cause::{Began, TraceNumber};
+    use verbatim_model::peer::Time;
+
+    use super::{Queue, TRACE_BOUND};
+
+    /// The trace at the bound, where Core's numbers would meet the
+    /// earcons' ids, is a defect; the one before it is not.
+    #[test]
+    fn the_trace_at_the_bound_is_said_and_no_other() {
+        for (last, bound) in [(TRACE_BOUND - 2, false), (TRACE_BOUND - 1, true)] {
+            let mut queue = Queue::default();
+            let last = NonZeroU64::new(last).expect("past the first");
+            queue.last_trace = Some(TraceNumber::fixture(last));
+            let (cause, at_bound) = queue.begin_trace(Began::Core(Time(1)), Time(1));
+            assert_eq!(cause.trace().get(), last.get() + 1);
+            assert_eq!(at_bound, bound, "{last}");
+        }
     }
 }

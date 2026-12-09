@@ -20,8 +20,9 @@
 mod served;
 
 use served::{
-    Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending, failed, focus,
-    followed, found, gave, hang, idle, kept_by, kept_by_root, missing, node_read, pong, read, told,
+    Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending, ending_worked,
+    failed, focus, followed, found, gave, hang, idle, kept_by, kept_by_root, missing, node_read,
+    pong, read, told,
 };
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
@@ -513,7 +514,7 @@ fn a_follow_whose_opening_finds_nothing_ends_by_why() {
         assert_eq!(served.did(), [gave(READING, Given::Open(20))]);
         let what = text(&why);
         served.open(20, Err(why));
-        assert_eq!(served.did(), [ending(20, outcome)], "{what}");
+        assert_eq!(served.did(), [ending_worked(20, outcome)], "{what}");
         // It has no record left to end.
         served.cancel(20, CancelReason::Withdrawn);
         assert_eq!(served.did(), [], "{what}");
@@ -706,6 +707,7 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
                 stalled: false,
                 abandoned: 0,
             })),
+            spent: verbatim_model::peer::Spent::NoWorker,
         });
         let sent = [Effect::<Element, FromOutpost>::Send(answer)];
         let effects = effects.expect("it takes a ping");
@@ -741,6 +743,7 @@ fn an_outpost_takes_only_what_its_state_can() {
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
             outcome,
+            spent: verbatim_model::peer::Spent::NoWorker,
         });
         text(&[Effect::<Element, FromOutpost>::Send(answer)])
     };

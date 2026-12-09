@@ -219,8 +219,13 @@ off); the listener's, the reducers and the callbacks run `CallsOnly`.
 `verbatim_win32::threads::MayBlock::spawn`, whose token its `Worker` keeps
 to open the elements it is lent and let go: it joins the apartment, makes its
 platform, installs its call gate, and runs each `ToWorker::Job` it is sent,
-giving the outcome to its caller (`Done::Ran`) with the thread's call count
-logged, until `ToWorker::End`. One that cannot join UI Automation gives
+giving the outcome to its caller (`Done::Ran`) with the job's `Worked`,
+when it began on the run's clock, how long it ran and the calls it made,
+which the reader's answer carries as its `Spent`, until `ToWorker::End`.
+Each reader's executable starts its log with
+`verbatim_process::log::start`; the shell's panic hook writes the
+runtime's panic line straight to standard error, and its deliberate ends
+write what the log has queued (`log::finish`). One that cannot join UI Automation gives
 `Done::Unstarted` alone and ends, and the shell ends the reader cleanly as
 `StartFailed`. It then lets go of its objects, removes its gate, releases
 UI Automation's objects of the thread and leaves the apartment.

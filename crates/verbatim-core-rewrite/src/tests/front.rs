@@ -38,7 +38,7 @@ fn reads(window: u64) -> Job {
 }
 
 /// Copies, and says how that went if it ended by itself.
-async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
+pub(super) async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
     let copying = Clipboard::write("text".to_owned());
     if let Ok(copied) = cx.blocking(copying).await {
         cx.say(format!("{copied:?}"));

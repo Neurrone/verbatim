@@ -133,7 +133,7 @@ pub(crate) fn took(cx: &mut Cx, event: &Event<On>) {
     match event.object() {
         On::Focus(_) => {
             let watched = Watched {
-                at: event.at(),
+                at: cx.cause().began().at(),
                 kind,
                 payload: event.payload().clone(),
             };

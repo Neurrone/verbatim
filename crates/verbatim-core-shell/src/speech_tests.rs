@@ -40,8 +40,10 @@ impl Sink for Heard {
 
 /// The events, telling and reporting to a record of both.
 fn told() -> ToCoreEvents<Heard> {
+    let last_key = std::sync::Arc::new(verbatim_input_windows::LastKey::new());
     ToCoreEvents {
         sink: Heard::default(),
+        ledger: std::sync::Arc::new(crate::latency::Ledger::new(last_key)),
     }
 }
 
@@ -56,13 +58,28 @@ const CORES: UtteranceId = CallerUtteranceId::FIRST.id();
 #[test]
 fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
     let events = told();
+    let before = verbatim_process::clock::now_us();
     let now = Instant::now();
+    let after = verbatim_process::clock::now_us();
     events.mark_reached(CORES, TraceId::mint(), IndexMark(3), now);
     events.utterance_ended(CORES, TraceId::mint(), &UtteranceEnding::Completed, now);
+    let mut told = taken(&events);
+    // The mark is stamped with the callback's own time, on the run's clock,
+    // within a microsecond and the gap between `at_us`'s two readings.
+    let reached = told[0]
+        .strip_prefix("told Mark { utterance: UtteranceId(1), mark: 3, reached: Time(")
+        .and_then(|rest| rest.strip_suffix(") }"))
+        .and_then(|us| us.parse::<u64>().ok())
+        .expect("a stamped mark");
+    assert!(
+        (before.saturating_sub(1)..=after.saturating_add(1_000)).contains(&reached),
+        "{reached} outside {before}..={after}"
+    );
+    "told Mark".clone_into(&mut told[0]);
     assert_eq!(
-        taken(&events),
+        told,
         [
-            "told Mark { utterance: UtteranceId(1), mark: 3 }",
+            "told Mark",
             "frame SpeechEnded { utterance: UtteranceId(1), ending: Completed }",
             "told Ended { utterance: UtteranceId(1) }",
         ]
@@ -89,6 +106,34 @@ fn speech_is_reported_to_the_plane() {
             ),
             format!("frame SpeechStarted {{ utterance: {own:?}, at_ms: _ }}"),
         ]
+    );
+}
+
+/// The frame of Core's utterance carries the time its key was pressed, in
+/// milliseconds on the run's clock, which the ledger read from its path.
+#[test]
+fn cores_speech_frame_carries_its_keys_time() {
+    use std::num::NonZeroU64;
+    use verbatim_core_rewrite::Unsaid;
+    use verbatim_model::cause::{Began, Cause, TraceNumber};
+    use verbatim_model::peer::Time;
+
+    let events = told();
+    let number = TraceNumber::fixture(NonZeroU64::new(17).expect("a trace"));
+    let cause = Cause::new(number, Began::Key(Time(5_000_000)), Time(5_000_100));
+    let asks = (0, 0, (0, 0, 0));
+    let path =
+        Unsaid::fixture(cause, (Time(5_000_100), Time(5_000_100)), asks).said(Time(5_000_200));
+    events.ledger.said(CORES, path);
+    let trace = TraceId::from_raw(17);
+    events.utterance_queued(CORES, trace, "hello", Instant::now());
+    let reported = taken(&events);
+    let reported: Vec<_> = reported.iter().map(|frame| strip_times(frame)).collect();
+    assert_eq!(
+        reported,
+        [format!(
+            "frame Speech {{ utterance: {CORES:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at_ms: Some(5000), queued_at_ms: _ }}"
+        )]
     );
 }
 

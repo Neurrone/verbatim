@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use verbatim_config::Settings;
 use verbatim_input::{DecisionConfig, FromHook, Tables};
-use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts};
+use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, LastKey};
 use verbatim_model::GestureId;
 use verbatim_process::link::RingPoster;
 use verbatim_process::port_queue::Poster;
@@ -54,7 +54,8 @@ impl KeysStart {
 }
 
 /// Installs the keyboard hook on its own thread, which runs at `Highest`
-/// priority, telling Core through `core` and speech through `speech`. No
+/// priority, telling Core through `core` and speech through `speech`, and
+/// noting each key in `last_key`, which the latency ledger reads. No
 /// hook view is published yet, so no key is held or deferred: Core's
 /// foreground record comes with live focus.
 ///
@@ -65,12 +66,13 @@ pub fn start(
     start: KeysStart,
     core: RingPoster<FromHook>,
     speech: Poster<QueueItem>,
+    last_key: Arc<LastKey>,
 ) -> std::io::Result<InputHook> {
     let KeysStart { config, tables } = start;
     InputHook::start(
         config,
         tables.gesture_map(),
-        KeyPorts::to_core(core, speech),
+        KeyPorts::to_core(core, speech, last_key),
         Arc::new(ForegroundView::new()),
     )
 }

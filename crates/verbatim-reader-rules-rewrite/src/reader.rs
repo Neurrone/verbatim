@@ -5,7 +5,7 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::batch::{Results, Vitals};
 use verbatim_model::peer::{
-    CancelReason, HeldView, Id, IdRef, NamesIds, Outcome as Ending, RequestNumber, Token,
+    CancelReason, HeldView, Id, IdRef, NamesIds, Outcome as Ending, RequestNumber, Spent, Token,
 };
 
 use crate::arena::Names;
@@ -96,14 +96,17 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
         self.send(message(token));
     }
 
-    /// Gives a request of steps its one ending.
-    pub fn end(&mut self, number: RequestNumber, outcome: Ending<Results>) {
-        self.send(M::steps(number, outcome));
+    /// Gives a request of steps its one ending, with what was spent on it
+    /// (`docs/design/logging-latency.md`, section 5).
+    pub fn end(&mut self, number: RequestNumber, outcome: Ending<Results>, spent: Spent) {
+        self.send(M::steps(number, outcome, spent));
     }
 
-    /// Answers a batch whose every step has its outcome. Core now has what it
-    /// names, and `slot`, whose worker it ran on, releases the rest.
-    pub fn answer(&mut self, slot: Slot, mut run: Run) {
+    /// Answers a batch whose every step has its outcome, with what was spent
+    /// on it: the worker job that gave the last of them, or none when the
+    /// root answered every step. Core now has what it names, and `slot`,
+    /// whose worker it ran on, releases the rest.
+    pub fn answer(&mut self, slot: Slot, mut run: Run, spent: Spent) {
         let number = run.number;
         let unnamed = run.unnamed();
         if !unnamed.is_empty() {
@@ -112,7 +115,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
         let mut steps = run.finish();
         let at = (slot, self.crew.worker(slot));
         steps.names_ids(&mut |named| self.ids.bring(at, (named.id(), named.window())));
-        self.end(number, Ending::Result(Results { steps }));
+        self.end(number, Ending::Result(Results { steps }), spent);
     }
 
     /// Takes back a request Core awaits no more, with what waits to be sent

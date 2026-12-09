@@ -1,11 +1,12 @@
 use std::sync::mpsc;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::FromListener;
 use verbatim_model::peer::batch::{Batch, Op, Read, Redirect, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
+use verbatim_model::peer::{FromListener, Worked};
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::MsaaIds;
+use verbatim_process::clock;
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::Run;
@@ -36,26 +37,31 @@ fn reads() -> Job<crate::platform::Element, FromListener> {
 }
 
 /// What worker 7 answers for the reads, with its lease held or let go
-/// before they run.
-fn ran(held: bool) -> Outcome<crate::platform::Element, FromListener> {
+/// before they run, and the job's figures.
+fn ran(held: bool) -> (Outcome<crate::platform::Element, FromListener>, Worked) {
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let send = move |id: WorkerId, outcome| answers.send((id, outcome)).expect("the test waits");
     let thread = spawn(WorkerId::mint(7), CallsOnly, leased, jobs, send).expect("a thread");
     let lease = held.then_some(lease);
+    let before = clock::now_us();
     to.send(ToWorker::Job(reads(), Names::new()))
         .expect("the worker waits");
     let (id, done) = answered.recv().expect("an answer");
+    let after = clock::now_us();
     assert_eq!(id, WorkerId::mint(7));
-    let Done::Ran(outcome) = done else {
+    let Done::Ran(outcome, worked) = done else {
         panic!("{done:?}");
     };
+    // The job is timed on the run's clock, inside the test's own reads.
+    assert!(worked.began().0 >= before, "{worked:?} before {before}");
+    assert!(worked.ended().0 <= after, "{worked:?} after {after}");
     to.send(ToWorker::End(Outcome::Done))
         .expect("the worker waits");
     thread.join().expect("the worker ends");
     drop(lease);
-    outcome
+    (outcome, worked)
 }
 
 /// A worker whose lease the root let go of makes none of its job's calls:
@@ -63,12 +69,14 @@ fn ran(held: bool) -> Outcome<crate::platform::Element, FromListener> {
 /// and the same job with the lease held reads the desktop's client object.
 #[test]
 fn an_abandoned_worker_makes_no_further_call() {
-    let refused = ran(false);
+    let (refused, worked) = ran(false);
+    assert_eq!(worked.calls(), 0, "a refused call is not made");
     let Outcome::Abandoned(run) = refused else {
         panic!("{refused:?}");
     };
     assert_eq!(run.place(), 0, "no step is answered");
-    let held = ran(true);
+    let (held, worked) = ran(true);
+    assert!(worked.calls() >= 2, "each read makes its calls: {worked:?}");
     let Outcome::Ran(run) = held else {
         panic!("{held:?}");
     };

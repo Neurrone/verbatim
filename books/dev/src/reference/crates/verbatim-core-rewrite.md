@@ -108,6 +108,31 @@ the whole table.
 Logs and dumps say where a job waits by a `WaitPoint`: the job's name, and the
 line of code that called `Cx::ask` or another wait.
 
+## Traces and paths
+
+Each input that queues work begins a trace
+([logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
+section 4): a key's press that queues something, a tell, a mark reached, a
+due and a late result each begin their own, numbered from 1 by the queue
+(`Queue::begin_trace`), a number at 2^32 a defect (`Defect::TraceBound`).
+The trace's `Cause` carries its number, how it began (`Began::Key`,
+`Event` with the listener's check, `Mark` or `Core`) and the step that
+took it. A job queued by a job keeps its trace (`Cx::queue`, `Cx::cause`).
+A waiting entry carries its cause and when it joined; a running job's
+`Turn` carries them, when it ran, and its `Asks`: each request it asked,
+split by its answer's `Spent` into the time to the reader, the reads and
+their calls, and the time back, or counted unanswered; the time spent
+waiting for a reader to start; blocking work; and the time the job sat
+paused while other jobs ran. Two stamps out of order spoil the figures
+(`Backwards`), never the speech. Each `Say` carries its job's `Unsaid`,
+which the shell completes with the time it applies it
+(`Unsaid::said`), into the `Path` the latency ledger reads.
+
+Each `Effect::Log` names the trace it is about, `Traced::Of`, or
+`Traced::OutOfTurn` for a decision no job's turn made (a watch's, a
+dump's, a held view's). `Queue::replace` hands back the replaced entries'
+traces, each logged as replaced on its own trace.
+
 ## Requests and late results
 
 `Links` holds one link for each generation of a peer, with the requests out
@@ -423,7 +448,8 @@ ancestors, or is an MSAA menu item, the focus just replaced, under the MSAA
 popup menu now focused. The focus job sends `Effect::DropStaleSpeech` of the rest before
 any list runs, and the speech reducer drops each it still holds and posts its
 one `SpeechProgress::Ended`, an input of the reducer's, as it posts each mark
-reached (`docs/design/protocol.md`, change 11). An utterance dropped as stale and judged again before its `Ended` is named
+reached (`docs/design/protocol.md`, change 11), stamped with the time it
+was reached, which begins the trace of what its job says. An utterance dropped as stale and judged again before its `Ended` is named
 again. An utterance's record is either a plain one's marks or a focus
 one's subject, never both; `Dump::subjects` counts the subjects, and a replay
 stops if one is left once no speech is due at its end. A `Span` is one

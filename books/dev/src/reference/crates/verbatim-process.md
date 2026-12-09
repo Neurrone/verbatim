@@ -65,8 +65,11 @@ Public API:
   (an exception code).
 - `launch_log_dir(exe_dir)` — this Verbatim launch's child log directory,
   `logs\<Verbatim's pid>` next to the executables.
-- `prepare_launch_logs(exe_dir)` — prepares that directory at startup,
-  best effort (see Logs below). verbatim.exe calls it at startup.
+- `make_launch_logs(exe_dir)` — makes that directory and prunes the older
+  launches (see Logs below), answering the directory or the error of one
+  that could not be made; the guardian calls it once at its start.
+  `prepare_launch_logs(exe_dir)` does the same best effort, with a
+  warning, for verbatim.exe.
 - `inherited_pipe_handles(pipe_in, pipe_out)` — the child side: turns
   the two handle values its command line carried into the `OwnedHandle`s
   it reads commands from and writes messages to, whether its ends are
@@ -89,7 +92,9 @@ Public API:
   and `start()`, called first thing in each child's `main`, fails the
   child's start with an `OffsetError` when the variable is set but is not
   a count of microseconds, rather than let it stamp times on a clock of
-  its own.
+  its own. `at_us(instant)` places an `Instant` on the run's clock, and
+  refuses one later than now or before the clock's first value
+  (`Unplaced`).
   The counter is monotonic and the same in every process, so a key's
   press, an outpost's read and Core's receipt compare on one clock however
   the system's clock is set meanwhile. `Clock` and `ObservationClock`
@@ -400,8 +405,33 @@ Public API:
   end-to-end harness: its own Windows Terminal. Each is held open; the
   supervisor starts no outpost for one and routes none of its facts, and
   the listener, given `--ignore-pids`, drops them before queuing.
+- `log` — the rewrite's one logging setup, in the guardian, Core, the
+  readers and the synthesizer host (`docs/design/logging-latency.md`,
+  section 3). `start(handed, chosen)` installs the subscriber and starts
+  the writer thread `verbatim-log`, after every change to the
+  environment; `Chosen::from_env(settings)` is the filter, the first of
+  `RUST_LOG` and Core's settings that parses, else `info`, each one passed
+  over logged once. Every thread formats its own line and sends it to the
+  writer, the one thread that writes standard error, so no thread blocks
+  on a write. A line on the defect or remote-fallback target (`Judged`)
+  is always kept; past `CAP` (64 MiB) written or `BOUND` (64 MiB) queued,
+  an ordinary line is dropped and counted. The writer serves a segment
+  request (`ToWriter::Segment`, the recording's, which has no value until
+  the recording's writers are built) first and between writes of at most
+  `BATCH` (64 KiB). `finish()`, called on a deliberate end alone, waits
+  for what is queued to be written and for the end's line, `the log ends
+  dropped=N`; a panic or crash ends with what was written. `on_error(hook)`
+  runs `hook` for each error logged (Core plays its error sound from it).
+  `write_panic_line(info)` writes the runtime's own panic line straight to
+  standard error, for a panic hook, so a panic on the writer is still
+  told. A second start says so on standard error and changes nothing.
+  `handed`, Core's alone, keeps the launch's log folder, which the
+  guardian hands Core in `VERBATIM_LOG_FOLDER` (`FOLDER_VARIABLE`) as
+  `folder:<path>` or `unmade` and `LogFolder::parse` refuses otherwise;
+  `launch_folder(exe_dir)` answers it for a child's log file, and for a
+  process with no guardian `launch_log_dir`.
 - `child` — what a child does as it starts and ends: `init_tracing`
-  installs its log's subscriber (`RUST_LOG`, `info` by default),
+  installs the old children's subscriber (`RUST_LOG`, `info` by default),
   `report_error!` writes to standard error without panicking, and
   `end_without_detach(code)` ends the process with `TerminateProcess`, so
   no DLL's detach code runs (`books/dev/src/explanation/architecture.md`, "Containment and ending"),
@@ -525,7 +555,11 @@ interleave. Opening the log is best effort: if the directory or file
 cannot be created, the child is spawned without redirection, never left
 unspawned. The directory is per launch so the end-to-end harness collects
 exactly one launch's logs, and a reused application pid never appends to
-an older application's log. `prepare_launch_logs` empties this launch's
+an older application's log. In the rewrite the directory is the
+guardian's, `logs\<guardian's pid>`, made once at its start and handed
+to each Core generation (`log::launch_folder`); a guardian that could not
+make it hands `unmade`, and the children are spawned without a log file.
+`make_launch_logs` empties this launch's
 directory if an earlier process with the same pid left one, keeps only
 the newest ten launch directories (by modification time), and deletes
 any `.log` file left directly in `logs`. Removal

@@ -34,7 +34,6 @@ use verbatim_model::peer::{
 use verbatim_outpost_logic_rewrite::{Input, Outpost, Refused, Stage, Untaken};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
-use verbatim_process::child::init_tracing;
 use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
@@ -116,7 +115,9 @@ impl Root for OutpostRoot {
         _: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromOutpost>>, ReaderEnd> {
         let input = match input {
-            ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
+            ShellInput::Completed(worker, outcome, figures) => {
+                Input::Completed(worker, outcome, figures)
+            }
             ShellInput::Answered(registered) => Input::Registered(registered),
             ShellInput::Delivered(FollowHeard {
                 number,
@@ -135,7 +136,7 @@ impl Root for OutpostRoot {
 
 fn main() {
     shell::install_panic_hook();
-    init_tracing();
+    shell::start_log();
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         shell::start_failed();

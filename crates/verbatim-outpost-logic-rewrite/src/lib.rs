@@ -32,7 +32,8 @@ use verbatim_model::peer::batch::Op;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Answer, Ask, Assignment, CancelReason, FromOutpost, HeldView, Id, Outcome as Ending,
-    OutpostAsk, OutpostResult, RequestNumber, Time, ToAssignedOutpost, ToUnassignedOutpost, Told,
+    OutpostAsk, OutpostResult, RequestNumber, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost,
+    Told, Worked,
 };
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
@@ -53,8 +54,9 @@ use self::watch::Watch;
 /// state ([`Outpost::unassigned`], [`Outpost::assigned`]).
 #[derive(Debug)]
 pub enum Input<E: Debug> {
-    /// What a worker's job gave.
-    Completed(WorkerId, Outcome<E, FromOutpost>),
+    /// What a worker's job gave, and the job's figures, which its thread
+    /// took around it (`docs/design/logging-latency.md`, section 5).
+    Completed(WorkerId, Outcome<E, FromOutpost>, Worked),
     /// Whether a follow's registration was made.
     Registered(FollowRegistered),
     /// An event of a follow, with the facts of its window.
@@ -171,9 +173,9 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     /// Takes an input, and says what to do.
     pub fn step(&mut self, input: Input<E>, now: Time) -> Vec<Effect<E, FromOutpost>> {
         match input {
-            Input::Completed(worker, outcome) => {
+            Input::Completed(worker, outcome, figures) => {
                 if let Some((_, outcome)) = self.reader.crew.completed(worker, outcome) {
-                    self.completed(outcome, now);
+                    self.completed(outcome, figures, now);
                 }
             }
             Input::Registered(registered) => self.registered(registered),
@@ -255,8 +257,12 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     /// Answers how it is, at once.
     fn pong(&mut self, number: RequestNumber) {
         let outcome = Ending::Result(OutpostResult::Pong(self.reader.vitals()));
-        self.reader
-            .send(FromOutpost::Answer(Answer { number, outcome }));
+        let spent = Spent::NoWorker;
+        self.reader.send(FromOutpost::Answer(Answer {
+            number,
+            outcome,
+            spent,
+        }));
     }
 
     /// When it is next to be stepped with no other input.
@@ -287,7 +293,8 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 self.reader.held(&held);
                 match ask {
                     OutpostAsk::Steps(batch) => {
-                        self.advance(Run::new(number, deadline, batch), now);
+                        let run = Run::new(number, deadline, batch);
+                        self.advance(run, now, Spent::NoWorker);
                     }
                     OutpostAsk::Follow(follow) => {
                         // Core holds the node as long as the follow lasts.
@@ -316,7 +323,9 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
 
     /// Takes a batch on: answers the steps that are the root's, and gives
     /// the next others to the worker.
-    fn advance(&mut self, mut run: Run, now: Time) {
+    /// `spent` is what was spent on it so far: the worker job that ran its
+    /// last part, or none, which answers it when no step is left.
+    fn advance(&mut self, mut run: Run, now: Time, spent: Spent) {
         let number = run.number;
         while let Some(op) = run.next() {
             // A wait is the root's alone; every other step is a worker's.
@@ -332,12 +341,12 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             };
             run.answer(outcome);
         }
-        self.reader.answer(self.reading, run);
+        self.reader.answer(self.reading, run, spent);
     }
 
     /// Registers a follow on what the worker found, or ends it with why it
     /// found nothing.
-    fn opened(&mut self, OpenedFollow { number, opened }: OpenedFollow<E>) {
+    fn opened(&mut self, OpenedFollow { number, opened }: OpenedFollow<E>, worked: Worked) {
         let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
             if let Ok(Opened { elements, .. }) = opened {
                 let elements = elements.into_iter().map(|followed| followed.element);
@@ -373,7 +382,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                         Ending::Ended
                     }
                 };
-                self.reader.end(number, why);
+                self.reader.end(number, why, Spent::Worker(worked));
             }
         }
     }
@@ -395,8 +404,12 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         let barriers: Vec<_> = self.requests.extract_if(.., held).collect();
         for (number, _) in barriers {
             let outcome = Ending::Result(OutpostResult::Idle);
-            self.reader
-                .send(FromOutpost::Answer(Answer { number, outcome }));
+            let spent = Spent::NoWorker;
+            self.reader.send(FromOutpost::Answer(Answer {
+                number,
+                outcome,
+                spent,
+            }));
         }
     }
 
@@ -422,9 +435,9 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         }
     }
 
-    fn completed(&mut self, outcome: Completed<E, FromOutpost>, now: Time) {
+    fn completed(&mut self, outcome: Completed<E, FromOutpost>, worked: Worked, now: Time) {
         match outcome {
-            Completed::Own(opened) => self.opened(opened),
+            Completed::Own(opened) => self.opened(opened, worked),
             Completed::Ran(run) => match self.requests.remove(&run.number) {
                 // The key has shown no effect yet.
                 Some(Request::Looking(watch, step)) if run.place() == step => {
@@ -432,7 +445,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                     let waiting = Request::Waiting(watch, Box::new(run));
                     self.requests.insert(number, waiting);
                 }
-                _ => self.advance(run, now),
+                _ => self.advance(run, now, Spent::Worker(worked)),
             },
             Completed::Done => {}
         }
@@ -463,7 +476,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     /// Ends a follow whose object has gone, or cannot be followed.
     fn end_follow(&mut self, number: RequestNumber) {
         self.unfollow(number);
-        self.reader.end(number, Ending::Ended);
+        self.reader.end(number, Ending::Ended, Spent::NoWorker);
     }
 
     fn unfollow(&mut self, number: RequestNumber) {

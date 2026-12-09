@@ -21,7 +21,7 @@ use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{
     Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
-    RequestNumber, ToAssignedOutpost, ToListener,
+    RequestNumber, Spent, ToAssignedOutpost, ToListener,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_world::format::ElementId;
@@ -69,7 +69,7 @@ pub trait Pair: Shown<Element> {
     /// # Errors
     ///
     /// It answers no steps: the message is given back.
-    fn answered(self) -> Result<(RequestNumber, Ending<Results>), Self>
+    fn answered(self) -> Result<(RequestNumber, Ending<Results>, Spent), Self>
     where
         Self: Sized;
 }
@@ -140,22 +140,31 @@ impl Pair for FromOutpost {
         ToAssignedOutpost::Cancel(cancel)
     }
 
-    fn answered(self) -> Result<(RequestNumber, Ending<Results>), Self> {
+    fn answered(self) -> Result<(RequestNumber, Ending<Results>, Spent), Self> {
         match self {
             Self::Answer(Answer {
                 number,
                 outcome: Ending::Result(OutpostResult::Steps(results)),
-            }) => Ok((number, Ending::Result(results))),
+                spent,
+            }) => Ok((number, Ending::Result(results), spent)),
             Self::Answer(Answer {
                 number,
                 outcome: Ending::Result(other),
+                spent,
             }) => Err(Self::Answer(Answer {
                 number,
                 outcome: Ending::Result(other),
+                spent,
             })),
-            Self::Answer(Answer { number, outcome }) => {
-                Ok((number, outcome.map(|_| Results { steps: Vec::new() })))
-            }
+            Self::Answer(Answer {
+                number,
+                outcome,
+                spent,
+            }) => Ok((
+                number,
+                outcome.map(|_| Results { steps: Vec::new() }),
+                spent,
+            )),
             event @ Self::Event { .. } => Err(event),
         }
     }
@@ -199,22 +208,31 @@ impl Pair for FromListener {
         ToListener::Cancel(cancel)
     }
 
-    fn answered(self) -> Result<(RequestNumber, Ending<Results>), Self> {
+    fn answered(self) -> Result<(RequestNumber, Ending<Results>, Spent), Self> {
         match self {
             Self::Answer(Answer {
                 number,
                 outcome: Ending::Result(ListenerResult::Steps(results)),
-            }) => Ok((number, Ending::Result(results))),
+                spent,
+            }) => Ok((number, Ending::Result(results), spent)),
             Self::Answer(Answer {
                 number,
                 outcome: Ending::Result(other),
+                spent,
             }) => Err(Self::Answer(Answer {
                 number,
                 outcome: Ending::Result(other),
+                spent,
             })),
-            Self::Answer(Answer { number, outcome }) => {
-                Ok((number, outcome.map(|_| Results { steps: Vec::new() })))
-            }
+            Self::Answer(Answer {
+                number,
+                outcome,
+                spent,
+            }) => Ok((
+                number,
+                outcome.map(|_| Results { steps: Vec::new() }),
+                spent,
+            )),
             other @ (Self::Event(_) | Self::Process(_) | Self::ProcessExited(_)) => Err(other),
         }
     }
@@ -533,8 +551,10 @@ impl<M: Pair> Bench<M> {
         for did in self.did() {
             match did {
                 Did::Sent(sent) => match sent.answered() {
-                    Ok((of, outcome)) if of == request(number) => answers.push(outcome),
-                    Ok((of, outcome)) => rest.push(Did::Sent(<M as Outgoing>::steps(of, outcome))),
+                    Ok((of, outcome, _)) if of == request(number) => answers.push(outcome),
+                    Ok((of, outcome, cost)) => {
+                        rest.push(Did::Sent(<M as Outgoing>::steps(of, outcome, cost)));
+                    }
                     Err(sent) => rest.push(Did::Sent(sent)),
                 },
                 did @ (Did::Started(_)

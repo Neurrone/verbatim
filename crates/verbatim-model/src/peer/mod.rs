@@ -32,9 +32,10 @@ pub use ids::{
     SeenRef, Token, WorkerId,
 };
 pub use message::{
-    AbortedBy, Answer, Ask, Assignment, Cancel, CancelReason, Follow, FromListener, FromOutpost,
-    Handled, HeldView, ListenerAsk, ListenerResult, Outcome, OutpostAsk, OutpostResult,
-    RequestNumber, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
+    AbortedBy, Answer, Ask, Assignment, Backwards, Cancel, CancelReason, Follow, FromListener,
+    FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, Outcome, OutpostAsk,
+    OutpostResult, RequestNumber, Spent, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
+    Worked, WorkedOverflows,
 };
 pub use plan::{AfterKey, Answers, Asks, Handle, Misread, NoPlace, Plan};
 pub use position::{Counted, Position, WINDOW};

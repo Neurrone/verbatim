@@ -799,10 +799,10 @@ pub use machinery::links::AppOutpost;
 pub use machinery::links::{
     ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
-pub use machinery::queue::{Entry, WaitPoint};
+pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
     AskedRequest, Decision, Defect, Dump, Effect, FocusReport, InUse, Input, NotKept, PlanFault,
-    Reducer, SpeechProgress, WatchEnd,
+    Reducer, SpeechProgress, Traced, WatchEnd,
 };
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};

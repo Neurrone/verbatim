@@ -30,7 +30,6 @@ use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromListener, Time, ToListener};
 use verbatim_process::arguments::rewrite::ListenerLine;
-use verbatim_process::child::init_tracing;
 use verbatim_process::link::decode;
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
@@ -72,7 +71,9 @@ impl Root for ListenerRoot {
         platform: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
         let input = match input {
-            ShellInput::Completed(worker, outcome) => Input::Completed(worker, outcome),
+            ShellInput::Completed(worker, outcome, figures) => {
+                Input::Completed(worker, outcome, figures)
+            }
             ShellInput::Answered(ListenerAnswer::Registered(made)) => Input::Registered(made),
             ShellInput::Answered(ListenerAnswer::Exited(process)) => Input::Exited(process),
             ShellInput::Answered(ListenerAnswer::Unopenable(run)) => Input::Unopenable(run),
@@ -92,7 +93,7 @@ impl Root for ListenerRoot {
 
 fn main() {
     shell::install_panic_hook();
-    init_tracing();
+    shell::start_log();
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         shell::start_failed();

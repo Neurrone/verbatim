@@ -142,6 +142,30 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     }
 }
 
+/// A worker job's figures decode once, at Core's boundary: one whose end
+/// passes the clock's last value is refused, a reader's defect; and an
+/// answer's account is about 71 bytes, as the design gives it
+/// (`docs/design/logging-latency.md`, section 5).
+#[test]
+fn a_worker_jobs_figures_decode_only_within_the_clock() {
+    let worked = fixtures::worked(1_733_560_000_123_456, 7_778, 36);
+    let spent = Spent::Worker(worked);
+    let text = encoded(&spent);
+    assert_eq!(
+        text,
+        r#"{"Worker":{"began":1733560000123456,"took_us":7778,"calls":36}}"#
+    );
+    assert_eq!(format!(r#""spent":{text}"#).len(), 71);
+    assert_eq!(serde_json::from_str::<Spent>(&text).unwrap(), spent);
+    let overflows = format!(r#"{{"began":{},"took_us":2,"calls":0}}"#, u64::MAX - 1);
+    let refused = serde_json::from_str::<Worked>(&overflows).unwrap_err();
+    assert!(
+        refused.to_string().contains("clock's last value"),
+        "{refused}"
+    );
+    assert_eq!(encoded(&Spent::NoWorker), r#""NoWorker""#);
+}
+
 /// A message an outpost's state cannot take does not decode in it: a
 /// request or a held view before its program, a second program, and a
 /// barrier while it has none (`docs/design/protocol.md`, change 3).
@@ -286,6 +310,7 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
         encoded(&FromListener::Answer(Answer {
             number,
             outcome: Outcome::Result(ListenerResult::FiltersSet),
+            spent: Spent::NoWorker,
         })),
     ];
     for text in told {

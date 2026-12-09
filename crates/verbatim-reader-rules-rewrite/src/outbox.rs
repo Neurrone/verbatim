@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use verbatim_model::peer::batch::Results;
 use verbatim_model::peer::{
     Answer, Counted, FromListener, FromOutpost, Handled, ListenerResult, MergeKey, NamesIds,
-    Outcome, OutpostResult, RequestNumber, WINDOW,
+    Outcome, OutpostResult, RequestNumber, Spent, WINDOW,
 };
 
 use crate::ids::Ids;
@@ -24,8 +24,9 @@ pub enum Of {
 
 /// A message a reader writes Core: the listener's or an outpost's.
 pub trait Outgoing: NamesIds + std::fmt::Debug {
-    /// The answer of `number`, whose steps ended as `outcome`.
-    fn steps(number: RequestNumber, outcome: Outcome<Results>) -> Self;
+    /// The answer of `number`, whose steps ended as `outcome`, with what
+    /// was spent on it.
+    fn steps(number: RequestNumber, outcome: Outcome<Results>, spent: Spent) -> Self;
 
     /// What request it is of.
     fn of(&self) -> Of;
@@ -35,9 +36,13 @@ pub trait Outgoing: NamesIds + std::fmt::Debug {
 }
 
 impl Outgoing for FromListener {
-    fn steps(number: RequestNumber, outcome: Outcome<Results>) -> Self {
+    fn steps(number: RequestNumber, outcome: Outcome<Results>, spent: Spent) -> Self {
         let outcome = outcome.map(ListenerResult::Steps);
-        Self::Answer(Answer { number, outcome })
+        Self::Answer(Answer {
+            number,
+            outcome,
+            spent,
+        })
     }
 
     fn of(&self) -> Of {
@@ -56,9 +61,13 @@ impl Outgoing for FromListener {
 }
 
 impl Outgoing for FromOutpost {
-    fn steps(number: RequestNumber, outcome: Outcome<Results>) -> Self {
+    fn steps(number: RequestNumber, outcome: Outcome<Results>, spent: Spent) -> Self {
         let outcome = outcome.map(OutpostResult::Steps);
-        Self::Answer(Answer { number, outcome })
+        Self::Answer(Answer {
+            number,
+            outcome,
+            spent,
+        })
     }
 
     fn of(&self) -> Of {
@@ -157,7 +166,7 @@ mod tests {
     use verbatim_model::event_kind::EventKind;
     use verbatim_model::peer::fixtures::{ended, outpost, request, tell, text, window};
     use verbatim_model::peer::{
-        FromOutpost, Handled, HeldView, IdRef, Outcome, Position, Token, Told, WINDOW,
+        FromOutpost, Handled, HeldView, IdRef, Outcome, Position, Spent, Token, Told, WINDOW,
     };
     use verbatim_model::property::RuntimeId;
 
@@ -213,7 +222,7 @@ mod tests {
         for _ in 0..WINDOW {
             reader.send(unmerged());
         }
-        reader.end(request(1), Outcome::NotThere);
+        reader.end(request(1), Outcome::NotThere, Spent::NoWorker);
         assert_eq!(text(&reader.finish()), text(&events_sent(WINDOW)));
         assert_eq!(
             text(&reader.finish()),
@@ -234,7 +243,7 @@ mod tests {
         for _ in 1..WINDOW {
             reader.send(unmerged());
         }
-        reader.end(request(1), Outcome::NotThere);
+        reader.end(request(1), Outcome::NotThere, Spent::NoWorker);
         reader.send(unmerged());
         let mut sent = events_sent(WINDOW - 1);
         sent.push(Effect::Send(outpost(ended(request(1), Outcome::NotThere))));
@@ -313,7 +322,7 @@ mod tests {
             reader.ids.hold(kept)
         };
         reader.send(name_change(&first));
-        reader.end(request(2), Outcome::NotThere);
+        reader.end(request(2), Outcome::NotThere, Spent::NoWorker);
         reader.send(name_change(&second));
         let FromOutpost::Event { tell, .. } = name_change(&third) else {
             unreachable!()
