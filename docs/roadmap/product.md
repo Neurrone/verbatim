@@ -686,6 +686,6 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 
 ## Progress
 
-Parity: 1 of 413 NVDA items in scope done, with 14 more ruled not applicable.
+Parity: 1 of 414 NVDA items in scope done, with 14 more ruled not applicable.
 
 Out of scope: 0 rows of this phase fall under the rulings of 2026-12-03 (discontinued applications' modules, the add-on store, usage statistics).

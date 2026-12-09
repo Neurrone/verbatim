@@ -298,6 +298,6 @@ Global modules for NVDA's overlays on the Delphi, Qt and DevExpress toolkits, ch
 
 ## Progress
 
-Parity: 0 of 92 NVDA items in scope done.
+Parity: 0 of 93 NVDA items in scope done.
 
 Out of scope: 104 rows (AkelPad, 8 rows, by Dickson's ruling of 2026-12-03; application modules for discontinued applications: AIM, Azardi, Instantbird, LoudTalks, Miranda IM, MSN Messenger, Lotus Symphony, Tween, Windows Live Mail, Outlook Express and the Windows 7 Calculator; and the add-on store).
