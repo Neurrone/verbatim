@@ -13,6 +13,7 @@ pub(crate) mod focus;
 pub(crate) mod keys;
 pub(crate) mod kinds;
 pub(crate) mod links;
+pub(crate) mod navigator;
 pub(crate) mod peers;
 pub(crate) mod queue;
 #[cfg(feature = "sim")]

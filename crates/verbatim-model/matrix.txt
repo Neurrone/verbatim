@@ -897,3 +897,12 @@ act MovePointer
   ia2: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
   java: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
   office: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
+
+act Click
+  uia: not applicable, the click made by Windows' cursor and input calls, through no accessibility API
+  uia-remote: not applicable, the click made by Windows' cursor and input calls, through no accessibility API
+  msaa: not applicable, the click made by Windows' cursor and input calls, through no accessibility API
+  messages: planned skeleton
+  ia2: not applicable, the click made by Windows' cursor and input calls, through no accessibility API
+  java: not applicable, the click made by Windows' cursor and input calls, through no accessibility API
+  office: not applicable, the click made by Windows' cursor and input calls, through no accessibility API

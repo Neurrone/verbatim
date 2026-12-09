@@ -20,7 +20,7 @@ use crate::{Cx, Decision, FocusNode, HeldRange, Input, NotKept, Review, TextPos}
 
 /// The review position of the committed focus, as a word.
 fn review(rig: &mut Rig) -> &'static str {
-    rig.read(|core| match core.focus().review() {
+    rig.read(|core| match core.review() {
         Some((_, Review::Unset)) => "unset",
         Some((_, Review::Text { .. })) => "text",
         None => "none",

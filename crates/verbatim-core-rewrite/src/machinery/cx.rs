@@ -568,7 +568,8 @@ impl Cx {
                     | WorkDone::Foreground(_)
                     | WorkDone::KeyState(_)
                     | WorkDone::Hung(_)
-                    | WorkDone::Pointer(_)) => W::done(done).ok_or(WorkFailed::Malformed),
+                    | WorkDone::Pointer(_)
+                    | WorkDone::Click(_)) => W::done(done).ok_or(WorkFailed::Malformed),
                 });
                 let _ = answer.send(outcome);
             });

@@ -145,6 +145,14 @@ pub struct ReaderSettings {
     /// `docs/nvda/object-model.md`, "How a progress bar reports its value"). Core alone
     /// reads it: no reader is told it.
     pub report_background_progress_bars: bool,
+    /// Object navigation moves through the simple tree, which leaves out
+    /// objects that only lay others out (NVDA's `simpleReviewMode`, whose
+    /// default is on; Verbatim's is off, Dickson, 2026-12-09). Core alone
+    /// reads it.
+    pub simple_review_mode: bool,
+    /// The navigator object follows the focus ("Focus moves navigator
+    /// object", NVDA's `followFocus`, default on). Core alone reads it.
+    pub follow_focus: bool,
 }
 
 /// The most lines either terminal limit may be set to, and so the most an
@@ -214,6 +222,8 @@ impl Default for ReaderSettings {
             terminal_full_lines: TerminalLines(DEFAULT_TERMINAL_LINES),
             terminal_last_lines: TerminalLines(DEFAULT_TERMINAL_LINES),
             report_background_progress_bars: false,
+            simple_review_mode: false,
+            follow_focus: true,
         }
     }
 }
@@ -234,6 +244,9 @@ mod tests {
         assert!(settings.report_terminal_output);
         assert_eq!(settings.full_lines(), 30);
         assert_eq!(settings.last_lines(), 30);
+        assert!(settings.follow_focus);
+        // Off where NVDA's is on (Dickson, 2026-12-09).
+        assert!(!settings.simple_review_mode);
     }
 
     /// Limits out of range in a file are read within it, and so is a sound

@@ -13,7 +13,8 @@ use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, S
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::GaveUp;
-use crate::machinery::focus::{FocusNode, Review};
+use crate::machinery::focus::FocusNode;
+use crate::machinery::navigator::Review;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
 use crate::machinery::speech::Span;

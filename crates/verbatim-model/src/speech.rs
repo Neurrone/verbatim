@@ -290,6 +290,18 @@ pub enum Phrase {
     /// The request for where the shell item list dialog's chosen item is
     /// failed: "Could not click Clock, try again" (Dickson, 2026-11-28).
     ShellItemClickFailed(String),
+    /// The navigator object's edges as parts of the screen: NVDA's "Object
+    /// edges positioned 20.0 percent from left edge of screen, ...", each
+    /// part to one decimal (`NVDAObjects/__init__.py` 650 to 672). It holds
+    /// the two rectangles, each as left, top, width and height in pixels,
+    /// so that the parts are worked out where they are worded.
+    ObjectEdges {
+        /// The object's left, top, width and height.
+        object: [i32; 4],
+        /// The desktop's left, top, width and height, its width and height
+        /// above 0.
+        desktop: [i32; 4],
+    },
 }
 
 /// A fixed reader message a [`SegmentContent::Message`] segment names.
@@ -381,6 +393,26 @@ pub enum Message {
     /// is up — NVDA's "Action unavailable while a dialog requires a
     /// response".
     DialogRequiresResponse,
+    /// Move focus's first press, before the focus moves to the navigator
+    /// object: NVDA's "Move focus".
+    MoveFocus,
+    /// Location found nothing to place: NVDA's "No location information".
+    NoLocationInformation,
+    /// A command refused on an object below the lock screen: NVDA's "Action
+    /// unavailable while Windows is locked".
+    WindowsLocked,
+    /// The simple review toggle turned it on: NVDA's "Simple review mode
+    /// on".
+    SimpleReviewModeOn,
+    /// The simple review toggle turned it off: NVDA's "Simple review mode
+    /// off".
+    SimpleReviewModeOff,
+    /// The navigator follows the focus again: NVDA's "focus moves navigator
+    /// object on".
+    FocusMovesNavigatorOn,
+    /// The navigator no longer follows the focus: NVDA's "focus moves
+    /// navigator object off".
+    FocusMovesNavigatorOff,
 }
 
 /// One segment of an utterance, with an optional language override.

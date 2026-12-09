@@ -649,7 +649,8 @@ impl Replay {
                     | ShellWork::WriteClipboard(_)
                     | ShellWork::Open(_)
                     | ShellWork::KeyState(_)
-                    | ShellWork::MovePointer(_) => self.stop(work),
+                    | ShellWork::MovePointer(_)
+                    | ShellWork::Click(_) => self.stop(work),
                 };
                 Input::Worked(number, Some(done))
             }

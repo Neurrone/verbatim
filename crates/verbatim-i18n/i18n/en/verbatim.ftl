@@ -264,6 +264,13 @@ message-report-new-output-on = report new output on
 message-report-new-output-off = report new output off
 message-terminal-line-cut = line cut
 message-selection-removed = selection removed
+message-move-focus = Move focus
+message-no-location-information = No location information
+message-windows-locked = Action unavailable while Windows is locked
+message-simple-review-on = Simple review mode on
+message-simple-review-off = Simple review mode off
+message-focus-moves-navigator-on = focus moves navigator object on
+message-focus-moves-navigator-off = focus moves navigator object off
 
 ## Reader messages with values in them. Wording matches NVDA's.
 
@@ -274,6 +281,9 @@ phrase-preselected = selected { $text }
 # Used only for 512 characters or more, so always plural.
 phrase-characters = { $count } characters
 phrase-positioned = Positioned at { $x }, { $y }
+# The navigator object's edges, each a percentage of the screen to one
+# decimal.
+phrase-object-edges = Object edges positioned { $left } percent from left edge of screen, { $top } percent from top edge of screen, width is { $width } percent of screen, height is { $height } percent of screen
 # A place in text measured by character offsets, as a percentage of the
 # text's length, with and without its place on the screen.
 phrase-offset-percent = { $percent }%

@@ -13,6 +13,7 @@ use crate::features::Features;
 use crate::machinery::applications::Applications;
 use crate::machinery::commands::Presses;
 use crate::machinery::focus::Focus;
+use crate::machinery::navigator::Navigation;
 use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
@@ -32,6 +33,8 @@ pub struct Core {
     pub features: Features,
     /// The focus's record, the machinery's own.
     pub(crate) focus: Focus,
+    /// The navigator object's record, the machinery's own.
+    pub(crate) navigation: Navigation,
     /// The applications' records, the machinery's own.
     pub(crate) applications: Applications,
     /// The press count, the machinery's own.
@@ -55,6 +58,7 @@ impl Core {
             peers: Peers::default(),
             features: Features::default(),
             focus: Focus::default(),
+            navigation: Navigation::default(),
             applications: Applications::default(),
             presses: Presses::default(),
             settings: Settings::new(file),

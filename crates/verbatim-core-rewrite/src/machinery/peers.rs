@@ -42,7 +42,10 @@ impl Entry for Job {
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
             cx.with(true, |shared| match self.0 {
-                Became::Closed(run) => shared.core.focus.ended(run),
+                Became::Closed(run) => {
+                    shared.core.focus.ended(run);
+                    shared.core.navigation.ended(run);
+                }
                 Became::Exited(peer, ended) => shared.peer_ended(peer, ended),
                 Became::Gone(program) => shared.core.peers.gone(program),
                 // The pool is filled by its rule, at the end of the step.

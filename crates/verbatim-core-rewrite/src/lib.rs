@@ -785,8 +785,9 @@ pub use machinery::events::{
 pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, WorkFailed};
 pub use machinery::focus::{
     AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
-    KeptNode, KeptPlan, Review,
+    KeptNode, KeptPlan,
 };
+pub use machinery::navigator::{At, NavigatorObject, NavigatorPlan, Reached, Review};
 pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press};
 pub use machinery::kinds::Teller;
 #[cfg(any(test, feature = "sim"))]
@@ -813,6 +814,6 @@ pub use machinery::what::{
     SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
 };
 pub use machinery::work::{
-    Blocking, Clipboard, PointerMove, PointerMoved, ScreenPoint, ScreenRect, Shell, ShellWork,
-    WorkDone,
+    Blocking, ClickAt, Clicked, Clipboard, PointerMove, PointerMoved, ScreenPoint, ScreenRect,
+    Shell, ShellWork, WorkDone,
 };

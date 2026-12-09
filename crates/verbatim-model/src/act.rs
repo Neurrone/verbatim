@@ -35,4 +35,8 @@ acts! {
     Open,
     /// Moving the mouse pointer.
     MovePointer,
+    /// A left click at a point of an object in the foreground, the pointer
+    /// moved there and back, as NVDA's review position's `activate`
+    /// (`textInfos/__init__.py` 724 to 738).
+    Click,
 }

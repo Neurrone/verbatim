@@ -486,6 +486,19 @@ pub fn message_text(message: verbatim_model::Message) -> String {
         Message::DialogRequiresResponse => {
             i18n_embed_fl::fl!(loader, "message-dialog-requires-response")
         }
+        Message::MoveFocus => i18n_embed_fl::fl!(loader, "message-move-focus"),
+        Message::NoLocationInformation => {
+            i18n_embed_fl::fl!(loader, "message-no-location-information")
+        }
+        Message::WindowsLocked => i18n_embed_fl::fl!(loader, "message-windows-locked"),
+        Message::SimpleReviewModeOn => i18n_embed_fl::fl!(loader, "message-simple-review-on"),
+        Message::SimpleReviewModeOff => i18n_embed_fl::fl!(loader, "message-simple-review-off"),
+        Message::FocusMovesNavigatorOn => {
+            i18n_embed_fl::fl!(loader, "message-focus-moves-navigator-on")
+        }
+        Message::FocusMovesNavigatorOff => {
+            i18n_embed_fl::fl!(loader, "message-focus-moves-navigator-off")
+        }
     }
 }
 
@@ -622,7 +635,25 @@ pub fn phrase_text(phrase: &verbatim_model::Phrase) -> String {
         Phrase::ShellItemGone(name) => crate::t!("tray-list-gone", name = name),
         Phrase::ShellItemUnclickable(name) => crate::t!("tray-list-unclickable", name = name),
         Phrase::ShellItemClickFailed(name) => crate::t!("tray-list-failed", name = name),
+        Phrase::ObjectEdges { object, desktop } => object_edges(*object, *desktop),
     }
+}
+
+/// NVDA's "Object edges positioned ..." (`NVDAObjects/__init__.py` 650 to
+/// 672): each edge's distance from the desktop's, and the object's width and
+/// height, as percentages of the desktop's, each to one decimal, rounded as
+/// Python's `{:.1f}` rounds, half to even on the exact value.
+fn object_edges(object: [i32; 4], desktop: [i32; 4]) -> String {
+    let [left, top, width, height] = object.map(f64::from);
+    let [desk_left, desk_top, desk_width, desk_height] = desktop.map(f64::from);
+    let percent = |part: f64, whole: f64| format!("{:.1}", part / whole * 100.0);
+    crate::t!(
+        "phrase-object-edges",
+        left = percent(left - desk_left, desk_width),
+        top = percent(top - desk_top, desk_height),
+        width = percent(width, desk_width),
+        height = percent(height, desk_height)
+    )
 }
 
 /// How far through a text of `length` units `offset` is, as a whole

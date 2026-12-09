@@ -43,6 +43,7 @@ pub(crate) const fn of_work(work: &ShellWork) -> Option<Act> {
         ShellWork::WriteClipboard(_) => Some(Act::WriteClipboard),
         ShellWork::Open(_) => Some(Act::Open),
         ShellWork::MovePointer(_) => Some(Act::MovePointer),
+        ShellWork::Click(_) => Some(Act::Click),
         ShellWork::ReadClipboard
         | ShellWork::ForegroundWindow
         | ShellWork::KeyState(_)
@@ -59,7 +60,9 @@ mod tests {
 
     use super::super::commands::Chord;
     use super::super::reducer::Effect;
-    use super::super::work::{PointerMove, ScreenPoint, ShellWork};
+    use verbatim_model::WindowHandle;
+
+    use super::super::work::{ClickAt, PointerMove, ScreenPoint, ShellWork};
     use super::of_effect;
 
     /// Every act of the matrix is one an effect makes, so no row stands for
@@ -77,6 +80,7 @@ mod tests {
                 ScreenPoint::new(0, 0),
                 None,
             ))),
+            work(ShellWork::Click(ClickAt::new(WindowHandle(1), None))),
             work(ShellWork::ReadClipboard),
             Effect::StopAllSpeech,
         ];

@@ -98,6 +98,24 @@ settings! {
     /// Whether say-all goes on after a command that moves the caret
     /// (`keyboard.allowSkimReadingInSayAll`, `config/configSpec.py` 211: off).
     AllowSkimReadingInSayAll, allow_skim_reading: SkimReading = SkimReading::Off;
+    /// Object navigation moves through the simple tree
+    /// (`reviewCursor.simpleReviewMode`, `config/configSpec.py` 296; off in
+    /// Verbatim where NVDA's is on, Dickson, 2026-12-09).
+    SimpleReviewMode, simple_review_mode: bool = ReaderSettings::default().simple_review_mode;
+    /// The navigator object follows the focus (`reviewCursor.followFocus`,
+    /// `config/configSpec.py` 297: on).
+    FollowFocus, follow_focus: bool = ReaderSettings::default().follow_focus;
+    /// Landmarks are reported (`documentFormatting.reportLandmarks`,
+    /// `config/configSpec.py` 283: on), which the simple tree's
+    /// classification reads.
+    ReportLandmarks, report_landmarks: bool = true;
+    /// Tables are reported (`documentFormatting.reportTables`,
+    /// `config/configSpec.py` 267: on).
+    ReportTables, report_tables: bool = true;
+    /// A table cell's coordinates are reported
+    /// (`documentFormatting.reportTableCellCoords`, `config/configSpec.py`
+    /// 271: on).
+    ReportTableCellCoords, report_table_cell_coords: bool = true;
 }
 
 impl Profile {
@@ -116,6 +134,8 @@ impl Profile {
             terminal_full_lines,
             terminal_last_lines,
             report_background_progress_bars,
+            simple_review_mode,
+            follow_focus,
         } = *file;
         Self {
             speak_typed_characters: Some(speak_typed_characters),
@@ -128,8 +148,16 @@ impl Profile {
             terminal_full_lines: Some(terminal_full_lines),
             terminal_last_lines: Some(terminal_last_lines),
             report_background_progress_bars: Some(report_background_progress_bars),
+            simple_review_mode: Some(simple_review_mode),
+            follow_focus: Some(follow_focus),
             multi_press_timeout: None,
             allow_skim_reading: None,
+            // TODO(port): their file fields, with the configurability
+            // phase's document formatting settings
+            // (`docs/roadmap/configurability.md`).
+            report_landmarks: None,
+            report_tables: None,
+            report_table_cell_coords: None,
         }
     }
 

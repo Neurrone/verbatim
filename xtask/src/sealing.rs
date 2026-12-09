@@ -71,9 +71,10 @@ const OPEN: &[(&str, &[&str])] = &[
         ],
     ),
     ("event.rs", &["EventObject"]),
-    // The review position passes between the focus's record and the review
-    // keys, which make and read it (Claude, 2026-12-06).
-    ("focus.rs", &["Review"]),
+    // The review position passes between the navigator's record and the
+    // review keys, which make and read it (Claude, 2026-12-06), and what a
+    // navigator command finds passes to its job (Claude, 2026-12-09).
+    ("navigator.rs", &["Review", "At"]),
     // An entry's verdict and the control an event is about pass between the
     // runner and the features' handlers (Claude, 2026-12-05).
     ("events.rs", &["Verdict", "Because", "Ended", "Outcome"]),

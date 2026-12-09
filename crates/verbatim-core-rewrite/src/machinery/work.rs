@@ -33,6 +33,54 @@ pub enum ShellWork {
     Hung(Vec<WindowHandle>),
     /// Move the mouse pointer.
     MovePointer(PointerMove),
+    /// Click an object's point, if its window is in the foreground.
+    Click(ClickAt),
+}
+
+/// A click at an object's point, NVDA's review position's `activate`
+/// (`textInfos/__init__.py` 724 to 738): the shell clicks only when the
+/// object's window is the foreground window or inside it, which it judges
+/// as it runs, a fact no record of Core's holds (`window/__init__.py` 295
+/// to 297).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClickAt {
+    /// The object's nearest window.
+    window: WindowHandle,
+    /// The point to click, `None` when the object has none, NVDA's
+    /// `pointAtStart` raising `LookupError` (611 to 625).
+    at: Option<ScreenPoint>,
+}
+
+impl ClickAt {
+    /// A click of the object in `window` at `at`, when it has a point.
+    #[must_use]
+    pub const fn new(window: WindowHandle, at: Option<ScreenPoint>) -> Self {
+        Self { window, at }
+    }
+
+    /// The object's nearest window.
+    #[must_use]
+    pub const fn window(&self) -> WindowHandle {
+        self.window
+    }
+
+    /// The point, if the object has one.
+    #[must_use]
+    pub const fn at(&self) -> Option<ScreenPoint> {
+        self.at
+    }
+}
+
+/// What became of a click (Claude, 2026-12-09).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clicked {
+    /// The object was in the foreground, and its point was clicked, the
+    /// pointer moved there, clicked and moved back (731 to 737).
+    Clicked,
+    /// The object was in the foreground with no point: nothing was done.
+    NoPoint,
+    /// The object's window was not in the foreground: nothing was done.
+    NotInForeground,
 }
 
 /// A move of the mouse pointer, as NVDA's Explorer module moves it off the
@@ -161,6 +209,8 @@ pub enum WorkDone {
     Hung(Vec<WindowHandle>),
     /// What became of a move of the pointer.
     Pointer(PointerMoved),
+    /// What became of a click.
+    Click(Clicked),
 }
 
 /// The clipboard's work.
@@ -238,6 +288,9 @@ works! {
     Shell hung(Vec<WindowHandle>) => Hung, Hung, Vec<WindowHandle>;
     /// Moves the mouse pointer (Dickson, 2026-12-05).
     Shell move_pointer(PointerMove) => MovePointer, Pointer, PointerMoved;
+    /// Clicks an object's point if it is in the foreground (Claude,
+    /// 2026-12-09).
+    Shell click(ClickAt) => Click, Click, Clicked;
 }
 
 #[cfg(test)]
