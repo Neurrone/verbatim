@@ -137,7 +137,12 @@ Public API:
   socket that is already connected: the end-to-end suite reaches a
   Verbatim through the test agent by sending the agent's `Hello` and
   `OpenControlTunnel` on one socket, then handing that socket to
-  `from_tcp_stream`. Every constructor completes the `Hello` handshake;
+  `from_tcp_stream`. `open_relayed_pipe(name)` opens the pipe overlapped,
+  with no handshake, for the agent's tunnel, which relays its client's
+  bytes. Both pipe opens go through one private open, so no client opens
+  the control pipe without the wait for a busy pipe or the check that its
+  server runs in the client's Windows session. Every constructor completes
+  the `Hello` handshake;
   `request` matches replies by correlation id, discarding every other
   frame that arrives while a reply is pending, stream frames on a
   subscribed connection included; `next_frame` reads

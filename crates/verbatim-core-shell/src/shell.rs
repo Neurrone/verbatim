@@ -994,7 +994,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
         // A test fault fires in the turn after the first wait, so a hang
         // starts from idle, as the stamp sees it.
         // A fault at the exit is kept for it.
-        if self.fault != Fault::CrashAtExit {
+        if !self.fault.waits_for_exit() {
             std::mem::replace(&mut self.fault, Fault::None).inject();
         }
         Ok(match woke? {

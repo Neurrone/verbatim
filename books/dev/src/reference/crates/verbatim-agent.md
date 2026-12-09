@@ -412,8 +412,9 @@ attempting termination and after a failure.
 The control-plane tunnel (private `tunnel` module) is the crate's most
 intricate corner. Opening the pipe is split from running the relay so a
 failure to open is reported in `OpenControlTunnel`'s own reply, before any
-byte relaying begins. The pipe handle is opened with
-`FILE_FLAG_OVERLAPPED` and uses the identical overlapped-read/write
+byte relaying begins. The pipe handle is opened overlapped by
+`verbatim_control::client::open_relayed_pipe`, the control client's one
+open, which waits out a busy pipe and checks the server's session, and uses the identical overlapped-read/write
 pattern `verbatim_control::server`'s pipe transport uses on the other end
 of the same kind of pipe, for the identical reason documented there: a
 synchronous handle serializes reads and writes at the driver level even

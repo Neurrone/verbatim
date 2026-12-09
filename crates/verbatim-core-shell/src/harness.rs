@@ -146,6 +146,10 @@ pub enum Fault {
     /// it is exiting: `crash-at-exit`, taken by [`Fault::at_exit`] rather
     /// than injected.
     CrashAtExit,
+    /// A fast fail on Core's thread once it has told its guardian it is
+    /// exiting, with no crash handshake: `fast-fail-at-exit`, taken by
+    /// [`Fault::at_exit`] rather than injected.
+    FastFailAtExit,
 }
 
 impl Fault {
@@ -168,6 +172,7 @@ impl Fault {
             Some("hang") => Self::Hang,
             Some("hang-start") => Self::HangStart,
             Some("crash-at-exit") => Self::CrashAtExit,
+            Some("fast-fail-at-exit") => Self::FastFailAtExit,
             _ => {
                 return Err(format!(
                     "{TEST_FAULT} is \"{}\"; no fault has it",
@@ -185,11 +190,34 @@ impl Fault {
         }
     }
 
+    /// Whether the fault is taken at Core's exit, so kept for it.
+    #[must_use]
+    pub const fn waits_for_exit(self) -> bool {
+        match self {
+            Self::CrashAtExit | Self::FastFailAtExit => true,
+            Self::None
+            | Self::PanicCore
+            | Self::PanicThread
+            | Self::Crash
+            | Self::FastFail
+            | Self::Hang
+            | Self::HangStart => false,
+        }
+    }
+
     /// At `crash-at-exit`, raises an access violation on Core's thread as it
-    /// exits; any other fault passes.
+    /// exits, and at `fast-fail-at-exit` fails fast; any other fault passes.
     pub fn at_exit(self) {
-        if self == Self::CrashAtExit {
-            verbatim_process::guardian::page::crash::raise_access_violation();
+        match self {
+            Self::CrashAtExit => verbatim_process::guardian::page::crash::raise_access_violation(),
+            Self::FastFailAtExit => std::process::abort(),
+            Self::None
+            | Self::PanicCore
+            | Self::PanicThread
+            | Self::Crash
+            | Self::FastFail
+            | Self::Hang
+            | Self::HangStart => {}
         }
     }
 
@@ -201,7 +229,7 @@ impl Fault {
     #[expect(clippy::panic, reason = "the injected panic is the fault itself")]
     pub fn inject(self) {
         match self {
-            Self::None | Self::HangStart | Self::CrashAtExit => {}
+            Self::None | Self::HangStart | Self::CrashAtExit | Self::FastFailAtExit => {}
             Self::PanicCore => panic!("the injected fault panic-core"),
             Self::PanicThread => {
                 let spawned = std::thread::Builder::new()

@@ -16,7 +16,8 @@ use verbatim_process::guardian::window::show_message;
 
 /// A launch's request: replace the running Verbatim.
 pub const REPLACE: u8 = 1;
-/// The guardian's answer that a Verbatim is starting.
+/// The guardian's answer that it could not check the launch that asked,
+/// so it does not hand over.
 pub const DECLINED: u8 = 2;
 /// The guardian's answer that it hands over.
 pub const REPLACING: u8 = 3;
@@ -29,7 +30,7 @@ pub const REPLACING_LIMIT: Duration = Duration::from_secs(45);
 /// How a launch ends when it does not become the guardian.
 #[derive(Debug)]
 pub enum LaunchEnd {
-    /// The running guardian is starting a Verbatim.
+    /// The running guardian could not check this launch, so declined it.
     Declined,
     /// Nothing could be started; logged, and the message box shown where
     /// NVDA shows it.
@@ -84,6 +85,7 @@ impl std::fmt::Display for HolderMiss {
 /// What asking a Verbatim holder came to.
 #[derive(Debug)]
 enum Answer {
+    /// The holder could not check this launch.
     Declined,
     /// The holder hands over; its process is waited on.
     Replacing,

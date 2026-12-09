@@ -292,42 +292,6 @@ pub const fn after_generation(handing_over: bool, then: Then, session: Session) 
     }
 }
 
-/// The guardian's phase as a launch's request sees it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Seen {
-    /// Core has not reported its start.
-    Starting,
-    /// Core runs, and nothing has asked it to end.
-    Running,
-    /// Core is ending or gone: stopping, exiting, a dead generation's
-    /// end, or a restart held for the session.
-    Ending,
-}
-
-/// What a launch's `Replace` does to Core, always answered `Replacing`
-/// (section 3.3): a user can always restart a Verbatim stuck as it starts by
-/// launching it again (Dickson, 2026-12-09).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decision {
-    /// Core has not started: it is ended at once, as at a hang, with no
-    /// dump, and its generation waited out.
-    End,
-    /// Core runs: `stop_replaced` is set, and its exit waited for.
-    Stop,
-    /// Core is already ending or gone: nothing more.
-    Wait,
-}
-
-/// Decides a launch's request by the phase at its turn.
-#[must_use]
-pub const fn decide(seen: Seen) -> Decision {
-    match seen {
-        Seen::Starting => Decision::End,
-        Seen::Running => Decision::Stop,
-        Seen::Ending => Decision::Wait,
-    }
-}
-
 /// A process of a dead generation, as the guardian opens it.
 #[derive(Debug)]
 pub enum Opened<P> {

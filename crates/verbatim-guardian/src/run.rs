@@ -26,9 +26,9 @@ use verbatim_win32::threads::MayBlock;
 
 use crate::launch::{DECLINED, REPLACE, REPLACING};
 use crate::logic::{
-    After, Asked, Breaker, CONNECTION_DEADLINE, CRASH_EXIT_BOUND, Decision, EXITING_LIMIT,
-    Extensions, Generation, GenerationEvent, GenerationGone, GenerationWait, Judging, Opened,
-    Progress, STARTUP_LIMIT, Seen, Session, Then, Verdict, after_generation, decide, judge_exit,
+    After, Asked, Breaker, CONNECTION_DEADLINE, CRASH_EXIT_BOUND, EXITING_LIMIT, Extensions,
+    Generation, GenerationEvent, GenerationGone, GenerationWait, Judging, Opened, Progress,
+    STARTUP_LIMIT, Session, Then, Verdict, after_generation, judge_exit,
 };
 
 /// How many dumps of Core are kept (section 9).
@@ -78,11 +78,14 @@ pub struct Options {
     pub judge_steps: bool,
 }
 
-/// Raises the screen reader flag, if the options say to.
+/// Raises the screen reader flag, if the options say to, holding the
+/// flag's lock across the raise, so that a clear on another thread, as at
+/// a console close, waits for it and then clears the flag.
 pub fn raise_flag(flag: Flag) {
     if flag == Flag::Raise {
+        let mut state = flag_state();
         match set_screen_reader_flag(true) {
-            Ok(()) => *flag_state() = FlagState::Raised,
+            Ok(()) => *state = FlagState::Raised,
             Err(error) => tracing::warn!(%error, "the screen reader flag could not be raised"),
         }
     }
@@ -197,16 +200,6 @@ enum Phase {
 }
 
 impl Phase {
-    const fn seen(&self) -> Seen {
-        match self {
-            Self::Starting { .. } => Seen::Starting,
-            Self::Running { .. } => Seen::Running,
-            Self::Stopping { .. } | Self::Ending { .. } | Self::AwaitingSession { .. } => {
-                Seen::Ending
-            }
-        }
-    }
-
     const fn core(&self) -> Option<&CoreRun> {
         match self {
             Self::Starting { core, .. } | Self::Running { core } | Self::Stopping { core, .. } => {
@@ -349,30 +342,17 @@ impl DumpWorker {
     /// low-priority thread; a worker that cannot start or that has ended is
     /// logged, with no dump.
     fn write(&mut self, folder: &Path, dump: Dump) {
-        if let Self::Unstarted = self {
-            let (sender, receiver) = std::sync::mpsc::channel::<Dump>();
-            let folder = folder.to_owned();
-            let spawned = MayBlock::spawn("verbatim-guardian-dump", move |_| {
-                verbatim_process::scheduling::prioritize_role("dump", ThreadPriority::BelowNormal);
-                for dump in receiver {
-                    write_dump(&folder, dump);
+        match self {
+            Self::Running { sender, .. } => send_dump(sender, dump),
+            Self::Unstarted => match spawn_dumps(folder) {
+                Ok((sender, thread)) => {
+                    send_dump(&sender, dump);
+                    *self = Self::Running { sender, thread };
                 }
-            });
-            match spawned {
-                Ok(thread) => *self = Self::Running { sender, thread },
                 Err(error) => {
                     tracing::error!(target: DEFECT_TARGET, %error, "the dump thread could not start; no dump");
-                    return;
                 }
-            }
-        }
-        match self {
-            Self::Running { sender, .. } => {
-                if sender.send(dump).is_err() {
-                    tracing::error!(target: DEFECT_TARGET, "the dump thread has ended; no dump");
-                }
-            }
-            Self::Unstarted => {}
+            },
         }
     }
 
@@ -387,6 +367,26 @@ impl DumpWorker {
                 }
             }
         }
+    }
+}
+
+/// Starts the dump thread, on a low-priority thread, giving its sender.
+fn spawn_dumps(folder: &Path) -> io::Result<(Sender<Dump>, JoinHandle<()>)> {
+    let (sender, receiver) = std::sync::mpsc::channel::<Dump>();
+    let folder = folder.to_owned();
+    let thread = MayBlock::spawn("verbatim-guardian-dump", move |_| {
+        verbatim_process::scheduling::prioritize_role("dump", ThreadPriority::BelowNormal);
+        for dump in receiver {
+            write_dump(&folder, dump);
+        }
+    })?;
+    Ok((sender, thread))
+}
+
+/// Sends `dump` to the dump thread, logging one that has ended.
+fn send_dump(sender: &Sender<Dump>, dump: Dump) {
+    if sender.send(dump).is_err() {
+        tracing::error!(target: DEFECT_TARGET, "the dump thread has ended; no dump");
     }
 }
 
@@ -456,7 +456,9 @@ impl Guardian<'_> {
                     let mut next = Next::Go(phase);
                     for message in self.window.messages() {
                         next = match next {
-                            Next::Go(phase) => self.session_message(message, phase, now)?,
+                            Next::Go(phase) => {
+                                self.session_message(message, phase, &instance, now)?
+                            }
                             exit @ Next::Exit(_) => exit,
                         };
                     }
@@ -699,11 +701,23 @@ impl Guardian<'_> {
     }
 
     /// Core's process exited: its code judged, and its generation waited
-    /// out.
+    /// out. A Core that set `exiting` before it exited began a quit, which
+    /// is judged as asked whether or not the wait saw `exiting` first: the
+    /// wait gives the lowest of the handles signalled, so a Core that set
+    /// `exiting` and exited while the guardian was busy wakes it as an
+    /// exit.
     fn core_exited(&mut self, phase: Phase, instance: &Instance, now: Duration) -> Next {
         let (core, asked) = match phase {
             Phase::Stopping { core, then, .. } => (core, Asked::Stop(then)),
-            Phase::Starting { core, .. } | Phase::Running { core } => (core, Asked::Unasked),
+            Phase::Starting { core, .. } | Phase::Running { core } => {
+                let asked = if core.link.exiting.is_set() {
+                    tracing::info!(pid = core.pid, "Core is exiting");
+                    Asked::Stop(Then::Exit)
+                } else {
+                    Asked::Unasked
+                };
+                (core, asked)
+            }
             phase @ (Phase::Ending { .. } | Phase::AwaitingSession { .. }) => {
                 return Next::Go(phase);
             }
@@ -774,8 +788,9 @@ impl Guardian<'_> {
         Ok(phase)
     }
 
-    /// Ends a hung Core: snapshots it unless it was, terminates it, judges
-    /// its end and waits out its generation, its own exit first.
+    /// Ends a Core, hung or replaced as it starts: snapshots a hung one
+    /// unless it was, terminates it, judges its end and waits out its
+    /// generation, its own exit first.
     fn end_core(&mut self, core: CoreRun, asked: Asked, why: End, now: Duration) -> Phase {
         let CoreRun {
             process,
@@ -855,8 +870,25 @@ impl Guardian<'_> {
         instance: &Instance,
         now: Duration,
     ) -> Next {
+        let next = self.after_gone(gone, then, instance, now);
+        if let Some(dump) = dump {
+            self.write_dump(dump);
+        }
+        next
+    }
+
+    /// The one rule with the old generation gone (section 3.3): a launch
+    /// taking over makes the guardian exit; else `then` decides, a restart
+    /// held while the session may be ending.
+    fn after_gone(
+        &mut self,
+        gone: GenerationGone,
+        then: Then,
+        instance: &Instance,
+        now: Duration,
+    ) -> Next {
         let handing_over = matches!(instance, Instance::HandingOver { .. });
-        let next = match after_generation(handing_over, then, self.session) {
+        match after_generation(handing_over, then, self.session) {
             After::Exit => {
                 tracing::info!(
                     handing_over,
@@ -869,11 +901,7 @@ impl Guardian<'_> {
                 tracing::info!("the session may be ending; the restart waits for it");
                 Next::Go(Phase::AwaitingSession { gone })
             }
-        };
-        if let Some(dump) = dump {
-            self.write_dump(dump);
         }
-        next
     }
 
     /// Starts a Core in a new generation job.
@@ -917,6 +945,7 @@ impl Guardian<'_> {
         &mut self,
         message: SessionMessage,
         phase: Phase,
+        instance: &Instance,
         now: Duration,
     ) -> io::Result<Next> {
         Ok(match message {
@@ -929,7 +958,11 @@ impl Guardian<'_> {
                 tracing::info!("the end of the session was cancelled");
                 self.session = Session::Going;
                 match phase {
-                    Phase::AwaitingSession { gone } => self.start_core(gone, now),
+                    // The held restart, decided again by the one rule: a
+                    // launch that asked meanwhile takes over.
+                    Phase::AwaitingSession { gone } => {
+                        self.after_gone(gone, Then::Restart, instance, now)
+                    }
                     phase @ (Phase::Starting { .. }
                     | Phase::Running { .. }
                     | Phase::Stopping { .. }
@@ -1080,7 +1113,12 @@ impl Guardian<'_> {
         }
     }
 
-    /// Decides a launch's `Replace` by the phase at its turn.
+    /// Decides a launch's `Replace` by the phase at its turn, always
+    /// answered `Replacing` (section 3.3): a Core that has not started is
+    /// ended at once, as at a hang but with no dump, so that a user can
+    /// always restart a Verbatim stuck as it starts by launching it again
+    /// (Dickson, 2026-12-09); a running Core is told to stop; a Core
+    /// already ending or gone is left to its end.
     fn request(
         &mut self,
         phase: Phase,
@@ -1088,7 +1126,6 @@ impl Guardian<'_> {
         deadline: Duration,
         now: Duration,
     ) -> io::Result<(Instance, Phase)> {
-        let seen = phase.seen();
         let launch = match self.launch_process(connected_at) {
             Ok(launch) => launch,
             Err(miss) => {
@@ -1103,20 +1140,21 @@ impl Guardian<'_> {
         // The connection is kept: a disconnect discards an answer the
         // launch has not read yet, and the guardian listens no more while
         // it hands over, so only its exit, or the launch's, closes it.
-        tracing::info!(?seen, "a launch replaces Verbatim");
-        let phase = match (decide(seen), phase) {
-            (Decision::End, Phase::Starting { core, .. }) => {
+        let phase = match phase {
+            Phase::Starting { core, .. } => {
+                tracing::info!(phase = "starting", "a launch replaces Verbatim");
                 self.end_core(core, Asked::Stop(Then::Restart), End::Replaced, now)
             }
-            (Decision::Stop, Phase::Running { core }) => stop(core, Then::Restart, now)?,
-            (
-                Decision::End | Decision::Stop | Decision::Wait,
-                phase @ (Phase::Starting { .. }
-                | Phase::Running { .. }
-                | Phase::Stopping { .. }
-                | Phase::Ending { .. }
-                | Phase::AwaitingSession { .. }),
-            ) => phase,
+            Phase::Running { core } => {
+                tracing::info!(phase = "running", "a launch replaces Verbatim");
+                stop(core, Then::Restart, now)?
+            }
+            phase @ (Phase::Stopping { .. }
+            | Phase::Ending { .. }
+            | Phase::AwaitingSession { .. }) => {
+                tracing::info!(phase = "ending", "a launch replaces Verbatim");
+                phase
+            }
         };
         Ok((Instance::HandingOver { launch }, phase))
     }

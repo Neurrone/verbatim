@@ -1793,9 +1793,6 @@ impl Shared {
                 return;
             }
         };
-        // A quitting Core closes it as it launches: it is written nothing,
-        // and its pipe's close ends it cleanly.
-        let quitting = self.quitting();
         let probe = self.core.mint();
         let link = Generation {
             out: BTreeMap::new(),
@@ -1808,7 +1805,7 @@ impl Shared {
             life: Life::Probed(probe),
         };
         // An outpost's program is written before any request.
-        if let (false, ChildFacts::Assigned(_), Peer::Outpost(program)) = (quitting, &facts, peer) {
+        if let (ChildFacts::Assigned(_), Peer::Outpost(program)) = (&facts, peer) {
             open.send(&mut self.effects, ToChild::assignment(program), None);
         }
         let due = deadline.at;
@@ -1824,9 +1821,6 @@ impl Shared {
             launch,
         };
         self.core.links.start(peer, Child { generation, state });
-        if quitting {
-            return self.close(generation, Unanswered::ReaderEnded);
-        }
         // Its deadline is the start's, whose own timer ends it.
         let ping = Unsent {
             number: probe,
