@@ -15,7 +15,7 @@ It makes raw calls of its own, never through `verbatim-uia` or `verbatim-ia2`, a
 
 It exits with 1 and says why when there is something it could not record. Whatever drives it must check that, because a recording that was cut short between two lines loads as a whole one.
 
-It listens and reads as NVDA does, so that it adds as little as it can to the applications' threads NVDA waits on (Claude, 2026-12-07), and names no program: every recording rule applies to every program, since per-program special cases make recordings unpredictable and grow without end, and the recorder may delay NVDA by up to about 0.22 s (Dickson, 2026-12-05). The policy is the design's ([World capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture)); here is where each part of it lives.
+It listens and reads as NVDA does, so that it adds as little as it can to the applications' threads NVDA waits on (Claude, 2026-12-07), and names no program: every recording rule applies to every program, since per-program special cases make recordings unpredictable and grow without end, and the recorder may delay any of NVDA's speech by at most 1 s against a run without it (Dickson, 2026-12-09). The policy is the design's ([World capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture)); here is where each part of it lives.
 
 ## What it listens for and reads
 
