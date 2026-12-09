@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 mod align;
 
-use align::Likeness;
+use align::{Candidate, Likeness};
 
 /// How long a gone row lingers ("Lingering"), in milliseconds.
 pub const LINGERING_MS: u64 = 2000;
@@ -2017,24 +2017,38 @@ fn classify(
     let (count, total) = (old.len(), rows.len());
     let refused = !read.start.kept();
     let place = |from: usize| isize_of(from).saturating_add(fixed);
-    // A row of the read, and of the last read, by index: each table is made
-    // as long as its rows, and the alignment's pairs index both.
-    let mut new = vec![NewRow::New; total];
-    let mut fates = vec![OldRow::Gone { lingering: false }; count];
-    let is_new = |new: &[NewRow], to: usize| new.get(to) == Some(&NewRow::New);
-    let is_gone = |fates: &[OldRow], from: usize| fates.get(from) == Some(&GONE);
-    for &(from, to) in kept {
-        let kind = if same_hash(old, from, rows, to) {
-            NewRow::Kept {
-                from,
-                moved: isize_of(to) != place(from),
-            }
-        } else {
-            NewRow::Grown { from }
-        };
-        put(&mut new, to, kind);
-        put(&mut fates, from, OldRow::Kept(to));
-    }
+    // A row of the read, and of the last read, made from its rows: the kept
+    // pairs, in order in both reads as the subsequence makes them, are
+    // taken in one pass over each, and every later step writes a row it
+    // found free.
+    let mut by_new = kept.iter().peekable();
+    let mut new: Vec<NewRow> = rows
+        .iter()
+        .enumerate()
+        .map(
+            |(to, row)| match by_new.next_if(|&&(_, kept_to)| kept_to == to) {
+                Some(&(from, _)) if old.get(from).is_some_and(|old| old.hash == row.hash) => {
+                    NewRow::Kept {
+                        from,
+                        moved: isize_of(to) != place(from),
+                    }
+                }
+                Some(&(from, _)) => NewRow::Grown { from },
+                None => NewRow::New,
+            },
+        )
+        .collect();
+    let mut by_old = kept.iter().peekable();
+    let mut fates: Vec<OldRow> = (0..count)
+        .map(
+            |from| match by_old.next_if(|&&(kept_from, _)| kept_from == from) {
+                Some(&(_, to)) => OldRow::Kept(to),
+                None => GONE,
+            },
+        )
+        .collect();
+    let free_new = |kind: &&mut NewRow| **kind == NewRow::New;
+    let free_old = |fate: &&mut OldRow| **fate == GONE;
     for kind in new.iter_mut().take(screen.unwrap_or(0)) {
         *kind = NewRow::Shown;
     }
@@ -2043,59 +2057,56 @@ fn classify(
     // moved past others or a box of two equal borders redrawn lower
     // (claude-code-reply recording); a history row is not looked for, so
     // it is found only at its place or higher.
-    let gone: Vec<usize> = (history..count)
-        .filter(|&from| is_gone(&fates, from) && has_text(old, from))
+    let gone_text: BTreeSet<u64> = fates
+        .iter()
+        .zip(old)
+        .skip(history)
+        .filter(|&(fate, row)| *fate == GONE && !row.is_blank())
+        .map(|(_, row)| row.hash)
         .collect();
     // The read's rows with each gone row's text, found in one pass.
-    let mut with_text: BTreeMap<u64, Vec<usize>> =
-        hashes(old, &gone).map(|hash| (hash, Vec::new())).collect();
-    if !with_text.is_empty() {
-        for (to, row) in rows.iter().enumerate() {
-            if let Some(found) = with_text.get_mut(&row.hash) {
-                found.push(to);
+    let mut with_text: BTreeMap<u64, Vec<(usize, &mut NewRow)>> = BTreeMap::new();
+    if !gone_text.is_empty() {
+        for (to, (kind, row)) in new.iter_mut().zip(rows).enumerate() {
+            if gone_text.contains(&row.hash) {
+                with_text.entry(row.hash).or_default().push((to, kind));
             }
         }
     }
-    for from in gone {
-        let found = old
-            .get(from)
-            .and_then(|row| with_text.get(&row.hash))
+    for (from, (fate, row)) in fates.iter_mut().zip(old).enumerate().skip(history) {
+        if *fate != GONE || row.is_blank() {
+            continue;
+        }
+        let found = with_text
+            .get_mut(&row.hash)
             .into_iter()
             .flatten()
-            .copied()
-            .filter(|&to| is_new(&new, to))
-            .min_by_key(|&to| isize_of(to).saturating_sub(place(from)).unsigned_abs());
-        if let Some(to) = found {
-            put(
-                &mut new,
-                to,
-                NewRow::Kept {
-                    from,
-                    moved: isize_of(to) != place(from),
-                },
-            );
-            put(&mut fates, from, OldRow::Kept(to));
+            .filter(|(_, kind)| **kind == NewRow::New)
+            .min_by_key(|(to, _)| isize_of(*to).saturating_sub(place(from)).unsigned_abs());
+        if let Some((to, kind)) = found {
+            **kind = NewRow::Kept {
+                from,
+                moved: isize_of(*to) != place(from),
+            };
+            *fate = OldRow::Kept(*to);
         }
     }
     // A row whose text grew where it was is kept, as the subsequence over
     // places found by text, which compares hashes, cannot find; found by
     // text, a row's place is known only from the rows kept around it.
     if free && !kept.is_empty() {
-        for from in history..count {
-            let Some(old_row) = old.get(from).filter(|row| !row.is_blank()) else {
-                continue;
-            };
-            if !is_gone(&fates, from) {
+        for (from, (fate, old_row)) in fates.iter_mut().zip(old).enumerate().skip(history) {
+            if old_row.is_blank() || *fate != GONE {
                 continue;
             }
             if let Ok(to) = usize::try_from(place(from))
-                && is_new(&new, to)
+                && let Some(kind) = new.get_mut(to).filter(free_new)
                 && let Some(new_row) = rows.get(to)
                 && new_row.text.len() > old_row.text.len()
                 && new_row.text.starts_with(&*old_row.text)
             {
-                put(&mut new, to, NewRow::Grown { from });
-                put(&mut fates, from, OldRow::Kept(to));
+                *kind = NewRow::Grown { from };
+                *fate = OldRow::Kept(to);
             }
         }
     }
@@ -2103,7 +2114,7 @@ fn classify(
     // puts it.
     let mut placed = kept.iter().peekable();
     let mut shift_above = None;
-    for from in 0..count {
+    for (from, (fate, old_row)) in fates.iter_mut().zip(old).enumerate() {
         while let Some(&&(kept_from, kept_to)) = placed.peek() {
             if kept_from > from {
                 break;
@@ -2111,26 +2122,22 @@ fn classify(
             shift_above = Some(isize_of(kept_to).saturating_sub(isize_of(kept_from)));
             placed.next();
         }
-        if has_text(old, from) {
+        if !old_row.is_blank() {
             continue;
         }
         let below = placed
             .peek()
             .map(|&&(kept_from, kept_to)| isize_of(kept_to).saturating_sub(isize_of(kept_from)));
         let row_shift = shift_above.or(below).unwrap_or(fixed);
-        let found = usize::try_from(isize_of(from).saturating_add(row_shift))
-            .ok()
-            .filter(|&to| rows.get(to).is_some_and(Row::is_blank) && is_new(&new, to));
-        if let Some(to) = found {
-            put(
-                &mut new,
-                to,
-                NewRow::Kept {
-                    from,
-                    moved: row_shift != fixed,
-                },
-            );
-            put(&mut fates, from, OldRow::Kept(to));
+        if let Ok(to) = usize::try_from(isize_of(from).saturating_add(row_shift))
+            && rows.get(to).is_some_and(Row::is_blank)
+            && let Some(kind) = new.get_mut(to).filter(free_new)
+        {
+            *kind = NewRow::Kept {
+                from,
+                moved: row_shift != fixed,
+            };
+            *fate = OldRow::Kept(to);
         }
     }
     // Rows above where the memory's first row went are history in a read
@@ -2183,38 +2190,44 @@ fn classify(
             let prefer = below.or(above).map_or(fixed, |(from, to)| {
                 isize_of(to).saturating_sub(isize_of(from))
             });
-            let old_gap: Vec<(usize, Likeness)> = old_range
-                .filter(|&from| from >= history && place(from) >= 0 && is_gone(&fates, from))
-                .filter_map(|from| {
-                    let row = old.get(from).filter(|row| !row.is_blank())?;
-                    Some((from, Likeness::of(&row.text)))
+            let old_gap: Vec<Candidate<&mut OldRow>> = fates
+                .iter_mut()
+                .zip(old)
+                .enumerate()
+                .skip(old_range.start)
+                .take(old_range.len())
+                .filter(|(from, (fate, row))| {
+                    *from >= history && place(*from) >= 0 && **fate == GONE && !row.is_blank()
+                })
+                .map(|(from, (fate, row))| Candidate {
+                    at: from,
+                    likeness: Likeness::of(&row.text),
+                    slot: fate,
                 })
                 .collect();
             if old_gap.is_empty() {
                 continue;
             }
-            let new_gap: Vec<(usize, Likeness)> = new_range
-                .filter(|&to| is_new(&new, to))
-                .filter_map(|to| {
-                    let row = rows.get(to).filter(|row| !row.is_blank())?;
-                    Some((to, Likeness::of(&row.text)))
+            let new_gap: Vec<Candidate<&mut NewRow>> = new
+                .iter_mut()
+                .zip(rows)
+                .enumerate()
+                .skip(new_range.start)
+                .take(new_range.len())
+                .filter(|(_, (kind, row))| **kind == NewRow::New && !row.is_blank())
+                .map(|(to, (kind, row))| Candidate {
+                    at: to,
+                    likeness: Likeness::of(&row.text),
+                    slot: kind,
                 })
                 .collect();
-            let old_gap: Vec<(usize, &Likeness)> =
-                old_gap.iter().map(|(at, like)| (*at, like)).collect();
-            let new_gap: Vec<(usize, &Likeness)> =
-                new_gap.iter().map(|(at, like)| (*at, like)).collect();
-            for (from, to) in align::pair(&old_gap, &new_gap, prefer) {
-                put(
-                    &mut new,
-                    to,
-                    NewRow::Rewritten {
-                        from,
-                        moved: isize_of(to) != place(from),
-                        alone: false,
-                    },
-                );
-                put(&mut fates, from, OldRow::Rewritten(to));
+            for (from, to) in align::pair(old_gap, new_gap, prefer) {
+                *to.slot = NewRow::Rewritten {
+                    from: from.at,
+                    moved: isize_of(to.at) != place(from.at),
+                    alone: false,
+                };
+                *from.slot = OldRow::Rewritten(to.at);
             }
         }
     }
@@ -2236,54 +2249,50 @@ fn classify(
         if !free
             && isize_of(to) == place(first)
             && has_text(old, first)
-            && is_gone(&fates, first)
-            && is_new(&new, to)
+            && let Some(fate) = fates.get_mut(first).filter(free_old)
+            && let Some(kind) = new.get_mut(to).filter(free_new)
             && !written_past(
                 (old, first, old_column),
                 (rows, to, line_column(rows, caret, read.caret_column)),
             )
         {
-            put(
-                &mut new,
-                to,
-                NewRow::Rewritten {
-                    from: first,
-                    moved: false,
-                    alone: false,
-                },
-            );
-            put(&mut fates, first, OldRow::Rewritten(to));
+            *kind = NewRow::Rewritten {
+                from: first,
+                moved: false,
+                alone: false,
+            };
+            *fate = OldRow::Rewritten(to);
         }
     }
     // A row rewritten elsewhere than its place moved with its neighbours
     // when a row next to it was kept in the same move.
-    for to in 0..new.len() {
-        let Some(&NewRow::Rewritten {
-            from, moved: true, ..
-        }) = new.get(to)
-        else {
-            continue;
-        };
-        let distance = isize_of(to).saturating_sub(place(from));
-        let with_neighbour = [to.checked_sub(1), to.checked_add(1)]
-            .into_iter()
-            .flatten()
-            .any(|next| match new.get(next) {
-                Some(NewRow::Kept { from: kept, .. } | NewRow::Grown { from: kept }) => {
-                    isize_of(next).saturating_sub(place(*kept)) == distance
-                }
-                _ => false,
-            });
-        put(
-            &mut new,
-            to,
+    let mut new: Vec<NewRow> = new
+        .iter()
+        .enumerate()
+        .map(|(to, &kind)| {
+            let NewRow::Rewritten {
+                from, moved: true, ..
+            } = kind
+            else {
+                return kind;
+            };
+            let distance = isize_of(to).saturating_sub(place(from));
+            let with_neighbour = [to.checked_sub(1), to.checked_add(1)]
+                .into_iter()
+                .flatten()
+                .any(|next| match new.get(next) {
+                    Some(NewRow::Kept { from: kept, .. } | NewRow::Grown { from: kept }) => {
+                        isize_of(next).saturating_sub(place(*kept)) == distance
+                    }
+                    _ => false,
+                });
             NewRow::Rewritten {
                 from,
                 moved: true,
                 alone: !with_neighbour,
-            },
-        );
-    }
+            }
+        })
+        .collect();
     // Gone rows that linger, and lingering rows taken back.
     let old_caret = memory
         .caret
@@ -3047,19 +3056,6 @@ fn fold(a: u64, b: u64) -> u64 {
 
 /// What a row of the last read the alignment has not kept yet is.
 const GONE: OldRow = OldRow::Gone { lingering: false };
-
-/// Puts `value` at `at` of `table`, which holds it: a slot outside it is a
-/// logic bug, which stops a debug build and drops the value in a release
-/// one.
-#[track_caller]
-fn put<T>(table: &mut [T], at: usize, value: T) {
-    let length = table.len();
-    let Some(slot) = table.get_mut(at) else {
-        debug_assert!(false, "slot {at} outside a table of {length} items");
-        return;
-    };
-    *slot = value;
-}
 
 /// Whether `rows` has row `at` and it has text.
 fn has_text(rows: &[Row], at: usize) -> bool {

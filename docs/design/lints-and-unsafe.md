@@ -52,16 +52,13 @@ The root pattern is producers that return offsets (`line_start`, `line_end`, `cr
 
 A rewrite with `skip` or `take` counts as removal only where the index provably comes from the same data; where it comes from another function, the producer returns the slice. The largest changes: `Outcome` and `Line` owning their rows and `NewRows`; `words` and the grapheme API returning `&str`, a change to `verbatim-text`'s public API; `Screen` and `LineState`, which are serialized; the mixer's `SourceRun`. `BufferedPiece::text` stores its own copy of its text.
 
-Two sites cannot be removed in safe Rust, and each gets a mechanism instead:
+The terminal alignment's two tables, what each row of a read and of the last read became, write no row by an index another function gave: the kept pairs, in order in both reads, are taken in one pass that makes the tables, each later step writes the row its own check found free, and `align::pair` takes its candidates with the rows they write and returns them paired, walking its steps in order.
 
-- **`Text`** (`crates/verbatim-text/src/terminal_rows.rs`), an `Arc<str>` with a range into it, which is self-referential: it keeps one checked slice in `as_str`, and `prefix` enforces character boundaries, so `Text`'s invariant is enforced where it is made.
-- **The alignment's `put`** (`crates/verbatim-text/src/terminal_rows.rs`), whose callers write indexes from `align::pair` into two tables: the alignment returns pair decisions that `put` walks, so no index crosses a function.
+One site cannot be removed in safe Rust, and gets a mechanism instead: **`Text`** (`crates/verbatim-text/src/terminal_rows.rs`), an `Arc<str>` with a range into it, which is self-referential: it keeps one checked slice in `as_str`, and `prefix` enforces character boundaries, so `Text`'s invariant is enforced where it is made.
 
 ## 4. Latent bugs to fix
 
-- The alignment's `Likeness` slot numbers saturate at `u16::MAX`, so characters beyond 65,535 distinct ones share a slot (`crates/verbatim-text/src/terminal_rows/align.rs`).
-
-It is pinned by a failing test first.
+None is open: the alignment's `Likeness` keeps each character's mask under the character itself, so no slot number can saturate and two characters never share a mask.
 
 ## 5. Unsafe code
 

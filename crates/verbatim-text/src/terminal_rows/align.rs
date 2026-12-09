@@ -131,70 +131,73 @@ fn isize_of(value: usize) -> isize {
     isize::try_from(value).unwrap_or(isize::MAX)
 }
 
+/// The mask of a character at `positions`, in increasing order: `words`
+/// 64-bit words, bit `at % 64` of word `at / 64` set for each position.
+fn mask(positions: &[usize], words: usize) -> Box<[u64]> {
+    let mut rest = positions.iter().peekable();
+    (0..words)
+        .map(|word| {
+            let mut bits = 0_u64;
+            while let Some(at) = rest.next_if(|&&at| at / 64 == word) {
+                bits |= 1 << (at % 64);
+            }
+            bits
+        })
+        .collect()
+}
+
 /// One row's characters, prepared for comparing by likeness.
 pub(super) struct Likeness {
     chars: Vec<char>,
     /// How many 64-bit words a mask of the row's positions takes.
     words: usize,
-    /// For each character the row holds, the bits of its positions,
-    /// `words` words each.
-    masks: Vec<u64>,
-    /// For each ASCII character, one more than its mask's number, 0 for
-    /// none; other characters' are in `other`.
-    ascii: [u16; 128],
-    other: BTreeMap<char, u16>,
+    /// For each ASCII character the row holds, the bits of its positions,
+    /// `words` words; other characters' are in `other`.
+    ascii: [Option<Box<[u64]>>; 128],
+    other: BTreeMap<char, Box<[u64]>>,
 }
 
 impl Likeness {
     pub(super) fn of(text: &str) -> Self {
         let chars: Vec<char> = text.chars().collect();
         let words = chars.len().div_ceil(64).max(1);
-        let mut likeness = Self {
-            chars: Vec::new(),
-            words,
-            masks: Vec::new(),
-            ascii: [0; 128],
-            other: BTreeMap::new(),
-        };
+        // Each character's positions, in order.
+        let mut positions: BTreeMap<char, Vec<usize>> = BTreeMap::new();
         for (at, &c) in chars.iter().enumerate() {
-            let slot = likeness.slot(c).unwrap_or_else(|| {
-                let slot = likeness.masks.len().checked_div(words).unwrap_or(0);
-                likeness.masks.extend(std::iter::repeat_n(0, words));
-                let number = u16::try_from(slot.saturating_add(1)).unwrap_or(u16::MAX);
-                match usize::try_from(u32::from(c))
-                    .ok()
-                    .and_then(|code| likeness.ascii.get_mut(code))
-                {
-                    Some(entry) => *entry = number,
-                    None => {
-                        likeness.other.insert(c, number);
-                    }
-                }
-                slot
-            });
-            let word = slot.saturating_mul(words).saturating_add(at / 64);
-            // The slot's masks were added above, `words` of them.
-            let Some(mask) = likeness.masks.get_mut(word) else {
-                debug_assert!(false, "no mask {word} for slot {slot}");
-                continue;
-            };
-            *mask |= 1 << (at % 64);
+            positions.entry(c).or_default().push(at);
         }
-        likeness.chars = chars;
-        likeness
+        let mut ascii: [Option<Box<[u64]>>; 128] = std::array::from_fn(|_| None);
+        let mut other = BTreeMap::new();
+        for (c, positions) in positions {
+            let mask = mask(&positions, words);
+            match usize::try_from(u32::from(c))
+                .ok()
+                .and_then(|code| ascii.get_mut(code))
+            {
+                Some(entry) => *entry = Some(mask),
+                None => {
+                    other.insert(c, mask);
+                }
+            }
+        }
+        Self {
+            chars,
+            words,
+            ascii,
+            other,
+        }
     }
 
-    /// The number of `c`'s mask, if the row holds it.
-    fn slot(&self, c: char) -> Option<usize> {
-        // An ASCII character's number is in `ascii`, any other's in
-        // `other`, and 0 for one not seen.
-        let number = usize::try_from(u32::from(c))
+    /// The bits of `c`'s positions, if the row holds it.
+    fn mask(&self, c: char) -> Option<&[u64]> {
+        // An ASCII character's mask is in `ascii`, any other's in `other`.
+        match usize::try_from(u32::from(c))
             .ok()
             .and_then(|code| self.ascii.get(code))
-            .or_else(|| self.other.get(&c))
-            .copied()
-            .unwrap_or(0);
-        usize::from(number).checked_sub(1)
+        {
+            Some(entry) => entry.as_deref(),
+            None => self.other.get(&c).map(|mask| &**mask),
+        }
     }
 
     /// How many characters `other` shares with this row in order: the
@@ -205,13 +208,7 @@ impl Likeness {
         let words = self.words;
         let mut v = vec![u64::MAX; words];
         for &c in other {
-            let Some(slot) = self.slot(c) else {
-                continue;
-            };
-            let start = slot.saturating_mul(words);
-            // Every slot has its `words` masks, as `of` makes them.
-            let Some(mask) = self.masks.get(start..start.saturating_add(words)) else {
-                debug_assert!(false, "no masks for slot {slot}");
+            let Some(mask) = self.mask(c) else {
                 continue;
             };
             let mut carry = 0_u64;
@@ -258,80 +255,106 @@ impl Likeness {
     }
 }
 
+/// A row left between two kept rows, offered to [`pair`]: its index, its
+/// likeness, and `slot`, what the caller writes once it is paired.
+pub(super) struct Candidate<T> {
+    pub(super) at: usize,
+    pub(super) likeness: Likeness,
+    pub(super) slot: T,
+}
+
+/// Where the pairing's walk goes from an old row and a new row.
+#[derive(Clone, Copy)]
+enum Step {
+    /// Pairs them, and goes on to the next of each.
+    Take,
+    /// Leaves the old row unpaired, and goes on to the next old row.
+    Down,
+    /// Leaves the new row unpaired, and goes on to the next new row.
+    Right,
+}
+
 /// The pairing of the rows left between two kept rows as rewrites: an
 /// order-keeping matching of alike rows, as many pairs as there can be,
 /// and among those the most whose shift (new index less old index) is
-/// `prefer`, the shift of the kept row beside them. `old` and `new` give
-/// each row's index and its likeness.
-pub(super) fn pair(
-    old: &[(usize, &Likeness)],
-    new: &[(usize, &Likeness)],
+/// `prefer`, the shift of the kept row beside them. Each pair is an old
+/// candidate and a new one, moved out of `old` and `new`.
+///
+/// The best matching of the old rows from each one on with the new rows
+/// from each one on is found from the last old row up, a row of values at
+/// a time from the row below it, each cell keeping only its step. The walk
+/// then follows the steps from the first old and new rows, taking the
+/// candidates in order, so that no position is looked up.
+pub(super) fn pair<A, B>(
+    old: Vec<Candidate<A>>,
+    new: Vec<Candidate<B>>,
     prefer: isize,
-) -> Vec<(usize, usize)> {
-    let (p, q) = (old.len(), new.len());
-    if p == 0 || q == 0 {
-        return Vec::new();
-    }
-    // best[a][b]: the best matching of old[a..] with new[b..], row by row
-    // of `width` cells; past the last old or new row, 0, as made.
-    let width = q.saturating_add(1);
-    let cell = |a: usize, b: usize| a.saturating_mul(width).saturating_add(b);
-    let mut best = vec![0_i64; p.saturating_add(1).saturating_mul(width)];
-    // Every `a` up to `p` and `b` up to `q` has its cell.
-    let value_at = |best: &[i64], a: usize, b: usize| {
-        best.get(cell(a, b)).copied().unwrap_or_else(|| {
-            debug_assert!(false, "no cell for {a}, {b}");
-            0
-        })
-    };
-    // alike[a][b], row by row of `q`.
-    let alike: Vec<bool> = old
-        .iter()
-        .flat_map(|(_, old)| new.iter().map(|(_, new)| old.alike(new)))
-        .collect();
-    // What keeping old[a] as new[b] adds, when they are alike.
-    let weight = |a: usize, b: usize| {
-        let (Some((old_row, _)), Some((new_row, _)), Some(true)) = (
-            old.get(a),
-            new.get(b),
-            alike.get(a.saturating_mul(q).saturating_add(b)),
-        ) else {
-            return None;
-        };
-        let shift = isize_of(*new_row).saturating_sub(isize_of(*old_row));
-        Some(KEPT.saturating_add(i64::from(shift == prefer)))
-    };
-    for a in (0..p).rev() {
-        for b in (0..q).rev() {
-            let (below, right) = (a.saturating_add(1), b.saturating_add(1));
-            let mut value = value_at(&best, below, b).max(value_at(&best, a, right));
-            if let Some(weight) = weight(a, b) {
-                value = value.max(value_at(&best, below, right).saturating_add(weight));
+) -> Vec<(Candidate<A>, Candidate<B>)> {
+    // The best matching of the old rows below with the new rows from each
+    // one on, and past the last new row, where it is 0; below the last old
+    // row, 0 throughout.
+    let mut below = vec![0_i64; new.len().saturating_add(1)];
+    // Each old row's steps, from the last old row up.
+    let mut steps: Vec<Vec<Step>> = Vec::with_capacity(old.len());
+    for old_row in old.iter().rev() {
+        let mut values = Vec::with_capacity(below.len());
+        let mut row_steps = Vec::with_capacity(new.len());
+        // Past the last new row, nothing is matched.
+        let mut right = 0_i64;
+        values.push(right);
+        let diagonals = below.iter().skip(1);
+        for (new_row, (&down, &diagonal)) in new.iter().zip(below.iter().zip(diagonals)).rev() {
+            // What keeping the old row as the new one adds, when they are
+            // alike.
+            let weight = old_row.likeness.alike(&new_row.likeness).then(|| {
+                let shift = isize_of(new_row.at).saturating_sub(isize_of(old_row.at));
+                KEPT.saturating_add(i64::from(shift == prefer))
+            });
+            let mut value = down.max(right);
+            if let Some(weight) = weight {
+                value = value.max(diagonal.saturating_add(weight));
             }
-            if let Some(cell) = best.get_mut(cell(a, b)) {
-                *cell = value;
-            }
+            let step = if weight.is_some_and(|weight| value == diagonal.saturating_add(weight)) {
+                Step::Take
+            } else if value == down {
+                Step::Down
+            } else {
+                Step::Right
+            };
+            values.push(value);
+            row_steps.push(step);
+            right = value;
         }
+        values.reverse();
+        row_steps.reverse();
+        below = values;
+        steps.push(row_steps);
     }
+    steps.reverse();
+    // The walk: `taken` new rows are behind it, and `waiting` holds the new
+    // row it stood on when it last went down.
     let mut pairs = Vec::new();
-    let (mut a, mut b) = (0, 0);
-    while a < p && b < q {
-        let value = value_at(&best, a, b);
-        let (below, right) = (a.saturating_add(1), b.saturating_add(1));
-        if let Some(weight) = weight(a, b)
-            && value == value_at(&best, below, right).saturating_add(weight)
-            && let (Some((old_row, _)), Some((new_row, _))) = (old.get(a), new.get(b))
-        {
-            pairs.push((*old_row, *new_row));
-            a = below;
-            b = right;
-            continue;
+    let mut new_rows = new.into_iter();
+    let mut waiting: Option<Candidate<B>> = None;
+    let mut taken: usize = 0;
+    'rows: for (old_row, row_steps) in old.into_iter().zip(steps) {
+        let rest = waiting.take().into_iter().chain(new_rows.by_ref());
+        for (step, new_row) in row_steps.into_iter().skip(taken).zip(rest) {
+            match step {
+                Step::Take => {
+                    pairs.push((old_row, new_row));
+                    taken = taken.saturating_add(1);
+                    continue 'rows;
+                }
+                Step::Down => {
+                    waiting = Some(new_row);
+                    continue 'rows;
+                }
+                Step::Right => taken = taken.saturating_add(1),
+            }
         }
-        if value == value_at(&best, below, b) {
-            a = below;
-        } else {
-            b = right;
-        }
+        // Past the last new row.
+        break;
     }
     pairs
 }
