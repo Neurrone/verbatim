@@ -565,9 +565,10 @@ impl GuiCore {
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
             hidden_frame::mark(hwnd);
         }
-        if tray_icon {
-            tracing::info!("Verbatim's frame, tray icon and menu are up");
-        } else {
+        // Logged whether or not the icon was added, as a session with no
+        // taskbar, such as a CI runner's, refuses it.
+        tracing::info!(tray_icon, "Verbatim's frame and menu are up");
+        if !tray_icon {
             tracing::warn!("the tray icon could not be added; the menu still opens by its gesture");
         }
         if let Menu::Full(pages) = &self.menu {
