@@ -8,7 +8,6 @@ Flag rather than guess: a flagged gap is found and fixed, a guess becomes a bug 
 
 - `// TODO(port): <what is missing and why>` where a part cannot be ported with confidence: NVDA's logic is unclear, a step or extension import does not exist, an API the design has not decided, or a record shape the state plan does not give. Port everything around it.
 - `// PERF(port): <NVDA's idiom> left plain; measure` where NVDA used a performance idiom (a cache, a time-bounded memo, a batched prefetch beyond one batch) and the port uses the plain form. A `PERF(port)` stays until a measurement either shows a budget missed, and the idiom is added as its idiom entry says, or shows it not needed, and the marker goes.
-- `// PORT NOTE: <why>` where the model forces a reshape that a side-by-side reviewer would otherwise read as a mistake. It is not counted.
 
 An item with a `TODO(port)` in its home is not checked off; the marker and its reason go in the item's report, and its open question goes in the phase file's questions. The porter goes on with its other items ([the design](../design/rewrite/design.md#how-the-port-is-run), "How the port is run").
 

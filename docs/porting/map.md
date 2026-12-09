@@ -61,7 +61,7 @@ GPL-tier feature code is written so a reviewer can hold it beside NVDA's file an
 - Order: functions appear in the order NVDA's file defines them, and a function's statements in NVDA's order, so each `if` and early `return` lines up.
 - Control flow: NVDA's branches stay branches. Where Verbatim's model changes a step (a wait, a read that crosses, a timer), the step becomes the idiom's one expression in place, and the rest of the function keeps NVDA's flow around it.
 - Each function's doc comment cites its NVDA source by path and line range at the pinned commit, as `editableText.py` 181 to 192; writing the citation is what exposes logic left out.
-- A reshape the model forces (a decision moved to the job's turn, a read gathered into one batch) is marked `// PORT NOTE: <why>` on the line, so the side-by-side reviewer is not misled.
+- A reshape the model forces (a decision moved to the job's turn, a read gathered into one batch) is described in the doc comment that cites NVDA's lines, saying what differs and why, so the side-by-side reviewer is not misled.
 - Platform-neutral crates (CLAUDE.md lists them) take none of this: they implement from [NVDA's behaviour in prose](../nvda/readme.md) and the ruled differences in [the parity ledger](../parity/readme.md), cite those, and name no NVDA file, function or line.
 
 ## Measuring a change

@@ -1,6 +1,6 @@
 # Don't translate
 
-Part of [the porting guide](readme.md). NVDA mechanisms that are replaced rather than ported. When a function you port uses one, keep the function's logic and write the replacement named here in its place, marked `// PORT NOTE` where the reshape would surprise a reader. Each replacement's details are in the idiom or part linked.
+Part of [the porting guide](readme.md). NVDA mechanisms that are replaced rather than ported. When a function you port uses one, keep the function's logic and write the replacement named here in its place, its doc comment saying how it differs from NVDA's where the reshape would surprise a reader. Each replacement's details are in the idiom or part linked.
 
 | NVDA mechanism | Replaced by |
 |---|---|
