@@ -156,6 +156,9 @@ captures and troubleshooting.
     the line, words and characters in the harness's text box.
   - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
     writes `settings.toml`, reviewed once, its writing thread for Dickson.
+  - [shell-tray-and-sounds.md](design/shell-tray-and-sounds.md) — the skeleton
+    phase: the new shell's start and exit sounds, and the tray icon and menu
+    opened by Verbatim+V, holding Exit; reviewed once and fixed.
   - [jobs-and-pump.md](design/jobs-and-pump.md) — the skeleton phase: Core's
     jobs and queue as NVDA's pump, with the unsorted events and the pump
     job, `cx.drain`, `cx.sleep`, `cx.now`, `cx.queue_after` and
