@@ -58,6 +58,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 
 #### Event intake
 
+- [ ] A job queues an event as NVDA's `queueEvent` does (`nvda/source/eventHandler.py:48`), at the back of Core's queue as an event of its kind on its object, so that it is judged and handled as one: a queued focus written as the last queued focus and run by the focus job; and a check for a pending event of a kind on an object, as `isPendingEvents(name, obj)` (`nvda/source/eventHandler.py:90`). Today `cx.queue` queues a job as `Kind::Other`, which no pending check sees. Built at the start of this area, before the native lists and text areas that need it (Dickson, 2026-12-10).
 - [ ] Event `desktopSwitch` from WinEvents: EVENT_SYSTEM_DESKTOPSWITCH raises `event_desktopSwitch`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:35`. Core: event intake (hot path). Verbatim has it: test-coverage "The secure desktop and the lock state".
 - [ ] Event `alert` from WinEvents: EVENT_SYSTEM_ALERT raises `event_alert`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:37`. Core: event intake (hot path). Verbatim has it: test-coverage "Help balloons and progress bars".
 - [ ] Event `menuStart` from WinEvents: EVENT_SYSTEM_MENUSTART raises `event_menuStart`; EVENT_SYSTEM_MENUPOPUPSTART raises `event_menuStart`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:38`, `nvda/source/IAccessibleHandler/internalWinEventHandler.py:40`. Core: event intake (hot path). Verbatim has it: test-coverage "Menus".
