@@ -43,6 +43,14 @@ impl<E> Lent<E> {
         Self { element, window }
     }
 
+    /// `element` in `window`, as a check placed it: what a test's message
+    /// from a worker carries ([`crate::rig`]).
+    #[cfg(feature = "rig")]
+    #[must_use]
+    pub const fn placed(element: UnopenedElement<E>, window: NodeWindow) -> Self {
+        Self::new(element, window)
+    }
+
     /// `element`, heard by the follow of `node`, in the window `node` was
     /// read in.
     #[must_use]

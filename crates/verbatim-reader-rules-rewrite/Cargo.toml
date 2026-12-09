@@ -8,7 +8,9 @@ license.workspace = true
 
 [features]
 # The platform over the world server, for the simulator and tests.
-world = ["dep:verbatim-world", "verbatim-model/fixtures"]
+world = ["rig", "dep:verbatim-world"]
+# A test's side of a reader's root with no world, for reducer tests.
+rig = ["verbatim-model/fixtures"]
 
 [dependencies]
 verbatim-model.workspace = true

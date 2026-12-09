@@ -407,10 +407,10 @@ impl<E> UnopenedElement<E> {
         }
     }
 
-    /// An element on its way that strays to `stray`, for a unit test whose
+    /// An element on its way that strays to `stray`, for a test whose
     /// elements are no platform's.
-    #[cfg(test)]
-    pub(crate) const fn straying(element: E, stray: fn(E)) -> Self {
+    #[cfg(any(test, feature = "rig"))]
+    pub const fn straying(element: E, stray: fn(E)) -> Self {
         Self {
             element: Some(element),
             stray,

@@ -176,6 +176,20 @@ impl Run {
         self.answer_with(outcome, Found::default());
     }
 
+    /// Gives the next step the outcome a worker gave it, for which the
+    /// worker kept `kept`, and whose test holds as `holds` says: what a
+    /// test's message from a worker carries ([`crate::rig`]).
+    #[cfg(feature = "rig")]
+    pub fn answer_kept(&mut self, outcome: StepOutcome, kept: &[Id], holds: bool) {
+        let found = Found {
+            nodes: kept.to_vec(),
+            points: Vec::new(),
+            holds,
+        };
+        self.kept.extend_from_slice(kept);
+        self.answer_with(outcome, found);
+    }
+
     pub(crate) fn answer_with(&mut self, outcome: StepOutcome, found: Found) {
         self.answered.push((outcome, found));
     }

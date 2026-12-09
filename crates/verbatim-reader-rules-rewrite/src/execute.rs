@@ -1,12 +1,12 @@
 //! The step executor: runs a batch's steps through a [`Platform`], one
 //! segment after another. The steps over a text are in `execute/text.rs`.
 
+#[cfg(test)]
+mod calls_tests;
 mod look;
 #[cfg(test)]
 mod reads_tests;
 mod text;
-#[cfg(test)]
-mod window_tests;
 
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};

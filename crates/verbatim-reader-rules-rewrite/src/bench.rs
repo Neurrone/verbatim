@@ -17,11 +17,11 @@ use std::rc::Rc;
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::Results;
 use verbatim_model::peer::batch::{Batch, Done, Op, StepOutcome};
-use verbatim_model::peer::fixtures::{request, text};
+use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{
     Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
-    ProcessRun, RequestNumber, ToAssignedOutpost, ToListener,
+    RequestNumber, ToAssignedOutpost, ToListener,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_world::format::ElementId;
@@ -33,22 +33,21 @@ use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::registration::Following;
-use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
-use crate::worker::{Job, Outcome, OutpostJob, Worker};
+use crate::rig::Shown;
+pub use crate::rig::{Did, Given};
+use crate::role::{FollowRegistered, ListenerAnswer, ListenerAsks, OutpostAsks};
+use crate::worker::{Job, Outcome, Worker};
 use crate::world::{Element, WorldMayBlock, WorldPlatform, unstrayed};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
-pub trait Pair: Role<Element> {
+pub trait Pair: Shown<Element> {
     /// What Core writes the reader.
     type To: std::fmt::Debug;
 
     /// A registration its root asks for, which the registration thread
     /// makes.
     type Registration: std::fmt::Debug;
-
-    /// A job of its own, as a test compares it.
-    fn given(job: &Self::Job) -> Given;
 
     /// Does what its root asks of its process alone, and says what it did.
     fn ask(bench: &mut Bench<Self>, asks: Self::Asks) -> Did<Self>;
@@ -78,13 +77,6 @@ pub trait Pair: Role<Element> {
 impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
     type Registration = Following<Element>;
-
-    fn given(job: &Self::Job) -> Given {
-        match job {
-            OutpostJob::Look(run, _) => Given::Look(run.number.0.get()),
-            OutpostJob::Open(opening) => Given::Open(opening.number.0.get()),
-        }
-    }
 
     fn ask(bench: &mut Bench<Self>, asks: OutpostAsks<Element>) -> Did<Self> {
         match asks {
@@ -174,10 +166,6 @@ impl Pair for FromListener {
     /// The desktop's.
     type Registration = ();
 
-    fn given(_: &Self::Job) -> Given {
-        Given::Check
-    }
-
     fn ask(bench: &mut Bench<Self>, asks: ListenerAsks) -> Did<Self> {
         match asks {
             ListenerAsks::RegisterDesktop => {
@@ -228,68 +216,6 @@ impl Pair for FromListener {
                 Ok((number, outcome.map(|_| Results { steps: Vec::new() })))
             }
             other @ (Self::Event(_) | Self::Process(_) | Self::ProcessExited(_)) => Err(other),
-        }
-    }
-}
-
-/// An effect, which a test compares by its text: a message holds references,
-/// which cannot be compared.
-#[derive(Debug)]
-pub enum Did<M> {
-    /// A message went to Core.
-    Sent(M),
-    /// This worker started.
-    Started(u64),
-    /// This worker was given a job.
-    Gave(u64, Given),
-    /// This worker was ended.
-    Ended(u64),
-    /// This worker was abandoned to its call.
-    Abandoned(u64),
-    /// This process's exit is awaited.
-    Awaits(ProcessRun),
-    /// The desktop's registration was asked for.
-    RegistersDesktop,
-    /// This follow's registration was asked for.
-    Registers(u64),
-    /// This follow's registration was asked to end.
-    Unregisters(u64),
-    /// This many elements were given to the registration thread to release.
-    ReleasesOnRegistration(usize),
-    /// This was logged.
-    Logged(&'static str),
-    /// This defect was logged.
-    Defect(&'static str),
-}
-
-/// A job, as a test compares it.
-#[derive(Debug, PartialEq)]
-pub enum Given {
-    /// The steps of this request.
-    Steps(u64),
-    /// A look for this request's caret key.
-    Look(u64),
-    /// The calls for an event.
-    Check,
-    /// The opening of this follow.
-    Open(u64),
-    /// The release of this many objects the worker keeps, and of this many
-    /// elements the root kept.
-    Release(usize, usize),
-}
-
-impl<M: std::fmt::Debug> PartialEq for Did<M> {
-    fn eq(&self, other: &Self) -> bool {
-        text(self) == text(other)
-    }
-}
-
-impl Given {
-    fn of<M: Pair>(job: &Job<Element, M>) -> Self {
-        match job {
-            Job::Steps(run) => Self::Steps(run.number.0.get()),
-            Job::Own(own) => M::given(own),
-            Job::Release(ids, elements) => Self::Release(ids.len(), elements.len()),
         }
     }
 }
@@ -651,23 +577,5 @@ impl<M: Pair> Bench<M> {
     #[track_caller]
     pub fn no_misses(&self) {
         assert_eq!(self.server.borrow().misses(), []);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The bench's own check: a request answered twice fails its result,
-    /// since every request has one answer.
-    #[test]
-    #[should_panic(expected = "request 1 answered not once")]
-    fn a_request_answered_twice_fails_its_result() {
-        let world = include_str!("../tests/worlds/readers.jsonl");
-        let mut bench = Bench::<FromOutpost>::new(world).expect("the world loads");
-        let answer =
-            || FromOutpost::steps(request(1), Ending::Result(Results { steps: Vec::new() }));
-        bench.take(vec![Effect::Send(answer()), Effect::Send(answer())]);
-        let _ = bench.result(1);
     }
 }

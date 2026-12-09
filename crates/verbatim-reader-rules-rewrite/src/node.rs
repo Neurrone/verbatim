@@ -88,11 +88,221 @@ pub(crate) enum Parent<P: Platform> {
 /// The API a window's objects are read through: NVDA's
 /// `getPossibleAPIClasses` (`NVDAObjects/window/__init__.py` 84 to 121).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Api {
+pub(crate) enum Api {
     /// Plain calls to Windows alone.
     Plain,
     /// One of the two.
     Of(Backend),
+}
+
+/// The decision of a window's API before any call into its application
+/// ([`api_of`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ApiChoice {
+    /// Plain calls to Windows alone.
+    Plain,
+    /// One of the two.
+    Of(Backend),
+    /// Neither its class nor Core's verdict decides: a probe of its
+    /// provider does ([`probed`]).
+    Probe,
+}
+
+/// The API of `window`, in NVDA's order (`NVDAObjects/window/__init__.py`
+/// 84 to 121): a hung window's is plain; then its class decides,
+/// `by_class`; then Core's standing verdict on it among `verdicts`; and with
+/// neither, a probe of it.
+pub(crate) fn api_of(
+    window: WindowHandle,
+    hung: bool,
+    by_class: Option<Backend>,
+    verdicts: &[Verdict],
+) -> ApiChoice {
+    if hung {
+        return ApiChoice::Plain;
+    }
+    if let Some(backend) = by_class {
+        return ApiChoice::Of(backend);
+    }
+    let verdict = verdicts.iter().find(|verdict| verdict.window == window);
+    verdict.map_or(ApiChoice::Probe, |verdict| ApiChoice::Of(verdict.backend))
+}
+
+/// The API a probe decides, `None` for one that told nothing, which reads
+/// the window through MSAA, as one that found no provider does.
+pub(crate) fn probed(answer: Option<ProviderAnswer>) -> Backend {
+    answer.map_or(Backend::Msaa, ProviderAnswer::backend)
+}
+
+/// Whether NVDA uses the provider of a window of `class`
+/// (`UIAHandler/__init__.py` 1344 to 1361): a list view's only from Windows
+/// Forms, whose list views have no MSAA implementation.
+pub(crate) fn provider_used(class: &str) -> bool {
+    verbatim_model::class::normalize(class) != "SysListView32"
+        || class.starts_with("WindowsForms10.")
+}
+
+/// What a step into another window reaches ([`into_window`]), from an
+/// object `O`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Into<O> {
+    /// The window, read by plain calls.
+    Plain,
+    /// The object the step reached, in the window's API already.
+    Reached(O),
+    /// The window's own element.
+    Element,
+    /// Nothing: the listener's walk stops at a window read through MSAA.
+    Stop,
+    /// The window's client object, by the window's event ids.
+    Client,
+}
+
+/// What a step into a window of API `api` reaches, from `reached`, the
+/// object the step reached with the API it was read through, `None` for a
+/// step by window: that object when it is in the window's API already, else
+/// the window's own element, or its client object
+/// (`NVDAObjects/IAccessible/__init__.py` 564 to 578, which gives it the
+/// event ids it was made by). The listener's walk stops at a window read
+/// through MSAA (ADR 0003, "A UI Automation focus read").
+pub(crate) fn into_window<O>(
+    api: Api,
+    reached: Option<(Backend, O)>,
+    stops_at_msaa: bool,
+) -> Into<O> {
+    match (api, reached) {
+        (Api::Plain, _) => Into::Plain,
+        (Api::Of(Backend::Uia), Some((Backend::Uia, object)))
+        | (Api::Of(Backend::Msaa), Some((Backend::Msaa, object))) => Into::Reached(object),
+        (Api::Of(Backend::Uia), _) => Into::Element,
+        (Api::Of(Backend::Msaa), _) if stops_at_msaa => Into::Stop,
+        (Api::Of(Backend::Msaa), _) => Into::Client,
+    }
+}
+
+/// Whether a focus event's object's role is read for the list redirect:
+/// only a child 0's decides it ([`names_a_list`]).
+pub(crate) const fn list_role_read(ids: MsaaIds) -> bool {
+    ids.child == 0
+}
+
+/// Whether a focus event on `ids` may be about a list's focused child
+/// (`IAccessibleHandler/__init__.py` 740 to 742): one at child 0 whose role
+/// is a list, or a client object of a window whose class contains
+/// `SysListView32`. `role` is the object's, read when [`list_role_read`]
+/// says; `class` its window's, `None` for a window gone.
+pub(crate) fn names_a_list(ids: MsaaIds, role: Option<&Value>, class: Option<&str>) -> bool {
+    let list = list_role_read(ids) && role == Some(&Value::I4(ROLE_LIST));
+    let list_view =
+        ids.object == CLIENT && class.is_some_and(|class| class.contains("SysListView32"));
+    list || list_view
+}
+
+/// A list's focused object, as its `accFocus` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Focused {
+    /// The child id it is held at: an object of its own is held at child 0.
+    pub(crate) child: i32,
+    /// Its window, `None` when that read failed.
+    pub(crate) window: Option<WindowHandle>,
+}
+
+/// The child a focus event on a list is redirected to: the one the list's
+/// `accFocus` names, an integer child above 0 other than the event's, in the
+/// event's window (`IAccessibleHandler/__init__.py` 744 to 757). A focus
+/// that could not be read redirects nothing, as NVDA's bare `except` takes
+/// it.
+pub(crate) fn redirected(ids: MsaaIds, focused: Option<Focused>) -> Option<i32> {
+    let focused = focused?;
+    let here = focused.window == Some(ids.window);
+    (here && focused.child > 0 && focused.child != ids.child).then_some(focused.child)
+}
+
+/// What a walk up found one step above its last node, `N`: the facts
+/// [`walk_step`] decides by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Above<N> {
+    /// A node, in a window served by `process`, the desktop's or not.
+    Node {
+        node: N,
+        process: ServedBy,
+        desktop: bool,
+    },
+    /// Nothing: the top.
+    Top,
+    /// A window read through MSAA, at which the listener's walk stops,
+    /// served by `process`.
+    Msaa { at: WindowHandle, process: ServedBy },
+    /// A hung window, read by plain calls, served by `process`.
+    Plain { at: WindowHandle, process: ServedBy },
+}
+
+/// Whether a walk up takes the node above, or where it ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WalkStep<N> {
+    /// It takes this node, and goes on from it.
+    Take(N),
+    /// It ends here.
+    End(WalkEnd),
+}
+
+/// A walk up's next step, from a subject served by `from`, whose last node
+/// taken (the subject, before any) is in `window`, of top-level window
+/// `top`. NVDA's walk goes up every container to the top
+/// (`nvda/source/api.py` 109 to 147); the rewrite's ends at the desktop, at
+/// the edge of the subject's process, past which the window is the top or
+/// the chain goes on by plain windows, at a hung window, and for the
+/// listener's walk at a window read through MSAA, which the outpost goes on
+/// from (ADR 0003, "A UI Automation focus read").
+pub(crate) fn walk_step<N>(
+    from: ServedBy,
+    (window, top): (WindowHandle, WindowHandle),
+    above: Above<N>,
+) -> WalkStep<N> {
+    let (process, desktop) = match &above {
+        Above::Node {
+            process, desktop, ..
+        } => (*process, *desktop),
+        Above::Top => return WalkStep::End(WalkEnd::Top),
+        Above::Msaa { process, .. } | Above::Plain { process, .. } => (*process, false),
+    };
+    if desktop {
+        return WalkStep::End(WalkEnd::Top);
+    }
+    if process != from {
+        let end = if window == top {
+            WalkEnd::Top
+        } else {
+            WalkEnd::ProcessBoundary
+        };
+        return WalkStep::End(end);
+    }
+    match above {
+        Above::Node { node, .. } => WalkStep::Take(node),
+        Above::Msaa { at, .. } => WalkStep::End(WalkEnd::Msaa(at)),
+        Above::Plain { at, .. } => WalkStep::End(WalkEnd::PlainFrom(at)),
+        Above::Top => WalkStep::End(WalkEnd::Top),
+    }
+}
+
+/// Whether a walk that has taken `taken` nodes is at its `depth`. A depth
+/// past what a list can hold is never reached.
+pub(crate) fn depth_reached(taken: usize, depth: u32) -> bool {
+    taken >= usize::try_from(depth).unwrap_or(usize::MAX)
+}
+
+/// Where a walk ends whose read of the parent of its last node failed, `None`
+/// when it fails with the read: one that has taken a node, or whose last
+/// node is below its top-level window, goes on from `parent`, the parent
+/// window of the last node's window, as NVDA's chain goes on from the window
+/// when an object's parent cannot be read; with no parent window, the chain
+/// ends at its depth.
+pub(crate) fn after_failed_parent(
+    taken: usize,
+    (window, top): (WindowHandle, WindowHandle),
+    parent: Option<WindowHandle>,
+) -> Option<WalkEnd> {
+    (taken > 0 || window != top).then(|| parent.map_or(WalkEnd::DepthLimit, WalkEnd::ContinueFrom))
 }
 
 /// The view of the elements that are windows (NVDA's `windowTreeWalker`).
@@ -209,15 +419,12 @@ pub fn backend_by_class<P: Platform>(platform: &mut P, window: WindowHandle) -> 
     verbatim_model::class::by_class(&class, &root)
 }
 
-/// Whether a window's provider is one NVDA uses, asked of the window
-/// (`UIAHandler/__init__.py` 1344 to 1361): a list view's only from Windows
-/// Forms.
+/// Whether a window's provider is one NVDA uses ([`provider_used`]), by
+/// the window's class.
 fn usable<P: Platform>(platform: &mut P, window: WindowHandle) -> bool {
-    platform.window(window).is_some_and(|facts| {
-        let class = facts.class.as_str();
-        verbatim_model::class::normalize(class) != "SysListView32"
-            || class.starts_with("WindowsForms10.")
-    })
+    platform
+        .window(window)
+        .is_some_and(|facts| provider_used(&facts.class))
 }
 
 /// A provider probe of `window`, timed from its start: one call into its
@@ -316,29 +523,25 @@ impl<P: Platform> Finder<'_, P> {
         self.node(Object::Msaa(object))
     }
 
-    /// The focused child a focus event on a list is taken to be about: one
-    /// at child 0 whose role is a list, or a client of a window whose class
-    /// contains `SysListView32`, redirected to an integer child above 0
-    /// other than the event's (`IAccessibleHandler/__init__.py` 740 to
-    /// 758). A failed call redirects nothing, as NVDA's bare `except` takes
-    /// it.
+    /// The focused child a focus event on a list is taken to be about
+    /// ([`names_a_list`], [`redirected`]). A failed read is no role, and a
+    /// failed focus read redirects nothing.
     fn list_child(&mut self, ids: MsaaIds, object: &P::Object) -> Option<i32> {
-        let list = ids.child == 0
-            && self.platform.field(object, Field::Role).ok() == Some(Value::I4(ROLE_LIST));
-        let list_view = ids.object == CLIENT
-            && self
-                .platform
-                .window(ids.window)
-                .is_some_and(|facts| facts.class.contains("SysListView32"));
-        if !(list || list_view) {
+        let role = list_role_read(ids)
+            .then(|| self.platform.field(object, Field::Role).ok())
+            .flatten();
+        let class = self.platform.window(ids.window).map(|facts| facts.class);
+        if !names_a_list(ids, role.as_ref(), class.as_deref()) {
             return None;
         }
-        let focus = self.platform.object_focus(object).ok()??;
-        // A child by its id is held by the list's own object; an object of
-        // its own is held at child 0.
-        let child = self.platform.object_ids(&focus).held_child;
-        let same = self.platform.object_window(&focus).ok() == Some(ids.window);
-        (same && child > 0 && child != ids.child).then_some(child)
+        let focus = self.platform.object_focus(object).ok().flatten();
+        let focused = focus.map(|focus| Focused {
+            // A child by its id is held by the list's own object; an
+            // object of its own is held at child 0.
+            child: self.platform.object_ids(&focus).held_child,
+            window: self.platform.object_window(&focus).ok(),
+        });
+        redirected(ids, focused)
     }
 
     /// The program's focused element, by UI Automation. Only a UI
@@ -560,46 +763,37 @@ impl<P: Platform> Finder<'_, P> {
         if self.platform.desktop() == Some(window) {
             return Ok(Parent::Top);
         }
-        let object = match (self.api(window, crossing), reached) {
-            (Api::Plain, _) => return Ok(Parent::Plain(window)),
-            (Api::Of(Backend::Uia), Some(Object::Uia(element))) => Object::Uia(element),
-            (Api::Of(Backend::Msaa), Some(Object::Msaa(object))) => Object::Msaa(object),
-            (Api::Of(Backend::Uia), _) => Object::Uia(self.platform.window_element(window, cache)?),
-            (Api::Of(Backend::Msaa), _) if crossing.stops_at_msaa => {
-                return Ok(Parent::Msaa(window));
-            }
-            (Api::Of(Backend::Msaa), _) => {
-                let ids = MsaaIds {
-                    window,
-                    object: CLIENT,
-                    child: 0,
-                };
-                Object::Msaa(self.platform.object(ids)?)
-            }
+        let api = self.api(window, crossing);
+        let reached = reached.map(|object| match &object {
+            Object::Uia(_) => (Backend::Uia, object),
+            Object::Msaa(_) => (Backend::Msaa, object),
+        });
+        let object = match into_window(api, reached, crossing.stops_at_msaa) {
+            Into::Plain => return Ok(Parent::Plain(window)),
+            Into::Stop => return Ok(Parent::Msaa(window)),
+            Into::Reached(reached) => reached,
+            Into::Element => Object::Uia(self.platform.window_element(window, cache)?),
+            Into::Client => Object::Msaa(self.platform.object(client_ids(window))?),
         };
         Ok(Parent::Node(self.node_in(object, window)?))
     }
 
-    /// The API of `window`, in NVDA's order: a hung window's is plain; then
-    /// its class decides, then Core's standing verdict, then a probe, which
-    /// the walk keeps for Core to write.
+    /// The API of `window` ([`api_of`]), from its hung state and class,
+    /// read by local calls, and Core's verdicts; a probe it makes is kept
+    /// for Core to write.
     fn api(&mut self, window: WindowHandle, crossing: &mut Crossing<'_>) -> Api {
-        if self.platform.hung(window) {
-            return Api::Plain;
+        let hung = self.platform.hung(window);
+        let by_class = backend_by_class(self.platform, window);
+        match api_of(window, hung, by_class, crossing.verdicts) {
+            ApiChoice::Plain => Api::Plain,
+            ApiChoice::Of(backend) => Api::Of(backend),
+            ApiChoice::Probe => {
+                let probe = probe(self.platform, window).ok();
+                let backend = probed(probe.map(|probe| probe.answer));
+                crossing.probes.extend(probe);
+                Api::Of(backend)
+            }
         }
-        if let Some(backend) = backend_by_class(self.platform, window) {
-            return Api::Of(backend);
-        }
-        let verdicts = crossing.verdicts.iter();
-        if let Some(verdict) = verdicts.into_iter().find(|it| it.window == window) {
-            return Api::Of(verdict.backend);
-        }
-        // A probe that told nothing reads the window through MSAA, as one
-        // that found no provider.
-        let probe = probe(self.platform, window).ok();
-        let backend = probe.map_or(Backend::Msaa, |probe| probe.answer.backend());
-        crossing.probes.extend(probe);
-        Api::Of(backend)
     }
 
     /// A node's ancestors, nearest first, and where the walk ended: the
@@ -624,53 +818,49 @@ impl<P: Platform> Finder<'_, P> {
         loop {
             let last = above.last().unwrap_or(from);
             let (window, top) = (last.window.handle, last.window.top_level);
-            // A depth past what a list can hold is never reached.
-            if above.len() >= usize::try_from(depth).unwrap_or(usize::MAX) {
+            if depth_reached(above.len(), depth) {
                 return Ok((above, WalkEnd::PlainFrom(window)));
             }
             let last = last.clone();
             let next = match self.parent(&last, crossing, cache) {
                 Ok(next) => next,
-                // The chain goes on from the window above, as NVDA's does
-                // when its parent read fails.
-                Err(_) if !above.is_empty() || window != top => {
+                Err(error) => {
                     let parent = self.platform.ancestor(window, Ancestor::Parent);
-                    let end = parent.map_or(WalkEnd::DepthLimit, WalkEnd::ContinueFrom);
-                    return Ok((above, end));
-                }
-                Err(error) => return Err(error),
-            };
-            let (process, desktop) = match &next {
-                Parent::Node(next) => (next.window.process, next.window.desktop),
-                Parent::Top => return Ok((above, WalkEnd::Top)),
-                Parent::Msaa(at) | Parent::Plain(at) => {
-                    let facts = self.platform.window(*at);
-                    let process = facts.and_then(|facts| facts.process);
-                    (served(self.platform, self.reads, process), false)
+                    let end = after_failed_parent(above.len(), (window, top), parent);
+                    return end.map(|end| (above, end)).ok_or(error);
                 }
             };
-            if desktop {
-                return Ok((above, WalkEnd::Top));
-            }
-            if process != from.window.process {
-                let end = if window == top {
-                    WalkEnd::Top
-                } else {
-                    WalkEnd::ProcessBoundary
-                };
-                return Ok((above, end));
-            }
             let next = match next {
-                Parent::Node(next) => next,
-                Parent::Msaa(at) => return Ok((above, WalkEnd::Msaa(at))),
-                Parent::Plain(at) => return Ok((above, WalkEnd::PlainFrom(at))),
-                Parent::Top => return Ok((above, WalkEnd::Top)),
+                Parent::Node(node) => Above::Node {
+                    process: node.window.process,
+                    desktop: node.window.desktop,
+                    node,
+                },
+                Parent::Top => Above::Top,
+                Parent::Msaa(at) => Above::Msaa {
+                    at,
+                    process: self.served_at(at),
+                },
+                Parent::Plain(at) => Above::Plain {
+                    at,
+                    process: self.served_at(at),
+                },
+            };
+            let next = match walk_step(from.window.process, (window, top), next) {
+                WalkStep::Take(next) => next,
+                WalkStep::End(end) => return Ok((above, end)),
             };
             if let Some(met) = self.met(&next, &mut until)? {
                 return Ok((above, WalkEnd::Met(met)));
             }
             above.push(next);
         }
+    }
+
+    /// The process that serves a window, as a message names it.
+    fn served_at(&mut self, window: WindowHandle) -> ServedBy {
+        let process = self.platform.window(window).and_then(|facts| facts.process);
+        served(self.platform, self.reads, process)
     }
 
     /// A walk's `until`, each kept node taken from the arena once before
@@ -812,99 +1002,288 @@ mod tests {
     }
 }
 
-/// The API of a window crossed, in NVDA's order, over a world written
-/// here.
+/// The decisions a walk and a focus event's read make, fed their facts.
 #[cfg(test)]
-#[cfg(feature = "world")]
-mod api_tests {
-    use std::cell::RefCell;
-    use std::rc::Rc;
+mod decision_tests {
+    use verbatim_model::peer::batch::{Verdict, WalkEnd};
+    use verbatim_model::peer::{ProcessKey, ProcessRun, ServedBy};
+    use verbatim_model::request::{MsaaIds, ProviderAnswer};
+    use verbatim_model::{Backend, Pid, WindowHandle};
 
-    use verbatim_model::peer::batch::Verdict;
-    use verbatim_model::{Backend, WindowHandle};
-    use verbatim_world::{Server, World};
+    use super::{
+        Above, Api, ApiChoice, Focused, Into, WalkStep, after_failed_parent, api_of, depth_reached,
+        into_window, names_a_list, probed, provider_used, redirected, walk_step,
+    };
+    use crate::platform::Value;
 
-    use super::{Api, Crossing, Finder};
-    use crate::arena::{Arena, Names};
-    use crate::crew::WorkerId;
-    use crate::world::{WorldMayBlock, WorldPlatform};
-
-    /// A File Explorer window under the desktop, holding a bridge window,
-    /// whose class says UI Automation, and two windows whose class decides
-    /// nothing: a text box with no provider, and a hung window with one.
-    const WORLD: &str = r##"{"header":{"format":4,"windows_build":26100,"display_version":"24H2","revision":1,"uia_core":"10.0.26100.1","recorder":"by hand","clock_frequency":10000000,"dpi":96,"monitors":[[0,0,1920,1080]],"keyboard_layout":"00000809","sticky_keys":false,"locale":"en-GB","time_format":"HH:mm","date_format":"dd/MM/yyyy","custom_properties":{},"custom_annotations":{}}}
-{"process":{"t":0,"pid":7000,"created":1,"image":"explorer.exe","identity":"explorer","event":"start","helper":"absent","product":null,"version":null,"architecture":"x64"}}
-{"desktop":{"t":0,"input_desktop":"Default","locked":false}}
-{"window":{"t":0,"hwnd":10,"class":"#32769","text":"","style":2516582400,"exstyle":0,"control_id":0,"parent":null,"owner":null,"pid":600,"tid":604,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
-{"window":{"t":0,"hwnd":20,"class":"CabinetWClass","text":"","style":349110272,"exstyle":0,"control_id":0,"parent":10,"owner":null,"pid":7000,"tid":7004,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
-{"window":{"t":0,"hwnd":21,"class":"Microsoft.UI.Content.DesktopChildSiteBridge","text":"","style":1442840576,"exstyle":0,"control_id":0,"parent":20,"owner":null,"pid":7000,"tid":7004,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
-{"window":{"t":0,"hwnd":22,"class":"TextBox","text":"","style":1442840576,"exstyle":0,"control_id":0,"parent":20,"owner":null,"pid":7000,"tid":7004,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":false,"ghost":null}}
-{"window":{"t":0,"hwnd":23,"class":"TextBox","text":"","style":1442840576,"exstyle":0,"control_id":0,"parent":20,"owner":null,"pid":7000,"tid":7004,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":true,"uia_server_side":true,"ghost":null}}
-"##;
-
-    /// The bridge window, whose class says UI Automation and which has no
-    /// provider.
-    const BRIDGE: WindowHandle = WindowHandle(21);
-
-    /// The text box window, whose class decides nothing and which has no
-    /// provider.
-    const TEXT_BOX: WindowHandle = WindowHandle(22);
-
-    /// The hung window, whose class decides nothing and which has a
-    /// provider.
-    const HUNG: WindowHandle = WindowHandle(23);
-
-    /// The API `window` is read through, with `verdicts` sent, and the
-    /// windows probed.
-    fn api(window: WindowHandle, verdicts: &[Verdict]) -> (Api, Vec<WindowHandle>) {
-        let world = World::load(WORLD).expect("the world loads");
-        let mut platform = WorldPlatform::new(Rc::new(RefCell::new(Server::new(world))));
-        let (arena, names) = (Arena::new(WorkerId::mint(1), WorldMayBlock), Names::new());
-        let mut finder = Finder {
-            platform: &mut platform,
-            reads: &mut super::AnswerPrograms::default(),
-            arena: &arena,
-            names: &names,
-        };
-        let mut crossing = Crossing {
-            verdicts,
-            stops_at_msaa: false,
-            probes: Vec::new(),
-        };
-        let api = finder.api(window, &mut crossing);
-        let probed = crossing.probes.iter().map(|probe| probe.window);
-        (api, probed.collect())
-    }
+    const WINDOW: WindowHandle = WindowHandle(22);
+    const OTHER: WindowHandle = WindowHandle(23);
 
     const fn verdict(window: WindowHandle, backend: Backend) -> Verdict {
         Verdict { window, backend }
     }
 
-    /// A window's class decides before Core's verdict on it, and with no
-    /// probe (`NVDAObjects/window/__init__.py` 84 to 121).
+    /// A hung window is read by plain calls whatever its class or Core's
+    /// verdict says, and is not probed: NVDA returns before any API class
+    /// once `isHungAppWindow` is true (`nvda/source/NVDAObjects/window/__init__.py`
+    /// 97 to 98).
+    #[test]
+    fn a_hung_window_is_read_plain_whatever_else_is_known() {
+        let sent = [verdict(WINDOW, Backend::Uia)];
+        assert_eq!(
+            api_of(WINDOW, true, Some(Backend::Uia), &sent),
+            ApiChoice::Plain
+        );
+        assert_eq!(api_of(WINDOW, true, None, &[]), ApiChoice::Plain);
+    }
+
+    /// A window's class decides before Core's verdict on it: NVDA's
+    /// `isUIAWindow` judges the class lists before its cached answer and
+    /// its probe (`nvda/source/NVDAObjects/window/__init__.py` 113 to 116,
+    /// `nvda/source/UIAHandler/__init__.py` 1344 to 1361).
     #[test]
     fn a_windows_class_decides_before_a_verdict() {
-        let sent = [verdict(BRIDGE, Backend::Msaa)];
-        assert_eq!(api(BRIDGE, &sent), (Api::Of(Backend::Uia), Vec::new()));
+        let sent = [verdict(WINDOW, Backend::Msaa)];
+        let by_class = Some(Backend::Uia);
+        assert_eq!(
+            api_of(WINDOW, false, by_class, &sent),
+            ApiChoice::Of(Backend::Uia)
+        );
     }
 
-    /// Core's verdict on a window its class decides nothing for decides
-    /// with no probe; with none sent, the window is probed, and one with no
-    /// provider is read through MSAA (`NVDAObjects/window/__init__.py` 84
-    /// to 121).
+    /// Core's verdict on the window decides when its class does not; a
+    /// verdict on another window decides nothing, and with none the window
+    /// is probed, as NVDA asks `UiaHasServerSideProvider` when its cache has
+    /// no answer (`nvda/source/UIAHandler/__init__.py` 1344 to 1361).
     #[test]
-    fn a_verdict_decides_before_a_probe_and_with_none_the_window_is_probed() {
-        let sent = [verdict(TEXT_BOX, Backend::Uia)];
-        assert_eq!(api(TEXT_BOX, &sent), (Api::Of(Backend::Uia), Vec::new()));
-        assert_eq!(api(TEXT_BOX, &[]), (Api::Of(Backend::Msaa), vec![TEXT_BOX]));
+    fn a_verdict_on_the_window_decides_before_a_probe() {
+        let sent = [verdict(OTHER, Backend::Msaa), verdict(WINDOW, Backend::Uia)];
+        assert_eq!(
+            api_of(WINDOW, false, None, &sent),
+            ApiChoice::Of(Backend::Uia)
+        );
+        let elsewhere = [verdict(OTHER, Backend::Uia)];
+        assert_eq!(api_of(WINDOW, false, None, &elsewhere), ApiChoice::Probe);
+        assert_eq!(api_of(WINDOW, false, None, &[]), ApiChoice::Probe);
     }
 
-    /// A hung window is read only by plain calls, whatever is sent, and is
-    /// not probed (`NVDAObjects/window/__init__.py` 84 to 121).
+    /// A probe that found a provider reads the window through UI
+    /// Automation; one that found none, timed out, failed or told nothing
+    /// reads it through MSAA, as NVDA's helper answers "no provider" on a
+    /// cancelled or failed call (`docs/parity/backends.md`, "The UIA
+    /// provider probe").
     #[test]
-    fn a_hung_window_is_read_plain_and_never_probed() {
-        let sent = [verdict(HUNG, Backend::Uia)];
-        assert_eq!(api(HUNG, &sent), (Api::Plain, Vec::new()));
-        assert_eq!(api(HUNG, &[]), (Api::Plain, Vec::new()));
+    fn a_probe_decides_ui_automation_only_for_a_provider() {
+        assert_eq!(probed(Some(ProviderAnswer::Provider)), Backend::Uia);
+        for answer in [
+            Some(ProviderAnswer::NoProvider),
+            Some(ProviderAnswer::TimedOut),
+            Some(ProviderAnswer::Failed),
+            None,
+        ] {
+            assert_eq!(probed(answer), Backend::Msaa, "{answer:?}");
+        }
+    }
+
+    /// A list view's provider is used only from Windows Forms, whose list
+    /// views have no MSAA implementation
+    /// (`nvda/source/UIAHandler/__init__.py` 1349 to 1359); any other
+    /// class's provider is used.
+    #[test]
+    fn a_list_views_provider_is_used_only_from_windows_forms() {
+        assert!(!provider_used("SysListView32"));
+        assert!(provider_used("WindowsForms10.SysListView32.app.0.1"));
+        assert!(provider_used("RichEditD2DPT"));
+    }
+
+    /// A step into a window keeps the object it reached when that is in the
+    /// window's API, and otherwise takes the window's own element or its
+    /// client object (`nvda/source/NVDAObjects/IAccessible/__init__.py`
+    /// 564 to 578); a hung window is read plain, and the listener's walk
+    /// stops at a window read through MSAA (ADR 0003, "A UI Automation
+    /// focus read").
+    #[test]
+    fn a_step_into_a_window_reaches_its_apis_object() {
+        let uia = Api::Of(Backend::Uia);
+        let msaa = Api::Of(Backend::Msaa);
+        let cases = [
+            (Api::Plain, Some((Backend::Uia, 1)), false, Into::Plain),
+            (uia, Some((Backend::Uia, 1)), false, Into::Reached(1)),
+            (msaa, Some((Backend::Msaa, 1)), true, Into::Reached(1)),
+            (uia, Some((Backend::Msaa, 1)), false, Into::Element),
+            (uia, None, true, Into::Element),
+            (msaa, Some((Backend::Uia, 1)), false, Into::Client),
+            (msaa, None, false, Into::Client),
+            (msaa, Some((Backend::Uia, 1)), true, Into::Stop),
+            (msaa, None, true, Into::Stop),
+        ];
+        for (api, reached, stops, into) in cases {
+            assert_eq!(
+                into_window(api, reached, stops),
+                into,
+                "{api:?} {reached:?} {stops}"
+            );
+        }
+    }
+
+    const fn ids(object: i32, child: i32) -> MsaaIds {
+        MsaaIds {
+            window: WINDOW,
+            object,
+            child,
+        }
+    }
+
+    /// `ROLE_SYSTEM_LIST`.
+    const LIST: Value = Value::I4(33);
+
+    /// A focus event at child 0 of an object whose role is a list, or on
+    /// the client object of a window whose class holds `SysListView32`, may
+    /// be about its focused child; any other may not
+    /// (`nvda/source/IAccessibleHandler/__init__.py` 741 to 743).
+    #[test]
+    fn a_focus_on_a_list_or_a_list_views_client_may_be_redirected() {
+        let cases = [
+            (ids(-4, 0), Some(&LIST), Some("Static"), true),
+            (ids(3, 0), Some(&LIST), None, true),
+            // The role is not a list's, or is of a child.
+            (ids(3, 0), Some(&Value::I4(34)), Some("Static"), false),
+            (ids(3, 0), None, Some("Static"), false),
+            (ids(3, 2), Some(&LIST), Some("Static"), false),
+            // A list view's client, at any child.
+            (ids(-4, 2), None, Some("SysListView32"), true),
+            (
+                ids(-4, 0),
+                None,
+                Some("WindowsForms10.SysListView32.app"),
+                true,
+            ),
+            // A list view's object other than its client.
+            (ids(0, 0), None, Some("SysListView32"), false),
+            (ids(-4, 0), None, None, false),
+        ];
+        for (ids, role, class, list) in cases {
+            assert_eq!(
+                names_a_list(ids, role, class),
+                list,
+                "{ids:?} {role:?} {class:?}"
+            );
+        }
+    }
+
+    /// A list's focus redirects the event to an integer child above 0
+    /// other than the event's, as NVDA builds its `realObj`; an object of
+    /// its own (child 0), the event's own child, a focus in another window
+    /// or one that could not be read redirect nothing
+    /// (`nvda/source/IAccessibleHandler/__init__.py` 744 to 757).
+    #[test]
+    fn a_lists_focused_child_redirects_the_event() {
+        let focused = |child, window| Some(Focused { child, window });
+        let here = Some(WINDOW);
+        assert_eq!(redirected(ids(-4, 0), focused(1, here)), Some(1));
+        assert_eq!(redirected(ids(-4, 2), focused(1, here)), Some(1));
+        assert_eq!(redirected(ids(-4, 0), focused(0, here)), None);
+        assert_eq!(redirected(ids(-4, 1), focused(1, here)), None);
+        assert_eq!(redirected(ids(-4, 0), focused(1, Some(OTHER))), None);
+        assert_eq!(redirected(ids(-4, 0), focused(1, None)), None);
+        assert_eq!(redirected(ids(-4, 0), None), None);
+    }
+
+    const NOTEPAD: ServedBy = ServedBy::Process(ProcessKey::Run(ProcessRun {
+        pid: Pid(8120),
+        created: 1,
+    }));
+    const HOST: ServedBy = ServedBy::Process(ProcessKey::Run(ProcessRun {
+        pid: Pid(7000),
+        created: 1,
+    }));
+    const TOP: WindowHandle = WindowHandle(30);
+    const CHILD: WindowHandle = WindowHandle(31);
+
+    const fn node(process: ServedBy, desktop: bool) -> Above<&'static str> {
+        Above::Node {
+            node: "above",
+            process,
+            desktop,
+        }
+    }
+
+    /// A walk takes each container of its own process, as NVDA's walk up
+    /// the focus's containers does (`nvda/source/api.py` 109 to 147), and
+    /// ends at the top and at the desktop, which NVDA reaches as its last
+    /// container.
+    #[test]
+    fn a_walk_takes_its_processs_containers_to_the_top() {
+        let step = |above| walk_step(NOTEPAD, (CHILD, TOP), above);
+        assert_eq!(step(node(NOTEPAD, false)), WalkStep::Take("above"));
+        assert_eq!(step(node(NOTEPAD, true)), WalkStep::End(WalkEnd::Top));
+        assert_eq!(step(node(HOST, true)), WalkStep::End(WalkEnd::Top));
+        assert_eq!(step(Above::Top), WalkStep::End(WalkEnd::Top));
+    }
+
+    /// A walk ends at the edge of its subject's process: past a top-level
+    /// window the top, and below one a boundary the chain goes on from by
+    /// plain windows (ADR 0003, "A UI Automation focus read"); a node of
+    /// another process is not taken.
+    #[test]
+    fn a_walk_ends_at_the_edge_of_its_process() {
+        let from_top = walk_step(NOTEPAD, (TOP, TOP), node(HOST, false));
+        assert_eq!(from_top, WalkStep::End(WalkEnd::Top));
+        let from_child = walk_step(NOTEPAD, (CHILD, TOP), node(HOST, false));
+        assert_eq!(from_child, WalkStep::End(WalkEnd::ProcessBoundary));
+        let unread = walk_step(NOTEPAD, (CHILD, TOP), node(ServedBy::Unreadable, false));
+        assert_eq!(unread, WalkStep::End(WalkEnd::ProcessBoundary));
+        let plain = Above::Plain {
+            at: OTHER,
+            process: HOST,
+        };
+        let crossed = walk_step(NOTEPAD, (CHILD, TOP), plain);
+        assert_eq!(crossed, WalkStep::<&str>::End(WalkEnd::ProcessBoundary));
+    }
+
+    /// Within its process, a walk ends at a hung window, which the chain
+    /// goes on from by plain calls, as NVDA reads a hung window as a plain
+    /// window (`nvda/source/NVDAObjects/window/__init__.py` 97 to 98), and
+    /// the listener's at a window read through MSAA, which the outpost goes
+    /// on from (ADR 0003, "A UI Automation focus read").
+    #[test]
+    fn a_walk_ends_at_a_hung_window_and_the_listeners_at_an_msaa_one() {
+        let plain = Above::Plain {
+            at: OTHER,
+            process: NOTEPAD,
+        };
+        let hung = walk_step(NOTEPAD, (CHILD, TOP), plain);
+        assert_eq!(hung, WalkStep::<&str>::End(WalkEnd::PlainFrom(OTHER)));
+        let msaa = Above::Msaa {
+            at: OTHER,
+            process: NOTEPAD,
+        };
+        let stopped = walk_step(NOTEPAD, (CHILD, TOP), msaa);
+        assert_eq!(stopped, WalkStep::<&str>::End(WalkEnd::Msaa(OTHER)));
+    }
+
+    /// A walk is at its depth once it has taken that many nodes.
+    #[test]
+    fn a_walk_is_at_its_depth_once_it_has_taken_as_many() {
+        assert!(!depth_reached(7, 8));
+        assert!(depth_reached(8, 8));
+        assert!(depth_reached(0, 0));
+    }
+
+    /// A parent that cannot be read ends the walk where the chain goes on
+    /// from the window above, as NVDA's goes on from a window when an
+    /// object's parent fails, unless the subject itself is at its top-level
+    /// window with nothing taken, when the read's failure is the walk's.
+    #[test]
+    fn a_failed_parent_read_goes_on_from_the_window_above() {
+        let above = Some(TOP);
+        let on = Some(WalkEnd::ContinueFrom(TOP));
+        assert_eq!(after_failed_parent(0, (CHILD, TOP), above), on);
+        assert_eq!(after_failed_parent(1, (TOP, TOP), above), on);
+        assert_eq!(
+            after_failed_parent(1, (CHILD, TOP), None),
+            Some(WalkEnd::DepthLimit)
+        );
+        assert_eq!(after_failed_parent(0, (TOP, TOP), above), None);
     }
 }
