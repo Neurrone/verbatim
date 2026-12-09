@@ -84,6 +84,10 @@ const OPEN: &[(&str, &[&str])] = &[
     // thread and the exit waits' callbacks, post to Core's thread
     // (Claude, 2026-12-08).
     ("shell.rs", &["FromChild", "Item", "ToCore"]),
+    // What a wait of Core's shell brings, and why Core's loop stopped, pass
+    // from the loop to the shell and to Core's end, which ends the process
+    // by it (Claude, 2026-12-09).
+    ("lib.rs", &["Taken", "Ended"]),
     // A program's integrity level is an input the shell steps as it opens
     // the program (Claude, 2026-12-08).
     // What Core sends a child passes to the shell in `Effect::Send`
