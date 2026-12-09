@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use verbatim_model::peer::Identity;
 use verbatim_model::{
-    Message, Phrase, Role, SegmentContent, SpeechMark, State, UtteranceId, UtteranceSegment,
+    CallerUtteranceId, Message, Phrase, Role, SegmentContent, SpeechMark, State, UtteranceId,
+    UtteranceSegment,
 };
 
 use crate::core::NotSend;
@@ -242,16 +243,19 @@ enum Sent {
 /// for marks, until their ticket is dropped.
 #[derive(Debug, Default)]
 pub(crate) struct Utterances {
-    last: u64,
+    last: Option<CallerUtteranceId>,
     sent: BTreeMap<UtteranceId, Sent>,
     _not_send: NotSend,
 }
 
 impl Utterances {
     /// A new utterance.
-    pub(super) fn mint(&mut self) -> UtteranceId {
-        self.last = self.last.saturating_add(1);
-        UtteranceId(self.last)
+    pub(super) fn mint(&mut self) -> CallerUtteranceId {
+        let next = self
+            .last
+            .map_or(CallerUtteranceId::FIRST, CallerUtteranceId::next);
+        self.last = Some(next);
+        next
     }
 
     /// Awaits the marks of `utterance`.

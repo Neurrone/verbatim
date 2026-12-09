@@ -612,6 +612,7 @@ impl Replay {
                 return self.message(to, message, window);
             }
             Effect::Say(utterance, latest_key, speech) => {
+                let utterance = utterance.id();
                 let segments = speech.segments();
                 let spoken = self.speaker.say(self.now, utterance, latest_key, segments);
                 let Spoken { words, cut, miss } = spoken.unwrap_or_else(|why| self.stop(why));

@@ -28,9 +28,9 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use verbatim_audio::{MixerBuilder, PcmFormat, PlaybackEvent, SpeechLane};
 use verbatim_model::{
-    FocusNow, FocusValidity, KeySeq, NodeId, ObjectKey, Role, SegmentContent, SpeechMark,
-    SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding, UtteranceId,
-    UtteranceSegment,
+    CallerUtteranceId, FocusNow, FocusValidity, KeySeq, NodeId, ObjectKey, Role, SegmentContent,
+    SpeechMark, SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceEnding,
+    UtteranceId, UtteranceSegment,
 };
 use verbatim_speech::{
     ActiveTheme, IndexMark, SettingDescriptor, SettingId, SettingValue, SettingsAnswer,
@@ -1070,7 +1070,8 @@ fn expired_focus_speech_is_dropped_with_what_came_before_it() {
 #[test]
 fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
     let harness = control_manager();
-    let (playing, stale, kept) = (UtteranceId(1), UtteranceId(2), UtteranceId(3));
+    let playing = CallerUtteranceId::FIRST;
+    let (stale, kept) = (playing.next(), playing.next().next());
     let key = KeySeq::new(1);
     harness
         .manager
@@ -1086,23 +1087,27 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
     harness
         .manager
         .control()
-        .drop_utterances(vec![stale, UtteranceId(99)]);
+        .drop_utterances(vec![stale.id(), UtteranceId(99)]);
     harness.finish.send(()).unwrap();
     assert_eq!(recv_started(&harness.started), "kept");
     // Its ending first, so that nothing but the named one is handed on.
-    harness.recorder.endings_through(playing);
-    harness.manager.control().drop_utterances(vec![kept]);
+    harness.recorder.endings_through(playing.id());
+    harness.manager.control().drop_utterances(vec![kept.id()]);
 
     let own = harness.manager.speak(&harness.token, queued("own"));
-    assert!(own.0 >= 1 << 63, "the manager's own ids are apart: {own:?}");
+    assert_eq!(
+        own.caller(),
+        None,
+        "the manager's own ids are apart: {own:?}"
+    );
     assert_eq!(recv_started(&harness.started), "own");
     harness.finish.send(()).unwrap();
     assert_eq!(
         harness.endings_before_a_marker(),
         vec![
-            (playing, UtteranceEnding::Completed),
-            (stale, UtteranceEnding::Cancelled),
-            (kept, UtteranceEnding::Cancelled),
+            (playing.id(), UtteranceEnding::Completed),
+            (stale.id(), UtteranceEnding::Cancelled),
+            (kept.id(), UtteranceEnding::Cancelled),
             (own, UtteranceEnding::Completed),
         ]
     );

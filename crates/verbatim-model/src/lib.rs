@@ -72,9 +72,9 @@ pub use settings::{
 };
 pub use shell::{ShellCandidate, ShellCandidates, ShellItem, ShellItemKind};
 pub use speech::{
-    FocusNow, FocusValidity, Message, Phrase, SegmentContent, SelectionText, SpeechMark,
-    SpeechPriority, TextFormat, Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
-    UtteranceSource,
+    CallerUtteranceId, FocusNow, FocusValidity, Message, Phrase, SegmentContent, SelectionText,
+    SpeechMark, SpeechPriority, TextFormat, Utterance, UtteranceEnding, UtteranceId,
+    UtteranceSegment, UtteranceSource,
 };
 pub use terminal::{
     TerminalColourRun, TerminalMatch, TerminalScope, TerminalSnapshot, TerminalText, screen_rows,
