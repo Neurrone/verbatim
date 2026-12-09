@@ -22,6 +22,16 @@ Public API:
   and names `VK_CLEAR` instead; `numpadminus`, `numpadplus`,
   `numpaddivide`, `numpadmultiply`, and `period` are ordinary untwinned
   keys.
+- `FromHook` and `HookedKey` (`hooked`) — what the keyboard hook tells the
+  rewrite's Core, in the order it decided keys: `Key(HookedKey)`, a key
+  transition with its number, its time, its event and the machine's
+  `Decision`, made only by `HookedKey::for_core` and only for a key Core
+  takes something from (a press that does something to speech or is not
+  the Verbatim modifier swallowed alone, `reaches_core()`; a transition
+  deferred behind a held key; or a gesture with a mask), and
+  `Handled(n)`, a harness's numbered stroke decided. Core turns a
+  `HookedKey` into its inputs (`verbatim_core_rewrite::hooked`), which
+  replay shares.
 - `DecisionConfig`, `DecisionMachine`, `KeyInput`, `KeySource`,
   `HoldPermit`, `Decision`, `Act`, `Verdict`, `PressReport`, `RaisedGesture`,
   `EmittedGesture` — the pure state machine, which owns its `GestureMap`,
@@ -60,11 +70,14 @@ Public API:
   gesture or typing. `alt_down()` says whether either Alt key is down, as
   the transitions decided left it, which the hook reports to Core.
   `passed_on(place)` takes the line of keys held back up to a
-  key Core passed on, and changes nothing else; `desktop_switched(alts_down)`
-  forgets every key down, the modifiers among them, and the line, after a
-  switch away from the user's input desktop whose releases never came,
-  keeping down only the Alt keys the caller reads as physically down, as
-  NVDA judges the task switcher by the keyboard's physical Alt; `has_outstanding()` and
+  key Core passed on, and changes nothing else; `desktop(switches,
+  alts_down)` takes Core's count of desktop switches it has handled and
+  keeps it: at a count other than the last taken, it forgets every key
+  down, the modifiers among them, and the line, after a switch away from
+  the user's input desktop whose releases never came, keeping down only
+  the Alt keys `alts_down` reads as physically down, as NVDA judges the
+  task switcher by the keyboard's physical Alt, the count and the
+  forgetting one step; `has_outstanding()` and
   `deferred_transitions()` read the line, for the hook's permit and its
   translation of typed text. The config's `interrupt_for_characters` and
   `interrupt_for_enter` are NVDA's two speech interrupt settings, both on

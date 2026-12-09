@@ -156,7 +156,8 @@ impl Typing {
         if self.composes(window, view) {
             return None;
         }
-        let layout = foreground_layout(window, view);
+        // With no thread to read a layout from, the key types nothing.
+        let layout = foreground_layout(window, view)?;
         let state = modifiers.key_state();
         let mut buffer = [0u16; 8];
         // SAFETY: the key state and the output buffer are locals of the
@@ -189,8 +190,9 @@ impl Typing {
     /// `window` (Core's `view` naming a console host's own thread): the
     /// hook then translates nothing and holds no Enter.
     pub(crate) fn composes(&self, window: HWND, view: Option<HookForeground>) -> bool {
-        let layout = foreground_layout(window, view);
-        is_input_method(layout) || is_text_service(self.active_keyboard_profile(), layout)
+        foreground_layout(window, view).is_some_and(|layout| {
+            is_input_method(layout) || is_text_service(self.active_keyboard_profile(), layout)
+        })
     }
 
     /// What one `VK_PACKET` key's UTF-16 unit types.
@@ -344,15 +346,14 @@ impl Modifiers {
 /// The keyboard layout of the thread that owns the foreground window
 /// `foreground`, the thread a key goes to: for a console host window, the
 /// console host's own thread, as Core's view of the foreground names it
-/// ([`keyboard_thread`]).
-fn foreground_layout(foreground: HWND, view: Option<HookForeground>) -> HKL {
-    // A null window or a thread id of zero yields the calling thread's
-    // layout, a harmless fallback.
+/// ([`keyboard_thread`]). `None` for no window, or one whose thread
+/// cannot be read: thread 0 would read the hook thread's own layout.
+fn foreground_layout(foreground: HWND, view: Option<HookForeground>) -> Option<HKL> {
     let thread = keyboard_thread(window_handle(foreground), view)
         // SAFETY: tolerates any handle, answering 0 for a null one.
         .unwrap_or_else(|| unsafe { GetWindowThreadProcessId(foreground, None) });
     // SAFETY: a local read of a thread's layout.
-    unsafe { GetKeyboardLayout(thread) }
+    (thread != 0).then(|| unsafe { GetKeyboardLayout(thread) })
 }
 
 /// The thread whose layout translates the keys typed into `foreground`

@@ -589,6 +589,16 @@ The keyboard hook asks Core two things as a key is pressed.
 caret keys. `commands::resolve` says what the press comes to, which
 `Input::Pressed` carries (section "Commands").
 
+`hooked(core, key, command)` is what a key the hook decided comes to in
+Core's inputs, made on Core's thread as the key is taken, against the
+records stepped so far: its `Input::Pressed` when it reaches Core, its
+gesture resolved by `command` (`commands::resolve` in the shell) or, with
+none named, as passing for the Verbatim modifier swallowed alone and
+`commands::unmapped(vk)` otherwise; then its `Input::Deferred`
+transition, or its mask's two, the unknown key pressed and released.
+Core's shell and the scenario replay both call it, so the two judge a key
+by one rule.
+
 `Cx::press(chord)` has the program sent a chord, as NVDA's `gesture.send()` of a
 gesture it made: the job's own key first, if the hook still holds it, then the
 chord as `Effect::Press`, ahead of every key held behind it. It fails with

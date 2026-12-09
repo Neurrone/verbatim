@@ -1,14 +1,13 @@
 //! What the keyboard hook does with each recorded key.
 
-use verbatim_core_rewrite::commands::{self, Refused, Resolved};
+use verbatim_core_rewrite::Core;
+use verbatim_core_rewrite::commands::{self, Resolved};
 use verbatim_core_rewrite::features;
-use verbatim_core_rewrite::{Core, Input, KeySpeech, Press};
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, HoldPermit, KeyEvent, KeyInput, KeySource, KeySpeechEffect,
-    KeyboardLayout, Tables, Verdict,
+    DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource,
+    KeySpeechEffect, KeyboardLayout, Tables, Verdict,
 };
-use verbatim_model::peer::Time;
-use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
+use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{FocusTextKind, GestureId, GestureParseError, KeySeq};
 use verbatim_world::Deed;
 use verbatim_world::format::Key;
@@ -31,20 +30,6 @@ impl Default for Keyboard {
             focus_text: features::focus_text,
             command: commands::resolve,
         }
-    }
-}
-
-/// What a press of the key `vk` comes to, named `gesture` by the hook if it
-/// names one, as `command` resolves it.
-fn resolve(
-    core: &Core,
-    command: fn(&Core, &GestureId) -> Resolved,
-    gesture: Option<&GestureId>,
-    vk: u16,
-) -> Resolved {
-    match gesture {
-        Some(gesture) => command(core, gesture),
-        None => Resolved::Refused(commands::unmapped(vk)),
     }
 }
 
@@ -82,60 +67,29 @@ impl Replay {
         if event.pressed {
             self.last_key = KeySeq::after(self.last_key);
         }
-        let speech = match decision.speech {
-            Some(KeySpeechEffect::Cancel) => {
-                self.cancel(self.last_key);
-                KeySpeech::Cancels
-            }
+        match decision.speech {
+            Some(KeySpeechEffect::Cancel) => self.cancel(self.last_key),
             // The replay does not pause speech, so a recording that does
             // stops here.
             Some(pause @ KeySpeechEffect::TogglePause) => self.stop(pause),
-            None => KeySpeech::Untouched,
-        };
-        let stroke = |sequence| Stroke {
-            vk: event.vk,
-            scan_code: event.scan_code,
-            extended: event.extended,
-            sequence,
-        };
-        let verdict = decision.verdict();
-        let gesture = decision.emitted().or(decision.observed());
-        // Every press that does something to speech reaches Core, so that
-        // say-all stops at its cut: a swallowed one with no gesture, the
-        // Verbatim modifier's own, runs nothing.
-        let swallowed = verdict == Verdict::Swallow && gesture.is_none();
-        if event.pressed && (!swallowed || decision.speech.is_some()) {
-            let held = match verdict {
-                // Its modifiers are down already.
-                Verdict::Hold(place) => Some(HeldStroke {
-                    stroke: stroke(place),
-                    modifiers: Vec::new(),
-                }),
-                Verdict::Pass | Verdict::Swallow | Verdict::Defer(_) => None,
-            };
-            let press = Press::new(
-                self.last_key,
-                held,
-                Time(self.now.0),
-                speech,
-                decision.modifier,
-            );
-            let command = self.keyboard.command;
-            let gesture = gesture.map(|raised| &raised.gesture);
-            let resolved = if swallowed {
-                Resolved::Refused(Refused::Passes)
-            } else {
-                resolve(&self.reducer.core(), command, gesture, event.vk)
-            };
-            self.core(Input::Pressed(press, resolved));
+            None => {}
         }
-        match verdict {
-            Verdict::Pass => self.pass(stroke(0), event.pressed),
-            Verdict::Defer(place) => self.core(Input::Deferred {
-                stroke: stroke(place),
-                pressed: event.pressed,
-            }),
-            Verdict::Swallow | Verdict::Hold(_) => {}
+        let verdict = decision.verdict();
+        if let Some(hooked) = HookedKey::for_core(self.last_key, self.now.0, event, decision) {
+            let inputs =
+                verbatim_core_rewrite::hooked(&self.reducer.core(), &hooked, self.keyboard.command);
+            for input in inputs {
+                self.core(input);
+            }
+        }
+        if verdict == Verdict::Pass {
+            let stroke = Stroke {
+                vk: event.vk,
+                scan_code: event.scan_code,
+                extended: event.extended,
+                sequence: 0,
+            };
+            self.pass(stroke, event.pressed);
         }
     }
 

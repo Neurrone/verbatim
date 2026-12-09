@@ -34,7 +34,8 @@ so does code that reads an effect before it has come.
 ## Keys
 
 `keys.rs` does with each recorded key what the keyboard hook would, deciding by
-the product's own `DecisionMachine`. Passing a key to the recorded program
+the product's own `DecisionMachine` and turning each decision into Core's inputs
+as Core's shell does (`verbatim_core_rewrite::hooked`). Passing a key to the recorded program
 releases the program's reaction. A key that the recorded program was passed, and
 that the replay never passes, is a miss, which fails its step and every later one.
 
