@@ -53,6 +53,16 @@ enum Stage {
     Withdrawn(RequestNumber),
 }
 
+/// A slot's worker and its jobs. Its stage says what its worker is doing
+/// now, and `closing` how long the slot lasts: whether it ends once its
+/// queue is empty, as a slot given work after its worker ended or one its
+/// reader closed does. The two are separate facts, so every pair is valid:
+/// a closing slot finishes the job it runs, running, withdrawn or no
+/// request's, then the jobs that wait, and ends only when it is idle with
+/// none ([`Crew::dispatch`]); a worker replaced after it was abandoned
+/// keeps the slot's closing. The test
+/// `a_closing_slot_ends_only_when_idle_with_no_jobs_in_every_stage` takes a
+/// closing slot through each stage.
 #[derive(Debug)]
 struct Post<E: Debug, M: Role<E>> {
     worker: WorkerId,
@@ -315,5 +325,121 @@ impl<E: Debug> Crew<E, FromListener> {
             }
         }
         self.give(slot, Job::Own(Box::new(check)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
+    use verbatim_model::peer::fixtures::{request, text};
+    use verbatim_model::peer::{CancelReason, FromOutpost};
+
+    use super::{Crew, Posted, Slot, WorkerId};
+    use crate::arena::Names;
+    use crate::reader::Effect;
+    use crate::run::Run;
+    use crate::worker::{Job, Outcome};
+
+    type Outposts = Crew<String, FromOutpost>;
+    type Effects = [Effect<String, FromOutpost>];
+    /// A job, made afresh for each use.
+    type Make = fn(u64) -> Job<String, FromOutpost>;
+
+    fn run(number: u64) -> Run {
+        let read = Read {
+            subject: Subject::Focus(Sealed::fixture()),
+            set: Vec::new(),
+        };
+        let batch = Batch::new(vec![Op::Read(BatchStep::boxed(read))]).expect("one step");
+        Run::new(request(number), None, batch)
+    }
+
+    fn steps(number: u64) -> Job<String, FromOutpost> {
+        Job::Steps(run(number))
+    }
+
+    fn release(_: u64) -> Job<String, FromOutpost> {
+        Job::Release(Vec::new(), Vec::new())
+    }
+
+    /// Dispatches, and gives the effects since last asked as text.
+    fn dispatched(crew: &mut Outposts) -> String {
+        crew.dispatch(|_| Names::new());
+        text(&std::mem::take(&mut crew.effects))
+    }
+
+    const FIRST: WorkerId = WorkerId::mint(0);
+
+    fn given(job: Job<String, FromOutpost>) -> String {
+        let effects: &Effects = &[Effect::Job(Posted::at(FIRST), job, Names::new())];
+        text(&effects)
+    }
+
+    fn ended() -> String {
+        let effects: &Effects = &[Effect::End(FIRST, Outcome::Done)];
+        text(&effects)
+    }
+
+    /// A slot opened, with its start taken.
+    fn opened(crew: &mut Outposts) -> Slot {
+        let slot = crew.open();
+        let started: &Effects = &[Effect::Start(FIRST)];
+        assert_eq!(dispatched(crew), text(&started));
+        slot
+    }
+
+    /// A closing slot ends only once it is idle with no job waiting, in
+    /// whichever stage it was closed: idle with none or with a job waiting,
+    /// busy with no request's job, running a request's, or running one Core
+    /// awaits no more. Closing changes no job it runs or holds.
+    #[test]
+    fn a_closing_slot_ends_only_when_idle_with_no_jobs_in_every_stage() {
+        // Idle, with no job.
+        let mut crew = Outposts::default();
+        let slot = opened(&mut crew);
+        crew.close(slot);
+        assert_eq!(dispatched(&mut crew), ended());
+        // Idle with a job waiting, busy with no request's job, and running
+        // a request's: the job is given and finished first.
+        let jobs: [(Make, bool, bool); 3] = [
+            (steps, true, false),
+            (release, false, true),
+            (steps, true, true),
+        ];
+        for (job, of_request, close_running) in jobs {
+            let case = (of_request, close_running);
+            let mut crew = Outposts::default();
+            let slot = opened(&mut crew);
+            crew.give(slot, job(1));
+            if !close_running {
+                crew.close(slot);
+            }
+            assert_eq!(dispatched(&mut crew), given(job(1)), "{case:?}");
+            if close_running {
+                crew.close(slot);
+                assert_eq!(dispatched(&mut crew), "[]", "{case:?}");
+            }
+            assert_eq!(
+                crew.requests(slot).len(),
+                usize::from(of_request),
+                "{case:?}"
+            );
+            let ran = crew.completed(FIRST, Outcome::Done);
+            let back = format!("{:?}", Some((slot, Outcome::<String, FromOutpost>::Done)));
+            assert_eq!(format!("{ran:?}"), back, "{case:?}");
+            assert_eq!(dispatched(&mut crew), ended(), "{case:?}");
+        }
+        // Running a request Core awaits no more: its batch is discarded,
+        // and the slot ends.
+        let mut crew = Outposts::default();
+        let slot = opened(&mut crew);
+        crew.give(slot, steps(3));
+        assert_eq!(dispatched(&mut crew), given(steps(3)));
+        assert_eq!(crew.withdraw(request(3), CancelReason::Withdrawn), None);
+        crew.close(slot);
+        assert_eq!(dispatched(&mut crew), "[]");
+        let ran = crew.completed(FIRST, Outcome::Ran(run(3)));
+        assert_eq!(format!("{ran:?}"), "None");
+        assert_eq!(dispatched(&mut crew), ended());
     }
 }
