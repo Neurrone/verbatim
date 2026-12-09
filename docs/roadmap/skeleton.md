@@ -187,6 +187,8 @@ The prototype is the model's real test. A third change to the design of the queu
 - [x] Core's whole-run checks: the rig's scripted peers, and scenario replay's leak and run-twice checks, which replaced the simulator over Core with fake peers.
 - [ ] The world server and `Platform`, the listener's and outpost's reducers and executors under scenario replay, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
 - [ ] Verbatim's world capture of mockapp's UI Automation dialog and the Explorer steps, replayed against live NVDA's speech.
+- [ ] Live NVDA's reference speech and Verbatim's recordings of `switching_windows`, `notepad_caret` and `explorer_focus`, whose replay checks speech and the replay's own mechanics (held keys, a release never passed, cutting speech, caret watches), each shown failing on a broken recording; replay tests check speech and whole features, and logic is tested by unit tests (Dickson, 2026-12-09).
+- [ ] With world capture: the tooling still shaped for NVDA's recordings changed (`cargo xtask scenario nvda` with `verbatim-recorder`, the `world-1` and `world-2` names in `verbatim-scenario`, the replay's speech timing from NVDA's lines, `verbatim-world`'s C interface), and the worlds marked as written by hand (`crates/verbatim-reader-rules-rewrite/tests/worlds/readers.jsonl`, `crates/verbatim-world/tests/worlds/notepad.jsonl`) checked against the rule against hand-written recordings (Dickson, 2026-12-09).
 - [ ] The two worked examples built and their lines and outside touches measured against the 2-times target.
 
 ### Replaced and removed
