@@ -671,6 +671,21 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 - [ ] Pinned DLL search (X2): each executable calls `SetDefaultDllDirectories` with the system and application folders before anything else loads. Test: a DLL planted beside a portable copy is not loaded.
 - [ ] `cargo deny` in `cargo xtask ci` (X10).
 
+### Documents rewritten with their mechanisms
+
+Each document that describes a mechanism this phase replaces is rewritten or deleted with it, moved here from the skeleton (Dickson, 2026-12-10).
+
+- [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech reducer replaces the priority lanes and shared locks.
+- [ ] `books/dev/src/reference/crates/verbatim-text.md`: its terminal reading moves to Core's terminal feature with the code.
+- [ ] `books/dev/src/reference/crates/mockapp.md`: its tests that drive Core removed area by area with the tests.
+- [ ] `books/dev/src/explanation/architecture.md`: each section rewritten as the skeleton and product phases replace the mechanism it describes; its decisions of record stand until a decision record replaces them.
+- [ ] `books/dev/src/explanation/design/focus.md` and `focus-validity.md`: rewritten when the product phase ports focus and announcements onto the committed focus.
+- [ ] `books/dev/src/explanation/design/key-holding.md`: rewritten over the key line as the reducer's record and the caret key's two requests when the product phase ports the keys; its mechanism, one sender of every key with the 150 ms release, stays (Dickson, 2026-12-04).
+- [ ] `books/dev/src/explanation/design/terminal-model.md`: rewritten when terminal reading moves into Core's terminal feature.
+- [ ] `books/dev/src/reference/performance.md`: each entry measured again or removed as the code it measures is replaced.
+- [ ] `books/dev/src/reference/test-coverage.md`: each row rewritten as its tests move into feature folders and recordings.
+- [ ] `docs/parity/` (every area file): each difference's account of Verbatim checked when its area is ported, and removed once Verbatim matches NVDA.
+
 ## Verification
 
 - Scenarios, each one file run live with NVDA for the reference speech and with Verbatim, which records its run: focus and announcements in File Explorer, the Settings app, System Information's tree, a Windows Forms dialog and the Alt+Tab switcher; menus, dialogs, toasts, progress bars, state and value changes, selection and table cells; Notepad and the Windows Forms text box for every caret key, selection, typed echo, review command and say-all; the console host and Windows Terminal for the terminal list above; key holding with a busy Core; speech cancel, pause and say-all with an interrupting notification; a hung application, a flood and an outpost failure; the settings dialog.

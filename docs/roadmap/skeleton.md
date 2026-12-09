@@ -73,7 +73,7 @@ Of the protocol's unbuilt changes: change 18 is built with the guardian, and cha
   - [ ] The cost of run recording per event at the worst case (a terminal flood, a busy web page), measured before it stays on in live runs.
 - [ ] Live focus spoken ([its design](../design/live-focus.md), built over [the jobs and pump design](../design/jobs-and-pump.md)): the real shells with pipes, Core's shell launching the listener and the outposts, the interface language read at start, and the slice's scenarios live and recorded. It includes the redesign of Core's jobs and queue as NVDA's pump, the startup focus read, and the items of "The slice's foundation" and "Out-of-turn input as NVDA" below. The caret wait's measurements (the pipe's round trip, checks per key per application, wakes per key, key to first sound, processor time, and Core's wake latency on a 10 ms sleep) come before its caret steps are accepted ([jobs and pump](../design/jobs-and-pump.md), "The measurements"; [live focus](../design/live-focus.md), section 8.4).
   - [ ] Event acceptance as NVDA, NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599), in place of the port marker in `crates/verbatim-core-rewrite/src/machinery/focus.rs` ([live focus](../design/live-focus.md), section 6.1).
-  - [ ] A fact one record owns and other code keeps is handed out only as `AsOf<Owner, T>`: the value with its owner's `Generation<Owner>`, made only by the owner's private generation field and with no `==`, so a kept value is judged only by asking its owner at the moment of deciding (`is`, NVDA's `obj == api.getFocusObject()`, or `still`, unchanged since). For the committed focus and its line, the foreground, the last queued focus, the navigator once built, and an application's run; values used within one step stay plain (Dickson, 2026-12-10).
+  - [ ] A fact one record owns and other code keeps is handed out only as `AsOf<Owner, T>`: the value with its owner's `Generation<Owner>`, made only by the owner's private generation field and with no `==`, so a kept value is judged only by asking its owner at the moment of deciding and a stale fact, such as an old focus judged as the current one, cannot be written (`is`, NVDA's `obj == api.getFocusObject()`, or `still`, unchanged since). For the committed focus and its line, the foreground, the last queued focus, the navigator once built, and an application's run; values used within one step stay plain (Dickson, 2026-12-10).
 - [ ] The replay over Verbatim's recordings, after live focus (Dickson, 2026-12-09), with these items moved to it:
   - [ ] The world server and `Platform`, and the listener's and outpost's reducers and executors, under scenario replay over Verbatim's run recording of `switching_windows`, `notepad_caret`, `explorer_focus` and mockapp's UI Automation dialog, against live NVDA's reference speech for each; until run recording records them, the Explorer world recorded by `verbatim-event-record` stands in, and that tool is kept. Their replay checks speech, the replay's own mechanics (held keys, a release never passed, cutting speech, caret watches) and the leak and run-twice checks, each shown failing on a broken recording; replay tests check speech and whole features, and logic is tested by unit tests (Dickson, 2026-12-09). (From the prototype.)
   - [ ] Core's whole-run checks over Verbatim's recordings: scenario replay's leak and run-twice checks, restored. The rig's scripted peers are built. (From the prototype.)
@@ -93,7 +93,7 @@ Of the protocol's unbuilt changes: change 18 is built with the guardian, and cha
   - [ ] The outpost made two types, unassigned and assigned, `assign` consuming the first and returning the second, so that only an assigned outpost has the entry that takes an `Ask`.
 - [ ] Who writes `settings.toml` in the rewrite ([its draft design](../design/settings-owner.md), not yet reviewed, with its question of which thread writes the file for Dickson): a short ownership design before its build, saving every change as the guardian design relies on.
 - [x] The old app's thread priorities matched in the rewrite, each set through `verbatim_process::scheduling::prioritize_role`: `Highest` for Core's thread, Core's shell I/O thread, the keyboard hook's thread, each reader's main thread, which reads Core's pipe, and the IAccessible2 event thread, and MMCSS "Pro Audio" for the audio render thread. Built: 1066abc81, 6b53961bf, b37d6c7ae and e60ae4659.
-- [ ] The tray icon and its menu kept when the rewrite's shell takes over `verbatim-gui`, with the control plane's `OpenMenu` request built with it.
+- [ ] The tray icon and Verbatim's menu kept when the rewrite's shell takes over `verbatim-gui`, opened by Verbatim+V and from the tray icon, the menu holding one item, Exit, for now (Dickson, 2026-12-10); the control plane's `OpenMenu` request built with it. The menu's other items are the product phase's ("Verbatim's own windows: menu, settings and exit").
 
 ### Placement and machinery
 
@@ -272,31 +272,21 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/dev/src/reference/crates/verbatim-reader-rules.md`: deleted with `crates/verbatim-reader-rules`.
 - [ ] `books/dev/src/reference/crates/verbatim-app.md`: rewritten with the shells over the new reducers.
 - [ ] `books/dev/src/reference/crates/verbatim-model.md`: rewritten with the shared step list and its typed answers.
-- [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech reducer replaces the priority lanes and shared locks.
-- [ ] `books/dev/src/reference/crates/verbatim-text.md`: its terminal reading moves to Core's terminal feature with the code.
 - [ ] `books/dev/src/reference/crates/verbatim-uia.md`: its read shapes removed with `crates/verbatim-uia/src/shape/`.
 - [ ] `books/dev/src/reference/crates/verbatim-i18n.md`: rewritten when `msg!` phrases replace the hand-maintained message ids.
 - [ ] `books/dev/src/reference/crates/verbatim-e2e.md`: rewritten as scenarios move into the one-file format, the registry and compare mode going.
-- [ ] `books/dev/src/reference/crates/mockapp.md`: its tests that drive Core removed area by area with the tests.
 - [ ] `books/dev/src/reference/crates/verbatim-term-sim.md`: deleted with `crates/verbatim-term-sim`.
 - [ ] `books/dev/src/reference/crates/verbatim-synth-espeak.md` and `verbatim-synth-onecore.md`: rewritten as the synthesizer extensions in the extensions phase.
 - [ ] `books/dev/src/reference/crates/readme.md`: each removed crate's entry removed with it.
-- [ ] `books/dev/src/explanation/architecture.md`: each section rewritten as the skeleton and product phases replace the mechanism it describes; its decisions of record stand until a decision record replaces them.
-- [ ] `books/dev/src/explanation/design/focus.md` and `focus-validity.md`: rewritten when the product phase ports focus and announcements onto the committed focus.
-- [ ] `books/dev/src/explanation/design/key-holding.md`: rewritten over the key line as the reducer's record and the caret key's two requests when the product phase ports the keys; its mechanism, one sender of every key with the 150 ms release, stays (Dickson, 2026-12-04).
 - [ ] `books/dev/src/explanation/design/listener-without-connections.md`: rewritten over the listener's new reducer.
 - [ ] `books/dev/src/explanation/design/ownership.md`: rewritten over the new reducers and their records.
-- [ ] `books/dev/src/explanation/design/terminal-model.md`: rewritten when terminal reading moves into Core's terminal feature.
 - [ ] `books/dev/src/explanation/design/uia-shapes.md`: deleted with the read shapes.
 - [ ] `books/dev/src/explanation/design/wake-ups.md`: rewritten over the skeleton's shells and transport.
 - [ ] `books/dev/src/reference/glossary.md`: each term of deleted code removed with it.
-- [ ] `books/dev/src/reference/performance.md`: each entry measured again or removed as the code it measures is replaced.
-- [ ] `books/dev/src/reference/test-coverage.md`: each row rewritten as its tests move into feature folders and recordings.
 - [ ] `books/dev/src/how-to/nvda.md`: rewritten when each scenario's live NVDA run replaces `cargo xtask nvda capture` and `cargo xtask nvda compare`.
 - [ ] `books/dev/src/how-to/e2e.md`: rewritten with the one-file scenario format and the runner that walks feature folders.
 - [ ] `books/dev/src/how-to/mockapp.md`: its tests that drive Core removed with them.
 - [ ] `books/extensions/src/` (every page) and `books/user/src/reference/extension-install-dialog.md`: rewritten from the rewrite's extensions design when the extensions phase replaces `crates/verbatim-ext`.
-- [ ] `docs/parity/` (every area file): each difference's account of Verbatim checked when its area is ported, and removed once Verbatim matches NVDA.
 - [ ] `docs/flaky-tests.md`: each entry deleted when its scenario is rewritten or removed.
 
 ### Kept after a check
