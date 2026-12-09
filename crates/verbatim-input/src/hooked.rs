@@ -109,7 +109,7 @@ mod tests {
     use verbatim_model::GestureId;
 
     use super::*;
-    use crate::state::{DecisionConfig, DecisionMachine, HoldPermit, KeyInput};
+    use crate::state::{DecisionConfig, DecisionMachine, KeyInput};
     use crate::{KeySpeechEffect, KeyboardLayout, Tables};
 
     /// Left Control, which Verbatim taps itself to take the foreground.
@@ -124,21 +124,13 @@ mod tests {
         [true, false]
             .into_iter()
             .map(|pressed| {
-                let event = KeyEvent {
-                    vk: VK_LCONTROL,
-                    scan_code: 0x1D,
-                    extended: false,
-                    injected: source == KeySource::Own,
-                    pressed,
+                let tapped = KeyEvent::new(VK_LCONTROL, false, pressed).scanned(0x1D);
+                let event = if source == KeySource::Own {
+                    tapped.injected()
+                } else {
+                    tapped
                 };
-                let decision = machine.on_key(KeyInput {
-                    event,
-                    now: 1_000,
-                    num_lock: false,
-                    source,
-                    permit: HoldPermit::None,
-                    may_mask: false,
-                });
+                let decision = machine.on_key(KeyInput::user(event, 1_000).by(source));
                 HookedKey::for_core(KeySeq::new(1), 1_000, event, source, decision)
             })
             .collect()

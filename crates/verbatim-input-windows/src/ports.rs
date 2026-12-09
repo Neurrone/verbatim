@@ -1300,21 +1300,8 @@ mod tests {
             verbatim_input::state::DecisionConfig::default(),
             tables(KeyboardLayout::Desktop).gesture_map(),
         );
-        let event = KeyEvent {
-            vk: 0x28,
-            scan_code: 0x50,
-            extended: true,
-            injected: false,
-            pressed: true,
-        };
-        let decision = machine.on_key(verbatim_input::KeyInput {
-            event,
-            now: PRESSED_AT_US,
-            num_lock: false,
-            source: KeySource::User,
-            permit: verbatim_input::HoldPermit::None,
-            may_mask: false,
-        });
+        let event = KeyEvent::new(0x28, true, true).scanned(0x50);
+        let decision = machine.on_key(verbatim_input::KeyInput::user(event, PRESSED_AT_US));
         let effect = decision.speech.expect("Down Arrow cuts speech");
         ports.speech(effect, key);
         ports.decided(key, PRESSED_AT_US, (event, KeySource::User), &decision);

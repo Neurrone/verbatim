@@ -11,8 +11,8 @@ use verbatim_core_rewrite::{
     ChildKind, Decision, Effect, Input, KeySpeech, LaunchTicket, Press, Reducer, ToChild,
 };
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource,
-    KeyboardLayout, Tables,
+    DecisionConfig, DecisionMachine, HookedKey, KeyEvent, KeyInput, KeySource, KeyboardLayout,
+    Tables,
 };
 use verbatim_model::Pid;
 use verbatim_model::peer::fixtures::request;
@@ -307,21 +307,8 @@ impl Wiring {
     /// What Core is given of the key `vk`, extended or not, pressed or
     /// released, as the hook decides it with no hook view.
     fn key(&mut self, vk: u16, extended: bool, pressed: bool) -> Vec<Input> {
-        let event = KeyEvent {
-            vk,
-            scan_code: 0,
-            extended,
-            injected: false,
-            pressed,
-        };
-        let decision = self.machine.on_key(KeyInput {
-            event,
-            now: KEY_AT_US,
-            num_lock: false,
-            source: KeySource::User,
-            permit: HoldPermit::None,
-            may_mask: false,
-        });
+        let event = KeyEvent::new(vk, extended, pressed);
+        let decision = self.machine.on_key(KeyInput::user(event, KEY_AT_US));
         if pressed {
             self.last_key = KeySeq::after(self.last_key);
         }
