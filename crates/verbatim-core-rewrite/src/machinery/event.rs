@@ -152,7 +152,7 @@ impl Event {
     /// find; the tell's facts, shared with the old crates, hold it as a
     /// bare number.
     pub(crate) fn well_formed(tell: &Tell) -> Result<(), Malformed> {
-        if !Self::agrees(tell) {
+        if !Self::agrees(tell) || !Self::names_its_api(tell) {
             return Err(Malformed::Kind);
         }
         match &tell.window {
@@ -160,6 +160,19 @@ impl Event {
                 Err(Malformed::Window)
             }
             TellWindow::Found(_) | TellWindow::NoWindow | TellWindow::Failed => Ok(()),
+        }
+    }
+
+    /// Whether a focus `tell` names an object of its own API, whatever
+    /// becomes of it: a UI Automation focus no MSAA object, an MSAA focus no
+    /// UI Automation element. A follow's node is of either.
+    const fn names_its_api(tell: &Tell) -> bool {
+        match tell.object {
+            Told::Msaa(_) => !matches!(tell.kind, EventKind::UiaFocus),
+            Told::Element { .. } | Told::Followed { .. } => {
+                !matches!(tell.kind, EventKind::MsaaFocus)
+            }
+            Told::Node(_) => true,
         }
     }
 

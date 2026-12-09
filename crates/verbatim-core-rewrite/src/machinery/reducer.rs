@@ -1172,22 +1172,21 @@ impl Shared {
         from: Option<PeerGeneration>,
         ending: Ending,
     ) {
-        // Every probe an answer carries is written as it reaches its
-        // request, before the request's job resumes, whether or not the
-        // job reads it.
-        if let Ok(Replied::Steps(results)) = &ending {
-            self.core.verdicts.write(results.probes(), self.core.now);
-        }
         match out.owner {
             Owner::Front(deliver, turn) => {
-                self.refused(from, deliver(ending).malformed);
+                let probes = answer_probes(&ending);
+                let malformed = deliver(ending).malformed;
+                self.write_answered(probes, malformed);
+                self.refused(from, malformed);
                 let mut turn = turn.borrow_mut();
                 if let Some(answered) = turn.run.waits.answered() {
                     turn.run.waits = answered;
                 }
             }
             Owner::Call(deliver) => {
+                let probes = answer_probes(&ending);
                 let Delivered { outcome, malformed } = deliver(ending);
+                self.write_answered(probes, malformed);
                 self.refused(from, malformed);
                 self.result(Awaited::Request(number), outcome);
             }
@@ -1210,6 +1209,15 @@ impl Shared {
                 }
             }
             Owner::Filters(listener) => self.filters_failed(listener, &ending),
+        }
+    }
+
+    /// Writes the probes of an answer that reached its request, before the
+    /// request's job resumes, whether or not the job reads them; an answer
+    /// that did not parse writes none.
+    fn write_answered(&mut self, probes: Vec<Probe>, malformed: Option<Malformed>) {
+        if malformed.is_none() {
+            self.core.verdicts.write(probes, self.core.now);
         }
     }
 
@@ -2097,6 +2105,15 @@ fn ending(outcome: Outcome<Replied>) -> Ending {
         Outcome::NotResponding => Unanswered::NotResponding.into(),
         Outcome::Ended => Halt::Ended,
     })
+}
+
+/// Every provider probe an answer `ending` carries.
+fn answer_probes(ending: &Ending) -> Vec<Probe> {
+    match ending {
+        Ok(Replied::Steps(results)) => results.probes(),
+        Ok(Replied::FiltersSet | Replied::Pong(_) | Replied::Idle)
+        | Err(Halt::Ended | Halt::Refused | Halt::Unanswered(_) | Halt::Aborted(_)) => Vec::new(),
+    }
 }
 
 /// The provider probe `tell` carries, which the reducer writes as the tell

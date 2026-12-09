@@ -899,6 +899,51 @@ fn an_event_whose_payload_disagrees_with_its_kind_is_refused() {
     );
 }
 
+/// A focus whose object is not of its own API is refused as it arrives,
+/// whether or not it would have been dropped: a UI Automation focus naming
+/// an MSAA object, in a window whose class says MSAA or UI Automation, and
+/// an MSAA focus naming an element.
+#[test]
+fn a_focus_naming_an_object_of_another_api_is_refused() {
+    let msaa = verbatim_model::request::MsaaIds {
+        window: verbatim_model::WindowHandle(9),
+        object: -4,
+        child: 0,
+    };
+    let element = verbatim_model::peer::Told::Element {
+        token: fixtures::sent(7, 1),
+        runtime_id: verbatim_model::property::RuntimeId(vec![42, 7]),
+    };
+    let tells = [
+        (
+            EventKind::UiaFocus,
+            verbatim_model::peer::Told::Msaa(msaa),
+            "Edit",
+        ),
+        (
+            EventKind::UiaFocus,
+            verbatim_model::peer::Told::Msaa(msaa),
+            "RAIL_WINDOW",
+        ),
+        (EventKind::MsaaFocus, element, "Edit"),
+    ];
+    for (kind, object, class) in tells {
+        let mut rig = super::focus::rig();
+        let listener = rig.generation(Peer::Listener);
+        let tell = verbatim_model::peer::Tell {
+            object,
+            window: fixtures::window_of_class(9, class),
+            ..fixtures::tell(kind, 7)
+        };
+        rig.heard(tell).nothing();
+        assert_eq!(
+            std::mem::take(&mut rig.decisions),
+            [Decision::Malformed(listener, Some(Malformed::Kind))],
+            "{kind:?} {class}"
+        );
+    }
+}
+
 /// How far Core has handled a new generation's messages once it is up: its
 /// first `Ping`'s answer, its only message so far.
 fn through_its_probe() -> verbatim_model::peer::Handled {

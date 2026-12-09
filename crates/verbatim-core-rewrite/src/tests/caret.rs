@@ -152,14 +152,16 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
     for window in [undecided(), TellWindow::NoWindow, TellWindow::Failed] {
         let mut rig = waiting();
         let name = format!("{window:?}");
-        let probe = Probe {
+        // The listener's check makes no probe of a window it did not find.
+        let found = matches!(window, TellWindow::Found(_));
+        let probe = found.then_some(Probe {
             window: WindowHandle(9),
             thread: 41,
             answer: ProviderAnswer::NoProvider,
             began_us: rig.now.0,
-        };
+        });
         let checked = Checked {
-            probe: Some(probe),
+            probe,
             keyboard_focus: None,
             kept: std::iter::empty().collect(),
         };
