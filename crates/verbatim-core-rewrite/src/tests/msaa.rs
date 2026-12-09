@@ -419,8 +419,7 @@ fn a_verdict_that_ends_while_a_focus_is_read_leaves_its_judgement_as_it_arrived(
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
-    let reactions = reacted(&mut rig);
-    assert!(reactions.ends_with(&[gained(7, true)]), "{reactions:?}");
+    assert_eq!(reacted(&mut rig), [gained(7, true)]);
 }
 
 /// The same for a verdict that ends while the job asks the program for its
@@ -446,8 +445,7 @@ fn a_verdict_that_ends_while_the_programs_focus_is_asked_leaves_its_judgement_as
     );
     rig.pass(Duration::from_millis(20)).nothing();
     assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
-    let reactions = reacted(&mut rig);
-    assert!(reactions.ends_with(&[gained(7, true)]), "{reactions:?}");
+    assert_eq!(reacted(&mut rig), [gained(7, true)]);
 }
 
 /// A provider read answered without its probe is malformed: the job ends,
@@ -853,7 +851,9 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
     ];
     assert_eq!(answers(&mut rig, taken), COMMITTED);
     let accepted = rig.read(|core| core.focus().accepted_object());
-    assert!(accepted.is_some_and(|it| it.contains("held_child: Some(0)")));
+    let ids = "MsaaIds { window: WindowHandle(9), object: -4, child: 0 }";
+    let object = format!("Some(Identity(Object {{ ids: {ids}, held_child: Some(0) }}))");
+    assert_eq!(accepted, Some(object));
     assert_eq!(
         uia_tell(&mut rig, 7, undecided(), Some(true)),
         ["ask Listener Read Ancestors"]

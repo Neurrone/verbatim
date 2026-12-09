@@ -139,7 +139,9 @@ fn an_events_window_is_the_one_it_was_found_in() {
         desktop: false,
     };
     let about = format!("{:?}", Thing::from(&tell));
-    assert!(about.contains(&format!("{window:?}")), "{about}");
+    let reader = "Program(Run(ProcessRun { pid: Pid(50), created: 1 }))";
+    let thing = format!("Thing {{ reader: {reader}, window: Some({window:?}) }}");
+    assert_eq!(about, thing);
 }
 
 #[test]
