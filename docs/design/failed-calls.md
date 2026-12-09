@@ -142,7 +142,7 @@ const NAMED: &[(i32, &str)] = &[ /* UIA_E_TIMEOUT, UIA_E_ELEMENTNOTAVAILABLE, E_
 
 `failure(gone: fn(&windows::core::Error) -> bool, error: &windows::core::Error) -> CallError` in `verbatim-reader-windows/src/platform.rs`, replacing `uia`, `failed` and `msaa` (749 to 776):
 
-1. `Refused` when the code is `E_ABORT` and `verbatim_win32::calls::abandoned()` says this thread's gate is dead.
+1. `Refused` when the code is `E_ABORT` and `verbatim_win32::calls::abandoned()` says this thread's gate is dead. `failure` reads the gate once, itself, after the library has returned; once the recording's writers land, that read is made through the recorder as a `gate` call, so the reading decided on is the one recorded, with the signature unchanged (`docs/design/recording.md`, section 3.1).
 2. `Gone` when `gone(error)`: `element_is_gone` for a UI Automation call, `verbatim_ia2::is_gone` for an MSAA one.
 3. Else `Failed(AppFailure::of_code(error.code().0))`.
 
@@ -341,7 +341,7 @@ Every failure made for Verbatim's own logic bug, in one list. Each is logged on 
 - The model: `peer::PropertyRead { id: PropertyId, value: Result<Option<PropertyValue>, AppFailure> }`; `PropertyReads(Vec<PropertyRead>)`; the set's `take` (`peer/set.rs` 128) keeps an `Err` as it is; `NodeRead::probe` (`peer/batch.rs` 1507 to 1520) writes no verdict from an `Err`, explicitly.
 - Core's one way of taking it: `or_empty(self) -> Option<T>` on `Result<Option<T>, AppFailure>`, an extension trait in `crates/verbatim-core-rewrite/src/machinery/failure.rs`. Its doc comment cites section 2's NVDA lines and says the reshape: NVDA empties a failed read inside each getter, in the process that called; Verbatim carries the failure across the pipe, and Core's rule empties it where it uses the value. Every use calls it by name, so `grep -rn "or_empty" crates/verbatim-core-rewrite` lists every place a failure is read as empty.
 - Core keeps the read as it came: the focus line's `FocusRead` holds `Result` fields, so a later rule could tell a failure from none. A carried value in `what.rs` `Carries::update` replaces the read's whatever it held.
-- The recording: a run's recording keeps the raw call below the parse, so a failure's code is kept as its `Recorded::Failed(i32)` line (`verbatim-world/src/format.rs` 377) once the recording's writers land (`docs/design/recording.md`); this build adds no test of it. The messages Core receives carry the decoded kind.
+- The recording: a run's recording keeps the raw call below the parse, so a failure's code is kept as `Raw::Hresult` in its call's `answer` line (`crates/verbatim-recording/src/raw.rs` 36), and `failure`'s gate reading as its own `gate` call, once the recording's writers land (`docs/design/recording.md`, section 3.1); this build adds no test of it. The messages Core receives carry the decoded kind.
 
 Core's readers of a property value, found by `grep -rnE "\.(name|role|value|states|description|window_class|text_pattern|child_count|keyboard_shortcut|position_in_set|set_size|level|class_name|cell|table_counts|rect|provider)\(\)" crates/verbatim-core-rewrite/src` filtered to the property sets (`FocusRead`, `ControlRead`, `ChildCount`, `DumpRead`, `DumpReadAt`, `ProviderRead`, `StatesRead`), and `grep -rn "\.answer(\|answer\.value\|PropertyAnswer" crates/verbatim-core-rewrite/src crates/verbatim-model/src/peer`:
 

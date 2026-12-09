@@ -83,6 +83,7 @@ Every item is mapped in the process layout study, section 11 (`process-layout.md
 | listener `--listener`, `--generation` | removed: each binary has one role; the generation is dropped (ruling) |
 | listener `--ignore-pids` | kept, the one carrier of the list to the listener (change 5) |
 | `VERBATIM_IGNORE_PIDS` | read by Core's shell at start (change 5) |
+| nothing: the readers' recording | added by the recording's writers, waiting for Dickson (`recording.md` 3.10, decision 8): `--recording-folder <path> --recording-generation <n> --recording-peer <n>` on the listener's and each outpost's line in a recording generation, the peer being the launch's `PeerGeneration`; every argument quoted by Windows' command-line rules, and the line read with `args_os` |
 | `VERBATIM_CLOCK_OFFSET_US` | kept: the guardian's first act is `clock::hand_on` |
 | each child's trace ring section | created by the launcher (change 1) |
 | the guardian's `old_outposts_gone`, `old_listener_gone` | removed: the guardian ends a dead Core's generation before it starts a new Core (change 18) |
