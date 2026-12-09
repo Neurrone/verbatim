@@ -443,7 +443,8 @@ with its options and reasons.
   [performance](../reference/performance.md).
 - **Testing:** [the testing standard](../reference/testing.md), and the
   three kinds of test in [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
-  "Three kinds of test", with ADR 0007, "Verification".
+  "Three kinds of test", with ADR 0007, "Verification", and
+  [ADR 0008](../reference/adr/0008-verification-without-recordings-of-nvda.md).
 - **The end-to-end suite,** on this machine or another, and why it runs
   only in an interactive session: [the tooling guide](../how-to/readme.md)
   and [the end-to-end guide](../how-to/e2e.md).

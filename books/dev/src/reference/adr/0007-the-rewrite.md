@@ -4,7 +4,7 @@
 
 Decided on 2026-12-03 by Dickson, and the process layout on 2026-12-07. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and crate guides describe them.
 
-This record keeps why Verbatim is rewritten and how. It covers the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions with their dates, and the limits accepted. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: what Core's inbox handled at once is taken at once and applied in turn, so a desktop switch, a key's speech cut, answers, timers and the other inbox inputs no longer edit Core's records at once, and a window's destruction is no longer passed on to the outpost (see "Input handled out of turn" and "How Core asks the readers"). Every other decision of ADRs 0001 to 0006 stands until a later record replaces it.
+This record keeps why Verbatim is rewritten and how. It covers the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions with their dates, and the limits accepted. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: what Core's inbox handled at once is taken at once and applied in turn, so a desktop switch, a key's speech cut, answers, timers and the other inbox inputs no longer edit Core's records at once, and a window's destruction is no longer passed on to the outpost (see "Input handled out of turn" and "How Core asks the readers"). Every other decision of ADRs 0001 to 0006 stands until a later record replaces it. [ADR 0008](0008-verification-without-recordings-of-nvda.md) replaces the parts of "Verification" that recorded NVDA.
 
 ## Why rewrite
 
@@ -242,7 +242,7 @@ Each layer covers one kind of fact:
 - Compile-time checks cover structure.
 - Record tests cover a rule's combinations.
 - Core's rig covers Verbatim's own interleavings and failures, each a scripted sequence, and recordings cover real applications'.
-- Recordings, with their snapshots, cover speech.
+- Verbatim's own recordings of its live runs, replayed against live NVDA's reference speech, cover speech ([ADR 0008](0008-verification-without-recordings-of-nvda.md)).
 - The real-API matrix covers what Windows and applications answer.
 - Live end-to-end scenarios cover what only a desktop shows.
 
@@ -252,16 +252,16 @@ NVDA's speech, as expectation or as reference:
 
 - NVDA's speech as the expectation Verbatim must match. Rejected, because pinning NVDA's speech as what Verbatim must say failed across 80 scenarios (2026-11-21).
 - NVDA's speech as a reference beside Verbatim's own snapshot. Taken:
-  - Each recording stores Verbatim's expected speech, its snapshot, beside live NVDA's speech.
+  - Each scenario stores Verbatim's expected speech, its snapshot, beside live NVDA's speech.
   - CI checks Verbatim against its snapshot exactly.
   - Each difference between the snapshot and NVDA's speech is explained by an entry in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
-  - Recording each scenario with live NVDA supersedes `cargo xtask nvda compare`, which stays until that recording is built and is deleted then ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md), "Replaced and removed"); CLAUDE.md's line on compare mode then takes the wording given in the rewrite's design, "Scenarios and recordings" (approved 2026-12-03).
+  - Running each scenario with live NVDA for its reference supersedes `cargo xtask nvda compare`, which stays until that run is built and is deleted then ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md), "Replaced and removed"); CLAUDE.md's line on compare mode then takes the wording given in the rewrite's design, "Scenarios and recordings" (approved 2026-12-03).
 
 A drift job, or NVDA as a scaffold:
 
-- A scheduled job that re-takes every recording and compares it. Rejected: it costs hours of desktop a week for as long as it runs, where NVDA's recordings are needed only until an area is complete.
-- NVDA as a scaffold. Taken: an area's NVDA recordings come down once Verbatim implements all of NVDA's functionality in that area, from the port list.
-- How a live run is judged. Comparing it with either of its worlds' snapshots was rejected: it judges speech without the world that caused it, so a new world passes when its speech happens to match, and the replay's honesty was checked in only one scenario per family. Taken (Dickson, 2026-12-04): the replay of the run's own captured world must equal the live speech exactly, and the captured world, step by step with timing ignored, must match a known world of the scenario, whose snapshot CI already holds the replay to. A new world fails the run and goes to triage as a variant recording.
+- A scheduled job that re-takes every NVDA reference and compares it. Rejected: it costs hours of desktop a week for as long as it runs, where NVDA's references are needed only until an area is complete.
+- NVDA as a scaffold. Taken: an area's NVDA references come down once Verbatim implements all of NVDA's functionality in that area, from the port list.
+- How a live run is judged. Comparing it with either of its worlds' snapshots was rejected: it judges speech without the world that caused it, so a new world passes when its speech happens to match, and the replay's honesty was checked in only one scenario per family. Taken (Dickson, 2026-12-04): the replay of the run's own captured world must equal the live speech exactly. That captured world is the scenario's recording, which is Verbatim's own ([ADR 0008](0008-verification-without-recordings-of-nvda.md)).
 
 Live API tests, or the matrix:
 
@@ -271,16 +271,13 @@ Live API tests, or the matrix:
 
 Scenarios:
 
-- Each scenario is one file that drives NVDA's recording, Verbatim's recording and the live end-to-end run, with video, as separate runs: only one screen reader runs at a time.
+- Each scenario is one file that drives NVDA's live run for the reference speech and Verbatim's live end-to-end run, with video and Verbatim's own recording, as separate runs: only one screen reader runs at a time ([ADR 0008](0008-verification-without-recordings-of-nvda.md)).
 - A recording is the whole run, setup included.
   - Speech is compared from the first step of the scenario's body, which is marked in the recording.
   - A step ends on the application's state plus the screen reader going quiet, and the end is saved as a marker.
 - Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
-- The detail only NVDA needs is captured behind a setting passed to Verbatim. The setting is always on in development and on the runner.
 - Every scenario runs live on every push. Recordings and scenarios are kept short to keep that affordable.
 - Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions.
-- Headless NVDA runs when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps. A recording is checked against live NVDA's logged calls, including those its native in-process code makes.
-- Generated worlds follow four rules: cited evidence, measured timing, failures count only when reproduced live, and headless NVDA judges. Further investment depends on how many real bugs they find.
 - mockapp's tests that drive Core are removed area by area, once that area's recordings pass and the matrix covers its calls.
 - WASAPI is tested on this machine with loopback capture, and there is one local audible scenario family.
 
@@ -289,11 +286,10 @@ How the port is run, from a study of large rewrites:
 - The port list is generated mechanically from NVDA's source as a superset: every script, event handler, app module, overlay class, gesture binding, setting, dialog and menu item. Each item is then ported, placed in an extension, or ruled out with a reason. Parity is tracked as one number per phase.
 - GPL-tier feature code matches NVDA's structure (names, order and control flow), so it can be reviewed side by side.
 - Porters flag rather than guess. `TODO(port)` and `PERF(port)` markers are counted in CI, and the translation guide lists the NVDA mechanisms that are replaced rather than ported.
-- NVDA's recordings are made twice, always, to learn their noise. Only one machine runs NVDA, so a batch's NVDA runs come first, serially, and the headless work runs concurrently.
+- Only one machine runs NVDA, so a batch's NVDA runs come first, serially, and work that needs no desktop runs concurrently.
 - Recorded facts nobody used are reported.
 - Failures are grouped by where speech first differs, with one agent per group.
 - A script regenerates the known-differences list.
-- A failing generated world is shrunk automatically, and its seed is stored with the commit.
 - The reviewer gets the diff and the item, not the porter's reasoning, and checks the diff against the item's scope. A wrong output is fixed in the brief or guide that produced it as well.
 - Porters run on Sonnet only for a straight transcription of NVDA's source; everything else, and every review, runs on Opus. An item's third attempt starts a fresh agent.
 - A design comes first only for complex work beyond NVDA, such as the terminal; a straight port needs none.
@@ -307,7 +303,7 @@ Goals served: correctness against NVDA, least verification, real API calls teste
 The goals pull against each other in three places:
 
 - Readable feature code against compiler guarantees. Async functions read like NVDA, but a paused job is not data. A dump is therefore an input log and a replay, not a saved state. Queue first keeps every record but a monitor still across a wait on a reader, but a value read from a monitor, or before "run what's pending", and carried across the wait is caught only by the world-change check that Core's rig and scenario replay run, where a test or a recording changes the value across the wait. Explicit state machines would close both gaps, at the readability cost recorded above.
-- Full world capture against speed. Capturing everything NVDA needs, in every live run, costs time on the event path that has not been measured.
+- Full world capture against speed. Capturing everything Verbatim's replay needs, in every live run, costs time on the event path that has not been measured.
 - A small Core against crossings on the hot path. Every built-in extension's hook is a crossing to a host and back, and each read it makes is two more. The hot-path ruling keeps such crossings off the hot path. No Wasm call has been measured yet, so how much of NVDA can move to extensions within the budget is still an estimate.
 
 These goals rest on measurements not yet made:
@@ -315,16 +311,15 @@ These goals rest on measurements not yet made:
 - Size: the two-times target, until the prototype's slice is built and counted.
 - Performance: the cost of full world capture in live runs, the cost of a call into an extension, and the build time of the feature-folder layout.
 - Least verification: whether recordings and their replay catch what the end-to-end suite catches today, and whether every scenario can run on every push within CI's time.
-- Correctness against NVDA: how many real bugs the generated worlds find, which decides how far they grow.
 
 ## Limits
 
 - What is still open is [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md)'s "Open", and the prototype's slice is [the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md)'s.
-- Until the rewrite's shells exist, the new code has no end-to-end coverage. Core's rig, the replays and headless NVDA cover it in that period.
+- Until the rewrite's shells exist, the new code has no end-to-end coverage. Core's rig and the replays cover it in that period.
 - A value read from a monitor, or before "run what's pending", and carried across a wait is not rejected by the compiler.
 - A record's follow-up to an answer or a due waits behind the entries ahead of its job and the front's remaining run, bounded by the front's due, as NVDA's queued callbacks wait.
 - Records and lifecycles that span several records keep some invariants at run time, checked by owner ends, ids and whole-run checks; [the state plan](https://github.com/Neurrone/verbatim/blob/main/docs/porting/state.md) lists each with why it stays.
-- NVDA and Verbatim are recorded in separate runs, so the world NVDA's live speech came from is not the world Verbatim's recording holds; headless NVDA over Verbatim's world must give NVDA's live speech, or the world is not trusted.
+- NVDA and Verbatim run live in separate runs, so the world NVDA's speech came from is not the world Verbatim's recording holds; [ADR 0008](0008-verification-without-recordings-of-nvda.md) gives the limits of that comparison.
 - A recording replays only the application's reaction it recorded. Where a key is blocked that the recording delivered, the rest of that world diverges, and only a live run shows the difference.
 - The real-API matrix's cells against real applications need a desktop session, as the end-to-end jobs do.
 - Events from two sources, an outpost's pipe and the listener's, have no common order in Core, as NVDA's UI Automation events, queued from its UI Automation thread, and its MSAA events, flushed on its main thread, have none in NVDA (Dickson, 2026-12-04). Where they race, each outcome NVDA could produce is allowed, judged by the outcome rules; a single required outcome over every schedule was rejected, since the process split cannot order the two without holding one reader's tells.

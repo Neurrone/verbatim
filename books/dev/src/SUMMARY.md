@@ -35,6 +35,7 @@
   - [ADR 0005: Calls that reach another application](reference/adr/0005-calls-that-reach-another-application.md)
   - [ADR 0006: One owner for every fact](reference/adr/0006-one-owner-per-fact.md)
   - [ADR 0007: The rewrite](reference/adr/0007-the-rewrite.md)
+  - [ADR 0008: Verification without recordings of NVDA](reference/adr/0008-verification-without-recordings-of-nvda.md)
 - [Crate guides](reference/crates/readme.md)
   - [verbatim-test-temp](reference/crates/verbatim-test-temp.md)
   - [verbatim-names-ids](reference/crates/verbatim-names-ids.md)
