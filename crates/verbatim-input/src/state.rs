@@ -188,6 +188,7 @@ pub struct KeyInput {
     pub may_mask: bool,
 }
 
+#[cfg(any(test, feature = "fixtures"))]
 impl KeyInput {
     /// The user's `event` at `now`, with Num Lock off, where Core's view
     /// lets no key be held.

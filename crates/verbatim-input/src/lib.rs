@@ -76,9 +76,11 @@ pub struct KeyEvent {
     pub pressed: bool,
 }
 
+#[cfg(any(test, feature = "fixtures"))]
 impl KeyEvent {
-    /// Key `vk` pressed or released by the user, its scan code 0, as the
-    /// tests and a replay that names no scan code give it.
+    /// Key `vk` pressed or released by the user, with scan code 0, which
+    /// Windows reports for a key injected with none, and which no rule of
+    /// the machine reads.
     #[must_use]
     pub const fn new(vk: u16, extended: bool, pressed: bool) -> Self {
         Self {
