@@ -215,3 +215,10 @@ These failed locally on 2026-12-07 while another worktree ran `cargo xtask ci` o
   - Cause: mockapp's hit counter (`crates/mockapp/src/hits.rs`) counts every message the parent's window takes, from any process. The parent is a visible top-level window, so another process's UI Automation or MSAA client on the desktop at the same moment, another test's listener and outpost reads among them, can ask it for its object during the test's read window, and the count includes those requests.
 - `mockapp::msaa_events a_state_change_on_a_windowless_ancestor_is_not_spoken` and `mockapp::terminal_reading a_caret_event_is_not_a_terminal_watchs_effect`, once each in three runs of mockapp's whole suite under nextest from 16:04 to 16:07, between the other worktree's builds at 15:51 and 16:14, so whether its tests were running then is not known; the failures' messages were not kept.
 - Fix: mockapp's tests that drive Core are removed area by area in [the skeleton phase](roadmap/skeleton.md) ("mockapp's tests that drive Core"). Until then `cargo xtask ci` is run when no other test run shares the desktop, and a failure of these tests beside one is matched to this entry; one with nothing else running is triaged afresh.
+
+## A killed child's exit code missing from the agent's job
+
+- Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.
+- How: the recorded exit code was `None` where `Some(1)` was expected.
+- Cause: not yet known; the test's code was not changed by the build in which it failed.
+- Fix: none yet. A recurrence is read for the order of the job's exit notification and the test's read of the code.
