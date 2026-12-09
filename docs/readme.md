@@ -144,6 +144,15 @@ captures and troubleshooting.
   - [recording.md](design/recording.md) — the skeleton phase: Verbatim's
     recording of its own runs at two levels, the recording process that
     finalizes, seals and makes the video, and the replay over a recording.
+  - [live-focus.md](design/live-focus.md) — the skeleton phase: live focus
+    spoken, with acceptance, the last queued focus, the foreground object,
+    focus speech, the presentable ancestors, out-of-turn input and the
+    startup focus read, built over the jobs and pump design.
+  - [jobs-and-pump.md](design/jobs-and-pump.md) — the skeleton phase: Core's
+    jobs and queue as NVDA's pump, with the unsorted events and the pump
+    job, `cx.drain`, `cx.sleep`, `cx.now`, `cx.queue_after` and
+    `cx.run_ahead_after`, the caret wait run from Core, and the porting
+    guide's update.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
