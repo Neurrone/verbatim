@@ -67,5 +67,5 @@ Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verba
 - A reaction to a key's release, as a button pressed with Space has, comes at its recorded delay from the press, whenever the reader passes the release.
 - Every change after an action waits for it, unrelated ones included, since a recording cannot tell them apart.
 - An action whose target raises no event, as a menu item that closes its menu may not, has until its step's end.
-- What a recording can lose between two actions is in the design's limits of [world capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture).
+- What a recording can lose between two actions is in the design's limits of [run recording](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#run-recording).
 - A replay's reads in a held step miss what the step changed until the recorder resumes at its end, so a held step's focus is not judged.

@@ -1,5 +1,6 @@
-//! World capture: what a world needs of Windows and the applications, read at
-//! each event and written as `verbatim-world`'s lines. Its guide is
+//! The world reader, which the run recording replaces: what a world needs
+//! of Windows and the applications, read at each event and written as
+//! `verbatim-world`'s lines. Its guide is
 //! `books/dev/src/reference/crates/verbatim-capture.md`.
 
 // Unit tests may panic, index, cast and compute freely

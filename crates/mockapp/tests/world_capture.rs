@@ -1,6 +1,6 @@
-//! World capture of mockapp's window: what one call caches of an element is
-//! what each access path reads live, and the world written from it answers
-//! as mockapp does.
+//! `verbatim-capture`'s reading of mockapp's window: what one call caches
+//! of an element is what each access path reads live, and the world
+//! written from it answers as mockapp does.
 
 // The scripted provider sleeps to stand in for a slow application.
 // These tests call Windows directly to drive and observe the program under

@@ -229,6 +229,7 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-audio",
     "verbatim-text",
     "verbatim-world",
+    "verbatim-recording",
     "verbatim-ext-api",
     "verbatim-reader-rules",
     "verbatim-reader-rules-rewrite",
@@ -364,7 +365,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  scenario  nvda <name>...: NVDA's runs of scenario files, today two alone and two recorded, until world capture replaces the recording; accept <name>: write its snapshot from its last live run"
+        "  scenario  nvda <name>...: NVDA's runs of scenario files, today two alone and two recorded, until the run recording replaces the recorded ones; accept <name>: write its snapshot from its last live run"
     );
     #[cfg(windows)]
     eprintln!(

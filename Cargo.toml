@@ -110,6 +110,7 @@ verbatim-process = { path = "crates/verbatim-process" }
 verbatim-reader-rules = { path = "crates/verbatim-reader-rules" }
 verbatim-reader-rules-rewrite = { path = "crates/verbatim-reader-rules-rewrite" }
 verbatim-reader-windows = { path = "crates/verbatim-reader-windows" }
+verbatim-recording = { path = "crates/verbatim-recording" }
 verbatim-replay = { path = "crates/verbatim-replay" }
 verbatim-scenario = { path = "crates/verbatim-scenario" }
 verbatim-speech = { path = "crates/verbatim-speech" }

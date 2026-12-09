@@ -179,6 +179,6 @@ Every decision is made on facts its decider sees, in order, except where its row
 | A bare `Ack` only once a reader's whole window is stepped | none: the simplest rule that leaves no reader waiting; an earlier ack waits for a measurement | not needed |
 | Held views riding on messages already sent | release messages | the release rule itself (ADR 0006); no separate speed claim |
 | The listener's event posted through its reducer, one more hop | none: the simpler design, kept until the backlog measurement says otherwise | the measurement comes first ("Reader reducers and workers") |
-| World capture's reads by remote programs | capture time per event | to be measured at the worst case before it stays on ("World capture") |
+| Run recording's reads by remote programs | capture time per event | to be measured at the worst case before it stays on ("Run recording") |
 
 Not speed mechanisms, so not in this table: one pipe write per guest run, which keeps a run's output whole as it reaches Core (Dickson, 2026-12-04), and the hang check's place in Core's shell, which is ADR 0003's ruling.

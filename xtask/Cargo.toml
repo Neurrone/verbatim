@@ -18,7 +18,7 @@ runs = ["mockapp", "verbatim", "verbatim-agent", "verbatim-listener", "verbatim-
 workspace-hack = { version = "0.1", path = "../crates/workspace-hack" }
 # The tier check reads `cargo metadata`'s JSON on every host.
 serde_json.workspace = true
-# The check of the recorded worlds, on every host.
+# The check of the world server's recorded worlds, on every host.
 verbatim-world.workspace = true
 # The scenario files' check, and the suite the groups are planned from.
 verbatim-scenario.workspace = true
