@@ -329,7 +329,7 @@ impl Wiring {
         if pressed {
             self.last_key = KeySeq::after(self.last_key);
         }
-        HookedKey::for_core(self.last_key, KEY_AT_US, event, decision)
+        HookedKey::for_core(self.last_key, KEY_AT_US, event, KeySource::User, decision)
             .map_or_default(|hooked| self.reducer.key(&hooked))
     }
 }

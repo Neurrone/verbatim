@@ -75,7 +75,9 @@ impl Replay {
             None => {}
         }
         let verdict = decision.verdict();
-        if let Some(hooked) = HookedKey::for_core(self.last_key, self.now.0, event, decision) {
+        if let Some(hooked) =
+            HookedKey::for_core(self.last_key, self.now.0, event, KeySource::User, decision)
+        {
             let inputs =
                 verbatim_core_rewrite::hooked(&self.reducer.core(), &hooked, self.keyboard.command);
             for input in inputs {
