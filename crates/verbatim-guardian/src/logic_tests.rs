@@ -8,9 +8,9 @@ use std::time::Duration;
 use verbatim_model::peer::end::{CoreEnd, CoreExit, SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 use super::{
-    After, Asked, Breaker, Confirm, Decision, Extensions, Generation, GenerationEvent,
-    GenerationWait, Judging, MOST_WATCHED, Opened, Progress, STEP_LIMIT, Seen, Session, StampWatch,
-    Then, Verdict, after_generation, decide, judge_exit,
+    After, Asked, Breaker, Confirm, Extensions, Generation, GenerationEvent, GenerationWait,
+    Judging, MOST_WATCHED, Opened, Progress, STEP_LIMIT, Session, StampWatch, Then, Verdict,
+    after_generation, judge_exit,
 };
 
 const fn at(seconds: u64) -> Duration {
@@ -230,13 +230,6 @@ fn a_crash_before_a_sign_out_awaits_the_session() {
         after_generation(false, then, Session::MayEnd),
         After::AwaitSession
     );
-}
-
-#[test]
-fn a_request_is_decided_by_the_phase_at_its_turn() {
-    assert_eq!(decide(Seen::Starting), Decision::End);
-    assert_eq!(decide(Seen::Running), Decision::Stop);
-    assert_eq!(decide(Seen::Ending), Decision::Wait);
 }
 
 /// A scripted job: each list read takes the next script entry, and every

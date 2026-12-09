@@ -14,11 +14,11 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{ERROR_PIPE_BUSY, HANDLE};
-use windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+use windows::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, SECURITY_IDENTIFICATION};
 use windows::Win32::System::Pipes::{GetNamedPipeServerProcessId, WaitNamedPipeW};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::core::HSTRING;
@@ -167,15 +167,7 @@ impl Client {
     /// Returns an error with a clear message if the pipe does not exist, or
     /// if the handshake fails or is refused.
     pub fn connect_pipe_named(pipe_name: &str) -> io::Result<Self> {
-        let file = open_pipe(pipe_name).map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    format!(
-                        "Verbatim is not running (could not open the control pipe at {pipe_name}: {error})"
-                    ),
-                )
-            })?;
-        check_same_session(&file, pipe_name)?;
+        let file = open_pipe(pipe_name, Io::Blocking)?;
         Self::handshake(Transport::Pipe(file))
     }
 
@@ -357,25 +349,67 @@ pub fn ok_or_error(frame: Frame) -> io::Result<Frame> {
     }
 }
 
-/// [`require_same_session`] for a pipe opened as a [`File`].
 /// How long a client waits for a free instance of the control pipe while
 /// every instance is busy: the plane makes its next instance as it takes a
 /// connection, so a free one comes within the plane's turn.
 const BUSY_BOUND: Duration = Duration::from_secs(5);
 
-/// Opens the client end of `pipe_name`. While every instance is busy, it
-/// waits with `WaitNamedPipeW` for one to listen and opens again, as
-/// Microsoft's named pipe client does
+/// Opens the client end of `pipe_name` for overlapped reads and writes, as
+/// a relay of the control protocol's bytes needs, with the same wait for a
+/// busy pipe and the same session check as [`Client::connect_pipe_named`],
+/// and no handshake: the relayed client makes its own.
+///
+/// # Errors
+///
+/// Returns an error with a clear message if the pipe does not exist or
+/// stays busy, or if its server runs in another Windows session.
+pub fn open_relayed_pipe(pipe_name: &str) -> io::Result<OwnedHandle> {
+    open_pipe(pipe_name, Io::Overlapped).map(OwnedHandle::from)
+}
+
+/// How a client end of the control pipe is read and written.
+#[derive(Clone, Copy, Debug)]
+enum Io {
+    /// One operation at a time, as a [`Client`] makes them.
+    Blocking,
+    /// Overlapped, so that one thread reads while another writes.
+    Overlapped,
+}
+
+/// Opens the client end of `pipe_name`, the one open of the control pipe
+/// every client goes through, and checks that it is served in this
+/// session.
+fn open_pipe(pipe_name: &str, io: Io) -> io::Result<File> {
+    let file = open_free_instance(pipe_name, io).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "Verbatim is not running (could not open the control pipe at {pipe_name}: {error})"
+            ),
+        )
+    })?;
+    check_same_session(&file, pipe_name)?;
+    Ok(file)
+}
+
+/// [`open_pipe`]'s open. While every instance is busy, it waits with
+/// `WaitNamedPipeW` for one to listen and opens again, as Microsoft's
+/// named pipe client does
 /// (<https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-client>),
 /// all within [`BUSY_BOUND`], since another client may take the instance
 /// first.
-fn open_pipe(pipe_name: &str) -> io::Result<File> {
+fn open_free_instance(pipe_name: &str, io: Io) -> io::Result<File> {
     let began = Instant::now();
     let wide = HSTRING::from(pipe_name);
+    let flags = match io {
+        Io::Blocking => 0,
+        Io::Overlapped => FILE_FLAG_OVERLAPPED.0,
+    };
     loop {
         let opened = OpenOptions::new()
             .read(true)
             .write(true)
+            .custom_flags(flags)
             // The server may learn who the client is, never act as it: a
             // pipe of the same name created by someone else must not be
             // able to impersonate the caller. (Setting these flags also
@@ -398,6 +432,7 @@ fn open_pipe(pipe_name: &str) -> io::Result<File> {
     }
 }
 
+/// [`require_same_session`] for a pipe opened as a [`File`].
 fn check_same_session(pipe: &File, pipe_name: &str) -> io::Result<()> {
     require_same_session(HANDLE(pipe.as_raw_handle()), pipe_name)
 }
@@ -405,14 +440,14 @@ fn check_same_session(pipe: &File, pipe_name: &str) -> io::Result<()> {
 /// Fails unless the process serving the client end `handle` of the pipe
 /// `pipe_name` runs in this process's Windows session. The pipe's name is
 /// shared by every session on the machine, so one created by another
-/// logged-on user must not receive a client's requests. Every client of
-/// the control pipe checks this before sending anything.
+/// logged-on user must not receive a client's requests. [`open_pipe`]
+/// checks it for every client before anything is sent.
 ///
 /// # Errors
 ///
 /// Returns `PermissionDenied` when the server is in another session, or the
 /// error from reading either process's session.
-pub fn require_same_session(handle: HANDLE, pipe_name: &str) -> io::Result<()> {
+fn require_same_session(handle: HANDLE, pipe_name: &str) -> io::Result<()> {
     let mut server_pid = 0u32;
     // SAFETY: `handle` is an open client end of a pipe, which the caller
     // keeps alive for the call; `server_pid` is a valid out pointer.

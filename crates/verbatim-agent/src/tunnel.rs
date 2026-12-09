@@ -29,10 +29,7 @@ use windows::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, ERROR_PIPE_NOT_CONNECTED, HANDLE,
     WAIT_EVENT, WAIT_OBJECT_0,
 };
-use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_MODE,
-    OPEN_EXISTING, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
-};
+use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Threading::{
     CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
@@ -174,27 +171,10 @@ pub(crate) struct OverlappedPipe {
 }
 
 impl OverlappedPipe {
+    /// Opens it through the control client's one open, which waits out a
+    /// busy pipe and checks the server's session.
     fn open(pipe_name: &str) -> io::Result<Self> {
-        let wide: Vec<u16> = pipe_name.encode_utf16().chain(std::iter::once(0)).collect();
-        // SAFETY: `wide` is a valid, null-terminated wide string for the
-        // duration of this call.
-        let handle = unsafe {
-            CreateFileW(
-                PCWSTR(wide.as_ptr()),
-                (FILE_GENERIC_READ | FILE_GENERIC_WRITE).0,
-                FILE_SHARE_MODE(0),
-                None,
-                OPEN_EXISTING,
-                // Identification only: a pipe of this name created by
-                // someone else must not be able to impersonate the agent.
-                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
-                None,
-            )
-        }
-        .map_err(io::Error::other)?;
-        // SAFETY: the handle was just opened, and nothing else owns it.
-        let handle = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-        verbatim_control::client::require_same_session(raw(&handle), pipe_name)?;
+        let handle = verbatim_control::client::open_relayed_pipe(pipe_name)?;
         Ok(Self {
             handle,
             read_event: create_event()?,

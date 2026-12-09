@@ -45,12 +45,7 @@ It holds no unsafe code but for the clock's hand-on at the start of
   extensions). `StampWatch` judges the busy stamp stuck at its fourth
   read of one nonzero value; `Judging` reads it once a step limit, only
   under `--judge-steps`, and starts again after a debugger or a resume.
-  `decide` says what a launch's request does to Core by the phase at its
-  turn, each answered `REPLACING`: a Core that has not started is ended
-  at once, with no dump and uncounted, so a Verbatim stuck as it starts
-  can always be replaced (Dickson, 2026-12-09); a running Core is
-  stopped; an ending one is left to end. A launch whose process cannot be
-  checked is declined. `GenerationWait` waits out a
+  `GenerationWait` waits out a
   dead Core's generation: the clean wait until the job empties or the
   shutdown limit passes, then the job ended and each process waited for
   by handle, at most 56 at once, up to the terminated bound;
@@ -64,7 +59,9 @@ It holds no unsafe code but for the clock's hand-on at the start of
   event and the hidden window's session messages, with the earliest
   deadline as its timeout. Core setting `exiting` enters `Stopping` with
   `then: Exit`, as a stop the guardian set does, so an exit or a crash
-  after it is judged as asked. The answer to a launch is written
+  after it is judged as asked; an exit that wakes the guardian before it
+  has seen `exiting` reads the event first, so the order of the wait's
+  handles does not change the judgement. The answer to a launch is written
   synchronously, bounded at 1 second, on this thread.
 
 ## Core's run
@@ -104,7 +101,8 @@ It holds no unsafe code but for the clock's hand-on at the start of
 
 `QueryEnd` marks the session as possibly ending; a Core exit then waits
 (`AwaitingSession`) instead of restarting, and a cancelled end restarts
-it. A confirmed end clears the flag and ends the process at once; the
+it, unless a launch asked meanwhile, which takes over as at a
+generation's end. A confirmed end clears the flag and ends the process at once; the
 generation job's kill-on-close ends Core and its children.
 
 ## Test settings
@@ -142,7 +140,8 @@ with its own instance pipe, control pipe and dumps folder, one at a time
 from outside is restarted; Core's injected panic on its own thread, panic
 on another thread, crash and hang (under `--judge-steps`) are restarted
 twice, dumped, and stop Verbatim at the third; a fast fail is restarted
-with no dump; a crash after Core set `exiting` stops Verbatim, dumped; a
+with no dump; a crash after Core set `exiting` stops Verbatim, dumped,
+and so does a fast fail, with no dump (the `fast-fail-at-exit` fault); a
 launch replaces a running guardian, and one stuck as it starts (the
 `hang-start` fault); of two launches at once one is left; a launch that
 connects and never asks does not hold the instance; a replacing launch

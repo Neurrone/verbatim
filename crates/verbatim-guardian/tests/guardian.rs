@@ -358,6 +358,22 @@ fn a_crash_as_core_exits_stops_verbatim() {
     assert_eq!(names.dumps().len(), 1, "{:?}", names.dumps());
 }
 
+/// A Core that fails fast after it told its guardian it is exiting ended
+/// as asked, whichever of its exit and `exiting` woke the guardian first:
+/// Verbatim stops rather than restarting, and a fast fail leaves no dump.
+#[test]
+fn a_fast_fail_as_core_exits_stops_verbatim() {
+    let names = Names::new("fast-fail-at-exit");
+    let mut guardian = Guardian::start(&names, &[], Some("fast-fail-at-exit"));
+    guardian.core_started();
+    quit(&names);
+    let line = guardian.expect("Core exited abnormally");
+    assert!(line.contains("Crashed(3221226505)"), "{line}");
+    assert!(line.contains("then=Exit"), "{line}");
+    assert_eq!(guardian.exited(), 0);
+    assert_eq!(names.dumps(), Vec::<String>::new());
+}
+
 /// A Verbatim stuck as it starts is replaced by a launch at once, not
 /// declined until its start is judged hung: its Core, which never reports
 /// its start, is ended with no dump, and the launch's Core runs

@@ -243,7 +243,8 @@ Core runs only under [verbatim-guardian](verbatim-guardian.md)
   (`harness::Fault`: `panic-core`, `panic-thread`, `crash`, `fast-fail`
   or `hang`, injected as Core's first wait returns; `hang-start`, which
   parks Core's thread before it sets `started`; or `crash-at-exit`, an
-  access violation once it set `exiting`). A release build ignores the
+  access violation, and `fast-fail-at-exit`, a fast fail, once it set
+  `exiting`). A release build ignores the
   variable, so one left set cannot stop Verbatim starting.
 - Core's thread writes the busy stamp: idle before each wait of its port,
   busy after it, so the guardian reads a turn that does not end as one
