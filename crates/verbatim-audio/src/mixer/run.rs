@@ -25,7 +25,10 @@ use super::{Shared, SourceShared, source_capacity};
 use crate::{AudioDevice, AudioError, AudioTap, DeviceFormat, Signal};
 
 /// How much audio must be ready before a stopped device is started, unless
-/// the utterance is already complete: 10 ms. Without it, an utterance whose
+/// the utterance whose audio plays next is already complete: 10 ms. A
+/// complete one starts it at once, whatever follows it is still being
+/// written, so a short utterance is never held back by the next one's
+/// writer. Without it, an utterance whose
 /// first write is only a few frames (what is left once leading silence is
 /// trimmed) starts the device, which plays them and runs dry before the
 /// next frames arrive: an audible click.
@@ -440,7 +443,8 @@ impl AudioLoop {
 
     /// How many frames to mix now: as many as the device has room for and
     /// some source has, except that a stopped device waits for
-    /// [`START_MS`] of audio unless what it has is complete (zero then
+    /// [`START_MS`] of audio unless the utterance whose audio plays next is
+    /// complete (zero then
     /// means wait; each record wakes the audio thread).
     fn frames_to_mix(&self, queued: u64) -> u64 {
         let room = u64::from(self.format.buffer_frames).saturating_sub(queued);
@@ -456,7 +460,7 @@ impl AudioLoop {
         let still_writing = self
             .sources
             .iter()
-            .any(|run| run.store.mixable(written) > 0 && run.store.writing_any());
+            .any(|run| run.store.mixable(written) > 0 && run.store.next_still_written());
         if !self.queue.device.running() && frames < start_frames && still_writing {
             0
         } else {

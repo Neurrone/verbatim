@@ -851,8 +851,15 @@ impl SourceState {
     }
 
     /// Whether the source has an utterance still being written.
-    pub(crate) fn writing_any(&self) -> bool {
-        self.tracked.iter().any(|tracked| tracked.writing)
+    /// Whether the next frame to mix is of an utterance still being
+    /// written: the one registered last at or before it, as an utterance's
+    /// frames follow the one registered before it.
+    pub(crate) fn next_still_written(&self) -> bool {
+        self.tracked
+            .iter()
+            .rev()
+            .find(|tracked| tracked.start <= self.mixed_end)
+            .is_some_and(|tracked| tracked.writing)
     }
 
     /// Starts the voices the next mix reaches, which takes `data` frames of

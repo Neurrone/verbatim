@@ -349,7 +349,8 @@ It tries the device again only when `needs_reopen` asks: it keeps no
 timer of its own, and waits idle with no time limit.
 
 Starting and gaps. A stopped device is started only once 10 ms of audio
-is ready, or once the utterance is completely written: an utterance
+is ready, or once the utterance whose audio plays next is completely
+written, whatever follows it is still being written: an utterance
 whose first write is a few frames (what is left after its leading
 silence is trimmed) would otherwise start the device, play them, and
 run it dry before the next frames arrive, which is heard as a click. An

@@ -871,6 +871,26 @@ fn an_empty_utterance_finished_after_a_cancel_in_one_pass_ends_cancelled() {
     harness.nothing_more();
 }
 
+/// A finished utterance shorter than the start's 10 ms starts the device
+/// though the next is still being written, taken in the same pass: the
+/// hold waits only on audio whose utterance is unfinished, so the next
+/// utterance's writer, waiting on playback, cannot hold back the one
+/// before it.
+#[test]
+fn a_short_finished_utterance_starts_the_device_though_the_next_is_still_written() {
+    let mut harness = harness();
+    harness.device.settle();
+    harness.device.hold();
+    let short = harness.speak(1, 3);
+    harness.register(2);
+    assert!(harness.write(2, 2).is_continue());
+    harness.device.release();
+    harness.play(1);
+    assert_eq!(harness.next(), started(1, short));
+    harness.play(2);
+    assert_eq!(harness.next(), ended(1, short, UtteranceEnding::Completed));
+}
+
 #[test]
 fn a_failed_utterance_is_reported_failed_and_its_unheard_audio_dropped() {
     let mut harness = harness();
