@@ -1,6 +1,6 @@
 # The live focus slice's NVDA ports: acceptance, the last queued focus, the foreground, focus speech and out-of-turn input, with Core's pump, drain and waits
 
-The design of record for the skeleton's live focus item (`docs/roadmap/skeleton.md`, "Live focus spoken" and the items it builds). Dickson's order (2026-12-09): the guardian, then the run recording's writers and the recording process, then live focus; so live focus's end-to-end runs are recorded, and the replay over those recordings is a later build.
+The design of record for the skeleton's live focus item (`docs/roadmap/skeleton.md`, "Live focus spoken" and the items it builds). Dickson's order (2026-12-09): the guardian, then logging and latency, then the run recording's writers and the recording process, then live focus; so live focus's end-to-end runs are recorded, and the replay over those recordings is a later build.
 
 A design for these items of `docs/roadmap/skeleton.md`, and the Core work the jobs and pump design adds to them:
 
@@ -108,7 +108,7 @@ That is about 1.1 times NVDA's lines (1,970 against 1,765). Left out of both cou
   - a command arriving while a caret pass's ask is out cancels the ask, and the key is silent;
   - a desktop switch drained during a caret wait ends it and says no unit (his ruling of 2026-12-03 upheld);
   - today's selection and neighbouring-character evidence for a caret key is kept;
-  - the order is the guardian, then the recording's writers, then live focus; live focus's end-to-end runs are recorded, and the replay over the recordings is a later build;
+  - the order is the guardian, then logging and latency, then the recording's writers, then live focus; live focus's end-to-end runs are recorded, and the replay over the recordings is a later build;
   - the porting guide is updated once the Core changes are built.
 
 ## 3. NVDA's causal paths
@@ -687,6 +687,7 @@ One build, on one branch, merged once every step passes (no interim code between
 - the outpost watch's removal, and the protocol's `WaitForCaret` with it;
 - the listener's #3831 move into the drain;
 - the live focus items: acceptance, the UI Automation arrival chain and `LastQueuedFocus`, the foreground taken as a focus, the foreground object, focus speech, the presentable ancestors, out-of-turn input;
+- the real shells with pipes, Core's shell launching the listener and the outposts, and the interface language, the `locale` setting, read at start with its strings loaded from the `locale` folder beside the executable, as the old app reads it (Dickson, 2026-12-07);
 - the documents: the porting guide's update ([jobs and pump](jobs-and-pump.md), "The porting guide's update"); the rewrite design's queue rules, approved waits and protocol rows (design.md item 7, 131, 187, 316 to 321, 527 to 571); ADR 0003's change on Core polling ([jobs and pump](jobs-and-pump.md), "The change to ADR 0003") and on the limiter; the parity ledger's rows (section 11); the state plan; the crate guides of `verbatim-core-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-listener-logic-rewrite` and `verbatim-model`; and `books/dev/src/reference/test-coverage.md`'s rows.
 
 Not in scope: menus beyond the menu slot and fake focus the drain needs, the sleeping focus, the lock record, classic edit text, the recording's writers (built before it, with the guardian), and the replay over the recordings (a later build). In scope beside the items above: moving the end-to-end harness onto the rewrite with recording on through the guardian.
@@ -945,7 +946,7 @@ None is open. Approved: the unsorted events and the pump job, with the pump job 
 
 ### Ruled on the jobs and pump design (2026-12-09)
 
-The timed wait and both delayed calls with their form; `cx.run_ahead_after` built now; the names `cx.queue_after` and `cx.run_ahead_after`; the per-pass round trip at about 1 to 2 ms; a command cancelling a caret pass's ask; the desktop switch's silent end of a caret wait; the selection and neighbouring-character evidence kept; the order of builds, the guardian, then the recording's writers and the recording process, then live focus; the porting guide's update. Each is recorded where it applies above.
+The timed wait and both delayed calls with their form; `cx.run_ahead_after` built now; the names `cx.queue_after` and `cx.run_ahead_after`; the per-pass round trip at about 1 to 2 ms; a command cancelling a caret pass's ask; the desktop switch's silent end of a caret wait; the selection and neighbouring-character evidence kept; the order of builds, the guardian, then logging and latency, then the recording's writers and the recording process, then live focus; the porting guide's update. Each is recorded where it applies above.
 
 ### Decisions taken here, each his to reverse
 

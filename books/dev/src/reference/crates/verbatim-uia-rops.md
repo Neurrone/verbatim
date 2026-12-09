@@ -223,6 +223,8 @@ makes each case of the fallback rule happen at a fault point
   opcode is `(patternId << 10) | vtableIndex`, `pattern_method`). The
   builder keeps `GetTextPattern2` and `TextPattern2GetCaretRange`, but no
   program emits them: the caret is the selection's start, as NVDA's is.
+  Builder methods that no program emits yet stay, since browser and Word
+  support will need them (Dickson, 2026-11-20).
   `Comparison`, `NavigationDirection`, `PointProperty`, and `RectProperty`
   are the enumerations instructions carry; `Status` is a run's outcome.
 - `Instruction` is one instruction with its parameters, and
