@@ -265,33 +265,21 @@ fn a_dropped_reducer_answers_every_waiter_abandoned() {
     assert_eq!(answered(&answers), Some(Answered::Abandoned));
 }
 
-/// At a quit every child is closed, a second quit does nothing, Core runs
-/// none again, and once the last has exited it exits, once.
+/// At a quit every child is closed and Core exits in the same step,
+/// without waiting for its children's exits, which its guardian waits out;
+/// and a second quit, which no shell steps after the exit, says nothing
+/// again.
 #[test]
-fn a_quit_closes_every_child_and_exits_once_after_the_last() {
+fn a_quit_closes_every_child_and_exits_at_once() {
     let mut rig = Rig::listening_with(&[APP]);
     let listener = rig.generation(Peer::Listener);
     let outpost = rig.generation(APP);
     rig.lingering.insert(listener);
     rig.lingering.insert(outpost);
     let did = rig.step(Input::Control(ControlInput::Quit));
-    assert_eq!(did, ["close gone", "close gone"]);
+    assert_eq!(did, ["close gone", "close gone", "exit"]);
     rig.step(Input::Control(ControlInput::Quit)).nothing();
-    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    rig.step(Input::Exited(listener, closed)).nothing();
-    assert_eq!(rig.step(Input::Exited(outpost, closed)), ["exit"]);
-    // Nothing is run again, and the exit is said once.
-    rig.pass(LONG).nothing();
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended Listener 2",
-            "ended 40 6",
-            "exited 2 Deliberate(PipeClosed)",
-            "exited 6 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
 }
 
 /// With no focus committed, the report has none, nothing pending and
@@ -318,9 +306,9 @@ fn the_focus_report_reads_the_committed_focus() {
     assert_eq!(line.ancestors(), []);
 }
 
-/// At a quit, the keys the key line holds when the last child has exited
-/// are released before the exit, in the same step: here a key held behind
-/// a job that waits on the shell's work, which no child's end answers.
+/// At a quit, the keys the key line holds are released before the exit, in
+/// the same step: here a key held behind a job that waits on the shell's
+/// work.
 #[test]
 fn a_quit_releases_the_keys_held_before_it_exits() {
     let (mut rig, _work) = working();
@@ -331,42 +319,19 @@ fn a_quit_releases_the_keys_held_before_it_exits() {
     super::keys::press(&mut rig, 1, says("key")).nothing();
     rig.step(super::keys::deferred(1, false)).nothing();
     let did = rig.step(Input::Control(ControlInput::Quit));
-    assert_eq!(did, ["close gone", "close gone"]);
-    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    rig.step(Input::Exited(listener, closed)).nothing();
-    assert_eq!(
-        rig.step(Input::Exited(outpost, closed)),
-        ["keys up 1", "exit"]
-    );
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended Listener 2",
-            "ended 40 6",
-            "exited 2 Deliberate(PipeClosed)",
-            "exited 6 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+    assert_eq!(did, ["close gone", "close gone", "keys up 1", "exit"]);
+    assert_eq!(rig.decided(), ["ended Listener 2", "ended 40 6"]);
 }
 
-/// A child whose launch is still asked at the quit is closed at its
-/// launch, and Core exits once it has exited.
+/// A child whose launch is still asked at the quit does not hold Core's
+/// exit: its pipe to Core closes with Core's process.
 #[test]
-fn a_child_launching_at_the_quit_is_closed_at_its_launch() {
+fn a_child_launching_at_the_quit_does_not_hold_the_exit() {
     // The listener's launch is asked, and the shell has not said it runs.
     let mut rig = Rig::new();
     let listener = rig.generation(Peer::Listener);
     rig.lingering.insert(listener);
-    rig.step(Input::Control(ControlInput::Quit)).nothing();
-    let launched = rig.launched(listener);
-    assert_eq!(rig.step(launched), ["close gone"]);
-    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    assert_eq!(rig.step(Input::Exited(listener, closed)), ["exit"]);
-    assert_eq!(
-        rig.decided(),
-        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
-    );
+    assert_eq!(rig.step(Input::Control(ControlInput::Quit)), ["exit"]);
 }
 
 /// An outpost brought up during a round mints its numbers since the round

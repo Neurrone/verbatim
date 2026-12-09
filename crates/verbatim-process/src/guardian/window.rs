@@ -300,13 +300,18 @@ pub fn keep_error_reporting_away() {
 /// The interrupt time, which leaves out sleep and hibernation, as the
 /// guardian's judgement times its reads (`docs/design/guardian.md`,
 /// section 6).
-#[must_use]
-pub fn unbiased_now() -> Duration {
+///
+/// # Errors
+///
+/// The read's failure, which the page gives only for a null pointer.
+pub fn unbiased_now() -> io::Result<Duration> {
     let mut ticks = 0u64;
     // SAFETY: `ticks` is a local the call fills.
-    let _ = unsafe { QueryUnbiasedInterruptTime(&raw mut ticks) };
+    unsafe { QueryUnbiasedInterruptTime(&raw mut ticks) }
+        .ok()
+        .map_err(win32_error)?;
     // 100-nanosecond units.
-    Duration::from_nanos(ticks.saturating_mul(100))
+    Ok(Duration::from_nanos(ticks.saturating_mul(100)))
 }
 
 /// Shows a modal message box with no owner, and returns once it is

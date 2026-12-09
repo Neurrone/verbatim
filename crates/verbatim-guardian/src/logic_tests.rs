@@ -234,9 +234,9 @@ fn a_crash_before_a_sign_out_awaits_the_session() {
 
 #[test]
 fn a_request_is_decided_by_the_phase_at_its_turn() {
-    assert_eq!(decide(Seen::Starting), Decision::Decline);
-    assert_eq!(decide(Seen::Running), Decision::Replace { stop: true });
-    assert_eq!(decide(Seen::Ending), Decision::Replace { stop: false });
+    assert_eq!(decide(Seen::Starting), Decision::End);
+    assert_eq!(decide(Seen::Running), Decision::Stop);
+    assert_eq!(decide(Seen::Ending), Decision::Wait);
 }
 
 /// A scripted job: each list read takes the next script entry, and every

@@ -517,7 +517,8 @@ pub struct CoreShell<W, D> {
     ready: ReadyEvent,
     /// What the shell writes for its guardian.
     watched: Watched,
-    /// A test's fault, injected at the first wait, then none.
+    /// A test's fault, injected at the first wait, then none, unless it
+    /// waits for the exit.
     fault: Fault,
 }
 
@@ -556,6 +557,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         pipe,
         fault,
     } = start;
+    fault.hold_start();
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
     let control = (pipe.as_str(), ready);
@@ -678,6 +680,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         {
             tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it is exiting");
         }
+        self.fault.at_exit();
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
             Finished::TimedOut => {
@@ -990,7 +993,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
         self.watched.stamp.busy();
         // A test fault fires in the turn after the first wait, so a hang
         // starts from idle, as the stamp sees it.
-        std::mem::replace(&mut self.fault, Fault::None).inject();
+        // A fault at the exit is kept for it.
+        if self.fault != Fault::CrashAtExit {
+            std::mem::replace(&mut self.fault, Fault::None).inject();
+        }
         Ok(match woke? {
             Woke::Inbox(items) => items
                 .into_iter()

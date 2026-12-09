@@ -442,7 +442,8 @@ holds unsafe code.
 - `job`: `GenerationJob`, a kill-on-close job that allows a process to
   break away only when it asks, which only the guardian's snapshot does;
   its processes listed (`JobList`), whether a process is in it (`InJob`),
-  its end, and Core started suspended inside it, inheriting only its
+  its end, and Core started inside it, placed there at its creation,
+  inheriting only its
   link's handles; and `ProcessHandle`, opened with the rights an
   `Access` names, its creation time, image, exit (`ExitRead`), end, wait
   and whether a debugger is attached.

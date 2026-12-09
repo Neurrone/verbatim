@@ -32,8 +32,10 @@ It holds no unsafe code but for the clock's hand-on at the start of
   `ENDED_BY_GUARDIAN`, waited for up to `TERMINATED_BOUND`, and the launch
   starts again. A pipe the launch is refused, held at a higher integrity
   or by another account, exits the launch with its message. A
-  `DECLINED` answer exits the launch; `REPLACING` waits for the pipe to
-  be free, up to `REPLACING_LIMIT` (45 seconds), then starts again. A
+  `DECLINED` answer exits the launch; after `REPLACING` it closes the
+  pipe and waits for the holder's process to exit, then starts again. One
+  `REPLACING_LIMIT` (45 seconds), counted from the request, bounds the
+  answer and that exit together; past it the holder is ended. A
   holder that cannot be ended gets the message box NVDA shows, in the
   built-in English.
 - `logic`: the pure rules, tested with a scripted job. `judge_exit`
@@ -43,24 +45,32 @@ It holds no unsafe code but for the clock's hand-on at the start of
   extensions). `StampWatch` judges the busy stamp stuck at its fourth
   read of one nonzero value; `Judging` reads it once a step limit, only
   under `--judge-steps`, and starts again after a debugger or a resume.
-  `decide` answers a launch's request by the phase at its turn: declined
-  while Core starts, replaced otherwise. `GenerationWait` waits out a
+  `decide` says what a launch's request does to Core by the phase at its
+  turn, each answered `REPLACING`: a Core that has not started is ended
+  at once, with no dump and uncounted, so a Verbatim stuck as it starts
+  can always be replaced (Dickson, 2026-12-09); a running Core is
+  stopped; an ending one is left to end. A launch whose process cannot be
+  checked is declined. `GenerationWait` waits out a
   dead Core's generation: the clean wait until the job empties or the
   shutdown limit passes, then the job ended and each process waited for
   by handle, at most 56 at once, up to the terminated bound;
   `GenerationGone` is the one token that lets the next Core start or the
   guardian exit.
 - `run`: the guardian's one thread. Its state is a `Phase` (`Starting`,
-  `Running`, `Exiting`, `Stopping`, `Ending`, `AwaitingSession`) and an
+  `Running`, `Stopping`, `Ending`, `AwaitingSession`) and an
   `Instance` (`Listening`, `Asked`, `Declined`, `HandingOver`), each
   variant holding only what is valid in it. One wait,
   `GuardianWindow::wait`, covers the phase's handles, the instance pipe's
   event and the hidden window's session messages, with the earliest
-  deadline as its timeout.
+  deadline as its timeout. Core setting `exiting` enters `Stopping` with
+  `then: Exit`, as a stop the guardian set does, so an exit or a crash
+  after it is judged as asked. The answer to a launch is written
+  synchronously, bounded at 1 second, on this thread.
 
 ## Core's run
 
-- Core starts suspended in a new generation job with `--guardian` and the
+- Core starts inside a new generation job, placed in it at its creation
+  with `PROC_THREAD_ATTRIBUTE_JOB_LIST`, with `--guardian` and the
   seven handle values of its link (`CoreLink`): the Core page and the
   events `started`, `exiting`, `snapshot_wanted`, `snapshot_taken`,
   `stop_quit` and `stop_replaced`; the breaker's restart without
@@ -75,16 +85,20 @@ It holds no unsafe code but for the clock's hand-on at the start of
   not exited within 2 seconds.
 - Every end of Core is judged once, at Core's exit, then its generation
   is waited out, and only then does the next Core start or the guardian
-  exit. A crash's or a hang's dump is written after that, on a
-  short-lived thread at below-normal priority, as
+  exit. A crash's or a hang's dump is written after that, on the one
+  dump thread at below-normal priority, which writes the dumps one at a
+  time in order, since the debug help library is single-threaded, as
   `dumps\core-<UTC time>-<pid>-<reason>.dmp` beside the executable, the 10
-  newest kept; the guardian joins its dump threads before it exits. The
+  newest kept; the guardian joins its dump thread before it exits. The
   snapshot's clone of Core's address space breaks away from the
   generation job, which allows it, so the generation's wait and end never
-  meet it.
+  meet it; the snapshot's free ends it, and so does the guardian's
+  death.
 - A launch that asks while Core runs is answered `REPLACING`; the guardian
   sets `stop_replaced`, waits out Core and its generation, and exits for
-  the launch to take the instance.
+  the launch to take the instance. One that asks while Core starts ends
+  Core at once and is handed over the same way. A replacing launch that
+  dies leaves the guardian listening again, its `then` restarting Core.
 
 ## The session
 
@@ -110,6 +124,10 @@ alone. Core reads `VERBATIM_CONTROL_PIPE` and, in a debug build,
   measured.
 - The interface language is not loaded, so the message box is in
   English.
+- A panic on the hook thread ends Core with no snapshot and no dump, as
+  its handshake is not run there; the panicking input's one-line dump is
+  not written; and the `MayBlock` token is not passed through every call
+  that may block.
 - The restart's silence budget, `CoCancelCall` of MSAA calls and the
   `WM_QUIT` filter's removal are not built; nor is the key line the hook
   sends held keys on, which waits for the hook's rewrite.
@@ -124,8 +142,22 @@ with its own instance pipe, control pipe and dumps folder, one at a time
 from outside is restarted; Core's injected panic on its own thread, panic
 on another thread, crash and hang (under `--judge-steps`) are restarted
 twice, dumped, and stop Verbatim at the third; a fast fail is restarted
-with no dump; a launch replaces a running guardian; of two launches at
-once one is left; a launch that connects and never asks does not hold
-the instance; and a squatter on the instance pipe is ended. Build Core
+with no dump; a crash after Core set `exiting` stops Verbatim, dumped; a
+launch replaces a running guardian, and one stuck as it starts (the
+`hang-start` fault); of two launches at once one is left; a launch that
+connects and never asks does not hold the instance; a replacing launch
+that dies leaves Verbatim running with no defect; and a squatter on the
+instance pipe is ended. `verbatim-process`'s snapshot tests show the
+clone outside the job and ended with its owner's death.
+
+Not built: unit tests of `run`'s phase and instance machines, which hold
+real process, job and pipe handles, so the session's messages
+(`QueryEnd`, `Cancelled`, `CloseApp`, `AwaitingSession`) and a
+replacement during `Ending` are tested only through `logic`'s rules;
+a low-integrity launch refused and Restart Manager's close, which need a
+helper that starts a process with a lowered token and a Restart Manager
+session that shuts the guardian down, neither written yet; and
+`IsProcessInJob` for a child Core launches, which waits for the
+end-to-end suite's readers under the guardian. Build Core
 and its children first:
 `cargo build -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-synth-host --bins`.

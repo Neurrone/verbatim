@@ -139,27 +139,35 @@ pub enum Fault {
     FastFail,
     /// Core's thread stuck in its turn: `hang`.
     Hang,
+    /// Core's thread stuck before it reports its start: `hang-start`,
+    /// taken by [`Fault::hold_start`] rather than injected.
+    HangStart,
+    /// An access violation on Core's thread once it has told its guardian
+    /// it is exiting: `crash-at-exit`, taken by [`Fault::at_exit`] rather
+    /// than injected.
+    CrashAtExit,
 }
 
 impl Fault {
-    /// Parses [`TEST_FAULT`]; a release build reads none.
+    /// Parses [`TEST_FAULT`]; a release build reads none, so a variable
+    /// left set can never stop Verbatim starting.
     ///
     /// # Errors
     ///
-    /// A value no fault has, a harness's mistake, which ends Core's start.
+    /// In a debug build, a value no fault has, a harness's mistake, which
+    /// ends Core's start.
     pub fn parse(value: Option<OsString>) -> Result<Self, String> {
-        let Some(value) = value else {
+        let Some(value) = value.filter(|_| cfg!(debug_assertions)) else {
             return Ok(Self::None);
         };
-        if !cfg!(debug_assertions) {
-            return Err(format!("{TEST_FAULT} is read only by a debug build"));
-        }
         Ok(match value.to_str() {
             Some("panic-core") => Self::PanicCore,
             Some("panic-thread") => Self::PanicThread,
             Some("crash") => Self::Crash,
             Some("fast-fail") => Self::FastFail,
             Some("hang") => Self::Hang,
+            Some("hang-start") => Self::HangStart,
+            Some("crash-at-exit") => Self::CrashAtExit,
             _ => {
                 return Err(format!(
                     "{TEST_FAULT} is \"{}\"; no fault has it",
@@ -167,6 +175,22 @@ impl Fault {
                 ));
             }
         })
+    }
+
+    /// At `hang-start`, parks Core's thread for good before it reports its
+    /// start; any other fault passes.
+    pub fn hold_start(self) {
+        if self == Self::HangStart {
+            verbatim_process::guardian::page::crash::park_forever();
+        }
+    }
+
+    /// At `crash-at-exit`, raises an access violation on Core's thread as it
+    /// exits; any other fault passes.
+    pub fn at_exit(self) {
+        if self == Self::CrashAtExit {
+            verbatim_process::guardian::page::crash::raise_access_violation();
+        }
     }
 
     /// Injects the fault, on Core's thread.
@@ -177,7 +201,7 @@ impl Fault {
     #[expect(clippy::panic, reason = "the injected panic is the fault itself")]
     pub fn inject(self) {
         match self {
-            Self::None => {}
+            Self::None | Self::HangStart | Self::CrashAtExit => {}
             Self::PanicCore => panic!("the injected fault panic-core"),
             Self::PanicThread => {
                 let spawned = std::thread::Builder::new()

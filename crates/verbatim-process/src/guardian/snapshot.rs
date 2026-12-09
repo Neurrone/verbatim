@@ -259,4 +259,57 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         job.terminate(1).expect("ended");
     }
+
+    /// The variable that makes this test's process the snapshot's owner.
+    const OWNER: &str = "VERBATIM_SNAPSHOT_OWNER";
+
+    /// A snapshot's clone ends with the process that took the snapshot,
+    /// which dies without freeing it, as the guardian may.
+    #[test]
+    fn a_snapshots_clone_ends_with_its_owners_death() {
+        if std::env::var_os(OWNER).is_some() {
+            // The owner: snapshots a process of its own, prints the clone's
+            // pid, and dies holding the snapshot.
+            let job = GenerationJob::create(None).expect("a job");
+            let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+            let exe = Path::new(&system).join("System32").join("PING.EXE");
+            let (process, pid) = job.start(&exe, "-n 30 127.0.0.1", &[]).expect("started");
+            let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+            println!("clone={}", snapshot.clone_pid().expect("the clone's pid"));
+            std::mem::forget(snapshot);
+            std::process::exit(0);
+        }
+        let mut owner = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "guardian::snapshot::tests::a_snapshots_clone_ends_with_its_owners_death",
+                "--nocapture",
+            ])
+            .env(OWNER, "1")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("the owner runs");
+        let stdout = std::io::BufRead::lines(std::io::BufReader::new(
+            owner.stdout.take().expect("its output"),
+        ));
+        let clone: u32 = stdout
+            .map_while(Result::ok)
+            .find_map(|line| line.strip_prefix("clone=").map(str::to_owned))
+            .expect("the clone's pid")
+            .parse()
+            .expect("a pid");
+        // Its death, not its output's end, which a process it started may
+        // hold open.
+        owner.wait().expect("the owner ended");
+        let ended =
+            match super::super::job::ProcessHandle::open(clone, super::super::job::Access::Watch) {
+                Ok(process) => process
+                    .wait_exit(std::time::Duration::from_secs(5))
+                    .expect("the wait"),
+                // No process has the id: it has ended and been reaped.
+                Err(error) if error.raw_os_error() == Some(87) => true,
+                Err(error) => panic!("the clone {clone} could not be opened: {error}"),
+            };
+        assert!(ended, "the clone {clone} outlived its owner");
+    }
 }

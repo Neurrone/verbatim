@@ -1401,11 +1401,6 @@ impl Links {
         })
     }
 
-    /// Whether Core holds no child at all.
-    pub(super) fn is_empty(&self) -> bool {
-        self.children.is_empty() && self.pool.is_empty()
-    }
-
     /// The process of the child `generation`, once launched and until it
     /// ends.
     pub(super) fn pid_of(&self, generation: PeerGeneration) -> Option<Pid> {

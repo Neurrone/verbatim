@@ -304,25 +304,27 @@ pub enum Seen {
     Ending,
 }
 
-/// What a launch's `Replace` is answered (section 3.3).
+/// What a launch's `Replace` does to Core, always answered `Replacing`
+/// (section 3.3): a user can always restart a Verbatim stuck as it starts by
+/// launching it again (Dickson, 2026-12-09).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// `Declined`: a Verbatim is starting.
-    Decline,
-    /// `Replacing`; `stop` when Core must be stopped for it.
-    Replace {
-        /// Whether to set `stop_replaced`.
-        stop: bool,
-    },
+    /// Core has not started: it is ended at once, as at a hang, with no
+    /// dump, and its generation waited out.
+    End,
+    /// Core runs: `stop_replaced` is set, and its exit waited for.
+    Stop,
+    /// Core is already ending or gone: nothing more.
+    Wait,
 }
 
 /// Decides a launch's request by the phase at its turn.
 #[must_use]
 pub const fn decide(seen: Seen) -> Decision {
     match seen {
-        Seen::Starting => Decision::Decline,
-        Seen::Running => Decision::Replace { stop: true },
-        Seen::Ending => Decision::Replace { stop: false },
+        Seen::Starting => Decision::End,
+        Seen::Running => Decision::Stop,
+        Seen::Ending => Decision::Wait,
     }
 }
 
@@ -436,9 +438,10 @@ pub struct GenerationGone {
 }
 
 impl GenerationGone {
-    /// The token at the guardian's start, when no generation has run.
+    /// The token at the guardian's start, when no generation has run: its
+    /// one other maker, which only the guardian's start calls.
     #[must_use]
-    pub const fn at_start() -> Self {
+    pub(crate) const fn at_start() -> Self {
         Self { _private: () }
     }
 }

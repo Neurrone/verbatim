@@ -309,7 +309,7 @@ enum Round {
 pub(super) enum Lifetime {
     #[default]
     Running,
-    /// Every child is being closed; Core exits once none is left.
+    /// Every child's pipe is closed; Core exits at the end of the step.
     Quitting,
     /// Core has said to exit, once.
     Exiting,
@@ -528,8 +528,11 @@ impl Shared {
         });
     }
 
-    /// Quits, once: every child is closed, and one still launching is
-    /// closed at its launch; Core exits once none is left.
+    /// Quits, once: every child's pipe is closed, and Core exits at the
+    /// end of the step, without waiting for its children's exits, which
+    /// its guardian waits out (`docs/design/guardian.md`, section 7); a
+    /// child still launching ends as its pipe to Core closes with Core's
+    /// process.
     fn quit(&mut self) {
         if self.lifetime != Lifetime::Running {
             return;
@@ -547,11 +550,10 @@ impl Shared {
         self.lifetime != Lifetime::Running
     }
 
-    /// The exit rule, at the end of every step: once Core quits and no
-    /// child is left, the keys Windows has down are released, and Core
-    /// exits, once.
+    /// The exit rule, at the end of every step: once Core quits, the keys
+    /// Windows has down are released, and Core exits, once.
     pub(super) fn exit_rule(&mut self) {
-        if self.lifetime == Lifetime::Quitting && self.core.links.is_empty() {
+        if self.lifetime == Lifetime::Quitting {
             self.lifetime = Lifetime::Exiting;
             let released = self.core.keys.exit();
             if !released.is_empty() {

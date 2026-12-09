@@ -4,7 +4,8 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -33,9 +34,27 @@ use crate::logic::{
 /// How many dumps of Core are kept (section 9).
 const DUMPS_KEPT: usize = 10;
 
-/// Whether the guardian raised the screen reader flag, so that its every
-/// way out clears it.
-static FLAG_RAISED: AtomicBool = AtomicBool::new(false);
+/// The screen reader flag as the guardian left it, so that its every way
+/// out clears it once, a second clearer waiting for the first.
+static FLAG: Mutex<FlagState> = Mutex::new(FlagState::Untouched);
+
+/// What the guardian did to the screen reader flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FlagState {
+    /// Neither raised nor cleared.
+    Untouched,
+    /// Raised, and to be cleared.
+    Raised,
+    /// Cleared after it was raised.
+    Cleared,
+}
+
+/// The flag's state, whose lock no holder can poison, since nothing under
+/// it panics; a poisoned lock still holds a valid state.
+fn flag_state() -> std::sync::MutexGuard<'static, FlagState> {
+    FLAG.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Whether the guardian raises Windows' screen reader flag: a test's
 /// guardian leaves it, since the user may be running another screen
@@ -63,7 +82,7 @@ pub struct Options {
 pub fn raise_flag(flag: Flag) {
     if flag == Flag::Raise {
         match set_screen_reader_flag(true) {
-            Ok(()) => FLAG_RAISED.store(true, Ordering::SeqCst),
+            Ok(()) => *flag_state() = FlagState::Raised,
             Err(error) => tracing::warn!(%error, "the screen reader flag could not be raised"),
         }
     }
@@ -72,10 +91,15 @@ pub fn raise_flag(flag: Flag) {
 /// Clears the screen reader flag if the guardian raised it; any thread
 /// may call it, the first call clearing it.
 pub fn clear_flag() {
-    if FLAG_RAISED.swap(false, Ordering::SeqCst)
-        && let Err(error) = set_screen_reader_flag(false)
-    {
-        tracing::warn!(%error, "the screen reader flag could not be cleared");
+    let mut state = flag_state();
+    match *state {
+        FlagState::Raised => {
+            *state = FlagState::Cleared;
+            if let Err(error) = set_screen_reader_flag(false) {
+                tracing::warn!(%error, "the screen reader flag could not be cleared");
+            }
+        }
+        FlagState::Untouched | FlagState::Cleared => {}
     }
 }
 
@@ -97,6 +121,16 @@ struct Dump {
     record: Option<CrashRecord>,
     reason: &'static str,
     pid: u32,
+}
+
+/// Why the guardian ends a Core.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    /// It is judged hung, for this reason: it is snapshotted unless it
+    /// was, and its end logged as a defect.
+    Hung(&'static str),
+    /// It had not started when a launch replaced it: no dump, no defect.
+    Replaced,
 }
 
 /// Whether Core asked for a crash snapshot.
@@ -145,9 +179,9 @@ enum Phase {
     Starting { core: CoreRun, deadline: Duration },
     /// Core runs.
     Running { core: CoreRun },
-    /// Core set `exiting` of itself.
-    Exiting { core: CoreRun, deadline: Duration },
-    /// The guardian set a stop event.
+    /// Core is asked to end: the guardian set a stop event, or Core set
+    /// `exiting` of itself as its quit began, which is a stop with
+    /// `Then::Exit`, so its end is judged as asked.
     Stopping {
         core: CoreRun,
         deadline: Duration,
@@ -167,19 +201,17 @@ impl Phase {
         match self {
             Self::Starting { .. } => Seen::Starting,
             Self::Running { .. } => Seen::Running,
-            Self::Exiting { .. }
-            | Self::Stopping { .. }
-            | Self::Ending { .. }
-            | Self::AwaitingSession { .. } => Seen::Ending,
+            Self::Stopping { .. } | Self::Ending { .. } | Self::AwaitingSession { .. } => {
+                Seen::Ending
+            }
         }
     }
 
     const fn core(&self) -> Option<&CoreRun> {
         match self {
-            Self::Starting { core, .. }
-            | Self::Running { core }
-            | Self::Exiting { core, .. }
-            | Self::Stopping { core, .. } => Some(core),
+            Self::Starting { core, .. } | Self::Running { core } | Self::Stopping { core, .. } => {
+                Some(core)
+            }
             Self::Ending { .. } | Self::AwaitingSession { .. } => None,
         }
     }
@@ -294,7 +326,68 @@ struct Guardian<'a> {
     options: Options,
     session: Session,
     breaker: Breaker,
-    dumps: Vec<JoinHandle<()>>,
+    dumps: DumpWorker,
+}
+
+/// The one thread that writes Core's dumps, one at a time and in order,
+/// since the debug help library's functions, `MiniDumpWriteDump` among them, are
+/// single-threaded: it is started at the first dump and joined at the
+/// guardian's exit, once the last dump sent to it is written.
+#[derive(Debug)]
+enum DumpWorker {
+    /// No dump has been asked for.
+    Unstarted,
+    /// It runs, writing each dump sent to it.
+    Running {
+        sender: Sender<Dump>,
+        thread: JoinHandle<()>,
+    },
+}
+
+impl DumpWorker {
+    /// Sends `dump` to the worker, starting it at the first, on a
+    /// low-priority thread; a worker that cannot start or that has ended is
+    /// logged, with no dump.
+    fn write(&mut self, folder: &Path, dump: Dump) {
+        if let Self::Unstarted = self {
+            let (sender, receiver) = std::sync::mpsc::channel::<Dump>();
+            let folder = folder.to_owned();
+            let spawned = MayBlock::spawn("verbatim-guardian-dump", move |_| {
+                verbatim_process::scheduling::prioritize_role("dump", ThreadPriority::BelowNormal);
+                for dump in receiver {
+                    write_dump(&folder, dump);
+                }
+            });
+            match spawned {
+                Ok(thread) => *self = Self::Running { sender, thread },
+                Err(error) => {
+                    tracing::error!(target: DEFECT_TARGET, %error, "the dump thread could not start; no dump");
+                    return;
+                }
+            }
+        }
+        match self {
+            Self::Running { sender, .. } => {
+                if sender.send(dump).is_err() {
+                    tracing::error!(target: DEFECT_TARGET, "the dump thread has ended; no dump");
+                }
+            }
+            Self::Unstarted => {}
+        }
+    }
+
+    /// Waits for every dump sent to be written.
+    fn finish(self) {
+        match self {
+            Self::Unstarted => {}
+            Self::Running { sender, thread } => {
+                drop(sender);
+                if thread.join().is_err() {
+                    tracing::error!(target: DEFECT_TARGET, "the dump thread panicked");
+                }
+            }
+        }
+    }
 }
 
 /// Runs the guardian on a thread that may block, holding `pipe`, which
@@ -313,14 +406,10 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
             options,
             session: Session::Going,
             breaker: Breaker::default(),
-            dumps: Vec::new(),
+            dumps: DumpWorker::Unstarted,
         };
         let ended = guardian.serve();
-        for dump in guardian.dumps.drain(..) {
-            if dump.join().is_err() {
-                tracing::error!(target: DEFECT_TARGET, "a dump thread panicked");
-            }
-        }
+        guardian.dumps.finish();
         ended
     })?;
     guardian
@@ -331,7 +420,7 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
 impl Guardian<'_> {
     /// The guardian's loop, until it exits.
     fn serve(&mut self) -> io::Result<()> {
-        let now = unbiased_now();
+        let now = unbiased_now()?;
         let mut phase = match self.start_core(GenerationGone::at_start(), now) {
             Next::Go(phase) => phase,
             Next::Exit(_gone) => return Ok(()),
@@ -339,7 +428,7 @@ impl Guardian<'_> {
         let (mut instance, listening) = self.listen(phase, now)?;
         phase = listening;
         loop {
-            let now = unbiased_now();
+            let now = unbiased_now()?;
             let (passed, checked) = self.check_times(instance, phase, now)?;
             instance = passed;
             phase = match checked {
@@ -350,7 +439,7 @@ impl Guardian<'_> {
                 let (wakes, waitables, timeout) = self.wait_set(&instance, &phase, now);
                 (wakes, self.window.wait(&waitables, timeout)?)
             };
-            let now = unbiased_now();
+            let now = unbiased_now()?;
             let next = match woken {
                 Woken::Timeout => Next::Go(phase),
                 Woken::Handle(index) => {
@@ -419,7 +508,7 @@ impl Guardian<'_> {
                 }
                 crash_wakes(core, &mut waited, &mut at);
             }
-            Phase::Exiting { core, deadline } | Phase::Stopping { core, deadline, .. } => {
+            Phase::Stopping { core, deadline, .. } => {
                 waited.push((Wake::Core, Waitable::process(&core.process)));
                 at(*deadline);
                 crash_wakes(core, &mut waited, &mut at);
@@ -453,27 +542,31 @@ impl Guardian<'_> {
                     })
                 } else {
                     tracing::error!(target: DEFECT_TARGET, "Core did not start within its limit; it is ended");
-                    self.end_core(core, Asked::Unasked, "start", now)
+                    Next::Go(self.end_core(core, Asked::Unasked, End::Hung("start"), now))
                 }
-            }
-            Phase::Exiting { core, deadline } if now >= deadline => {
-                tracing::error!(target: DEFECT_TARGET, "Core did not exit within its limit; it is ended");
-                self.end_core(core, Asked::Unasked, "exit", now)
             }
             Phase::Stopping {
                 core,
                 deadline,
                 then,
             } if now >= deadline => {
-                tracing::error!(target: DEFECT_TARGET, "Core did not stop within its limit; it is ended");
-                self.end_core(core, Asked::Stop(then), "exit", now)
+                if debugged(&core) {
+                    Next::Go(Phase::Stopping {
+                        core,
+                        deadline: now.saturating_add(EXITING_LIMIT),
+                        then,
+                    })
+                } else {
+                    tracing::error!(target: DEFECT_TARGET, "Core did not stop within its limit; it is ended");
+                    Next::Go(self.end_core(core, Asked::Stop(then), End::Hung("exit"), now))
+                }
             }
             Phase::Running { mut core } => {
                 let link = &core.link;
                 match core.judging.read_if_due(now, || link.stamp()) {
                     Verdict::Stuck if !debugged(&core) => {
                         tracing::error!(target: DEFECT_TARGET, "Core's thread is stuck in a turn; it is ended");
-                        self.end_core(core, Asked::Unasked, "hang", now)
+                        Next::Go(self.end_core(core, Asked::Unasked, End::Hung("hang"), now))
                     }
                     Verdict::Stuck | Verdict::Fine => Next::Go(Phase::Running { core }),
                 }
@@ -482,7 +575,6 @@ impl Guardian<'_> {
                 self.step_generation(generation, then, GenerationEvent::Time, &instance, now)
             }
             phase @ (Phase::Starting { .. }
-            | Phase::Exiting { .. }
             | Phase::Stopping { .. }
             | Phase::Ending { .. }
             | Phase::AwaitingSession { .. }) => Next::Go(phase),
@@ -524,11 +616,11 @@ impl Guardian<'_> {
         tracing::error!(target: DEFECT_TARGET, "Core did not exit after its crash snapshot; it is ended");
         match phase {
             Phase::Stopping { core, then, .. } => {
-                self.end_core(core, Asked::Stop(then), "crash", now)
+                Next::Go(self.end_core(core, Asked::Stop(then), End::Hung("crash"), now))
             }
-            Phase::Starting { core, .. }
-            | Phase::Running { core }
-            | Phase::Exiting { core, .. } => self.end_core(core, Asked::Unasked, "crash", now),
+            Phase::Starting { core, .. } | Phase::Running { core } => {
+                Next::Go(self.end_core(core, Asked::Unasked, End::Hung("crash"), now))
+            }
             phase @ (Phase::Ending { .. } | Phase::AwaitingSession { .. }) => Next::Go(phase),
         }
     }
@@ -551,7 +643,7 @@ impl Guardian<'_> {
                     "the launch that was replacing Verbatim exited; the instance listens again"
                 );
                 drop(instance);
-                let (instance, phase) = self.listen(phase, now)?;
+                let (instance, phase) = self.relisten(phase, now)?;
                 (instance, Next::Go(phase))
             }
             Wake::Started => match phase {
@@ -561,7 +653,6 @@ impl Guardian<'_> {
                     (instance, Next::Go(Phase::Running { core }))
                 }
                 phase @ (Phase::Running { .. }
-                | Phase::Exiting { .. }
                 | Phase::Stopping { .. }
                 | Phase::Ending { .. }
                 | Phase::AwaitingSession { .. }) => (instance, Next::Go(phase)),
@@ -570,10 +661,16 @@ impl Guardian<'_> {
                 Phase::Starting { core, .. } | Phase::Running { core } => {
                     tracing::info!(pid = core.pid, "Core is exiting");
                     let deadline = now.saturating_add(EXITING_LIMIT);
-                    (instance, Next::Go(Phase::Exiting { core, deadline }))
+                    (
+                        instance,
+                        Next::Go(Phase::Stopping {
+                            core,
+                            deadline,
+                            then: Then::Exit,
+                        }),
+                    )
                 }
-                phase @ (Phase::Exiting { .. }
-                | Phase::Stopping { .. }
+                phase @ (Phase::Stopping { .. }
                 | Phase::Ending { .. }
                 | Phase::AwaitingSession { .. }) => (instance, Next::Go(phase)),
             },
@@ -595,7 +692,6 @@ impl Guardian<'_> {
                 }
                 phase @ (Phase::Starting { .. }
                 | Phase::Running { .. }
-                | Phase::Exiting { .. }
                 | Phase::Stopping { .. }
                 | Phase::AwaitingSession { .. }) => (instance, Next::Go(phase)),
             },
@@ -607,9 +703,7 @@ impl Guardian<'_> {
     fn core_exited(&mut self, phase: Phase, instance: &Instance, now: Duration) -> Next {
         let (core, asked) = match phase {
             Phase::Stopping { core, then, .. } => (core, Asked::Stop(then)),
-            Phase::Starting { core, .. }
-            | Phase::Running { core }
-            | Phase::Exiting { core, .. } => (core, Asked::Unasked),
+            Phase::Starting { core, .. } | Phase::Running { core } => (core, Asked::Unasked),
             phase @ (Phase::Ending { .. } | Phase::AwaitingSession { .. }) => {
                 return Next::Go(phase);
             }
@@ -666,7 +760,6 @@ impl Guardian<'_> {
         let core = match &mut phase {
             Phase::Starting { core, .. }
             | Phase::Running { core }
-            | Phase::Exiting { core, .. }
             | Phase::Stopping { core, .. } => core,
             Phase::Ending { .. } | Phase::AwaitingSession { .. } => return Ok(phase),
         };
@@ -683,13 +776,7 @@ impl Guardian<'_> {
 
     /// Ends a hung Core: snapshots it unless it was, terminates it, judges
     /// its end and waits out its generation, its own exit first.
-    fn end_core(
-        &mut self,
-        core: CoreRun,
-        asked: Asked,
-        reason: &'static str,
-        now: Duration,
-    ) -> Next {
+    fn end_core(&mut self, core: CoreRun, asked: Asked, why: End, now: Duration) -> Phase {
         let CoreRun {
             process,
             pid,
@@ -698,9 +785,10 @@ impl Guardian<'_> {
             crash,
             ..
         } = core;
-        let dump = match crash {
-            Crash::Snapshotted { dump, .. } => dump,
-            Crash::Clear => snapshot((&process, pid), None, reason),
+        let dump = match (crash, why) {
+            (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
+            (Crash::Clear, End::Hung(reason)) => snapshot((&process, pid), None, reason),
+            (Crash::Clear, End::Replaced) => None,
         };
         drop(link);
         if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
@@ -714,14 +802,25 @@ impl Guardian<'_> {
             &mut self.breaker,
             now,
         );
-        tracing::error!(target: DEFECT_TARGET, pid, reason, exit = ?CoreExit::EndedByGuardian, ?then,
-            "Core exited abnormally");
+        match why {
+            End::Hung(reason) => {
+                tracing::error!(target: DEFECT_TARGET, pid, reason, exit = ?CoreExit::EndedByGuardian, ?then,
+                    "Core exited abnormally");
+            }
+            End::Replaced => {
+                tracing::info!(
+                    pid,
+                    ?then,
+                    "a starting Core was ended for the launch that replaces it"
+                );
+            }
+        }
         self.tripped(counted, then);
         let wait = GenerationWait::after_ending(Process { handle: process }, pid, now);
-        Next::Go(Phase::Ending {
+        Phase::Ending {
             generation: DeadGeneration { job, wait, dump },
             then,
-        })
+        }
     }
 
     /// Moves a dead generation's wait.
@@ -833,7 +932,6 @@ impl Guardian<'_> {
                     Phase::AwaitingSession { gone } => self.start_core(gone, now),
                     phase @ (Phase::Starting { .. }
                     | Phase::Running { .. }
-                    | Phase::Exiting { .. }
                     | Phase::Stopping { .. }
                     | Phase::Ending { .. }) => Next::Go(phase),
                 }
@@ -841,9 +939,9 @@ impl Guardian<'_> {
             SessionMessage::CloseApp => {
                 tracing::info!("Restart Manager closes Verbatim; it quits");
                 match phase {
-                    Phase::Starting { core, .. }
-                    | Phase::Running { core }
-                    | Phase::Exiting { core, .. } => Next::Go(stop(core, Then::Exit, now)?),
+                    Phase::Starting { core, .. } | Phase::Running { core } => {
+                        Next::Go(stop(core, Then::Exit, now)?)
+                    }
                     Phase::Stopping { core, deadline, .. } => {
                         core.link.stop_quit.set()?;
                         Next::Go(Phase::Stopping {
@@ -865,7 +963,6 @@ impl Guardian<'_> {
                     Next::Go(Phase::Running { core })
                 }
                 phase @ (Phase::Starting { .. }
-                | Phase::Exiting { .. }
                 | Phase::Stopping { .. }
                 | Phase::Ending { .. }
                 | Phase::AwaitingSession { .. }) => Next::Go(phase),
@@ -992,16 +1089,6 @@ impl Guardian<'_> {
         now: Duration,
     ) -> io::Result<(Instance, Phase)> {
         let seen = phase.seen();
-        let stop_core = match decide(seen) {
-            Decision::Decline => {
-                tracing::info!(
-                    ?seen,
-                    "a launch asked to replace a starting Verbatim; declined"
-                );
-                return self.decline(phase, deadline, now);
-            }
-            Decision::Replace { stop } => stop,
-        };
         let launch = match self.launch_process(connected_at) {
             Ok(launch) => launch,
             Err(miss) => {
@@ -1017,14 +1104,19 @@ impl Guardian<'_> {
         // launch has not read yet, and the guardian listens no more while
         // it hands over, so only its exit, or the launch's, closes it.
         tracing::info!(?seen, "a launch replaces Verbatim");
-        let phase = match phase {
-            Phase::Running { core } if stop_core => stop(core, Then::Restart, now)?,
-            phase @ (Phase::Starting { .. }
-            | Phase::Running { .. }
-            | Phase::Exiting { .. }
-            | Phase::Stopping { .. }
-            | Phase::Ending { .. }
-            | Phase::AwaitingSession { .. }) => phase,
+        let phase = match (decide(seen), phase) {
+            (Decision::End, Phase::Starting { core, .. }) => {
+                self.end_core(core, Asked::Stop(Then::Restart), End::Replaced, now)
+            }
+            (Decision::Stop, Phase::Running { core }) => stop(core, Then::Restart, now)?,
+            (
+                Decision::End | Decision::Stop | Decision::Wait,
+                phase @ (Phase::Starting { .. }
+                | Phase::Running { .. }
+                | Phase::Stopping { .. }
+                | Phase::Ending { .. }
+                | Phase::AwaitingSession { .. }),
+            ) => phase,
         };
         Ok((Instance::HandingOver { launch }, phase))
     }
@@ -1065,17 +1157,7 @@ impl Guardian<'_> {
     /// Writes a dump on a short-lived low-priority thread, the 10 newest
     /// kept.
     fn write_dump(&mut self, dump: Dump) {
-        let folder = self.options.dumps.clone();
-        let spawned = MayBlock::spawn("verbatim-guardian-dump", move |_| {
-            verbatim_process::scheduling::prioritize_role("dump", ThreadPriority::BelowNormal);
-            write_dump(&folder, dump);
-        });
-        match spawned {
-            Ok(thread) => self.dumps.push(thread),
-            Err(error) => {
-                tracing::error!(target: DEFECT_TARGET, %error, "the dump thread could not start; no dump");
-            }
-        }
+        self.dumps.write(&self.options.dumps, dump);
     }
 }
 
@@ -1092,12 +1174,14 @@ fn stop(core: CoreRun, then: Then, now: Duration) -> io::Result<Phase> {
     })
 }
 
-/// Whether a debugger is attached to Core, which suspends judging.
+/// Whether a debugger is attached to Core, which suspends judging. A read
+/// that fails is logged and judged as no debugger, since a hang must not
+/// go unjudged for want of the read.
 fn debugged(core: &CoreRun) -> bool {
     match core.process.debugged() {
         Ok(debugged) => debugged,
         Err(error) => {
-            tracing::warn!(%error, "whether a debugger is attached to Core could not be read");
+            tracing::warn!(%error, "whether a debugger is attached to Core could not be read; Core is judged");
             false
         }
     }
@@ -1198,11 +1282,17 @@ fn prune(folder: &Path) {
 }
 
 /// The time now in UTC, as `YYYYMMDDTHHMMSS.mmmZ`, which sorts by time;
-/// a clock before 1970 reads as 1970.
+/// a clock before 1970 is logged and reads as 1970, the dump still
+/// written, its pid keeping it apart.
 fn utc_now() -> String {
-    let (seconds, millis) = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or((0, 0), |since| (since.as_secs(), since.subsec_millis()));
+    let (seconds, millis) = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+    {
+        Ok(since) => (since.as_secs(), since.subsec_millis()),
+        Err(before) => {
+            tracing::warn!(by = ?before.duration(), "the clock is before 1970; the dump's name reads 1970");
+            (0, 0)
+        }
+    };
     let days = seconds / 86_400;
     let rest = seconds % 86_400;
     let (year, month, day) = civil(days);

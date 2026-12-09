@@ -4,7 +4,7 @@
 //! again from creating the pipe.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::{ENDED_BY_GUARDIAN, TERMINATED_BOUND};
@@ -133,12 +133,14 @@ pub fn launch(name: &str, own: &Path) -> Launch {
             }
         };
         match check(&client, opened_at, own) {
-            Holder::Verbatim(holder) => match ask(client) {
-                Answer::Declined => {
-                    tracing::info!("a Verbatim is starting; this launch exits");
+            // One replacing limit bounds both the answer and the holder's
+            // exit after it (section 3.3, step 5).
+            Holder::Verbatim(holder) => match ask(client, Instant::now()) {
+                (_, Answer::Declined) => {
+                    tracing::info!("the running Verbatim declined this launch; it exits");
                     return Launch::Exit(LaunchEnd::Declined);
                 }
-                Answer::Replacing => match holder.wait_exit(REPLACING_LIMIT) {
+                (left, Answer::Replacing) => match holder.wait_exit(left) {
                     Ok(true) => {}
                     Ok(false) => {
                         tracing::warn!(
@@ -153,8 +155,8 @@ pub fn launch(name: &str, own: &Path) -> Launch {
                         return Launch::Exit(LaunchEnd::Failed);
                     }
                 },
-                Answer::Closed => {}
-                Answer::TimedOut => {
+                (_, Answer::Closed) => {}
+                (_, Answer::TimedOut) => {
                     tracing::warn!(
                         "the running Verbatim did not answer within the replacing limit"
                     );
@@ -162,7 +164,7 @@ pub fn launch(name: &str, own: &Path) -> Launch {
                         return refused();
                     }
                 }
-                Answer::Failed(error) => {
+                (_, Answer::Failed(error)) => {
                     tracing::error!(%error, "the running Verbatim could not be asked");
                     return Launch::Exit(LaunchEnd::Failed);
                 }
@@ -215,10 +217,12 @@ fn same_file(image: &Path, own: &Path) -> bool {
         .eq_ignore_ascii_case(&own.as_os_str().to_string_lossy())
 }
 
-/// Asks a Verbatim holder to hand over. `Replacing` consumes the client,
-/// so the launch holds only the holder's process handle while it waits.
-fn ask(client: Client) -> Answer {
-    match client.ask(REPLACE, REPLACING_LIMIT) {
+/// Asks a Verbatim holder to hand over within the replacing limit from
+/// `asked`, giving what is left of it with the answer. `Replacing` consumes the client, so the launch holds
+/// only the holder's process handle while it waits.
+fn ask(client: Client, asked: Instant) -> (Duration, Answer) {
+    let left = || REPLACING_LIMIT.saturating_sub(asked.elapsed());
+    let answer = match client.ask(REPLACE, left()) {
         Reply::Answered(DECLINED) => Answer::Declined,
         Reply::Answered(REPLACING) => {
             drop(client);
@@ -230,7 +234,8 @@ fn ask(client: Client) -> Answer {
         Reply::Closed => Answer::Closed,
         Reply::TimedOut => Answer::TimedOut,
         Reply::Failed(error) => Answer::Failed(error),
-    }
+    };
+    (left(), answer)
 }
 
 /// Ends a holder and waits up to 2 seconds for its exit: whether it was

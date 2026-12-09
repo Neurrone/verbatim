@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::Request;
+use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ENDED_BY_GUARDIAN;
 use verbatim_process::guardian::job::{Access, ExitRead, ProcessHandle};
 use verbatim_process::guardian::pipe::{self, Opened, instance_name};
@@ -90,6 +91,15 @@ impl Names {
             .collect();
         dumps.sort();
         dumps
+    }
+}
+
+impl Drop for Names {
+    /// Removes the test's folders, its dumps' and its copies', declared
+    /// before its guardians and so dropped after them.
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dumps);
+        let _ = std::fs::remove_dir_all(self.dumps.with_extension("copies"));
     }
 }
 
@@ -297,8 +307,8 @@ fn a_crash_is_restarted_and_dumped() {
     assert_eq!(names.dumps().len(), 3, "{:?}", names.dumps());
 }
 
-/// A fast-fail runs no handler: no snapshot, no dump and no error dialog,
-/// and Core restarts from its exit code.
+/// A fast-fail runs no handler: no snapshot and no dump, and Core restarts
+/// from its exit code.
 #[test]
 fn a_fast_fail_is_restarted() {
     let names = breaker_trips("fast-fail", "fast-fail", &[], "Crashed(3221226505)");
@@ -332,6 +342,38 @@ fn a_launch_replaces_a_running_verbatim() {
     assert_ne!(first, second);
     quit(&names);
     assert_eq!(new.exited(), 0);
+}
+
+/// A Core that crashes after it told its guardian it is exiting ended as
+/// asked: it is dumped, and Verbatim stops rather than restarting.
+#[test]
+fn a_crash_as_core_exits_stops_verbatim() {
+    let names = Names::new("crash-at-exit");
+    let mut guardian = Guardian::start(&names, &[], Some("crash-at-exit"));
+    guardian.core_started();
+    quit(&names);
+    let line = guardian.expect("Core exited abnormally");
+    assert!(line.contains("then=Exit"), "{line}");
+    assert_eq!(guardian.exited(), 0);
+    assert_eq!(names.dumps().len(), 1, "{:?}", names.dumps());
+}
+
+/// A Verbatim stuck as it starts is replaced by a launch at once, not
+/// declined until its start is judged hung: its Core, which never reports
+/// its start, is ended with no dump, and the launch's Core runs
+/// (Dickson, 2026-12-09).
+#[test]
+fn a_launch_replaces_a_verbatim_stuck_as_it_starts() {
+    let names = Names::new("stuck-start");
+    let mut old = Guardian::start(&names, &[], Some("hang-start"));
+    old.expect("Core is starting");
+    let mut new = Guardian::start(&names, &[], None);
+    old.expect("a starting Core was ended for the launch that replaces it");
+    assert_eq!(old.exited(), 0);
+    new.core_started();
+    quit(&names);
+    assert_eq!(new.exited(), 0);
+    assert_eq!(names.dumps(), Vec::<String>::new());
 }
 
 /// Two launches at once: one guardian is left, with one Core.
@@ -396,6 +438,29 @@ fn a_launch_that_never_asks_does_not_hold_the_instance() {
     assert_eq!(new.exited(), 0);
 }
 
+/// A launch killed after it was answered `Replacing` leaves the old
+/// guardian listening again, with no defect, and its Core restarted, as
+/// no launch took over.
+#[test]
+fn a_replacing_launch_that_dies_leaves_verbatim_running() {
+    let names = Names::new("launch-dies");
+    let mut old = Guardian::start(&names, &[], None);
+    let first = old.core_started();
+    let new = Guardian::start(&names, &[], None);
+    old.expect("a launch replaces Verbatim");
+    drop(new);
+    old.expect("the launch that was replacing Verbatim exited");
+    let second = old.core_started();
+    assert_ne!(first, second);
+    assert!(
+        !old.log.iter().any(|line| line.contains(DEFECT_TARGET)),
+        "a defect was logged:\n{}",
+        old.log.join("\n")
+    );
+    quit(&names);
+    assert_eq!(old.exited(), 0);
+}
+
 /// A process that is not Verbatim holding the instance pipe is ended, and
 /// the launch takes the name: here a guardian copied to another folder,
 /// whose image differs.
@@ -416,5 +481,4 @@ fn a_squatter_on_the_instance_pipe_is_ended() {
     quit(&names);
     assert_eq!(launch.exited(), 0);
     drop(squatter);
-    let _ = std::fs::remove_dir_all(&copies);
 }
