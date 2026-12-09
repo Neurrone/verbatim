@@ -5,9 +5,9 @@
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::RequestNumber;
-use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_model::peer::fixtures;
 use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{Outcome, fixtures};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::tell::WindowFacet;
@@ -67,14 +67,10 @@ pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, Re
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors,
-            end: WalkEnd::Top,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(ancestors, WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
@@ -122,7 +118,7 @@ fn counts(rig: &mut Rig, count: u32) -> Did {
     }];
     let read = fixtures::node_read(101, 1, PropertyValues(values));
     let steps = vec![StepOutcome::Done(Done::Read(read))];
-    rig.answer(APP, Outcome::Result(Results { steps }))
+    rig.answer(APP, super::answered(steps))
 }
 
 const WITH_COUNT: [&str; 5] = [
@@ -236,14 +232,10 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let read = addressed(control(1, role, class, None), object, child);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors: Vec::new(),
-            end: WalkEnd::Top,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
     // The application finds the object, reading nothing more of it.
@@ -251,7 +243,7 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     found.node = fixtures::sent(101, 1);
     let steps = vec![StepOutcome::Done(Done::Read(found))];
     assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
+        rig.answer(APP, super::answered(steps)),
         ["ask 40 Follow", "stop all speech"]
     );
     rig

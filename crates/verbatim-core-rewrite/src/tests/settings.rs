@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use verbatim_model::peer::batch::{
-    Ancestry, CaretAt, Chunk, Chunks, Done, NodeRead, Results, StepOutcome, Waited, WalkEnd,
+    CaretAt, Chunk, Chunks, Done, NodeRead, StepOutcome, Waited, WalkEnd,
 };
 use verbatim_model::peer::{
-    FromListener, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, fixtures,
+    FromListener, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, fixtures,
 };
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 
@@ -104,13 +104,9 @@ pub(super) fn commit(rig: &mut Rig, number: u64, owners: &[Owner]) -> Did {
         .map(|(at, owner)| in_process(number * 10 + at, *owner));
     let steps = vec![
         StepOutcome::Done(Done::Read(in_process(number, owners[0]))),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors: ancestors.collect(),
-            end: WalkEnd::Top,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(ancestors.collect(), WalkEnd::Top)),
     ];
-    did.push(rig.answer(Peer::Listener, Outcome::Result(Results { steps })));
+    did.push(rig.answer(Peer::Listener, super::answered(steps)));
     did.push(finds(rig, number, 1));
     did
 }
@@ -355,14 +351,10 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
     read.window.program = ProgramOf::Owner(program((71, "cmd")));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors: Vec::new(),
-            end: WalkEnd::Top,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(
@@ -425,14 +417,10 @@ fn a_program_whose_name_was_not_read_enters_none() {
     });
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors: vec![ancestor],
-            end: WalkEnd::Top,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(vec![ancestor], WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
@@ -748,12 +736,12 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
         );
         let steps = vec![caret(), line("alpha")];
         assert_eq!(
-            rig.answer(APP, Outcome::Result(Results { steps })),
+            rig.answer(APP, super::answered(steps)),
             ["keys held 1", "ask 40 WaitForCaret Caret ReadText"]
         );
         let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
         let steps = vec![moved, caret(), line("beta")];
-        let moved = rig.answer(APP, Outcome::Result(Results { steps }));
+        let moved = rig.answer(APP, super::answered(steps));
         assert_eq!(moved, Vec::from_iter(said), "{skim:?}");
         assert!(rig.idle());
     }

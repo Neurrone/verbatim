@@ -38,8 +38,8 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Activate, CaretAt, CaretWait, Done, EffectTest, MIN_POLL_US, Op, Results, Sealed, StepOutcome,
-    Subject, Vitals,
+    Activate, Ancestry, CaretAt, CaretWait, Done, EffectTest, MIN_POLL_US, NodeRead, Op, Results,
+    Sealed, StepOutcome, Subject, Vitals, WalkEnd,
 };
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::fixtures::{Of, Side};
@@ -1291,19 +1291,32 @@ impl fmt::Display for Asked {
     }
 }
 
+/// A reader's answer of `steps`, in order.
+fn answered(steps: impl IntoIterator<Item = StepOutcome>) -> Outcome<Results> {
+    let steps = steps.into_iter().collect();
+    Outcome::Result(Results { steps })
+}
+
+/// A walk's answer: `ancestors`, nearest first, ending at `end`, with no
+/// window probed on the way.
+fn walk(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
+    let probes = Vec::new();
+    Done::Ancestors(Ancestry {
+        ancestors,
+        end,
+        probes,
+    })
+}
+
 /// The read of node `number` in window 1, with no identity.
 fn node_found(number: u64) -> Outcome<Results> {
     let read = fixtures::node_read(number, 1, PropertyValues::default());
-    Outcome::Result(Results {
-        steps: vec![StepOutcome::Done(Done::Read(read))],
-    })
+    answered(vec![StepOutcome::Done(Done::Read(read))])
 }
 
 /// Its answer.
 fn activated() -> Outcome<Results> {
-    Outcome::Result(Results {
-        steps: vec![StepOutcome::Done(Done::Activate(None))],
-    })
+    answered(vec![StepOutcome::Done(Done::Activate(None))])
 }
 
 /// The ids of a reader's objects `numbers`.
@@ -1355,9 +1368,7 @@ fn caret_read() -> Outcome<Results> {
         offsets: None,
         char_offset: None,
     };
-    Outcome::Result(Results {
-        steps: vec![StepOutcome::Done(Done::Caret(caret))],
-    })
+    answered(vec![StepOutcome::Done(Done::Caret(caret))])
 }
 
 /// The watch of the application's caret as it moves from `from`.

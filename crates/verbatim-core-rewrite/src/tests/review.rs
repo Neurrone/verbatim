@@ -5,8 +5,7 @@
 //! "The focus").
 
 use verbatim_model::TextUnit;
-use verbatim_model::peer::Outcome;
-use verbatim_model::peer::batch::{Done, Results, StepOutcome, Waited, WalkEnd};
+use verbatim_model::peer::batch::{Done, StepOutcome, Waited, WalkEnd};
 use verbatim_model::peer::step::Caret;
 
 use super::Did;
@@ -164,15 +163,12 @@ fn after_a_caret_key(follows: bool) -> &'static str {
     );
     let steps = vec![caret(), line("alpha")];
     assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
+        rig.answer(APP, super::answered(steps)),
         ["keys held 1", "ask 40 WaitForCaret Caret ReadText"]
     );
     let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
     let steps = vec![moved, caret(), line("beta")];
-    assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
-        ["say beta"]
-    );
+    assert_eq!(rig.answer(APP, super::answered(steps)), ["say beta"]);
     assert!(rig.idle());
     review(&mut rig)
 }

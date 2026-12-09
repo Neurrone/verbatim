@@ -9,9 +9,9 @@ use verbatim_model::request::ProviderAnswer;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{Checked, FromListener, Outcome, ProcessKey, Tell, Told, fixtures};
+use verbatim_model::peer::{Checked, FromListener, ProcessKey, Tell, Told, fixtures};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds, Probe};
 use verbatim_model::{State, StateSet, WindowHandle};
@@ -93,17 +93,8 @@ fn told_of(rig: &mut Rig) {
 /// The application answers with the outcomes `steps`.
 #[track_caller]
 fn answers(rig: &mut Rig, steps: Vec<Done>) -> Did {
-    let steps = steps.into_iter().map(StepOutcome::Done).collect();
-    rig.answer(APP, Outcome::Result(Results { steps }))
-}
-
-/// A walk's ancestry.
-fn ancestry(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
-    Done::Ancestors(Ancestry {
-        ancestors,
-        end,
-        probes: Vec::new(),
-    })
+    let steps = steps.into_iter().map(StepOutcome::Done);
+    rig.answer(APP, super::answered(steps))
 }
 
 /// The listener tells of an MSAA focus on `ids`, in a window of `class`.
@@ -205,7 +196,7 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
     // commit, with no find of its own.
     let mut focused = control(4, 1);
     focused.node = fixtures::sent(104, 1);
-    let met = ancestry(vec![ancestor(5, 5, false)], WalkEnd::Met(0));
+    let met = super::walk(vec![ancestor(5, 5, false)], WalkEnd::Met(0));
     assert_eq!(
         answers(&mut rig, vec![Done::Read(focused), met]),
         JOINED[2..]
@@ -228,17 +219,13 @@ fn completed(rig: &mut Rig) {
             answer.value = None;
         }
     }
-    let walk = Ancestry {
-        ancestors: vec![control(2, 1), unnamed],
-        end: WalkEnd::Msaa(WindowHandle(5)),
-        probes: Vec::new(),
-    };
+    let walk = super::walk(vec![control(2, 1), unnamed], WalkEnd::Msaa(WindowHandle(5)));
     let steps = vec![
         StepOutcome::Done(Done::Read(control(1, 1))),
-        StepOutcome::Done(Done::Ancestors(walk)),
+        StepOutcome::Done(walk),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read Ancestors"]
     );
     // The application's focus is another control: the focus is not found.
@@ -246,7 +233,7 @@ fn completed(rig: &mut Rig) {
     assert_eq!(
         answers(
             rig,
-            vec![Done::Read(control(8, 1)), ancestry(walked, WalkEnd::Top)],
+            vec![Done::Read(control(8, 1)), super::walk(walked, WalkEnd::Top)],
         ),
         ["stop all speech"]
     );
@@ -397,7 +384,7 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
             &mut rig,
             vec![
                 Done::Read(object(20, client(0), true)),
-                ancestry(Vec::new(), WalkEnd::Top),
+                super::walk(Vec::new(), WalkEnd::Top),
             ],
         ),
         committed
@@ -441,7 +428,7 @@ fn a_verdict_stands_from_its_probes_start() {
             &mut rig,
             vec![
                 Done::Read(object(20, client(0), true)),
-                ancestry(Vec::new(), WalkEnd::Top),
+                super::walk(Vec::new(), WalkEnd::Top),
             ],
         ),
         COMMITTED
@@ -561,7 +548,7 @@ fn the_probe_of_the_listeners_walk_is_written() {
         StepOutcome::Done(walk),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
@@ -621,7 +608,7 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
             &mut rig,
             vec![
                 Done::Read(object(20, client(0), true)),
-                ancestry(walked, WalkEnd::Top),
+                super::walk(walked, WalkEnd::Top),
             ],
         ),
         COMMITTED
@@ -672,7 +659,7 @@ fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
         rig,
         vec![
             Done::Read(object(number, ids, true)),
-            ancestry(Vec::new(), WalkEnd::Top),
+            super::walk(Vec::new(), WalkEnd::Top),
         ],
     )
 }
@@ -720,7 +707,7 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
         let walked = vec![ancestor(5, WINDOW, focused)];
         let read = vec![
             Done::Read(object(20, client(0), false)),
-            ancestry(walked, WalkEnd::Top),
+            super::walk(walked, WalkEnd::Top),
         ];
         assert_eq!(answers(&mut rig, read), taken, "{focused}");
     }
@@ -744,7 +731,7 @@ fn an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live() {
                 &mut rig,
                 vec![
                     Done::Read(object(20, client(3), false)),
-                    ancestry(Vec::new(), WalkEnd::Met(0)),
+                    super::walk(Vec::new(), WalkEnd::Met(0)),
                 ],
             ),
             ["ask 40 Ancestors"]
@@ -764,7 +751,7 @@ fn an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live() {
         };
         let above = vec![states(1, still), states(2, false)];
         let taken: &[&str] = if still { &JOINED[2..] } else { &[] };
-        let walked = answers(&mut rig, vec![ancestry(above, WalkEnd::Top)]);
+        let walked = answers(&mut rig, vec![super::walk(above, WalkEnd::Top)]);
         assert_eq!(walked, taken, "{still}");
     }
 }
@@ -787,7 +774,7 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read Ancestors"]);
     let taken = vec![
         Done::Read(object(20, client(0), true)),
-        ancestry(Vec::new(), WalkEnd::Top),
+        super::walk(Vec::new(), WalkEnd::Top),
     ];
     assert_eq!(answers(&mut rig, taken), COMMITTED);
     rig.pass(Duration::from_millis(490)).nothing();
@@ -795,7 +782,7 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     rig.pass(Duration::from_millis(20)).nothing();
     let taken = vec![
         Done::Read(object(21, client(5), true)),
-        ancestry(Vec::new(), WalkEnd::Top),
+        super::walk(Vec::new(), WalkEnd::Top),
     ];
     // The commit ends the first focus's follow.
     assert_eq!(
@@ -824,7 +811,7 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
         ["ask 40 Read Ancestors"]
     );
     rig.pass(Duration::from_millis(30)).nothing();
-    let malformed = Outcome::Result(Results { steps: Vec::new() });
+    let malformed = super::answered(Vec::new());
     assert_eq!(rig.answer(APP, malformed), ["ask 40 Read"]);
     assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
     assert_eq!(rig.decided(), ["malformed 6 Some(StepCount)"]);
@@ -896,7 +883,7 @@ fn a_burst_of_msaa_focuses_in_a_program_not_told_of_asks_one_provider_read() {
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read Ancestors"]);
     let taken = vec![
         Done::Read(object(20, client(0), true)),
-        ancestry(Vec::new(), WalkEnd::Top),
+        super::walk(Vec::new(), WalkEnd::Top),
     ];
     let second = [COMMITTED.as_slice(), &["ask 40 Read Ancestors"]].concat();
     assert_eq!(answers(&mut rig, taken), second);
@@ -917,7 +904,7 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
     );
     let taken = vec![
         Done::Read(object(20, client(0), true)),
-        ancestry(Vec::new(), WalkEnd::Top),
+        super::walk(Vec::new(), WalkEnd::Top),
     ];
     assert_eq!(answers(&mut rig, taken), COMMITTED);
     let accepted = rig.read(|core| core.focus().accepted_object());
@@ -990,8 +977,7 @@ fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
         StepOutcome::NotThere(Missing::Object),
         StepOutcome::Done(walked),
     ];
-    rig.answer(APP, Outcome::Result(Results { steps }))
-        .nothing();
+    rig.answer(APP, super::answered(steps)).nothing();
     // The executed focus gave up at its read, before it reached the walk.
     assert_eq!(
         rig.decided(),
@@ -1032,7 +1018,7 @@ fn an_answer_that_does_not_parse_writes_no_probe() {
         value: Some(PropertyValue::Probe(probe)),
     };
     let read = fixtures::node_read(50, WINDOW, PropertyValues(vec![answer]));
-    let extra = ancestry(Vec::new(), WalkEnd::Top);
+    let extra = super::walk(Vec::new(), WalkEnd::Top);
     answers(&mut rig, vec![Done::Read(read), extra]).nothing();
     assert_eq!(
         rig.decided(),

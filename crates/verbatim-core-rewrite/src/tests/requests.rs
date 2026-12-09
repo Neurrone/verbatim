@@ -40,7 +40,7 @@ fn read(node: u64) -> StepOutcome {
 /// The answer of a read of one node, which it brings.
 pub(super) fn found(node: u64) -> Outcome<Results> {
     let steps = vec![read(node)];
-    Outcome::Result(Results { steps })
+    super::answered(steps)
 }
 
 /// Has the application's outpost read a node.
@@ -708,10 +708,7 @@ fn dropping_a_whole_answer_frees_what_it_brought() {
         ["ask 40 Read Read"]
     );
     let steps = vec![read(1), read(2)];
-    assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
-        ["ask 40 Read"]
-    );
+    assert_eq!(rig.answer(APP, super::answered(steps)), ["ask 40 Read"]);
     assert_eq!(rig.keeps(APP), ids(&[1, 2]));
     assert_eq!(rig.answer(APP, found(3)), ["ask 40 Activate"]);
     assert_eq!(rig.keeps(APP), ids(&[]));
@@ -852,7 +849,7 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
     let read = fixtures::node_read(1, 2, PropertyValues::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
+        rig.answer(APP, super::answered(steps)),
         ["ask Listener Activate Activate"]
     );
     assert_eq!(rig.named, [vec![elsewhere()], ids(&[7])].concat());
@@ -944,10 +941,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
         let nodes = (0..nodes).map(|node| nodes * read + node);
         let nodes = nodes.map(|node| fixtures::node_read(node, 1, PropertyValues::default()));
         let steps = vec![StepOutcome::Done(Done::Related(nodes.collect()))];
-        assert_eq!(
-            rig.answer(APP, Outcome::Result(Results { steps })),
-            ["ask 40 Related"]
-        );
+        assert_eq!(rig.answer(APP, super::answered(steps)), ["ask 40 Related"]);
         // Logged once, as the count first passes the most.
         let logged: &[&str] = if read == 4 {
             &["many held 4 16384"]

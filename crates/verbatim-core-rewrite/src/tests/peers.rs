@@ -362,10 +362,7 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     // The listener ends a question that names nothing of its own.
     let steps = vec![StepOutcome::NotThere(Missing::Id)];
     for (outcome, said) in [
-        (
-            Outcome::Result(Results { steps }),
-            "say Err(Step(NotThere))",
-        ),
+        (super::answered(steps), "say Err(Step(NotThere))"),
         (Outcome::NotThere, "say Err(Unanswered(NotThere))"),
     ] {
         assert_eq!(
@@ -745,7 +742,7 @@ fn endings() -> [Outcome<Results>; 4] {
 #[test]
 fn a_listener_that_does_not_take_its_filters_is_run_again_once() {
     let missing = vec![StepOutcome::NotThere(Missing::Object)];
-    let wrong = [Vec::new(), missing].map(|steps| Outcome::Result(Results { steps }));
+    let wrong = [Vec::new(), missing].map(super::answered);
     let wrong = wrong.into_iter().chain([activated()]).map(Reply::from);
     let wrong = wrong.chain([vitals(false, 0)]);
     let answers = endings()

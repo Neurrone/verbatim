@@ -4,7 +4,7 @@
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Checked;
-use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, Tell, Told, fixtures,
@@ -93,16 +93,12 @@ pub(super) fn hears(
     end: WalkEnd,
 ) -> Did {
     let ancestors = ancestors.iter().map(|each| control(*each, window));
-    let ancestry = Ancestry {
-        ancestors: ancestors.collect(),
-        end,
-        probes: Vec::new(),
-    };
+    let ancestry = super::walk(ancestors.collect(), end);
     let steps = vec![
         StepOutcome::Done(Done::Read(control(number, window))),
-        StepOutcome::Done(Done::Ancestors(ancestry)),
+        StepOutcome::Done(ancestry),
     ];
-    rig.answer(Peer::Listener, Outcome::Result(Results { steps }))
+    rig.answer(Peer::Listener, super::answered(steps))
 }
 
 /// The application answers the find: its focused element is control `number`,
@@ -112,7 +108,7 @@ pub(super) fn finds(rig: &mut Rig, number: u64, window: u64) -> Did {
     let mut read = identified(number, window, PropertyValues::default());
     read.node = fixtures::sent(number + 100, window);
     let steps = vec![StepOutcome::Done(Done::Read(read))];
-    rig.answer(APP, Outcome::Result(Results { steps }))
+    rig.answer(APP, super::answered(steps))
 }
 
 /// A focus on control `number` in window 1, its walk given `ancestors` up to
@@ -377,12 +373,12 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
         |rig| rig.answer(Peer::Listener, Outcome::NotThere),
         |rig| {
             let steps = vec![StepOutcome::Failed, StepOutcome::Failed];
-            rig.answer(Peer::Listener, Outcome::Result(Results { steps }))
+            rig.answer(Peer::Listener, super::answered(steps))
         },
         |rig| {
             let element = StepOutcome::Done(Done::Read(control(4, 1)));
             let steps = vec![element, StepOutcome::Failed];
-            rig.answer(Peer::Listener, Outcome::Result(Results { steps }))
+            rig.answer(Peer::Listener, super::answered(steps))
         },
     ];
     for fails in failures {
@@ -743,19 +739,15 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
     }
     rig.heard(tell).nothing();
     let mut did = rig.pass(verbatim_model::HANDLING_DEADLINE);
-    let ancestry = Ancestry {
-        ancestors: Vec::new(),
-        end: WalkEnd::Top,
-        probes: Vec::new(),
-    };
+    let ancestry = super::walk(Vec::new(), WalkEnd::Top);
     let steps = vec![
         StepOutcome::Done(Done::Read(other_control(7, false))),
-        StepOutcome::Done(Done::Ancestors(ancestry)),
+        StepOutcome::Done(ancestry),
     ];
-    let read = Outcome::Result(Results { steps });
+    let read = super::answered(steps);
     did.push(rig.answer(Peer::Listener, read));
     let steps = vec![StepOutcome::Done(Done::Read(other_control(101, true)))];
-    did.push(rig.answer(OTHER, Outcome::Result(Results { steps })));
+    did.push(rig.answer(OTHER, super::answered(steps)));
     did
 }
 
@@ -1114,14 +1106,10 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         }
         let steps = vec![
             StepOutcome::Done(Done::Read(element)),
-            StepOutcome::Done(Done::Ancestors(Ancestry {
-                ancestors: Vec::new(),
-                end: WalkEnd::Top,
-                probes: Vec::new(),
-            })),
+            StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
         ];
         assert_eq!(
-            rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+            rig.answer(Peer::Listener, super::answered(steps)),
             ["ask 40 Read"]
         );
         let mut read = focused.expect("a read");
@@ -1131,7 +1119,7 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         // A focus with a node is watched.
         let watched = has_node.then_some("ask 40 Follow");
         let did: Vec<_> = watched.into_iter().chain(["stop all speech"]).collect();
-        let found = rig.answer(APP, Outcome::Result(Results { steps }));
+        let found = rig.answer(APP, super::answered(steps));
         assert_eq!(found, did, "{label}");
         let found = has_node.then_some(1);
         let mut expected = live(1, found, &[1]);

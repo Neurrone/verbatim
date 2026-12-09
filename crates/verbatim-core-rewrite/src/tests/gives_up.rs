@@ -3,7 +3,7 @@
 use crate::commands::Pressed;
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, StepRefusal, Waited};
+use verbatim_model::peer::batch::{Done, Missing, StepOutcome, StepRefusal, Waited};
 use verbatim_model::peer::{AbortedBy, Outcome, StepFailed, Unanswered};
 
 use super::{
@@ -69,7 +69,7 @@ fn waiting(on: On) -> Rig {
 #[track_caller]
 fn step(rig: &mut Rig, outcome: StepOutcome) -> Did {
     let steps = vec![outcome];
-    rig.answer(APP, Outcome::Result(Results { steps }))
+    rig.answer(APP, super::answered(steps))
 }
 
 #[track_caller]
@@ -161,7 +161,7 @@ const UNANSWERED: [(Fails, End, Said); 14] = [
         Fails::Request(Unanswered::Malformed),
         |rig| {
             let steps = Vec::new();
-            rig.answer(APP, Outcome::Result(Results { steps }))
+            rig.answer(APP, super::answered(steps))
         },
         NEXT,
     ),

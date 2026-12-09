@@ -7,9 +7,9 @@ use crate::commands::Pressed;
 use std::any::Any;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Ancestry, Done, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_model::peer::batch::{Sealed, Subject};
-use verbatim_model::peer::{Outcome, RequestNumber, fixtures, step};
+use verbatim_model::peer::{RequestNumber, fixtures, step};
 use verbatim_model::property::PropertyValues;
 
 use super::Did;
@@ -85,16 +85,15 @@ const FAILS: EntryScript = |cx, on, data| Box::pin(fails(cx, on, data));
 fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) -> Did {
     let mut read = control(number, 1);
     read.node = fixtures::sent(number + 100, 1);
-    let ancestry = Ancestry {
-        ancestors: ancestors.iter().map(|each| control(*each, 1)).collect(),
+    let ancestry = super::walk(
+        ancestors.iter().map(|each| control(*each, 1)).collect(),
         end,
-        probes: Vec::new(),
-    };
+    );
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(ancestry)),
+        StepOutcome::Done(ancestry),
     ];
-    rig.answer(APP, Outcome::Result(Results { steps }))
+    rig.answer(APP, super::answered(steps))
 }
 
 /// The committed focus is control 1, found and watched; the focus on control
@@ -241,7 +240,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     let read = fixtures::node_read(104, 1, PropertyValues::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
+        rig.answer(APP, super::answered(steps)),
         ["ask 40 Read Ancestors"]
     );
     // The executed focus, control 4 inside control 1, commits; the old
@@ -312,7 +311,7 @@ fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_aft
 pub(super) fn found_104(rig: &mut Rig) -> Did {
     let read = fixtures::node_read(104, 1, PropertyValues::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
-    rig.answer(APP, Outcome::Result(Results { steps }))
+    rig.answer(APP, super::answered(steps))
 }
 
 #[test]

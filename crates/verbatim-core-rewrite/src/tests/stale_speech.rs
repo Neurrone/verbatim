@@ -9,8 +9,7 @@
 use std::any::Any;
 use std::cell::RefCell;
 
-use verbatim_model::peer::Outcome;
-use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
@@ -241,13 +240,9 @@ fn unidentified(number: u64) -> NodeRead {
 fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: WalkEnd) -> Did {
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors,
-            end,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(ancestors, end)),
     ];
-    rig.answer(Peer::Listener, Outcome::Result(Results { steps }))
+    rig.answer(Peer::Listener, super::answered(steps))
 }
 
 /// A control with no identity is never current: nothing can show the new

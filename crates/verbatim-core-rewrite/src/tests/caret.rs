@@ -5,7 +5,7 @@
 use verbatim_model::TextUnit;
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, Waited};
+use verbatim_model::peer::batch::{Done, Missing, StepOutcome, Waited};
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{AbortedBy, Checked, Outcome, Tell, fixtures};
 use verbatim_model::request::{Probe, ProviderAnswer};
@@ -43,12 +43,7 @@ fn waiting() -> Rig {
     let mut rig = pressed();
     let sent = ["keys held 1", "ask 40 WaitForCaret Caret ReadText"];
     assert_eq!(
-        rig.answer(
-            APP,
-            Outcome::Result(Results {
-                steps: vec![caret(), line("alpha")],
-            }),
-        ),
+        rig.answer(APP, super::answered(vec![caret(), line("alpha")]),),
         sent
     );
     rig
@@ -59,12 +54,7 @@ fn a_caret_that_moved_says_the_new_line() {
     let mut rig = waiting();
     let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
     assert_eq!(
-        rig.answer(
-            APP,
-            Outcome::Result(Results {
-                steps: vec![moved, caret(), line("beta")],
-            }),
-        ),
+        rig.answer(APP, super::answered(vec![moved, caret(), line("beta")]),),
         ["say beta"]
     );
     assert_eq!(rig.decided(), [""; 0]);
@@ -79,10 +69,7 @@ fn a_caret_that_cannot_be_read_sends_the_key_and_says_nothing() {
     // The edit field is gone, so neither its caret nor its line is there.
     let gone = || StepOutcome::NotThere(Missing::Object);
     let steps = vec![gone(), gone()];
-    assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
-        ["keys held 1"]
-    );
+    assert_eq!(rig.answer(APP, super::answered(steps)), ["keys held 1"]);
     assert_eq!(
         rig.decided(),
         ["gave up caret after waiting: GaveUp(Step(NotThere))"]
@@ -150,12 +137,7 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
         rig.heard(tell).nothing();
         let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
         assert_eq!(
-            rig.answer(
-                APP,
-                Outcome::Result(Results {
-                    steps: vec![moved, caret(), line("beta")],
-                }),
-            ),
+            rig.answer(APP, super::answered(vec![moved, caret(), line("beta")]),),
             ["say beta"],
             "{name}"
         );
