@@ -256,8 +256,10 @@ impl SpeechControl {
     /// NVDA's speech manager drops cancelled speech: one waiting in a lane
     /// ends cancelled, unspoken; and when one has been handed to the
     /// synthesizer and the mixer, everything handed on is stopped, as a
-    /// focus change stops expired speech ([`drop_expired`](Self::drop_expired)).
-    /// An id the queue no longer holds is ignored.
+    /// focus change stops expired speech ([`drop_expired`](Self::drop_expired)),
+    /// valid speech handed on after it included, where NVDA speaks that
+    /// speech again (`docs/parity/focus-events.md`, "When speech is cut
+    /// off"). An id the queue no longer holds is ignored.
     pub fn drop_utterances(&self, ids: Vec<UtteranceId>) {
         let _ = inbox::post(&*self.inbox, QueueEvent::Drop(ids));
     }
