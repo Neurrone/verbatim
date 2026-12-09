@@ -796,21 +796,6 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>
 
 #[cfg(test)]
 mod tests {
-    /// Counts the events logged on the defect target.
-    struct Defects(std::sync::Arc<std::sync::atomic::AtomicUsize>);
-
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
-        fn on_event(
-            &self,
-            event: &tracing::Event<'_>,
-            _: tracing_subscriber::layer::Context<'_, S>,
-        ) {
-            if event.metadata().target() == verbatim_model::DEFECT_TARGET {
-                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
-    }
-
     /// An exit whose code cannot be read is stepped at once as an end that
     /// names the miss, not left to the reducer's bound.
     #[test]
@@ -830,22 +815,18 @@ mod tests {
     /// after Core closed the pipe, which the table refuses).
     #[test]
     fn a_broken_pipe_takes_later_writes_with_no_defect() {
-        use tracing_subscriber::layer::SubscriberExt;
         use verbatim_process::overlapped::{End, Flow, pipe};
-        let count = std::sync::Arc::default();
-        let subscriber =
-            tracing_subscriber::registry().with(Defects(std::sync::Arc::clone(&count)));
         let mut port = RootPort::<()>::new().expect("a port");
         let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let mut writer = Writer::Pipe(PipeWriter::new(port.associate(ours).expect("joined")));
         drop(theirs);
         let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
-        tracing::subscriber::with_default(subscriber, || {
+        let defects = crate::tests::defects_logged(|| {
             for _ in 0..2 {
                 super::write(&mut writer, generation, vec![0; 8]);
             }
         });
-        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(defects, 0);
         assert!(writer.settled(), "a failed writer holds no write");
     }
 

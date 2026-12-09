@@ -67,7 +67,10 @@ fn what_speech_reached_of_the_pipelines_own_utterance_is_not_told() {
 fn a_mark_core_never_numbers_is_not_told() {
     let (mut port, events) = told();
     let beyond = IndexMark(u64::from(u32::MAX) + 1);
-    events.mark_reached(CORES, TraceId::mint(), beyond, Instant::now());
+    let defects = crate::tests::defects_logged(|| {
+        events.mark_reached(CORES, TraceId::mint(), beyond, Instant::now());
+    });
+    assert_eq!(defects, 1);
     assert_eq!(taken(&mut port), [""; 0]);
 }
 

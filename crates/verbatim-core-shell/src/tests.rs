@@ -23,6 +23,28 @@ use verbatim_model::{ReaderSettings, WindowHandle};
 
 use crate::{Shell, Steps, serve, serve_to_end, steps};
 
+/// How many events `run` logs on the defect target.
+pub(crate) fn defects_logged(run: impl FnOnce()) -> usize {
+    use tracing_subscriber::layer::SubscriberExt;
+    /// Counts the events logged on the defect target.
+    struct Defects(Arc<AtomicUsize>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == verbatim_model::DEFECT_TARGET {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+    let count = Arc::new(AtomicUsize::new(0));
+    let subscriber = tracing_subscriber::registry().with(Defects(Arc::clone(&count)));
+    tracing::subscriber::with_default(subscriber, run);
+    count.load(Ordering::Relaxed)
+}
+
 /// What the stand-in shell saw, in order.
 #[derive(Debug, PartialEq, Eq)]
 enum Seen {
