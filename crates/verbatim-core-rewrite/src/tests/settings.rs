@@ -7,16 +7,16 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use verbatim_model::peer::batch::{
-    Ancestry, CaretAt, Chunk, Chunks, Done, NodeRead, Results, StepOutcome, Waited, WalkEnd,
+    CaretAt, Chunk, Chunks, Done, NodeRead, StepOutcome, Waited, WalkEnd,
 };
 use verbatim_model::peer::{
-    FromListener, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, fixtures,
+    FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy, fixtures,
 };
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 
 use super::Did;
-use super::focus::{control, finds, focuses, rig};
 use super::{APP, Rig};
+use super::{control, finds, focuses};
 use crate::commands::{Pressed, Resolved, SayAllAtPress, SayAllMode, SkimReading};
 use crate::features::editable_text;
 use crate::machinery::settings::{
@@ -47,18 +47,10 @@ const NOTEPAD_TOO: Owner = (52, "Notepad");
 const WORDPAD: Owner = (53, "wordpad");
 const VERBATIM: Owner = (60, "verbatim");
 
-/// Process `pid`'s run, created at `pid` in these tests.
-fn run(pid: u32) -> ProcessRun {
-    ProcessRun {
-        pid: Pid(pid),
-        created: u64::from(pid),
-    }
-}
-
 /// `owner` as its reader read it.
 fn program((pid, name): Owner) -> Program {
     Program {
-        key: ProcessKey::Run(run(pid)),
+        key: ProcessKey::Run(super::run(pid)),
         name: AppName::of(name),
     }
 }
@@ -75,13 +67,14 @@ pub(super) fn words(echo: TypingEcho) -> Profile {
 /// The listener tells of process `pid`'s run, which Core has it watch.
 #[track_caller]
 fn process(rig: &mut Rig, pid: u32) {
-    let told = rig.tells(FromListener::Process(ProcessKey::Run(run(pid))));
-    assert_eq!(told, [format!("watch Listener {pid} created {pid}")]);
+    let told = rig.tells(FromListener::Process(ProcessKey::Run(super::run(pid))));
+    assert_eq!(told, [format!("watch Listener {pid} created 1")]);
 }
 
 /// The listener tells that process `pid`'s run exited.
 fn exited(rig: &mut Rig, pid: u32) {
-    rig.tells(FromListener::ProcessExited(run(pid))).nothing();
+    rig.tells(FromListener::ProcessExited(super::run(pid)))
+        .nothing();
 }
 
 /// Control `number` in a window of `owner`, which serves it.
@@ -104,13 +97,9 @@ pub(super) fn commit(rig: &mut Rig, number: u64, owners: &[Owner]) -> Did {
         .map(|(at, owner)| in_process(number * 10 + at, *owner));
     let steps = vec![
         StepOutcome::Done(Done::Read(in_process(number, owners[0]))),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors: ancestors.collect(),
-            end: WalkEnd::Top,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(ancestors.collect(), WalkEnd::Top)),
     ];
-    did.push(rig.answer(Peer::Listener, Outcome::Result(Results { steps })));
+    did.push(rig.answer(Peer::Listener, super::answered(steps)));
     did.push(finds(rig, number, 1));
     did
 }
@@ -137,7 +126,7 @@ pub(super) fn committed(profiles: Option<&str>, replaces: bool) -> Vec<String> {
 /// A rig with a profile for each of `apps`, named after it, and the
 /// programs 50 to 53 told: notepad, explorer, notepad again and wordpad.
 pub(super) fn with_programs(apps: &[(&str, Profile)]) -> Rig {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     for (pid, _) in [NOTEPAD, EXPLORER, NOTEPAD_TOO, WORDPAD] {
         process(&mut rig, pid);
     }
@@ -355,14 +344,10 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
     read.window.program = ProgramOf::Owner(program((71, "cmd")));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors: Vec::new(),
-            end: WalkEnd::Top,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(
@@ -425,14 +410,10 @@ fn a_program_whose_name_was_not_read_enters_none() {
     });
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors: vec![ancestor],
-            end: WalkEnd::Top,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(vec![ancestor], WalkEnd::Top)),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
@@ -719,9 +700,7 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
         (SkimReading::On, None),
         (SkimReading::Off, Some("say beta")),
     ] {
-        let mut rig = Rig::new();
-        rig.listening();
-        rig.up(APP);
+        let mut rig = Rig::listening_with(&[APP]);
         rig.goes_to(&[1]);
         rig.focus_app();
         assert_eq!(
@@ -748,12 +727,12 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
         );
         let steps = vec![caret(), line("alpha")];
         assert_eq!(
-            rig.answer(APP, Outcome::Result(Results { steps })),
+            rig.answer(APP, super::answered(steps)),
             ["keys held 1", "ask 40 WaitForCaret Caret ReadText"]
         );
         let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
         let steps = vec![moved, caret(), line("beta")];
-        let moved = rig.answer(APP, Outcome::Result(Results { steps }));
+        let moved = rig.answer(APP, super::answered(steps));
         assert_eq!(moved, Vec::from_iter(said), "{skim:?}");
         assert!(rig.idle());
     }

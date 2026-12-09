@@ -9,15 +9,14 @@
 use std::any::Any;
 use std::cell::RefCell;
 
-use verbatim_model::peer::Outcome;
-use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
-use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
-use verbatim_model::request::{HeldIds, MsaaIds};
+use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::request::MsaaIds;
 use verbatim_model::{Role, UtteranceId, WindowHandle};
 
 use super::Did;
-use super::Rig;
-use super::focus::{JOINED, control, finds, focuses, gains, identified};
+use super::{APP, Rig, control_of, has};
+use super::{JOINED, control, finds, focuses, gains, identified};
 use crate::probe::{self, EntryScript};
 use crate::{Cx, Ended, Entered, FocusHandle, Gained, Input, On, Peer, SpeechProgress, Verdict};
 
@@ -51,7 +50,7 @@ thread_local! {
 /// A rig with the listener and the application up, nothing focused, and the
 /// probe's entries announcing what they are lent.
 fn rig() -> Rig {
-    let rig = super::focus::rig();
+    let rig = Rig::listening_with(&[APP]);
     let announce: EntryScript = |cx, on, data| Box::pin(announces(cx, on, data));
     probe::script([announce; 32]);
     rig
@@ -241,13 +240,9 @@ fn unidentified(number: u64) -> NodeRead {
 fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: WalkEnd) -> Did {
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors,
-            end,
-            probes: Vec::new(),
-        })),
+        StepOutcome::Done(super::walk(ancestors, end)),
     ];
-    rig.answer(Peer::Listener, Outcome::Result(Results { steps }))
+    rig.answer(Peer::Listener, super::answered(steps))
 }
 
 /// A control with no identity is never current: nothing can show the new
@@ -286,71 +281,21 @@ fn speech_about_a_focus_with_no_identity_is_dropped_at_the_next_commit() {
 /// Control `number` in window 1 with a `role`: a UI Automation element, or
 /// when `msaa` the MSAA object at object id `-number`.
 fn menu_control(number: u64, role: Role, msaa: bool) -> NodeRead {
-    let answer = |id, value| PropertyAnswer { id, value };
-    let values = vec![
-        answer(
-            PropertyId::Name,
-            Some(PropertyValue::Text(format!("c{number}"))),
-        ),
-        answer(PropertyId::Role, Some(PropertyValue::Role(role))),
-        answer(PropertyId::Value, None),
-        answer(PropertyId::States, None),
-        answer(PropertyId::Description, None),
-        answer(PropertyId::WindowClass, None),
-        answer(PropertyId::HasTextPattern, None),
-    ];
-    let mut read = identified(number, 1, PropertyValues(values));
+    let role = has(PropertyId::Role, PropertyValue::Role(role));
+    let read = identified(number, 1, control_of(number, [role]));
     if !msaa {
         return read;
     }
     let object = -i32::try_from(number).expect("a small number");
-    let ids = MsaaIds {
-        window: WindowHandle(1),
-        object,
-        child: 0,
-    };
-    let address = HeldIds {
-        event: Some(ids),
-        held_child: 0,
-    };
-    for answer in &mut read.values.0 {
-        match answer.id {
-            PropertyId::RuntimeId => answer.value = None,
-            PropertyId::MsaaAddress => answer.value = Some(PropertyValue::MsaaAddress(address)),
-            PropertyId::Name
-            | PropertyId::Role
-            | PropertyId::Value
-            | PropertyId::States
-            | PropertyId::Description
-            | PropertyId::KeyboardShortcut
-            | PropertyId::PositionInSet
-            | PropertyId::SetSize
-            | PropertyId::Level
-            | PropertyId::Rect
-            | PropertyId::ClassName
-            | PropertyId::AutomationId
-            | PropertyId::NativeWindow
-            | PropertyId::Process
-            | PropertyId::HasKeyboardFocus
-            | PropertyId::HasTextPattern
-            | PropertyId::RangeValue
-            | PropertyId::Cell
-            | PropertyId::TableCounts
-            | PropertyId::TextSummary
-            | PropertyId::ValueFromSelection
-            | PropertyId::Suggestions
-            | PropertyId::HasValuePattern
-            | PropertyId::WindowClass
-            | PropertyId::ComboBoxList
-            | PropertyId::ParentAutomationId
-            | PropertyId::ChildCount
-            | PropertyId::FocusedWithin
-            | PropertyId::WindowShown
-            | PropertyId::IsContent
-            | PropertyId::UiaProvider => {}
-        }
-    }
-    read
+    let window = WindowHandle(1);
+    super::addressed(
+        read,
+        MsaaIds {
+            window,
+            object,
+            child: 0,
+        },
+    )
 }
 
 /// A control read as a role, and whether it is an MSAA object.

@@ -306,3 +306,7 @@ impl SpeechInboxTaker for PortTaker {
         self.0.recv()
     }
 }
+
+#[cfg(test)]
+#[path = "speech_tests.rs"]
+mod tests;

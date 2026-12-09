@@ -188,6 +188,45 @@ pub struct KeyInput {
     pub may_mask: bool,
 }
 
+#[cfg(any(test, feature = "fixtures"))]
+impl KeyInput {
+    /// The user's `event` at `now`, with Num Lock off, where Core's view
+    /// lets no key be held.
+    #[must_use]
+    pub const fn user(event: KeyEvent, now: u64) -> Self {
+        Self {
+            event,
+            now,
+            num_lock: false,
+            source: KeySource::User,
+            permit: HoldPermit::None,
+            may_mask: false,
+        }
+    }
+
+    /// The same, made by `source`.
+    #[must_use]
+    pub const fn by(self, source: KeySource) -> Self {
+        Self { source, ..self }
+    }
+
+    /// The same, with `permit`.
+    #[must_use]
+    pub const fn permitted(self, permit: HoldPermit) -> Self {
+        Self { permit, ..self }
+    }
+
+    /// The same, where Core's view lets keys be held, so that a gesture
+    /// may be masked.
+    #[must_use]
+    pub const fn masking(self) -> Self {
+        Self {
+            may_mask: true,
+            ..self
+        }
+    }
+}
+
 /// What the hook does with a key transition: pass it, or swallow it, for
 /// good or to be sent again from its place in the line of keys held back
 /// (`books/dev/src/explanation/design/key-holding.md`, "Keys behind a held key").
@@ -1230,33 +1269,15 @@ mod tests {
     }
 
     fn down(vk: u16, extended: bool) -> KeyEvent {
-        KeyEvent {
-            vk,
-            scan_code: 0,
-            extended,
-            injected: false,
-            pressed: true,
-        }
+        KeyEvent::new(vk, extended, true)
     }
 
     fn up(vk: u16, extended: bool) -> KeyEvent {
-        KeyEvent {
-            pressed: false,
-            ..down(vk, extended)
-        }
+        KeyEvent::new(vk, extended, false)
     }
 
-    /// The user's `event` at `now`, with Num Lock off, where Core's view
-    /// lets no key be held.
     fn key(event: KeyEvent, now: u64) -> KeyInput {
-        KeyInput {
-            event,
-            now,
-            num_lock: false,
-            source: KeySource::User,
-            permit: HoldPermit::None,
-            may_mask: false,
-        }
+        KeyInput::user(event, now)
     }
 
     const CAPS: u16 = 0x14;
@@ -1432,7 +1453,7 @@ mod tests {
         );
         let decision = m.on_key(KeyInput {
             num_lock: true,
-            ..key(down(plus, false), t)
+            ..KeyInput::user(down(plus, false), t)
         });
         assert_eq!(
             decision,
@@ -2432,10 +2453,7 @@ mod tests {
 
     /// The user's `event` at `now`, with `permit`.
     fn with(permit: HoldPermit, event: KeyEvent, now: u64) -> KeyInput {
-        KeyInput {
-            permit,
-            ..key(event, now)
-        }
+        KeyInput::user(event, now).permitted(permit)
     }
 
     const HOLD: HoldPermit = HoldPermit::HoldAndDefer;
@@ -3098,10 +3116,7 @@ mod tests {
             up(CONTROL, false),
             down(ESCAPE, false),
         ] {
-            let decision = m.on_key(KeyInput {
-                source: KeySource::Own,
-                ..with(HOLD, event, START)
-            });
+            let decision = m.on_key(with(HOLD, event, START).by(KeySource::Own));
             let modifier = event.pressed && event.vk == CONTROL;
             assert_eq!(
                 decision,
@@ -3121,10 +3136,7 @@ mod tests {
     /// The user's `event` at `now` with `permit`, where Core's view lets
     /// keys be held, so that a gesture may be masked.
     fn masking(permit: HoldPermit, event: KeyEvent, now: u64) -> KeyInput {
-        KeyInput {
-            may_mask: true,
-            ..with(permit, event, now)
-        }
+        KeyInput::user(event, now).permitted(permit).masking()
     }
 
     /// The decision of each press of `keys`, each a key and whether it is
@@ -3397,10 +3409,9 @@ mod tests {
             m.on_key(key(up(HOME, true), START)),
             decided(None, Act::Swallowed, false)
         );
-        let own = m.on_key(KeyInput {
-            source: KeySource::Own,
-            ..masking(HoldPermit::None, down(HOME, true), START + ms(600))
-        });
+        let own = m.on_key(
+            masking(HoldPermit::None, down(HOME, true), START + ms(600)).by(KeySource::Own),
+        );
         assert_eq!(
             own,
             decided(

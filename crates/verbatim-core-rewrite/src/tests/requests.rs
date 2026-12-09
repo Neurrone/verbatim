@@ -40,7 +40,7 @@ fn read(node: u64) -> StepOutcome {
 /// The answer of a read of one node, which it brings.
 pub(super) fn found(node: u64) -> Outcome<Results> {
     let steps = vec![read(node)];
-    Outcome::Result(Results { steps })
+    super::answered(steps)
 }
 
 /// Has the application's outpost read a node.
@@ -73,6 +73,15 @@ fn call(rig: &mut Rig) -> Did {
 
 #[test]
 fn every_ending_of_a_request_reaches_the_job_once() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["late 6"] as &[&str],
+        &["late 6"] as &[&str],
+        &["late 6"] as &[&str],
+        &["malformed 4 Some(Kind)", "late 6"] as &[&str],
+        &["late 6"] as &[&str],
+    ]
+    .into_iter();
     for (outcome, said) in [
         (activated(), "say Ok(None)"),
         (Outcome::NotThere, "say NotThere"),
@@ -82,30 +91,29 @@ fn every_ending_of_a_request_reaches_the_job_once() {
         // reader's end is.
         (Outcome::Ended, "say ReaderEnded"),
     ] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
         assert_eq!(rig.answer(APP, outcome), [said]);
         assert_eq!(
-            rig.answer(APP, activated()),
+            rig.late().answer(APP, activated()),
             [""; 0],
             "an ended request takes nothing more"
         );
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
 #[test]
 fn an_answer_that_does_not_fit_is_refused_and_its_reader_kept() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     let outpost = rig.generation(APP);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let empty = Results { steps: Vec::new() };
     assert_eq!(rig.answer(APP, Outcome::Result(empty)), ["say Malformed"]);
     rig.step(Input::Undecoded(outpost)).nothing();
     assert_eq!(
-        rig.decisions.last(),
-        Some(&Decision::Malformed(outpost, None))
+        rig.decided(),
+        ["malformed 4 Some(StepCount)", "malformed 4 None"]
     );
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
 }
@@ -114,9 +122,14 @@ fn an_answer_that_does_not_fit_is_refused_and_its_reader_kept() {
 /// counted the message.
 #[test]
 fn a_message_that_is_late_or_does_not_decode_is_counted() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["ended Listener 2", "late 6"] as &[&str],
+        &["malformed 4 None"] as &[&str],
+    ]
+    .into_iter();
     let kept = [true, false].map(|late| {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
         if late {
             assert_eq!(
@@ -127,7 +140,7 @@ fn a_message_that_is_late_or_does_not_decode_is_counted() {
                     "launch Listener"
                 ]
             );
-            rig.answer(APP, found(1)).nothing();
+            rig.late().answer(APP, found(1)).nothing();
         } else {
             let from = rig.generation(APP);
             let mut answer = fixtures::outpost(fixtures::ended(rig.last(APP), found(1)));
@@ -135,6 +148,7 @@ fn a_message_that_is_late_or_does_not_decode_is_counted() {
             assert!(rig.peers.entry(from).or_default().send(&mut answer, of));
             rig.step(Input::Undecoded(from)).nothing();
         }
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
         rig.kept(APP)
     });
     assert_eq!(kept, [ids(&[]), ids(&[])]);
@@ -142,10 +156,9 @@ fn a_message_that_is_late_or_does_not_decode_is_counted() {
 
 #[test]
 fn a_request_past_its_due_time_is_cancelled_and_its_late_answer_dropped() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let number = rig.last(APP);
+    let number = super::number(rig.last(APP));
     rig.pass(just_under(HANDLING_DEADLINE)).nothing();
     assert!(!rig.idle());
     assert_eq!(
@@ -156,14 +169,15 @@ fn a_request_past_its_due_time_is_cancelled_and_its_late_answer_dropped() {
             "launch Listener"
         ]
     );
-    rig.answer(APP, activated()).nothing();
-    assert_eq!(rig.decisions.last(), Some(&Decision::Late(number)));
+    rig.late().answer(APP, activated()).nothing();
+    // The listener, launched but never ready here, is ended by then too.
+    let late = format!("late {number}");
+    assert_eq!(rig.decided(), ["ended Listener 2", &late]);
 }
 
 #[test]
 fn a_chain_of_requests_shares_one_due_time_from_the_first() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx| async move {
             for _ in 0..2 {
@@ -186,12 +200,12 @@ fn a_chain_of_requests_shares_one_due_time_from_the_first() {
             "launch Listener"
         ]
     );
+    assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
 #[test]
 fn the_windows_of_the_requests_out_are_checked_each_half_second() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let number = rig.last(APP);
     for checks in 1..3 {
@@ -209,8 +223,7 @@ fn the_windows_of_the_requests_out_are_checked_each_half_second() {
 
 #[test]
 fn a_request_refused_as_hung_was_never_sent() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let number = rig.last(APP);
     assert_eq!(rig.step(Input::RefusedHung(number)), ["say NotResponding"]);
@@ -218,8 +231,7 @@ fn a_request_refused_as_hung_was_never_sent() {
 
 #[test]
 fn a_question_to_a_reader_that_waits_to_be_run_again_ends_at_once() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
         ["close gone"]
@@ -228,15 +240,22 @@ fn a_question_to_a_reader_that_waits_to_be_run_again_ends_at_once() {
     // The second failure's replacement waits a second.
     rig.launch_failed(rig.generation(APP)).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["say ReaderEnded"]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 4",
+            "exited 4 Deliberate(PipeClosed)",
+            "ended 40 6"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// The running job `script` of a held key, which first reads the caret.
 fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
     script: impl FnOnce(Cx) -> F + Send + 'static,
 ) -> Rig {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.focus_app();
     assert_eq!(caret_key(&mut rig, script), ["ask 40 Caret"]);
     rig
@@ -245,6 +264,13 @@ fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
 #[test]
 fn a_command_or_focus_ends_a_caret_watch_alone() {
     type Arrives = fn(&mut Rig) -> Did;
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["aborted 11 by Command"] as &[&str],
+        &["aborted 11 by Focus"] as &[&str],
+        &[],
+    ]
+    .into_iter();
     let arrivals: [(Arrives, _); 3] = [
         (
             |rig| unheld(rig, says("later")),
@@ -271,6 +297,7 @@ fn a_command_or_focus_ends_a_caret_watch_alone() {
             }
             None => assert_eq!(took, [""; 0]),
         }
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -299,7 +326,7 @@ fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     let did = ["keys held 1", "say Ended(Command)", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
     let aborted = Decision::Aborted(fixtures::request(11), AbortedBy::Command);
-    assert_eq!(rig.decisions, [aborted]);
+    assert_eq!(rig.decided(), super::lines(&[aborted]));
 }
 
 /// The question is no watch, so the waiting command does not end it.
@@ -329,12 +356,12 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
         ["ask 40 Activate"]
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say later"]);
+    assert_eq!(rig.decided(), ["aborted 11 by Command"]);
 }
 
 #[test]
 fn a_job_that_asks_on_after_its_due_time_finishes() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx| async move {
             for _ in 0..2 {
@@ -353,12 +380,12 @@ fn a_job_that_asks_on_after_its_due_time_finishes() {
             "launch Listener"
         ]
     );
+    assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
 #[test]
 fn a_records_request_wakes_it_with_each_ending() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(call(&mut rig), ["ask 40 Activate"]);
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.woke(), [Woke::Answered]);
@@ -377,6 +404,15 @@ fn a_records_request_wakes_it_with_each_ending() {
     let serves = ["open 40", "launch Outpost"];
     assert_eq!(rig.pass(Duration::ZERO), serves);
     assert_eq!(rig.woke(), [unanswered(Unanswered::ReaderEnded)]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended Listener 2",
+            "ended 40 4",
+            "exited 4 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A record's request waits for its reader to start as a job's does, and
@@ -394,6 +430,8 @@ fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
 
 #[test]
 fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_sent() {
+    // What each pass logs, in order.
+    let mut each_logged = [&[], &["ended Listener 2", "ended 40 4"] as &[&str]].into_iter();
     for dropped in [true, false] {
         let mut rig = Rig::new();
         assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
@@ -409,14 +447,14 @@ fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_se
             assert_eq!(rig.woke(), [unanswered(Unanswered::ReaderEnded)]);
         }
         assert_eq!(rig.ready(APP), ["assign 40"]);
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
 #[test]
 fn a_records_request_on_a_hung_window_wakes_it() {
     let hung = [unanswered(Unanswered::NotResponding)];
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(call(&mut rig), ["ask 40 Activate"]);
     let refused = rig.last(APP);
     rig.step(Input::RefusedHung(refused)).nothing();
@@ -429,15 +467,15 @@ fn a_records_request_on_a_hung_window_wakes_it() {
 
 #[test]
 fn a_record_that_drops_its_request_cancels_it() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(call(&mut rig), ["ask 40 Activate"]);
     assert_eq!(
         rig.change(|core| core.features.probe.keep_call(None)),
         ["cancel 40 Withdrawn"]
     );
-    rig.answer(APP, activated()).nothing();
+    rig.late().answer(APP, activated()).nothing();
     assert_eq!(rig.woke(), []);
+    assert_eq!(rig.decided(), ["late 6"]);
 }
 
 /// Has the probe's record watch a node of the application's, by this request.
@@ -458,8 +496,7 @@ pub(super) fn watch_node(rig: &mut Rig) -> RequestNumber {
 
 #[test]
 fn an_event_under_the_desktops_watch_reaches_its_job() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     rig.tell(EventKind::Selection, 7).nothing();
     assert_eq!(rig.woke(), []);
     let told = rig.read(|core| core.features.probe.told().to_vec());
@@ -481,10 +518,10 @@ fn a_watchs_ending_alone_is_logged_as_one() {
         told,
         r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
     );
-    assert_eq!(rig.decisions, []);
+    assert_eq!(rig.decided(), [""; 0]);
     rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(watch, WatchEnd::Followed);
-    assert_eq!(rig.decisions, [ended]);
+    assert_eq!(rig.decided(), super::lines(&[ended]));
     assert_eq!(rig.woke(), []);
 }
 
@@ -512,10 +549,9 @@ fn a_watch_that_cannot_be_opened_ends_and_is_logged() {
             let outpost = rig.generation(APP);
             logged.insert(0, Decision::Malformed(outpost, Some(Malformed::Kind)));
         }
-        assert_eq!(rig.decisions, logged);
-        rig.answer(APP, Outcome::Ended).nothing();
-        logged.push(Decision::Late(watch));
-        assert_eq!(rig.decisions, logged);
+        assert_eq!(rig.decided(), super::lines(&logged));
+        rig.late().answer(APP, Outcome::Ended).nothing();
+        assert_eq!(rig.decided(), super::lines(&[Decision::Late(watch)]));
         assert_eq!(rig.woke(), []);
     }
 }
@@ -556,8 +592,7 @@ fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
 /// does, and not after.
 #[test]
 fn a_reader_keeps_what_core_names_and_nothing_else() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             for _ in 0..2 {
@@ -587,20 +622,21 @@ fn a_reader_keeps_what_core_names_and_nothing_else() {
 /// replaces it.
 #[test]
 fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig.tell(EventKind::NameChange, 1).nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
     rig.tell(EventKind::NameChange, 2).nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[2]));
+    assert_eq!(
+        rig.decided(),
+        ["replaced Listener(PeerGeneration(RequestNumber(2)))"]
+    );
 }
 
 #[test]
 fn a_dump_shows_where_the_front_waits_and_every_request_out() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     let before = rig.reducer.dump().requests().to_vec();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let dump = rig.reducer.dump();
@@ -615,8 +651,7 @@ fn a_dump_shows_where_the_front_waits_and_every_request_out() {
 /// Its job goes on, and has a copy until the second read.
 #[test]
 fn dropping_the_last_copy_frees_an_object() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let first = node(&mut cx).await;
@@ -636,8 +671,7 @@ fn dropping_the_last_copy_frees_an_object() {
 
 #[test]
 fn dropping_a_whole_answer_frees_what_it_brought() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let mut plan = Plan::new();
@@ -653,10 +687,7 @@ fn dropping_a_whole_answer_frees_what_it_brought() {
         ["ask 40 Read Read"]
     );
     let steps = vec![read(1), read(2)];
-    assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
-        ["ask 40 Read"]
-    );
+    assert_eq!(rig.answer(APP, super::answered(steps)), ["ask 40 Read"]);
     assert_eq!(rig.keeps(APP), ids(&[1, 2]));
     assert_eq!(rig.answer(APP, found(3)), ["ask 40 Activate"]);
     assert_eq!(rig.keeps(APP), ids(&[]));
@@ -665,8 +696,7 @@ fn dropping_a_whole_answer_frees_what_it_brought() {
 /// The record takes another while a job still acts on the first.
 #[test]
 fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let first = node(&mut cx).await;
@@ -702,9 +732,7 @@ fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
 /// Two elements of one watch are never taken for one.
 #[test]
 fn one_question_names_the_elements_of_two_events() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.tell(EventKind::Selection, 1).nothing();
     rig.tell(EventKind::Selection, 2).nothing();
     assert_eq!(
@@ -727,8 +755,7 @@ fn one_question_names_the_elements_of_two_events() {
 /// A question about the new focus also names the old focus's ancestors.
 #[test]
 fn a_question_is_judged_by_the_window_of_what_it_is_about() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let node = node(&mut cx).await;
@@ -752,9 +779,7 @@ fn elsewhere() -> Id {
 /// Both readers gave their node the same id.
 #[test]
 fn a_question_can_mention_another_readers_object() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::with(&[APP, OTHER]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let first = node(&mut cx).await;
@@ -776,9 +801,7 @@ fn a_question_can_mention_another_readers_object() {
 /// An application's node is named first, in a window of its own.
 #[test]
 fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.tell(EventKind::Selection, 7).nothing();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
@@ -797,7 +820,7 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
     let read = fixtures::node_read(1, 2, PropertyValues::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
+        rig.answer(APP, super::answered(steps)),
         ["ask Listener Activate Activate"]
     );
     assert_eq!(rig.named, [vec![elsewhere()], ids(&[7])].concat());
@@ -807,8 +830,7 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
 /// Two reads find one object under one id.
 #[test]
 fn an_id_that_arrives_twice_is_held_until_both_its_references_go() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let earlier = node(&mut cx).await;
@@ -833,8 +855,7 @@ fn an_id_that_arrives_twice_is_held_until_both_its_references_go() {
 /// does a watch, until each ends.
 #[test]
 fn a_question_and_a_watch_keep_what_they_name() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let asked = act(&node(&mut cx).await);
@@ -863,8 +884,7 @@ fn a_question_and_a_watch_keep_what_they_name() {
 /// One full read replaces another unlogged, and so does a third beside them.
 #[test]
 fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let mut held = Vec::new();
@@ -885,16 +905,18 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
         ["ask 40 Related"]
     );
     let nodes = u64::from(MAX_NODES);
-    for (read, logged) in [(0, 0), (1, 0), (2, 0), (3, 0), (4, 1), (5, 1)] {
+    for read in 0..6 {
         let nodes = (0..nodes).map(|node| nodes * read + node);
         let nodes = nodes.map(|node| fixtures::node_read(node, 1, PropertyValues::default()));
         let steps = vec![StepOutcome::Done(Done::Related(nodes.collect()))];
-        assert_eq!(
-            rig.answer(APP, Outcome::Result(Results { steps })),
-            ["ask 40 Related"]
-        );
-        let many = |it: &&Decision| matches!(it, Decision::ManyHeld(..));
-        assert_eq!(rig.decisions.iter().filter(many).count(), logged, "{read}");
+        assert_eq!(rig.answer(APP, super::answered(steps)), ["ask 40 Related"]);
+        // Logged once, as the count first passes the most.
+        let logged: &[&str] = if read == 4 {
+            &["many held 4 16384"]
+        } else {
+            &[]
+        };
+        assert_eq!(rig.decided(), logged, "{read}");
     }
     assert_eq!(
         rig.reducer.dump().held().last().map(|held| held.1),
@@ -907,8 +929,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
 /// change 16).
 #[test]
 fn a_step_naming_another_plans_is_never_sent() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.defects = vec![Defect::Plan(PlanFault::no_place(NoPlace::OtherPlan))];
     rig.probe(|mut cx: Cx| async move {
         let (_, other) = plan();
@@ -922,12 +943,12 @@ fn a_step_naming_another_plans_is_never_sent() {
     })
     .nothing();
     assert_eq!(rig.defects, []);
+    assert_eq!(rig.decided(), ["gave up probe: GaveUp(NoPlace(OtherPlan))"]);
 }
 
 #[test]
 fn answers_read_through_another_plans_handle_are_a_defect() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let (_, other) = plan();
@@ -946,8 +967,7 @@ fn answers_read_through_another_plans_handle_are_a_defect() {
 /// A commit asks its follow, and then takes the node into its record.
 #[test]
 fn a_call_may_name_an_id_the_next_change_moves_into_a_record() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let node = node(&mut cx).await;
@@ -1081,8 +1101,7 @@ fn a_dropped_marks_ticket_removes_its_record() {
 /// answer.
 #[test]
 fn a_records_answer_brings_its_ids() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.does(|cx| {
             let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
@@ -1101,8 +1120,7 @@ fn a_records_answer_brings_its_ids() {
 /// A request out keeps what it names, though its record names it no more.
 #[test]
 fn a_records_request_keeps_the_ids_it_names() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let (mut plan, acts) = (Plan::new(), act(&node(&mut cx).await));
@@ -1125,8 +1143,7 @@ fn a_records_request_keeps_the_ids_it_names() {
 /// The record's question alone named the node.
 #[test]
 fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let (mut plan, acts) = (Plan::new(), act(&node(&mut cx).await));
@@ -1169,8 +1186,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
 /// A job that pumps still has what it read before.
 #[test]
 fn a_paused_jobs_ids_are_kept() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let node = node(&mut cx).await;
@@ -1232,6 +1248,11 @@ fn a_queued_jobs_question_is_not_sent_when_the_reader_it_names_ends() {
         rig.answer(OTHER, activated()),
         ["say Ok(None)", "say Err(Unanswered(NotThere))"]
     );
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A request's failure as the probe's record is woken with it.
@@ -1272,4 +1293,9 @@ fn core_and_its_peers_agree_on_the_requests_out() {
     // Its process, and what it held open, are gone.
     rig.peers.remove(&generation);
     requests_agree(&rig, "its reader ended");
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

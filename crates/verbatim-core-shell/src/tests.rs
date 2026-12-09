@@ -3,7 +3,6 @@
 //! stepped after their list, and `Time` stepped first when due.
 
 use std::collections::BTreeSet;
-use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -12,16 +11,39 @@ use verbatim_core_rewrite::{
     ChildKind, Decision, Effect, Input, KeySpeech, LaunchTicket, Press, Reducer, ToChild,
 };
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource,
-    KeyboardLayout, Tables,
+    DecisionConfig, DecisionMachine, HookedKey, KeyEvent, KeyInput, KeySource, KeyboardLayout,
+    Tables,
 };
 use verbatim_model::Pid;
+use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{GestureId, KeySeq};
 use verbatim_model::{ReaderSettings, WindowHandle};
 
 use crate::{Shell, Steps, serve, serve_to_end, steps};
+
+/// How many events `run` logs on the defect target.
+pub(crate) fn defects_logged(run: impl FnOnce()) -> usize {
+    use tracing_subscriber::layer::SubscriberExt;
+    /// Counts the events logged on the defect target.
+    struct Defects(Arc<AtomicUsize>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Defects {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == verbatim_model::DEFECT_TARGET {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+    let count = Arc::new(AtomicUsize::new(0));
+    let subscriber = tracing_subscriber::registry().with(Defects(Arc::clone(&count)));
+    tracing::subscriber::with_default(subscriber, run);
+    count.load(Ordering::Relaxed)
+}
 
 /// What the stand-in shell saw, in order.
 #[derive(Debug, PartialEq, Eq)]
@@ -118,10 +140,6 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
     }
 }
 
-fn number(number: u64) -> RequestNumber {
-    RequestNumber(NonZeroU64::new(number).expect("not zero"))
-}
-
 fn ping(number: RequestNumber) -> ToChild {
     ToChild::Listener(ToListener::Ask(Ask {
         number,
@@ -163,13 +181,13 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
 /// after the refused `Send` is applied before the refusal's own effect.
 #[test]
 fn an_inline_result_is_stepped_after_its_list() {
-    let generation = PeerGeneration(number(1));
+    let generation = PeerGeneration(request(1));
     let mut reducer = Scripted {
         script: |input: &Input| match input {
             Input::Time => {
                 let open = LaunchTicket::fixture(generation).launched(|_| {});
                 let mut effects = Vec::new();
-                open.send(&mut effects, ping(number(5)), Some(WindowHandle(7)));
+                open.send(&mut effects, ping(request(5)), Some(WindowHandle(7)));
                 let _ = open.close();
                 effects.push(Effect::StopAllSpeech);
                 effects
@@ -208,7 +226,7 @@ fn an_inline_result_is_stepped_after_its_list() {
 /// is stepped first.
 #[test]
 fn time_is_stepped_first_when_due() {
-    let generation = PeerGeneration(number(1));
+    let generation = PeerGeneration(request(1));
     let mut reducer = Scripted {
         script: |_: &Input| Vec::new(),
         taken: Vec::new(),
@@ -311,21 +329,8 @@ impl Wiring {
     /// What Core is given of the key `vk`, extended or not, pressed or
     /// released, as the hook decides it with no hook view.
     fn key(&mut self, vk: u16, extended: bool, pressed: bool) -> Vec<Input> {
-        let event = KeyEvent {
-            vk,
-            scan_code: 0,
-            extended,
-            injected: false,
-            pressed,
-        };
-        let decision = self.machine.on_key(KeyInput {
-            event,
-            now: KEY_AT_US,
-            num_lock: false,
-            source: KeySource::User,
-            permit: HoldPermit::None,
-            may_mask: false,
-        });
+        let event = KeyEvent::new(vk, extended, pressed);
+        let decision = self.machine.on_key(KeyInput::user(event, KEY_AT_US));
         if pressed {
             self.last_key = KeySeq::after(self.last_key);
         }

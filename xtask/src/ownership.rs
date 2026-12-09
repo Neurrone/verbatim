@@ -652,15 +652,18 @@ const EXCEPTIONS: [&str; 8] = [
     "crates/verbatim-term-sim/tests/conformance.rs",
 ];
 
-/// The reducer rigs of Core, the outpost and the listener, which may
-/// `expect` the two disallowed lints to name [`PANICKING`] and nothing else
-/// of a forbidden module: each rig's end fails a test with an effect left
+/// The reducer rigs of Core, the outpost and the listener, and the reader
+/// rules' rig and scripted platform, which may `expect` the two disallowed
+/// lints to name [`PANICKING`] and nothing else of a forbidden module: each
+/// rig's end fails a test with an effect, or a scripted call, left
 /// unasserted unless the test already failed, since a second panic would
 /// abort every test (Claude, 2026-12-07).
-const RIGS: [&str; 3] = [
+const RIGS: [&str; 5] = [
     "crates/verbatim-core-rewrite/src/tests.rs",
     "crates/verbatim-outpost-logic-rewrite/tests/served/mod.rs",
     "crates/verbatim-listener-logic-rewrite/tests/protocol.rs",
+    "crates/verbatim-reader-rules-rewrite/src/rig.rs",
+    "crates/verbatim-reader-rules-rewrite/src/scripted.rs",
 ];
 
 /// The one path of a forbidden module that [`RIGS`] may name.

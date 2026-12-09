@@ -10,8 +10,8 @@ use verbatim_model::peer::step::{Activate, Caret};
 use verbatim_model::{KeySeq, UtteranceId};
 
 use super::Did;
-use super::focus::{JOINED, first, gains, rig};
 use super::{APP, Rig, caret_read, says};
+use super::{JOINED, first, gains};
 use crate::commands::{
     Command, Flags, Gate, Help, Refused, Resolved, SayAllAtPress, SayAllMode, Scope, Session,
     SkimReading, Sleep, UserMap, resolve_in,
@@ -52,7 +52,7 @@ pub(super) fn reading(rig: &mut Rig) -> Did {
 
 /// A focus on control 1 with ancestors 2 and 3, found, read by say-all.
 fn read_in_focus() -> Rig {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     reading(&mut rig).nothing();
     rig
@@ -138,6 +138,15 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
         }),
         ["say Err(NotThere)"]
     );
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// Whether say-all keeps the ticket of another utterance, as it does only
@@ -171,7 +180,7 @@ fn at_its_last_unit_say_all_finishes_while_its_utterances_are_unspoken() {
     assert!(!takes_another(&mut rig));
     assert_eq!(rig.pass(MINUTE), ["say unspoken"]);
     // With none unspoken, it is done.
-    let mut rig = super::focus::rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
@@ -216,7 +225,7 @@ fn a_key_that_cuts_stops_say_all_running_or_finishing_and_drops_its_tickets() {
         }
     }
     // While it does not read, the cut changes nothing.
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     press(&mut rig, 1, CUTS, command()).nothing();
     assert_eq!(state(&mut rig), IDLE);
 }
@@ -370,7 +379,7 @@ fn with_reading_profile(rig: &mut Rig) {
 
 #[test]
 fn say_alls_start_and_a_keys_stop_tell_the_stack_before_any_later_speech() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     with_reading_profile(&mut rig);
     assert_eq!(reading(&mut rig), ["profiles reading"]);
@@ -380,7 +389,7 @@ fn say_alls_start_and_a_keys_stop_tell_the_stack_before_any_later_speech() {
 
 #[test]
 fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     with_reading_profile(&mut rig);
     assert_eq!(reading(&mut rig), ["profiles reading"]);
@@ -417,7 +426,7 @@ fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
 
 #[test]
 fn a_focus_job_that_commits_and_cuts_ends_with_the_stack_told_without_say_all() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     with_reading_profile(&mut rig);
     assert_eq!(reading(&mut rig), ["profiles reading"]);

@@ -72,9 +72,7 @@ fn caret() -> Job {
 /// A rig whose front job waits for an answer of the application's, with both
 /// applications served.
 fn busy() -> Rig {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::with(&[APP, OTHER]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig
 }
@@ -118,8 +116,7 @@ fn a_passed_key_goes_with_what_is_deferred_behind_it_up_to_the_next() {
 /// A key pressed while it waits silences what it says then.
 #[test]
 fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     let press = |key| {
         Input::Pressed(
             Press::new(KeySeq::new(key), None, Time(0), KeySpeech::Untouched, false),
@@ -250,6 +247,25 @@ type End = fn(&mut Rig) -> Did;
 /// each did, from its press to the other application's answer.
 #[test]
 fn a_key_goes_once_however_its_job_ends() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &["ended 40 4", "exited 4 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
+    let mut each_ended = [
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &["40 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
     let ok = "say Ok(None)";
     let held = "keys held 1";
     let next = "say next";
@@ -302,9 +318,7 @@ fn a_key_goes_once_however_its_job_ends() {
         }),
     ];
     for ((name, end), said) in endings.into_iter().zip(said) {
-        let mut rig = Rig::new();
-        rig.up(APP);
-        rig.up(OTHER);
+        let mut rig = Rig::with(&[APP, OTHER]);
         assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
         let mut did = end(&mut rig);
         did.push(rig.step(Input::Probe(says("next"))));
@@ -322,6 +336,8 @@ fn a_key_goes_once_however_its_job_ends() {
         };
         assert_eq!(rig.pass(Duration::from_secs(1)), again, "{name}");
         assert!(rig.idle(), "{name}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
+        assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
     }
 }
 
@@ -329,10 +345,7 @@ fn a_key_goes_once_however_its_job_ends() {
 /// goes as it gives up.
 #[test]
 fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::listening_with(&[APP, OTHER]);
     rig.tell(EventKind::Selection, 7).nothing();
     assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     let named = Job::new("caret", |mut cx: Cx| async move {
@@ -356,6 +369,10 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
         ["say Ok(None)", "keys held 1"]
     );
     assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+    );
 }
 
 #[test]
@@ -433,9 +450,7 @@ fn a_reset_drops_the_held_keys_and_those_behind_them() {
 #[test]
 fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
     for open in [true, false] {
-        let mut rig = Rig::new();
-        rig.listening();
-        rig.up(APP);
+        let mut rig = Rig::listening_with(&[APP]);
         assert_eq!(press(&mut rig, 1, caret()), ["ask 40 Activate"]);
         let mut switch = fixtures::tell(EventKind::DesktopSwitch, 1);
         switch.payload = Payload::DesktopSwitch {

@@ -10,7 +10,7 @@ use verbatim_world::World;
 
 use crate::mockapp;
 use crate::scenario::{Fixture, Scenario};
-use crate::speech::{self, Both, Expected, Steps};
+use crate::speech::{self, Both, Expected};
 
 /// The folders whose features hold scenarios, from the repository's root.
 const ROOTS: [&str; 2] = [
@@ -225,11 +225,21 @@ fn check_folder(root: &Path, found: &Found) -> Vec<String> {
     if let Some(nvda) = &nvda {
         problems.extend(check_headings(NVDA, scenario, nvda));
     }
-    if let Some(snapshot) = &snapshot {
-        problems.extend(check_headings(SNAPSHOT, scenario, snapshot));
+    // The snapshot's opening comes before its steps.
+    let snapshot_steps = snapshot
+        .as_ref()
+        .map(|snapshot| match snapshot.split_first() {
+            Some(((heading, _), steps)) if heading == speech::OPENING => steps,
+            _ => &snapshot[..],
+        });
+    if let Some(steps) = snapshot_steps {
+        problems.extend(check_headings(SNAPSHOT, scenario, steps));
     }
     if problems.is_empty() {
-        let steps = snapshot.iter().flatten().zip(nvda.iter().flatten());
+        let steps = snapshot_steps
+            .into_iter()
+            .flatten()
+            .zip(nvda.iter().flatten());
         problems.extend(steps.filter_map(|((heading, expected), (_, nvda))| {
             let error = check_differs(root, expected, nvda).err()?;
             Some(format!("{heading}: {error}"))
@@ -238,7 +248,7 @@ fn check_folder(root: &Path, found: &Found) -> Vec<String> {
     problems
 }
 
-fn check_headings<T>(name: &str, scenario: &Scenario, steps: &Steps<T>) -> Option<String> {
+fn check_headings<T>(name: &str, scenario: &Scenario, steps: &[(String, T)]) -> Option<String> {
     let headings = steps.iter().map(|(heading, _)| heading);
     let same = headings.eq(&scenario.headings());
     (!same).then(|| format!("{name}: its headings are not the scenario's steps"))
@@ -339,6 +349,20 @@ press a
         );
         let cited = folder("differs docs/parity/text.md#the-caret\nsay b", "say a");
         assert_eq!(findings("cited", &cited), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_snapshots_opening_comes_before_its_steps_and_is_no_nvda_step() {
+        let mut files = folder("say a", "say a");
+        files[2].1 = format!("opening\nsay keys\n{}", files[2].1);
+        assert_eq!(findings("opening", &files), Vec::<String>::new());
+        // Anywhere else it is no step of the scenario's.
+        let mut files = folder("say a", "say a");
+        files[2].1.push_str("opening\nsay keys\n");
+        assert_eq!(
+            findings("late", &files),
+            ["keys: snapshot.txt: its headings are not the scenario's steps"]
+        );
     }
 
     #[test]

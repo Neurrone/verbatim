@@ -107,6 +107,41 @@ fn ask<A>(number: u64, ask: A) -> Ask<A> {
     }
 }
 
+/// The listener's next message that is not a tell, `None` at its pipe's
+/// end: the listener listens from its start, so it may tell of the desktop's
+/// programs and events before and between its answers, and what it tells
+/// is its logic's to test. Read on a thread of its own, so that a message
+/// never written fails the test at the bound rather than holding it.
+fn listeners_next(started: Started, waited_for: &str) -> (Option<FromListener>, Started) {
+    let Started {
+        reader,
+        commands,
+        mut messages,
+    } = started;
+    let (read, frame) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let next = loop {
+            let told = read_frame(&mut messages)
+                .expect("read")
+                .map(|frame| decode::<FromListener>(frame.parts()).expect("a message"));
+            match told {
+                Some(FromListener::Process(_) | FromListener::Event(_)) => {}
+                told => break told,
+            }
+        };
+        let _ = read.send((next, messages));
+    });
+    let (next, messages) = frame
+        .recv_timeout(BOUND)
+        .unwrap_or_else(|_| panic!("{waited_for} within {BOUND:?}"));
+    let started = Started {
+        reader,
+        commands,
+        messages,
+    };
+    (next, started)
+}
+
 impl Started {
     fn send(&mut self, message: &impl serde::Serialize) {
         let frame = encode(message).expect("encoded");
@@ -156,7 +191,8 @@ impl Started {
 fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
     let mut started = start(Reader::Listener, "shell-test-ping");
     started.send(&ToListener::Ask(ask(1, ListenerAsk::Ping)));
-    let ping = started.read::<FromListener>();
+    let (ping, started) = listeners_next(started, "the ping is answered");
+    let ping = ping.expect("an answer before the pipe's end");
     assert!(
         matches!(&ping, FromListener::Answer(Answer { number, outcome: Outcome::Result(ListenerResult::Pong(_)) }) if *number == request(1)),
         "{ping:?}"
@@ -284,27 +320,7 @@ fn a_watched_runs_exit_is_told() {
     started.send(&ToListener::Watch(runs));
     drop(sort.stdin.take());
     sort.wait().expect("the child ends");
-    // Read on a thread of its own, so that an exit never told fails the
-    // test at the bound rather than holding it.
-    let (read, frame) = std::sync::mpsc::channel();
-    let mut messages = started.messages;
-    std::thread::spawn(move || {
-        // The listener listens from its start, so it may tell of other
-        // programs first: what is told of the desktop is the listener's
-        // logic's to test.
-        let exited = loop {
-            let told = read_frame(&mut messages)
-                .expect("read")
-                .map(|frame| decode::<FromListener>(frame.parts()).expect("a message"));
-            match told {
-                Some(FromListener::Process(_) | FromListener::Event(_)) => {}
-                told => break told,
-            }
-        };
-        let _ = read.send((exited, messages));
-    });
-    let (told, messages) = frame.recv_timeout(BOUND).expect("the exit is told in time");
-    started.messages = messages;
+    let (told, started) = listeners_next(started, "the exit is told");
     let told = told.expect("a frame before the pipe's end");
     assert!(
         matches!(told, FromListener::ProcessExited(exited) if exited == run),

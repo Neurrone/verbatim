@@ -16,8 +16,7 @@ fn holding() -> Job {
 
 #[test]
 fn entries_run_one_at_a_time_in_arrival_order() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.step(Input::Probe(says("second"))).nothing();
     rig.step(Input::Probe(says("third"))).nothing();
@@ -44,9 +43,7 @@ fn names(rig: &Rig, tokens: &[u64]) -> Vec<Happened> {
 
 #[test]
 fn a_newer_event_takes_the_last_place() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.tell(EventKind::NameChange, 1).nothing();
     let between = Job::new("between", |mut cx| async move {
@@ -58,14 +55,16 @@ fn a_newer_event_takes_the_last_place() {
     rig.tell(EventKind::NameChange, 2).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say 0 told"]);
     assert_eq!(told(&rig), names(&rig, &[2]));
+    assert_eq!(
+        rig.decided(),
+        ["replaced Listener(PeerGeneration(RequestNumber(2)))"]
+    );
 }
 
 /// So a steady stream of events never keeps one of their jobs from running.
 #[test]
 fn an_event_of_the_current_round_is_not_replaced() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.step(Input::Probe(holding())).nothing();
     rig.tell(EventKind::NameChange, 1).nothing();
@@ -89,8 +88,7 @@ fn pumping() -> Job {
 
 #[test]
 fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.step(Input::Probe(pumping())).nothing();
     let pushing = Job::new("pushing", |mut cx| async move {
@@ -115,9 +113,7 @@ fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
 /// What the pump waits for is a round, so nothing replaces it.
 #[test]
 fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.step(Input::Probe(pumping())).nothing();
     rig.step(Input::Probe(holding())).nothing();
@@ -137,8 +133,7 @@ fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
 /// What arrives while the inner pump runs waits for both jobs to go on.
 #[test]
 fn a_pump_inside_a_pump_leaves_the_outer_one_nothing_to_wait_for() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     rig.step(Input::Probe(pumping())).nothing();
     rig.step(Input::Probe(pumping())).nothing();
@@ -156,8 +151,7 @@ fn a_pump_inside_a_pump_leaves_the_outer_one_nothing_to_wait_for() {
 
 #[test]
 fn a_pump_inside_a_pump_resumes_first() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     for name in ["outer", "inner"] {
         rig.probe(move |mut cx| async move {
@@ -176,8 +170,7 @@ fn a_pump_inside_a_pump_resumes_first() {
 
 #[test]
 fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx| async move {
             cx.queue(holding());
@@ -206,8 +199,7 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
 /// its ask, for its own request, and no longer paused.
 #[test]
 fn a_job_that_asks_after_its_pump_waits_at_its_ask() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx| async move {
             cx.queue(holding());
@@ -253,8 +245,7 @@ fn a_job_waiting_on_anything_but_its_context_is_ended() {
 
 #[test]
 fn a_wake_waits_its_turn() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.does(|cx| {
         cx.due_in(Duration::from_millis(10), probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));

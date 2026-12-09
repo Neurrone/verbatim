@@ -400,7 +400,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 |---|---|---|
 | Unit trees for the walk and classification, written in the test from NVDA's source (Dickson's ruling above) | any tree, including one whose `next` and `previous` disagree or that loops; a tree is accepted only when each test cites the NVDA lines its case comes from | a provider's quirks (an `accNavigate` that skips children, a stale sibling), timing, failures it does not write |
 | Core's rig (`crates/verbatim-core-rewrite/src/tests/`), with answers the test writes | an answer no reader gives, such as `Related` answering two siblings; the rig parses each answer through the typed step, which refuses a wrong kind | a reader's end mid-walk unless written |
-| The executor's fake platform (`execute/window_tests.rs`, `world.rs`) | window and object trees Windows would not build | real `accNavigate` and tree walker answers |
+| The executor's scripted platform (`scripted.rs`, with its tests in `execute/calls_tests.rs` and `execute/steps_tests.rs`), whose every call the test scripts | window and object trees, and call sequences, that Windows would not build or make | real `accNavigate` and tree walker answers |
 | The real-API matrix | none | answers of applications it does not run |
 
 ## Tests

@@ -9,19 +9,18 @@ use verbatim_model::request::ProviderAnswer;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{Checked, FromListener, Outcome, ProcessKey, Tell, Told, fixtures};
+use verbatim_model::peer::{FromListener, ProcessKey, Tell, Told, fixtures};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
-use verbatim_model::request::{HeldIds, MsaaIds, Probe};
+use verbatim_model::request::MsaaIds;
 use verbatim_model::{State, StateSet, WindowHandle};
 
 use super::Did;
-use super::focus::{
-    JOINED, control, entered, finds, first, focuses, gained, hears, held, reacted, rig,
-};
+use super::focus::{entered, gained, held};
 use super::pump::{inside_the_focus, item, watched};
-use super::{APP, Rig};
+use super::{APP, Rig, control_of, has};
+use super::{JOINED, control, finds, first, focuses, hears, reacted};
 use crate::{Input, Peer};
 
 /// The window the tests' MSAA objects are in, whose class decides no API.
@@ -30,47 +29,23 @@ const WINDOW: u64 = 9;
 /// A class NVDA's lists do not name.
 const UNDECIDED: &str = "Undecided";
 
-/// The values [`control`] reads, `name` named, `focused` or not, with no
-/// identity.
-fn values(name: &str, focused: bool) -> PropertyValues {
+/// An MSAA ancestor `number` in window `window`, which the outpost keeps as
+/// its node `number` and which has no identity, as a reached object has
+/// none.
+fn ancestor(number: u64, window: u64, focused: bool) -> NodeRead {
     let states = if focused {
         StateSet::new().with(State::Focused)
     } else {
         StateSet::new()
     };
-    let answer = |id, value| PropertyAnswer { id, value };
-    PropertyValues(vec![
-        answer(PropertyId::Name, Some(PropertyValue::Text(name.to_owned()))),
-        answer(PropertyId::Role, None),
-        answer(PropertyId::Value, None),
-        answer(PropertyId::States, Some(PropertyValue::States(states))),
-        answer(PropertyId::Description, None),
-        answer(PropertyId::WindowClass, None),
-        answer(PropertyId::HasTextPattern, None),
-    ])
-}
-
-/// An MSAA ancestor `number` in window `window`, which the outpost keeps as
-/// its node `number` and which has no identity, as a reached object has
-/// none.
-fn ancestor(number: u64, window: u64, focused: bool) -> NodeRead {
-    fixtures::node_read(number, window, values(&format!("c{number}"), focused))
+    let states = has(PropertyId::States, PropertyValue::States(states));
+    fixtures::node_read(number, window, control_of(number, [states]))
 }
 
 /// The MSAA object `ids`, read as its event named it, the outpost's node
 /// `number`.
 fn object(number: u64, ids: MsaaIds, focused: bool) -> NodeRead {
-    let mut read = ancestor(number, ids.window.0, focused);
-    for answer in &mut read.values.0 {
-        if answer.id == PropertyId::MsaaAddress {
-            let held = HeldIds {
-                event: Some(ids),
-                held_child: ids.child,
-            };
-            answer.value = Some(PropertyValue::MsaaAddress(held));
-        }
-    }
-    read
+    super::addressed(ancestor(number, ids.window.0, focused), ids)
 }
 
 /// The client object of [`WINDOW`], child `child`.
@@ -93,17 +68,8 @@ fn told_of(rig: &mut Rig) {
 /// The application answers with the outcomes `steps`.
 #[track_caller]
 fn answers(rig: &mut Rig, steps: Vec<Done>) -> Did {
-    let steps = steps.into_iter().map(StepOutcome::Done).collect();
-    rig.answer(APP, Outcome::Result(Results { steps }))
-}
-
-/// A walk's ancestry.
-fn ancestry(ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
-    Done::Ancestors(Ancestry {
-        ancestors,
-        end,
-        probes: Vec::new(),
-    })
+    let steps = steps.into_iter().map(StepOutcome::Done);
+    rig.answer(APP, super::answered(steps))
 }
 
 /// The listener tells of an MSAA focus on `ids`, in a window of `class`.
@@ -129,28 +95,18 @@ fn uia_focus(rig: &mut Rig, number: u64, window: TellWindow, probe: Option<bool>
 /// made one: what Core did.
 #[track_caller]
 fn uia_tell(rig: &mut Rig, number: u64, window: TellWindow, probe: Option<bool>) -> Did {
-    let probe = probe.map(|provider| Probe {
-        window: WindowHandle(WINDOW),
-        thread: 41,
-        answer: if provider {
+    let probe = probe.map(|provider| {
+        let answer = if provider {
             ProviderAnswer::Provider
         } else {
             ProviderAnswer::NoProvider
-        },
-        began_us: rig.now.0,
+        };
+        super::probe(WINDOW, answer, rig.now.0)
     });
-    let checked = Checked {
-        probe,
-        keyboard_focus: None,
-        kept: std::iter::empty().collect(),
-    };
     let tell = Tell {
-        object: Told::Element {
-            token: fixtures::sent(number, WINDOW),
-            runtime_id: verbatim_model::property::RuntimeId(vec![42, 7]),
-        },
+        object: super::element(number, WINDOW),
         window,
-        checked: Some(checked),
+        checked: Some(super::checked(probe)),
         ..fixtures::tell(EventKind::UiaFocus, number)
     };
     rig.heard(tell)
@@ -172,12 +128,7 @@ fn provider(rig: &mut Rig, provider: bool, began_us: u64) -> Did {
 /// that answered `answer`, begun at `began_us`.
 #[track_caller]
 fn probed(rig: &mut Rig, answer: ProviderAnswer, began_us: u64) -> Did {
-    let probe = Probe {
-        window: WindowHandle(WINDOW),
-        thread: 41,
-        answer,
-        began_us,
-    };
+    let probe = super::probe(WINDOW, answer, began_us);
     let answer = PropertyAnswer {
         id: PropertyId::UiaProvider,
         value: Some(PropertyValue::Probe(probe)),
@@ -191,7 +142,7 @@ const COMMITTED: [&str; 2] = ["ask 40 Follow", "stop all speech"];
 
 #[test]
 fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     // The listener's walk ends at an MSAA window: its outpost completes it,
@@ -205,7 +156,7 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
     // commit, with no find of its own.
     let mut focused = control(4, 1);
     focused.node = fixtures::sent(104, 1);
-    let met = ancestry(vec![ancestor(5, 5, false)], WalkEnd::Met(0));
+    let met = super::walk(vec![ancestor(5, 5, false)], WalkEnd::Met(0));
     assert_eq!(
         answers(&mut rig, vec![Done::Read(focused), met]),
         JOINED[2..]
@@ -228,17 +179,13 @@ fn completed(rig: &mut Rig) {
             answer.value = None;
         }
     }
-    let walk = Ancestry {
-        ancestors: vec![control(2, 1), unnamed],
-        end: WalkEnd::Msaa(WindowHandle(5)),
-        probes: Vec::new(),
-    };
+    let walk = super::walk(vec![control(2, 1), unnamed], WalkEnd::Msaa(WindowHandle(5)));
     let steps = vec![
         StepOutcome::Done(Done::Read(control(1, 1))),
-        StepOutcome::Done(Done::Ancestors(walk)),
+        StepOutcome::Done(walk),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read Ancestors"]
     );
     // The application's focus is another control: the focus is not found.
@@ -246,7 +193,7 @@ fn completed(rig: &mut Rig) {
     assert_eq!(
         answers(
             rig,
-            vec![Done::Read(control(8, 1)), ancestry(walked, WalkEnd::Top)],
+            vec![Done::Read(control(8, 1)), super::walk(walked, WalkEnd::Top)],
         ),
         ["stop all speech"]
     );
@@ -254,7 +201,7 @@ fn completed(rig: &mut Rig) {
 
 #[test]
 fn an_msaa_ancestor_is_known_by_its_node_and_an_element_by_its_runtime_id() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     completed(&mut rig);
     let kept = rig.read(|core| core.focus().kept_ids());
     assert_eq!(
@@ -279,7 +226,7 @@ fn an_msaa_ancestor_is_known_by_its_node_and_an_element_by_its_runtime_id() {
 
 #[test]
 fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     completed(&mut rig);
     assert!(!held(&mut rig).detached);
     assert_eq!(
@@ -310,11 +257,16 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
             (None, 5)
         ]
     );
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
 fn a_ui_automation_focus_whose_windows_class_says_msaa_never_waits_as_a_focus() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     // A focus job waits for its read, so a focus told now would wait.
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let edit = fixtures::window_of_class(WINDOW, "Edit");
@@ -324,7 +276,7 @@ fn a_ui_automation_focus_whose_windows_class_says_msaa_never_waits_as_a_focus() 
 
 #[test]
 fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     msaa_focus(&mut rig, client(0), "RAIL_WINDOW").nothing();
     assert!(!rig.reducer.core().focus_waits());
@@ -335,7 +287,7 @@ fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus()
 /// whose probe found no provider native.
 #[test]
 fn a_ui_automation_focus_is_judged_by_its_probe_whatever_stands() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
@@ -347,7 +299,7 @@ fn a_ui_automation_focus_is_judged_by_its_probe_whatever_stands() {
 /// its walk sent the verdict.
 #[test]
 fn a_dropped_ui_automation_focuss_probe_spares_the_next_msaa_focus_its_provider_read() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     uia_focus(&mut rig, 7, undecided(), Some(false));
     // The MSAA focus that follows is read with no provider read of its own,
     // and its walk is sent the verdict.
@@ -364,7 +316,7 @@ fn a_dropped_ui_automation_focuss_probe_spares_the_next_msaa_focus_its_provider_
 
 #[test]
 fn a_ui_automation_focus_whose_window_has_no_probe_is_not_native() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     uia_focus(&mut rig, 7, undecided(), None);
 }
@@ -377,7 +329,7 @@ fn a_ui_automation_focus_whose_window_has_no_probe_is_not_native() {
 /// (`docs/parity/backends.md`, "When a focus's window is judged").
 #[test]
 fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     uia_focus(&mut rig, 7, undecided(), Some(true));
@@ -392,7 +344,7 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
             &mut rig,
             vec![
                 Done::Read(object(20, client(0), true)),
-                ancestry(Vec::new(), WalkEnd::Top),
+                super::walk(Vec::new(), WalkEnd::Top),
             ],
         ),
         committed
@@ -409,7 +361,7 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
 
 #[test]
 fn an_msaa_focus_in_a_ui_automation_window_ends_at_its_provider_read() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
@@ -423,7 +375,7 @@ fn an_msaa_focus_in_a_ui_automation_window_ends_at_its_provider_read() {
 /// job, and leaves nothing standing for the next focus, which asks again.
 #[test]
 fn a_verdict_stands_from_its_probes_start() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     rig.pass(Duration::from_millis(600)).nothing();
@@ -436,7 +388,7 @@ fn a_verdict_stands_from_its_probes_start() {
             &mut rig,
             vec![
                 Done::Read(object(20, client(0), true)),
-                ancestry(Vec::new(), WalkEnd::Top),
+                super::walk(Vec::new(), WalkEnd::Top),
             ],
         ),
         COMMITTED
@@ -448,7 +400,7 @@ fn a_verdict_stands_from_its_probes_start() {
 /// nothing: the focus was judged native as it arrived, and is committed.
 #[test]
 fn a_verdict_that_ends_while_a_focus_is_read_leaves_its_judgement_as_it_arrived() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     // A verdict of UI Automation on the window, standing from 0.
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
@@ -467,15 +419,14 @@ fn a_verdict_that_ends_while_a_focus_is_read_leaves_its_judgement_as_it_arrived(
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
-    let reactions = reacted(&mut rig);
-    assert!(reactions.ends_with(&[gained(7, true)]), "{reactions:?}");
+    assert_eq!(reacted(&mut rig), [gained(7, true)]);
 }
 
 /// The same for a verdict that ends while the job asks the program for its
 /// focus, after its read.
 #[test]
 fn a_verdict_that_ends_while_the_programs_focus_is_asked_leaves_its_judgement_as_it_arrived() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
@@ -494,15 +445,14 @@ fn a_verdict_that_ends_while_the_programs_focus_is_asked_leaves_its_judgement_as
     );
     rig.pass(Duration::from_millis(20)).nothing();
     assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
-    let reactions = reacted(&mut rig);
-    assert!(reactions.ends_with(&[gained(7, true)]), "{reactions:?}");
+    assert_eq!(reacted(&mut rig), [gained(7, true)]);
 }
 
 /// A provider read answered without its probe is malformed: the job ends,
 /// writing no verdict, so the next focus asks again.
 #[test]
 fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     let missing = PropertyAnswer {
@@ -512,17 +462,16 @@ fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict
     let read = fixtures::node_read(50, WINDOW, PropertyValues(vec![missing]));
     answers(&mut rig, vec![Done::Read(read)]).nothing();
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
+    assert_eq!(
+        rig.decided(),
+        ["gave up focus after waiting: GaveUp(Unanswered(Malformed))"]
+    );
 }
 
 /// A walk's answer with a probe of [`WINDOW`] that found no provider, begun
 /// now.
 fn probed_walk(rig: &Rig, ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
-    let probe = Probe {
-        window: WindowHandle(WINDOW),
-        thread: 41,
-        answer: ProviderAnswer::NoProvider,
-        began_us: rig.now.0,
-    };
+    let probe = super::probe(WINDOW, ProviderAnswer::NoProvider, rig.now.0);
     Done::Ancestors(Ancestry {
         ancestors,
         end,
@@ -543,7 +492,7 @@ fn a_verdict_stands(rig: &mut Rig) {
 /// it as the window's verdict.
 #[test]
 fn the_probe_of_the_listeners_walk_is_written() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let walk = probed_walk(&rig, Vec::new(), WalkEnd::Top);
@@ -552,7 +501,7 @@ fn the_probe_of_the_listeners_walk_is_written() {
         StepOutcome::Done(walk),
     ];
     assert_eq!(
-        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
@@ -562,7 +511,7 @@ fn the_probe_of_the_listeners_walk_is_written() {
 /// The outpost's completion carries a probe of a window it crossed.
 #[test]
 fn the_probe_of_the_outposts_completion_is_written() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(
@@ -580,7 +529,7 @@ fn the_probe_of_the_outposts_completion_is_written() {
 /// An MSAA focus's walk carries a probe of a window it crossed.
 #[test]
 fn the_probe_of_an_msaa_focuss_walk_is_written() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(
         msaa_focus(&mut rig, client(0), "Edit"),
@@ -601,7 +550,7 @@ fn the_probe_of_an_msaa_focuss_walk_is_written() {
 /// are, so a later walk meets them.
 #[test]
 fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         msaa_focus(&mut rig, client(0), "Edit"),
         ["ask 40 Read Ancestors"]
@@ -612,7 +561,7 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
             &mut rig,
             vec![
                 Done::Read(object(20, client(0), true)),
-                ancestry(walked, WalkEnd::Top),
+                super::walk(walked, WalkEnd::Top),
             ],
         ),
         COMMITTED
@@ -626,26 +575,16 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
 /// end it.
 #[test]
 fn a_verdict_no_longer_standing_is_dropped_at_the_next_write() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     uia_focus(&mut rig, 7, undecided(), Some(false));
     let held = |rig: &mut Rig| rig.read(|core| core.verdicts.len());
     assert_eq!(held(&mut rig), 1);
     rig.pass(Duration::from_millis(510)).nothing();
     // Another window's probe, which is written, and drops the first.
-    let probe = Probe {
-        window: WindowHandle(WINDOW + 1),
-        thread: 41,
-        answer: ProviderAnswer::NoProvider,
-        began_us: rig.now.0,
-    };
-    let checked = Checked {
-        probe: Some(probe),
-        keyboard_focus: None,
-        kept: std::iter::empty().collect(),
-    };
+    let probe = super::probe(WINDOW + 1, ProviderAnswer::NoProvider, rig.now.0);
     let tell = Tell {
         window: fixtures::window_of_class(WINDOW + 1, UNDECIDED),
-        checked: Some(checked),
+        checked: Some(super::checked(Some(probe))),
         ..fixtures::tell(EventKind::NameChange, 3)
     };
     rig.heard(tell).nothing();
@@ -663,14 +602,14 @@ fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
         rig,
         vec![
             Done::Read(object(number, ids, true)),
-            ancestry(Vec::new(), WalkEnd::Top),
+            super::walk(Vec::new(), WalkEnd::Top),
         ],
     )
 }
 
 #[test]
 fn an_msaa_focus_that_repeats_the_last_one_accepted_is_dropped_after_its_read() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(takes(&mut rig, client(0), 20), COMMITTED);
     assert_eq!(takes(&mut rig, client(0), 21), [""; 0]);
 }
@@ -680,7 +619,7 @@ fn an_msaa_focus_that_repeats_the_last_one_accepted_is_dropped_after_its_read() 
 /// gives a deleted item's child id to the next item.
 #[test]
 fn a_focus_redirected_to_the_child_last_accepted_is_no_repeat() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(takes(&mut rig, client(3), 20), COMMITTED);
     let again = [COMMITTED.as_slice(), &["cancel 40 Withdrawn"]].concat();
     assert_eq!(takes(&mut rig, client(3), 21), again);
@@ -688,7 +627,7 @@ fn a_focus_redirected_to_the_child_last_accepted_is_no_repeat() {
 
 #[test]
 fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     assert_eq!(
         takes(&mut rig, client(0), 20),
@@ -703,7 +642,7 @@ fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
 #[test]
 fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focused() {
     for (focused, taken) in [(false, &[][..]), (true, &COMMITTED[..])] {
-        let mut rig = rig();
+        let mut rig = Rig::listening_with(&[APP]);
         assert_eq!(
             msaa_focus(&mut rig, client(0), "Edit"),
             ["ask 40 Read Ancestors"]
@@ -711,7 +650,7 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
         let walked = vec![ancestor(5, WINDOW, focused)];
         let read = vec![
             Done::Read(object(20, client(0), false)),
-            ancestry(walked, WalkEnd::Top),
+            super::walk(walked, WalkEnd::Top),
         ];
         assert_eq!(answers(&mut rig, read), taken, "{focused}");
     }
@@ -724,7 +663,7 @@ fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focuse
 #[test]
 fn an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live() {
     for still in [false, true] {
-        let mut rig = rig();
+        let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
         assert_eq!(
             msaa_focus(&mut rig, client(3), "Edit"),
@@ -735,7 +674,7 @@ fn an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live() {
                 &mut rig,
                 vec![
                     Done::Read(object(20, client(3), false)),
-                    ancestry(Vec::new(), WalkEnd::Met(0)),
+                    super::walk(Vec::new(), WalkEnd::Met(0)),
                 ],
             ),
             ["ask 40 Ancestors"]
@@ -755,14 +694,14 @@ fn an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live() {
         };
         let above = vec![states(1, still), states(2, false)];
         let taken: &[&str] = if still { &JOINED[2..] } else { &[] };
-        let walked = answers(&mut rig, vec![ancestry(above, WalkEnd::Top)]);
+        let walked = answers(&mut rig, vec![super::walk(above, WalkEnd::Top)]);
         assert_eq!(walked, taken, "{still}");
     }
 }
 
 #[test]
 fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(hears(&mut rig, 1, 1, &[2], WalkEnd::Top), ["ask 40 Read"]);
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
@@ -772,13 +711,13 @@ fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
 /// standing then, is taken though that verdict ends while its walk is read.
 #[test]
 fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_during_its_walk() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read Ancestors"]);
     let taken = vec![
         Done::Read(object(20, client(0), true)),
-        ancestry(Vec::new(), WalkEnd::Top),
+        super::walk(Vec::new(), WalkEnd::Top),
     ];
     assert_eq!(answers(&mut rig, taken), COMMITTED);
     rig.pass(Duration::from_millis(490)).nothing();
@@ -786,7 +725,7 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     rig.pass(Duration::from_millis(20)).nothing();
     let taken = vec![
         Done::Read(object(21, client(5), true)),
-        ancestry(Vec::new(), WalkEnd::Top),
+        super::walk(Vec::new(), WalkEnd::Top),
     ];
     // The commit ends the first focus's follow.
     assert_eq!(
@@ -800,7 +739,7 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
 /// ended while the completion waited.
 #[test]
 fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrived() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
@@ -815,9 +754,10 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
         ["ask 40 Read Ancestors"]
     );
     rig.pass(Duration::from_millis(30)).nothing();
-    let malformed = Outcome::Result(Results { steps: Vec::new() });
+    let malformed = super::answered(Vec::new());
     assert_eq!(rig.answer(APP, malformed), ["ask 40 Read"]);
     assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
+    assert_eq!(rig.decided(), ["malformed 6 Some(StepCount)"]);
 }
 
 /// A window of [`WINDOW`] whose class decides nothing.
@@ -830,7 +770,7 @@ fn undecided() -> TellWindow {
 /// `UIAHandler/__init__.py` 1534 to 1541, judged at 887).
 #[test]
 fn a_ui_automation_focus_whose_probe_found_no_provider_never_waits_as_a_focus() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     uia_focus(&mut rig, 7, undecided(), Some(false));
     assert!(!rig.reducer.core().focus_waits());
@@ -842,7 +782,7 @@ fn a_ui_automation_focus_whose_probe_found_no_provider_never_waits_as_a_focus() 
 #[test]
 fn a_ui_automation_focus_with_no_window_never_waits_as_a_focus() {
     for window in [TellWindow::NoWindow, TellWindow::Failed] {
-        let mut rig = rig();
+        let mut rig = Rig::listening_with(&[APP]);
         assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
         let name = format!("{window:?}");
         // The listener's check makes no probe of a window it did not find.
@@ -858,7 +798,7 @@ fn a_ui_automation_focus_with_no_window_never_waits_as_a_focus() {
 /// Automation thread cached (`IAccessibleHandler/__init__.py` 577).
 #[test]
 fn an_msaa_focus_ends_at_its_turn_on_the_verdict_its_windows_ui_automation_focus_brought() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     msaa_focus(&mut rig, client(0), UNDECIDED).nothing();
     uia_focus(&mut rig, 7, undecided(), Some(true));
@@ -880,13 +820,13 @@ fn an_msaa_focus_ends_at_its_turn_on_the_verdict_its_windows_ui_automation_focus
 /// probe, written as its answer arrived, by its window alone.
 #[test]
 fn a_burst_of_msaa_focuses_in_a_program_not_told_of_asks_one_provider_read() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     msaa_focus(&mut rig, client(1), UNDECIDED).nothing();
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read Ancestors"]);
     let taken = vec![
         Done::Read(object(20, client(0), true)),
-        ancestry(Vec::new(), WalkEnd::Top),
+        super::walk(Vec::new(), WalkEnd::Top),
     ];
     let second = [COMMITTED.as_slice(), &["ask 40 Read Ancestors"]].concat();
     assert_eq!(answers(&mut rig, taken), second);
@@ -897,7 +837,7 @@ fn a_burst_of_msaa_focuses_in_a_program_not_told_of_asks_one_provider_read() {
 /// timed out was written as MSAA before; it is committed.
 #[test]
 fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_stands() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     let now = rig.now.0;
@@ -907,11 +847,13 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
     );
     let taken = vec![
         Done::Read(object(20, client(0), true)),
-        ancestry(Vec::new(), WalkEnd::Top),
+        super::walk(Vec::new(), WalkEnd::Top),
     ];
     assert_eq!(answers(&mut rig, taken), COMMITTED);
     let accepted = rig.read(|core| core.focus().accepted_object());
-    assert!(accepted.is_some_and(|it| it.contains("held_child: Some(0)")));
+    let ids = "MsaaIds { window: WindowHandle(9), object: -4, child: 0 }";
+    let object = format!("Some(Identity(Object {{ ids: {ids}, held_child: Some(0) }}))");
+    assert_eq!(accepted, Some(object));
     assert_eq!(
         uia_tell(&mut rig, 7, undecided(), Some(true)),
         ["ask Listener Read Ancestors"]
@@ -930,25 +872,16 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
 /// arrives, is written as the tell arrives.
 #[test]
 fn the_probe_of_a_tell_that_is_no_focus_or_is_dropped_is_written_as_it_arrives() {
-    let mut rig = rig();
-    let checked = Checked {
-        probe: Some(Probe {
-            window: WindowHandle(WINDOW),
-            thread: 41,
-            answer: ProviderAnswer::NoProvider,
-            began_us: rig.now.0,
-        }),
-        keyboard_focus: None,
-        kept: std::iter::empty().collect(),
-    };
+    let mut rig = Rig::listening_with(&[APP]);
+    let probe = super::probe(WINDOW, ProviderAnswer::NoProvider, rig.now.0);
     let tell = Tell {
         window: undecided(),
-        checked: Some(checked),
+        checked: Some(super::checked(Some(probe))),
         ..fixtures::tell(EventKind::NameChange, 3)
     };
     rig.heard(tell).nothing();
     a_verdict_stands(&mut rig);
-    let mut rig = super::focus::rig();
+    let mut rig = Rig::listening_with(&[APP]);
     uia_focus(&mut rig, 7, undecided(), Some(false));
     a_verdict_stands(&mut rig);
 }
@@ -962,7 +895,7 @@ fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
     use crate::{Cx, Ended};
     use verbatim_model::peer::batch::{Missing, Sealed, Subject};
     use verbatim_model::peer::step;
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
@@ -980,16 +913,11 @@ fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
         StepOutcome::NotThere(Missing::Object),
         StepOutcome::Done(walked),
     ];
-    rig.answer(APP, Outcome::Result(Results { steps }))
-        .nothing();
+    rig.answer(APP, super::answered(steps)).nothing();
     // The executed focus gave up at its read, before it reached the walk.
-    let decisions = std::mem::take(&mut rig.decisions);
-    let [crate::Decision::GaveUp(job, _, why)] = decisions.as_slice() else {
-        panic!("{decisions:?}");
-    };
     assert_eq!(
-        format!("{job} gave up: {why:?}"),
-        "probe gave up: GaveUp(Step(NotThere))"
+        rig.decided(),
+        ["gave up probe after waiting: GaveUp(Step(NotThere))"]
     );
     a_verdict_stands(&mut rig);
 }
@@ -1001,7 +929,7 @@ fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
 /// ends with no read.
 #[test]
 fn a_standing_verdict_is_kept_against_a_later_probe() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
     uia_focus(&mut rig, 7, undecided(), Some(false));
@@ -1013,27 +941,22 @@ fn a_standing_verdict_is_kept_against_a_later_probe() {
 /// verdict, so the next focus asks again.
 #[test]
 fn an_answer_that_does_not_parse_writes_no_probe() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
-    let probe = Probe {
-        window: WindowHandle(WINDOW),
-        thread: 41,
-        answer: ProviderAnswer::Provider,
-        began_us: rig.now.0,
-    };
+    let probe = super::probe(WINDOW, ProviderAnswer::Provider, rig.now.0);
     let answer = PropertyAnswer {
         id: PropertyId::UiaProvider,
         value: Some(PropertyValue::Probe(probe)),
     };
     let read = fixtures::node_read(50, WINDOW, PropertyValues(vec![answer]));
-    let extra = ancestry(Vec::new(), WalkEnd::Top);
+    let extra = super::walk(Vec::new(), WalkEnd::Top);
     answers(&mut rig, vec![Done::Read(read), extra]).nothing();
-    let decisions = std::mem::take(&mut rig.decisions);
-    assert!(
-        decisions
-            .iter()
-            .any(|it| matches!(it, crate::Decision::Malformed(..))),
-        "{decisions:?}"
+    assert_eq!(
+        rig.decided(),
+        [
+            "malformed 6 Some(StepCount)",
+            "gave up focus after waiting: GaveUp(Unanswered(Malformed))"
+        ]
     );
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
 }

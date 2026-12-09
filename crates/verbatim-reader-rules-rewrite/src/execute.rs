@@ -1,12 +1,14 @@
 //! The step executor: runs a batch's steps through a [`Platform`], one
 //! segment after another. The steps over a text are in `execute/text.rs`.
 
+#[cfg(test)]
+mod calls_tests;
 mod look;
 #[cfg(test)]
 mod reads_tests;
-mod text;
 #[cfg(test)]
-mod window_tests;
+mod steps_tests;
+mod text;
 
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
@@ -500,9 +502,7 @@ impl<P: Platform> Segment<'_, P> {
                 }
             },
         };
-        // Nothing is known of a step refused, failed or skipped, so neither
-        // its test nor its negation holds.
-        Ok(holds.is_some_and(|holds| holds != negated))
+        Ok(crate::run::lets_run(holds, negated))
     }
 
     /// Gives `subject` the keyboard focus, by its own API's call.

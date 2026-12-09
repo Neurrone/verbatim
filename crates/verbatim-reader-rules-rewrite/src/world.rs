@@ -23,6 +23,7 @@ use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Opens, Platform, RangeUnit,
     TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
+use crate::rig::Reference;
 use crate::values::uia;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program};
 
@@ -90,67 +91,7 @@ fn property(id: i32) -> String {
     asked(PROPERTIES, id)
 }
 
-thread_local! {
-    /// How many element references have been released on this thread.
-    static RELEASED: Cell<u64> = const { Cell::new(0) };
-    /// How many unopened elements were dropped on their way on this
-    /// thread ([`WorldPlatform::stray`]).
-    static STRAYED: Cell<u64> = const { Cell::new(0) };
-}
-
-/// Runs `run`, checking that it drops no unopened element on its way: the
-/// test hook of [`crate::platform::UnopenedElement`]'s drop, which a root's step
-/// ([`stepping`]) and the bench's workers and registration thread are run
-/// under. A test's end drops what its reader holds, as a reader's process
-/// ends without releasing anything, and is not checked.
-///
-/// # Panics
-///
-/// When it dropped one.
-#[track_caller]
-pub fn unstrayed<T>(run: impl FnOnce() -> T) -> T {
-    let before = STRAYED.get();
-    let ran = run();
-    // The count is modular by intent: only its change is read.
-    let strayed = STRAYED.get().wrapping_sub(before);
-    assert_eq!(strayed, 0, "unopened elements were dropped on their way");
-    ran
-}
-
-/// Steps a root, on whose thread no element reference may be let go: a
-/// release can wait for its application. So every element a root takes, in
-/// an `UnopenedElement` or a copy it lends, ends in a worker's job.
-///
-/// # Panics
-///
-/// When the step released one, or dropped one unopened.
-#[track_caller]
-pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
-    let before = RELEASED.get();
-    let stepped = unstrayed(step);
-    // The count is modular by intent: only its change is read.
-    let released = RELEASED.get().wrapping_sub(before);
-    assert_eq!(released, 0, "elements were released on the main thread");
-    stepped
-}
-
-/// One reference to an element, as a COM interface pointer is: each copy
-/// is its own, made by an `AddRef` and let go by a `Release`.
-#[derive(Debug)]
-struct Reference;
-
-impl Clone for Reference {
-    fn clone(&self) -> Self {
-        Self
-    }
-}
-
-impl Drop for Reference {
-    fn drop(&mut self) {
-        // The count is modular by intent: only its change is read.
-        RELEASED.set(RELEASED.get().wrapping_add(1));
-    }
-}
+pub use crate::rig::{stepping, unstrayed};
 
 /// An element as a reader holds it.
 #[derive(Clone, Debug)]
@@ -376,8 +317,7 @@ impl Platform for WorldPlatform {
     /// Counts the stray for [`unstrayed`], and keeps its reference, as the
     /// world has no registration thread to release it on.
     fn stray(element: Element) {
-        // The count is modular by intent: only whether it moved is read.
-        STRAYED.set(STRAYED.get().wrapping_add(1));
+        crate::rig::count_stray();
         std::mem::forget(element);
     }
 

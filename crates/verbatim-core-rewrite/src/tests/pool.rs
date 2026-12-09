@@ -37,7 +37,7 @@ fn a_program_opened_while_the_pool_starts_is_launched_its_own() {
     let mut rig = Rig::pooled();
     rig.hold_pool = true;
     for pid in [50, 60] {
-        let run = AppOutpost::of(super::peers::program(pid));
+        let run = AppOutpost::of(super::run(pid));
         rig.up(run);
     }
     assert_eq!(rig.reducer.pool(), (2, 0));
@@ -68,6 +68,15 @@ fn an_unassigned_outpost_that_ends_is_replaced_after_its_exit_and_the_backoff() 
         .nothing();
     assert_eq!(rig.pass(Duration::from_micros(1)), ["launch Outpost"]);
     assert_eq!(rig.reducer.pool(), (2, 2));
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended UnassignedOutpost 5",
+            "exited 5 Deliberate(PipeClosed)",
+            "ended UnassignedOutpost 6",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
 }
 
 /// No outpost of the pool runs while Verbatim's own outpost is not up.
@@ -100,8 +109,7 @@ fn core_says_it_is_ready_once_when_its_five_facts_hold() {
 fn core_is_not_ready_while_any_fact_is_missing() {
     let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
     // Its own outpost is not up, so neither is the pool.
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     rig.step(Input::Hooked).nothing();
     rig.change(commit).nothing();
     // The hook is not installed.
@@ -139,6 +147,13 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
     rig.change(commit).nothing();
     let exited = Input::Exited(ends, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
     assert_eq!(rig.step(exited), ["launch Outpost", "ready"]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended UnassignedOutpost 5",
+            "exited 5 Deliberate(PipeClosed)"
+        ]
+    );
 }
 
 /// A `Ping` asked of an outpost of the pool and still unanswered when the
@@ -159,11 +174,11 @@ fn a_ping_unanswered_at_assign_is_taken_after_it() {
     assert_eq!(rig.generation(APP), oldest);
     // Written before its `Assign`, read after it: neither malformed nor
     // late.
-    let before = std::mem::take(&mut rig.decisions);
+    assert_eq!(rig.decided(), [""; 0]);
     let answer = super::reply(oldest, &rig, ping.1, super::vitals(false, 0));
     rig.sending(oldest, answer);
     rig.done().nothing();
-    assert_eq!(rig.decisions, [], "after {before:?}");
+    assert_eq!(rig.decided(), [""; 0]);
     assert!(rig.defects.is_empty(), "{:?}", rig.defects);
     assert_eq!(rig.answer(APP, super::activated()), ["say Ok(None)"]);
 }

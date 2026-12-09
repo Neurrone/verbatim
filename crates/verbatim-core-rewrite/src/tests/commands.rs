@@ -419,8 +419,7 @@ fn a_command_run_again_within_the_timeout_is_counted() {
 
 #[test]
 fn an_emulated_chord_follows_the_held_key_and_is_never_repeated() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(counted(&mut rig, &COUNTED[0]), ["say 0"]);
     let pressed = format!("press {:?}", chord());
     assert_eq!(
@@ -475,8 +474,7 @@ fn an_emulation_runs_the_command_its_gesture_resolves_to_at_its_turn() {
 
 #[test]
 fn a_chord_is_never_sent_once_its_key_was_dropped() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| super::ask(cx, APP, 1)), ["ask 40 Activate"]);
     press(
         &mut rig,

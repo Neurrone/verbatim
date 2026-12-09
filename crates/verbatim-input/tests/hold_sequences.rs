@@ -56,8 +56,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, GestureMap, HoldPermit, KeyEvent, KeyInput, KeySource,
-    KeyboardLayout, ScriptAction, Tables, Verdict,
+    DecisionConfig, DecisionMachine, GestureMap, HoldPermit, KeyEvent, KeyInput, KeyboardLayout,
+    ScriptAction, Tables, Verdict,
 };
 use verbatim_model::GestureId;
 
@@ -304,19 +304,10 @@ impl World {
                 let pressed = matches!(step, Step::Press(_));
                 self.now += STEP_US;
                 let (vk, extended) = key.code();
+                let event = KeyEvent::new(vk, extended, pressed);
                 let decision = self.machine.on_key(KeyInput {
-                    event: KeyEvent {
-                        vk,
-                        scan_code: 0,
-                        extended,
-                        injected: false,
-                        pressed,
-                    },
-                    now: self.now,
-                    num_lock: false,
-                    source: KeySource::User,
-                    permit: self.permit,
                     may_mask: self.permit != HoldPermit::None,
+                    ..KeyInput::user(event, self.now).permitted(self.permit)
                 });
                 self.masked(decision.emitted().is_some(), decision.mask())?;
                 if pressed {

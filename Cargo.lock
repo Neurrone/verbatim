@@ -2165,6 +2165,7 @@ dependencies = [
 name = "verbatim-input"
 version = "0.1.0"
 dependencies = [
+ "verbatim-input",
  "verbatim-model",
  "workspace-hack",
 ]
@@ -2233,7 +2234,6 @@ version = "0.1.0"
 dependencies = [
  "verbatim-model",
  "verbatim-reader-rules-rewrite",
- "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2296,7 +2296,6 @@ version = "0.1.0"
 dependencies = [
  "verbatim-model",
  "verbatim-reader-rules-rewrite",
- "verbatim-world",
  "workspace-hack",
 ]
 

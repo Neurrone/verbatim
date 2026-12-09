@@ -16,8 +16,8 @@ use crate::{AppOutpost, Input, Peer};
 /// Process 40's run created at `created`.
 fn run(created: u64) -> ProcessRun {
     ProcessRun {
-        pid: Pid(40),
         created,
+        ..super::run(40)
     }
 }
 
@@ -41,8 +41,7 @@ fn records(rig: &mut Rig) -> Vec<String> {
 /// asked the outpost of the id, run 2's.
 #[test]
 fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     told_run(&mut rig, 2);
     rig.up(AppOutpost::of(run(2)));
     // The job names run 1, by the key its input carried.
@@ -57,9 +56,14 @@ fn a_job_about_a_run_whose_id_was_reused_asks_no_outpost_of_the_new_run() {
 /// and in either order Core holds run 2's record alone (sequence 16).
 #[test]
 fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new_one() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["ended Listener 2", "exited 2 Deliberate(PipeClosed)"] as &[&str],
+        &["ended Listener 2", "exited 2 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
     for exited_first in [true, false] {
-        let mut rig = Rig::new();
-        rig.listening();
+        let mut rig = Rig::listening_with(&[]);
         told_run(&mut rig, 1);
         assert_eq!(
             rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
@@ -82,6 +86,7 @@ fn a_listeners_restart_across_a_reuse_ends_the_old_runs_record_and_keeps_the_new
             ["7 created 1", "40 created 2"],
             "{exited_first}"
         );
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -102,8 +107,7 @@ fn the_first_focus_of_a_new_program_names_it_from_the_answer() {
 /// `Process` of an opened run of its id, which keeps its own.
 #[test]
 fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     let unopenable = FromListener::Process(ProcessKey::Unopenable(Pid(40)));
     // It is never watched.
     rig.tells(unopenable).nothing();

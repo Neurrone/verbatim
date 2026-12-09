@@ -7,17 +7,15 @@ use crate::commands::Pressed;
 use std::any::Any;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Ancestry, Done, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_model::peer::batch::{Sealed, Subject};
-use verbatim_model::peer::{Outcome, RequestNumber, fixtures, step};
+use verbatim_model::peer::{RequestNumber, fixtures, step};
 use verbatim_model::property::PropertyValues;
 
 use super::Did;
-use super::focus::{
-    Held, JOINED, control, entered, finds, first, focuses, gained, hears, held, live_said, reacted,
-    rig,
-};
+use super::focus::{Held, entered, gained, held, live_said};
 use super::{APP, Rig, activated, unheld};
+use super::{JOINED, control, finds, first, focuses, hears, reacted};
 use crate::probe::{self, EntryScript, Job, Nothing};
 use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 
@@ -85,16 +83,15 @@ const FAILS: EntryScript = |cx, on, data| Box::pin(fails(cx, on, data));
 fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) -> Did {
     let mut read = control(number, 1);
     read.node = fixtures::sent(number + 100, 1);
-    let ancestry = Ancestry {
-        ancestors: ancestors.iter().map(|each| control(*each, 1)).collect(),
+    let ancestry = super::walk(
+        ancestors.iter().map(|each| control(*each, 1)).collect(),
         end,
-        probes: Vec::new(),
-    };
+    );
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(ancestry)),
+        StepOutcome::Done(ancestry),
     ];
-    rig.answer(APP, Outcome::Result(Results { steps }))
+    rig.answer(APP, super::answered(steps))
 }
 
 /// The committed focus is control 1, found and watched; the focus on control
@@ -109,7 +106,7 @@ pub(super) fn inside_the_focus(rig: &mut Rig) -> RequestNumber {
 
 #[test]
 fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_items_in_order() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     rig.tell(EventKind::Show, 3).nothing();
@@ -135,7 +132,7 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
 
 #[test]
 fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waiting() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     probe::script([ASKS]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
@@ -160,7 +157,7 @@ fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waitin
 
 #[test]
 fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     probe::script([ASKS]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
@@ -205,11 +202,20 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
         ..live_said(2, None, &line, &[4, 1], Some(4))
     };
     assert_eq!(held(&mut rig), detached);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
 fn a_focus_that_meets_an_ancestor_pumps_nothing() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
     assert_eq!(
@@ -223,7 +229,7 @@ fn a_focus_that_meets_an_ancestor_pumps_nothing() {
 
 #[test]
 fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     probe::script([REFOCUSES]);
     item(&mut rig, watch, EventKind::ValueChange).nothing();
@@ -232,7 +238,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     let read = fixtures::node_read(104, 1, PropertyValues::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
+        rig.answer(APP, super::answered(steps)),
         ["ask 40 Read Ancestors"]
     );
     // The executed focus, control 4 inside control 1, commits; the old
@@ -263,7 +269,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
 
 #[test]
 fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_after_it() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let watch = rig.last(APP);
     let command = Job::new("command", |mut cx: Cx| async move {
@@ -303,7 +309,7 @@ fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_aft
 pub(super) fn found_104(rig: &mut Rig) -> Did {
     let read = fixtures::node_read(104, 1, PropertyValues::default());
     let steps = vec![StepOutcome::Done(Done::Read(read))];
-    rig.answer(APP, Outcome::Result(Results { steps }))
+    rig.answer(APP, super::answered(steps))
 }
 
 #[test]
@@ -314,7 +320,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
         Ok(Verdict::Pass)
     }
     let runs_hide: EntryScript = |cx, on, data| Box::pin(runs_hide(cx, on, data));
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     rig.ran.clear();
     probe::script([runs_hide, REFOCUSES, PASSES, FAILS]);
@@ -372,7 +378,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
 
 #[test]
 fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     probe::script([REFOCUSES]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(
@@ -401,7 +407,7 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
 /// with whatever ancestors it holds (`api.py` 98 to 147).
 #[test]
 fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));

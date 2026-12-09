@@ -146,11 +146,7 @@ impl Run {
     /// skipped.
     pub(crate) fn holds(&self, on: StepPlace) -> Option<bool> {
         let (outcome, found) = self.answered.get(usize::from(on.0))?;
-        match outcome {
-            StepOutcome::Done(_) => Some(found.holds),
-            StepOutcome::NotThere(_) => Some(false),
-            StepOutcome::Refused(_) | StepOutcome::Failed | StepOutcome::Skipped => None,
-        }
+        holds(outcome, found.holds)
     }
 
     /// The outcome `when`, the condition of a step a root answers, gives it
@@ -159,9 +155,7 @@ impl Run {
     #[must_use]
     pub fn unless(&self, when: Option<&Condition>) -> Option<StepOutcome> {
         let when = when?;
-        let runs = self
-            .holds(when.test.on)
-            .is_some_and(|holds| holds != when.negated);
+        let runs = lets_run(self.holds(when.test.on), when.negated);
         (!runs).then_some(StepOutcome::Skipped)
     }
 
@@ -174,6 +168,42 @@ impl Run {
     /// Gives the next step its outcome.
     pub fn answer(&mut self, outcome: StepOutcome) {
         self.answer_with(outcome, Found::default());
+    }
+
+    /// Gives the next step the outcome a worker gave it, for which the
+    /// worker kept `kept`, and whose test holds as `holds` says: what a
+    /// test's message from a worker carries ([`crate::rig`]).
+    #[cfg(feature = "rig")]
+    pub fn answer_kept(&mut self, outcome: StepOutcome, kept: &[Id], holds: bool) {
+        let found = Found {
+            nodes: kept.to_vec(),
+            points: Vec::new(),
+            holds,
+        };
+        self.kept.extend_from_slice(kept);
+        self.answer_with(outcome, found);
+    }
+
+    /// Notes `key` as the owner of a window an outcome names, as a worker
+    /// reads it for a run that reads owners: what a test's message from a
+    /// worker carries ([`crate::rig`]).
+    ///
+    /// # Errors
+    ///
+    /// [`ReadsNoOwners`] for a run that reads none, an outpost's, which no
+    /// worker would note an owner for.
+    #[cfg(feature = "rig")]
+    pub fn read_owner(
+        &mut self,
+        key: verbatim_model::peer::ProcessKey,
+    ) -> Result<(), ReadsNoOwners> {
+        match &mut self.owners {
+            Owners::Read(programs) => {
+                programs.insert(key);
+                Ok(())
+            }
+            Owners::Unread => Err(ReadsNoOwners),
+        }
     }
 
     pub(crate) fn answer_with(&mut self, outcome: StepOutcome, found: Found) {
@@ -218,5 +248,87 @@ impl Run {
     pub fn finish(self) -> Vec<StepOutcome> {
         let answered = self.answered.into_iter();
         answered.map(|(outcome, _)| outcome).collect()
+    }
+}
+
+/// A test noted an owner for a run that reads none ([`Run::read_owner`]).
+#[cfg(feature = "rig")]
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReadsNoOwners;
+
+/// How a step that came to `outcome` holds for a later step's condition,
+/// `found` being whether its test held: what is not there does not, and
+/// nothing is known of a step refused, failed or skipped.
+const fn holds(outcome: &StepOutcome, found: bool) -> Option<bool> {
+    match outcome {
+        StepOutcome::Done(_) => Some(found),
+        StepOutcome::NotThere(_) => Some(false),
+        StepOutcome::Refused(_) | StepOutcome::Failed | StepOutcome::Skipped => None,
+    }
+}
+
+/// Whether a condition lets its step run, its test holding as `holds`
+/// says: a test of which nothing is known lets it run neither plain nor
+/// negated.
+pub(crate) fn lets_run(holds: Option<bool>, negated: bool) -> bool {
+    holds.is_some_and(|holds| holds != negated)
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::peer::batch::{Done, Missing, StepOutcome};
+
+    use super::{holds, lets_run};
+
+    /// A condition runs its step only when its test is known: done and
+    /// holding, done and not holding, or not there, which does not hold,
+    /// each against its negation; a step refused, failed or skipped is
+    /// known neither way, so neither runs (`docs/design/protocol.md`, a
+    /// step's condition).
+    #[test]
+    fn a_step_runs_only_for_a_condition_known_to_hold() {
+        let done = StepOutcome::Done(Done::IsOneOf(None));
+        let not_there = StepOutcome::NotThere(Missing::Object);
+        let cases = [
+            (&done, true, [true, false]),
+            (&done, false, [false, true]),
+            (&not_there, true, [false, true]),
+            (&StepOutcome::Failed, true, [false, false]),
+            (&StepOutcome::Skipped, true, [false, false]),
+        ];
+        for (outcome, found, runs) in cases {
+            let known = holds(outcome, found);
+            let both = [false, true].map(|negated| lets_run(known, negated));
+            assert_eq!(both, runs, "{outcome:?} found {found}");
+        }
+    }
+
+    /// A test may note an owner only for a run that reads owners, a
+    /// listener's: an outpost's refuses it, so the test sees its mistake.
+    #[cfg(feature = "rig")]
+    #[test]
+    fn an_owner_is_noted_only_for_a_run_that_reads_owners() {
+        use verbatim_model::Pid;
+        use verbatim_model::peer::batch::{Batch, BatchStep, Op, Read, Sealed, Subject};
+        use verbatim_model::peer::fixtures::request;
+        use verbatim_model::peer::{ProcessKey, ProcessRun};
+
+        use super::{ReadsNoOwners, Run};
+
+        let key = ProcessKey::Run(ProcessRun {
+            pid: Pid(8120),
+            created: 1,
+        });
+        let focus = || {
+            Op::Read(BatchStep::boxed(Read {
+                subject: Subject::Focus(Sealed::fixture()),
+                set: Vec::new(),
+            }))
+        };
+        let batch = || Batch::new(vec![focus()]).expect("a well-formed batch");
+        let mut outposts = Run::new(request(1), None, batch());
+        assert_eq!(outposts.read_owner(key), Err(ReadsNoOwners));
+        let mut listeners = Run::reading_owners(request(2), None, batch());
+        assert_eq!(listeners.read_owner(key), Ok(()));
     }
 }

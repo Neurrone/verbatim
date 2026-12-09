@@ -3,26 +3,23 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use verbatim_model::TextUnit;
-use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, Waited};
+use verbatim_model::peer::batch::{Done, Missing, StepOutcome, Waited};
 use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{AbortedBy, Checked, Outcome, Tell, fixtures};
-use verbatim_model::request::{Probe, ProviderAnswer};
+use verbatim_model::peer::{AbortedBy, Outcome, Tell, fixtures};
+use verbatim_model::request::ProviderAnswer;
 
 use super::Did;
 use super::settings::{caret, line};
 use super::{APP, Rig, says, unheld};
+use crate::Input;
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
-use crate::{Decision, Input};
 
 /// Down pressed in the focused edit field, whose job has asked where the
 /// caret is; the listener's follow.
 fn pressed() -> Rig {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.goes_to(&[1]);
     rig.focus_app();
     let job = rig.read(|core| {
@@ -43,41 +40,10 @@ fn waiting() -> Rig {
     let mut rig = pressed();
     let sent = ["keys held 1", "ask 40 WaitForCaret Caret ReadText"];
     assert_eq!(
-        rig.answer(
-            APP,
-            Outcome::Result(Results {
-                steps: vec![caret(), line("alpha")],
-            }),
-        ),
+        rig.answer(APP, super::answered(vec![caret(), line("alpha")]),),
         sent
     );
     rig
-}
-
-/// What the reducer logged, a job's giving up by the job and why, without
-/// the line of source where it last waited.
-fn logged(rig: &Rig) -> Vec<String> {
-    let decisions = rig.decisions.iter().map(|decision| match decision {
-        Decision::GaveUp(job, _, why) => format!("{job} gave up: {why:?}"),
-        decision @ (Decision::Late(_)
-        | Decision::Malformed(..)
-        | Decision::Untaken(_)
-        | Decision::Replaced(_)
-        | Decision::WatchEnded(..)
-        | Decision::Aborted(..)
-        | Decision::Left(_)
-        | Decision::NotFocused(_)
-        | Decision::Ended(..)
-        | Decision::Exited(..)
-        | Decision::ManyHeld(..)
-        | Decision::Entry { .. }
-        | Decision::Runs { .. }
-        | Decision::Unmade { .. }
-        | Decision::Refocused(_)
-        | Decision::Unusable(_)
-        | Decision::Defect(_)) => format!("{decision:?}"),
-    });
-    decisions.collect()
 }
 
 #[test]
@@ -85,15 +51,10 @@ fn a_caret_that_moved_says_the_new_line() {
     let mut rig = waiting();
     let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
     assert_eq!(
-        rig.answer(
-            APP,
-            Outcome::Result(Results {
-                steps: vec![moved, caret(), line("beta")],
-            }),
-        ),
+        rig.answer(APP, super::answered(vec![moved, caret(), line("beta")]),),
         ["say beta"]
     );
-    assert_eq!(logged(&rig), [""; 0]);
+    assert_eq!(rig.decided(), [""; 0]);
     assert!(rig.idle());
 }
 
@@ -105,11 +66,11 @@ fn a_caret_that_cannot_be_read_sends_the_key_and_says_nothing() {
     // The edit field is gone, so neither its caret nor its line is there.
     let gone = || StepOutcome::NotThere(Missing::Object);
     let steps = vec![gone(), gone()];
+    assert_eq!(rig.answer(APP, super::answered(steps)), ["keys held 1"]);
     assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
-        ["keys held 1"]
+        rig.decided(),
+        ["gave up caret after waiting: GaveUp(Step(NotThere))"]
     );
-    assert_eq!(logged(&rig), ["caret gave up: GaveUp(Step(NotThere))"]);
     assert!(rig.idle());
 }
 
@@ -135,9 +96,9 @@ fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
         let mut rig = waiting();
         let watch = rig.last(APP);
         assert_eq!(arrives(&mut rig), did, "{by:?}");
-        let aborted = format!("{:?}", Decision::Aborted(watch, by));
-        let gave_up = format!("caret gave up: GaveUp(Key(Ended({by:?})))");
-        assert_eq!(logged(&rig), [aborted, gave_up], "{by:?}");
+        let aborted = format!("aborted {} by {by:?}", watch.0.get());
+        let gave_up = format!("gave up caret after waiting: GaveUp(Key(Ended({by:?})))");
+        assert_eq!(rig.decided(), [aborted, gave_up], "{by:?}");
     }
 }
 
@@ -154,35 +115,20 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
         let name = format!("{window:?}");
         // The listener's check makes no probe of a window it did not find.
         let found = matches!(window, TellWindow::Found(_));
-        let probe = found.then_some(Probe {
-            window: WindowHandle(9),
-            thread: 41,
-            answer: ProviderAnswer::NoProvider,
-            began_us: rig.now.0,
-        });
-        let checked = Checked {
-            probe,
-            keyboard_focus: None,
-            kept: std::iter::empty().collect(),
-        };
+        let probe = found.then(|| super::probe(9, ProviderAnswer::NoProvider, rig.now.0));
         let tell = Tell {
             window,
-            checked: Some(checked),
+            checked: Some(super::checked(probe)),
             ..fixtures::tell(EventKind::UiaFocus, 7)
         };
         rig.heard(tell).nothing();
         let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
         assert_eq!(
-            rig.answer(
-                APP,
-                Outcome::Result(Results {
-                    steps: vec![moved, caret(), line("beta")],
-                }),
-            ),
+            rig.answer(APP, super::answered(vec![moved, caret(), line("beta")]),),
             ["say beta"],
             "{name}"
         );
-        assert_eq!(logged(&rig), [""; 0], "{name}");
+        assert_eq!(rig.decided(), [""; 0], "{name}");
     }
 }
 
@@ -191,7 +137,7 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
 fn a_wait_the_application_cannot_answer_says_nothing() {
     let mut rig = waiting();
     rig.answer(APP, Outcome::NotThere).nothing();
-    let why = "caret gave up: GaveUp(Key(Unanswered(NotThere)))";
-    assert_eq!(logged(&rig), [why]);
+    let why = "gave up caret after waiting: GaveUp(Key(Unanswered(NotThere)))";
+    assert_eq!(rig.decided(), [why]);
     assert!(rig.idle());
 }

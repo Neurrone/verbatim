@@ -242,6 +242,12 @@ a modifier and runs nothing. The shell's other tests and
 `tests/children.rs` run with `shell::Detached`, no hook and no speech.
 `shell`'s test fails Core's wait with the shell I/O thread's failed wait,
 which then ends the process as Core's own failed wait does.
+`speech`'s tests (`src/speech_tests.rs`) hold the speech bridge to what
+it tells Core: a mark and the end of Core's own utterance in order, nothing
+of the pipeline's own utterance or of a mark Core never numbered, and a
+synthesizer's saved settings as their kinds, an out-of-range number left
+out. The tests take their request numbers from `verbatim-model`'s
+fixtures.
 `table`'s tests hold an entry until both its write's completion and its
 exit have come, in either order. `tests/children.rs` runs the shell with
 the real listener and outpost executables over real pipes, with no

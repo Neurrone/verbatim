@@ -59,18 +59,19 @@ async fn pumps(mut cx: Cx) -> Result<(), GaveUp> {
 fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
     for older in 0..4 {
         for newer in 0..4 {
-            let mut rig = Rig::new();
-            rig.listening();
-            rig.up(APP);
+            let mut rig = Rig::listening_with(&[APP]);
             assert_eq!(rig.probe(reads), ["ask 40 Activate"]);
             let listener = Teller::Listener(rig.generation(Peer::Listener));
             let (older, newer) = (&kinds(listener)[older], &kinds(listener)[newer]);
             arrives(&mut rig, older).nothing();
             arrives(&mut rig, newer).nothing();
             let waiting = rig.reducer.dump().waiting();
-            let logged = std::mem::take(&mut rig.decisions);
+            let logged = rig.decided();
             if let (Kind::Event(..), Kind::Event(..)) = (older, newer) {
-                assert_eq!((waiting, logged), (1, vec![Decision::Replaced(listener)]));
+                assert_eq!(
+                    (waiting, logged),
+                    (1, super::lines(&[Decision::Replaced(listener)]))
+                );
             } else {
                 assert_eq!((waiting, logged), (2, vec![]), "{older:?}, {newer:?}");
             }
@@ -94,9 +95,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
     ];
     for (name, wait, waited) in waits {
         for kind in 0..4 {
-            let mut rig = Rig::new();
-            rig.listening();
-            rig.up(APP);
+            let mut rig = Rig::listening_with(&[APP]);
             rig.focus_app();
             assert_eq!(wait(&mut rig), waited, "{name}");
             let kind = &kinds(Teller::Listener(rig.generation(Peer::Listener)))[kind];
@@ -110,7 +109,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             let after = rig.reducer.dump();
             if let Some(by) = by.filter(|_| name == "caret watch") {
                 let ended = before.awaited().expect("it awaits the watch");
-                assert_eq!(rig.decisions, [Decision::Aborted(ended, by)]);
+                assert_eq!(rig.decided(), super::lines(&[Decision::Aborted(ended, by)]));
                 let then = match by {
                     AbortedBy::Command => "say command",
                     AbortedBy::Focus => "ask Listener Read Ancestors",
@@ -124,11 +123,13 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
                 if by == AbortedBy::Focus {
                     // The focus job reads the focus's element, which is gone.
                     rig.answer(Peer::Listener, Outcome::NotThere).nothing();
+                    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotThere))";
+                    assert_eq!(rig.decided(), [gave_up], "{name}, {kind:?}");
                 }
                 assert!(rig.idle());
             } else {
                 assert_eq!(arrived, [""; 0], "{name}, {kind:?}");
-                assert_eq!(rig.decisions, [], "{name}, {kind:?}");
+                assert_eq!(rig.decided(), [""; 0], "{name}, {kind:?}");
                 assert_eq!(after.front(), before.front(), "{name}, {kind:?}");
                 assert_eq!(after.awaited(), before.awaited(), "{name}, {kind:?}");
                 assert_eq!(after.paused(), before.paused(), "{name}, {kind:?}");
@@ -140,8 +141,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
 
 #[test]
 fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.focus_app();
     assert_eq!(
         caret_key(&mut rig, |mut cx| async move {
@@ -167,14 +167,13 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
         "cancel 40 Withdrawn",
     ];
     assert_eq!(unheld(&mut rig, says("command")), did);
+    assert_eq!(rig.decided(), ["aborted 9 by Command"]);
 }
 
 /// As NVDA does, it names the command, whichever came first.
 #[test]
 fn a_command_is_named_before_a_focus() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.focus_app();
     assert_eq!(caret_key(&mut rig, watches), ["ask 40 Caret"]);
     arrives(&mut rig, &Kind::Focus).nothing();
@@ -185,12 +184,12 @@ fn a_command_is_named_before_a_focus() {
         "ask Listener Read Ancestors",
     ];
     assert_eq!(rig.answer(APP, caret_read()), did);
+    assert_eq!(rig.decided(), ["aborted 11 by Command"]);
 }
 
 #[test]
 fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.focus_app();
     assert_eq!(
         caret_key(&mut rig, |mut cx| async move {
@@ -211,6 +210,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
         "say command",
     ];
     assert_eq!(rig.answer(APP, activated()), did);
+    assert_eq!(rig.decided(), ["aborted 10 by Command"]);
 }
 
 #[test]

@@ -603,13 +603,7 @@ mod tests {
     fn a_switch_away_in_the_view_forgets_the_modifier_down_before_it() {
         const CAPS: u16 = 0x14;
         const V: u16 = 0x56;
-        let key = |vk| KeyEvent {
-            vk,
-            scan_code: 0,
-            extended: false,
-            injected: false,
-            pressed: true,
-        };
+        let key = |vk| KeyEvent::new(vk, false, true);
         let map = GestureMap::new([GestureId::parse("kb:v+verbatim").expect("valid id")]);
         let view = Arc::new(ForegroundView::new());
         let mut state = HookState::new(
@@ -678,13 +672,7 @@ mod tests {
 
     /// The letter X, a key neither held nor observed, pressed or released.
     fn letter_x(pressed: bool) -> KeyEvent {
-        KeyEvent {
-            vk: 0x58,
-            scan_code: 0x2D,
-            extended: false,
-            injected: false,
-            pressed,
-        }
+        KeyEvent::new(0x58, false, pressed).scanned(0x2D)
     }
 
     /// What each report says, for comparing a sequence of them.
@@ -722,13 +710,7 @@ mod tests {
         const VK_RMENU: u16 = 0xA5;
         let reports = Arc::new(Mutex::new(Vec::new()));
         let mut state = holding_state(&reports);
-        let key = |vk, extended, pressed| KeyEvent {
-            vk,
-            scan_code: 0,
-            extended,
-            injected: false,
-            pressed,
-        };
+        let key = KeyEvent::new;
         for (vk, extended, pressed) in [
             (VK_LMENU, false, true),
             (VK_LMENU, false, true),
@@ -753,13 +735,7 @@ mod tests {
     fn an_editing_chord_is_reported_with_its_gesture() {
         let reports = Arc::new(Mutex::new(Vec::new()));
         let mut state = holding_state(&reports);
-        let escape = KeyEvent {
-            vk: 0x1B,
-            scan_code: 0x01,
-            extended: false,
-            injected: false,
-            pressed: true,
-        };
+        let escape = KeyEvent::new(0x1B, false, true).scanned(0x01);
         assert_eq!(decide(&mut state, escape, 0x01, 0), KeyDecision::Pass);
         // Escape's U+001B ends no word (Dickson, 2026-11-19).
         assert_eq!(described(&reports.lock().unwrap()), ["observed kb:escape"]);
@@ -792,13 +768,7 @@ mod tests {
             typed::Typing::default(),
         );
         state.front = window_in_front;
-        let key = |vk, extended, pressed| KeyEvent {
-            vk,
-            scan_code: 0x1C,
-            extended,
-            injected: false,
-            pressed,
-        };
+        let key = |vk, extended, pressed| KeyEvent::new(vk, extended, pressed).scanned(0x1C);
         let press = |state: &mut HookState, vk, extended| {
             [true, false].map(|pressed| decide(state, key(vk, extended, pressed), 0x1C, 0))
         };
@@ -960,13 +930,7 @@ mod tests {
 
     /// Right Arrow, an extended key, pressed or released.
     fn right_arrow(pressed: bool) -> KeyEvent {
-        KeyEvent {
-            vk: 0x27,
-            scan_code: 0x4D,
-            extended: true,
-            injected: false,
-            pressed,
-        }
+        KeyEvent::new(0x27, true, pressed).scanned(0x4D)
     }
 
     /// A key carrying [`PASSED_ON_TAG`], a held key Verbatim passes on,
@@ -987,10 +951,7 @@ mod tests {
         );
         assert!(reports.lock().unwrap().is_empty());
         let numbered = usize::try_from(verbatim_input::harness::encode(7, true)).unwrap();
-        let injected = |pressed| KeyEvent {
-            injected: true,
-            ..right_arrow(pressed)
-        };
+        let injected = |pressed| right_arrow(pressed).injected();
         assert_eq!(
             decide(&mut state, injected(true), 0x4D, 0),
             KeyDecision::Swallow
@@ -1029,12 +990,10 @@ mod tests {
             typed::Typing::default(),
         );
         state.front = window_in_front;
-        let key = |vk, scan_code, extended, pressed| KeyEvent {
-            vk,
-            scan_code,
-            extended,
-            injected: true,
-            pressed,
+        let key = |vk, scan_code, extended, pressed| {
+            KeyEvent::new(vk, extended, pressed)
+                .scanned(scan_code)
+                .injected()
         };
         let insert = |pressed| key(0x2D, 0x52, true, pressed);
         let alt = |pressed| key(0xA4, 0x38, false, pressed);
@@ -1107,25 +1066,13 @@ mod tests {
     fn each_verdict_is_carried_out() {
         let reports = Arc::new(Mutex::new(Vec::new()));
         let mut state = holding_state(&reports);
-        let key = |vk, scan_code, extended| KeyEvent {
-            vk,
-            scan_code,
-            extended,
-            injected: false,
-            pressed: true,
-        };
+        let key = |vk, scan_code, extended| KeyEvent::new(vk, extended, true).scanned(scan_code);
         let mut decided = Vec::new();
         for (event, extra_info) in [
             (right_arrow(true), 0),
             (letter_x(true), 0),
             (key(0x2D, 0x52, true), 0),
-            (
-                KeyEvent {
-                    pressed: false,
-                    ..key(0x2D, 0x52, true)
-                },
-                0,
-            ),
+            (KeyEvent::new(0x2D, true, false).scanned(0x52), 0),
             (key(0x58, 0x2D, false), passed_on_info(2)),
             (key(0x1B, 0x01, false), 0),
             (key(0x72, 0x3D, false), 0),

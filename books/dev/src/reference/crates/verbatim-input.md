@@ -9,7 +9,12 @@ Windows dependency.
 Public API:
 
 - `KeyEvent`, `KeyDecision` — one raw key transition, and what the hook
-  tells Windows: swallow or pass.
+  tells Windows: swallow or pass. Under the `fixtures` feature,
+  `KeyEvent::new` makes a user's key with scan code 0, which no rule of the
+  machine reads, and `scanned` and `injected` change it; `KeyInput::user`
+  makes the machine's input of a user's key with nothing permitted, and
+  `by`, `permitted` and `masking` change it. Every test builds its keys
+  with these.
 - `keys` — the NVDA-style key-name vocabulary: `vk_from_name` and
   `name_from_vk` (letters and digits resolve procedurally, everything else
   through a table where the extended flag distinguishes twins like insert

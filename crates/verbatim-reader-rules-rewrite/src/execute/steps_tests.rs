@@ -1,0 +1,1934 @@
+//! What the step executor's steps answer, over a platform whose every call
+//! the test scripts with its answer ([`crate::scripted`]), as
+//! `calls_tests` does: reads of the focus, of text and of MSAA objects,
+//! acts, conditions, follows and references.
+
+use verbatim_model::peer::Follow;
+use verbatim_model::peer::batch::{
+    Ancestors, Ancestry, BatchStep, Candidates, Caret, Check, Chunks, Condition as When, Done,
+    Holds, IsOneOf, Missing, Move, NodeRead, Op, Point, PointOf, Read, Redirect, Related, Relation,
+    Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict, Visible,
+    WalkEnd, WindowOf,
+};
+use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId};
+use verbatim_model::peer::{Id, IdRef, Keeper, NonEmpty, Time};
+use verbatim_model::property::PropertyId;
+use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
+use verbatim_model::{Backend, Pid, TextMovement, TextUnit, WindowHandle};
+
+use super::calls_tests::{
+    DESKTOP, IN_EDIT, IN_TREE, NOTEPAD, NOTEPAD_TOP, Reader, facts, fruit, node, notepad, place,
+    read, values,
+};
+use crate::arena::Names;
+use crate::platform::{CallError, Value, WindowFacts};
+
+use crate::run::Run;
+use crate::scripted::{Named, Scripted};
+use crate::worker::{Job, Look, Opening, Outcome};
+use verbatim_model::batch::EffectTest;
+use verbatim_model::peer::batch::{
+    Batch, CaretWait, Descendants, View, WaitForCaret, Walk as DescendantWalk,
+};
+use verbatim_model::peer::fixtures::request;
+
+use verbatim_model::peer::FromOutpost;
+
+/// The focus read with nothing asked of it.
+fn focus() -> Op {
+    read(Subject::Focus(Sealed::fixture()), Vec::new())
+}
+
+/// Scripts the read of the focus, Notepad's document, `first` of its
+/// answer to name Notepad, and the element's refresh for `cache`.
+fn focuses_document(script: &mut Scripted, first: bool, cache: &str) {
+    script.then("focused([30020])", Ok::<_, CallError>(Named("document")));
+    script.caches("document", 30020, Value::I4(31));
+    place(script, IN_EDIT, first);
+    if !cache.is_empty() {
+        let call = format!("refresh(document, {cache})");
+        script.then(call, Ok::<_, CallError>(Named("document")));
+    }
+}
+
+/// The place, as text, of a node of Notepad's in `window`.
+fn notepad_window(window: u64) -> String {
+    format!(
+        "NodeWindow {{ handle: WindowHandle({window}), top_level: WindowHandle(30), \
+         root_owner: WindowHandle(30), process: Process(Run(ProcessRun {{ pid: Pid(8120), \
+         created: 1 }})), program: Owner(Program {{ key: Run(ProcessRun {{ pid: Pid(8120), \
+         created: 1 }}), name: Read(Executable(\"notepad\")) }}), thread: ThreadId(8124), \
+         desktop: false }}"
+    )
+}
+
+/// The worker's `number`th kept object, in Notepad's `window`, as text.
+fn kept(number: u64, window: u64) -> String {
+    format!(
+        "Sent {{ id: Id {{ keeper: Worker(WorkerId(1)), number: {number} }}, window: Some({}) }}",
+        notepad_window(window)
+    )
+}
+
+/// A read with no properties of the worker's `number`th kept node, in
+/// Notepad's `window`, as text.
+fn read_of(number: u64, window: u64) -> String {
+    format!(
+        "NodeRead {{ node: {}, window: {}, values: PropertyValues([]) }}",
+        kept(number, window),
+        notepad_window(window)
+    )
+}
+
+/// A caret read at the document's start, kept as the worker's `caret`th
+/// object with its selection as the `held`th, as text.
+fn caret_at(caret: u64, held: u64) -> String {
+    format!(
+        "Done(Caret(CaretAt {{ caret: {}, selection: None, held: {}, offsets: None, \
+         char_offset: Some(0) }}))",
+        kept(caret, 31),
+        kept(held, 31)
+    )
+}
+
+/// A read's nearest window and the values it read, as text.
+fn shown(read: &NodeRead) -> String {
+    format!("{:?} {:?}", read.window.handle, read.values)
+}
+
+/// The text of a string as a platform answers it.
+fn units(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+/// A read of the focus with its ancestors: the document's name and role,
+/// its window's top level, and Notepad's own window above it, its walk
+/// ending at the top, the desktop (`nvda/source/api.py` 109 to 147).
+#[test]
+fn a_focus_is_read_with_its_ancestors() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let cache = "[30003, 30005, 30012, 30020, 30086, 30174]";
+    focuses_document(script, true, cache);
+    script.caches("document", 30005, Value::Text("Text editor".to_owned()));
+    script.caches("document", 30012, Value::Text("RichEditD2DPT".to_owned()));
+    script.caches("document", 30174, Value::Absent);
+    script.caches("document", 30003, Value::I4(50030));
+    let up = format!("walk(document, Parent, Raw, {cache})");
+    script.then(up, Ok::<_, CallError>(Some(Named("notepad"))));
+    script.caches("notepad", 30020, Value::I4(30));
+    script.then("desktop()", Some(DESKTOP));
+    script.then("hung(30)", false);
+    script.then("window(30)", facts("Notepad", NOTEPAD));
+    script.then("ancestor(30, Root)", Some(NOTEPAD_TOP));
+    script.then("window(30)", facts("Notepad", NOTEPAD));
+    script.then("now()", Time(0));
+    let provider = verbatim_model::request::ProviderAnswer::Provider;
+    script.then("provider(30)", Ok::<_, CallError>(provider));
+    script.then("window(30)", facts("Notepad", NOTEPAD));
+    script.then("window(30)", facts("Notepad", NOTEPAD));
+    place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), false);
+    let runtime_id = verbatim_model::property::RuntimeId(vec![42, 30]);
+    script.then("runtime_id(notepad)", Ok::<_, CallError>(runtime_id));
+    let up = format!("walk(notepad, Parent, Raw, {cache})");
+    script.then(up, Ok::<_, CallError>(Some(Named("desktop"))));
+    script.caches("desktop", 30020, Value::I4(10));
+    script.then("desktop()", Some(DESKTOP));
+    script.caches("notepad", 30005, Value::Text("fruit - Notepad".to_owned()));
+    script.caches("notepad", 30012, Value::Text("Notepad".to_owned()));
+    script.caches("notepad", 30174, Value::Absent);
+    script.caches("notepad", 30003, Value::I4(50032));
+    let set = vec![PropertyId::Name, PropertyId::Role];
+    let outcomes = reader.ask(vec![
+        read(Subject::Focus(Sealed::fixture()), set.clone()),
+        Op::Ancestors(BatchStep::boxed(Ancestors {
+            subject: Subject::Result(StepPlace(0)),
+            set,
+            until: Vec::new(),
+            depth: 8,
+            include_subject: false,
+            verdicts: Vec::new(),
+        })),
+    ]);
+    let [
+        StepOutcome::Done(Done::Read(document)),
+        StepOutcome::Done(Done::Ancestors(above)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    let document_read = "WindowHandle(31) PropertyValues([PropertyAnswer { id: Name, value: \
+                         Some(Text(\"Text editor\")) }, PropertyAnswer { id: Role, value: \
+                         Some(Role(Document)) }])";
+    assert_eq!(shown(document), document_read);
+    assert_eq!(document.window.top_level, NOTEPAD_TOP);
+    let [notepad] = above.ancestors.as_slice() else {
+        panic!("{above:?}");
+    };
+    let notepad_read = "WindowHandle(30) PropertyValues([PropertyAnswer { id: Name, value: \
+                        Some(Text(\"fruit - Notepad\")) }, PropertyAnswer { id: Role, value: \
+                        Some(Role(Window)) }])";
+    assert_eq!(shown(notepad), notepad_read);
+    let probe = "[Probe { window: WindowHandle(30), thread: 8124, answer: Provider, began_us: 0 }]";
+    assert_eq!(above.end, WalkEnd::Top);
+    assert_eq!(format!("{:?}", above.probes), probe);
+}
+
+/// A text with no selection has no caret, and is summed up by its first
+/// line (`nvda/source/NVDAObjects/UIA/__init__.py`, the text's selection
+/// read; UI Automation answers an empty selection array).
+#[test]
+fn a_text_with_no_selection_has_no_caret_and_is_summed_up_by_its_first_line() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    focuses_document(script, true, "");
+    script.then(
+        "selection(document)",
+        Ok::<_, CallError>(Vec::<Named>::new()),
+    );
+    let caret = Op::Caret(BatchStep::boxed(verbatim_model::peer::batch::Caret {
+        subject: Subject::Focus(Sealed::fixture()),
+        adopt: None,
+        char_offset: true,
+    }));
+    let outcomes = reader.ask(vec![caret]);
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+    let script = reader.script();
+    focuses_document(script, true, "[30020, 30040]");
+    script.caches("document", 30040, Value::Bool(true));
+    script.then(
+        "selection(document)",
+        Ok::<_, CallError>(Vec::<Named>::new()),
+    );
+    script.then("document(document)", Ok::<_, CallError>(Named("whole")));
+    script.then(
+        "set_end(whole, Finish, whole, Start)",
+        Ok::<_, CallError>(Named("start")),
+    );
+    script.then("expand(start, Line)", Ok::<_, CallError>(Named("line")));
+    script.then(
+        "set_end(line, Finish, line, Start)",
+        Ok::<_, CallError>(Named("start")),
+    );
+    script.then(
+        "set_end(start, Finish, start, Start)",
+        Ok::<_, CallError>(Named("start")),
+    );
+    script.then(
+        "text(start, Most(UnitCount(65536)))",
+        Ok::<_, CallError>(units("")),
+    );
+    script.then(
+        "text(line, Most(UnitCount(65537)))",
+        Ok::<_, CallError>(units("one two\r")),
+    );
+    script.then(
+        "attribute(line, 40004)",
+        Ok::<_, CallError>(Value::I4(2057)),
+    );
+    script.then("locale(2057)", Some("en-GB".to_owned()));
+    let summary = read(
+        Subject::Focus(Sealed::fixture()),
+        vec![PropertyId::TextSummary],
+    );
+    let outcomes = reader.ask(vec![summary]);
+    let line = "PropertyValues([PropertyAnswer { id: TextSummary, value: \
+                Some(TextSummary(Line(\"one two\\r\"))) }])";
+    assert_eq!(values(&outcomes), line);
+}
+
+/// The program's focus is read through UI Automation whatever its
+/// window's state: no hung check, provider probe or MSAA object is asked
+/// of a focus read, so a busy window reads alike
+/// (`nvda/source/UIAHandler/__init__.py` 1344 to 1361).
+#[test]
+fn the_programs_focus_is_read_through_ui_automation_with_no_hung_check() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    focuses_document(script, true, "[30005, 30020]");
+    script.caches("document", 30005, Value::Text("Text editor".to_owned()));
+    let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
+    let outcomes = reader.ask(vec![read(Subject::Focus(Sealed::fixture()), set)]);
+    let read = "PropertyValues([PropertyAnswer { id: Name, value: Some(Text(\"Text editor\")) }, \
+                PropertyAnswer { id: MsaaAddress, value: None }])";
+    assert_eq!(values(&outcomes), read);
+}
+
+/// A window that is not there is no object, even with nothing to read:
+/// `IsWindow` fails for a handle with no window.
+#[test]
+fn a_window_that_is_not_there_is_no_object() {
+    let mut reader = Reader::new();
+    reader
+        .script()
+        .then("window(99)", None::<crate::platform::WindowFacts>);
+    let window = Subject::Window {
+        which: WindowOf::Handle(WindowHandle(99)),
+        backend: Backend::Msaa,
+        visible: false,
+    };
+    let outcomes = reader.ask(vec![read(window, Vec::new())]);
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+}
+
+/// An act past its request's due fails, and every step after it, with no
+/// call into the application; one at its due runs. Here the act, a
+/// selection of the text's end, fails as Notepad refuses it, and the read
+/// after it runs.
+#[test]
+fn an_act_past_its_due_time_fails() {
+    let select = || {
+        Op::Select(BatchStep::boxed(Select {
+            subject: Subject::Focus(Sealed::fixture()),
+            start: Point::End,
+            end: Point::End,
+            through: None,
+        }))
+    };
+    let mut reader = Reader::new();
+    reader.script().then("now()", Time(3_100_000));
+    let late = reader.ask_due(vec![select(), focus()], Some(Time(3_099_999)));
+    assert_eq!(format!("{late:?}"), "[Failed, Failed]");
+    let script = reader.script();
+    script.then("now()", Time(3_100_000));
+    focuses_document(script, true, "");
+    script.then("document(document)", Ok::<_, CallError>(Named("whole")));
+    script.then(
+        "set_end(whole, Start, whole, Finish)",
+        Ok::<_, CallError>(Named("end")),
+    );
+    script.then("document(document)", Ok::<_, CallError>(Named("whole")));
+    script.then(
+        "set_end(whole, Start, whole, Finish)",
+        Ok::<_, CallError>(Named("end")),
+    );
+    script.then("compare(end, Start, end, Start)", Ok::<_, CallError>(0_i64));
+    script.then(
+        "set_end(end, Finish, end, Start)",
+        Ok::<_, CallError>(Named("end")),
+    );
+    script.then("now()", Time(3_100_000));
+    script.then("select(end)", Err::<(), _>(CallError::Failed));
+    focuses_document(script, false, "[30020]");
+    let due = reader.ask_due(vec![select(), focus()], Some(Time(3_100_000)));
+    let answered = format!("[Failed, Done(Read({}))]", read_of(0, 31));
+    assert_eq!(format!("{due:?}"), answered);
+}
+
+/// A follow of an element with no window of its own, the pane's "Save"
+/// button, opens on the window its read found nearest, the pane's, with no
+/// call into its application: so a follow of an element gone since is
+/// opened as any other, as UI Automation registers on a gone element with
+/// no error (the API matrix's `ask_follow::gone`), and its events are
+/// judged by that window with no call to find it.
+#[test]
+fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let pane = (WindowHandle(34), "Fruit", NOTEPAD);
+    script.then("window(34)", facts("Fruit", NOTEPAD));
+    script.then(
+        "window_element(34, [30020])",
+        Ok::<_, CallError>(Named("pane")),
+    );
+    place(script, pane, true);
+    script.then(
+        "walk(pane, FirstChild, Raw, [30020])",
+        Ok::<_, CallError>(Some(Named("save"))),
+    );
+    script.caches("save", 30020, Value::I4(0));
+    script.then(
+        "walk(save, Normalize, Not(Property(30020, I4(0))), [30020])",
+        Ok::<_, CallError>(Some(Named("pane"))),
+    );
+    script.caches("pane", 30020, Value::I4(34));
+    place(script, pane, false);
+    let first_child = Op::Related(BatchStep::boxed(Related {
+        subject: Subject::Window {
+            which: WindowOf::Handle(WindowHandle(34)),
+            backend: Backend::Uia,
+            visible: false,
+        },
+        relation: Relation::FirstChild,
+        set: Vec::new(),
+    }));
+    let outcomes = reader.ask(vec![first_child]);
+    let [StepOutcome::Done(Done::Related(reached))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let [save] = reached.as_slice() else {
+        panic!("{reached:?}");
+    };
+    let opening = Opening::new(
+        verbatim_model::peer::fixtures::request(20),
+        Follow::of(&save.node, FollowGroup::Base),
+    );
+    let opened = reader.worker.open(&opening, &Names::new());
+    assert!(reader.worker.platform.done());
+    let opened_save = "Ok(Opened { elements: [FollowedElement { element: UnopenedElement(save), \
+                       window: WindowHandle(34) }], group: Base })";
+    assert_eq!(format!("{:?}", opened.opened), opened_save);
+}
+
+/// A reference to what another reader keeps, or to what this one released,
+/// or to a kept thing of the wrong sort, a place in a text named as a node
+/// or a node named as a place, is not there, with no call: an id names
+/// only what its keeper holds, of the sort it was given as.
+#[test]
+fn a_reference_to_what_is_not_kept_here_as_that_sort_is_not_there() {
+    let mut reader = Reader::new();
+    let elsewhere: IdRef = IdRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
+    let place = Point::Held {
+        anchor: IdRef::sent(elsewhere.id(), None),
+        offset: 0,
+    };
+    focuses_document(reader.script(), true, "");
+    focuses_document(reader.script(), false, "[30020]");
+    let outcomes = reader.ask(vec![
+        read(Subject::from(&elsewhere), Vec::new()),
+        read_text(Subject::Focus(Sealed::fixture()), place),
+        focus(),
+    ]);
+    let document_read = read_of(0, 31);
+    let expected = format!("[NotThere(Id), NotThere(Id), Done(Read({document_read}))]");
+    assert_eq!(format!("{outcomes:?}"), expected);
+    let [_, _, StepOutcome::Done(document)] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let document = node(document);
+    let script = reader.script();
+    script.then("document(document)", Ok::<_, CallError>(Named("whole")));
+
+    script.then(
+        "set_end(whole, Finish, whole, Start)",
+        Ok::<_, CallError>(Named("start")),
+    );
+    script.then("expand(start, Line)", Ok::<_, CallError>(Named("line")));
+    script.then(
+        "set_end(line, Finish, line, Start)",
+        Ok::<_, CallError>(Named("start")),
+    );
+    script.then(
+        "set_end(start, Finish, start, Start)",
+        Ok::<_, CallError>(Named("start")),
+    );
+    script.then(
+        "text(start, Most(UnitCount(65536)))",
+        Ok::<_, CallError>(units("")),
+    );
+    script.then(
+        "text(line, Most(UnitCount(65537)))",
+        Ok::<_, CallError>(units("one two\r")),
+    );
+    script.then(
+        "attribute(line, 40004)",
+        Ok::<_, CallError>(Value::I4(2057)),
+    );
+    script.then("locale(2057)", Some("en-GB".to_owned()));
+    script.then(
+        "set_end(line, Start, line, Finish)",
+        Ok::<_, CallError>(Named("end")),
+    );
+    let line = reader.ask(vec![read_text(Subject::from(&document), Point::Start)]);
+    let [StepOutcome::Done(Done::ReadText(line))] = line.as_slice() else {
+        panic!("{line:?}");
+    };
+    let start = &line.chunks.first().start;
+    let place_as_node: IdRef = IdRef::sent(start.id(), None);
+    let node_as_place = Point::Held {
+        anchor: IdRef::sent(document.id(), None),
+        offset: 0,
+    };
+    let wrong = reader.ask(vec![
+        read(Subject::from(&place_as_node), Vec::new()),
+        read_text(Subject::from(&document), node_as_place),
+    ]);
+    assert_eq!(format!("{wrong:?}"), "[NotThere(Id), NotThere(Id)]");
+    let release = Job::<_, FromOutpost>::Release(vec![document.id()], Vec::new());
+    let Outcome::Done = reader.worker.run(release, Names::new()) else {
+        panic!("a release tells nothing");
+    };
+    let released = reader.ask(vec![read(Subject::from(&document), Vec::new())]);
+    assert_eq!(format!("{released:?}"), "[NotThere(Id)]");
+}
+
+/// A focus that is another element with the same runtime id, as a text
+/// editor replaced by one like it, is another object: the element gone is
+/// not there, and the new one is read under a new id. An element is kept
+/// as the platform gave it, never matched by its runtime id.
+#[test]
+fn an_element_with_anothers_runtime_id_is_another_object() {
+    let mut reader = Reader::new();
+    focuses_document(reader.script(), true, "[30020]");
+    let old = reader.ask(vec![focus()]);
+    let script = reader.script();
+    script.then("focused([30020])", Ok::<_, CallError>(Named("later")));
+    script.caches("later", 30020, Value::I4(31));
+    place(script, IN_EDIT, true);
+    script.then(
+        "refresh(later, [30020])",
+        Ok::<_, CallError>(Named("later")),
+    );
+    let new = reader.ask(vec![focus()]);
+    let ([StepOutcome::Done(old)], [StepOutcome::Done(new)]) = (old.as_slice(), new.as_slice())
+    else {
+        panic!("{old:?} {new:?}");
+    };
+    let (old, new) = (node(old), node(new));
+    let script = reader.script();
+    script.then(
+        "refresh(document, [30020])",
+        Err::<Named, _>(CallError::Gone),
+    );
+    script.then(
+        "refresh(later, [30020])",
+        Ok::<_, CallError>(Named("later")),
+    );
+    let outcomes = reader.ask(vec![
+        read(Subject::from(&old), Vec::new()),
+        read(Subject::from(&new), Vec::new()),
+    ]);
+    let [
+        StepOutcome::NotThere(Missing::Object),
+        StepOutcome::Done(Done::Read(read)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    // A read names what it kept by the worker's next number.
+    assert_eq!(
+        format!("{:?}", [old.id(), new.id(), read.node.id()]),
+        "[Id { keeper: Worker(WorkerId(1)), number: 0 }, \
+         Id { keeper: Worker(WorkerId(1)), number: 1 }, \
+         Id { keeper: Worker(WorkerId(1)), number: 2 }]"
+    );
+}
+
+/// A read of a list's client object at child 0 that Core redirects reads
+/// the list's focused item, at its own child id; one not redirected reads
+/// the list itself (`nvda/source/IAccessibleHandler/__init__.py` 740 to
+/// 758).
+#[test]
+fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
+    let list = MsaaIds {
+        window: WindowHandle(52),
+        object: -4,
+        child: 0,
+    };
+    let in_list = (WindowHandle(52), "SysListView32", NOTEPAD);
+    let subject = |redirect| Subject::Msaa {
+        ids: list,
+        redirect,
+    };
+    let set = || vec![PropertyId::Name, PropertyId::MsaaAddress];
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("object(52, -4, 0)", Ok::<_, CallError>(Named("list")));
+    script.then("field(list, Role)", Ok::<_, CallError>(Value::I4(33)));
+    script.then("window(52)", facts("SysListView32", NOTEPAD));
+    script.then(
+        "object_focus(list)",
+        Ok::<_, CallError>(Some(Named("focused"))),
+    );
+    let unaddressed = HeldIds {
+        event: None,
+        held_child: 1,
+    };
+    script.then("object_ids(focused)", unaddressed);
+    script.then(
+        "object_window(focused)",
+        Ok::<_, CallError>(WindowHandle(52)),
+    );
+    script.then("object_child(list, 1)", Named("bin"));
+    script.then("object_window(bin)", Ok::<_, CallError>(WindowHandle(52)));
+    place(script, in_list, true);
+    let name = Value::Text("Recycle Bin".to_owned());
+    script.then("field(bin, Name)", Ok::<_, CallError>(name));
+    let at = |child| HeldIds {
+        event: Some(MsaaIds { child, ..list }),
+        held_child: child,
+    };
+    script.then("object_ids(bin)", at(1));
+    let redirected = reader.ask(vec![read(subject(Redirect::ListChild), set())]);
+    let script = reader.script();
+    script.then("object(52, -4, 0)", Ok::<_, CallError>(Named("list")));
+    script.then("object_window(list)", Ok::<_, CallError>(WindowHandle(52)));
+    place(script, in_list, true);
+    let name = Value::Text("Desktop".to_owned());
+    script.then("field(list, Name)", Ok::<_, CallError>(name));
+    script.then("object_ids(list)", at(0));
+    let plain = reader.ask(vec![read(subject(Redirect::No), set())]);
+    let item = "PropertyValues([PropertyAnswer { id: Name, value: Some(Text(\"Recycle Bin\")) }, \
+                PropertyAnswer { id: MsaaAddress, value: Some(MsaaAddress(HeldIds { event: \
+                Some(MsaaIds { window: WindowHandle(52), object: -4, child: 1 }), held_child: 1 \
+                })) }])";
+    assert_eq!(values(&redirected), item);
+    let list = "PropertyValues([PropertyAnswer { id: Name, value: Some(Text(\"Desktop\")) }, \
+                PropertyAnswer { id: MsaaAddress, value: Some(MsaaAddress(HeldIds { event: \
+                Some(MsaaIds { window: WindowHandle(52), object: -4, child: 0 }), held_child: 0 \
+                })) }])";
+    assert_eq!(values(&plain), list);
+}
+
+/// An MSAA object is one of those Core names by NVDA's equality, though
+/// the two are different COM objects: at the same window, with the same
+/// event ids, location, role and name
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py`, `_isEqual`); and
+/// at the same address, by its event ids alone. Another child is neither.
+#[test]
+fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
+    let mut reader = Reader::new();
+    reader.fetches_fruit(true);
+    let outcomes = reader.ask(vec![read(fruit(), Vec::new())]);
+    let [StepOutcome::Done(kept)] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let kept = node(kept);
+    let is = |child, equal: bool| {
+        let subject = Subject::Msaa {
+            ids: MsaaIds {
+                window: WindowHandle(33),
+                object: -4,
+                child,
+            },
+            redirect: Redirect::No,
+        };
+        let candidates = if equal {
+            Candidates::Equal(kept.clone(), Vec::new())
+        } else {
+            Candidates::AtAddress(NonEmpty::one(kept.clone()))
+        };
+        Op::IsOneOf(BatchStep::boxed(IsOneOf {
+            subject,
+            candidates,
+        }))
+    };
+    let at = |child| HeldIds {
+        event: Some(MsaaIds {
+            window: WindowHandle(33),
+            object: -4,
+            child,
+        }),
+        held_child: child,
+    };
+    let script = reader.script();
+    script.then("object(33, -4, 5)", Ok::<_, CallError>(Named("again")));
+    script.then("object_window(again)", Ok::<_, CallError>(WindowHandle(33)));
+    place(script, IN_TREE, true);
+    script.then("object_ids(again)", at(5));
+    script.then("object_ids(fruit)", at(5));
+    script.then("same_object(again, fruit)", false);
+    script.then("object_window(again)", Ok::<_, CallError>(WindowHandle(33)));
+    script.then("object_window(fruit)", Ok::<_, CallError>(WindowHandle(33)));
+    script.then("object_identity(again)", None::<Vec<u8>>);
+    script.then("object_identity(fruit)", None::<Vec<u8>>);
+    let fields = [
+        ("Location", Value::I4s(vec![1, 2, 3, 4])),
+        ("Role", Value::I4(36)),
+        ("Name", Value::Text("Fruit".to_owned())),
+    ];
+    for (field, value) in fields {
+        for object in ["again", "fruit"] {
+            let call = format!("field({object}, {field})");
+            script.then(call, Ok::<_, CallError>(value.clone()));
+        }
+    }
+    script.then("object(33, -4, 5)", Ok::<_, CallError>(Named("again")));
+    script.then("object_window(again)", Ok::<_, CallError>(WindowHandle(33)));
+    place(script, IN_TREE, false);
+    script.then("object_ids(again)", at(5));
+    script.then("object_ids(fruit)", at(5));
+    let same = reader.ask(vec![is(5, true), is(5, false)]);
+    let script = reader.script();
+    script.then("object(33, -4, 6)", Ok::<_, CallError>(Named("veg")));
+    script.then("object_window(veg)", Ok::<_, CallError>(WindowHandle(33)));
+    place(script, IN_TREE, true);
+    script.then("object_ids(veg)", at(6));
+    script.then("object_ids(fruit)", at(5));
+    script.then("object(33, -4, 6)", Ok::<_, CallError>(Named("veg")));
+    script.then("object_window(veg)", Ok::<_, CallError>(WindowHandle(33)));
+    place(script, IN_TREE, false);
+    script.then("object_ids(veg)", at(6));
+    script.then("object_ids(fruit)", at(5));
+    let other = reader.ask(vec![is(6, true), is(6, false)]);
+    assert_eq!(
+        format!("{same:?}"),
+        "[Done(IsOneOf(Some(0))), Done(IsOneOf(Some(0)))]"
+    );
+    assert_eq!(
+        format!("{other:?}"),
+        "[Done(IsOneOf(None)), Done(IsOneOf(None))]"
+    );
+}
+
+/// A Windows Forms edit box, in its form.
+const BOX: (WindowHandle, &str, Pid) = (WindowHandle(51), "WindowsForms10.EDIT.app.0.1", NOTEPAD);
+/// The form, a top-level window.
+const FORM: (WindowHandle, &str, Pid) =
+    (WindowHandle(50), "WindowsForms10.Window.8.app.0.1", NOTEPAD);
+
+/// Scripts the calls that place a node in `window`, whose top level and
+/// root owner is `top`.
+fn place_in(script: &mut Scripted, (window, class, process): (WindowHandle, &str, Pid), top: u64) {
+    let w = window.0;
+    script.then(format!("window({w})"), facts(class, process));
+    script.then(format!("ancestor({w}, Root)"), Some(WindowHandle(top)));
+    script.then(format!("ancestor({w}, RootOwner)"), Some(WindowHandle(top)));
+    script.then("desktop()", Some(DESKTOP));
+}
+
+/// Scripts a walk up from the edit box's client object: its window object,
+/// then the form's client, by the window object's parent window, and the
+/// form's window object, at the top; the form's provider is probed when
+/// `probes`.
+fn walks_from_box(script: &mut Scripted, probes: bool) {
+    walks_to_form(script);
+    script.then("hung(50)", false);
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    script.then("ancestor(50, Root)", Some(FORM.0));
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    if probes {
+        script.then("now()", Time(0));
+        let none = verbatim_model::request::ProviderAnswer::NoProvider;
+        script.then("provider(50)", Ok::<_, CallError>(none));
+        script.then("window(50)", facts(FORM.1, NOTEPAD));
+    }
+    script.then("object(50, -4, 0)", Ok::<_, CallError>(Named("form")));
+    place_in(script, FORM, 50);
+    script.then("object_address(form)", msaa_ids(50, -4, 0));
+    let parent = Ok::<_, CallError>(Some(Named("form_window")));
+    script.then("object_parent(form)", parent);
+    script.then("object_window(form_window)", Ok::<_, CallError>(FORM.0));
+    place_in(script, FORM, 50);
+    script.then("object_address(form_window)", msaa_ids(50, 0, 0));
+    script.then("field(form_window, Role)", Ok::<_, CallError>(Value::I4(9)));
+    script.then("ancestor(50, Parent)", Some(DESKTOP));
+    script.then("desktop()", Some(DESKTOP));
+}
+
+/// MSAA ids, as an object's address answers them.
+#[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
+const fn msaa_ids(window: u64, object: i32, child: i32) -> Option<MsaaIds> {
+    Some(MsaaIds {
+        window: WindowHandle(window),
+        object,
+        child,
+    })
+}
+
+/// Scripts a walk up from the edit box's client object to its window
+/// object, whose parent window is the form's, up to the form's API.
+fn walks_to_form(script: &mut Scripted) {
+    let ids = msaa_ids;
+    script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
+    script.then("object_window(box)", Ok::<_, CallError>(BOX.0));
+    script.then("window(51)", facts(BOX.1, NOTEPAD));
+    script.then("ancestor(51, Root)", Some(FORM.0));
+    script.then("ancestor(51, RootOwner)", Some(FORM.0));
+    script.then("program(8120)", notepad());
+    script.then("desktop()", Some(DESKTOP));
+    script.then("object_address(box)", ids(51, -4, 0));
+    let parent = Ok::<_, CallError>(Some(Named("box_window")));
+    script.then("object_parent(box)", parent);
+    script.then("object_window(box_window)", Ok::<_, CallError>(BOX.0));
+    place_in(script, BOX, 50);
+    script.then("object_address(box_window)", ids(51, 0, 0));
+    script.then("field(box_window, Role)", Ok::<_, CallError>(Value::I4(9)));
+    script.then("ancestor(51, Parent)", Some(FORM.0));
+    script.then("desktop()", Some(DESKTOP));
+}
+
+/// A walk into a hung window ends there, its API plain whatever its
+/// class, so neither its class nor its provider is read
+/// (`nvda/source/NVDAObjects/window/__init__.py` 97 to 98).
+#[test]
+fn a_walk_into_a_hung_window_reads_no_class() {
+    let mut reader = Reader::new();
+    walks_to_form(reader.script());
+    reader.script().then("hung(50)", true);
+    // The hung window's own facts, which the walk's end judges.
+    reader.script().then("window(50)", facts(FORM.1, NOTEPAD));
+    let outcomes = reader.ask(vec![walk_from_box(Vec::new(), Vec::new())]);
+    let walked = walked(&outcomes);
+    let windows: Vec<_> = walked
+        .ancestors
+        .iter()
+        .map(|read| read.window.handle)
+        .collect();
+    assert_eq!(windows, [BOX.0]);
+    assert_eq!(walked.end, WalkEnd::PlainFrom(FORM.0));
+    assert_eq!(walked.probes, []);
+}
+
+/// A walk up from the edit box's client object, reading `set`, with Core's
+/// `verdicts`.
+fn walk_from_box(set: Vec<PropertyId>, verdicts: Vec<Verdict>) -> Op {
+    Op::Ancestors(BatchStep::boxed(Ancestors {
+        subject: Subject::Msaa {
+            ids: MsaaIds {
+                window: BOX.0,
+                object: -4,
+                child: 0,
+            },
+            redirect: Redirect::No,
+        },
+        set,
+        until: Vec::new(),
+        depth: 8,
+        include_subject: false,
+        verdicts,
+    }))
+}
+
+/// The one walk a batch answered.
+fn walked(outcomes: &[StepOutcome]) -> &Ancestry {
+    let [StepOutcome::Done(Done::Ancestors(walked))] = outcomes else {
+        panic!("{outcomes:?}");
+    };
+    walked
+}
+
+/// A walk into a window no class decides probes its provider only when
+/// Core sent no verdict on it, and gives Core the probe; with a verdict it
+/// makes no probe, and walks alike
+/// (`nvda/source/NVDAObjects/window/__init__.py` 84 to 121).
+#[test]
+fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
+    let names = |script: &mut Scripted| {
+        let names = [
+            ("box_window", "Box"),
+            ("form", "Form"),
+            ("form_window", "Form"),
+        ];
+        for (object, name) in names {
+            let name = Ok::<_, CallError>(Value::Text(name.to_owned()));
+            script.then(format!("field({object}, Name)"), name);
+        }
+    };
+    let mut reader = Reader::new();
+    walks_from_box(reader.script(), true);
+    names(reader.script());
+    let probed = reader.ask(vec![walk_from_box(vec![PropertyId::Name], Vec::new())]);
+    walks_from_box(reader.script(), false);
+    names(reader.script());
+    let verdict = Verdict {
+        window: FORM.0,
+        backend: Backend::Msaa,
+    };
+    let decided = reader.ask(vec![walk_from_box(vec![PropertyId::Name], vec![verdict])]);
+    let windows = |walked: &Ancestry| {
+        let windows = walked.ancestors.iter().map(|read| read.window.handle);
+        windows.collect::<Vec<_>>()
+    };
+    let (probed, decided) = (walked(&probed), walked(&decided));
+    let probe =
+        "[Probe { window: WindowHandle(50), thread: 8124, answer: NoProvider, began_us: 0 }]";
+    assert_eq!(format!("{:?}", probed.probes), probe);
+    assert_eq!(decided.probes, []);
+    for walked in [probed, decided] {
+        assert_eq!(walked.end, WalkEnd::Top);
+        assert_eq!(windows(walked), [BOX.0, FORM.0, FORM.0]);
+    }
+}
+
+/// A window object's parent is its parent window's client object, at that
+/// window's event ids, as `WindowRoot`'s parent is
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 2325 to 2328); a
+/// window object is at no event ids of its own.
+#[test]
+fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    walks_from_box(script, true);
+    let unaddressed = HeldIds {
+        event: None,
+        held_child: 0,
+    };
+    let client = MsaaIds {
+        window: FORM.0,
+        object: -4,
+        child: 0,
+    };
+    script.then("object_ids(box_window)", unaddressed);
+    let at_client = HeldIds {
+        event: Some(client),
+        held_child: 0,
+    };
+    script.then("object_ids(form)", at_client);
+    script.then("object_ids(form_window)", unaddressed);
+    let outcomes = reader.ask(vec![walk_from_box(
+        vec![PropertyId::MsaaAddress],
+        Vec::new(),
+    )]);
+    let walked = walked(&outcomes);
+    let addresses: Vec<_> = walked
+        .ancestors
+        .iter()
+        .map(|read| format!("{:?}", read.values))
+        .collect();
+    let address = |event: &str| {
+        format!(
+            "PropertyValues([PropertyAnswer {{ id: MsaaAddress, value: Some(MsaaAddress(HeldIds \
+             {{ event: {event}, held_child: 0 }})) }}])"
+        )
+    };
+    let form_client = "Some(MsaaIds { window: WindowHandle(50), object: -4, child: 0 })";
+    let expected = [address("None"), address(form_client), address("None")];
+    assert_eq!(addresses, expected);
+    assert_eq!(walked.end, WalkEnd::Top);
+}
+
+/// The lines of a text read.
+fn texts(chunks: &Chunks) -> Vec<&str> {
+    let texts = chunks.chunks.iter().map(|chunk| chunk.text.as_str());
+    texts.collect()
+}
+
+/// A caret read of `subject`.
+fn caret(subject: Subject) -> Op {
+    Op::Caret(BatchStep::boxed(Caret {
+        subject,
+        adopt: None,
+        char_offset: true,
+    }))
+}
+
+/// A caret key's text read: the focus, its caret at the text's start, and
+/// the line at the caret, read from the line's start
+/// (`nvda/source/editableText.py`, `_caretMovementScriptHelper`, which
+/// speaks the line at the caret).
+#[test]
+fn the_line_at_the_caret_is_read_from_the_lines_start() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    focuses_document(script, true, "");
+    script.then(
+        "refresh(document, [30020])",
+        Ok::<_, CallError>(Named("document")),
+    );
+    script.then(
+        "selection(document)",
+        Ok::<_, CallError>(vec![Named("rdocument_0_0")]),
+    );
+    script.then(
+        "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "compare(rdocument_0_0, Start, rdocument_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then("text(rdocument_0_0, Whole)", Ok::<_, CallError>(units("")));
+    script.then(
+        "expand(rdocument_0_0, Line)",
+        Ok::<_, CallError>(Named("rdocument_0_8")),
+    );
+    script.then(
+        "set_end(rdocument_0_8, Finish, rdocument_0_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "text(rdocument_0_0, Most(UnitCount(65536)))",
+        Ok::<_, CallError>(units("")),
+    );
+    script.then(
+        "text(rdocument_0_8, Most(UnitCount(65537)))",
+        Ok::<_, CallError>(units("one two\r")),
+    );
+    script.then(
+        "attribute(rdocument_0_8, 40004)",
+        Ok::<_, CallError>(Value::I4(2057)),
+    );
+    script.then("locale(2057)", Some("en-GB".to_owned()));
+    script.then(
+        "set_end(rdocument_0_8, Start, rdocument_0_8, Finish)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    let first = StepPlace(0);
+    let line = read_text(
+        Subject::Result(first),
+        Point::Of(StepPlace(1), PointOf::Caret),
+    );
+    let outcomes = reader.ask(vec![focus(), caret(Subject::Result(first)), line]);
+    let [
+        StepOutcome::Done(Done::Read(_)),
+        StepOutcome::Done(Done::Caret(start)),
+        StepOutcome::Done(Done::ReadText(line)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(start.char_offset, Some(0));
+    assert_eq!(texts(line), ["one two\r"]);
+}
+
+/// A review key reads on from the point Core holds: from four characters
+/// into the first line, the next word starts the second line, whose text
+/// is read (`nvda/source/globalCommands.py`, the review cursor's
+/// `script_review_nextWord`, and `nvda/source/textInfos/__init__.py`).
+#[test]
+fn a_review_key_reads_on_from_the_point_core_holds() {
+    let mut reader = Reader::new();
+    focuses_document(reader.script(), true, "[30020]");
+    let asked = reader.ask(vec![focus()]);
+    let [StepOutcome::Done(focused)] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    let node = node(focused);
+    let script = reader.script();
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "expand(rdocument_0_0, Line)",
+        Ok::<_, CallError>(Named("rdocument_0_8")),
+    );
+    script.then(
+        "set_end(rdocument_0_8, Finish, rdocument_0_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "text(rdocument_0_0, Most(UnitCount(65536)))",
+        Ok::<_, CallError>(units("")),
+    );
+    script.then(
+        "text(rdocument_0_8, Most(UnitCount(65537)))",
+        Ok::<_, CallError>(units("one two\r")),
+    );
+    script.then(
+        "attribute(rdocument_0_8, 40004)",
+        Ok::<_, CallError>(Value::I4(2057)),
+    );
+    script.then("locale(2057)", Some("en-GB".to_owned()));
+    script.then(
+        "set_end(rdocument_0_8, Start, rdocument_0_8, Finish)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    let outcomes = reader.ask(vec![read_text(Subject::from(&node), Point::Start)]);
+    let [StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let start = line.chunks.first().start.clone();
+    let script = reader.script();
+    script.then(
+        "extend(rdocument_0_0, 4)",
+        Ok::<_, CallError>(Named("rdocument_0_4")),
+    );
+    script.then(
+        "text(rdocument_0_4, Most(UnitCount(5)))",
+        Ok::<_, CallError>(units("one ")),
+    );
+    script.then(
+        "set_end(rdocument_0_4, Start, rdocument_0_4, Finish)",
+        Ok::<_, CallError>(Named("rdocument_4_4")),
+    );
+    script.then(
+        "expand(rdocument_4_4, Word)",
+        Ok::<_, CallError>(Named("rdocument_4_8")),
+    );
+    script.then(
+        "set_end(rdocument_4_8, Finish, rdocument_4_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_4_4")),
+    );
+    script.then(
+        "move_by(rdocument_4_4, Word, 1)",
+        Ok::<_, CallError>((Named("rdocument_8_8"), 1)),
+    );
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "compare(rdocument_0_0, Start, rdocument_8_8, Start)",
+        Ok::<_, CallError>(-8_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_8_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_8")),
+    );
+    script.then(
+        "text(rdocument_0_8, Whole)",
+        Ok::<_, CallError>(units("one two\r")),
+    );
+    script.then(
+        "expand(rdocument_8_8, Line)",
+        Ok::<_, CallError>(Named("rdocument_8_16")),
+    );
+    script.then(
+        "set_end(rdocument_8_16, Finish, rdocument_8_16, Start)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    script.then(
+        "set_end(rdocument_8_8, Finish, rdocument_8_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    script.then(
+        "text(rdocument_8_8, Most(UnitCount(65536)))",
+        Ok::<_, CallError>(units("")),
+    );
+    script.then(
+        "text(rdocument_8_16, Most(UnitCount(65537)))",
+        Ok::<_, CallError>(units("red fox\r")),
+    );
+    script.then(
+        "attribute(rdocument_8_16, 40004)",
+        Ok::<_, CallError>(Value::I4(2057)),
+    );
+    script.then("locale(2057)", Some("en-GB".to_owned()));
+    script.then(
+        "set_end(rdocument_8_16, Start, rdocument_8_16, Finish)",
+        Ok::<_, CallError>(Named("rdocument_16_16")),
+    );
+    let next_word = Op::Move(BatchStep::boxed(Move {
+        subject: Subject::from(&node),
+        at: Point::Held {
+            anchor: start,
+            offset: 4,
+        },
+        movement: TextMovement {
+            unit: TextUnit::Word,
+            count: 1,
+        },
+        char_offset: true,
+    }));
+    let moved = Point::Of(StepPlace(0), PointOf::Moved);
+    let outcomes = reader.ask(vec![next_word, read_text(Subject::from(&node), moved)]);
+    let [
+        StepOutcome::Done(Done::Move(moved)),
+        StepOutcome::Done(Done::ReadText(line)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!((moved.moved, moved.char_offset), (1, Some(8)));
+    assert_eq!(texts(line), ["red fox\r"]);
+}
+
+/// Say all reads lines ahead to the text's end, its last line marked so,
+/// and moves the caret to a line it read
+/// (`nvda/source/speech/sayAll.py`, `_TextReader`).
+#[test]
+fn say_all_reads_lines_ahead_and_moves_the_caret() {
+    let mut reader = Reader::new();
+    focuses_document(reader.script(), true, "[30020]");
+    let asked = reader.ask(vec![focus()]);
+    let [StepOutcome::Done(focused)] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    let node = node(focused);
+    let script = reader.script();
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "expand(rdocument_0_0, Line)",
+        Ok::<_, CallError>(Named("rdocument_0_8")),
+    );
+    script.then(
+        "set_end(rdocument_0_8, Finish, rdocument_0_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "text(rdocument_0_0, Most(UnitCount(65536)))",
+        Ok::<_, CallError>(units("")),
+    );
+    script.then(
+        "text(rdocument_0_8, Most(UnitCount(65537)))",
+        Ok::<_, CallError>(units("one two\r")),
+    );
+    script.then(
+        "attribute(rdocument_0_8, 40004)",
+        Ok::<_, CallError>(Value::I4(2057)),
+    );
+    script.then("locale(2057)", Some("en-GB".to_owned()));
+    script.then(
+        "expand(rdocument_0_0, Line)",
+        Ok::<_, CallError>(Named("rdocument_0_8")),
+    );
+    script.then(
+        "set_end(rdocument_0_8, Finish, rdocument_0_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "move_by(rdocument_0_0, Line, 1)",
+        Ok::<_, CallError>((Named("rdocument_8_8"), 1)),
+    );
+    script.then(
+        "expand(rdocument_8_8, Line)",
+        Ok::<_, CallError>(Named("rdocument_8_16")),
+    );
+    script.then(
+        "set_end(rdocument_8_16, Finish, rdocument_8_16, Start)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    script.then(
+        "set_end(rdocument_8_8, Finish, rdocument_8_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    script.then(
+        "text(rdocument_8_8, Most(UnitCount(65536)))",
+        Ok::<_, CallError>(units("")),
+    );
+    script.then(
+        "text(rdocument_8_16, Most(UnitCount(65537)))",
+        Ok::<_, CallError>(units("red fox\r")),
+    );
+    script.then(
+        "attribute(rdocument_8_16, 40004)",
+        Ok::<_, CallError>(Value::I4(2057)),
+    );
+    script.then("locale(2057)", Some("en-GB".to_owned()));
+    script.then(
+        "expand(rdocument_8_8, Line)",
+        Ok::<_, CallError>(Named("rdocument_8_16")),
+    );
+    script.then(
+        "set_end(rdocument_8_16, Finish, rdocument_8_16, Start)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    script.then(
+        "move_by(rdocument_8_8, Line, 1)",
+        Ok::<_, CallError>((Named("rdocument_16_16"), 1)),
+    );
+    script.then(
+        "expand(rdocument_16_16, Line)",
+        Ok::<_, CallError>(Named("rdocument_16_20")),
+    );
+    script.then(
+        "set_end(rdocument_16_20, Finish, rdocument_16_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_16_16")),
+    );
+    script.then(
+        "set_end(rdocument_16_16, Finish, rdocument_16_16, Start)",
+        Ok::<_, CallError>(Named("rdocument_16_16")),
+    );
+    script.then(
+        "text(rdocument_16_16, Most(UnitCount(65536)))",
+        Ok::<_, CallError>(units("")),
+    );
+    script.then(
+        "text(rdocument_16_20, Most(UnitCount(65537)))",
+        Ok::<_, CallError>(units("end\r")),
+    );
+    script.then(
+        "attribute(rdocument_16_20, 40004)",
+        Ok::<_, CallError>(Value::I4(2057)),
+    );
+    script.then("locale(2057)", Some("en-GB".to_owned()));
+    script.then(
+        "expand(rdocument_16_16, Line)",
+        Ok::<_, CallError>(Named("rdocument_16_20")),
+    );
+    script.then(
+        "set_end(rdocument_16_20, Finish, rdocument_16_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_16_16")),
+    );
+    script.then(
+        "move_by(rdocument_16_16, Line, 1)",
+        Ok::<_, CallError>((Named("rdocument_16_16"), 0)),
+    );
+    script.then(
+        "set_end(rdocument_0_8, Start, rdocument_0_8, Finish)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    let mut lines = read_text(Subject::from(&node), Point::Start);
+    if let Op::ReadText(read) = &mut lines {
+        read.count = 8;
+    }
+    let outcomes = reader.ask(vec![lines]);
+    let [StepOutcome::Done(Done::ReadText(lines))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(texts(lines), ["one two\r", "red fox\r", "end\r"]);
+    let last: Vec<_> = lines.chunks.iter().map(|chunk| chunk.last).collect();
+    assert_eq!(last, [false, false, true]);
+    let third = lines.chunks.iter().nth(2).expect("a third line");
+    let point = Point::Held {
+        anchor: third.start.clone(),
+        offset: 0,
+    };
+    let script = reader.script();
+    script.then(
+        "compare(rdocument_16_16, Start, rdocument_16_16, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_16_16, Finish, rdocument_16_16, Start)",
+        Ok::<_, CallError>(Named("rdocument_16_16")),
+    );
+    script.then("now()", Time(3_100_000));
+    script.then("select(rdocument_16_16)", Ok::<_, CallError>(()));
+    let select = Op::Select(BatchStep::boxed(Select {
+        subject: Subject::from(&node),
+        start: point.clone(),
+        end: point,
+        through: None,
+    }));
+    let outcomes = reader.ask(vec![select]);
+    assert_eq!(format!("{outcomes:?}"), "[Done(Select(Time(3100000)))]");
+}
+
+/// A terminal's screen is read as the lines it shows, each with its
+/// trailing blanks trimmed, and read again as it changes
+/// (`nvda/source/NVDAObjects/UIA/winConsoleUIA.py`, the visible ranges'
+/// text).
+#[test]
+fn a_terminals_screen_is_read_as_the_lines_it_shows() {
+    let facts = Some(WindowFacts {
+        class: "CASCADIA_HOSTING_WINDOW_CLASS".to_owned(),
+        process: Some(Pid(9000)),
+        program: Some(Pid(9000)),
+        thread: ThreadId::new(9004).expect("a thread"),
+        visible: true,
+        topmost: false,
+        hidden_frame: false,
+    });
+    let program = Some(Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: Pid(9000),
+            created: 1,
+        }),
+        name: AppName::of("terminal"),
+    });
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("window(40)", facts.clone());
+    script.then(
+        "window_element(40, [30020])",
+        Ok::<_, CallError>(Named("terminal")),
+    );
+    script.then("window(40)", facts.clone());
+    script.then("ancestor(40, Root)", Some(WindowHandle(40)));
+    script.then("ancestor(40, RootOwner)", Some(WindowHandle(40)));
+    script.then("program(9000)", program);
+    script.then("desktop()", Some(DESKTOP));
+    script.then(
+        "refresh(terminal, [30020])",
+        Ok::<_, CallError>(Named("terminal")),
+    );
+    script.then(
+        "walk(terminal, FirstChild, Raw, [30020])",
+        Ok::<_, CallError>(Some(Named("screen"))),
+    );
+    script.caches("screen", 30020, Value::I4(0));
+    script.then(
+        "walk(screen, Normalize, Not(Property(30020, I4(0))), [30020])",
+        Ok::<_, CallError>(Some(Named("terminal"))),
+    );
+    script.caches("terminal", 30020, Value::I4(40));
+    script.then("window(40)", facts);
+    script.then("ancestor(40, Root)", Some(WindowHandle(40)));
+    script.then("ancestor(40, RootOwner)", Some(WindowHandle(40)));
+    script.then("desktop()", Some(WindowHandle(10)));
+
+    let window = read(
+        Subject::Window {
+            which: WindowOf::Handle(WindowHandle(40)),
+            backend: Backend::Uia,
+            visible: true,
+        },
+        Vec::new(),
+    );
+    let child = Op::Related(BatchStep::boxed(Related {
+        subject: Subject::Result(StepPlace(0)),
+        relation: Relation::FirstChild,
+        set: Vec::new(),
+    }));
+    let outcomes = reader.ask(vec![window, child]);
+    let [_, StepOutcome::Done(Done::Related(screen))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let [screen] = screen.as_slice() else {
+        panic!("{screen:?}");
+    };
+    let visible = || {
+        Op::Visible(BatchStep::boxed(Visible {
+            subject: Subject::from(&screen.node),
+        }))
+    };
+    let script = reader.script();
+    script.then(
+        "visible(screen)",
+        Ok::<_, CallError>(vec![Named("rscreen_0_24")]),
+    );
+    script.then(
+        "set_end(rscreen_0_24, Finish, rscreen_0_24, Finish)",
+        Ok::<_, CallError>(Named("rscreen_0_24")),
+    );
+    script.then(
+        "document(screen)",
+        Ok::<_, CallError>(Named("rscreen_0_24")),
+    );
+    script.then(
+        "set_end(rscreen_0_24, Finish, rscreen_0_24, Start)",
+        Ok::<_, CallError>(Named("rscreen_0_0")),
+    );
+    script.then(
+        "set_end(rscreen_0_24, Finish, rscreen_0_24, Start)",
+        Ok::<_, CallError>(Named("rscreen_0_0")),
+    );
+    script.then(
+        "set_end(rscreen_0_24, Start, rscreen_0_24, Finish)",
+        Ok::<_, CallError>(Named("rscreen_24_24")),
+    );
+    script.then(
+        "compare(rscreen_0_0, Start, rscreen_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "text(rscreen_0_24, Most(UnitCount(1048577)))",
+        Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\n")),
+    );
+    let outcomes = reader.ask(vec![visible()]);
+    let [StepOutcome::Done(Done::Visible(shown))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(shown.text, "PS> dir\r\nfruit\r\n");
+    assert!(shown.at_text_start);
+    let script = reader.script();
+    script.then(
+        "visible(screen)",
+        Ok::<_, CallError>(vec![Named("rscreen_0_36")]),
+    );
+    script.then(
+        "set_end(rscreen_0_36, Finish, rscreen_0_36, Finish)",
+        Ok::<_, CallError>(Named("rscreen_0_36")),
+    );
+    script.then(
+        "document(screen)",
+        Ok::<_, CallError>(Named("rscreen_0_36")),
+    );
+    script.then(
+        "set_end(rscreen_0_36, Finish, rscreen_0_36, Start)",
+        Ok::<_, CallError>(Named("rscreen_0_0")),
+    );
+    script.then(
+        "set_end(rscreen_0_36, Finish, rscreen_0_36, Start)",
+        Ok::<_, CallError>(Named("rscreen_0_0")),
+    );
+    script.then(
+        "set_end(rscreen_0_36, Start, rscreen_0_36, Finish)",
+        Ok::<_, CallError>(Named("rscreen_36_36")),
+    );
+    script.then(
+        "compare(rscreen_0_0, Start, rscreen_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "text(rscreen_0_36, Most(UnitCount(1048577)))",
+        Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\nveg       \r\n")),
+    );
+    let outcomes = reader.ask(vec![visible()]);
+    let [StepOutcome::Done(Done::Visible(shown))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(shown.text, "PS> dir\r\nfruit\r\nveg\r\n");
+}
+
+/// Scripts the calls of the conditions test's steps: the focus read
+/// again for each step that runs on it, and the text ranges its caret
+/// reads and order tests compare.
+fn conditions_calls(script: &mut Scripted) {
+    focuses_document(script, true, "");
+    script.then(
+        "refresh(document, [30020])",
+        Ok::<_, CallError>(Named("document")),
+    );
+    focuses_document(script, false, "");
+    script.then(
+        "refresh(document, [30020])",
+        Ok::<_, CallError>(Named("document")),
+    );
+    focuses_document(script, false, "");
+    script.then(
+        "selection(document)",
+        Ok::<_, CallError>(vec![Named("rdocument_0_0")]),
+    );
+    script.then(
+        "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "compare(rdocument_0_0, Start, rdocument_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then("text(rdocument_0_0, Whole)", Ok::<_, CallError>(units("")));
+    focuses_document(script, false, "");
+    focuses_document(script, false, "");
+    focuses_document(script, false, "");
+    focuses_document(script, false, "");
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Start, rdocument_0_20, Finish)",
+        Ok::<_, CallError>(Named("rdocument_20_20")),
+    );
+    script.then(
+        "compare(rdocument_0_0, Start, rdocument_20_20, Start)",
+        Ok::<_, CallError>(-20_i64),
+    );
+    focuses_document(script, false, "");
+    script.then(
+        "selection(document)",
+        Ok::<_, CallError>(vec![Named("rdocument_0_0")]),
+    );
+    script.then(
+        "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "compare(rdocument_0_0, Start, rdocument_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then("text(rdocument_0_0, Whole)", Ok::<_, CallError>(units("")));
+    focuses_document(script, false, "");
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Start, rdocument_0_20, Finish)",
+        Ok::<_, CallError>(Named("rdocument_20_20")),
+    );
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "compare(rdocument_20_20, Start, rdocument_0_0, Start)",
+        Ok::<_, CallError>(20_i64),
+    );
+}
+
+/// A step is skipped for its condition alone: one whose test does not
+/// hold, or whose test is of a step refused, failed or skipped, of which
+/// nothing is known, is skipped, and so is its negation; a step naming the
+/// answer of a step not run is not there; and a text step's condition
+/// that compares two points tests their order, a comparison that fails
+/// failing the step whatever its negation. Core's conditions are the
+/// protocol's (`docs/design/protocol.md`), not NVDA's.
+#[test]
+fn a_step_is_skipped_for_its_condition_alone() {
+    let when = |step: Read, test, negated| {
+        let when = Some(When { test, negated });
+        Op::from(BatchStep { step, when })
+    };
+    let found = |on| StepHolds {
+        on: StepPlace(on),
+        check: Check::Found,
+    };
+    let when_caret = |test, negated| {
+        let when = Some(TextCondition { test, negated });
+        let step = Caret {
+            subject: Subject::Focus(Sealed::fixture()),
+            adopt: None,
+            char_offset: true,
+        };
+        Op::from(BatchStep { step, when })
+    };
+    let order = |point, than| Holds::NotAfter { point, than };
+    let caret_of = |step| Point::Of(StepPlace(step), PointOf::Caret);
+    let read_step = |subject| Read {
+        subject,
+        set: Vec::new(),
+    };
+    let focus_read = || read_step(Subject::Focus(Sealed::fixture()));
+    let none = Subject::Item {
+        of: StepPlace(0),
+        index: 9,
+    };
+    let mut reader = Reader::new();
+    let script = reader.script();
+    focuses_document(script, true, "");
+    script.then(
+        "selection(document)",
+        Ok::<_, CallError>(vec![Named("rdocument_0_0")]),
+    );
+    script.then(
+        "compare(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "compare(rdocument_0_0, Start, rdocument_0_0, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_0_0, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then("text(rdocument_0_0, Whole)", Ok::<_, CallError>(units("")));
+    let outcomes = reader.ask(vec![caret(Subject::Focus(Sealed::fixture()))]);
+    let [StepOutcome::Done(Done::Caret(start))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    // Past the text Core was told follows it.
+    let outside = Point::Held {
+        anchor: start.caret.clone(),
+        offset: 99,
+    };
+    // The caret batch kept objects 0 and 1, so this batch's reads keep
+    // from 2 on.
+    let focus_read_as = |number| format!("Done(Read({}))", read_of(number, 31));
+    let not_there = || "NotThere(Object)".to_owned();
+    let skipped = || "Skipped".to_owned();
+    let outside_text = || "Refused(OutsideText)".to_owned();
+    let steps = vec![
+        (focus(), focus_read_as(2)),
+        (read(none, Vec::new()), not_there()),
+        (when(focus_read(), found(1), false), skipped()),
+        (when(focus_read(), found(1), true), focus_read_as(3)),
+        // Each names the answer of a step that was not run.
+        (read(Subject::Result(StepPlace(2)), Vec::new()), not_there()),
+        (
+            when(read_step(Subject::Result(StepPlace(2))), found(0), false),
+            not_there(),
+        ),
+        (caret(Subject::Focus(Sealed::fixture())), caret_at(4, 5)),
+        (when_caret(Holds::Step(found(1)), false), skipped()),
+        (
+            when_caret(order(caret_of(7), Point::End), false),
+            not_there(),
+        ),
+        (
+            when_caret(order(outside.clone(), Point::End), false),
+            outside_text(),
+        ),
+        (when_caret(order(outside, Point::End), true), outside_text()),
+        (
+            when_caret(order(Point::Start, Point::End), false),
+            caret_at(6, 7),
+        ),
+        (
+            when_caret(order(Point::End, Point::Start), false),
+            skipped(),
+        ),
+        (when(focus_read(), found(9), true), skipped()),
+    ];
+    let (steps, expected): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
+    conditions_calls(reader.script());
+    let outcomes = reader.ask(steps);
+    let outcomes: Vec<_> = outcomes
+        .iter()
+        .map(|outcome| format!("{outcome:?}"))
+        .collect();
+    assert_eq!(outcomes, expected);
+}
+
+/// A watch for a key's effect that finds no caret goes on looking, as the
+/// text may have one at the next look, and ends at its bound with no
+/// effect (`nvda/source/editableText.py` 121 to 152, whose wait reads the
+/// caret again until its timeout).
+#[test]
+fn a_watch_that_finds_no_caret_goes_on_looking() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    focuses_document(script, true, "");
+    script.then(
+        "refresh(document, [30020])",
+        Ok::<_, CallError>(Named("document")),
+    );
+    script.then(
+        "selection(document)",
+        Ok::<_, CallError>(vec![Named("rdocument_8_8")]),
+    );
+    script.then(
+        "compare(rdocument_8_8, Finish, rdocument_8_8, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    script.then(
+        "set_end(rdocument_8_8, Finish, rdocument_8_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_8_8")),
+    );
+    script.then(
+        "document(document)",
+        Ok::<_, CallError>(Named("rdocument_0_20")),
+    );
+    script.then(
+        "set_end(rdocument_0_20, Finish, rdocument_0_20, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_0")),
+    );
+    script.then(
+        "compare(rdocument_0_0, Start, rdocument_8_8, Start)",
+        Ok::<_, CallError>(-8_i64),
+    );
+    script.then(
+        "set_end(rdocument_0_0, Finish, rdocument_8_8, Start)",
+        Ok::<_, CallError>(Named("rdocument_0_8")),
+    );
+    script.then(
+        "text(rdocument_0_8, Whole)",
+        Ok::<_, CallError>(units("one two\r")),
+    );
+    let first = Subject::Result(StepPlace(0));
+    let outcomes = reader.ask(vec![focus(), caret(first)]);
+    let [
+        StepOutcome::Done(Done::Read(focused)),
+        StepOutcome::Done(Done::Caret(start)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    let wait = CaretWait {
+        from: start.held.clone(),
+        line: "one two\r".to_owned(),
+        offset: 0,
+        word: None,
+        effect: EffectTest {
+            unit: true,
+            line: false,
+        },
+        poll_us: 10_000,
+        bound_us: 100_000,
+        events: true,
+    };
+    let subject = Subject::from(&focused.node);
+    let wait = Op::WaitForCaret(BatchStep::boxed(WaitForCaret { subject, wait }));
+    let batch = Batch::new(vec![wait]).expect("a well-formed batch");
+    let run = Run::new(request(2), None, batch);
+    let no_caret = || Ok::<_, CallError>(Vec::<Named>::new());
+    reader.script().then("selection(document)", no_caret());
+    let look = |last| Look { word: false, last };
+    let run = reader.worker.look(run, look(false), &Names::new());
+    assert!(reader.worker.platform.done());
+    assert_eq!(run.place(), 0, "it goes on looking");
+    reader.script().then("selection(document)", no_caret());
+    let run = reader.worker.look(run, look(true), &Names::new());
+    assert!(reader.worker.platform.done());
+    assert_eq!(format!("{:?}", run.finish()), "[Done(WaitForCaret(Bound))]");
+}
+
+/// A step that fails partway, its walk finding a node gone, releases what
+/// it had kept: the window's pane and the nodes it read before. One whose
+/// walk ends keeps them.
+#[test]
+fn a_step_that_fails_partway_releases_what_it_had_kept() {
+    let options = || {
+        Op::Descendants(BatchStep::boxed(Descendants {
+            subject: Subject::Window {
+                which: WindowOf::Handle(WindowHandle(34)),
+                backend: Backend::Uia,
+                visible: false,
+            },
+            set: Vec::new(),
+            walk: DescendantWalk {
+                depth: 2,
+                view: View::Control,
+                matcher: None,
+                prune: None,
+                include_subject: true,
+                limit: 8,
+                nodes: 8,
+            },
+        }))
+    };
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then(
+        "window_element(34, [30020])",
+        Ok::<_, CallError>(Named("pane")),
+    );
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
+    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
+    script.then("program(8120)", notepad());
+    script.then("desktop()", Some(WindowHandle(10)));
+    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
+    script.then(
+        "walk(pane, FirstChild, Control, [30020])",
+        Ok::<_, CallError>(Some(Named("save"))),
+    );
+    script.then(
+        "walk(save, Next, Control, [30020])",
+        Ok::<_, CallError>(Some(Named("wrap"))),
+    );
+    script.then(
+        "walk(wrap, Next, Control, [30020])",
+        Ok::<Option<Named>, CallError>(None),
+    );
+    script.caches("save", 30020, Value::I4(0));
+    script.then(
+        "walk(save, Normalize, Not(Property(30020, I4(0))), [30020])",
+        Ok::<_, CallError>(Some(Named("pane"))),
+    );
+    script.caches("pane", 30020, Value::I4(34));
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
+    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
+    script.then("desktop()", Some(WindowHandle(10)));
+    script.caches("wrap", 30020, Value::I4(0));
+    script.then(
+        "walk(wrap, Normalize, Not(Property(30020, I4(0))), [30020])",
+        Ok::<_, CallError>(Some(Named("pane"))),
+    );
+    script.caches("pane", 30020, Value::I4(34));
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
+    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
+    script.then("desktop()", Some(WindowHandle(10)));
+    script.then(
+        "walk(save, FirstChild, Control, [30020])",
+        Ok::<Option<Named>, CallError>(None),
+    );
+    script.then(
+        "walk(wrap, FirstChild, Control, [30020])",
+        Ok::<Option<Named>, CallError>(None),
+    );
+    let outcomes = reader.ask(vec![options()]);
+    // The pane, then its two children, each of the pane's window.
+    let descendant = |number, parent: &str| {
+        format!(
+            "Descendant {{ node: {}, parent: {parent}, root: 0 }}",
+            read_of(number, 34)
+        )
+    };
+    let descended = format!(
+        "[Done(Descendants(Descended {{ nodes: [{}, {}, {}], complete: true }}))]",
+        descendant(0, "None"),
+        descendant(1, "Some(0)"),
+        descendant(2, "Some(0)")
+    );
+    assert_eq!(format!("{outcomes:?}"), descended);
+    assert_eq!(reader.worker.kept(), 3);
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then(
+        "window_element(34, [30020])",
+        Ok::<_, CallError>(Named("pane")),
+    );
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
+    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
+    script.then("program(8120)", notepad());
+    script.then("desktop()", Some(WindowHandle(10)));
+    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
+    script.then(
+        "walk(pane, FirstChild, Control, [30020])",
+        Ok::<_, CallError>(Some(Named("save"))),
+    );
+    script.then(
+        "walk(save, Next, Control, [30020])",
+        Err::<Option<Named>, _>(CallError::Gone),
+    );
+    let outcomes = reader.ask(vec![options()]);
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+
+    assert_eq!(reader.worker.kept(), 0);
+}
+
+fn read_text(subject: Subject, at: Point) -> Op {
+    use verbatim_model::peer::batch::ReadText;
+    use verbatim_model::{TextDetails, TextUnit};
+    Op::ReadText(BatchStep::boxed(ReadText {
+        subject,
+        at,
+        movement: None,
+        unit: TextUnit::Line,
+        count: 1,
+        details: TextDetails::NONE,
+        whole: false,
+        trim: false,
+        char_offset: false,
+    }))
+}

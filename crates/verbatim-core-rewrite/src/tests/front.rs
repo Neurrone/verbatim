@@ -4,16 +4,16 @@
 use crate::commands::Pressed;
 use std::time::Duration;
 
+use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    FromListener, NotRead, Outcome, Plan, ProcessKey, ProcessRun, RequestNumber, Tell, Told,
-    Unanswered, fixtures, step,
+    FromListener, NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered,
+    fixtures, step,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
-use verbatim_model::{HANDLING_DEADLINE, Pid};
 
 use super::Did;
 use super::{
@@ -83,23 +83,21 @@ fn call(rig: &mut Rig, window: u64) -> Did {
 
 /// An application's outpost up, with the user in window `window`.
 fn in_window(window: u64) -> Rig {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::with(&[APP, OTHER]);
     rig.goes_to(&[window]);
     rig
 }
 
 #[test]
 fn a_stuck_read_ends_after_the_user_leaves() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     rig.step(Input::Probe(says("next"))).nothing();
     rig.pass(SWITCHED).nothing();
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(SWITCHED), ["say next", "cancel 40 Withdrawn"]);
+    assert_eq!(rig.decided(), ["left 6"]);
 }
 
 #[test]
@@ -117,6 +115,7 @@ fn a_stuck_caret_watch_ends_after_the_user_leaves() {
         rig.pass(CHECK),
         ["say Unanswered(Left)", "cancel 40 Withdrawn"]
     );
+    assert_eq!(rig.decided(), ["left 11"]);
 }
 
 #[test]
@@ -129,13 +128,13 @@ fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front()
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(SWITCHED), ["say next"]);
     assert_eq!(rig.ready(APP), ["assign 40"]);
+    assert_eq!(rig.decided(), ["left 5"]);
 }
 
 /// The user was in its window, and goes to another, whose read waits.
 #[test]
 fn a_withdrawn_call_in_the_way_is_stopped_once() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     assert_eq!(
@@ -148,12 +147,12 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     rig.pass(SWITCHED).nothing();
+    assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
 #[test]
 fn a_withdrawn_call_that_has_returned_is_not_stopped() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
     assert_eq!(
@@ -165,18 +164,19 @@ fn a_withdrawn_call_that_has_returned_is_not_stopped() {
     rig.goes_to(&[3]);
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     rig.pass(SWITCHED).nothing();
+    assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
 #[test]
 fn stuck_work_ends_after_the_user_leaves() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
     rig.step(Input::Probe(says("next"))).nothing();
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(SWITCHED), ["abandon work", "say next"]);
+    assert_eq!(rig.decided(), ["left 8"]);
 }
 
 /// Work that failed is told from work given up, and that from work the user
@@ -184,6 +184,8 @@ fn stuck_work_ends_after_the_user_leaves() {
 #[test]
 fn each_way_blocking_work_fails_reaches_its_job() {
     type Ends = fn(&mut Rig, RequestNumber) -> Did;
+    // What each pass logs, in order.
+    let mut each_logged = [&[], &[], &["left 10"] as &[&str]].into_iter();
     let began = r#"work WriteClipboard("text")"#;
     let endings: [(Ends, &[&str]); 3] = [
         (
@@ -215,14 +217,14 @@ fn each_way_blocking_work_fails_reaches_its_job() {
         );
         let work = rig.work.expect("work began");
         assert_eq!(ends(&mut rig, work), &said[1..], "{said:?}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
 /// Blocking work abandoned to a stuck clipboard answers no later work.
 #[test]
 fn late_blocking_work_is_not_the_next_works_answer() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
@@ -237,12 +239,12 @@ fn late_blocking_work_is_not_the_next_works_answer() {
         rig.step(Input::Worked(work, Some(WorkDone::Written(())))),
         ["say ()"]
     );
+    assert_eq!(rig.decided(), ["left 8", "late 8"]);
 }
 
 #[test]
 fn work_goes_on_while_the_user_stays() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     assert_eq!(rig.probe(copy), [r#"work WriteClipboard("text")"#]);
@@ -252,14 +254,20 @@ fn work_goes_on_while_the_user_stays() {
         rig.step(Input::Worked(work, Some(WorkDone::Written(())))),
         ["say ()"]
     );
+    assert_eq!(rig.decided(), ["ended Listener 2"]);
 }
 
 /// Running what is pending, or blocking work, starts a chain's time again.
 #[test]
 fn another_kind_of_wait_starts_the_time_again() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["ended Listener 2"] as &[&str],
+        &["ended Listener 2"] as &[&str],
+    ]
+    .into_iter();
     for pumps in [true, false] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         rig.goes_to(&[1]);
         assert_eq!(
             rig.probe(move |mut cx: Cx| async move {
@@ -296,6 +304,7 @@ fn another_kind_of_wait_starts_the_time_again() {
             rig.pass(Duration::from_micros(1)),
             ["say over", "cancel 40 Withdrawn", "launch Listener"]
         );
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -303,8 +312,7 @@ fn another_kind_of_wait_starts_the_time_again() {
 #[test]
 fn a_read_goes_on_under_a_pop_up_its_window_owns() {
     for window in [1, 2] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         rig.goes_to(&[1]);
         assert_eq!(rig.step(Input::Probe(reads(window))), ["ask 40 Activate"]);
         rig.step(Input::Probe(says("next"))).nothing();
@@ -325,8 +333,7 @@ fn a_read_is_sent_whatever_window_an_event_says_is_in_front() {
 
 #[test]
 fn a_switch_alone_stops_no_records_request() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     rig.goes_to(&[1]);
     assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
     rig.goes_to(&[3]);
@@ -339,6 +346,15 @@ fn a_switch_alone_stops_no_records_request() {
 
 #[test]
 fn a_wait_is_given_up_once_neither_window_is_in_use() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["left 8"] as &[&str],
+        &["left 10"] as &[&str],
+        &["ended Listener 2"] as &[&str],
+        &["ended Listener 2"] as &[&str],
+        &["ended Listener 2"] as &[&str],
+    ]
+    .into_iter();
     let left = ["say Left", "cancel 40 Withdrawn"];
     for (read, focused, front, ends) in [
         (1, None, Some(3), true),
@@ -372,6 +388,7 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
                 "{read} {focused:?} {front:?}"
             );
         }
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -380,6 +397,30 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
 /// its line in every state. Here the focus is in window 3, the read in 1.
 #[test]
 fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &[],
+        &["left 8"] as &[&str],
+        &[
+            "ended 50 6",
+            "watch 9 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)",
+        ] as &[&str],
+        &[
+            "ended 50 6",
+            "watch 9 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)",
+            "left 11",
+        ] as &[&str],
+    ]
+    .into_iter();
+    let mut each_ended = [
+        &[],
+        &[],
+        &["50 Deliberate(PipeClosed)"] as &[&str],
+        &["50 Deliberate(PipeClosed)"] as &[&str],
+    ]
+    .into_iter();
     let left = ["say Left", "cancel 40 Withdrawn"];
     let unfound: fn(&mut Rig) = |rig| {
         rig.change(|core| core.commit_focus_fixture(None, fixtures::window(3)))
@@ -407,6 +448,8 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
             let ended: &[&str] = if ends { &left } else { &[] };
             let checked = rig.pass(Duration::from_micros(1));
             assert_eq!(checked, ended, "{state} {front}");
+            assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
+            assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
         }
     }
 }
@@ -423,6 +466,7 @@ fn a_job_waiting_in_line_behind_a_slow_read_still_reads() {
         ["say Left", "ask 50 Activate", "cancel 40 Withdrawn"]
     );
     assert_eq!(rig.answer(OTHER, activated()), ["say Ok(None)"]);
+    assert_eq!(rig.decided(), ["left 8"]);
 }
 
 /// As the shell list's walk does, which its record asks for.
@@ -435,6 +479,7 @@ fn giving_up_ends_no_records_request() {
     assert_eq!(rig.pass(SWITCHED), ["say Left", "cancel 50 Withdrawn"]);
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.woke(), [Woke::Answered]);
+    assert_eq!(rig.decided(), ["left 9"]);
 }
 
 /// The check is due already, for a record's request.
@@ -449,6 +494,7 @@ fn a_wait_is_given_half_a_second_of_its_own() {
     let asked = rig.last(OTHER);
     assert_eq!(rig.checked, [[called, asked]]);
     assert_eq!(rig.pass(CHECK), ["say Left", "cancel 50 Withdrawn"]);
+    assert_eq!(rig.decided(), ["left 9"]);
 }
 
 #[test]
@@ -500,6 +546,12 @@ fn a_switch_ends_no_healthy_copy() {
 /// Ending it by time needs no window in front, and a focus has no limit.
 #[test]
 fn work_with_no_focus_ends_at_the_deadline() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["ended Listener 2", "left 8"] as &[&str],
+        &["ended Listener 2"] as &[&str],
+    ]
+    .into_iter();
     for focused in [false, true] {
         let mut rig = in_window(1);
         if focused {
@@ -514,6 +566,7 @@ fn work_with_no_focus_ends_at_the_deadline() {
             &["abandon work", "launch Listener"]
         };
         assert_eq!(rig.pass(Duration::from_micros(1)), ended, "{focused}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -536,6 +589,8 @@ fn a_check_waits_for_the_last_ones_answer() {
 /// still awaited then frees a reader.
 #[test]
 fn a_checks_answer_is_taken_in_order() {
+    // What each pass logs, in order.
+    let mut each_logged = [&["left 9"] as &[&str], &[]].into_iter();
     for (hung, said) in [(false, "say Left"), (true, "say NotResponding")] {
         let mut rig = in_window(3);
         assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
@@ -545,6 +600,7 @@ fn a_checks_answer_is_taken_in_order() {
         }
         assert_eq!(rig.pass(CHECK), [said, "cancel 40 Withdrawn"]);
         assert_eq!(rig.woke(), []);
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -554,6 +610,17 @@ fn a_checks_answer_is_taken_in_order() {
 /// about window `newer`.
 #[test]
 fn an_older_request_is_stopped_when_it_is_in_the_way() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &["left 8"] as &[&str],
+        &["left 10"] as &[&str],
+        &[],
+        &[],
+        &[],
+        &["left 10"] as &[&str],
+        &[],
+    ]
+    .into_iter();
     // The focus's reader and window, the window in front, and whether the
     // older request is stopped.
     for (older, newer, focused, front, stops) in [
@@ -595,6 +662,7 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
             &[]
         };
         assert_eq!(rig.woke(), woke, "{case}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -615,6 +683,7 @@ fn a_request_frees_its_reader_half_a_second_after_it_was_sent() {
     let (called, read) = (rig.asked[rig.asked.len() - 2].1, rig.last(APP));
     assert_eq!(rig.checked, [[called, read]; 2]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 ForegroundStop"]);
+    assert_eq!(rig.decided(), ["left 5"]);
 }
 
 /// What withdraws a request about window 1.
@@ -622,6 +691,14 @@ type Withdraws = fn(&mut Rig);
 
 #[test]
 fn a_withdrawn_request_in_the_way_is_stopped_whatever_withdrew_it() {
+    // What each pass logs, in order.
+    let mut each_logged = [
+        &[],
+        &["left 8"] as &[&str],
+        &["ended Listener 2"] as &[&str],
+        &[],
+    ]
+    .into_iter();
     let withdrawals: [(&str, Withdraws); 4] = [
         ("its ticket dropped", |rig| {
             assert_eq!(call(rig, 1), ["ask 40 Activate"]);
@@ -654,6 +731,7 @@ fn a_withdrawn_request_in_the_way_is_stopped_whatever_withdrew_it() {
         assert_eq!(read, ["ask 40 Activate"], "{name}");
         let stopped = rig.pass(SWITCHED);
         assert_eq!(stopped, ["cancel 40 ForegroundStop"], "{name}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -692,10 +770,7 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 /// The listener tells of an element of `program` in window `window`.
 fn hears(rig: &mut Rig, program: u32, window: u64) {
     let tell = Tell {
-        process: ProcessKey::Run(ProcessRun {
-            pid: Pid(program),
-            created: 1,
-        }),
+        process: ProcessKey::Run(super::run(program)),
         object: Told::Element {
             token: fixtures::sent(window, window),
             runtime_id: RuntimeId(vec![42]),
@@ -737,6 +812,8 @@ fn calls_of(rig: &mut Rig) {
 
 #[test]
 fn the_listener_is_freed_by_program_and_not_by_window() {
+    // What each pass logs, in order.
+    let mut each_logged = [&["left 10"] as &[&str], &[]].into_iter();
     for (newer, stops) in [(60, true), (70, false)] {
         let mut rig = in_window(3);
         rig.listening();
@@ -750,6 +827,7 @@ fn the_listener_is_freed_by_program_and_not_by_window() {
             &[]
         };
         assert_eq!(rig.pass(CHECK), stopped, "{newer}");
+        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
     }
 }
 
@@ -770,10 +848,7 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
         asks_of(&mut rig, 1);
         rig.answer(Peer::Listener, activated()).nothing();
         if exits {
-            let gone = FromListener::ProcessExited(ProcessRun {
-                pid: Pid(60),
-                created: 1,
-            });
+            let gone = FromListener::ProcessExited(super::run(60));
             rig.tells(gone).nothing();
         }
         asks_of(&mut rig, 0);
@@ -797,6 +872,7 @@ fn an_older_result_forgets_no_newer_withdrawn_request() {
     rig.answers(APP, older, activated()).nothing();
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 ForegroundStop"]);
+    assert_eq!(rig.decided(), ["left 9"]);
 }
 
 #[test]
@@ -822,7 +898,7 @@ fn an_outpost_that_ends_a_watch_is_kept() {
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     rig.answer(APP, Outcome::Ended).nothing();
     let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
-    assert_eq!(rig.decisions, [ended]);
+    assert_eq!(rig.decided(), super::lines(&[ended]));
     assert_eq!(rig.woke(), []);
 }
 
@@ -861,6 +937,7 @@ fn another_window_of_a_frozen_program_speaks_within_a_second() {
         ]
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    assert_eq!(rig.decided(), ["left 8"]);
 }
 
 /// A record's call to a frozen window of the focus's program stops nothing

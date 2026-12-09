@@ -46,10 +46,7 @@ fn told(reader: PeerGeneration, object: Told) -> Tell {
         facts.root.handle = WindowHandle(8);
         facts.root_owner.handle = WindowHandle(9);
     }
-    tell.process = ProcessKey::Run(ProcessRun {
-        pid: Pid(50),
-        created: 1,
-    });
+    tell.process = ProcessKey::Run(super::run(50));
     tell.object = object;
     let heard = FromListener::Event(Box::new(tell));
     match heard.parse(reader, None, &mut Vec::new()) {
@@ -62,10 +59,7 @@ fn told(reader: PeerGeneration, object: Told) -> Tell {
 
 #[test]
 fn a_thing_says_which_reader_is_asked_and_in_which_window() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::listening_with(&[APP, OTHER]);
     let (listener, app) = (rig.generation(Peer::Listener), rig.generation(APP));
     let runtime_id = || RuntimeId(vec![42]);
     let element = |window| {
@@ -145,13 +139,14 @@ fn an_events_window_is_the_one_it_was_found_in() {
         desktop: false,
     };
     let about = format!("{:?}", Thing::from(&tell));
-    assert!(about.contains(&format!("{window:?}")), "{about}");
+    let reader = "Program(Run(ProcessRun { pid: Pid(50), created: 1 }))";
+    let thing = format!("Thing {{ reader: {reader}, window: Some({window:?}) }}");
+    assert_eq!(about, thing);
 }
 
 #[test]
 fn a_question_about_what_no_reader_has_is_never_sent() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     let app = rig.generation(APP);
     assert_eq!(rig.step(Input::PipeEnded(app)), ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
@@ -166,6 +161,11 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
     ] {
         assert_eq!(asks(&mut rig, about), ["say Err(NotThere)"]);
     }
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
@@ -177,13 +177,13 @@ fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
         assert_eq!(did, ["open 40", "say NotThere"]);
         assert!(!rig.reducer.core().peers().wants(APP.peer()));
     }
+    assert_eq!(rig.decided(), ["ended 40 5", "ended 40 7"]);
 }
 
 /// The question is one step, which names nothing.
 #[test]
 fn a_question_about_a_window_that_hangs_ends() {
-    let mut rig = Rig::new();
-    rig.up(APP);
+    let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let subject = verbatim_model::peer::batch::Subject::Focus(Sealed::fixture());
@@ -224,9 +224,7 @@ fn closes(told: usize) -> Rig {
         1 => ([closed, &[], &[]], &[]),
         _ => ([closed, &["open 40"], &[]], &[]),
     };
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.unopenable.insert(40);
     rig.lingering.insert(rig.generation(APP));
     for (place, step) in steps.into_iter().enumerate() {
@@ -246,19 +244,22 @@ fn closes(told: usize) -> Rig {
 /// exit counts no failure and runs no outpost again.
 #[test]
 fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
     let exited = FromListener::ProcessExited(fixtures::RUN);
     assert_eq!(rig.tells(exited), ["close gone", "say NotThere"]);
-    assert_eq!(rig.decisions, [Decision::Ended(APP.peer(), outpost)]);
+    assert_eq!(
+        rig.decided(),
+        super::lines(&[Decision::Ended(APP.peer(), outpost)])
+    );
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
     assert!(!rig.reducer.core().peers().wants(APP.peer()));
+    assert_eq!(rig.decided(), ["exited 6 Deliberate(PipeClosed)"]);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// The other order: the outpost's pipe ends first, which answers its
@@ -266,9 +267,7 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
 /// program's exit told before the outpost is run again runs none.
 #[test]
 fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let outpost = rig.generation(APP);
     rig.lingering.insert(outpost);
@@ -282,12 +281,23 @@ fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
     rig.step(Input::Exited(outpost, closed)).nothing();
     rig.pass(HANDLING_DEADLINE).nothing();
     assert!(!rig.reducer.core().peers().wants(APP.peer()));
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]
 fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
     let left = [0, 1, 2].map(|told| {
-        let rig = closes(told);
+        let mut rig = closes(told);
+        // Told after it left, the exit is of a program whose outpost Core
+        // had begun to run again, which it ends unlaunched.
+        let again: &[&str] = if told == 2 { &["ended 40 8"] } else { &[] };
+        let logged = [&["ended 40 6", "exited 6 Deliberate(PipeClosed)"], again].concat();
+        assert_eq!(rig.decided(), logged, "told {told}");
+        assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"], "told {told}");
         let peers = format!("{:?}", rig.reducer.core().peers());
         (rig.reducer.dump(), peers)
     });
@@ -301,6 +311,11 @@ fn a_program_with_a_closed_ones_number_gets_its_own_reader() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), RUNS_APP);
     assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A reader whose process is not launched by its deadline is given up at
@@ -322,15 +337,14 @@ fn a_reader_that_hangs_as_it_starts_is_ended_and_run_again() {
         Decision::Ended(Peer::Listener, started[0]),
         Decision::Ended(APP.peer(), started[1]),
     ];
-    assert_eq!(rig.decisions, ended);
+    assert_eq!(rig.decided(), super::lines(&ended));
 }
 
 /// A reader launched that does not answer its first `Ping` by its deadline
 /// is closed, and run again at its exit.
 #[test]
 fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
-    let mut rig = Rig::new();
-    rig.listening();
+    let mut rig = Rig::listening_with(&[]);
     assert_eq!(rig.serve(APP), RUNS_APP);
     let started = rig.generation(APP);
     rig.silent.insert(started);
@@ -341,15 +355,18 @@ fn a_reader_launched_that_never_answers_is_closed_and_run_again() {
     let passed = rig.pass(Duration::from_micros(1));
     assert_eq!(passed, ["close gone", "open 40", "launch Outpost"]);
     assert_ne!(rig.generation(APP), started);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A reader up is not ended at its start's deadline. A second launch of it
 /// cannot be stepped, since its launch's ticket became its open pipe.
 #[test]
 fn a_ready_reader_is_not_ended_at_its_start_deadline() {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     let app = rig.generation(APP);
     rig.pass(HANDLING_DEADLINE).nothing();
     assert_eq!(rig.generation(APP), app);

@@ -63,6 +63,11 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
     assert_eq!(outposts(&rig), [(APP.run(), Restarting, None)]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     assert_eq!(outposts(&rig), [(APP.run(), Starting, None)]);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// An outpost whose child has exited, while the job that counts its failure
@@ -70,9 +75,7 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
 /// listed as restarting, since Core still wants it run.
 #[test]
 fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.up(OTHER);
+    let mut rig = Rig::with(&[APP, OTHER]);
     assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     let outpost = rig.generation(APP);
     // The shell steps its exit at once.
@@ -82,6 +85,11 @@ fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
         (OTHER.run(), Ready, Some(CHILD)),
     ];
     assert_eq!(outposts(&rig), listed);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// Core's own outpost is listed, the outposts with no program are not, and
@@ -109,14 +117,15 @@ fn a_programs_outpost_is_told_ended_at_its_exit() {
         ChildEnd::Crashed(0xC000_0005),
         ChildEnd::Deliberate(ReaderEnd::ProgramGone),
     ] {
-        let mut rig = Rig::new();
-        rig.up(APP);
+        let mut rig = Rig::with(&[APP]);
         let outpost = rig.generation(APP);
         rig.lingering.insert(outpost);
         assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
-        assert_eq!(rig.outposts_ended, [], "{end:?}");
+        assert_eq!(rig.ended(), [""; 0], "{end:?}");
         rig.step(Input::Exited(outpost, end)).nothing();
-        assert_eq!(rig.outposts_ended, [(APP.run(), end)], "{end:?}");
+        assert_eq!(rig.ended(), [format!("40 {end:?}")], "{end:?}");
+        let logged = ["ended 40 4".to_owned(), format!("exited 4 {end:?}")];
+        assert_eq!(rig.decided(), logged, "{end:?}");
         let gone = end == ChildEnd::Deliberate(ReaderEnd::ProgramGone);
         let listed: &[_] = if gone {
             &[]
@@ -135,5 +144,12 @@ fn an_unassigned_outposts_end_is_not_told() {
     let unassigned = *rig.pooled.first().expect("an outpost of the pool");
     let closed = rig.step(Input::PipeEnded(unassigned));
     assert_eq!(closed, ["close unassigned", "launch Outpost"]);
-    assert_eq!(rig.outposts_ended, []);
+    assert_eq!(rig.ended(), [""; 0]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended UnassignedOutpost 5",
+            "exited 5 Deliberate(PipeClosed)"
+        ]
+    );
 }

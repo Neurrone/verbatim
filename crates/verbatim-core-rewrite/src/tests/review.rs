@@ -5,14 +5,13 @@
 //! "The focus").
 
 use verbatim_model::TextUnit;
-use verbatim_model::peer::Outcome;
-use verbatim_model::peer::batch::{Done, Results, StepOutcome, Waited, WalkEnd};
+use verbatim_model::peer::batch::{Done, StepOutcome, Waited, WalkEnd};
 use verbatim_model::peer::step::Caret;
 
 use super::Did;
-use super::focus::{JOINED, first, gains, rig};
 use super::settings::{caret, line};
 use super::{APP, Rig, caret_read, ids};
+use super::{JOINED, first, gains};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::settings::FollowCaret;
@@ -66,7 +65,7 @@ fn holds_anchor(rig: &mut Rig) -> bool {
 
 #[test]
 fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     assert_eq!(review(&mut rig), "unset");
     for number in [1, 4] {
@@ -82,17 +81,9 @@ fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() 
     }
 }
 
-/// The review positions dropped because the focus had moved.
-fn not_focused(rig: &Rig) -> Vec<&Decision> {
-    let decisions = rig.decisions.iter();
-    decisions
-        .filter(|it| matches!(it, Decision::NotFocused(_)))
-        .collect()
-}
-
 #[test]
 fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let older = focus_node(&mut rig);
     assert_eq!(
@@ -106,7 +97,10 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     );
     stores_a_range(&mut rig, older.clone()).nothing();
     assert_eq!(review(&mut rig), "unset");
-    assert_eq!(not_focused(&rig), [&Decision::NotFocused(NotKept::Review)]);
+    assert_eq!(
+        rig.decided(),
+        super::lines(&[Decision::NotFocused(NotKept::Review)])
+    );
     assert!(!holds_anchor(&mut rig));
     // The newer commit's range, then an unset for the older: left, unlogged.
     let newer = focus_node(&mut rig);
@@ -114,7 +108,7 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     rig.does(move |cx| cx.review_to(&older, Review::Unset))
         .nothing();
     assert_eq!(review(&mut rig), "text");
-    assert_eq!(not_focused(&rig), [&Decision::NotFocused(NotKept::Review)]);
+    assert_eq!(rig.decided(), [""; 0]);
 }
 
 /// Asserting that `Focus::review` is `None` once detached would pass by
@@ -122,7 +116,7 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
 /// while it runs, and the record once it ended.
 #[test]
 fn the_end_of_the_focuss_reader_drops_the_review_position() {
-    let mut rig = rig();
+    let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let focus = focus_node(&mut rig);
     stores_a_range(&mut rig, focus).nothing();
@@ -135,14 +129,21 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
     assert_eq!(rig.pass(std::time::Duration::ZERO), serves);
     assert_eq!(review(&mut rig), "none");
     assert!(rig.read(|core| core.focus().detached()));
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "watch 10 ended Unanswered(ReaderEnded)",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A caret key moves the caret in the focus, which holds a range as its
 /// review position: what that is once the key's job has ended.
 fn after_a_caret_key(follows: bool) -> &'static str {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.goes_to(&[1]);
     rig.focus_app();
     rig.does(move |cx| cx.set_setting::<FollowCaret>(follows, &Pressed::fixture()))
@@ -160,15 +161,12 @@ fn after_a_caret_key(follows: bool) -> &'static str {
     );
     let steps = vec![caret(), line("alpha")];
     assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
+        rig.answer(APP, super::answered(steps)),
         ["keys held 1", "ask 40 WaitForCaret Caret ReadText"]
     );
     let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
     let steps = vec![moved, caret(), line("beta")];
-    assert_eq!(
-        rig.answer(APP, Outcome::Result(Results { steps })),
-        ["say beta"]
-    );
+    assert_eq!(rig.answer(APP, super::answered(steps)), ["say beta"]);
     assert!(rig.idle());
     review(&mut rig)
 }

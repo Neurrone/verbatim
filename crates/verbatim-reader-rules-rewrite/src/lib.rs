@@ -34,8 +34,12 @@ pub mod outbox;
 pub mod platform;
 pub mod reader;
 pub mod registration;
+#[cfg(feature = "rig")]
+pub mod rig;
 pub mod role;
 pub mod run;
+#[cfg(test)]
+mod scripted;
 mod text;
 pub mod values;
 pub mod worker;

@@ -733,6 +733,19 @@ The rig keeps each peer's side of the protocol in `verbatim-model`'s
 `fixtures::Side`, so a batch naming an id the peer has released fails
 whichever test sent it.
 
+The rig fails a test at its end on anything it did not check: a decision
+Core logged that the test never took with `Rig::decided`, an outpost's
+ending never taken with `Rig::ended`, a defect the test expected that never
+came, and a message the side refused, or let through, against whether the
+test called `Rig::late`. A test starts from `Rig::with` or
+`Rig::listening_with`, with the outposts it names up. Its inputs are built
+once each beside the rig: a tell (`element`, `focus_tell`), a process run
+(`run`), a control read in its property set (`control_of`, `has`, which fail
+on a value the set does not read), a walk's answer (`walk`) and a batch's
+step answers (`answered`). A test of a job that runs after a focus starts
+from `Rig::focus_app`, a committed focus without the focus job's reads; a test
+of the focus job itself starts from `first` or `gains`.
+
 The rig addresses an application's outpost by `AppOutpost`, an outpost with
 a program by its program's run, public under the `sim` feature so that a
 doctest shows its misuse does not compile. What only such an outpost takes or

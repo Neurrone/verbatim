@@ -1,0 +1,145 @@
+use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::System::Variant::{
+    InitVariantFromDoubleArray, InitVariantFromInt32Array, VARIANT,
+};
+use windows::Win32::UI::Accessibility::{
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT, UiaGetReservedMixedAttributeValue,
+    UiaGetReservedNotSupportedValue,
+};
+use windows::core::{BSTR, HRESULT, IUnknown, Interface};
+
+use super::*;
+
+fn not_supported() -> VARIANT {
+    // SAFETY: a local call that returns UIA's process-wide sentinel.
+    VARIANT::from(unsafe { UiaGetReservedNotSupportedValue() }.expect("UIA's sentinel"))
+}
+
+fn mixed() -> VARIANT {
+    // SAFETY: as above.
+    VARIANT::from(unsafe { UiaGetReservedMixedAttributeValue() }.expect("UIA's sentinel"))
+}
+
+fn text(text: &str) -> VARIANT {
+    VARIANT::from(BSTR::from(text))
+}
+
+fn integers(values: &[i32]) -> VARIANT {
+    // SAFETY: the call copies the slice into a new array the variant owns.
+    unsafe { InitVariantFromInt32Array(values) }.expect("an array")
+}
+
+fn doubles(values: &[f64]) -> VARIANT {
+    // SAFETY: as above.
+    unsafe { InitVariantFromDoubleArray(values) }.expect("an array")
+}
+
+fn failure(code: HRESULT) -> windows::core::Error {
+    windows::core::Error::from(code)
+}
+
+#[test]
+fn a_variant_is_parsed_as_what_it_holds() {
+    assert_eq!(Variant::of(&VARIANT::default()), Variant::Empty);
+    assert_eq!(Variant::of(&VARIANT::from(true)), Variant::Bool(true));
+    assert_eq!(Variant::of(&VARIANT::from(false)), Variant::Bool(false));
+    assert_eq!(Variant::of(&VARIANT::from(-3i32)), Variant::I4(-3));
+    assert_eq!(Variant::of(&VARIANT::from(1.5f64)), Variant::R8(1.5));
+    assert_eq!(Variant::of(&text("a b")), Variant::Text("a b".to_owned()));
+    assert_eq!(Variant::of(&text("")), Variant::Text(String::new()));
+    assert_eq!(Variant::of(&integers(&[1, 2])), Variant::I4s(vec![1, 2]));
+    assert_eq!(Variant::of(&integers(&[])), Variant::I4s(Vec::new()));
+    assert_eq!(
+        Variant::of(&doubles(&[0.5, 2.0])),
+        Variant::R8s(vec![0.5, 2.0])
+    );
+    assert_eq!(Variant::of(&not_supported()), Variant::NotSupported);
+    assert_eq!(Variant::of(&mixed()), Variant::Mixed);
+    // A 16-bit integer is no type UI Automation answers with.
+    assert_eq!(Variant::of(&VARIANT::from(4i16)), Variant::Other(2));
+}
+
+#[test]
+fn an_object_that_is_no_sentinel_is_parsed_as_itself() {
+    let uia = crate::Uia::new().expect("a client");
+    let object: IUnknown = uia.client().cast().expect("an object");
+    assert_eq!(
+        Variant::of(&VARIANT::from(object.clone())),
+        Variant::Unknown(object)
+    );
+}
+
+#[test]
+fn text_is_read_from_text_and_numbers_and_is_none_when_empty() {
+    assert_eq!(variant_string(&text("a")).as_deref(), Some("a"));
+    assert_eq!(variant_string(&VARIANT::from(42i32)).as_deref(), Some("42"));
+    assert_eq!(variant_string(&text("")), None);
+    assert_eq!(variant_string(&VARIANT::default()), None);
+}
+
+#[test]
+fn each_scalar_reader_answers_only_its_own_type() {
+    assert_eq!(variant_i32(&VARIANT::from(7i32)), Some(7));
+    assert_eq!(variant_i32(&text("x")), None);
+    assert_eq!(variant_optional_bool(&VARIANT::from(true)), Some(true));
+    assert_eq!(variant_optional_bool(&VARIANT::from(1i32)), None);
+    assert_eq!(variant_optional_bool(&not_supported()), None);
+    assert_eq!(variant_f64(&VARIANT::from(0.25f64)), Some(0.25));
+    assert_eq!(variant_f64(&VARIANT::from(1i32)), None);
+    assert!(variant_bool(&VARIANT::from(true)));
+    assert!(!variant_bool(&VARIANT::from(false)));
+    // Absent or unsupported reads as not set.
+    assert!(!variant_bool(&VARIANT::default()));
+    assert!(!variant_bool(&not_supported()));
+}
+
+#[test]
+fn integers_are_read_from_an_array_or_a_single_one() {
+    assert_eq!(variant_i32_array(&integers(&[3, 4])), Some(vec![3, 4]));
+    assert_eq!(variant_i32_array(&VARIANT::from(3i32)), Some(vec![3]));
+    assert_eq!(variant_i32_array(&doubles(&[3.0])), None);
+    assert_eq!(variant_i32_array(&not_supported()), None);
+    assert_eq!(variant_i32_array(&mixed()), None);
+}
+
+#[test]
+fn each_sentinel_is_told_from_the_other_and_from_values() {
+    assert!(is_not_supported(&not_supported()));
+    assert!(!is_not_supported(&mixed()));
+    assert!(!is_not_supported(&VARIANT::default()));
+    assert!(is_mixed(&mixed()));
+    assert!(!is_mixed(&not_supported()));
+    assert!(!is_mixed(&VARIANT::from(1i32)));
+}
+
+#[test]
+fn a_variant_with_no_element_has_none() {
+    assert!(variant_element(&VARIANT::default()).is_none());
+    assert!(variant_element(&not_supported()).is_none());
+    assert!(variant_element(&VARIANT::from(1i32)).is_none());
+    assert_eq!(variant_element_count(&VARIANT::default()), 0);
+    assert_eq!(variant_element_count(&not_supported()), 0);
+}
+
+#[test]
+fn a_gone_element_is_told_by_its_failure_and_a_timeout_is_not_gone() {
+    let gone = [
+        HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed()),
+        RPC_E_DISCONNECTED,
+        CO_E_OBJNOTCONNECTED,
+        RPC_E_SERVER_DIED,
+        RPC_E_SERVER_DIED_DNE,
+        RPC_S_SERVER_UNAVAILABLE,
+        RPC_S_CALL_FAILED,
+        RPC_S_CALL_FAILED_DNE,
+    ];
+    for code in gone {
+        assert!(element_is_gone(&failure(code)), "{code:?}");
+        assert!(!timed_out(&failure(code)), "{code:?}");
+    }
+    let timeout = failure(HRESULT(UIA_E_TIMEOUT.cast_signed()));
+    assert!(timed_out(&timeout));
+    assert!(!element_is_gone(&timeout));
+    assert!(!element_is_gone(&failure(E_FAIL)));
+    assert!(!timed_out(&failure(E_FAIL)));
+}

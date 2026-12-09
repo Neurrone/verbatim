@@ -13,7 +13,7 @@ use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::mockapp;
 use verbatim_scenario::scenario::{Action, Evidence, Fixture, Keys, Step, Text};
-use verbatim_scenario::speech::{self, Both, Expected, Line, Steps, listed};
+use verbatim_scenario::speech::{self, Both, Expected, Line, OPENING, Steps, listed};
 
 use crate::artifacts;
 use crate::registry::ScenarioState;
@@ -344,18 +344,32 @@ impl Live {
             None
         };
         scenario.speech().collect_only();
+        // Each fixture's opening is waited for by the line that says it is
+        // open; everything said on the way is the opening's speech, held
+        // whole to the snapshot as a step is.
+        let mut opening = Vec::new();
         let windows = open(found, scenario, &mut |scenario, text| {
-            while !says(&scenario.speech().take_next(STEP_TIMEOUT).text, text) {}
-            scenario.take_until_idle();
-            Ok(())
+            loop {
+                opening.extend(scenario.speech().take_collected());
+                let said = scenario.speech().take_next(STEP_TIMEOUT);
+                let open = says(&said.text, text);
+                opening.push(said);
+                if open {
+                    opening.extend(scenario.take_until_idle());
+                    return Ok(());
+                }
+            }
         })?;
-        Ok(Self {
+        let mut live = Self {
             found,
             windows,
             snapshot,
             worlds: vec![0, 1],
             said: Vec::new(),
-        })
+        };
+        live.hear(OPENING, opening, scenario)
+            .map_err(|problem| io::Error::other(format!("{OPENING}: {problem}")))?;
+        Ok(live)
     }
 
     /// Walks the steps, holding each one's speech to the snapshot.
@@ -404,13 +418,7 @@ impl Live {
         };
         while let Some(expected) = expected {
             let lines: Vec<Line> = heard.iter().map(|said| line(said, None)).collect();
-            let worlds = self.worlds.iter();
-            let left: Vec<usize> = worlds
-                .filter_map(|world| left(&expected[*world], &lines))
-                .collect();
-            // Once some world's speech is whole, what follows comes with the
-            // idle report.
-            if left.is_empty() || left.contains(&0) {
+            if !more_to_come(&self.worlds, expected, &lines) {
                 break;
             }
             heard.push(scenario.speech().take_next(STEP_TIMEOUT));
@@ -422,20 +430,7 @@ impl Live {
             let ending = ending.ok_or_else(|| format!("{:?} did not end", said.text))?;
             lines.push(line(said, Some(&ending)));
         }
-        let mut problem = None;
-        if let Some(expected) = expected {
-            let mut differs = format!("Verbatim said\n{}", listed(&lines));
-            for world in &self.worlds {
-                let snapshot = listed(&expected[*world]);
-                let _ = write!(
-                    differs,
-                    "and its snapshot on world {} is\n{snapshot}",
-                    world + 1
-                );
-            }
-            self.worlds.retain(|world| expected[*world] == lines);
-            problem = self.worlds.is_empty().then_some(differs);
-        }
+        let problem = expected.and_then(|expected| kept_worlds(&mut self.worlds, expected, &lines));
         let expected = Expected {
             speech: Both([lines.clone(), lines]),
             differs: None,
@@ -448,6 +443,38 @@ impl Live {
             .map_err(|error| format!("{SAID}: {error}"))?;
         problem.map_or(Ok(()), Err)
     }
+}
+
+/// Whether more of a step's speech is to come after `lines`: some world
+/// still met has its snapshot's start in them and more left, and none is
+/// whole, since once one is whole what follows comes with the idle report.
+fn more_to_come(worlds: &[usize], expected: &[Vec<Line>; 2], lines: &[Line]) -> bool {
+    let left: Vec<usize> = worlds
+        .iter()
+        .filter_map(|world| left(&expected[*world], lines))
+        .collect();
+    !left.is_empty() && !left.contains(&0)
+}
+
+/// Holds a step's whole `lines` to the snapshot of the `worlds` the steps
+/// before it met, keeping the worlds whose snapshot they are; the
+/// difference, when none is left.
+fn kept_worlds(
+    worlds: &mut Vec<usize>,
+    expected: &[Vec<Line>; 2],
+    lines: &[Line],
+) -> Option<String> {
+    let mut differs = format!("Verbatim said\n{}", listed(lines));
+    for world in worlds.iter() {
+        let snapshot = listed(&expected[*world]);
+        let _ = write!(
+            differs,
+            "and its snapshot on world {} is\n{snapshot}",
+            world + 1
+        );
+    }
+    worlds.retain(|world| expected[*world] == lines);
+    worlds.is_empty().then_some(differs)
 }
 
 /// How many of `expected`'s lines are left to say after `lines`, however
@@ -485,6 +512,36 @@ mod tests {
         // An utterance still playing has no ending to judge.
         assert_eq!(left(&expected, &[say("a"), say("b")]), Some(0));
         assert_eq!(left(&expected, &[say("a"), say("b"), say("c")]), None);
+    }
+
+    #[test]
+    fn a_step_waits_while_a_world_still_met_has_more_and_none_is_whole() {
+        let say = |text: &str| Line::Say(text.to_owned());
+        let expected = [vec![say("a"), say("b")], vec![say("a")]];
+        // World 2 is whole at "a": the rest comes with the idle report.
+        assert!(!more_to_come(&[0, 1], &expected, &[say("a")]));
+        // World 2 no longer met, world 1 has "b" to come.
+        assert!(more_to_come(&[0], &expected, &[say("a")]));
+        assert!(!more_to_come(&[0], &expected, &[say("a"), say("b")]));
+        // Speech that is no world's start waits for nothing more.
+        assert!(!more_to_come(&[0, 1], &expected, &[say("c")]));
+    }
+
+    #[test]
+    fn a_step_keeps_the_worlds_whose_snapshot_it_said_whole() {
+        let say = |text: &str| Line::Say(text.to_owned());
+        let expected = [vec![say("a"), say("b")], vec![say("a")]];
+        let mut worlds = vec![0, 1];
+        assert_eq!(kept_worlds(&mut worlds, &expected, &[say("a")]), None);
+        assert_eq!(worlds, [1]);
+        // A step's speech that is no world's fails, naming every world
+        // still met.
+        let problem = kept_worlds(&mut worlds, &expected, &[say("c")]);
+        assert_eq!(
+            problem.as_deref(),
+            Some("Verbatim said\n  say c\nand its snapshot on world 2 is\n  say a\n")
+        );
+        assert_eq!(worlds, [0usize; 0]);
     }
 
     #[test]

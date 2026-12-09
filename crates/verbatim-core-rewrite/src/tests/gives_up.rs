@@ -3,7 +3,7 @@
 use crate::commands::Pressed;
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, StepRefusal, Waited};
+use verbatim_model::peer::batch::{Done, Missing, StepOutcome, StepRefusal, Waited};
 use verbatim_model::peer::{AbortedBy, Outcome, StepFailed, Unanswered};
 
 use super::{
@@ -13,9 +13,7 @@ use super::{
 use crate::machinery::keys::RELEASE_AFTER;
 use crate::machinery::reducer::CHECK;
 use crate::probe::Job;
-use crate::{
-    Clipboard, Cx, Decision, GaveUp, Input, KeyEffect, Peer, WaitPoint, WorkDone, WorkFailed,
-};
+use crate::{Clipboard, Cx, Decision, GaveUp, Input, KeyEffect, Peer, WorkDone, WorkFailed};
 
 /// Waits in every way there is, and gives up if any wait has no answer.
 async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
@@ -46,9 +44,7 @@ enum On {
 
 /// A rig whose job [`waits`] has a held key and has come to its wait for `on`.
 fn waiting(on: On) -> Rig {
-    let mut rig = Rig::new();
-    rig.listening();
-    rig.up(APP);
+    let mut rig = Rig::listening_with(&[APP]);
     rig.goes_to(&[1]);
     rig.focus_app();
     assert_eq!(caret_key(&mut rig, waits), ["ask 40 Activate"]);
@@ -71,7 +67,7 @@ fn waiting(on: On) -> Rig {
 #[track_caller]
 fn step(rig: &mut Rig, outcome: StepOutcome) -> Did {
     let steps = vec![outcome];
-    rig.answer(APP, Outcome::Result(Results { steps }))
+    rig.answer(APP, super::answered(steps))
 }
 
 #[track_caller]
@@ -163,7 +159,7 @@ const UNANSWERED: [(Fails, End, Said); 14] = [
         Fails::Request(Unanswered::Malformed),
         |rig| {
             let steps = Vec::new();
-            rig.answer(APP, Outcome::Result(Results { steps }))
+            rig.answer(APP, super::answered(steps))
         },
         NEXT,
     ),
@@ -270,33 +266,6 @@ fn focus_gone(rig: &mut Rig) -> Did {
     rig.answer(Peer::Listener, Outcome::NotThere)
 }
 
-/// Why each job but the focus job gave up, and where it last waited.
-fn gave_up(rig: &Rig) -> Vec<(&'static str, Option<WaitPoint>, GaveUp)> {
-    let decisions = rig.decisions.iter();
-    let gave_up = decisions.filter_map(|decision| match decision {
-        Decision::GaveUp(job, at, why) if *job != "focus" => Some((*job, *at, *why)),
-        Decision::Late(_)
-        | Decision::Malformed(..)
-        | Decision::Untaken(_)
-        | Decision::Replaced(_)
-        | Decision::WatchEnded(..)
-        | Decision::Aborted(..)
-        | Decision::Left(_)
-        | Decision::GaveUp(..)
-        | Decision::NotFocused(_)
-        | Decision::Ended(..)
-        | Decision::Exited(..)
-        | Decision::ManyHeld(..)
-        | Decision::Entry { .. }
-        | Decision::Runs { .. }
-        | Decision::Unmade { .. }
-        | Decision::Refocused(_)
-        | Decision::Unusable(_)
-        | Decision::Defect(_) => None,
-    });
-    gave_up.collect()
-}
-
 /// A call's endings, each with what the job gives up for.
 type Endings = Vec<(GaveUp, End, Said)>;
 
@@ -326,18 +295,50 @@ fn endings() -> [(On, On, Endings); 5] {
     ]
 }
 
+/// What an ending logs before and after its job gives up, by the place of
+/// its group in `endings` and its place in the group: a request the user
+/// left, answered malformed or whose reader ended, and a caret watch a
+/// command or focus aborted, whose focus job then gives up too.
+fn logged(group: usize, place: usize) -> (&'static [&'static str], &'static [&'static str]) {
+    const READER_ENDED: &[&str] = &["ended 40 6", "watch 9 ended Unanswered(ReaderEnded)"];
+    const EXITED: &[&str] = &["exited 6 Deliberate(PipeClosed)"];
+    const FOCUS_GONE: &[&str] = &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"];
+    match (group, place) {
+        (0, 5) => (&["left 10"], &[]),
+        (1, 5) => (&["left 12"], &[]),
+        (4, 3) => (&["left 13"], &[]),
+        (0 | 1, 6) => (&["malformed 6 Some(Kind)"], &[]),
+        (0 | 1, 11) => (&["malformed 6 Some(StepCount)"], &[]),
+        (0 | 1, 12) => (READER_ENDED, EXITED),
+        (2 | 3, 0) => (&["aborted 12 by Command"], &[]),
+        (2 | 3, 1) => (&["aborted 12 by Focus"], FOCUS_GONE),
+        _ => (&[], &[]),
+    }
+}
+
 /// A question's job releases its key as it gives up; the others sent it
 /// before their wait, or their ending releases it.
 #[test]
 fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
-    for (from, at, endings) in endings() {
+    for (group, (from, at, endings)) in endings().into_iter().enumerate() {
         let at = waiting(at).reducer.dump().front();
         for (place, (why, end, did)) in endings.iter().enumerate() {
             let label = format!("{from:?}, ending {place}, {why:?}");
             let mut rig = waiting(from);
             let ended = end(&mut rig);
             let next = ended.and(rig.step(Input::Probe(says("next"))));
-            assert_eq!(gave_up(&rig), [("probe", at, *why)], "{label}");
+            let gave_up = super::lines(&[Decision::GaveUp("probe", at, *why)]);
+            let (before, after) = logged(group, place);
+            let logged = [before, &[gave_up[0].as_str()], after].concat();
+            // The outpost whose reader ended is logged as ended once it exits.
+            let exited = after == ["exited 6 Deliberate(PipeClosed)"];
+            let ended: &[&str] = if exited {
+                &["40 Deliberate(PipeClosed)"]
+            } else {
+                &[]
+            };
+            assert_eq!(rig.decided(), logged, "{label}");
+            assert_eq!(rig.ended(), ended, "{label}");
             let passed = next.and(rig.pass(RELEASE_AFTER));
             let released = (from == On::Question).then_some("keys held 1");
             let did: Vec<_> = released.into_iter().chain(did.iter().copied()).collect();
@@ -352,7 +353,7 @@ fn a_job_whose_waits_are_all_answered_goes_on() {
     let mut rig = waiting(On::Work);
     let worked = worked(&mut rig, Some(WorkDone::Read(None)));
     assert_eq!(worked, ["say went on"]);
-    assert_eq!(gave_up(&rig), []);
+    assert_eq!(rig.decided(), [""; 0]);
 }
 
 #[test]
@@ -360,7 +361,10 @@ fn a_job_that_never_waited_gives_up_at_no_place() {
     let mut rig = Rig::new();
     let failed = GaveUp::from(StepFailed::Failed);
     rig.probe(move |_cx| async move { Err(failed) }).nothing();
-    assert_eq!(gave_up(&rig), [("probe", None, failed)]);
+    assert_eq!(
+        rig.decided(),
+        super::lines(&[Decision::GaveUp("probe", None, failed)])
+    );
 }
 
 /// What becomes of the key before its job sends it.
@@ -409,9 +413,7 @@ async fn sends(mut cx: Cx) -> Result<(), GaveUp> {
 #[test]
 fn sending_a_key_fails_only_when_it_will_never_be_sent() {
     for key in KEYS {
-        let mut rig = Rig::new();
-        rig.up(APP);
-        rig.up(OTHER);
+        let mut rig = Rig::with(&[APP, OTHER]);
         assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
         pressed(&mut rig, key, sends).nothing();
         let late: &[&str] = match key {
@@ -427,10 +429,13 @@ fn sending_a_key_fails_only_when_it_will_never_be_sent() {
         assert_eq!(rig.answer(OTHER, activated()), did, "{key:?}");
         if key == Key::Dropped {
             let why = GaveUp::from(crate::NeverSent);
-            assert_eq!(gave_up(&rig), [("probe", None, why)]);
+            assert_eq!(
+                rig.decided(),
+                super::lines(&[Decision::GaveUp("probe", None, why)])
+            );
         } else {
             assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"], "{key:?}");
-            assert_eq!(gave_up(&rig), []);
+            assert_eq!(rig.decided(), [""; 0]);
         }
         assert!(rig.idle());
     }
@@ -442,9 +447,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
     for key in KEYS {
         for (command, focus) in [(false, false), (true, false), (false, true), (true, true)] {
             let label = format!("{key:?}, command {command}, focus {focus}");
-            let mut rig = Rig::new();
-            rig.listening();
-            rig.up(APP);
+            let mut rig = Rig::listening_with(&[APP]);
             rig.focus_app();
             assert_eq!(pressed(&mut rig, key, watches), ["ask 40 Caret"]);
             if focus {
@@ -476,6 +479,18 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
                 did.push("say command");
             }
             assert_eq!(took, did, "{label}");
+            // A held key's watch is aborted, by the command when there is
+            // one, as the command is taken before the queued focus job; that
+            // job gives up on the gone element.
+            let aborted = match (key, command, focus) {
+                (Key::Held, true, _) => Some("aborted 11 by Command"),
+                (Key::Held, false, true) => Some("aborted 11 by Focus"),
+                _ => None,
+            };
+            let gave_up =
+                focus.then_some("gave up focus after waiting: GaveUp(Unanswered(NotThere))");
+            let logged: Vec<_> = aborted.into_iter().chain(gave_up).collect();
+            assert_eq!(rig.decided(), logged, "{label}");
         }
     }
 }

@@ -76,6 +76,38 @@ pub struct KeyEvent {
     pub pressed: bool,
 }
 
+#[cfg(any(test, feature = "fixtures"))]
+impl KeyEvent {
+    /// Key `vk` pressed or released by the user, with scan code 0, which
+    /// Windows reports for a key injected with none, and which no rule of
+    /// the machine reads.
+    #[must_use]
+    pub const fn new(vk: u16, extended: bool, pressed: bool) -> Self {
+        Self {
+            vk,
+            scan_code: 0,
+            extended,
+            injected: false,
+            pressed,
+        }
+    }
+
+    /// The same, with the scan code `scan_code`.
+    #[must_use]
+    pub const fn scanned(self, scan_code: u32) -> Self {
+        Self { scan_code, ..self }
+    }
+
+    /// The same, injected (`SendInput`).
+    #[must_use]
+    pub const fn injected(self) -> Self {
+        Self {
+            injected: true,
+            ..self
+        }
+    }
+}
+
 /// What the hook tells Windows to do with a key transition.
 ///
 /// Swallowed keys never reach the focused application or the rest of the
