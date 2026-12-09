@@ -97,7 +97,7 @@ Elsewhere, and not repeated here:
 
 ### Replaced tools
 
-One recorder in the readers, at two levels (the trace and world capture), replaces the flight recorder and the separate event recorder tool, whose hooks it reuses (Dickson, 2026-11-28). Each scenario's live NVDA run replaces `cargo xtask nvda compare`, and scenarios found in feature folders replace the central scenario registry (Dickson, 2026-12-03). The skeleton phase lists every replaced tool, crate and command with when it goes ([skeleton](../../roadmap/skeleton.md), "Replaced and removed").
+One recorder in the readers, at two levels (the trace and world capture), replaces the flight recorder; the separate event recorder tool is kept, to record applications with no screen reader running (Dickson, 2026-12-09). Each scenario's live NVDA run replaces `cargo xtask nvda compare`, and scenarios found in feature folders replace the central scenario registry (Dickson, 2026-12-03). The skeleton phase lists every replaced tool, crate and command with when it goes ([skeleton](../../roadmap/skeleton.md), "Replaced and removed").
 
 ## Terms
 
@@ -678,7 +678,7 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
 - Switched on when wanted, and in every scenario's live run. The outposts and the listener then record, with each of Verbatim's reads, the application's answers, and the events they hear, so that a world answers what Verbatim asked in that run.
 - It covers as much as possible, up to and including the Windows API calls Verbatim makes and their answers where that is feasible, so that a bug such as a COM threading bug can be debugged from the replay without making it happen again (Dickson, 2026-12-09).
 - The scenario's steps (key presses, typed text, UI Automation's invoke, launching and closing) are driven as the end-to-end harness drives them.
-- It reuses `verbatim-event-record`'s MSAA and UI Automation hooks and JSON Lines writer, moved into the readers; that tool's command line becomes this recorder's (Dickson, 2026-11-28). Whether the `verbatim-capture` crate is deleted or reused is decided when this recording is built (Dickson, 2026-12-09).
+- It records the readers' own WinEvent hook and UI Automation registrations; `verbatim-event-record` stays a separate tool for recording with no screen reader running (Dickson, 2026-12-09). Whether the `verbatim-capture` crate is deleted or reused is decided when this recording is built (Dickson, 2026-12-09).
 - It writes raw calls and raw variants, with Verbatim's parse applied only at replay, so a platform-layer misreading (such as a missing property read as false, 9e517cad) is caught in replay rather than baked into the world.
 - Its cost per event inside a real application is measured at the worst case, a terminal flood and a busy web page, before it stays on in live runs.
 - A world answers only what was recorded. Every other read is a miss: logged and never defaulted. "None" is itself a recorded fact: a list of children, relations or attributes is recorded with whether it is complete, and a read of a list not recorded complete is a miss, never an empty answer, since a hand-built world that answered missing children as none gave the Run dialog a wrong description with no miss reported.

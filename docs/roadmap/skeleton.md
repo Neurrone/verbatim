@@ -203,7 +203,7 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] `crates/verbatim-listener` and `crates/verbatim-listener-logic`: replaced by the listener's reducer and executor; deleted in the deletion's order.
 - [ ] `crates/verbatim-supervisor`: replaced by Core's shell launching, holding and ending its children; deleted in the deletion's order.
 - [ ] `crates/verbatim-app`'s idle query (`crates/verbatim-app/src/idle.rs`), flight dump (`crates/verbatim-app/src/flight_dump.rs`) and the decisions in `main.rs`: replaced by the `Barrier` step, the trace's dump and the shells over the new reducers; rewritten with the shells.
-- [ ] `crates/verbatim-event-record`: its hooks and writer move into the readers' one recorder (Dickson, 2026-12-03); the crate is deleted once Verbatim's world capture records the prototype's worlds.
+- [ ] `crates/verbatim-event-record`: kept as a standalone tool that records what applications send with no screen reader running, a reference independent of Verbatim's own hooks (Dickson, 2026-12-09); `verbatim-capture`'s hook code it uses moves into it when that crate is deleted.
 - [ ] The flight recorder (`crates/verbatim-core/src/flight_recorder.rs`): replaced by the trace; deleted with Core.
 - [ ] `cargo xtask nvda compare`: superseded by each scenario's live NVDA run; deleted once the scenario format runs NVDA for its reference.
 - [ ] No end-to-end scenario, local-only or not, is deleted as scenarios move to the new format without Dickson's explicit approval, each proposed deletion naming what still covers it, and never the only end-to-end test of a feature or a protected scenario (the quit scenarios, `controlled_list_selections`) (Dickson, 2026-11-21).
@@ -233,7 +233,6 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/dev/src/reference/crates/verbatim-listener.md` and `verbatim-listener-logic.md`: deleted with their crates; the listener's new reducer gets its own guide.
 - [ ] `books/dev/src/reference/crates/verbatim-supervisor.md`: deleted with `crates/verbatim-supervisor`.
 - [ ] `books/dev/src/reference/crates/verbatim-reader-rules.md`: deleted with `crates/verbatim-reader-rules`.
-- [ ] `books/dev/src/reference/crates/verbatim-event-record.md`: replaced by world capture's guide when the crate is deleted.
 - [ ] `books/dev/src/reference/crates/verbatim-app.md`: rewritten with the shells over the new reducers.
 - [ ] `books/dev/src/reference/crates/verbatim-model.md`: rewritten with the shared step list and its typed answers.
 - [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech reducer replaces the priority lanes and shared locks.
