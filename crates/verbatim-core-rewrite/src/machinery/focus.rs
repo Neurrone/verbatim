@@ -790,8 +790,8 @@ impl Focus {
     }
 
     /// The detached focus becomes live as the commit `generation`, reached
-    /// by `reach`; its ancestors keep no node, its review position starts
-    /// unset and it has no late results, as after a detach.
+    /// by `reach`; its ancestors keep no node and it has no late results,
+    /// as after a detach.
     fn reattach(&mut self, generation: FocusGeneration, reach: Reach) {
         let Now::Detached(detached) = std::mem::replace(&mut self.now, Now::Starting) else {
             return;
@@ -1129,8 +1129,8 @@ struct Lent {
 }
 
 impl Shared {
-    /// Commits the focus, `found` as a node or not, with its watch and no
-    /// review position, naming each entry's program as its answer read it;
+    /// Commits the focus, `found` as a node or not, with its watch, naming
+    /// each entry's program as its answer read it;
     /// detached once committed when the reader asked for its node ended.
     fn commit_focus(
         &mut self,
@@ -1318,6 +1318,11 @@ impl FocusNode {
     /// The number of its commit.
     pub(super) const fn generation(&self) -> FocusGeneration {
         self.of
+    }
+
+    /// Its node, for the navigator's record.
+    pub(super) const fn node(&self) -> &IdRef<Node> {
+        &self.node
     }
 
     /// Its node, for a test that watches it beside the focus's own watch.

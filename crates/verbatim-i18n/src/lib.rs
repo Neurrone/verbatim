@@ -645,14 +645,14 @@ pub fn phrase_text(phrase: &verbatim_model::Phrase) -> String {
 /// Python's `{:.1f}` rounds, half to even on the exact value.
 fn object_edges(object: [i32; 4], desktop: [i32; 4]) -> String {
     let [left, top, width, height] = object.map(f64::from);
-    let [desk_left, desk_top, desk_width, desk_height] = desktop.map(f64::from);
+    let [screen_x, screen_y, screen_width, screen_height] = desktop.map(f64::from);
     let percent = |part: f64, whole: f64| format!("{:.1}", part / whole * 100.0);
     crate::t!(
         "phrase-object-edges",
-        left = percent(left - desk_left, desk_width),
-        top = percent(top - desk_top, desk_height),
-        width = percent(width, desk_width),
-        height = percent(height, desk_height)
+        left = percent(left - screen_x, screen_width),
+        top = percent(top - screen_y, screen_height),
+        width = percent(width, screen_width),
+        height = percent(height, screen_height)
     )
 }
 

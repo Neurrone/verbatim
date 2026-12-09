@@ -7,6 +7,7 @@ pub mod announcement;
 pub mod behaviours;
 pub mod editable_text;
 pub mod events;
+pub mod navigator;
 #[cfg(any(test, feature = "sim"))]
 pub mod probe;
 pub mod say_all;
@@ -102,6 +103,8 @@ pub enum Job {
     Commands(commands::Job),
     /// An edit field's.
     EditableText(editable_text::Job),
+    /// The navigator object's.
+    Navigator(navigator::Job),
 }
 
 impl Job {
@@ -110,6 +113,7 @@ impl Job {
     pub(crate) const fn command(&self) -> Option<CommandName> {
         match self {
             Self::EditableText(job) => Some(job.pressed().command()),
+            Self::Navigator(job) => Some(job.pressed().command()),
             #[cfg(any(test, feature = "sim"))]
             Self::Probe(job) => match job.pressed() {
                 Some(pressed) => Some(pressed.command()),
@@ -130,6 +134,8 @@ impl Job {
 pub enum CommandName {
     /// An edit field's.
     EditableText(editable_text::Script),
+    /// The navigator object's.
+    Navigator(navigator::Script),
     /// A test's or a replay's.
     #[cfg(any(test, feature = "sim"))]
     Probe(u8),
@@ -137,7 +143,7 @@ pub enum CommandName {
 
 /// Every feature's commands, in the order they are found within a layer:
 /// the first in the source that applies wins.
-pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS];
+pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS, navigator::COMMANDS];
 
 /// The features' records.
 #[derive(Debug, Default)]
@@ -207,5 +213,6 @@ entries!(
     #[cfg(any(test, feature = "sim"))]
     Probe,
     Commands,
-    EditableText
+    EditableText,
+    Navigator
 );

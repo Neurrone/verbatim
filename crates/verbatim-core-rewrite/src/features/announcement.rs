@@ -10,6 +10,7 @@ use verbatim_model::{Role, StateSet};
 use crate::features::FocusRead;
 use crate::features::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 use crate::machinery::cx::Cx;
+use crate::machinery::focus::FocusHandle;
 use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::On;
 
@@ -22,6 +23,8 @@ pub enum Reason {
     Focus,
     /// A property of it changed.
     Change,
+    /// The user asked for it: NVDA's `QUERY`.
+    Query,
 }
 
 /// What an event presents a control as: what was read of it, with what
@@ -265,6 +268,31 @@ pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: 
     cache(cx, on, presented, reason, said);
 }
 
+/// Speaks `presented` of an object a navigator command reached, for
+/// `reason`, caching nothing: NVDA's `speakObject` of a new instance, whose
+/// cache starts empty (`speech/speech.py` 770 to 773). `focus` is the
+/// committed focus when the object is it, whose speech for `Reason::Focus`
+/// the next commit drops as stale (826 to 830).
+pub fn speak_object(
+    cx: &mut Cx,
+    focus: Option<&FocusHandle>,
+    presented: &Presented,
+    reason: Reason,
+) {
+    let speech = object_speech(presented, reason);
+    match (reason, focus) {
+        (Reason::Focus, Some(focus)) => cx.say_about(focus, speech),
+        (Reason::Focus | Reason::Change | Reason::Query, _) => cx.say(speech),
+    }
+}
+
+/// What is said of `presented` for `reason`.
+// TODO(port): `getPropertiesSpeech` with the properties each reason allows
+// (`speech/speech.py` 937 to 1022); until then nothing.
+fn object_speech(_presented: &Presented, _reason: Reason) -> Speech {
+    Speech::from(Vec::<Span>::new())
+}
+
 /// Says `speech` of `on`: the focus's announcement for `Reason::Focus` as
 /// speech the next commit drops as stale once it is no longer current, NVDA's
 /// `FocusLossCancellableSpeechCommand` (`speech/speech.py` 826 to 830), and
@@ -273,7 +301,7 @@ pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: 
 fn utter(cx: &mut Cx, on: &On, reason: Reason, speech: Speech) {
     match (reason, on) {
         (Reason::Focus, On::Focus(focus)) => cx.say_about(focus, speech),
-        (Reason::Focus | Reason::Change, _) => cx.say(speech),
+        (Reason::Focus | Reason::Change | Reason::Query, _) => cx.say(speech),
     }
 }
 

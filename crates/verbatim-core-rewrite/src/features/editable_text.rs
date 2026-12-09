@@ -216,7 +216,7 @@ const fn read(subject: Subject, at: Point, unit: TextUnit) -> ReadText {
 /// `isBlank`): a character or a word of one character is spelt, and blank
 /// text is "blank".
 // TODO(port): `speakTextInfo`'s formatting and its other units.
-fn spoken(text: &str, unit: TextUnit) -> Span {
+pub(crate) fn spoken(text: &str, unit: TextUnit) -> Span {
     let one = if text.trim().is_empty() {
         text
     } else {

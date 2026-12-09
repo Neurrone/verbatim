@@ -75,6 +75,9 @@ const OPEN: &[(&str, &[&str])] = &[
     // review keys, which make and read it (Claude, 2026-12-06), and what a
     // navigator command finds passes to its job (Claude, 2026-12-09).
     ("navigator.rs", &["Review", "At"]),
+    // A simple walk's next question or end passes to the navigator
+    // command's job, which asks it (Claude, 2026-12-09).
+    ("navigator/simple.rs", &["Next"]),
     // An entry's verdict and the control an event is about pass between the
     // runner and the features' handlers (Claude, 2026-12-05).
     ("events.rs", &["Verdict", "Because", "Ended", "Outcome"]),

@@ -145,7 +145,7 @@ impl Navigation {
 
     /// To focus: the navigator is the committed focus, with `review`
     /// (`globalCommands.py` 1669 to 1676).
-    pub(crate) fn to_focus(&mut self, review: Review) {
+    pub(crate) fn back_to_focus(&mut self, review: Review) {
         self.now = Navigator::Focus { review };
     }
 
@@ -171,7 +171,12 @@ impl Navigation {
     /// `focus` holds the commit `of` with its node found, as NVDA's
     /// `handleCaretMove` returns for an object that is not the navigator
     /// (`review.py` 172 to 173); otherwise gives it back.
-    fn review_to(&mut self, focus: &Focus, of: FocusGeneration, review: Review) -> Result<(), Review> {
+    fn review_to(
+        &mut self,
+        focus: &Focus,
+        of: FocusGeneration,
+        review: Review,
+    ) -> Result<(), Review> {
         match &mut self.now {
             Navigator::Focus { review: held } if focus.found_is(of) => {
                 *held = review;
@@ -302,20 +307,24 @@ impl NavigatorObject {
         }
     }
 
-    /// Its node, for a test that names which answer it is.
-    #[cfg(test)]
-    pub(crate) const fn test_node(&self) -> &IdRef<Node> {
-        &self.node
+    /// The committed focus `focus` as an `IsOneOf`'s candidate, when it is
+    /// held by the reader that holds this object, which alone can compare
+    /// the two.
+    #[must_use]
+    pub fn candidates_beside(&self, focus: &FocusNode) -> Option<Candidates> {
+        let run = |node: &IdRef<Node>| node.object().map(Object::of);
+        let same = run(&self.node).is_some() && run(&self.node) == run(focus.node());
+        same.then(|| focus.candidates())
     }
 }
 
 impl FocusNode {
-    /// A question about the focus, as a navigator command asks it.
+    /// The focus as the navigator object a command asks about, without the
+    /// number of its commit, as say-all's [`FocusNode::keep`] keeps it.
     #[must_use]
-    pub fn navigator_plan(&self) -> NavigatorPlan {
-        NavigatorPlan {
+    pub fn navigator_object(&self) -> NavigatorObject {
+        NavigatorObject {
             node: self.node.clone(),
-            plan: Plan::new(),
         }
     }
 

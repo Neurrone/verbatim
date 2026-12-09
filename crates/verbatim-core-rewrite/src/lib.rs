@@ -787,7 +787,6 @@ pub use machinery::focus::{
     AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
     KeptNode, KeptPlan,
 };
-pub use machinery::navigator::{At, NavigatorObject, NavigatorPlan, Reached, Review};
 pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press};
 pub use machinery::kinds::Teller;
 #[cfg(any(test, feature = "sim"))]
@@ -795,6 +794,7 @@ pub use machinery::links::AppOutpost;
 pub use machinery::links::{
     ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
+pub use machinery::navigator::{At, NavigatorObject, NavigatorPlan, Reached, Review};
 pub use machinery::queue::{Entry, WaitPoint};
 pub use machinery::reducer::{
     Decision, Defect, Dump, Effect, InUse, Input, NotKept, PlanFault, Reducer, SpeechProgress,

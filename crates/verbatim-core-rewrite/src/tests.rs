@@ -13,6 +13,7 @@ mod gives_up;
 mod keys;
 mod kinds;
 mod msaa;
+mod navigator;
 mod peers;
 mod pool;
 mod programs;
@@ -1022,6 +1023,8 @@ fn text(speech: &Speech) -> String {
         .map(|segment| match &segment.content {
             SegmentContent::Text(text) => text.clone(),
             SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
+            SegmentContent::Message(message) => format!("{message:?}"),
+            SegmentContent::Character(character) => character.clone(),
             SegmentContent::Label(_)
             | SegmentContent::Value(_)
             | SegmentContent::Description(_)
@@ -1033,9 +1036,7 @@ fn text(speech: &Speech) -> String {
             | SegmentContent::Level(_)
             | SegmentContent::Row(_)
             | SegmentContent::Column(_)
-            | SegmentContent::Message(_)
             | SegmentContent::SpelledCapital(_)
-            | SegmentContent::Character(_)
             | SegmentContent::CharacterDescription(_)
             | SegmentContent::Mark(_)
             | SegmentContent::Format(_) => String::new(),

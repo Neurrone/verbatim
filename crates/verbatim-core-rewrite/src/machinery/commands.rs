@@ -423,6 +423,12 @@ impl Gate {
     };
 }
 
+/// The session's lock state now, as the gate reads it.
+#[must_use]
+pub const fn session_now() -> Session {
+    Gate::NOW.session
+}
+
 /// The session's lock state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Session {

@@ -58,12 +58,22 @@ enum Why {
     Work(WorkFailed),
     TooDeep,
     NoPlace(NoPlace),
+    Cut,
+    Unclassified,
 }
 
 impl GaveUp {
     /// A handler ran an event more deeply nested than any but a loop could
     /// (`machinery/events.rs`).
     pub(crate) const TOO_DEEP: Self = Self(Why::TooDeep);
+
+    /// A simple review walk visited its most objects
+    /// (`features/navigator/simple.rs`).
+    pub(crate) const CUT: Self = Self(Why::Cut);
+
+    /// A simple review walk's object could not be classified, as NVDA's
+    /// raised read ends its script (`features/navigator/simple.rs`).
+    pub(crate) const UNCLASSIFIED: Self = Self(Why::Unclassified);
 
     /// Why its plan named no step, when that is why it gave up: Core's own
     /// defect, logged as one.
@@ -75,7 +85,9 @@ impl GaveUp {
             | Why::NeverSent
             | Why::Key(_)
             | Why::Work(_)
-            | Why::TooDeep => None,
+            | Why::TooDeep
+            | Why::Cut
+            | Why::Unclassified => None,
         }
     }
 }
