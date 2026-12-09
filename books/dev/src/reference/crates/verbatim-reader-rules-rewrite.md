@@ -205,10 +205,12 @@ dropped one (`rig::unstrayed`). An element released while a reducer steps
 (`rig::stepping`) fails it too.
 
 The executor's calls are tested over `scripted::Scripted`, a platform whose
-every call a test scripts in order with its answer: a call not scripted, or
-scripted and never made, fails the test, and an element's cached values are
-answered from the test's table, as a cache read is no call into the
-application (`execute/calls_tests.rs`). What the steps answer over it, the
+every call a test scripts in order with its answer: a call not scripted,
+another than the one scripted next, or scripted and never made, fails the
+test, and an element's cached values are answered from the test's table,
+as a cache read is no call into the application, a value not in it failing
+the test; `scripted.rs`'s own tests show each failure
+(`execute/calls_tests.rs`). What the steps answer over it, the
 focus and its ancestors, text and terminal reads, MSAA objects, acts past
 their due, conditions, follows and references, is in
 `execute/steps_tests.rs`; a step's condition (`run::lets_run`) and how a
@@ -222,7 +224,9 @@ its way to a root; and `rig::Desk`, which takes a root's effects as `Did`s
 for the test to assert, holds each job and each ask of the process for the
 test to answer with the message a worker or the registration thread would
 send, and fails the test at its end on an effect never taken.
-`Run::answer_kept` answers a run's next step as a worker would, and
+`Run::answer_kept` answers a run's next step as a worker would,
+`Run::read_owner` notes an owner a worker read, refusing a run that reads
+none, and
 `Lent::placed` makes a check's placed element.
 
 With the feature `world`, which brings `rig`, `WorldPlatform` answers the
@@ -238,6 +242,13 @@ batch's answer, failing on any other effect or a second answer; and
 a read its world could not answer: scenario replay reports the world's
 misses itself (`Server::misses`). A recorded process neither refused nor
 given its creation time (`world::program`) is a broken record, and panics.
+
+`WorldPlatform` and `Bench::result`'s check that a batch is answered once
+have no test. The tests of how `WorldPlatform` translates a world into a
+platform's answers, and the bench's test of a batch answered twice, went
+with the readers' world, and `Scripted` replaces neither: it tests the
+executor, not the world's translation. They stay untested until the
+recording build settles the world server's fate.
 
 ## Limits
 

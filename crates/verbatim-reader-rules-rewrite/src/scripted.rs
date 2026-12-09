@@ -269,3 +269,44 @@ impl Platform for Scripted {
         self.answer(&format!("object_child({object:?}, {child})"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::WindowHandle;
+
+    use super::{Named, Scripted};
+    use crate::platform::{Access, Platform};
+
+    /// A call the test did not script fails it.
+    #[test]
+    #[should_panic(expected = "a call the test did not script: hung(31)")]
+    fn an_unscripted_call_fails_the_test() {
+        let mut script = Scripted::new();
+        script.hung(WindowHandle(31));
+    }
+
+    /// A call other than the one scripted next fails the test.
+    #[test]
+    #[should_panic(expected = "a call other than the one scripted")]
+    fn a_call_other_than_the_one_scripted_fails_the_test() {
+        let mut script = Scripted::new();
+        script.then("hung(30)", false);
+        script.hung(WindowHandle(31));
+    }
+
+    /// A scripted call never made fails the test at its end.
+    #[test]
+    #[should_panic(expected = "scripted calls never made: [\"hung(31)\"]")]
+    fn a_scripted_call_never_made_fails_the_test() {
+        let mut script = Scripted::new();
+        script.then("hung(31)", false);
+    }
+
+    /// A cache read of a value the test did not cache fails it.
+    #[test]
+    #[should_panic(expected = "document's cache has no 30005")]
+    fn a_cache_read_of_a_value_not_cached_fails_the_test() {
+        let mut script = Scripted::new();
+        let _ = script.cached(&Named("document"), 30005, Access::IgnoreDefault);
+    }
+}
