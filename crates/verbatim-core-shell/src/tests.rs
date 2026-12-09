@@ -21,7 +21,7 @@ use verbatim_model::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_model::{GestureId, KeySeq};
 use verbatim_model::{ReaderSettings, WindowHandle};
 
-use crate::{Shell, Steps, serve, serve_to_end, steps};
+use crate::{Ended, Shell, Steps, Taken, serve, serve_to_end, steps};
 
 /// How many events `run` logs on the defect target.
 pub(crate) fn defects_logged(run: impl FnOnce()) -> usize {
@@ -113,8 +113,8 @@ impl Shell for Recording {
             .ok_or_else(|| std::io::Error::other("the test's end"))
     }
 
-    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Vec<Input> {
-        vec![woken]
+    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Taken {
+        Taken::Inputs(vec![woken])
     }
 }
 
@@ -173,7 +173,10 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
         },
     );
     let mut shell = Recording::default();
-    assert!(serve(&mut reducer, &mut shell).is_err());
+    assert!(matches!(
+        serve(&mut reducer, &mut shell),
+        Ended::WaitFailed(_)
+    ));
     let launch = Seen::Applied("Launch(Listener)".to_owned());
     let launched = shell.seen.iter().position(|seen| *seen == launch);
     let waited = shell.seen.iter().position(|seen| *seen == Seen::Waited);
@@ -245,7 +248,10 @@ fn time_is_stepped_first_when_due() {
         wakes: vec![vec![Input::PipeEnded(generation)]],
         ..Recording::default()
     };
-    assert!(serve(&mut reducer, &mut shell).is_err());
+    assert!(matches!(
+        serve(&mut reducer, &mut shell),
+        Ended::WaitFailed(_)
+    ));
     let ended = format!("{:?}", Input::PipeEnded(generation));
     assert_eq!(reducer.taken, ["Time".to_owned(), "Time".to_owned(), ended]);
 }
@@ -277,8 +283,8 @@ impl Shell for Launching {
         Err(std::io::Error::other("Core's wait failed"))
     }
 
-    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Vec<Input> {
-        vec![woken]
+    fn take<D: Steps>(&mut self, woken: Input, _: &D) -> Taken {
+        Taken::Inputs(vec![woken])
     }
 }
 

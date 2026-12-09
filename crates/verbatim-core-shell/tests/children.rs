@@ -29,11 +29,11 @@ use std::path::{Path, PathBuf};
 
 use verbatim_core_rewrite::ToChild;
 use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open};
-use verbatim_core_shell::Shell;
-use verbatim_core_shell::harness::ReadyEvent;
+use verbatim_core_shell::harness::{Fault, ReadyEvent};
 use verbatim_core_shell::launch::Launcher;
-use verbatim_core_shell::shell::{CoreShell, Detached};
+use verbatim_core_shell::shell::{CoreShell, Detached, Watched};
 use verbatim_core_shell::windows::Windows;
+use verbatim_core_shell::{Shell, Taken};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
@@ -115,8 +115,16 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
         std::thread::current().id()
     );
     let control = (pipe.as_str(), ReadyEvent::Unnamed);
-    CoreShell::start(launcher, ignored, Hung(hung), control, Detached::attach)
-        .expect("the shell starts")
+    let watched = (Watched::unwatched().0, Fault::None);
+    CoreShell::start(
+        launcher,
+        ignored,
+        Hung(hung),
+        control,
+        watched,
+        Detached::attach,
+    )
+    .expect("the shell starts")
 }
 
 fn launcher(folder: &Path) -> Launcher {
@@ -166,7 +174,10 @@ fn until<T>(
                 shell.now() < bound,
                 "the bound passed; inputs taken meanwhile: {passed:?}"
             );
-            for input in shell.take(woken, &NoKeys) {
+            let Taken::Inputs(inputs) = shell.take(woken, &NoKeys) else {
+                panic!("no thread of the test panicked");
+            };
+            for input in inputs {
                 let taken = format!("{input:?}");
                 if let Some(found) = wanted(input) {
                     return found;

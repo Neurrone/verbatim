@@ -572,10 +572,13 @@ what was outstanding (`Outstanding`). An idle waiter is answered by
 everything said before it; a not-idle one by `Effect::Answer`.
 
 `ControlInput::Quit` moves Core's lifetime to quitting, once: every child
-not launching is closed, a launching one is closed at its `Launched`,
-and none is run again. When the last child has exited, the step gives
+not launching is closed, none is run again, and the same step ends with
 `Effect::SendKeys` of the key line's exit (`KeyLine::exit`, the release
-of each key it holds down) and then `Effect::Exit`, once.
+of each key it holds down) and then `Effect::Exit`. Core does not wait
+for its children's exits: a launching child's pipe closes with Core's
+process, and the guardian waits out the generation
+([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md),
+section 7).
 
 `Reducer::focus_report` reads, between two steps, what the control
 plane's `DumpFocus` reports: the committed focus with its line

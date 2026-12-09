@@ -209,7 +209,8 @@ Public API:
   dropped with it.
 - `scheduling` (the policy is under "Why the transport is built this way") —
   `prioritize_current_thread(priority)` runs the calling thread at a
-  `ThreadPriority` (`Normal`, `AboveNormal`, `Highest`, `TimeCritical`);
+  `ThreadPriority` (`BelowNormal`, `Normal`, `AboveNormal`, `Highest`,
+  `TimeCritical`), `BelowNormal` for the guardian's dump threads;
   `prioritize_role(role, priority)` does the same and logs a refusal as
   a warning, the thread carrying on as it was. The threads that only move
   messages run at `Highest`: the keyboard hook, verbatim.exe's relay
@@ -419,6 +420,49 @@ Public API:
   start processes in) can never be a working screen reader; Verbatim exits
   with a diagnosis then, and the agent refuses to bind its socket. A locked
   or secure input desktop is not refused.
+
+## The guardian's calls
+
+`guardian` holds every Windows call of
+[verbatim-guardian](verbatim-guardian.md) and of Core's side of its link
+([the guardian's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)),
+behind safe types, so that neither the guardian's crate nor Core's shell
+holds unsafe code.
+
+- `page`: the Core page, a section of the busy stamp and the crash
+  record, and the manual-reset events of one Core's run (`CoreLink` on
+  the guardian's side, its `argument()` the seven handle values Core is
+  started with; `GuardianLink` on Core's, parsed once from `--guardian`
+  into `StampWriter`, `Started`, `ExitingSignal` and `Stops`, a value
+  that is missing or not a handle of the right kind a `LinkMiss`).
+  `crash` holds Core's side of a crash: the crash record claimed once
+  (`claim`, a second claimer `Claim::Second`), the snapshot asked for and
+  waited up to 2 seconds, the unhandled-exception filter, and the raised
+  access violation and park the debug build's faults use.
+- `job`: `GenerationJob`, a kill-on-close job that allows a process to
+  break away only when it asks, which only the guardian's snapshot does;
+  its processes listed (`JobList`), whether a process is in it (`InJob`),
+  its end, and Core started inside it, placed there at its creation,
+  inheriting only its
+  link's handles; and `ProcessHandle`, opened with the rights an
+  `Access` names, its creation time, image, exit (`ExitRead`), end, wait
+  and whether a debugger is attached.
+- `pipe`: the instance pipe, `Verbatim-<session id>-<user SID>`, one per
+  user and session (`instance_name`): the guardian's server end
+  (`InstancePipe`, its overlapped listen, read and answer each a
+  `Pending` polled on its event) and a launch's client end (`open`, whose
+  `Opened` names a busy, a gone and a refused pipe, `Client::ask` and
+  `server_pid`), and `wait_free`.
+- `window`: the guardian's hidden window and its one wait
+  (`GuardianWindow::wait` over at most `MOST_WAITED` handles and the
+  window's messages, `Woken`), the session messages it turns into
+  `SessionMessage`, the screen reader flag, the error mode, the
+  unbiased clock the guardian judges by, the message box and the console
+  close.
+- `snapshot`: `Snapshot::capture`, `PssCaptureSnapshot` with Microsoft's
+  minidump set and the address space's clone broken away from Core's
+  job, freed at its drop, and `write_dump`, the minidump written from it
+  with the crash record's exception when there is one.
 
 ## Why the transport is built this way
 

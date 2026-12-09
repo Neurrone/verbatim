@@ -24,6 +24,11 @@ use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 
+use verbatim_model::peer::end::CoreEnd;
+use verbatim_process::guardian::page::{
+    ExitingSignal, GuardianLink, StampReader, StampWriter, Started, Stops,
+};
+
 use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, PlaneInbox};
 use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
@@ -32,7 +37,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_input::FromHook;
 use verbatim_input_windows::InputHook;
-use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE, ReaderEnd};
+use verbatim_model::peer::end::{ChildEnd, ENDED_BY_CORE};
 use verbatim_model::peer::{FromListener, FromOutpost, PeerGeneration, ProcessRun, Time};
 use verbatim_model::{DEFECT_TARGET, Pid, ReaderSettings};
 use verbatim_process::child::end_without_detach;
@@ -49,12 +54,13 @@ use verbatim_process::{Kept, report_error};
 use verbatim_win32::process::{ExitWait, Exiting, RunRead, open_run};
 
 use crate::control::{Control, dump_reply, idle_reply};
-use crate::harness::ReadyEvent;
+use crate::harness::{Fault, ReadyEvent};
 use crate::keys::{KeysStart, RING_KEYS};
 use crate::launch::{Launcher, Resources};
 use crate::speech::{Speech, SpeechEffect, SpeechStart};
 use crate::table::{Closed, Settles, Table};
 use crate::windows::Windows;
+use crate::{Ended, Released, Taken};
 
 /// The priority of the threads that move messages: Core's thread and the
 /// shell I/O thread (`verbatim_process::scheduling`; Dickson, 2026-10-08
@@ -110,6 +116,21 @@ pub enum Item {
     Hooked,
     /// A request the control plane forwarded.
     Control(Control),
+    /// A stop event of the guardian's was set, told by its pool wait.
+    Stop(Stop),
+    /// Another thread of Core's panicked: Core releases its held keys and
+    /// ends (`docs/design/guardian.md`, section 2.2). Taken between turns,
+    /// never stepped.
+    ReleaseHeldKeys(Released),
+}
+
+/// Which of the guardian's stop events was set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// `stop_quit`: Verbatim quits.
+    Quit,
+    /// `stop_replaced`: a new Verbatim replaces this one.
+    Replaced,
 }
 
 /// A closing child's exit, as its exit wait posts it: only the close that
@@ -228,13 +249,20 @@ pub struct Start {
     speech: SpeechStart,
     /// The event set at readiness.
     ready: ReadyEvent,
+    /// Core's side of its guardian's link.
+    link: GuardianLink,
+    /// The control pipe Core serves.
+    pipe: String,
+    /// A test's fault, injected at the first wait.
+    fault: Fault,
 }
 
 impl Start {
     /// What Core's run takes: the `[reader]` settings, what each launch is
     /// given, the processes Verbatim ignores, Core's own process, what the
-    /// keyboard hook and speech start with, and the event set at
-    /// readiness.
+    /// keyboard hook and speech start with, the event set at readiness,
+    /// Core's side of its guardian's link, the control pipe it serves and
+    /// a test's fault.
     #[must_use]
     pub fn new(
         settings: ReaderSettings,
@@ -242,6 +270,7 @@ impl Start {
         ignored: IgnoredProcesses,
         own: ProcessRun,
         (keys, speech, ready): (KeysStart, SpeechStart, ReadyEvent),
+        (link, pipe, fault): (GuardianLink, String, Fault),
     ) -> Self {
         Self {
             settings,
@@ -251,6 +280,9 @@ impl Start {
             keys,
             speech,
             ready,
+            link,
+            pipe,
+            fault,
         }
     }
 }
@@ -290,9 +322,47 @@ pub(crate) fn test_pipe() -> String {
     )
 }
 
-/// Core's exit code once it has carried out a quit (`docs/design/guardian.md`,
-/// Core's ends).
-const STOPPED: u32 = 0;
+/// What Core's shell writes for its guardian: the busy stamp of Core's
+/// thread, and the exiting event (`docs/design/guardian.md`, sections 2.1
+/// and 6).
+#[derive(Debug)]
+pub struct Watched {
+    stamp: StampWriter,
+    exiting: ExitTold,
+}
+
+/// Who Core's exit is told to.
+#[derive(Debug)]
+enum ExitTold {
+    /// The guardian, through its event.
+    Guardian(ExitingSignal),
+    /// No one: a shell tested with no guardian.
+    Unwatched,
+}
+
+impl Watched {
+    /// The guardian's: its stamp and its exiting event.
+    #[must_use]
+    pub const fn by_guardian(stamp: StampWriter, exiting: ExitingSignal) -> Self {
+        Self {
+            stamp,
+            exiting: ExitTold::Guardian(exiting),
+        }
+    }
+
+    /// No guardian's, for a shell tested alone, with a reader of its stamp.
+    #[must_use]
+    pub fn unwatched() -> (Self, StampReader) {
+        let (stamp, reader) = StampWriter::private();
+        (
+            Self {
+                stamp,
+                exiting: ExitTold::Unwatched,
+            },
+            reader,
+        )
+    }
+}
 
 /// How long Core waits at its exit for the control plane to write what was
 /// posted to it.
@@ -445,6 +515,11 @@ pub struct CoreShell<W, D> {
     frames: PlaneInbox,
     /// The event set at readiness.
     ready: ReadyEvent,
+    /// What the shell writes for its guardian.
+    watched: Watched,
+    /// A test's fault, injected at the first wait, then none, unless it
+    /// waits for the exit.
+    fault: Fault,
 }
 
 impl<W, D> std::fmt::Debug for CoreShell<W, D> {
@@ -469,7 +544,7 @@ impl<W, D> std::fmt::Debug for CoreShell<W, D> {
 /// could not start, or of a hook that could not be installed, before Core
 /// runs.
 pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unstarted> {
-    prioritize_role("verbatim-core", PRIORITY);
+    prioritize_role(crate::core_exit::CORE_THREAD, PRIORITY);
     let Start {
         settings,
         launcher,
@@ -478,24 +553,70 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         keys,
         speech,
         ready,
+        link,
+        pipe,
+        fault,
     } = start;
-    let control = (verbatim_control::protocol::PIPE_NAME, ready);
-    let mut shell = CoreShell::start(launcher, ignored, windows, control, |port, core| {
-        Attached::start((keys, speech), port, core)
-    })?;
+    fault.hold_start();
+    let (stamp, started, exiting, stops) = link.into_parts();
+    let watched = Watched::by_guardian(stamp, exiting);
+    let control = (pipe.as_str(), ready);
+    let mut shell = CoreShell::start(
+        launcher,
+        ignored,
+        windows,
+        control,
+        (watched, fault),
+        |port, core| Attached::start((keys, speech), port, core),
+    )?;
+    crate::core_exit::connect(shell.inbox.clone());
+    let _stops = watch_stops(stops, &shell.inbox)?;
     let reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
+    if let Err(error) = shell.mark_started(started) {
+        tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it started");
+        end_without_detach(CoreEnd::Defect.code());
+    }
     match crate::serve_to_end(reducer, &mut shell, end_core) {}
 }
 
-/// Ends the process at Core's failed wait, or the shell I/O thread's which
-/// fails it: the restart path, as at a panic (`docs/design/guardian.md`).
-/// The reducer is held until the process has ended, as the panic hook ends
-/// it before unwinding, so no live child's open pipe is dropped and logged
-/// as a stray.
-fn end_core(error: &std::io::Error, _held: Reducer) -> Infallible {
-    tracing::error!(target: DEFECT_TARGET, %error, "Core's thread ended; the process ends");
-    report_error!("Core's thread ended: {error}");
-    end_without_detach(ReaderEnd::Defect.code())
+/// Waits on the guardian's two stop events on Windows' pool, each wait's
+/// callback posting its stop to Core's inbox and nothing else, as an exit
+/// wait's does. The waits are held for the process's life.
+fn watch_stops(stops: Stops, inbox: &Inbox<ToCore>) -> std::io::Result<[ExitWait; 2]> {
+    let Stops { quit, replaced } = stops;
+    let wait = |event: OwnedHandle, stop: Stop| {
+        let inbox = inbox.clone();
+        ExitWait::start(Exiting::event(event), move || {
+            // Refused only as the process ends.
+            let _ = inbox.send(Item::Stop(stop).into());
+        })
+    };
+    Ok([wait(quit, Stop::Quit)?, wait(replaced, Stop::Replaced)?])
+}
+
+/// Core's end (`docs/design/guardian.md`, section 2.2), on Core's thread,
+/// taking the reducer by value so no step can follow it, and ending the
+/// process with the reason's code, the reducer still held, so no live
+/// child's open pipe is dropped and logged as a stray.
+///
+/// The keys in Core's line would go out first; but no key is held or
+/// deferred until Core publishes a hook view, and Core's shell sends no key
+/// yet, both with live focus, so the line is always empty here.
+fn end_core(ended: Ended, _held: Reducer) -> Infallible {
+    let end = match ended {
+        Ended::WaitFailed(error) => {
+            tracing::error!(target: DEFECT_TARGET, %error, "Core's wait failed; the process ends");
+            report_error!("Core's wait failed: {error}");
+            CoreEnd::Defect
+        }
+        Ended::Released(released) => {
+            tracing::error!(target: DEFECT_TARGET, thread = released.thread(), "another thread of Core's panicked; the process ends");
+            CoreEnd::Panicked
+        }
+        // The panic hook logged it.
+        Ended::Panicked(_) => CoreEnd::Panicked,
+    };
+    end_without_detach(end.code())
 }
 
 impl<W: Windows, D: Devices> CoreShell<W, D> {
@@ -513,6 +634,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         ignored: IgnoredProcesses,
         windows: W,
         (pipe, ready): (&str, ReadyEvent),
+        (watched, fault): (Watched, Fault),
         attach: impl FnOnce(&mut RootPort<ToCore>, (&Inbox<ToCore>, &PlaneInbox)) -> std::io::Result<D>,
     ) -> Result<Self, Unstarted> {
         let mut port = RootPort::<ToCore>::new()?;
@@ -534,13 +656,31 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             plane,
             frames,
             ready,
+            watched,
+            fault,
         })
     }
 
-    /// Carries out Core's exit: the control plane writes what was posted to
-    /// it, up to its bound, and the process ends with Core's code for a
-    /// quit.
+    /// Marks Core's thread busy for its first turn and tells the guardian
+    /// Core has started (`docs/design/guardian.md`, section 1).
+    ///
+    /// # Errors
+    ///
+    /// The error of an event that could not be set.
+    pub fn mark_started(&self, started: Started) -> std::io::Result<()> {
+        started.set(&self.watched.stamp)
+    }
+
+    /// Carries out Core's exit: the guardian is told Core is exiting, the
+    /// control plane writes what was posted to it, up to its bound, and the
+    /// process ends with Core's code for a quit.
     fn exit(&self) -> ! {
+        if let ExitTold::Guardian(exiting) = &self.watched.exiting
+            && let Err(error) = exiting.set()
+        {
+            tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it is exiting");
+        }
+        self.fault.at_exit();
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
             Finished::TimedOut => {
@@ -549,7 +689,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Finished::Gone => tracing::warn!("the control plane had already ended"),
         }
         tracing::info!("Core has quit; the process ends");
-        end_without_detach(STOPPED)
+        end_without_detach(CoreEnd::Stopped.code())
     }
 
     /// Whether it holds resources of `generation`.
@@ -845,7 +985,19 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             let now = verbatim_process::clock::now_us();
             Duration::from_micros(at.0.saturating_sub(now))
         });
-        Ok(match self.port.wait(timeout)? {
+        // The stamp covers the whole turn: 0 just before the wait, busy as
+        // it returns (`docs/design/guardian.md`, section 2.1). This is the
+        // one place Core's thread waits.
+        self.watched.stamp.idle();
+        let woke = self.port.wait(timeout);
+        self.watched.stamp.busy();
+        // A test fault fires in the turn after the first wait, so a hang
+        // starts from idle, as the stamp sees it.
+        // A fault at the exit is kept for it.
+        if self.fault != Fault::CrashAtExit {
+            std::mem::replace(&mut self.fault, Fault::None).inject();
+        }
+        Ok(match woke? {
             Woke::Inbox(items) => items
                 .into_iter()
                 .map(|item| match item {
@@ -864,8 +1016,8 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
         })
     }
 
-    fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S) -> Vec<Input> {
-        match woken.0 {
+    fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S) -> Taken {
+        Taken::Inputs(match woken.0 {
             Waking::Item(Item::Arrived(Arrived::Message(generation, message))) => {
                 vec![message.input(generation)]
             }
@@ -882,6 +1034,15 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Waking::Item(Item::Spoke(progress)) => vec![Input::SpeechProgress(progress)],
             Waking::Item(Item::Hooked) => vec![Input::Hooked],
             Waking::Item(Item::Control(control)) => self.control(control, reducer),
+            // The hook stops before the quit is stepped, as at the control
+            // plane's quit; today's Core plays no exit sound, so a
+            // replacement's stop is the same quit.
+            Waking::Item(Item::Stop(stop)) => {
+                tracing::info!(?stop, "the guardian asked Core to stop");
+                self.devices.stop_keys();
+                vec![Input::Control(ControlInput::Quit)]
+            }
+            Waking::Item(Item::ReleaseHeldKeys(released)) => return Taken::Release(released),
             Waking::Hooked(FromHook::Key(key)) => reducer.key(&key),
             Waking::Hooked(FromHook::Handled(number)) => {
                 vec![Input::HarnessKey(HarnessNumber::new(number))]
@@ -897,7 +1058,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             }
             // Stepped as `Time`, before it is taken.
             Waking::Due => Vec::new(),
-        }
+        })
     }
 }
 
@@ -1051,6 +1212,7 @@ mod tests {
             IgnoredProcesses::default(),
             NoWindows,
             (&pipe, ready),
+            (super::Watched::unwatched().0, crate::harness::Fault::None),
             Detached::attach,
         )
         .expect("the shell starts")
@@ -1109,8 +1271,16 @@ mod tests {
             Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
         let pipe = super::test_pipe();
         let control = (pipe.as_str(), crate::harness::ReadyEvent::Unnamed);
-        let shell = CoreShell::start(launcher, ignored, NoWindows, control, Detached::attach)
-            .expect("the shell starts");
+        let watched = (super::Watched::unwatched().0, crate::harness::Fault::None);
+        let shell = CoreShell::start(
+            launcher,
+            ignored,
+            NoWindows,
+            control,
+            watched,
+            Detached::attach,
+        )
+        .expect("the shell starts");
         let pid = std::process::id();
         let read = verbatim_win32::process::read_process(pid);
         let verbatim_win32::process::ProcessRead::Running { created, .. } = read else {

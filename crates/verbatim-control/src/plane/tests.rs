@@ -696,3 +696,27 @@ fn a_dropped_plane_ends_and_releases_its_pipe() {
     assert!(again.is_ok(), "the pipe is released: {:?}", again.err());
     client.end();
 }
+
+/// Clients that connect at once all connect: each that finds every
+/// instance busy waits for the plane's next one, rather than failing with
+/// "All pipe instances are busy".
+#[test]
+fn clients_connecting_at_once_all_connect() {
+    let rig = Rig::new();
+    let start = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let clients: Vec<_> = (0..8)
+        .map(|_| {
+            let (name, start) = (rig.name.clone(), std::sync::Arc::clone(&start));
+            std::thread::spawn(move || {
+                start.wait();
+                crate::client::Client::connect_pipe_named(&name).map(drop)
+            })
+        })
+        .collect();
+    for client in clients {
+        client
+            .join()
+            .expect("the client's thread")
+            .expect("the client connects");
+    }
+}

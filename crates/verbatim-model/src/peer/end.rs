@@ -3,6 +3,8 @@
 //! [`ReaderEnd`]'s code, and Core reads the code once its process has exited
 //! and parses it once into a [`ChildEnd`]. No message on the pipe says why.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 /// Every deliberate end of a reader, each with its fixed exit code.
@@ -110,9 +112,139 @@ impl ChildEnd {
     }
 }
 
+/// How long an ending reader has to exit after its pipe to Core is closed,
+/// before it is ended: the readers' shutdown limit in the skeleton, read by
+/// Core's reducer for a child it closes and by the guardian for a dead
+/// Core's generation (`docs/design/protocol.md`, change 18;
+/// `docs/design/guardian.md`, section 12).
+pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(21);
+
+/// How long an ended process has to exit before it is dropped: no thread of
+/// it runs by then, only its kernel I/O holds it. Read by Core's shell for a
+/// child it ended and by the guardian for a generation it ended
+/// (`docs/design/protocol.md`, change 18; `docs/design/guardian.md`,
+/// section 7).
+pub const TERMINATED_BOUND: Duration = Duration::from_secs(2);
+
+/// Every deliberate end of Core's process, each with its fixed exit code,
+/// the codes Core's shell has always ended with
+/// (`docs/design/guardian.md`, section 8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum CoreEnd {
+    /// A quit, or a stop event of the guardian's obeyed: code 0.
+    Stopped,
+    /// A wait of Core's failed.
+    Defect,
+    /// A thread of Core's panicked.
+    Panicked,
+    /// A start that cannot succeed on a retry.
+    StartFailed,
+    /// The synthesizer failed.
+    NoSpeech,
+}
+
+impl CoreEnd {
+    /// Every end, each once.
+    pub const ALL: [Self; 5] = [
+        Self::Stopped,
+        Self::Defect,
+        Self::Panicked,
+        Self::StartFailed,
+        Self::NoSpeech,
+    ];
+
+    /// The exit code Core ends with: a reader's code for the ends the two
+    /// share, so none is 1, in [`CoreExit::Crashed`]'s range or
+    /// [`ENDED_BY_GUARDIAN`].
+    #[must_use]
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::Stopped => 0,
+            Self::Defect => 3,
+            Self::Panicked => 4,
+            Self::StartFailed => 7,
+            Self::NoSpeech => 9,
+        }
+    }
+
+    /// The end whose code is `code`, `None` for a code no deliberate end
+    /// has.
+    #[must_use]
+    pub const fn of_code(code: u32) -> Option<Self> {
+        Some(match code {
+            0 => Self::Stopped,
+            3 => Self::Defect,
+            4 => Self::Panicked,
+            7 => Self::StartFailed,
+            9 => Self::NoSpeech,
+            _ => return None,
+        })
+    }
+}
+
+/// The exit code the guardian gives Core when it ends a Core it judged hung.
+pub const ENDED_BY_GUARDIAN: u32 = 0x5647_0000;
+
+/// Why Core's process ended, as the guardian parses its exit code once
+/// (`docs/design/guardian.md`, section 8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CoreExit {
+    /// Core ended itself, for this reason.
+    Ended(CoreEnd),
+    /// The guardian ended it, with [`ENDED_BY_GUARDIAN`].
+    EndedByGuardian,
+    /// An exception ended it: an `NTSTATUS` of warning or error severity,
+    /// a fast fail's `0xC0000409` among them.
+    Crashed(u32),
+    /// Any other code, such as Task Manager's 1.
+    Unknown(u32),
+    /// It exited, but Windows would not give its code.
+    Unread,
+}
+
+impl CoreExit {
+    /// The exit an exit code says.
+    #[must_use]
+    pub const fn parse(code: u32) -> Self {
+        if code == ENDED_BY_GUARDIAN {
+            return Self::EndedByGuardian;
+        }
+        // An `NTSTATUS`'s top bit is set for the warning and error severities.
+        if code & 0x8000_0000 != 0 {
+            return Self::Crashed(code);
+        }
+        match CoreEnd::of_code(code) {
+            Some(end) => Self::Ended(end),
+            None => Self::Unknown(code),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ChildEnd, ENDED_BY_CORE, ReaderEnd};
+    use super::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN};
+
+    /// Every end of Core's parses back to itself, and no other small code
+    /// is one; the guardian's code and a crash's are told apart.
+    #[test]
+    fn each_core_end_parses_to_itself() {
+        for end in CoreEnd::ALL {
+            assert_eq!(CoreExit::parse(end.code()), CoreExit::Ended(end));
+        }
+        let codes: Vec<u32> = CoreEnd::ALL.iter().map(|end| end.code()).collect();
+        for code in 0..256 {
+            let deliberate = matches!(CoreExit::parse(code), CoreExit::Ended(_));
+            assert_eq!(deliberate, codes.contains(&code), "code {code}");
+        }
+        assert_eq!(
+            CoreExit::parse(ENDED_BY_GUARDIAN),
+            CoreExit::EndedByGuardian
+        );
+        assert_eq!(CoreExit::parse(0xC000_0409), CoreExit::Crashed(0xC000_0409));
+        assert_eq!(CoreExit::parse(1), CoreExit::Unknown(1));
+        assert_ne!(ENDED_BY_GUARDIAN, ENDED_BY_CORE);
+    }
 
     /// Every deliberate end parses back to itself, so no two share a code,
     /// and none is taken for Core's end or a crash; and no other small code

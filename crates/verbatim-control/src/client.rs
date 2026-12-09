@@ -15,11 +15,13 @@ use std::io::{self, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{ERROR_PIPE_BUSY, HANDLE};
 use windows::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
-use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
+use windows::Win32::System::Pipes::{GetNamedPipeServerProcessId, WaitNamedPipeW};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::core::HSTRING;
 
 use crate::protocol::{
     Frame, MessageReader, PIPE_NAME, PROTOCOL_VERSION, ReplyPayload, Request, RequestEnvelope,
@@ -165,16 +167,7 @@ impl Client {
     /// Returns an error with a clear message if the pipe does not exist, or
     /// if the handshake fails or is refused.
     pub fn connect_pipe_named(pipe_name: &str) -> io::Result<Self> {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            // The server may learn who the client is, never act as it: a
-            // pipe of the same name created by someone else must not be
-            // able to impersonate the caller. (Setting these flags also
-            // sets SECURITY_SQOS_PRESENT.)
-            .security_qos_flags(SECURITY_IDENTIFICATION.0)
-            .open(pipe_name)
-            .map_err(|error| {
+        let file = open_pipe(pipe_name).map_err(|error| {
                 io::Error::new(
                     error.kind(),
                     format!(
@@ -365,6 +358,46 @@ pub fn ok_or_error(frame: Frame) -> io::Result<Frame> {
 }
 
 /// [`require_same_session`] for a pipe opened as a [`File`].
+/// How long a client waits for a free instance of the control pipe while
+/// every instance is busy: the plane makes its next instance as it takes a
+/// connection, so a free one comes within the plane's turn.
+const BUSY_BOUND: Duration = Duration::from_secs(5);
+
+/// Opens the client end of `pipe_name`. While every instance is busy, it
+/// waits with `WaitNamedPipeW` for one to listen and opens again, as
+/// Microsoft's named pipe client does
+/// (<https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-client>),
+/// all within [`BUSY_BOUND`], since another client may take the instance
+/// first.
+fn open_pipe(pipe_name: &str) -> io::Result<File> {
+    let began = Instant::now();
+    let wide = HSTRING::from(pipe_name);
+    loop {
+        let opened = OpenOptions::new()
+            .read(true)
+            .write(true)
+            // The server may learn who the client is, never act as it: a
+            // pipe of the same name created by someone else must not be
+            // able to impersonate the caller. (Setting these flags also
+            // sets SECURITY_SQOS_PRESENT.)
+            .security_qos_flags(SECURITY_IDENTIFICATION.0)
+            .open(pipe_name);
+        let busy = match opened {
+            Err(error) if error.raw_os_error() == i32::try_from(ERROR_PIPE_BUSY.0).ok() => error,
+            other => return other,
+        };
+        let left = BUSY_BOUND.saturating_sub(began.elapsed());
+        let Ok(millis @ 1..) = u32::try_from(left.as_millis()) else {
+            return Err(busy);
+        };
+        // SAFETY: a valid, NUL-terminated name that outlives the call.
+        if let Err(error) = unsafe { WaitNamedPipeW(&wide, millis) }.ok() {
+            // A timeout, or a pipe gone meanwhile: the next open says which.
+            drop(error);
+        }
+    }
+}
+
 fn check_same_session(pipe: &File, pipe_name: &str) -> io::Result<()> {
     require_same_session(HANDLE(pipe.as_raw_handle()), pipe_name)
 }

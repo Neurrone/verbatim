@@ -69,15 +69,7 @@ pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
 /// How long a probed peer may stay silent before it is judged dead.
 pub(crate) const PROBED_FOR: Duration = Duration::from_secs(6);
 
-/// How long an ending child has to exit after its pipe is closed, before
-/// Core's shell ends it: the readers' shutdown limit in the skeleton
-/// (`docs/design/protocol.md`, change 18).
-pub(crate) const SHUTDOWN_LIMIT: Duration = Duration::from_secs(21);
-
-/// How long a child Core's shell ended has to exit before it is dropped:
-/// no thread of it runs by then, only its kernel I/O holds it
-/// (`docs/design/protocol.md`, change 18).
-pub(crate) const TERMINATED_BOUND: Duration = Duration::from_secs(2);
+pub(crate) use verbatim_model::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 /// How often the check is made, and how long a wait lasts before it is ended
 /// or frees its reader.

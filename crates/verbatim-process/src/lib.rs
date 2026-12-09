@@ -60,6 +60,7 @@ pub mod arguments;
 pub mod child;
 pub mod clock;
 pub mod event;
+pub mod guardian;
 pub mod held;
 pub mod held_slot;
 pub mod instance;
@@ -86,15 +87,17 @@ use windows::Win32::Storage::FileSystem::{
     FILE_TYPE_PIPE, GetFileType, OPEN_ALWAYS,
 };
 use windows::Win32::System::JobObjects::{
-    CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+    CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
 };
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
     InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_INFORMATION,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROCESS_CREATION_FLAGS,
+    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
+    WaitForSingleObject,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -367,6 +370,11 @@ enum JobEnd {
     KillOnClose,
     /// Leaves it running.
     Kept,
+    /// Kills every process of a generation, and lets a process break away
+    /// only when it asks to: the guardian's snapshot of Core asks, so that
+    /// its clone of Core's address space is no process of the generation
+    /// (`docs/design/guardian.md`, section 9).
+    Generation,
 }
 
 /// Launches `spec` over `ends` in a job of its own, and returns the job,
@@ -455,10 +463,15 @@ fn create_job(memory_cap: Option<usize>, end: JobEnd) -> io::Result<OwnedHandle>
     // the children Verbatim leaves running as it exits end when their
     // pipes close, and write their profiles (`books/dev/src/how-to/coverage.md`);
     // every drop of a `Contained` still ends its child.
-    limits.BasicLimitInformation.LimitFlags = if cfg!(coverage) || end == JobEnd::Kept {
+    let kill = if cfg!(coverage) {
         JOB_OBJECT_LIMIT(0)
     } else {
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    };
+    limits.BasicLimitInformation.LimitFlags = match end {
+        JobEnd::Kept => JOB_OBJECT_LIMIT(0),
+        JobEnd::KillOnClose => kill,
+        JobEnd::Generation => kill | JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     };
     if let Some(cap) = memory_cap {
         limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
@@ -496,12 +509,33 @@ fn spawn_in_job(
     pipe_ends: [HANDLE; 2],
     log: Option<HANDLE>,
 ) -> io::Result<Spawned> {
+    let mut inherited = pipe_ends.to_vec();
+    inherited.extend(log);
+    spawn_listed(
+        command_line,
+        job,
+        &inherited,
+        log.map(|log| [log; 3]),
+        CREATE_NO_WINDOW,
+    )
+}
+
+/// Creates a process from `command_line` inside `job`, inheriting exactly
+/// `inherited`, which are made inheritable for the `CreateProcessW` call
+/// alone, with `standard` as its standard input, output and error when
+/// given (each of them among `inherited`), and `flags`.
+fn spawn_listed(
+    command_line: &str,
+    job: &OwnedHandle,
+    inherited: &[HANDLE],
+    standard: Option<[HANDLE; 3]>,
+    flags: PROCESS_CREATION_FLAGS,
+) -> io::Result<Spawned> {
     let mut command: Vec<u16> = command_line
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let mut inherited = pipe_ends.to_vec();
-    inherited.extend(log);
+    let inherited = inherited.to_vec();
     let jobs = [HANDLE(job.as_raw_handle().cast::<c_void>())];
 
     // Size, allocate, and fill the attribute list naming the inherited
@@ -554,11 +588,11 @@ fn spawn_in_job(
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = u32::try_from(size_of::<STARTUPINFOEXW>()).unwrap_or(0);
         startup.lpAttributeList = attributes;
-        if let Some(log) = log {
+        if let Some([input, output, error]) = standard {
             startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
-            startup.StartupInfo.hStdInput = log;
-            startup.StartupInfo.hStdOutput = log;
-            startup.StartupInfo.hStdError = log;
+            startup.StartupInfo.hStdInput = input;
+            startup.StartupInfo.hStdOutput = output;
+            startup.StartupInfo.hStdError = error;
         }
         let mut info = PROCESS_INFORMATION::default();
         // The handle list names only inheritable handles, so the child's
@@ -577,7 +611,7 @@ fn spawn_in_job(
                 None,
                 None,
                 true,
-                CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+                flags | EXTENDED_STARTUPINFO_PRESENT,
                 None,
                 None,
                 (&raw const startup).cast(),

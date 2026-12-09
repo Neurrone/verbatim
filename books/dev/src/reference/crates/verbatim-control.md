@@ -128,7 +128,9 @@ Public API:
   focus's snapshot, its ancestors and the navigator object.
 - `client` — the control-plane client every tool shares:
   `Client::connect_pipe()` on the well-known pipe, `connect_pipe_named(name)`
-  for tests, `connect_tcp(addr)`, which dials `addr` and sends the
+  for tests, each waiting with `WaitNamedPipeW` up to 5 seconds while
+  every instance is busy, since the plane makes its next instance only as
+  it takes a connection, `connect_tcp(addr)`, which dials `addr` and sends the
   control `Hello` at once, so it reaches only an endpoint that speaks the
   control protocol from the first byte (Verbatim itself never listens on
   TCP), and `from_tcp_stream(stream)`, which completes the handshake on a

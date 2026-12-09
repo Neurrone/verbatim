@@ -17,11 +17,11 @@ use verbatim_model::{Pid, ReaderSettings, WindowHandle};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::held::IgnoredProcesses;
 
-use crate::Shell;
-use crate::harness::ReadyEvent;
+use crate::harness::{Fault, ReadyEvent};
 use crate::launch::Launcher;
-use crate::shell::{CoreShell, Detached, Unstarted, test_pipe};
+use crate::shell::{CoreShell, Detached, Unstarted, Watched, test_pipe};
 use crate::windows::Windows;
+use crate::{Shell, Taken};
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
@@ -46,6 +46,7 @@ fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
         IgnoredProcesses::default(),
         NoWindows,
         control,
+        (Watched::unwatched().0, Fault::None),
         Detached::attach,
     )
 }
@@ -73,7 +74,10 @@ fn taken(shell: &mut CoreShell<NoWindows, Detached>, reducer: &Reducer) -> Vec<I
     let woken = shell.wait(Some(due)).expect("the wait");
     assert_eq!(woken.len(), 1, "one item: {woken:?}");
     let woken = woken.into_iter().next().expect("one");
-    shell.take(woken, reducer)
+    match shell.take(woken, reducer) {
+        Taken::Inputs(inputs) => inputs,
+        Taken::Release(released) => panic!("no thread panicked: {released:?}"),
+    }
 }
 
 /// A client on `pipe` that sends `request` and reads its answer.

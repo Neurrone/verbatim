@@ -1,0 +1,96 @@
+//! Core's one panic path (`docs/design/guardian.md`, section 2.2): a panic
+//! anywhere in Core ends Core, and the guardian restarts it.
+//!
+//! - On Core's thread, the panic hook runs the crash handshake and returns,
+//!   so the panic unwinds to `serve_to_end`'s `catch_unwind`, which hands
+//!   [`crate::Ended::Panicked`] with the reducer to Core's end.
+//! - On any other thread, the panic hook runs the handshake, then the thread
+//!   posts `ReleaseHeldKeys` to Core's inbox ([`restart`]) and parks for
+//!   good; Core's loop takes it between turns and ends. A Core's thread
+//!   that never takes it is stuck in a turn, a hang the guardian judges, so
+//!   the post has no bound of its own.
+//! - On the keyboard hook's thread, inside a hook procedure that must not
+//!   wait, the panic hook ends the process at once, as before: the hook's
+//!   own path to a restart is containment's (`docs/design/containment.md`,
+//!   section 3.3).
+
+use std::sync::OnceLock;
+
+use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::end::CoreEnd;
+use verbatim_process::child::end_without_detach;
+use verbatim_process::guardian::page::CrashReason;
+use verbatim_process::guardian::page::crash::{self, Claim, Snapshot};
+use verbatim_process::link::Inbox;
+use verbatim_process::report_error;
+
+use crate::Released;
+use crate::shell::{Item, ToCore};
+
+/// The name of Core's thread, the one that runs the reducer.
+pub const CORE_THREAD: &str = "verbatim-core";
+
+/// The name of the keyboard hook's thread (`verbatim-input-windows`).
+pub const HOOK_THREAD: &str = "verbatim-input-hook";
+
+/// Core's inbox, set once its shell has started, where another thread's
+/// panic posts `ReleaseHeldKeys`.
+static INBOX: OnceLock<Inbox<ToCore>> = OnceLock::new();
+
+/// Connects the panic path to Core's inbox, once its shell has started.
+pub fn connect(inbox: Inbox<ToCore>) {
+    if INBOX.set(inbox).is_err() {
+        tracing::error!(target: DEFECT_TARGET, "Core's panic path was connected twice");
+    }
+}
+
+/// Installs the panic hook of Core's process.
+pub fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("").to_owned();
+        tracing::error!(target: DEFECT_TARGET, thread = name, %info,
+            "a thread of Core's panicked; Core ends");
+        report_error!("{name} panicked: {info}");
+        if name == HOOK_THREAD {
+            end_without_detach(CoreEnd::Panicked.code());
+        }
+        handshake(CrashReason::Panicked, 0);
+        if name != CORE_THREAD {
+            restart(name);
+        }
+    }));
+}
+
+/// Runs the crash handshake (`docs/design/guardian.md`, section 9): the
+/// first crashing thread writes the crash record and waits up to 2 seconds
+/// for the guardian's snapshot; a second parks for good.
+pub fn handshake(reason: CrashReason, pointers: usize) {
+    match crash::claim() {
+        Claim::Claimed(claimed) => match claimed.ask(reason, pointers) {
+            Ok(asked) => match asked.wait() {
+                Snapshot::Taken => {}
+                Snapshot::NotTaken(miss) => {
+                    report_error!("the guardian's snapshot did not come: {miss:?}");
+                }
+            },
+            Err(miss) => report_error!("the guardian could not be asked for a snapshot: {miss:?}"),
+        },
+        Claim::Second => crash::park_forever(),
+        Claim::Unlinked => {}
+    }
+}
+
+/// Asks Core's thread to release its held keys and end, from a thread that
+/// panicked, then parks this thread for good. Before Core's shell has
+/// started there is nothing to release, and the process ends at once.
+pub fn restart(thread: String) -> ! {
+    match INBOX.get() {
+        Some(inbox) => {
+            // Refused only as the process ends.
+            let _ = inbox.send(ToCore::Item(Item::ReleaseHeldKeys(Released::new(thread))));
+            crash::park_forever()
+        }
+        None => end_without_detach(CoreEnd::Panicked.code()),
+    }
+}

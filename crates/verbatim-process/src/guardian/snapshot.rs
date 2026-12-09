@@ -1,0 +1,315 @@
+//! A snapshot of Core's process, taken in milliseconds, and the minidump
+//! written from it later on a dump thread (`docs/design/guardian.md`,
+//! section 9), so a dump's hundreds of milliseconds come after the next
+//! Core has started.
+
+use std::io;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::path::Path;
+
+use windows::Win32::Foundation::{HANDLE, S_FALSE, TRUE};
+use windows::Win32::Storage::FileSystem::{
+    CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_NONE,
+};
+use windows::Win32::System::Diagnostics::Debug::{
+    EXCEPTION_POINTERS, IsProcessSnapshotCallback, MINIDUMP_CALLBACK_INFORMATION,
+    MINIDUMP_CALLBACK_INPUT, MINIDUMP_CALLBACK_OUTPUT, MINIDUMP_EXCEPTION_INFORMATION,
+    MINIDUMP_TYPE, MiniDumpWriteDump,
+};
+use windows::Win32::System::Diagnostics::ProcessSnapshotting::{
+    HPSS, PSS_CAPTURE_FLAGS, PSS_CAPTURE_HANDLE_BASIC_INFORMATION,
+    PSS_CAPTURE_HANDLE_NAME_INFORMATION, PSS_CAPTURE_HANDLE_TRACE,
+    PSS_CAPTURE_HANDLE_TYPE_SPECIFIC_INFORMATION, PSS_CAPTURE_HANDLES, PSS_CAPTURE_THREAD_CONTEXT,
+    PSS_CAPTURE_THREAD_CONTEXT_EXTENDED, PSS_CAPTURE_THREADS, PSS_CAPTURE_VA_CLONE,
+    PSS_CREATE_BREAKAWAY, PSS_CREATE_RELEASE_SECTION, PSS_CREATE_USE_VM_ALLOCATIONS,
+    PSS_QUERY_VA_CLONE_INFORMATION, PSS_VA_CLONE_INFORMATION, PssCaptureSnapshot, PssFreeSnapshot,
+    PssQuerySnapshot,
+};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessId};
+use windows::core::{BOOL, HSTRING};
+
+use super::job::ProcessHandle;
+use super::page::CrashRecord;
+use crate::overlapped::win32_error;
+
+/// What a snapshot captures: Microsoft's set for a minidump, the address
+/// space cloned, threads with their contexts, and handles. The clone
+/// breaks away from Core's job, which the generation job allows, so the
+/// generation's wait and end never meet it and it lives until the dump is
+/// written; without the breakaway it would be a process of the generation.
+const CAPTURE: PSS_CAPTURE_FLAGS = PSS_CAPTURE_FLAGS(
+    PSS_CAPTURE_VA_CLONE.0
+        | PSS_CAPTURE_HANDLES.0
+        | PSS_CAPTURE_HANDLE_NAME_INFORMATION.0
+        | PSS_CAPTURE_HANDLE_BASIC_INFORMATION.0
+        | PSS_CAPTURE_HANDLE_TYPE_SPECIFIC_INFORMATION.0
+        | PSS_CAPTURE_HANDLE_TRACE.0
+        | PSS_CAPTURE_THREADS.0
+        | PSS_CAPTURE_THREAD_CONTEXT.0
+        | PSS_CAPTURE_THREAD_CONTEXT_EXTENDED.0
+        | PSS_CREATE_BREAKAWAY.0
+        | PSS_CREATE_USE_VM_ALLOCATIONS.0
+        | PSS_CREATE_RELEASE_SECTION.0,
+);
+
+/// Every part of each thread's context.
+#[cfg(target_arch = "x86_64")]
+const CONTEXT_ALL: u32 = windows::Win32::System::Diagnostics::Debug::CONTEXT_ALL_AMD64.0;
+#[cfg(target_arch = "aarch64")]
+const CONTEXT_ALL: u32 = windows::Win32::System::Diagnostics::Debug::CONTEXT_ALL_ARM64.0;
+
+/// What a minidump holds beside its threads and stacks: thread
+/// information, handle data and unloaded modules, as the end-to-end
+/// agent's dumps do.
+const DUMP_TYPE: MINIDUMP_TYPE = MINIDUMP_TYPE(0x1000 | 0x4 | 0x20);
+
+/// A snapshot of a process, freed at its drop. It is `Send`, so it moves
+/// to its dump thread.
+#[derive(Debug)]
+pub struct Snapshot {
+    snapshot: HPSS,
+    pid: u32,
+}
+
+// SAFETY: a snapshot handle has no thread affinity; the one value that
+// owns it frees it once.
+unsafe impl Send for Snapshot {}
+
+impl Snapshot {
+    /// Snapshots `process`, whose id is `pid`.
+    ///
+    /// # Errors
+    ///
+    /// The capture's error code.
+    pub fn capture(process: &ProcessHandle, pid: u32) -> Result<Self, u32> {
+        let mut snapshot = HPSS::default();
+        // SAFETY: a process handle the guardian holds with every right its
+        // creation gave; `snapshot` is a local, owned below on success.
+        let code = unsafe {
+            PssCaptureSnapshot(
+                HANDLE(process.handle().as_raw_handle()),
+                CAPTURE,
+                Some(CONTEXT_ALL),
+                &raw mut snapshot,
+            )
+        };
+        if code != 0 {
+            return Err(code);
+        }
+        Ok(Self { snapshot, pid })
+    }
+
+    /// The process id of the snapshot's clone of the address space, which
+    /// lives until the snapshot is freed.
+    ///
+    /// # Errors
+    ///
+    /// The query's error code.
+    pub fn clone_pid(&self) -> Result<u32, u32> {
+        let mut information = PSS_VA_CLONE_INFORMATION::default();
+        let size = u32::try_from(size_of::<PSS_VA_CLONE_INFORMATION>()).unwrap_or(u32::MAX);
+        // SAFETY: the snapshot this value owns; `information` is a local of
+        // the size given.
+        let code = unsafe {
+            PssQuerySnapshot(
+                self.snapshot,
+                PSS_QUERY_VA_CLONE_INFORMATION,
+                (&raw mut information).cast(),
+                size,
+            )
+        };
+        if code != 0 {
+            return Err(code);
+        }
+        // SAFETY: the clone's handle, which the snapshot owns and keeps
+        // open while it lives.
+        match unsafe { GetProcessId(information.VaCloneHandle) } {
+            0 => Err(io::Error::last_os_error()
+                .raw_os_error()
+                .map_or(1, i32::cast_unsigned)),
+            pid => Ok(pid),
+        }
+    }
+
+    /// Writes a minidump of the snapshot to a new file at `path`, with
+    /// the crash record's exception and thread when it has one, consuming
+    /// the snapshot.
+    ///
+    /// # Errors
+    ///
+    /// The file's creation's error or the dump's.
+    pub fn write_dump(self, path: &Path, crash: Option<CrashRecord>) -> io::Result<()> {
+        // SAFETY: a NUL-terminated path; the handle is owned below.
+        let file = unsafe {
+            CreateFileW(
+                &HSTRING::from(path.as_os_str()),
+                FILE_GENERIC_WRITE.0,
+                FILE_SHARE_NONE,
+                None,
+                CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
+        }
+        .map_err(win32_error)?;
+        // SAFETY: a valid handle just made, owned by nothing else.
+        let file = unsafe {
+            <OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(file.0)
+        };
+        let exception = crash.filter(|crash| crash.pointers != 0).map(|crash| {
+            MINIDUMP_EXCEPTION_INFORMATION {
+                ThreadId: crash.thread,
+                ExceptionPointers: std::ptr::with_exposed_provenance_mut::<EXCEPTION_POINTERS>(
+                    usize::try_from(crash.pointers).unwrap_or(0),
+                ),
+                // The pointers are in the dumped process's memory.
+                ClientPointers: TRUE,
+            }
+        });
+        let callback = MINIDUMP_CALLBACK_INFORMATION {
+            CallbackRoutine: Some(snapshot_callback),
+            CallbackParam: std::ptr::null_mut(),
+        };
+        // SAFETY: the snapshot this value owns, passed as the process, as
+        // the documentation of a dump from a snapshot says, with the
+        // callback that answers that it is one; a file this function owns;
+        // the exception's pointers are read in the dumped process.
+        unsafe {
+            MiniDumpWriteDump(
+                HANDLE(self.snapshot.0),
+                self.pid,
+                HANDLE(file.as_raw_handle()),
+                DUMP_TYPE,
+                exception.as_ref().map(std::ptr::from_ref),
+                None,
+                Some(&raw const callback),
+            )
+        }
+        .map_err(win32_error)
+    }
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        // SAFETY: this process's pseudo-handle; no precondition.
+        let own = unsafe { GetCurrentProcess() };
+        // SAFETY: the snapshot this value owns, freed once, here, against
+        // this process, which holds its clone.
+        let _ = unsafe { PssFreeSnapshot(own, self.snapshot) };
+    }
+}
+
+/// The dump's callback: says the handle given is a snapshot.
+unsafe extern "system" fn snapshot_callback(
+    _param: *mut core::ffi::c_void,
+    input: *const MINIDUMP_CALLBACK_INPUT,
+    output: *mut MINIDUMP_CALLBACK_OUTPUT,
+) -> BOOL {
+    // SAFETY: the dump's input for this call, valid during it.
+    let kind = unsafe { &raw const (*input).CallbackType };
+    // SAFETY: as above, read by value from its packed layout.
+    let kind = unsafe { kind.read_unaligned() };
+    if i32::try_from(kind).ok() == Some(IsProcessSnapshotCallback.0) {
+        // SAFETY: the dump's output for this call, valid during it.
+        let status = unsafe { &raw mut (*output).Anonymous.Status };
+        // SAFETY: as above, written once, unaligned as the layout is
+        // packed.
+        unsafe { status.write_unaligned(S_FALSE) };
+    }
+    TRUE
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::Snapshot;
+    use crate::guardian::job::{GenerationJob, JobList};
+
+    /// A process in a generation job, started as the guardian starts Core
+    /// and so held with the rights its creation gave, is snapshotted, and
+    /// its dump written from the snapshot (`docs/design/guardian.md`,
+    /// section 9: the page names neither the rights nor whether the target
+    /// is suspended, so this test reads both).
+    #[test]
+    fn a_process_in_its_job_is_snapshotted_and_dumped() {
+        let job = GenerationJob::create(None).expect("a job");
+        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let exe = Path::new(&system).join("System32").join("PING.EXE");
+        let (process, pid) = job.start(&exe, "-n 30 127.0.0.1", &[]).expect("started");
+        let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+        let clone = snapshot.clone_pid().expect("the clone's pid");
+        let JobList::Read(pids) = job.processes() else {
+            panic!("the job's list");
+        };
+        assert!(
+            !pids.contains(&clone),
+            "the clone {clone} broke away from the job: {pids:?}"
+        );
+        assert!(
+            matches!(process.exit(), super::super::job::ExitRead::Running),
+            "the snapshot leaves the process running"
+        );
+        let path =
+            std::env::temp_dir().join(format!("verbatim-snapshot-test-{}.dmp", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        snapshot.write_dump(&path, None).expect("the dump");
+        let size = std::fs::metadata(&path).expect("the dump's file").len();
+        assert!(size > 4096, "a dump of {size} bytes");
+        let _ = std::fs::remove_file(&path);
+        job.terminate(1).expect("ended");
+    }
+
+    /// The variable that makes this test's process the snapshot's owner.
+    const OWNER: &str = "VERBATIM_SNAPSHOT_OWNER";
+
+    /// A snapshot's clone ends with the process that took the snapshot,
+    /// which dies without freeing it, as the guardian may.
+    #[test]
+    fn a_snapshots_clone_ends_with_its_owners_death() {
+        if std::env::var_os(OWNER).is_some() {
+            // The owner: snapshots a process of its own, prints the clone's
+            // pid, and dies holding the snapshot.
+            let job = GenerationJob::create(None).expect("a job");
+            let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+            let exe = Path::new(&system).join("System32").join("PING.EXE");
+            let (process, pid) = job.start(&exe, "-n 30 127.0.0.1", &[]).expect("started");
+            let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+            println!("clone={}", snapshot.clone_pid().expect("the clone's pid"));
+            std::mem::forget(snapshot);
+            std::process::exit(0);
+        }
+        let mut owner = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "guardian::snapshot::tests::a_snapshots_clone_ends_with_its_owners_death",
+                "--nocapture",
+            ])
+            .env(OWNER, "1")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("the owner runs");
+        let stdout = std::io::BufRead::lines(std::io::BufReader::new(
+            owner.stdout.take().expect("its output"),
+        ));
+        let clone: u32 = stdout
+            .map_while(Result::ok)
+            .find_map(|line| line.strip_prefix("clone=").map(str::to_owned))
+            .expect("the clone's pid")
+            .parse()
+            .expect("a pid");
+        // Its death, not its output's end, which a process it started may
+        // hold open.
+        owner.wait().expect("the owner ended");
+        let ended =
+            match super::super::job::ProcessHandle::open(clone, super::super::job::Access::Watch) {
+                Ok(process) => process
+                    .wait_exit(std::time::Duration::from_secs(5))
+                    .expect("the wait"),
+                // No process has the id: it has ended and been reaped.
+                Err(error) if error.raw_os_error() == Some(87) => true,
+                Err(error) => panic!("the clone {clone} could not be opened: {error}"),
+            };
+        assert!(ended, "the clone {clone} outlived its owner");
+    }
+}

@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 pub mod control;
+pub mod core_exit;
 pub mod harness;
 pub mod keys;
 pub mod launch;
@@ -36,8 +37,9 @@ pub mod speech;
 pub mod table;
 pub mod windows;
 
+use std::any::Any;
 use std::collections::VecDeque;
-use std::convert::Infallible;
+use std::panic::AssertUnwindSafe;
 
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{Effect, Input, Reducer};
@@ -105,42 +107,95 @@ pub trait Shell {
     /// before it is stepped, so that the shell's records move with the
     /// reducer's, and a key is resolved against `reducer`'s records as
     /// they are then ([`Steps::key`]).
-    fn take<D: Steps>(&mut self, woken: Self::Woken, reducer: &D) -> Vec<Input>;
+    fn take<D: Steps>(&mut self, woken: Self::Woken, reducer: &D) -> Taken;
+}
+
+/// What a thing a wait brought comes to: inputs to step, or another
+/// thread's panic, which Core's loop takes between turns as a shell
+/// command, never as an input of the reducer's
+/// (`docs/design/guardian.md`, section 2.2).
+#[derive(Debug)]
+pub enum Taken {
+    /// Inputs to step, in order.
+    Inputs(Vec<Input>),
+    /// Another thread of Core's panicked and asks Core to release its held
+    /// keys and end.
+    Release(Released),
+}
+
+/// Another thread's panic, as its `ReleaseHeldKeys` carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Released {
+    /// The name of the thread that panicked.
+    thread: String,
+}
+
+impl Released {
+    /// The panic of the thread named `thread`.
+    #[must_use]
+    pub const fn new(thread: String) -> Self {
+        Self { thread }
+    }
+
+    /// The name of the thread that panicked.
+    #[must_use]
+    pub fn thread(&self) -> &str {
+        &self.thread
+    }
+}
+
+/// Why Core's loop stopped (`docs/design/guardian.md`, section 2.2), handed
+/// with the reducer to Core's end.
+#[derive(Debug)]
+pub enum Ended {
+    /// A wait of Core's port failed, or the shell I/O thread's, which fails
+    /// it.
+    WaitFailed(std::io::Error),
+    /// Another thread's `ReleaseHeldKeys` was taken.
+    Released(Released),
+    /// A panic on Core's thread unwound out of the loop.
+    Panicked(Box<dyn Any + Send>),
 }
 
 /// Runs Core's loop on this thread: first `Input::Time` at the start, which
 /// brings out the effects `Reducer::new` queued, the listener's launch
 /// among them; then, for each thing a wait brings, `Input::Time` first when
 /// the reducer's next wake is due, then what it brought. Returns only when a
-/// wait fails.
-///
-/// # Errors
-///
-/// The error of the wait that failed.
-pub fn serve<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> std::io::Result<Infallible> {
+/// wait fails or another thread's panic is taken.
+pub fn serve<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> Ended {
     steps(reducer, shell, vec![Input::Time]);
     loop {
-        for woken in shell.wait(reducer.next_due())? {
+        let woken = match shell.wait(reducer.next_due()) {
+            Ok(woken) => woken,
+            Err(error) => return Ended::WaitFailed(error),
+        };
+        for woken in woken {
             if reducer.next_due().is_some_and(|due| due <= shell.now()) {
                 steps(reducer, shell, vec![Input::Time]);
             }
-            let inputs = shell.take(woken, reducer);
-            steps(reducer, shell, inputs);
+            match shell.take(woken, reducer) {
+                Taken::Inputs(inputs) => steps(reducer, shell, inputs),
+                Taken::Release(released) => return Ended::Released(released),
+            }
         }
     }
 }
 
-/// Serves `reducer` until a wait fails, then hands the wait's error to
-/// `end` with the reducer still held: Core's end ends the process there, so
-/// no live child's open pipe is dropped and taken for a stray
-/// (`verbatim_core_rewrite::Open`).
+/// Serves `reducer` until a wait fails, another thread's panic is taken or
+/// a panic on this thread unwinds out of the loop, then hands why with the
+/// reducer to `end`, which takes it by value, so no step can follow it:
+/// Core's end ends the process there, so no live child's open pipe is
+/// dropped and taken for a stray (`verbatim_core_rewrite::Open`).
 pub fn serve_to_end<D: Steps, S: Shell, R>(
     mut reducer: D,
     shell: &mut S,
-    end: impl FnOnce(&std::io::Error, D) -> R,
+    end: impl FnOnce(Ended, D) -> R,
 ) -> R {
-    let Err(error) = serve(&mut reducer, shell);
-    end(&error, reducer)
+    // The reducer and the shell are not used again after a panic but to be
+    // handed to the end, which trusts nothing of their state.
+    let served = std::panic::catch_unwind(AssertUnwindSafe(|| serve(&mut reducer, shell)));
+    let ended = served.unwrap_or_else(Ended::Panicked);
+    end(ended, reducer)
 }
 
 /// Steps `inputs` in order, applying each step's effects in order. The
