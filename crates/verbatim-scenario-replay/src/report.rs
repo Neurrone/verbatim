@@ -298,10 +298,6 @@ mod tests {
     use super::{Replayed, Run};
     use crate::{Said, SpeechMiss};
 
-    const NVDA: &str = include_str!(
-        "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/nvda.txt"
-    );
-
     /// The token of `notepad_caret`'s first run.
     const TOKEN: &str = "mxcd76uf";
 
@@ -319,7 +315,8 @@ mod tests {
 
     /// The same steps as NVDA's, in which it said nothing.
     fn silent() -> Run {
-        let headings = NVDA.lines().filter(|line| line.starts_with("step "));
+        let nvda = nvda();
+        let headings = nvda.lines().filter(|line| line.starts_with("step "));
         let steps = headings.map(|heading| format!("{heading}\nnothing\n"));
         run(&steps.collect::<String>())
     }
@@ -329,6 +326,12 @@ mod tests {
         let steps = STEPS.into_iter().zip(said);
         let steps = steps.map(|(heading, said)| format!("{heading}\nsay {said}\n"));
         steps.collect()
+    }
+
+    /// NVDA's run of `notepad_caret`, in which it said a word or a character
+    /// in each step.
+    fn nvda() -> String {
+        saying(["l", "beta", "delta epsilon", "d"])
     }
 
     /// Words Verbatim said in a step, heard in full or cut.
@@ -389,7 +392,7 @@ mod tests {
             said(Some(1), "l", false),
             said(Some(1), "long", true),
         ];
-        let report = run(NVDA).judge(&replayed(&said), None);
+        let report = run(&nvda()).judge(&replayed(&said), None);
         assert_eq!(failed(&report), STEPS);
         let expected = "FAILED notepad_caret, world 1, step 1: press rightarrow
 NVDA, run 1:
@@ -443,7 +446,7 @@ trace: target/scenario-replay/notepad_caret/world-1.log
             speech_misses: &speech_misses,
             ..replayed(&said)
         };
-        let nvda = NVDA.replace("say l", "say unheard");
+        let nvda = nvda().replace("say l", "say unheard");
         let report = run(&nvda).judge(&replayed, None).expect_err("it fails");
         let expected = "FAILED notepad_caret, world 1, before step 1: speech: \
                         the recording has no request \"early\" left
@@ -555,7 +558,10 @@ speech: the recording has no request \"unheard\" left
         let report = silent().judge(&second, Some("why"));
         assert_eq!(failed(&report), [STEPS[1]]);
         // No later step ran, so none is compared.
-        assert_eq!(failed(&run(NVDA).judge(&second, Some("why"))), STEPS[..2]);
+        assert_eq!(
+            failed(&run(&nvda()).judge(&second, Some("why"))),
+            STEPS[..2]
+        );
         let report = report.expect_err("it fails");
         let later = STEPS[2..].iter();
         let later = later.map(|step| format!("not judged: notepad_caret, world 1, {step}\n"));

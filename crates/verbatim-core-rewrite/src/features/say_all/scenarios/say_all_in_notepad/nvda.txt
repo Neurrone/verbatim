@@ -1,5 +1,0 @@
-# NVDA's speech for say_all_in_notepad.
-
-step 1: press verbatim+downarrow
-say Reading starts on this line.
-say It ends on this one.

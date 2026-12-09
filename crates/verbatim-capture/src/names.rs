@@ -189,10 +189,10 @@ pub const PROPERTIES: [&str; 175] = [
     "IsDialog",
 ];
 
-/// The properties read of an element: those that headless NVDA and
-/// Verbatim's replay were traced reading over the recordings of
-/// `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `mockapp_dialog`,
-/// `notepad_caret`, `review_word` and `say_all_in_notepad`, the availability
+/// The properties read of an element: those that NVDA and Verbatim's
+/// replay were found reading in the steps of `dialog_in_notepad`,
+/// `explorer_focus`, `switching_windows`, `mockapp_dialog`, `notepad_caret`,
+/// `review_word` and `say_all_in_notepad`, the availability
 /// of each pattern NVDA asked about, the runtime id and whether an element
 /// has a text, which the recorder judges by (Dickson, 2026-12-05). With
 /// [`RELATIONS`] and the custom properties NVDA registers, they are always

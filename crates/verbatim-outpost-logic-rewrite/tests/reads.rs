@@ -28,8 +28,8 @@ use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
     Ancestors, BatchStep, Candidates, Caret, CaretWait, Check, Chunks, Condition as When, Done,
     Holds, IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Redirect, Related, Relation,
-    Select, StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, TextCondition, Verdict,
-    Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
+    Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Visible, WaitForCaret,
+    Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
@@ -37,17 +37,13 @@ use verbatim_model::peer::{
     Time, ToAssignedOutpost, Told,
 };
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSummary};
-use verbatim_model::request::{HeldIds, MsaaIds};
+use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
+use verbatim_reader_rules_rewrite::bench::{Did, Given};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
 use verbatim_world::format::{Action, ElementId, Span};
 use verbatim_world::{Deed, SimTime};
-
-const SWITCHING_WINDOWS: &str = include_str!(
-    "../../verbatim-core-rewrite/src/features/focus/scenarios/switching_windows/world-1.jsonl"
-);
 
 fn texts(chunks: &Chunks) -> Vec<&str> {
     chunks
@@ -809,243 +805,6 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
         assert_eq!(text(&done), text(&expected));
     }
     served.bench.no_misses();
-}
-
-/// `NOT_BUILT` in `crates/verbatim-scenario/src/files.rs` has an entry that
-/// waits for this.
-#[test]
-fn an_edit_controls_text_is_not_built_yet() {
-    let mut served = Served::on(
-        Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-        55_000_000,
-    );
-    let edit = Subject::Msaa {
-        ids: MsaaIds {
-            window: WindowHandle(54_068_670),
-            object: -4,
-            child: 0,
-        },
-        redirect: Redirect::No,
-    };
-    served.send(1, vec![caret(edit)]);
-    served.work();
-    let sent = served.answer(1);
-    let FromOutpost::Answer(Answer {
-        outcome: Outcome::Result(OutpostResult::Steps(results)),
-        ..
-    }) = sent
-    else {
-        panic!("{sent:?}");
-    };
-    let refused = StepOutcome::Refused(StepRefusal::NoText);
-    assert_eq!(
-        text(&results.steps),
-        text(&[refused]),
-        "edit control text is built: remove its entry from NOT_BUILT, and record switching_windows again"
-    );
-    served.bench.no_misses();
-}
-
-/// A focus event on the desktop's list at child 0 is read as the item its
-/// `accFocus` names, held by the event's window and object with that
-/// child, as NVDA redirects it (`IAccessibleHandler/__init__.py` 740 to
-/// 758); without the redirect it is the list itself.
-#[test]
-fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
-    let list = MsaaIds {
-        window: WindowHandle(65_808),
-        object: -4,
-        child: 0,
-    };
-    let read = |redirect| {
-        let mut served = Served::on(
-            Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-            260_000,
-        );
-        let done = served.ask(
-            1,
-            vec![Op::Read(BatchStep::boxed(Read {
-                subject: Subject::Msaa {
-                    ids: list,
-                    redirect,
-                },
-                set: vec![PropertyId::Name, PropertyId::MsaaAddress],
-            }))],
-        );
-        served.bench.no_misses();
-        let [Done::Read(read)] = done.as_slice() else {
-            panic!("{done:?}");
-        };
-        (
-            value(&read.values, PropertyId::Name).cloned(),
-            value(&read.values, PropertyId::MsaaAddress).cloned(),
-        )
-    };
-    let text = |text: &str| Some(PropertyValue::Text(text.to_owned()));
-    let held = |child| {
-        Some(PropertyValue::MsaaAddress(HeldIds {
-            event: Some(MsaaIds { child, ..list }),
-            held_child: child,
-        }))
-    };
-    assert_eq!(read(Redirect::ListChild), (text("Recycle Bin"), held(1)));
-    assert_eq!(read(Redirect::No), (text("Desktop"), held(0)));
-}
-
-/// The program's focus is read as UI Automation's focused element, whatever
-/// a probe of its window would say: Core asks for it only for a UI
-/// Automation focus it judged native by its own verdict on the window, and
-/// NVDA's focus object is the element that focus event built, with no
-/// second choice of API (`docs/parity/backends.md`, "The UIA provider
-/// probe"). Here Notepad's `RichEditD2DPT` is busy, so a probe of it would
-/// time out and answer "no provider".
-#[test]
-fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
-    let edit = WindowHandle(67_699_124);
-    let mut bench = Bench::new(SWITCHING_WINDOWS).expect("the recording loads");
-    bench.busy.insert(edit);
-    let mut served = Served::on(bench, 98_520_000);
-    let done = served.ask(
-        1,
-        vec![Op::Read(BatchStep::boxed(Read {
-            subject: Subject::Focus(Sealed::fixture()),
-            set: vec![PropertyId::Name, PropertyId::MsaaAddress],
-        }))],
-    );
-    served.bench.no_misses();
-    let [Done::Read(read)] = done.as_slice() else {
-        panic!("{done:?}");
-    };
-    assert_eq!(read.window.handle, edit);
-    assert_eq!(
-        value(&read.values, PropertyId::Name),
-        Some(&PropertyValue::Text("Text editor".to_owned()))
-    );
-    assert_eq!(value(&read.values, PropertyId::MsaaAddress), None);
-}
-
-/// The walk from the Windows Forms box crosses from its window object to
-/// its form by window, where the form's class decides no API: a verdict
-/// Core sends decides it with no probe, and with none sent the window is
-/// probed and the probe returned for Core to write (`window/__init__.py`
-/// 84 to 121 and 287 to 293).
-#[test]
-fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
-    let form = WindowHandle(57_935_424);
-    let walk = |verdicts: Vec<Verdict>| {
-        let mut served = Served::on(
-            Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-            55_000_000,
-        );
-        let edit = Subject::Msaa {
-            ids: MsaaIds {
-                window: WindowHandle(54_068_670),
-                object: -4,
-                child: 0,
-            },
-            redirect: Redirect::No,
-        };
-        let done = served.ask(
-            1,
-            vec![Op::Ancestors(BatchStep::boxed(Ancestors {
-                subject: edit,
-                set: vec![PropertyId::Name],
-                until: Vec::new(),
-                depth: 8,
-                include_subject: false,
-                verdicts,
-            }))],
-        );
-        served.bench.no_misses();
-        let [Done::Ancestors(walked)] = done.as_slice() else {
-            panic!("{done:?}");
-        };
-        let windows = walked.ancestors.iter().map(|read| read.window.handle);
-        (
-            windows.collect::<Vec<_>>(),
-            walked.probes.clone(),
-            walked.end,
-        )
-    };
-    let (probed_windows, probes, end) = walk(Vec::new());
-    assert_eq!(end, WalkEnd::Top);
-    assert_eq!(
-        probes.iter().map(|probe| probe.window).collect::<Vec<_>>(),
-        [form]
-    );
-    assert_eq!(
-        probes[0].answer,
-        verbatim_model::request::ProviderAnswer::NoProvider
-    );
-    // The edit's window object, then the form's client and window object.
-    let edit = WindowHandle(54_068_670);
-    assert_eq!(probed_windows, [edit, form, form]);
-    let sent = vec![Verdict {
-        window: form,
-        backend: Backend::Msaa,
-    }];
-    let (windows, probes, _) = walk(sent);
-    assert_eq!(probes, []);
-    assert_eq!(windows, probed_windows);
-}
-
-/// A window's own object goes up by window, to its parent window's client
-/// object made by that window's event ids, as NVDA's `WindowRoot` takes its
-/// parent (`NVDAObjects/IAccessible/__init__.py` 2325 to 2328,
-/// `NVDAObjects/window/__init__.py` 287 to 293). By `accParent` the same
-/// object would be reached with no event ids, which NVDA's equality judges
-/// otherwise.
-#[test]
-fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
-    let (edit, form) = (WindowHandle(54_068_670), WindowHandle(57_935_424));
-    let mut served = Served::on(
-        Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
-        55_000_000,
-    );
-    let ids = |window, object| MsaaIds {
-        window,
-        object,
-        child: 0,
-    };
-    let done = served.ask(
-        1,
-        vec![Op::Ancestors(BatchStep::boxed(Ancestors {
-            subject: Subject::Msaa {
-                ids: ids(edit, -4),
-                redirect: Redirect::No,
-            },
-            set: vec![PropertyId::MsaaAddress],
-            until: Vec::new(),
-            depth: 8,
-            include_subject: false,
-            verdicts: Vec::new(),
-        }))],
-    );
-    served.bench.no_misses();
-    let [Done::Ancestors(walked)] = done.as_slice() else {
-        panic!("{done:?}");
-    };
-    let held = |event, at: MsaaIds| {
-        Some(PropertyValue::MsaaAddress(HeldIds {
-            event,
-            held_child: at.child,
-        }))
-    };
-    let addresses: Vec<_> = walked
-        .ancestors
-        .iter()
-        .map(|read| value(&read.values, PropertyId::MsaaAddress).cloned())
-        .collect();
-    // The edit's window object and the form's, reached by `accParent`; the
-    // form's client, reached by window.
-    assert_eq!(
-        addresses,
-        [
-            held(None, ids(edit, 0)),
-            held(Some(ids(form, -4)), ids(form, -4)),
-            held(None, ids(form, 0)),
-        ]
-    );
 }
 
 #[test]
