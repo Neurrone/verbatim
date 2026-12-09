@@ -750,6 +750,11 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 tracing::debug!(number, "a harness's key stroke was handled");
                 Vec::new()
             }
+            Waking::Hooked(FromHook::WakeRefused { os_error }) => {
+                tracing::error!(target: verbatim_model::DEFECT_TARGET, ?os_error,
+                    "Windows refused the wake of a key the hook put in Core's ring; it came with a later wake");
+                Vec::new()
+            }
             Waking::Io(completion) => {
                 self.complete(&completion);
                 Vec::new()

@@ -102,17 +102,20 @@ gesture table made when the hook starts (`verbatim_input::Tables`), on
 the hook thread, as NVDA translates a key on its hook's thread, and
 posted to the reducer's port in the order the hook decided them; a
 script action maps to its reducer command with
-`ScriptAction::review_command`. Both post through one function,
-`Posts::post`, over the reducer's completion port and the speech
-queue's, neither of which takes a lock or waits: a post a port refuses
-while its taker is still there, which only a system out of memory does,
-is kept in a queue the ports own on the hook thread, and the next post
-joins it and posts the queue from its front until a port refuses again,
-so no command, cancel or pause toggle overtakes a refused one and a
-key's cancel and its `SpeechCut` are both kept or both made; one whose
-port has closed is dropped. While posts succeed this adds one check of
-an empty queue, and no timer, lock or message; a kept post waits for the
-next key. Unit tests refuse a post through the `KeyPostRefused` fault
+`ScriptAction::review_command`. Both post through `Posts`, over the
+reducer's completion port and the speech queue's, neither of which takes
+a lock or waits: a post a port refuses while its taker is still there,
+which only a system out of memory does, is kept on the hook thread in
+that port's own queue, and every later post first posts both queues from
+their fronts, the speech queue's first, until a port refuses again. So
+no post overtakes a refused one to the same port, a key's cancel never
+waits behind an item for Core, and an item for Core waits while any
+cancel is kept, so that a key's `SpeechCut` never goes before its
+cancel. One whose port has closed is dropped. While posts succeed this
+adds one check of each empty queue, and no timer, lock or message. A
+kept post waits for the hook's next post, at the next key: the hook
+thread takes no work from another thread (the hook rule), so nothing
+tells it a port has room again. Unit tests refuse a post through the `KeyPostRefused` fault
 point ([verbatim-faults](verbatim-faults.md)). The one piece of the
 shell's code the hook thread runs is its command type's `From<KeyCommand>`
 conversion, a variant wrap, in a module of its own that the hook rule
@@ -160,12 +163,20 @@ posted to Core beside the speech queue's: the press carries its
 Core's ring is `verbatim_process::link`'s: a bounded single-writer ring
 whose push is wait-free (the `rtrb` crate's), each push followed by a
 wake with no pointer on Core's completion port, under a key of the ring's
-own. Its posts go through the same `Posts::post` as the speech queue's,
-so a key's cancel and its key are kept or made together: a ring full
-because Core's thread has not drained it, or a refused wake's packet,
-keeps the post on the hook thread for the next key, as a refused port
-post does. The old app's form, `KeyPorts::new`, ignores the decision; the
-rewrite's ignores every report but `Handled`.
+own. Its posts go through the same `Posts` as the speech queue's: an
+item a ring full because Core's thread has not drained it gives back is
+kept on the hook thread, as a refused port post is, and posted with the
+hook's next post; a key waits while its cancel is kept, and no cancel
+waits behind a kept key. A wake Windows refuses, which only a system out
+of memory does, leaves its item in the ring, where the next item's wake
+brings it, since every drain takes all the ring holds
+([verbatim-process](verbatim-process.md)); the ports then put
+`FromHook::WakeRefused` behind the item, once, and Core's shell logs it
+as a defect when it takes it, since the hook thread may not log. Until a
+later wake comes, Core does not see the key. The old app's form,
+`KeyPorts::new`, ignores the decision; the rewrite's ignores every report
+but `Handled`, and the hook translates no key for it
+(`Outlet::takes_typing`), since Core is told no typed text.
 
 ## The message loop
 

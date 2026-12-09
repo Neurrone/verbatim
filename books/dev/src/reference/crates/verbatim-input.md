@@ -25,11 +25,14 @@ Public API:
 - `FromHook` and `HookedKey` (`hooked`) — what the keyboard hook tells the
   rewrite's Core, in the order it decided keys: `Key(HookedKey)`, a key
   transition with its number, its time, its event and the machine's
-  `Decision`, made only by `HookedKey::for_core` and only for a key Core
-  takes something from (a press that does something to speech or is not
-  the Verbatim modifier swallowed alone, `reaches_core()`; a transition
-  deferred behind a held key; or a gesture with a mask), and
-  `Handled(n)`, a harness's numbered stroke decided. Core turns a
+  `Decision`, made only by `HookedKey::for_core` and only for a key the
+  user sent (never `KeySource::Own`, as NVDA ignores the keys it
+  injects) that Core takes something from (a press that does something
+  to speech or is not the Verbatim modifier swallowed alone,
+  `reaches_core()`; a transition deferred behind a held key; or a
+  gesture with a mask); `Handled(n)`, a harness's numbered stroke
+  decided; and `WakeRefused`, Windows having refused the wake of the item
+  before it, which Core's shell logs as a defect. Core turns a
   `HookedKey` into its inputs (`verbatim_core_rewrite::hooked`), which
   replay shares.
 - `DecisionConfig`, `DecisionMachine`, `KeyInput`, `KeySource`,
