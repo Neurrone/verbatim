@@ -1,6 +1,6 @@
 # verbatim-capture
 
-World capture: it reads, at each event, everything a world needs, and writes it as `verbatim-world`'s lines ([its guide](verbatim-world.md)). What is read is the design's snapshot policy ([World capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture)). The library is for every process that captures. Its executable, `verbatim-recorder`, is the recording-only process that runs beside another screen reader, with no speech, no Core and no keyboard hook. It is Windows-only.
+The separate recorder's capture: it reads, at each event, everything a world needs, and writes it as `verbatim-world`'s lines ([its guide](verbatim-world.md)). What is read is the design's snapshot policy ([Run recording](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#run-recording)). The library is for every process that captures. Its executable, `verbatim-recorder`, is the recording-only process that runs beside another screen reader, with no speech, no Core and no keyboard hook. It is Windows-only.
 
 [ADR 0008](../adr/0008-verification-without-recordings-of-nvda.md) drops recording NVDA (Dickson, 2026-12-09). Whether this crate is deleted or reused for Verbatim's recording of its own live runs is decided when that recording is built.
 
@@ -17,7 +17,7 @@ It makes raw calls of its own, never through `verbatim-uia` or `verbatim-ia2`, a
 
 It exits with 1 and says why when there is something it could not record. Whatever drives it must check that, because a recording that was cut short between two lines loads as a whole one.
 
-It listens and reads as NVDA does, so that it adds as little as it can to the applications' threads NVDA waits on (Claude, 2026-12-07), and names no program: every recording rule applies to every program, since per-program special cases make recordings unpredictable and grow without end, and the recorder may delay any of NVDA's speech by at most 1 s against a run without it (Dickson, 2026-12-09). The policy is the design's ([World capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture)); here is where each part of it lives.
+It listens and reads as NVDA does, so that it adds as little as it can to the applications' threads NVDA waits on (Claude, 2026-12-07), and names no program: every recording rule applies to every program, since per-program special cases make recordings unpredictable and grow without end, and the recorder may delay any of NVDA's speech by at most 1 s against a run without it (Dickson, 2026-12-09). The policy is the design's ([Run recording](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#run-recording)); here is where each part of it lives.
 
 ## What it listens for and reads
 

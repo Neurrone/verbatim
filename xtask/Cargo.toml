@@ -19,6 +19,7 @@ workspace-hack = { version = "0.1", path = "../crates/workspace-hack" }
 # The tier check reads `cargo metadata`'s JSON on every host.
 serde_json.workspace = true
 # The check of the recorded worlds, on every host.
+verbatim-recording.workspace = true
 verbatim-world.workspace = true
 # The scenario files' check, and the suite the groups are planned from.
 verbatim-scenario.workspace = true

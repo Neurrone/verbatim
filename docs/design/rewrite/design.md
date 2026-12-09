@@ -97,7 +97,7 @@ Elsewhere, and not repeated here:
 
 ### Replaced tools
 
-One recorder in the readers, at two levels (the trace and world capture), replaces the flight recorder; the separate event recorder tool is kept, to record applications with no screen reader running (Dickson, 2026-12-09). Each scenario's live NVDA run replaces `cargo xtask nvda compare`, and scenarios found in feature folders replace the central scenario registry (Dickson, 2026-12-03). The skeleton phase lists every replaced tool, crate and command with when it goes ([skeleton](../../roadmap/skeleton.md), "Replaced and removed").
+One recorder in the readers, at two levels (the trace and run recording), replaces the flight recorder; the separate event recorder tool is kept, to record applications with no screen reader running (Dickson, 2026-12-09). Each scenario's live NVDA run replaces `cargo xtask nvda compare`, and scenarios found in feature folders replace the central scenario registry (Dickson, 2026-12-03). The skeleton phase lists every replaced tool, crate and command with when it goes ([skeleton](../../roadmap/skeleton.md), "Replaced and removed").
 
 ## Terms
 
@@ -113,11 +113,11 @@ One recorder in the readers, at two levels (the trace and world capture), replac
 - Wait point: where a Core job waits: its job's name and the line of code. It shows in dumps and decision logs.
 - Fact type: a type in Core's records, owned by Core, and `!Send`.
 - Entry type: data owned by one queue entry, such as a parsed tell. It is `Send` and not `Clone`.
-- World: a world capture, what Windows and the applications answered and raised over time in one of Verbatim's live runs. It is served to Verbatim's replay.
+- World: a run recording, what Windows and the applications answered and raised over time in one of Verbatim's live runs. It is served to Verbatim's replay.
 - Trace: Verbatim's always-on record, kept by every process's reducer: its inputs and the answers to Verbatim's own calls, in a ring of the recent past, with no extra calls. A trace replays Verbatim's processes, not NVDA.
-- World capture: the same recorder at its second level, switched on when wanted and in every scenario's live run. Verbatim's readers then also record what a replay of the run needs ("World capture"). "The recorder" below means it.
+- Run recording: the same recorder at its second level, switched on when wanted and in every scenario's live run. Verbatim's readers then also record what a replay of the run needs ("Run recording"). "The recorder" below means it.
 - World server: the one implementation that answers reads against a world at a simulated time.
-- Recording: a world capture made while a scenario runs Verbatim live, with live NVDA's speech and Verbatim's snapshot stored beside it.
+- Recording: a run recording made while a scenario runs Verbatim live, with live NVDA's speech and Verbatim's snapshot stored beside it.
 - Snapshot: Verbatim's own expected speech for a recording.
 - Decision log: the named decisions a run made, each with its subject, its outcome and a fingerprint.
 - Fingerprint: a hash of a decision's name, its subject's identity (runtime id and window, or the MSAA address) and its outcome. Two runs' decisions are matched by fingerprint, not by order of lines.
@@ -639,11 +639,11 @@ Crashes, hangs and floods in real applications are steps of end-to-end scenarios
 
 - Each scenario is one file that drives, as separate runs, NVDA live for the reference speech, and Verbatim's live end-to-end run, with video, in which Verbatim's readers record its world. Verbatim is then replayed over that recording with no desktop. Its format, the recording's markers, named fixtures and the files it produces are in [scenarios.md](scenarios.md) (Claude, 2026-12-03).
 - Only one screen reader runs at a time: Verbatim is not running while NVDA runs, and NVDA is not running while Verbatim runs live. NVDA is never run on a terminal flood scenario, since a flood crashes it. Only this machine can run NVDA, so a batch's NVDA runs are made first, serially, on the desktop, and the work that needs no desktop (porting, replay, unit tests) runs concurrently with them and after them.
-- NVDA is not recorded: a scenario's recording is Verbatim's own, of its live run ("World capture"), and NVDA's behaviour is ported from its pinned source.
+- NVDA is not recorded: a scenario's recording is Verbatim's own, of its live run ("Run recording"), and NVDA's behaviour is ported from its pinned source.
 - A recording is the whole run, setup included. Speech is compared from the first step of the scenario's body, marked in the recording. A step ends on the application's state plus the screen reader's speech having settled, and the end is saved as a marker. Settling is judged from the reader's own report that it handled the step, with any settle time measured, never a guessed timer ([scenarios.md](scenarios.md), "How a step ends") (Claude, 2026-12-04). Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
 - Each scenario stores Verbatim's own expected speech (its snapshot) beside live NVDA's speech. CI checks Verbatim's replay against its snapshot exactly. Each difference between the snapshot and NVDA's speech is explained by a parity ledger entry. NVDA's speech is a reference, never Verbatim's expectation.
 - A live run passes the honesty check (Dickson, 2026-12-04): the replay of the run's own captured world must equal the live speech exactly. The one exception is speech the testing standard's three owner-approved exceptions leave to Verbatim's own timing, compared under `live.txt`'s allowances ([scenarios.md](scenarios.md), "The speech files"). A difference is a defect in the world server, the reaction model or the capture, or a timing between Verbatim's processes the replay does not reproduce, investigated from the run's traces to its root cause and fixed before anything else; it is never rerun on chance (Claude, 2026-12-03).
-- When Verbatim's code asks something its recording does not hold, the replay misses, as "World capture" says.
+- When Verbatim's code asks something its recording does not hold, the replay misses, as "Run recording" says.
 - A run that failed in its setup (an application that did not start, a window that never appeared) is reported apart, as the harness's failure, and fixed there.
 - NVDA is a scaffold: an area's NVDA reference runs come down once Verbatim implements all of NVDA's functionality in that area, from the port list. No drift job.
 - An application counts as supported only once it has live end-to-end scenarios.
@@ -671,9 +671,9 @@ The pipeline under them has five stages:
 - The scenario and recording formats become public contracts, versioned like the extension API. Authors may opt their recordings and snapshots into a compatibility corpus replayed before each Verbatim release.
 - The built-ins' verification is in the extensions phase; the author tools come later in that phase, once the extension API is stable.
 
-### World capture
+### Run recording
 
-One recorder, built into Verbatim's readers, with one format and two levels: the trace ("The trace") and world capture (Dickson, 2026-11-28). World capture is Verbatim's recording of its own live run.
+One recorder, built into Verbatim's readers, with one format and two levels: the trace ("The trace") and run recording (Dickson, 2026-11-28). Run recording is Verbatim's recording of its own live run.
 
 - Switched on when wanted, and in every scenario's live run. The outposts and the listener then record, with each of Verbatim's reads, the application's answers, and the events they hear, so that a world answers what Verbatim asked in that run.
 - It covers as much as possible, up to and including the Windows API calls Verbatim makes and their answers where that is feasible, so that a bug such as a COM threading bug can be debugged from the replay without making it happen again (Dickson, 2026-12-09).
@@ -699,7 +699,7 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
   - `step { t, n, part, action, target, until }`, `end { t, n, evidence_t, handled_t }` and `reader { t, reader, event }`: the scenario's markers ([scenarios.md](scenarios.md), "The recording's markers"); and `resumed { t, n }`, when the read at the end of a step that held a key began. An application key is delivered to the application in the recording, and the world changes that follow it until the next step are its recorded reaction. A reader gesture is not sent to the application, since the screen reader consumes it.
   - `clipboard { t, text }` at each change.
   - The application's UI thread stopping and resuming, calls that blocked, and `GetGUIThreadInfo` answers.
-- The test corpus (world captures and trace dumps kept as permanent replay tests) stays readable: every format change ships a one-way converter, run once over the stored corpus, and the upgraded files are committed. A CI check loads every stored recording with the current format. The code reads only the current format; ad-hoc dumps carry no compatibility (Dickson, 2026-11-28).
+- The test corpus (run recordings and trace dumps kept as permanent replay tests) stays readable: every format change ships a one-way converter, run once over the stored corpus, and the upgraded files are committed. A CI check loads every stored recording with the current format. The code reads only the current format; ad-hoc dumps carry no compatibility (Dickson, 2026-11-28).
 - Limits:
   - A value that holds for less time than one read is lost. So when a reader takes a second action before the first one's event, as in fast typing, a read between the two can get the value from before the first, with no miss logged (Claude, 2026-12-04). No replay covers those races, since worlds come only from recordings; only a live run shows them.
   - Reads come after the event by the capture's latency, and the world serves, of the reads begun by simulated time t, the one that ended last, so that a reader reacting to an event reads what was recorded for it and an overlapping read never brings an older value back. A read that spans an action this reader has not taken may hold the action's result, so it does not count yet and the read before it answers, unless the thing read raised an event after that earlier read began, which makes it a miss (Claude, 2026-12-04).
@@ -709,7 +709,7 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
 - One world server, written once in Rust, platform-neutral, with a C interface. Scenario replay links it.
   - The semantics are written once: plain and ignore-default reads, cached against current, views, conditions, and the window functions.
   - A conformance test runs the same calls through Rust and through the C interface over a fixed world and requires equal answers.
-- Reactions to a reader's own actions. A world capture holds the reaction to an action only for the action taken at that time during the capture: Verbatim's own action (setting focus, invoking, moving the caret, selecting), or a scripted reader-action step.
+- Reactions to a reader's own actions. A run recording holds the reaction to an action only for the action taken at that time during the capture: Verbatim's own action (setting focus, invoking, moving the caret, selecting), or a scripted reader-action step.
   - At replay, the reaction is released only when the reader is observed to make the same action: the same kind, on the same target, within the step and before the recorded reaction's first event in simulated time. A reader that does not act, acts on another target or kind, or acts outside that window fails the step.
   - An action at another time or of another kind needs a re-recording. A stated model is allowed only for a reaction on the list below, each rule naming the recording that shows it.
   - The model list has one entry: forcing the foreground after a popup, which Verbatim's port of NVDA's postPopup does (commit d6012933). Its rule: the foreground moves, then `EVENT_SYSTEM_FOREGROUND`, then the window's focus event.
@@ -776,7 +776,7 @@ The three are tied together:
 The trace is the first level of the one recorder (Dickson, 2026-11-28):
 
 - Every process's reducer records its own inputs: the messages it received, its workers' completions with the application's answers, callback events, and the times of each. So a real failure replays across all processes together in the simulator.
-- The completions make a dump a partial world: everything Verbatim asked, as the application answered. A trace dump replays Verbatim; world capture, the recorder's second level, records more of a run ("World capture").
+- The completions make a dump a partial world: everything Verbatim asked, as the application answered. A trace dump replays Verbatim; run recording, the recorder's second level, records more of a run ("Run recording").
 - The format follows the protocol: the three message kinds, held views, and ids tagged with their generation.
 - Each process's ring is bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19), and keeps a state snapshot per half window, so a dump's window starts at the oldest unfinished entry's checkpoint (async rule 6). A dump never blocks a reducer. It is written on demand from the control plane, or just before a process dies of a panic.
 - A dump takes the processes' common window. Each process's ring is in a section its parent created, as the guardian creates Core's page, so a ring outlives its process with no hand-off and one path reads every ring after a death (Claude, 2026-12-04); the parent maps the reserved space and little of it is committed. A mid-run dump's replay is checked in the simulator.
@@ -863,7 +863,7 @@ Speak the focus's new name when it changes. NVDA's `event_nameChange` speaks the
 
 A pre-mortem of this design ranked the bug classes its own mechanisms invite. A guard is adopted when it covers a case that realistic use meets, at modest cost (Dickson, 2026-11-28); each adopted guard is written in the section of its mechanism above:
 
-- world capture's raw calls ("World capture");
+- run recording's raw calls ("Run recording");
 - the position accounting table ("Parsing at the boundary");
 - the ticket's drop answering its request and a reference's drop ("Who owns a request", "References and held views");
 - interleaving and the window's liveness invariant ("Whole-run checks");
@@ -971,11 +971,11 @@ Verification tooling, all estimates:
 
 | Part | Lines |
 |---|---|
-| World capture in the readers: added lines, on top of the 3,134 reused from `verbatim-event-record` | 3,300 |
+| Run recording in the readers: added lines, on top of the 3,134 reused from `verbatim-event-record` | 3,300 |
 | The trace in every process's reducer, its dumps and their replay across processes | 700 |
 | World format, server with text models, C interface | 2,700 |
 | The real-API matrix's tests for the slice, with the remote-program contract suite and its build check | 1,500 |
-| World capture's hooks inside recorded applications: GDI, IMM and TSF | 800 |
+| Run recording's hooks inside recorded applications: GDI, IMM and TSF | 800 |
 | Whole-run checks: the rig's scripted peers, the replay's leak and run-twice checks, the world-change check | 2,500 |
 | Comparison, fingerprints, snapshots and their checks, outcome rules and entries, snapshot rule | 1,300 |
 | xtask checks: sealing, `!Send`, stages, snapshots and coverage | 500 |
@@ -984,7 +984,7 @@ Verification tooling, all estimates:
 ## Limits
 
 - A focus that arrives during the reads after the caret has moved ends them, where NVDA says the line first, since it checks for a pending focus only before those reads (`NVDAObjects/behaviors.py` 254 to 257). It is rare, and the editable text feature settles it.
-- World capture samples an application's state after each event, so a value that changes for less time than one read lasts is lost. No replay covers those races, since worlds come only from recordings; only a live run shows them.
+- Run recording samples an application's state after each event, so a value that changes for less time than one read lasts is lost. No replay covers those races, since worlds come only from recordings; only a live run shows them.
 - NVDA's polls after a key observe the application's reaction to a key NVDA let through. A world can only replay the reaction it recorded, so a key that NVDA blocks but the recording delivered makes the rest of that world diverge; only a live run shows the difference.
 - Remote operations are never run in the replay; the contract suite proves the ordinary-call path against the real core instead. For NVDA they matter only in Word and in browse mode's heading search.
 - Applications' object models beyond classic Word's and Excel's helper paths are outside what the recorder captures.
@@ -1005,10 +1005,10 @@ Verification tooling, all estimates:
 - Scope questions: vision provider modules and speech observers.
 - When the rewrite is ready for daily use.
 - The terminal model's `owed` field shape (Claude's).
-- The cost of full world capture in live runs, to be measured.
+- The cost of a full run recording in live runs, to be measured.
 - The outcome-rule form: general predicates tied to rulings, with per-step entries only for one-off cases, and the snapshot-difference rule class. Open by Dickson's choice (2026-11-28), revisited during implementation with worked examples on real cases.
 - Reference sections generated from the code: not now, revisited later (Dickson, 2026-11-28).
-- An option, not decided: a real-use loop, Dickson's own day-to-day use of Verbatim with the trace always on and world capture switched on when he turns it on, each divergence or defect it finds becoming a recorded world and a permanent replay case.
+- An option, not decided: a real-use loop, Dickson's own day-to-day use of Verbatim with the trace always on and run recording switched on when he turns it on, each divergence or defect it finds becoming a recorded world and a permanent replay case.
 - Not yet estimated: the Java recorder.
 - The wait by which a holding call's entry takes the call's `Wants` items and its verdict, a new wait beside `cx.ask` or a call split into one-shot requests (Dickson's, at the extensions phase's design).
 - Call-scoped guest handles for the extensions phase: whether a host's ids live only for one call, so an instance's `Holding` report and its `held` set go (Dickson's, at that phase's design; [extensions-design.md](extensions-design.md), section 6).

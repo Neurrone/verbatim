@@ -1,0 +1,657 @@
+//! The lines of a recording (the design's section 6.2): one JSON object a
+//! line, each carrying `p` (its process's log), `th` (its thread, or the
+//! finalizing that wrote it), `t` (its time on the run's shared clock, in
+//! microseconds) and one key naming its kind, whose value is the kind's
+//! content:
+//!
+//! `{"p":"outpost-812-1","th":2,"t":1765300000123456,"call":{...}}`
+//!
+//! A log, and a sealed recording, begins with one header line,
+//! `{"header":{...}}`, which carries no envelope. Lines are numbered in
+//! their process's log from 1, the header unnumbered; a `gap` line's lost
+//! lines took the numbers before its own (section 8.2).
+//!
+//! Every kind is decoded straight from the text, never through a buffered
+//! value, since a buffered string refuses the unpaired surrogates a
+//! [`Utf16`] may hold; so no kind's content is an internally tagged,
+//! untagged or flattened enum.
+
+use std::fmt;
+use std::num::{NonZeroU32, NonZeroU64};
+
+use serde::de::{self, Deserializer, MapAccess, Visitor};
+use serde::{Deserialize, Serialize};
+
+use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
+use crate::raw::Raw;
+use crate::utf16::Utf16;
+
+/// The format's version, which the header carries. A change to any line
+/// kind changes it and ships a one-way converter (section 6.4).
+pub const VERSION: u32 = 1;
+
+/// The header: what made the recording, and the clock its times are on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Header {
+    /// The format's version, [`VERSION`].
+    pub version: u32,
+    /// Verbatim's commit.
+    pub commit: String,
+    /// The build's profile, `debug` or `release`.
+    pub profile: String,
+    /// The Windows it ran on.
+    pub windows: Windows,
+    /// The performance counter's frequency, in counts a second.
+    pub frequency: NonZeroU64,
+    /// The run's clock offset, in microseconds, from the performance
+    /// counter's to the Unix epoch's (`verbatim_process::clock`).
+    pub offset: u64,
+}
+
+/// The Windows a recording was made on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Windows {
+    /// The build number.
+    pub build: u32,
+    /// The update revision.
+    pub revision: u32,
+    /// The display version, such as `25H2`, as the registry holds it.
+    pub display_version: Utf16,
+    /// UI Automation core's file version, as its file holds it.
+    pub uia_core: Utf16,
+}
+
+/// The header as its own line.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HeaderLine {
+    /// The header.
+    pub header: Header,
+}
+
+/// Who wrote a line: a thread of its process, or the guardian's finalizing
+/// of the log after the process ended (section 7.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Origin {
+    /// The process's thread.
+    Thread(ThreadNo),
+    /// The finalizing of the log.
+    Finalizer,
+}
+
+/// One line of a process's log.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    /// The process's log.
+    pub p: LogId,
+    /// Who wrote it.
+    pub th: Origin,
+    /// When, on the run's shared clock, in microseconds.
+    pub t: u64,
+    /// What it records.
+    pub kind: Kind,
+}
+
+/// What a line records.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// The process's start: its log's first line after the header.
+    Process(ProcessStart),
+    /// A thread's first line.
+    Thread(ThreadStart),
+    /// A call across Verbatim's boundary, written before it is made.
+    Call(Call),
+    /// A call's raw answer, written after it returned.
+    Answer(Answer),
+    /// A reference to an object released.
+    Release(Release),
+    /// A callback or other world input as it arrived, raw.
+    Callback(Callback),
+    /// A hand-off given, or a pipe message about to be written.
+    Send(Sent),
+    /// A hand-off taken by its receiver's reducer.
+    Take(Take),
+    /// A pipe message read.
+    Receive(Receive),
+    /// A clock read a reducer is given.
+    Clock(Clock),
+    /// A panic.
+    Panic(Panic),
+    /// Lines lost.
+    Gap(Gap),
+    /// Recording stopped.
+    Stopped(Stopped),
+    /// Where the log ended mid-line, written by finalizing.
+    Cut(Cut),
+    /// The process's exit code, written by finalizing.
+    End(End),
+}
+
+/// A process's start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessStart {
+    /// Its image's path.
+    pub image: Utf16,
+}
+
+/// The COM apartment a thread is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Apartment {
+    /// COM is not initialized on it.
+    None,
+    /// A single-threaded apartment.
+    Sta,
+    /// The multithreaded apartment.
+    Mta,
+}
+
+/// A thread's first line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadStart {
+    /// Its name.
+    pub name: String,
+    /// Its role in its process: what it may do by the threads tables.
+    pub role: ThreadRole,
+    /// Its apartment.
+    pub apartment: Apartment,
+}
+
+/// A thread's role, as the threads tables name it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadRole {
+    /// A role the recording code named.
+    Named(String),
+    /// A thread that recorded without saying its role first: one Verbatim
+    /// did not start, such as UI Automation's or COM's, releasing an
+    /// object. Its name is the system's.
+    Unnamed,
+}
+
+/// A call, before it is made.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Call {
+    /// What is called, such as `IUIAutomationElement::GetCurrentPropertyValue`.
+    pub kind: String,
+    /// Its arguments, raw; objects by recording id.
+    pub args: Vec<Raw>,
+}
+
+/// A call's answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answer {
+    /// The line number of its call.
+    pub call: NonZeroU64,
+    /// What came back, raw.
+    pub result: Raw,
+}
+
+/// A reference released.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Release {
+    /// The object.
+    pub object: ObjectId,
+}
+
+/// A world input as it arrived.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Callback {
+    /// What arrived, such as `uia.property_changed` or `winevent`.
+    pub kind: String,
+    /// Its arguments, raw; the sender by recording id.
+    pub args: Vec<Raw>,
+}
+
+/// A hand-off given, or a pipe message about to be written.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sent {
+    /// An item handed to another thread of the process; its line number is
+    /// its stamp (section 3.3).
+    Hand(serde_json::Value),
+    /// A message to be written on a pipe, named by its place; the receiver
+    /// writes its content.
+    Pipe(PipePlace),
+}
+
+/// A hand-off taken by its receiver's reducer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Take {
+    /// An item stamped by the line number of its `send` or `receive`.
+    Line(NonZeroU64),
+    /// An item the keyboard hook posted, which writes no line, with its
+    /// content.
+    Key {
+        /// The key's number, minted by the hook.
+        seq: u64,
+        /// The item's place among that key's posts.
+        place: u32,
+        /// The item.
+        item: serde_json::Value,
+    },
+    /// An item the audio thread gave, which writes no line, with its
+    /// content.
+    Pass {
+        /// The pass's number.
+        n: u64,
+        /// The item.
+        item: serde_json::Value,
+    },
+    /// An item stamped by a recorder that did not record, with its
+    /// content, so that none is taken unrecorded: it can come only from a
+    /// hand-off made before its process started recording, which the
+    /// order of a process's start rules out (section 3.10).
+    Off {
+        /// The item.
+        item: serde_json::Value,
+    },
+}
+
+/// A pipe message read, with its content.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Receive {
+    /// Its place on its pipe.
+    pub at: PipePlace,
+    /// The message.
+    pub item: serde_json::Value,
+}
+
+/// A clock read given to a reducer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clock {
+    /// The time read, in microseconds on the run's clock.
+    pub us: u64,
+}
+
+/// A panic, written in the panic hook on the panicking thread.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Panic {
+    /// The panic's message.
+    pub message: String,
+    /// Where it panicked.
+    pub location: String,
+    /// Its backtrace.
+    pub backtrace: Backtrace,
+}
+
+/// A panic's backtrace.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Backtrace {
+    /// Captured.
+    Captured(String),
+    /// Not captured on this thread.
+    NotCaptured,
+}
+
+/// Lines lost, the numbers before this line's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gap {
+    /// How many.
+    pub lost: NonZeroU64,
+}
+
+/// Recording stopped, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stopped {
+    /// Why.
+    pub why: StopWhy,
+}
+
+/// Why recording stopped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopWhy {
+    /// The process quit normally.
+    Quit,
+    /// The log could not be written further, with the error.
+    Failed(String),
+}
+
+/// Where a log ended mid-line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cut {
+    /// The bytes of the torn line, cut off.
+    pub torn: NonZeroU64,
+}
+
+/// The process's exit code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct End {
+    /// The exit code, raw.
+    pub exit: u32,
+}
+
+impl Kind {
+    /// The kind's key in its line.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Process(_) => "process",
+            Self::Thread(_) => "thread",
+            Self::Call(_) => "call",
+            Self::Answer(_) => "answer",
+            Self::Release(_) => "release",
+            Self::Callback(_) => "callback",
+            Self::Send(_) => "send",
+            Self::Take(_) => "take",
+            Self::Receive(_) => "receive",
+            Self::Clock(_) => "clock",
+            Self::Panic(_) => "panic",
+            Self::Gap(_) => "gap",
+            Self::Stopped(_) => "stopped",
+            Self::Cut(_) => "cut",
+            Self::End(_) => "end",
+        }
+    }
+
+    /// The kind's content as JSON.
+    ///
+    /// # Errors
+    ///
+    /// A value in it cannot be written as JSON, such as a float that is
+    /// not finite.
+    pub fn content(&self) -> Result<String, serde_json::Error> {
+        match self {
+            Self::Process(content) => serde_json::to_string(content),
+            Self::Thread(content) => serde_json::to_string(content),
+            Self::Call(content) => serde_json::to_string(content),
+            Self::Answer(content) => serde_json::to_string(content),
+            Self::Release(content) => serde_json::to_string(content),
+            Self::Callback(content) => serde_json::to_string(content),
+            Self::Send(content) => serde_json::to_string(content),
+            Self::Take(content) => serde_json::to_string(content),
+            Self::Receive(content) => serde_json::to_string(content),
+            Self::Clock(content) => serde_json::to_string(content),
+            Self::Panic(content) => serde_json::to_string(content),
+            Self::Gap(content) => serde_json::to_string(content),
+            Self::Stopped(content) => serde_json::to_string(content),
+            Self::Cut(content) => serde_json::to_string(content),
+            Self::End(content) => serde_json::to_string(content),
+        }
+    }
+}
+
+/// A line's text, newline included, from its envelope and its kind's
+/// `name` and `content`: the one function every writer uses, so a log and
+/// a sealed recording write lines alike.
+#[must_use]
+pub fn assemble(p: LogId, th: Origin, t: u64, name: &str, content: &str) -> String {
+    let th = match th {
+        Origin::Thread(number) => number.0.to_string(),
+        Origin::Finalizer => "\"finalizer\"".to_owned(),
+    };
+    format!("{{\"p\":\"{p}\",\"th\":{th},\"t\":{t},\"{name}\":{content}}}\n")
+}
+
+impl Line {
+    /// The line's text, newline included.
+    ///
+    /// # Errors
+    ///
+    /// Its content cannot be written as JSON.
+    pub fn text(&self) -> Result<String, serde_json::Error> {
+        Ok(assemble(
+            self.p,
+            self.th,
+            self.t,
+            self.kind.name(),
+            &self.kind.content()?,
+        ))
+    }
+}
+
+/// The header's text, newline included.
+///
+/// # Errors
+///
+/// It cannot be written as JSON.
+pub fn header_text(header: &Header) -> Result<String, serde_json::Error> {
+    let mut text = serde_json::to_string(&HeaderLine {
+        header: header.clone(),
+    })?;
+    text.push('\n');
+    Ok(text)
+}
+
+/// `th` as it is written: a thread's number, or `"finalizer"`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OriginText {
+    /// A thread's number.
+    Thread(NonZeroU32),
+    /// The finalizing's name.
+    Name(String),
+}
+
+impl<'de> Deserialize<'de> for Line {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(LineVisitor)
+    }
+}
+
+/// Reads a line's envelope and its one kind.
+struct LineVisitor;
+
+impl<'de> Visitor<'de> for LineVisitor {
+    type Value = Line;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a recording's line")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Line, A::Error> {
+        let mut p = None;
+        let mut th = None;
+        let mut t = None;
+        let mut kind = None;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "p" => set(&mut p, map.next_value()?, "p")?,
+                "th" => {
+                    let origin = match map.next_value::<OriginText>()? {
+                        OriginText::Thread(number) => Origin::Thread(ThreadNo(number)),
+                        OriginText::Name(name) if name == "finalizer" => Origin::Finalizer,
+                        OriginText::Name(name) => {
+                            return Err(de::Error::custom(format!(
+                                "`th` is {name:?}, neither a thread's number nor \"finalizer\""
+                            )));
+                        }
+                    };
+                    set(&mut th, origin, "th")?;
+                }
+                "t" => set(&mut t, map.next_value()?, "t")?,
+                name => {
+                    let read = read_kind(name, &mut map)?;
+                    set(&mut kind, read, "a kind")?;
+                }
+            }
+        }
+        Ok(Line {
+            p: p.ok_or_else(|| de::Error::missing_field("p"))?,
+            th: th.ok_or_else(|| de::Error::missing_field("th"))?,
+            t: t.ok_or_else(|| de::Error::missing_field("t"))?,
+            kind: kind.ok_or_else(|| de::Error::custom("a line names no kind"))?,
+        })
+    }
+}
+
+/// Fills `slot` with `value` once; a second time is an error.
+fn set<T, E: de::Error>(slot: &mut Option<T>, value: T, what: &str) -> Result<(), E> {
+    if slot.replace(value).is_some() {
+        return Err(E::custom(format!("a line holds {what} twice")));
+    }
+    Ok(())
+}
+
+/// The kind `name` names, read from the map's next value.
+fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A::Error> {
+    Ok(match name {
+        "process" => Kind::Process(map.next_value()?),
+        "thread" => Kind::Thread(map.next_value()?),
+        "call" => Kind::Call(map.next_value()?),
+        "answer" => Kind::Answer(map.next_value()?),
+        "release" => Kind::Release(map.next_value()?),
+        "callback" => Kind::Callback(map.next_value()?),
+        "send" => Kind::Send(map.next_value()?),
+        "take" => Kind::Take(map.next_value()?),
+        "receive" => Kind::Receive(map.next_value()?),
+        "clock" => Kind::Clock(map.next_value()?),
+        "panic" => Kind::Panic(map.next_value()?),
+        "gap" => Kind::Gap(map.next_value()?),
+        "stopped" => Kind::Stopped(map.next_value()?),
+        "cut" => Kind::Cut(map.next_value()?),
+        "end" => Kind::End(map.next_value()?),
+        unknown => {
+            return Err(de::Error::custom(format!(
+                "{unknown:?} is no line kind of format version {VERSION}"
+            )));
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{Dir, PipeId, Role};
+
+    fn core() -> LogId {
+        "core-100-1".parse().unwrap()
+    }
+
+    fn thread(n: u32) -> Origin {
+        Origin::Thread(ThreadNo(NonZeroU32::new(n).unwrap()))
+    }
+
+    /// Every kind, written and read back equal.
+    #[test]
+    fn every_kind_reads_back_as_written() {
+        let pipe = PipePlace {
+            pipe: PipeId {
+                child: LogId {
+                    role: Role::Outpost,
+                    pid: NonZeroU32::new(7).unwrap(),
+                    generation: NonZeroU32::new(1).unwrap(),
+                },
+                dir: Dir::ToChild,
+            },
+            place: NonZeroU32::new(3).unwrap(),
+        };
+        let kinds = vec![
+            Kind::Process(ProcessStart {
+                image: Utf16::from("C:\\v\\verbatim-core-rewrite.exe"),
+            }),
+            Kind::Thread(ThreadStart {
+                name: "core".to_owned(),
+                role: ThreadRole::Named("reducer".to_owned()),
+                apartment: Apartment::Sta,
+            }),
+            Kind::Thread(ThreadStart {
+                name: String::new(),
+                role: ThreadRole::Unnamed,
+                apartment: Apartment::None,
+            }),
+            Kind::Call(Call {
+                kind: "IUIAutomationElement::GetCurrentPropertyValue".to_owned(),
+                args: vec![Raw::Object("o1.1".parse().unwrap()), Raw::Int(30005)],
+            }),
+            Kind::Answer(Answer {
+                call: NonZeroU64::new(4).unwrap(),
+                result: Raw::Hresult(-2_147_220_991),
+            }),
+            Kind::Release(Release {
+                object: "o1.1".parse().unwrap(),
+            }),
+            Kind::Callback(Callback {
+                kind: "winevent".to_owned(),
+                args: vec![Raw::Uint(0x8005), Raw::Str(Utf16::new(vec![0xD83D]))],
+            }),
+            Kind::Send(Sent::Hand(serde_json::json!({"focus": [1, "a"]}))),
+            Kind::Send(Sent::Pipe(pipe)),
+            Kind::Take(Take::Line(NonZeroU64::new(9).unwrap())),
+            Kind::Take(Take::Key {
+                seq: 12,
+                place: 1,
+                item: serde_json::json!("down"),
+            }),
+            Kind::Take(Take::Pass {
+                n: 3,
+                item: serde_json::json!(null),
+            }),
+            Kind::Receive(Receive {
+                at: pipe,
+                item: serde_json::json!({"ask": 1}),
+            }),
+            Kind::Clock(Clock { us: 99 }),
+            Kind::Panic(Panic {
+                message: "boom".to_owned(),
+                location: "a.rs:1:1".to_owned(),
+                backtrace: Backtrace::NotCaptured,
+            }),
+            Kind::Gap(Gap {
+                lost: NonZeroU64::new(2).unwrap(),
+            }),
+            Kind::Stopped(Stopped { why: StopWhy::Quit }),
+            Kind::Cut(Cut {
+                torn: NonZeroU64::new(5).unwrap(),
+            }),
+            Kind::End(End { exit: 0xC000_0005 }),
+        ];
+        for kind in kinds {
+            let line = Line {
+                p: core(),
+                th: thread(2),
+                t: 1_765_300_000_000_000,
+                kind,
+            };
+            let text = line.text().unwrap();
+            assert!(text.ends_with('\n'), "{text}");
+            let read: Line = serde_json::from_str(&text).unwrap();
+            assert_eq!(read, line, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_line_is_written_with_its_envelope_first() {
+        let line = Line {
+            p: core(),
+            th: Origin::Finalizer,
+            t: 5,
+            kind: Kind::End(End { exit: 1 }),
+        };
+        assert_eq!(
+            line.text().unwrap(),
+            "{\"p\":\"core-100-1\",\"th\":\"finalizer\",\"t\":5,\"end\":{\"exit\":1}}\n"
+        );
+    }
+
+    #[test]
+    fn a_line_with_two_kinds_or_none_is_refused() {
+        for text in [
+            r#"{"p":"core-100-1","th":1,"t":5,"end":{"exit":1},"clock":{"us":1}}"#,
+            r#"{"p":"core-100-1","th":1,"t":5}"#,
+            r#"{"p":"core-100-1","th":"main","t":5,"end":{"exit":1}}"#,
+            r#"{"p":"core-100-1","th":1,"t":5,"wave":{}}"#,
+            r#"{"p":"core-100-1","th":1,"t":5,"end":{"exit":1,"extra":2}}"#,
+        ] {
+            assert!(serde_json::from_str::<Line>(text).is_err(), "{text}");
+        }
+    }
+}

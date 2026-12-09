@@ -167,6 +167,7 @@ mod port_list;
     expect(dead_code, reason = "the plan is `check`'s, which is Windows-only")
 )]
 mod reach;
+mod recording;
 mod replay;
 mod sealing;
 mod shapes;
@@ -229,6 +230,7 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-audio",
     "verbatim-text",
     "verbatim-world",
+    "verbatim-recording",
     "verbatim-ext-api",
     "verbatim-reader-rules",
     "verbatim-reader-rules-rewrite",
@@ -269,6 +271,7 @@ fn main() -> ExitCode {
         Some("coverage") => coverage::run(&args[1..]),
         Some("ownership") => ownership_command(&args[1..]),
         Some("worlds") => worlds::run(&args[1..]),
+        Some("recording") => recording::run(&args[1..]),
         #[cfg(windows)]
         Some("check") => check::run(&args[1..]),
         #[cfg(windows)]
@@ -341,6 +344,9 @@ fn usage() {
         "  worlds  check that every recorded world loads in the current format, as ci does; --convert first carries the worlds of the format before into it (xtask/src/worlds.rs)"
     );
     eprintln!(
+        "  recording seal <folder>  merge a run recording's logs into <folder>/recording.jsonl, ordered by the pipes, then the clock, then the process (xtask/src/recording.rs)"
+    );
+    eprintln!(
         "  replay  replay a flight-recorder dump through Core's reducer and print each input with its effects (cargo xtask replay <flight-recorder.jsonl> [--from <line>] [--to <line>])"
     );
     eprintln!(
@@ -364,7 +370,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  scenario  nvda <name>...: NVDA's runs of scenario files, today two alone and two recorded, until world capture replaces the recording; accept <name>: write its snapshot from its last live run"
+        "  scenario  nvda <name>...: NVDA's runs of scenario files, today two alone and two recorded, until the run recording replaces the recorded ones; accept <name>: write its snapshot from its last live run"
     );
     #[cfg(windows)]
     eprintln!(

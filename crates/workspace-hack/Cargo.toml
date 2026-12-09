@@ -27,6 +27,7 @@ rust-embed = { version = "8", default-features = false, features = ["debug-embed
 rust-embed-utils = { version = "8", default-features = false, features = ["debug-embed"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_core = { version = "1", default-features = false, features = ["alloc", "rc", "result", "std"] }
+serde_json = { version = "1", features = ["raw_value"] }
 stable_deref_trait = { version = "1", default-features = false, features = ["alloc"] }
 tinystr = { version = "0.8", features = ["zerovec"] }
 toml_datetime = { version = "1", features = ["serde"] }
@@ -55,6 +56,7 @@ rust-embed = { version = "8", default-features = false, features = ["debug-embed
 rust-embed-utils = { version = "8", default-features = false, features = ["debug-embed"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_core = { version = "1", default-features = false, features = ["alloc", "rc", "result", "std"] }
+serde_json = { version = "1", features = ["raw_value"] }
 stable_deref_trait = { version = "1", default-features = false, features = ["alloc"] }
 syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["full"] }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }

@@ -1,0 +1,192 @@
+//! A string from outside Verbatim kept as the UTF-16 code units it was:
+//! a `BSTR`, a `WinRT` string or a window's text, which may hold an
+//! unpaired surrogate that no Rust string can (the design's section 6.2).
+//!
+//! It is written as a JSON string in which each unpaired surrogate is the
+//! `\uD800` to `\uDFFF` escape it is, which JSON's grammar allows
+//! (RFC 8259, section 7). `serde_json` refuses such a string into a Rust
+//! string, but reads it into bytes as generalized UTF-8, in which a lone
+//! surrogate is the three bytes its code point would take; this module
+//! reads those bytes back into code units with a decoder of its own.
+
+use std::fmt;
+
+use serde::de::{self, Deserializer, Visitor};
+use serde::ser::{Error as _, Serializer};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+
+/// A string from outside, as its UTF-16 code units.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Utf16(Vec<u16>);
+
+impl Utf16 {
+    /// The string `units` are.
+    #[must_use]
+    pub fn new(units: Vec<u16>) -> Self {
+        Self(units)
+    }
+
+    /// Its code units.
+    #[must_use]
+    pub fn units(&self) -> &[u16] {
+        &self.0
+    }
+
+    /// The string as Rust text, each unpaired surrogate replaced by U+FFFD,
+    /// for a report a person reads; never for a decision.
+    #[must_use]
+    pub fn lossy(&self) -> String {
+        String::from_utf16_lossy(&self.0)
+    }
+
+    /// The JSON string literal that holds these units, quotes included.
+    #[must_use]
+    pub fn json(&self) -> String {
+        let mut text = String::with_capacity(self.0.len().saturating_add(2));
+        text.push('"');
+        for unit in char::decode_utf16(self.0.iter().copied()) {
+            match unit {
+                Ok('"') => text.push_str("\\\""),
+                Ok('\\') => text.push_str("\\\\"),
+                Ok('\n') => text.push_str("\\n"),
+                Ok('\r') => text.push_str("\\r"),
+                Ok('\t') => text.push_str("\\t"),
+                Ok(c) if u32::from(c) < 0x20 => {
+                    push_escape(&mut text, u32::from(c));
+                }
+                Ok(c) => text.push(c),
+                Err(lone) => push_escape(&mut text, u32::from(lone.unpaired_surrogate())),
+            }
+        }
+        text.push('"');
+        text
+    }
+}
+
+impl From<&str> for Utf16 {
+    fn from(text: &str) -> Self {
+        Self(text.encode_utf16().collect())
+    }
+}
+
+/// Appends `\uXXXX` for the code unit `unit`.
+fn push_escape(text: &mut String, unit: u32) {
+    use fmt::Write as _;
+    // Writing to a `String` cannot fail.
+    let _ = write!(text, "\\u{unit:04X}");
+}
+
+impl Serialize for Utf16 {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let raw = RawValue::from_string(self.json()).map_err(S::Error::custom)?;
+        raw.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Utf16 {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_bytes(UnitsVisitor)
+    }
+}
+
+/// Reads a JSON string, given as text or as generalized UTF-8 bytes.
+struct UnitsVisitor;
+
+impl Visitor<'_> for UnitsVisitor {
+    type Value = Utf16;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a string of UTF-16 code units")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<Utf16, E> {
+        Ok(Utf16::from(text))
+    }
+
+    fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Utf16, E> {
+        wtf8_units(bytes).map(Utf16).ok_or_else(|| {
+            E::custom("a string that is not generalized UTF-8, so not from UTF-16 code units")
+        })
+    }
+}
+
+/// The UTF-16 code units of generalized UTF-8 `bytes`, in which a
+/// surrogate code point is encoded as any other three-byte one; none when
+/// the bytes are malformed.
+fn wtf8_units(bytes: &[u8]) -> Option<Vec<u16>> {
+    let mut units = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let Some((&first, tail)) = rest.split_first() {
+        let (point, used) = match first {
+            0x00..=0x7F => (u32::from(first), 0),
+            0xC2..=0xDF => (u32::from(first & 0x1F), 1),
+            0xE0..=0xEF => (u32::from(first & 0x0F), 2),
+            0xF0..=0xF4 => (u32::from(first & 0x07), 3),
+            0x80..=0xC1 | 0xF5..=0xFF => return None,
+        };
+        let (continuation, after) = tail.split_at_checked(used)?;
+        let mut point = point;
+        for &byte in continuation {
+            if byte & 0xC0 != 0x80 {
+                return None;
+            }
+            point = (point << 6) | u32::from(byte & 0x3F);
+        }
+        let shortest = match used {
+            0 => 0,
+            1 => 0x80,
+            2 => 0x800,
+            _ => 0x1_0000,
+        };
+        if point < shortest || point > 0x10_FFFF {
+            return None;
+        }
+        if let Ok(unit) = u16::try_from(point) {
+            units.push(unit);
+        } else {
+            let above = point.checked_sub(0x1_0000)?;
+            units.push(u16::try_from(0xD800 | (above >> 10)).ok()?);
+            units.push(u16::try_from(0xDC00 | (above & 0x3FF)).ok()?);
+        }
+        rest = after;
+    }
+    Some(units)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_trip(units: &[u16]) -> Utf16 {
+        let text = serde_json::to_string(&Utf16::new(units.to_vec())).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn an_unpaired_surrogate_is_written_as_its_escape_and_read_back() {
+        let units = [0x0061, 0xD800, 0x0062, 0xDFFF];
+        let written = serde_json::to_string(&Utf16::new(units.to_vec())).unwrap();
+        assert_eq!(written, "\"a\\uD800b\\uDFFF\"");
+        assert_eq!(round_trip(&units).units(), units);
+    }
+
+    #[test]
+    fn a_paired_surrogate_and_escapes_survive() {
+        let units: Vec<u16> = "q\"\\\n\u{1}é😀".encode_utf16().collect();
+        assert_eq!(round_trip(&units).units(), units);
+    }
+
+    #[test]
+    fn a_string_with_no_escape_is_read_as_its_units() {
+        let read: Utf16 = serde_json::from_str("\"plain\"").unwrap();
+        assert_eq!(read, Utf16::from("plain"));
+    }
+
+    #[test]
+    fn malformed_bytes_are_refused() {
+        assert_eq!(wtf8_units(&[0xC0, 0x80]), None);
+        assert_eq!(wtf8_units(&[0xE0, 0x41, 0x41]), None);
+        assert_eq!(wtf8_units(&[0xED, 0xA0, 0x80]), Some(vec![0xD800]));
+    }
+}
