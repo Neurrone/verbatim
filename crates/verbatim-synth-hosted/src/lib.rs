@@ -69,11 +69,15 @@
 )]
 #![forbid(unsafe_code)]
 
+use serde_json::json;
 use std::collections::VecDeque;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use verbatim_recording::hash::fnv1a;
+use verbatim_recording::line::{Json, Synth};
+use verbatim_recording::recorder::Observed;
 
 use tracing::warn;
 use verbatim_model::UtteranceId;
@@ -346,6 +350,9 @@ impl Host {
         }
         let deadline = self.hung_at();
         let commands = &mut self.commands;
+        verbatim_recording::recorder::get().observe_json(|| {
+            Json::of(message).map(|command| Observed::Synth(Synth::Command(command)))
+        });
         stamped(now_us, || {
             write_by(commands, deadline, |buffer| {
                 put_frame(buffer, |body| encode_to_host(message, body))
@@ -392,7 +399,11 @@ impl Host {
         }
         let Self { replies, read, .. } = self;
         let taken = replies.take(|parts| {
-            read.push_back(decode_from_host(parts.body, parts.raw)?);
+            let message = decode_from_host(parts.body, parts.raw)?;
+            verbatim_recording::recorder::get().observe_json(|| {
+                Json::of(&answer(&message)).map(|answer| Observed::Synth(Synth::Answer(answer)))
+            });
+            read.push_back(message);
             Ok(())
         });
         match taken {
@@ -677,6 +688,32 @@ fn write_by(
 }
 
 /// Sets `id` to `value` among `values`, adding it when it is not there.
+/// What the recording keeps of a host's answer (`docs/design/recording.md`,
+/// section 3.6): an audio chunk's sample count, format and a hash of its
+/// samples, never its audio, and every other answer whole.
+fn answer(message: &FromHost) -> serde_json::Value {
+    match message {
+        FromHost::Ready(description) => json!({"ready": description}),
+        FromHost::Unavailable(why) => json!({"unavailable": why}),
+        FromHost::FirstAudio(utterance, timing) => {
+            json!({"first_audio": {"utterance": utterance, "timing": timing}})
+        }
+        FromHost::Pcm(utterance, format, samples) => json!({"pcm": {
+            "utterance": utterance,
+            "rate": format.sample_rate,
+            "channels": format.channels,
+            "samples": samples.len(),
+            "hash": fnv1a(samples.iter().flat_map(|sample| sample.to_le_bytes())),
+        }}),
+        FromHost::Mark(utterance, mark) => json!({"mark": {"utterance": utterance, "mark": mark}}),
+        FromHost::Done(utterance) => json!({"done": utterance}),
+        FromHost::Failed(utterance, why) => {
+            json!({"failed": {"utterance": utterance, "why": why}})
+        }
+        FromHost::SettingApplied(refused) => json!({"setting_applied": refused}),
+    }
+}
+
 fn set_value(values: &mut Vec<(SettingId, SettingValue)>, id: SettingId, value: SettingValue) {
     match values.iter_mut().find(|(setting, _)| *setting == id) {
         Some(entry) => entry.1 = value,
@@ -728,6 +765,29 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+
+    /// An audio chunk is recorded by its sample count, format and hash,
+    /// never its samples; a mark and an end whole
+    /// (`docs/design/recording.md`, section 3.6).
+    #[test]
+    fn an_answer_keeps_a_chunks_length_and_hash_not_its_audio() {
+        let format = verbatim_audio::PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());
+        assert_eq!(
+            answer(&FromHost::Pcm(UtteranceId(4), format, vec![1, -1])),
+            json!({"pcm": {
+                "utterance": 4,
+                "rate": 22_050,
+                "channels": 1,
+                "samples": 2,
+                "hash": fnv1a([1, 0, 0xff, 0xff]),
+            }})
+        );
+        assert_eq!(
+            answer(&FromHost::Mark(UtteranceId(4), verbatim_speech::IndexMark(2))),
+            json!({"mark": {"utterance": 4, "mark": 2}})
+        );
+        assert_eq!(answer(&FromHost::Done(UtteranceId(4))), json!({"done": 4}));
+    }
 
     /// The split of a start asked for at 900, whose request's write began
     /// at 1,000 and took 300 microseconds, was read by the host at 1,450,

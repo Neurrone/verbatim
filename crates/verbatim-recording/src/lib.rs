@@ -32,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 pub mod finalize;
+pub mod hash;
 pub mod ids;
 pub mod line;
 pub mod load;

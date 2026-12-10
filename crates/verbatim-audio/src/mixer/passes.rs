@@ -193,15 +193,9 @@ pub(crate) fn ends(
 
 /// FNV-1a over each sample's bits.
 pub(crate) fn hash(samples: &[f32]) -> u64 {
-    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0100_0000_01b3;
-    samples.iter().fold(OFFSET, |hash, sample| {
-        sample
-            .to_bits()
-            .to_le_bytes()
+    verbatim_recording::hash::fnv1a(
+        samples
             .iter()
-            .fold(hash, |hash, &byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(PRIME)
-            })
-    })
+            .flat_map(|sample| sample.to_bits().to_le_bytes()),
+    )
 }

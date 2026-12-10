@@ -10,8 +10,13 @@ license.workspace = true
 tracing.workspace = true
 verbatim-model.workspace = true
 verbatim-process.workspace = true
+verbatim-recording.workspace = true
+serde_json.workspace = true
 verbatim-speech.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+verbatim-audio.workspace = true

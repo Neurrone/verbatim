@@ -2533,9 +2533,12 @@ dependencies = [
 name = "verbatim-synth-hosted"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tracing",
+ "verbatim-audio",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-recording",
  "verbatim-speech",
  "workspace-hack",
 ]
