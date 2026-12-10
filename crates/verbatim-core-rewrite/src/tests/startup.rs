@@ -234,6 +234,87 @@ fn an_msaa_window_has_its_client_objects_focus_chain_read() {
     let ids = super::drain::ids(9, -4, 0);
     assert!(asked.contains(&format!("{ids:?}")), "{asked}");
     assert!(asked.contains("FocusChain"), "{asked}");
+    // The client object, focused, is committed and said at its turn.
+    let did = draws(&mut rig, 20, ids);
+    assert_eq!(
+        did,
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say c20"
+        ]
+    );
+}
+
+/// The desktop's third icon of five with the focus at startup: its read
+/// answered with the desktop's list above it, the list is entered and said,
+/// then the item with its place, as NVDA says "Desktop list" then "Recycle
+/// Bin 3 of 5" (`speech/speech.py` 2180 to 2192 for the place).
+#[test]
+fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_place() {
+    use verbatim_model::peer::{PropertyReads, ProviderAnswer};
+    use verbatim_model::{State, StateSet};
+
+    use crate::features::ControlRead;
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("SysListView32")), FOCUS_READ);
+    // The list view's window has no provider of its own: it is read
+    // through MSAA, from its client object's focus.
+    let has = |id, value| PropertyRead {
+        id,
+        value: Ok(Some(value)),
+    };
+    rig.read.take().expect("the probe was asked");
+    let probe = super::probe(9, ProviderAnswer::NoProvider, rig.now.0);
+    let probe = has(PropertyId::UiaProvider, PropertyValue::Probe(probe));
+    let probe = fixtures::node_read(50, 9, PropertyReads(vec![probe]));
+    let did = super::msaa::answers(&mut rig, vec![Done::Read(probe)]);
+    assert_eq!(did, ["ask 40 Read"]);
+    let asked = rig.read.take().expect("a read was asked");
+    assert!(asked.contains("FocusChain"), "{asked}");
+    let ids = super::drain::ids(9, -4, 3);
+    let candidate = vec![Done::Read(super::msaa::candidate(20, ids, true))];
+    assert_eq!(
+        super::msaa::answers(&mut rig, candidate),
+        ["ask 40 Read Ancestors"]
+    );
+    let text = |text: &str| PropertyValue::Text(text.to_owned());
+    let focused = StateSet::new()
+        .with(State::Focusable)
+        .with(State::Focused)
+        .with(State::Selectable)
+        .with(State::Selected);
+    let item = super::answers::<ControlRead>([
+        has(PropertyId::Name, text("Recycle Bin")),
+        has(PropertyId::Role, PropertyValue::Role(Role::ListItem)),
+        has(PropertyId::States, PropertyValue::States(focused)),
+        has(PropertyId::PositionInSet, PropertyValue::Count(3)),
+        has(PropertyId::SetSize, PropertyValue::Count(5)),
+    ]);
+    let item = super::addressed(fixtures::node_read(20, 9, item), ids);
+    let list = super::answers::<ControlRead>([
+        has(PropertyId::Name, text("Desktop")),
+        has(PropertyId::Role, PropertyValue::Role(Role::List)),
+    ]);
+    let list = super::addressed(
+        fixtures::node_read(21, 9, list),
+        super::drain::ids(9, -4, 0),
+    );
+    let line = vec![Done::Read(item), super::walk(vec![list], WalkEnd::Top)];
+    assert_eq!(
+        super::msaa::answers(&mut rig, line),
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say Desktop List",
+            "say Recycle Bin 3 of 5"
+        ]
+    );
 }
 
 /// A hung window in front is not asked (ADR 0003, "A frozen window").
