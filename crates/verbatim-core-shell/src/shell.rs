@@ -949,7 +949,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             tracing::debug!(?generation, ?run, "an ignored program is not opened");
             return Input::Unopened(generation, Unopened::Ignored);
         }
-        match open_run(run.pid.0, run.created) {
+        match open_run(run) {
             RunRead::Running { integrity } => {
                 let integrity = integrity.map_or(Integrity::Unreadable, Integrity::Level);
                 Input::Opened(generation, run, integrity)

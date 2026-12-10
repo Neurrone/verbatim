@@ -28,9 +28,7 @@
 )]
 
 use verbatim_model::peer::end::ReaderEnd;
-use verbatim_model::peer::{
-    Assignment, FromOutpost, ProcessRun, Time, ToAssignedOutpost, ToUnassignedOutpost,
-};
+use verbatim_model::peer::{Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost};
 use verbatim_outpost_logic_rewrite::{Input, Outpost, Refused, Stage, Untaken};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
@@ -59,8 +57,7 @@ impl OutpostRoot {
     /// cannot be opened, since Core opened the same run just before and it
     /// may still run (`docs/design/protocol.md`, change 6).
     fn hold(assignment: &Assignment) -> Result<RunHeld, Stop> {
-        let ProcessRun { pid, created } = assignment.program;
-        match hold_run(pid.0, created) {
+        match hold_run(assignment.program) {
             Hold::Held(held) => Ok(held),
             Hold::Gone => Err(Stop::Ends(ReaderEnd::ProgramGone)),
             Hold::Refused => {

@@ -105,7 +105,7 @@ impl Process<FromListener> {
     /// or whose id names a later process now; otherwise by a wait on
     /// Windows' thread pool, which posts the exit to the inbox.
     fn await_exit(&mut self, run: ProcessRun) {
-        let exiting = match open_to_wait(run.pid.0, run.created) {
+        let exiting = match open_to_wait(run) {
             Opened::Running(exiting) => exiting,
             Opened::Exited => {
                 let _ = self.inbox.send(Item::Answered(ListenerAnswer::Exited(run)));

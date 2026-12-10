@@ -6,6 +6,7 @@
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
+use verbatim_model::peer::ProcessRun;
 use windows::Win32::Foundation::{
     CloseHandle, E_ACCESSDENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, FILETIME,
     HANDLE, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -44,7 +45,7 @@ pub enum ProcessRead {
 /// (Claude, 2026-12-07). `None` for a process that has ended.
 #[must_use]
 pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_model::peer::Program> {
-    use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program};
+    use verbatim_model::peer::{AppName, ProcessKey, Program};
     let unopenable = Program {
         key: ProcessKey::Unopenable(pid),
         name: AppName::NotRead,
@@ -221,8 +222,12 @@ pub enum RunRead {
 /// level, so that every fact is the one process's
 /// (`docs/design/protocol.md`, change 1, `Open`). Local calls.
 #[must_use]
-pub fn open_run(pid: u32, created: u64) -> RunRead {
-    let handle = match open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+pub fn open_run(run: ProcessRun) -> RunRead {
+    let ProcessRun { pid, created } = run;
+    let handle = match open(
+        pid.0,
+        PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+    ) {
         Open::Opened(handle) => handle,
         Open::Refused => return RunRead::Refused,
         Open::NoProcess => return RunRead::Gone,
@@ -302,8 +307,12 @@ pub enum Hold {
 /// it, as an outpost does at its program's assignment
 /// (`docs/design/protocol.md`, change 6, `ProgramGone`). Local calls.
 #[must_use]
-pub fn hold_run(pid: u32, created: u64) -> Hold {
-    let handle = match open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+pub fn hold_run(run: ProcessRun) -> Hold {
+    let ProcessRun { pid, created } = run;
+    let handle = match open(
+        pid.0,
+        PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+    ) {
         Open::Opened(handle) => handle,
         Open::Refused => return Hold::Refused,
         Open::NoProcess => return Hold::Gone,
@@ -337,8 +346,12 @@ pub enum Opened {
 /// nanoseconds, to wait for its exit. Of the process it opens, only the
 /// wait tells the exit. Local calls.
 #[must_use]
-pub fn open_to_wait(pid: u32, created: u64) -> Opened {
-    let handle = match open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+pub fn open_to_wait(run: ProcessRun) -> Opened {
+    let ProcessRun { pid, created } = run;
+    let handle = match open(
+        pid.0,
+        PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+    ) {
         Open::Opened(handle) => handle,
         Open::Refused => return Opened::Refused,
         Open::NoProcess => return Opened::Exited,
@@ -465,6 +478,14 @@ mod tests {
     use std::sync::mpsc::{self, TryRecvError};
     use std::time::Duration;
 
+    /// The run of process `pid` created at `created`.
+    fn run(pid: u32, created: u64) -> verbatim_model::peer::ProcessRun {
+        verbatim_model::peer::ProcessRun {
+            pid: verbatim_model::Pid(pid),
+            created,
+        }
+    }
+
     /// This process runs, and its executable is the test binary's.
     #[test]
     fn this_process_runs() {
@@ -542,7 +563,7 @@ mod tests {
     fn a_process_of_another_creation_time_has_exited() {
         let (mut child, created) = sort();
         assert!(matches!(
-            open_to_wait(child.id(), created + 1),
+            open_to_wait(run(child.id(), created + 1)),
             Opened::Exited
         ));
         drop(child.stdin.take());
@@ -554,7 +575,7 @@ mod tests {
     #[test]
     fn a_wait_tells_its_process_exit() {
         let (mut child, created) = sort();
-        let Opened::Running(exiting) = open_to_wait(child.id(), created) else {
+        let Opened::Running(exiting) = open_to_wait(run(child.id(), created)) else {
             panic!("the child cannot be waited on");
         };
         let (told, exits) = mpsc::channel();
@@ -571,7 +592,7 @@ mod tests {
     #[test]
     fn a_dropped_wait_frees_what_it_tells() {
         let (mut child, created) = sort();
-        let Opened::Running(exiting) = open_to_wait(child.id(), created) else {
+        let Opened::Running(exiting) = open_to_wait(run(child.id(), created)) else {
             panic!("the child cannot be waited on");
         };
         let (told, exits) = mpsc::channel();
@@ -590,13 +611,13 @@ mod tests {
         let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
             panic!("this process does not run");
         };
-        let RunRead::Running { integrity } = open_run(std::process::id(), created) else {
+        let RunRead::Running { integrity } = open_run(run(std::process::id(), created)) else {
             panic!("this process's run does not read as running");
         };
         assert_eq!(integrity, crate::integrity::own_integrity());
-        assert!(matches!(open_run(3, created), RunRead::Gone));
+        assert!(matches!(open_run(run(3, created)), RunRead::Gone));
         assert!(matches!(
-            open_run(std::process::id(), created + 1),
+            open_run(run(std::process::id(), created + 1)),
             RunRead::Gone
         ));
     }
@@ -609,7 +630,7 @@ mod tests {
         let (mut child, created) = sort();
         drop(child.stdin.take());
         child.wait().expect("the child ends");
-        assert!(matches!(open_run(child.id(), created), RunRead::Gone));
+        assert!(matches!(open_run(run(child.id(), created)), RunRead::Gone));
         drop(child);
     }
 
