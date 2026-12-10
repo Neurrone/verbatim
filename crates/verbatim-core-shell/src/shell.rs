@@ -1184,20 +1184,33 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
 /// section 7.3; Claude, 2026-12-11). A read that failed is written as
 /// such; nothing is read while Core does not record.
 fn record_exit(child: &verbatim_process::Kept, code: &std::io::Result<u32>) {
+    write_exit(
+        verbatim_recording::recorder::get(),
+        (child.pid, || child.created()),
+        code,
+    );
+}
+
+/// [`record_exit`] through `recorder`, of process `pid` whose creation
+/// time `created` reads: nothing, and no read, while it does not record.
+fn write_exit(
+    recorder: &verbatim_recording::recorder::Recorder,
+    (pid, created): (u32, impl FnOnce() -> std::io::Result<u64>),
+    code: &std::io::Result<u32>,
+) {
     use verbatim_recording::line::{ExitLine, Got};
     use verbatim_recording::recorder::{Observed, Recorder};
-    let recorder = verbatim_recording::recorder::get();
     if matches!(recorder, Recorder::Off) {
         return;
     }
-    let Some(pid) = NonZeroU32::new(child.pid) else {
+    let Some(pid) = NonZeroU32::new(pid) else {
         tracing::error!(target: DEFECT_TARGET, "a launched child has process id 0");
         return;
     };
     recorder.observe(|| {
         Observed::Exit(ExitLine {
             pid,
-            created: Got::of(&child.created()),
+            created: Got::of(&created()),
             code: Got::of(code),
         })
     });
@@ -1529,6 +1542,45 @@ fn not_built<W: Blocking>(work: &'static str, answer: WorkAnswer<W>) -> WorkAnsw
 
 #[cfg(test)]
 mod tests {
+    /// A reader's exit is written with each read as it went, a failed
+    /// one as `failed` with its Windows code; while Core does not record,
+    /// nothing is written and its creation time is not read.
+    #[test]
+    fn an_exit_is_written_as_read_and_nothing_is_read_unrecorded() {
+        let off = verbatim_recording::recorder::Recorder::Off;
+        super::write_exit(
+            &off,
+            (7, || panic!("the creation time is read while unrecorded")),
+            &Ok(0),
+        );
+        let memory =
+            verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+                pid: std::num::NonZeroU32::MIN,
+                generation: std::num::NonZeroU32::MIN,
+            })
+            .expect("a memory recorder");
+        super::write_exit(
+            memory.recorder,
+            (7, || Err(std::io::Error::from_raw_os_error(5))),
+            &Err(std::io::Error::from_raw_os_error(6)),
+        );
+        super::write_exit(memory.recorder, (8, || Ok(41)), &Ok(3));
+        assert_eq!(
+            memory.written().expect("the log"),
+            [
+                (
+                    "exit",
+                    r#"{"pid":7,"created":{"failed":{"os_error":5}},"code":{"failed":{"os_error":6}}}"#
+                        .to_owned()
+                ),
+                (
+                    "exit",
+                    r#"{"pid":8,"created":{"read":41},"code":{"read":3}}"#.to_owned()
+                ),
+            ]
+        );
+    }
+
     /// An exit whose code cannot be read is stepped at once as an end that
     /// names the miss, not left to the reducer's bound.
     #[test]

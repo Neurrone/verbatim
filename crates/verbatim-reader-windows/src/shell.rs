@@ -672,8 +672,11 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         let Some(due) = root.next_due() else {
             return Ok(());
         };
-        let now = verbatim_recording::recorder::get().now(verbatim_process::clock::now_us);
-        if due.0 <= now {
+        if passed(
+            due,
+            verbatim_recording::recorder::get(),
+            verbatim_process::clock::now_us,
+        ) {
             self.step(root, ShellInput::Due)?;
         }
         Ok(())
@@ -941,8 +944,40 @@ fn exit_code(ending: &Ending) -> ReaderEnd {
     }
 }
 
+/// Whether `due` has passed by the clock `read` gives, the reading
+/// written through `recorder` as a `clock` line, so that the replay
+/// decides by the same time.
+fn passed(
+    due: verbatim_model::peer::Time,
+    recorder: &verbatim_recording::recorder::Recorder,
+    read: impl FnOnce() -> u64,
+) -> bool {
+    due.0 <= recorder.now(read)
+}
+
 #[cfg(test)]
 mod tests {
+    /// A root's due is judged by a clock reading the log holds.
+    #[test]
+    fn a_due_is_judged_by_a_recorded_clock_read() {
+        let memory =
+            verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+                pid: std::num::NonZeroU32::MIN,
+                generation: std::num::NonZeroU32::MIN,
+            })
+            .expect("a memory recorder");
+        let due = verbatim_model::peer::Time(100);
+        assert!(!super::passed(due, memory.recorder, || 99));
+        assert!(super::passed(due, memory.recorder, || 100));
+        assert_eq!(
+            memory.written().expect("the log"),
+            [
+                ("clock", r#"{"us":99}"#.to_owned()),
+                ("clock", r#"{"us":100}"#.to_owned()),
+            ]
+        );
+    }
+
     use std::io::Write as _;
     use verbatim_model::Pid;
     use verbatim_model::peer::{ProcessRun, Time};
