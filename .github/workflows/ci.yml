@@ -203,8 +203,15 @@ jobs:
       - name: Probe the session the tests run in
         shell: pwsh
         run: ./.github/diag-session.ps1
+      - name: Probe the tray before the tests
+        shell: powershell
+        run: ./.github/diag-tray.ps1
       - name: Run CI checks
         run: cargo xtask ci
+      - name: Probe the tray after the tests
+        if: always()
+        shell: powershell
+        run: ./.github/diag-tray.ps1
       # The unit tests launch the synthesizer host as Verbatim does, and
       # its step-by-step start log goes to target/debug/logs/<pid>/
       # (crates/verbatim-process/src/lib.rs, launch_log_dir), never to the
