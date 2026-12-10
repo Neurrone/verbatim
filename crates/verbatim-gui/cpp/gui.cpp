@@ -1514,7 +1514,19 @@ public:
         for (int pixel = 0; pixel < 16 * 16; ++pixel) {
             alpha[pixel] = 0;
         }
-        const bool added = shell_.tray->SetIcon(wxBitmapBundle(wxBitmap(image)), shell_.tooltip);
+        // Shell_NotifyIconW answers only FALSE when the shell refuses the
+        // icon; the thread's last error straight after says why. wxWidgets
+        // would log the refusal first, which can change that error, so its
+        // logging is off around the call.
+        bool added = false;
+        std::uint32_t refusal = 0;
+        {
+            wxLogNull quiet;
+            added = shell_.tray->SetIcon(wxBitmapBundle(wxBitmap(image)), shell_.tooltip);
+            if (!added) {
+                refusal = ::GetLastError();
+            }
+        }
         // Either button pops the menu, as NVDA binds both to onActivate.
         shell_.tray->Bind(wxEVT_TASKBAR_LEFT_DOWN,
                           [](wxTaskBarIconEvent&) { g_shell->core.tray_clicked(); });
@@ -1522,7 +1534,7 @@ public:
                           [](wxTaskBarIconEvent&) { g_shell->core.tray_clicked(); });
 
         SetWakeWindow(shell_.frame->GetHWND());
-        shell_.core.ready(added);
+        shell_.core.ready(added, refusal);
         return true;
     }
 

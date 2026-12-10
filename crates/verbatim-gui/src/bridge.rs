@@ -652,8 +652,9 @@ pub(crate) mod ffi {
         type GuiCore;
 
         /// The frame, tray icon, and menu exist; `tray_icon` says whether
-        /// the icon was added to the taskbar.
-        fn ready(self: &GuiCore, tray_icon: bool);
+        /// the shell took the icon, and `refusal` is the thread's last
+        /// error straight after it refused it, meaningless when it took it.
+        fn ready(self: &GuiCore, tray_icon: bool, refusal: u32);
         /// Acts on every message waiting in the GUI's channels.
         fn drain(self: &GuiCore);
         /// The tray icon was clicked with either button.

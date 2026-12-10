@@ -64,6 +64,7 @@ mod settings;
 pub mod shell_items;
 mod terminal_panel;
 mod theme_panel;
+mod tray;
 mod tray_list;
 
 use std::cell::RefCell;
@@ -559,17 +560,16 @@ impl GuiCore {
     /// whatever was posted before the GUI ran, runs from the main loop
     /// once it runs, never inside wxWidgets' start, where a shutdown would
     /// find no main loop to end.
-    fn ready(&self, tray_icon: bool) {
+    fn ready(&self, tray_icon: bool, refusal: u32) {
         // Mark the frame so every outpost can recognize and suppress
         // announcing it (decision D9); see `hidden_frame`'s module doc.
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
             hidden_frame::mark(hwnd);
         }
-        // Logged whether or not the icon was added, as a session with no
-        // taskbar, such as a CI runner's, refuses it.
+        // Logged whether or not the shell took the icon.
         tracing::info!(tray_icon, "Verbatim's frame and menu are up");
-        if !tray_icon {
-            tracing::warn!("the tray icon could not be added; the menu still opens by its gesture");
+        if let tray::TrayAdd::Refused(error) = tray::TrayAdd::from_native(tray_icon, refusal) {
+            tray::log_refusal(error);
         }
         if let Menu::Full(pages) = &self.menu {
             pages.ready();
