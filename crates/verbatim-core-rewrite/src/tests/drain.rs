@@ -180,7 +180,7 @@ fn another_msaa_event_waits_the_pumps_delay_while_nothing_runs() {
 fn front_is(rig: &mut Rig, window: u64) -> Did {
     let work = rig.work.expect("a work was begun");
     let done = crate::WorkDone::Foreground(Some(WindowHandle(window)));
-    rig.step(Input::Worked(work, Some(done)))
+    rig.step(Input::worked(work, Some(done)))
 }
 
 /// The last queued focus, as a test shows it.
@@ -496,7 +496,7 @@ fn a_failed_read_of_the_window_in_front_is_a_defect_and_ends_the_deferral() {
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     let work = rig.work.expect("a work was begun");
     rig.defects.push(Defect::ForegroundFailed);
-    let did = rig.step(Input::Worked(work, Some(crate::WorkDone::Failed)));
+    let did = rig.step(Input::worked(work, Some(crate::WorkDone::Failed)));
     assert_eq!(did, [reads(&[TOP])]);
     assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), committed("c30"));
@@ -511,7 +511,7 @@ fn a_read_of_the_window_in_front_not_started_is_no_defect() {
     told(&mut rig, EventKind::Foreground, FRONT).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     let work = rig.work.expect("a work was begun");
-    let did = rig.step(Input::Worked(work, None));
+    let did = rig.step(Input::worked(work, None));
     assert_eq!(did, [reads(&[TOP])]);
     assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), committed("c30"));
@@ -530,7 +530,7 @@ fn an_event_whose_window_is_gone_is_dropped() {
     );
     let work = rig.work.expect("a work was begun");
     let gone = crate::WorkDone::Acceptance(vec![(WindowHandle(9), crate::WindowRead::Gone)]);
-    rig.step(Input::Worked(work, Some(gone))).nothing();
+    rig.step(Input::worked(work, Some(gone))).nothing();
     assert_eq!(rig.decided(), ["dropped WindowGone"]);
 }
 
@@ -545,7 +545,7 @@ fn window_facts_never_read_drop_every_event_of_the_drain() {
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
     let work = rig.work.expect("a work was begun");
-    rig.step(Input::Worked(work, None)).nothing();
+    rig.step(Input::worked(work, None)).nothing();
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
 
@@ -566,7 +566,7 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     // value change's window is read again.
     assert_eq!(reads_object(&mut rig, 20, client(0)), [reads(&[9])]);
     let work = rig.work.expect("a work was begun");
-    assert_eq!(rig.step(Input::Worked(work, None)), committed("c20"));
+    assert_eq!(rig.step(Input::worked(work, None)), committed("c20"));
     // The value change and the menu end held for the end.
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
@@ -761,7 +761,7 @@ fn a_foreground_is_deferred_while_no_window_is_in_front() {
     let nothing = |rig: &mut Rig| {
         let work = rig.work.expect("a work was begun");
         let done = crate::WorkDone::Foreground(None);
-        rig.step(Input::Worked(work, Some(done)))
+        rig.step(Input::worked(work, Some(done)))
     };
     told(&mut rig, EventKind::Foreground, FRONT).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);

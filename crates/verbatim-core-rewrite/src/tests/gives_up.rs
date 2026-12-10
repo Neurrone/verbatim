@@ -241,7 +241,7 @@ const WORK_ENDS: [(WorkFailed, End, Said); 4] = [
 #[track_caller]
 fn worked(rig: &mut Rig, done: Option<WorkDone>) -> Did {
     let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, done))
+    rig.step(Input::worked(work, done))
 }
 
 /// The focus job that ended the caret watch reads the focus's element,

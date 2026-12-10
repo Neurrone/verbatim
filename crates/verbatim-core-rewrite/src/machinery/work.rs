@@ -2,9 +2,11 @@
 //! (`docs/design/rewrite/design.md`, "Core's queue and its async rules").
 //! Core's shell runs it on a worker.
 
+use std::marker::PhantomData;
+
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::ProcessKey;
 use verbatim_model::peer::window::WindowFacts;
+use verbatim_model::peer::{ProcessKey, RequestNumber, Time};
 
 /// Work a job waits for with [`Cx::blocking`](crate::Cx::blocking).
 pub trait Blocking: Send + 'static {
@@ -16,6 +18,153 @@ pub trait Blocking: Send + 'static {
 
     /// Its answer; `None` when `done` is another work's.
     fn done(done: WorkDone) -> Option<Self::Done>;
+
+    /// Its answer as the shell gives it.
+    fn answer(done: Self::Done) -> WorkDone;
+}
+
+/// Blocking work Core asks of its shell: its number, the work, and the time
+/// after which it is not to start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Work {
+    number: RequestNumber,
+    asked: ShellWork,
+    not_after: Time,
+}
+
+impl Work {
+    pub(crate) const fn new(number: RequestNumber, work: ShellWork, not_after: Time) -> Self {
+        Self {
+            number,
+            asked: work,
+            not_after,
+        }
+    }
+
+    /// Its number, by which [`Effect::AbandonWork`](crate::Effect::AbandonWork)
+    /// names it.
+    #[must_use]
+    pub const fn number(&self) -> RequestNumber {
+        self.number
+    }
+
+    /// The work.
+    #[must_use]
+    pub const fn work(&self) -> &ShellWork {
+        &self.asked
+    }
+
+    /// The time after which it is not to start.
+    #[must_use]
+    pub const fn not_after(&self) -> Time {
+        self.not_after
+    }
+
+    /// The work as the shell does it, each kind with the one answer it
+    /// takes, so that no work is answered with another's.
+    #[must_use]
+    pub fn ask(self) -> Asked {
+        let number = self.number;
+        match self.asked {
+            ShellWork::ReadClipboard => Asked::ReadClipboard(WorkAnswer::new(number)),
+            ShellWork::WriteClipboard(text) => Asked::WriteClipboard(text, WorkAnswer::new(number)),
+            ShellWork::Open(target) => Asked::Open(target, WorkAnswer::new(number)),
+            ShellWork::ForegroundWindow => Asked::ForegroundWindow(WorkAnswer::new(number)),
+            ShellWork::KeyState(key) => Asked::KeyState(key, WorkAnswer::new(number)),
+            ShellWork::Hung(windows) => Asked::Hung(windows, WorkAnswer::new(number)),
+            ShellWork::MovePointer(to) => Asked::MovePointer(to, WorkAnswer::new(number)),
+            ShellWork::Acceptance(windows) => Asked::Acceptance(windows, WorkAnswer::new(number)),
+            ShellWork::FocusWindow(relation) => {
+                Asked::FocusWindow(relation, WorkAnswer::new(number))
+            }
+        }
+    }
+}
+
+/// A work as the shell does it, with the one answer its kind takes.
+#[derive(Debug)]
+pub enum Asked {
+    /// Read the clipboard's text.
+    ReadClipboard(WorkAnswer<ReadClipboard>),
+    /// Put text on the clipboard.
+    WriteClipboard(String, WorkAnswer<WriteClipboard>),
+    /// Open a file, folder or address.
+    Open(String, WorkAnswer<Open>),
+    /// Find the foreground window.
+    ForegroundWindow(WorkAnswer<ForegroundWindow>),
+    /// Read whether a toggle key is on.
+    KeyState(u16, WorkAnswer<KeyState>),
+    /// Find which of these windows are hung.
+    Hung(Vec<WindowHandle>, WorkAnswer<Hung>),
+    /// Move the mouse pointer.
+    MovePointer(PointerMove, WorkAnswer<MovePointer>),
+    /// Read the acceptance facts of these windows.
+    Acceptance(Vec<WindowHandle>, WorkAnswer<Acceptance>),
+    /// Find the window NVDA's `objectWithFocus` or `objectInForeground`
+    /// starts from.
+    FocusWindow(Relation, WorkAnswer<FocusWindow>),
+}
+
+/// The one answer of a work of kind `W`: only Core makes it, from the
+/// work, so the shell answers each work with its own kind's answer and its
+/// own number.
+pub struct WorkAnswer<W> {
+    number: RequestNumber,
+    kind: PhantomData<fn() -> W>,
+}
+
+impl<W> std::fmt::Debug for WorkAnswer<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("WorkAnswer").field(&self.number).finish()
+    }
+}
+
+impl<W: Blocking> WorkAnswer<W> {
+    const fn new(number: RequestNumber) -> Self {
+        Self {
+            number,
+            kind: PhantomData,
+        }
+    }
+
+    /// The work was done, giving `done`.
+    #[must_use]
+    pub fn done(self, done: W::Done) -> WorkAnswered {
+        self.answered(Some(W::answer(done)))
+    }
+
+    /// The work failed.
+    #[must_use]
+    pub fn failed(self) -> WorkAnswered {
+        self.answered(Some(WorkDone::Failed))
+    }
+
+    /// The shell does no such work yet.
+    #[must_use]
+    pub fn not_built(self) -> WorkAnswered {
+        self.answered(Some(WorkDone::NotBuilt))
+    }
+
+    /// The work had not started in time.
+    #[must_use]
+    pub fn not_started(self) -> WorkAnswered {
+        self.answered(None)
+    }
+
+    const fn answered(self, done: Option<WorkDone>) -> WorkAnswered {
+        WorkAnswered {
+            number: self.number,
+            done,
+        }
+    }
+}
+
+/// A work's answer, as [`WorkAnswer`] made it: its number, and what it gave,
+/// `None` when it had not started in time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkAnswered {
+    pub(crate) number: RequestNumber,
+    pub(crate) done: Option<WorkDone>,
 }
 
 /// The work as the shell takes it.
@@ -208,11 +357,13 @@ pub enum PointerMoved {
     Outside,
 }
 
-/// What the shell answers.
+/// What the shell answers, made only through a [`WorkAnswer`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkDone {
     /// The work failed.
     Failed,
+    /// The shell does no such work yet.
+    NotBuilt,
     /// The clipboard's text, `None` when it holds none.
     Read(Option<String>),
     /// The text was put on the clipboard.
@@ -267,6 +418,10 @@ macro_rules! works {
                         WorkDone::$answer(answer) => Some(answer),
                         _ => None,
                     }
+                }
+
+                fn answer(done: $done) -> WorkDone {
+                    WorkDone::$answer(done)
                 }
             }
         )+

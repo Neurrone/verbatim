@@ -234,7 +234,7 @@ fn blocking_work_counts_its_time() {
     );
     wait(&mut rig, 900);
     let work = rig.work.expect("work began");
-    let did = rig.step(Input::Worked(work, Some(crate::WorkDone::Written(()))));
+    let did = rig.step(Input::worked(work, Some(crate::WorkDone::Written(()))));
     assert_eq!(did, ["say ()"]);
     assert_eq!(asks(&path(&rig, 0)).work_us(), 900);
     rig.decided();

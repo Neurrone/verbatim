@@ -97,6 +97,7 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
         | Decision::GaveUp(..)
         | Decision::NotFocused(_)
         | Decision::Ended(..)
+        | Decision::NotOpened(..)
         | Decision::Exited(..)
         | Decision::ManyHeld(..)
         | Decision::Runs { .. }
@@ -357,6 +358,7 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
             | Decision::GaveUp(..)
             | Decision::NotFocused(_)
             | Decision::Ended(..)
+            | Decision::NotOpened(..)
             | Decision::Exited(..)
             | Decision::ManyHeld(..)
             | Decision::Runs { .. }

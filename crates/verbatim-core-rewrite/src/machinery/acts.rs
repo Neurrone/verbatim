@@ -15,7 +15,7 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
     match effect {
         Effect::SendKeys(_) => Some(Act::SendHeldStroke),
         Effect::Press(_) => Some(Act::PressChord),
-        Effect::Work(_, work, _) => of_work(work),
+        Effect::Work(work) => of_work(work.work()),
         // A message to a reader runs in the batch; whether a window is hung
         // is read, which changes nothing; a child Core starts and ends is one
         // of Verbatim's own processes; a popped menu is Verbatim's own window.
@@ -65,7 +65,7 @@ mod tests {
 
     use super::super::commands::Chord;
     use super::super::reducer::Effect;
-    use super::super::work::{PointerMove, ScreenPoint, ShellWork};
+    use super::super::work::{PointerMove, ScreenPoint, ShellWork, Work};
     use super::of_effect;
 
     /// Every act of the matrix is one an effect makes, so no row stands for
@@ -73,7 +73,7 @@ mod tests {
     #[test]
     fn each_act_is_made_by_an_effect() {
         let number = RequestNumber(NonZeroU64::MIN);
-        let work = |work| Effect::Work(number, work, Time(0));
+        let work = |work| Effect::Work(Work::new(number, work, Time(0)));
         let effects = [
             Effect::SendKeys(Vec::new()),
             Effect::Press(Chord::new(Vec::new(), 0x41, 0x1E, false)),

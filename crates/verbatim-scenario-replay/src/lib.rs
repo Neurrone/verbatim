@@ -32,8 +32,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
 use verbatim_core_rewrite::{
-    ChildKind, Decision, Effect, FocusWindowRead, InUse, Input, Integrity, LaunchTicket, Reducer,
-    ShellWork, Speech, SpeechProgress, ToChild, Wake, WindowRead, WorkDone, probe,
+    Asked, ChildKind, Decision, Effect, FocusWindowRead, InUse, Input, Integrity, LaunchTicket,
+    Reducer, Speech, SpeechProgress, ToChild, Wake, WindowRead, probe,
 };
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
@@ -620,34 +620,27 @@ impl Replay {
                 let hung = hung.map(|(number, _)| number).collect();
                 Input::Checked(hung, self.in_use())
             }
-            Effect::Work(number, work, _) => {
-                let done = match work {
-                    ShellWork::ForegroundWindow => {
-                        WorkDone::Foreground(self.platform().foreground())
-                    }
-                    ShellWork::Hung(mut windows) => {
-                        windows.retain(|window| self.is_hung(*window));
-                        WorkDone::Hung(windows)
-                    }
-                    ShellWork::Acceptance(windows) => {
-                        let mut platform = self.platform();
-                        let read = |window| match acceptance(&mut platform, window) {
-                            Some(facts) => (window, WindowRead::Found(facts)),
-                            None => (window, WindowRead::Gone),
-                        };
-                        WorkDone::Acceptance(windows.into_iter().map(read).collect())
-                    }
-                    ShellWork::FocusWindow(relation) => {
-                        WorkDone::FocusWindow(self.focus_window(relation))
-                    }
-                    ShellWork::ReadClipboard
-                    | ShellWork::WriteClipboard(_)
-                    | ShellWork::Open(_)
-                    | ShellWork::KeyState(_)
-                    | ShellWork::MovePointer(_) => self.stop(work),
-                };
-                Input::Worked(number, Some(done))
-            }
+            Effect::Work(work) => Input::Worked(match work.ask() {
+                Asked::ForegroundWindow(answer) => answer.done(self.platform().foreground()),
+                Asked::Hung(mut windows, answer) => {
+                    windows.retain(|window| self.is_hung(*window));
+                    answer.done(windows)
+                }
+                Asked::Acceptance(windows, answer) => {
+                    let mut platform = self.platform();
+                    let read = |window| match acceptance(&mut platform, window) {
+                        Some(facts) => (window, WindowRead::Found(facts)),
+                        None => (window, WindowRead::Gone),
+                    };
+                    answer.done(windows.into_iter().map(read).collect())
+                }
+                Asked::FocusWindow(relation, answer) => answer.done(self.focus_window(relation)),
+                work @ (Asked::ReadClipboard(_)
+                | Asked::WriteClipboard(..)
+                | Asked::Open(..)
+                | Asked::KeyState(..)
+                | Asked::MovePointer(..)) => self.stop(work),
+            }),
             // The replay's speaker reads no profiles; the trace notes the
             // stack told. The recording's start is its own readiness, and a
             // replay has no control plane to tell an outpost's end.
@@ -692,6 +685,7 @@ impl Replay {
                 | Decision::Left(_)
                 | Decision::GaveUp(..)
                 | Decision::Ended(..)
+                | Decision::NotOpened(..)
                 | Decision::Exited(..)
                 | Decision::WatchEnded(..)
                 | Decision::NotFocused(_)

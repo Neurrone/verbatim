@@ -28,7 +28,9 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use verbatim_core_rewrite::ToChild;
-use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open, Wake};
+use verbatim_core_rewrite::{
+    ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open, Unopened, Wake,
+};
 use verbatim_core_shell::harness::{Fault, ReadyEvent};
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{CoreShell, Detached, Watched};
@@ -230,7 +232,7 @@ fn launch(
         | Input::Launched(..)
         | Input::LaunchFailed(_)
         | Input::Opened(..)
-        | Input::Unopened(_)
+        | Input::Unopened(..)
         | Input::Exited(..)
         | Input::Hooked
         | Input::Pressed(..)
@@ -293,7 +295,7 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
         | Input::Launched(..)
         | Input::LaunchFailed(_)
         | Input::Opened(..)
-        | Input::Unopened(_)
+        | Input::Unopened(..)
         | Input::Exited(..)
         | Input::Hooked
         | Input::Pressed(..)
@@ -358,7 +360,7 @@ fn a_launch_of_a_missing_executable_fails() {
         | Input::PipeEnded(_)
         | Input::LaunchFailed(_)
         | Input::Opened(..)
-        | Input::Unopened(_)
+        | Input::Unopened(..)
         | Input::Exited(..)
         | Input::Hooked
         | Input::Pressed(..)
@@ -490,10 +492,10 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
         created: run.created + 1,
         ..run
     };
-    for unopened in [later, ignored] {
+    for (unopened, why) in [(later, Unopened::Gone), (ignored, Unopened::Ignored)] {
         let read = open(&mut shell, unopened);
         assert!(
-            matches!(read.as_slice(), [Input::Unopened(g)] if *g == outpost),
+            matches!(read.as_slice(), [Input::Unopened(g, read_why)] if *g == outpost && *read_why == why),
             "{unopened:?}: {read:?}"
         );
     }
@@ -501,7 +503,7 @@ fn a_program_is_opened_inline_only_while_its_run_runs() {
     running.wait().expect("the child ends");
     let read = open(&mut shell, run);
     assert!(
-        matches!(read.as_slice(), [Input::Unopened(g)] if *g == outpost),
+        matches!(read.as_slice(), [Input::Unopened(g, Unopened::Gone)] if *g == outpost),
         "an exited run whose handle is held: {read:?}"
     );
     drop(ignored_child.stdin.take());

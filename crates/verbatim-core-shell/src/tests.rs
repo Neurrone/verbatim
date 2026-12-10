@@ -248,7 +248,7 @@ fn an_inline_result_is_stepped_after_its_list() {
             | Input::Launched(..)
             | Input::LaunchFailed(_)
             | Input::Opened(..)
-            | Input::Unopened(_)
+            | Input::Unopened(..)
             | Input::Exited(..)
             | Input::Hooked
             | Input::Pressed(..)

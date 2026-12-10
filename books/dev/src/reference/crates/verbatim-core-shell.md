@@ -226,9 +226,14 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `SendKeys`, `Press`: logged on the defect target. No key is held or
   deferred until Core publishes a hook view, with live focus, and no
   command presses a chord yet.
-- `Work`: no job emits it yet; it is logged on the defect target and
-  answered `Worked(number, Some(WorkDone::Failed))`, so `AbandonWork` does
-  nothing.
+- `Work`: answered inline through `Work::ask`, whose `Asked` pairs each
+  kind with its own `WorkAnswer`, so no work can be answered with another
+  kind's answer or number: the acceptance facts, the foreground window and
+  the focus window are read with calls to Windows on window handles alone;
+  every other kind is logged on the defect target and answered
+  `not_built`, which Core's job takes as `WorkFailed::NotBuilt`, apart
+  from a real failure. `AbandonWork` does nothing, since every work is
+  answered at once.
 
 ## The latency ledger
 

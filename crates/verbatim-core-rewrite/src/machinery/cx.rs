@@ -750,6 +750,7 @@ impl Cx {
             let deliver: Worked = Box::new(move |outcome| {
                 let outcome = outcome.and_then(|done| match done {
                     WorkDone::Failed => Err(WorkFailed::Failed),
+                    WorkDone::NotBuilt => Err(WorkFailed::NotBuilt),
                     done @ (WorkDone::Read(_)
                     | WorkDone::Written(())
                     | WorkDone::Opened(())

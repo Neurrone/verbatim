@@ -463,7 +463,7 @@ fn a_job_in_the_queue_keeps_idle_back() {
     rig.step(input).nothing();
     let moved = Some(WorkDone::Pointer(PointerMoved::Moved));
     assert_eq!(
-        rig.step(Input::Worked(number, moved)),
+        rig.step(Input::worked(number, moved)),
         ["ask Listener Barrier", "ask 40 Barrier"]
     );
     assert_eq!(answered(&answers), None);
@@ -480,7 +480,7 @@ fn a_held_key_keeps_idle_back() {
     rig.step(input).nothing();
     let moved = Some(WorkDone::Pointer(PointerMoved::Moved));
     assert_eq!(
-        rig.step(Input::Worked(number, moved)),
+        rig.step(Input::worked(number, moved)),
         [
             "say key",
             "keys held 1",

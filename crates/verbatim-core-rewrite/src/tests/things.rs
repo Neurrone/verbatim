@@ -175,7 +175,10 @@ fn a_question_about_a_program_that_is_gone_opens_it_each_time() {
         assert_eq!(did, ["open 40", "say NotThere"]);
         assert!(!rig.reducer.core().peers().wants(APP.peer()));
     }
-    assert_eq!(rig.decided(), ["ended 40 5", "ended 40 7"]);
+    assert_eq!(
+        rig.decided(),
+        ["not opened 40 5 Gone", "not opened 40 7 Gone"]
+    );
 }
 
 /// The question is one step, which names nothing.
@@ -292,7 +295,11 @@ fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
         let mut rig = closes(told);
         // Told after it left, the exit is of a program whose outpost Core
         // had begun to run again, which it ends unlaunched.
-        let again: &[&str] = if told == 2 { &["ended 40 8"] } else { &[] };
+        let again: &[&str] = if told == 2 {
+            &["not opened 40 8 Gone"]
+        } else {
+            &[]
+        };
         let logged = [&["ended 40 6", "exited 6 Deliberate(PipeClosed)"], again].concat();
         assert_eq!(rig.decided(), logged, "told {told}");
         assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"], "told {told}");

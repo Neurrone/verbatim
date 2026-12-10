@@ -783,7 +783,7 @@ pub use machinery::links::{
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
     AskedRequest, Decision, Defect, Dump, Effect, FocusReport, InUse, Input, Leaving, NotKept,
-    PlanFault, Reducer, SpeechProgress, Traced, WatchEnd,
+    PlanFault, Reducer, SpeechProgress, Traced, Unopened, WatchEnd,
 };
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};
@@ -797,6 +797,7 @@ pub use machinery::what::{
     MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd, SelectionRemove,
     SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
 };
+pub use machinery::work::{Asked, Work, WorkAnswer, WorkAnswered};
 pub use machinery::work::{
     Blocking, Clipboard, FocusWindowRead, PointerMove, PointerMoved, Relation, ScreenPoint,
     ScreenRect, Shell, ShellWork, WindowRead, WorkDone,

@@ -33,8 +33,9 @@ use verbatim_process::guardian::page::{
 use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, PlaneInbox};
 use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
-    ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, Integrity, LaunchTicket,
-    Leaving, Reducer, ShellWork, SpeechProgress, ToChild, Wake, WorkDone,
+    Asked, Blocking, ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, Integrity,
+    LaunchTicket, Leaving, Reducer, SpeechProgress, ToChild, Unopened, Wake, Work, WorkAnswer,
+    WorkAnswered,
 };
 use verbatim_gui::{Ended as GuiEnded, Ending, MenuHandle, Placement, Posted};
 use verbatim_input::FromHook;
@@ -946,21 +947,21 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     fn open(&self, generation: PeerGeneration, run: ProcessRun) -> Input {
         if self.ignored.contains(run.pid) {
             tracing::debug!(?generation, ?run, "an ignored program is not opened");
-            return Input::Unopened(generation);
+            return Input::Unopened(generation, Unopened::Ignored);
         }
         match open_run(run.pid.0, run.created) {
             RunRead::Running { integrity } => {
                 let integrity = integrity.map_or(Integrity::Unreadable, Integrity::Level);
                 Input::Opened(generation, run, integrity)
             }
-            RunRead::Gone => Input::Unopened(generation),
+            RunRead::Gone => Input::Unopened(generation, Unopened::Gone),
             RunRead::Refused => {
                 tracing::debug!(?generation, ?run, "a program refused its opening");
-                Input::Unopened(generation)
+                Input::Unopened(generation, Unopened::Refused)
             }
             RunRead::Failed(error) => {
                 tracing::warn!(?generation, ?run, %error, "a program could not be opened");
-                Input::Unopened(generation)
+                Input::Unopened(generation, Unopened::Failed)
             }
         }
     }
@@ -1121,37 +1122,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 tracing::error!(target: DEFECT_TARGET, ?effect,
                     "Core sent keys, which no key held or command makes yet");
             }
-            // Read inline, as a check's reads are: calls to Windows on
-            // window handles alone, which send no application a message.
-            Effect::Work(number, ShellWork::Acceptance(windows), _) => {
-                let read = |window| (window, self.windows.acceptance(window));
-                let read = windows.into_iter().map(read).collect();
-                inline.push(Input::Worked(number, Some(WorkDone::Acceptance(read))));
-            }
-            Effect::Work(number, ShellWork::ForegroundWindow, _) => {
-                let read = self.windows.foreground_window();
-                inline.push(Input::Worked(number, Some(WorkDone::Foreground(read))));
-            }
-            Effect::Work(number, ShellWork::FocusWindow(relation), _) => {
-                let read = self.windows.focus_window(relation);
-                inline.push(Input::Worked(number, Some(WorkDone::FocusWindow(read))));
-            }
-            // Named each, so that a new kind of work fails to compile until
-            // the shell answers it.
-            Effect::Work(
-                number,
-                work @ (ShellWork::ReadClipboard
-                | ShellWork::WriteClipboard(_)
-                | ShellWork::Open(_)
-                | ShellWork::KeyState(_)
-                | ShellWork::Hung(_)
-                | ShellWork::MovePointer(_)),
-                _,
-            ) => {
-                tracing::error!(target: DEFECT_TARGET, ?number, ?work,
-                    "Core's shell does no blocking work yet");
-                inline.push(Input::Worked(number, Some(WorkDone::Failed)));
-            }
+            Effect::Work(work) => inline.push(Input::Worked(self.work(work))),
             // Every `Work` is answered at once.
             Effect::AbandonWork(_) => {}
         }
@@ -1266,6 +1237,29 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
 }
 
 impl<W: Windows, D: Devices> CoreShell<W, D> {
+    /// Does `work` inline, as a check's reads are: calls to Windows on
+    /// window handles alone, which send no application a message. Each
+    /// kind is named, so that a new kind fails to compile until the shell
+    /// answers it.
+    fn work(&self, work: Work) -> WorkAnswered {
+        match work.ask() {
+            Asked::Acceptance(windows, answer) => {
+                let read = |window| (window, self.windows.acceptance(window));
+                answer.done(windows.into_iter().map(read).collect())
+            }
+            Asked::ForegroundWindow(answer) => answer.done(self.windows.foreground_window()),
+            Asked::FocusWindow(relation, answer) => {
+                answer.done(self.windows.focus_window(relation))
+            }
+            Asked::ReadClipboard(answer) => not_built("read the clipboard", answer),
+            Asked::WriteClipboard(_, answer) => not_built("write the clipboard", answer),
+            Asked::Open(_, answer) => not_built("open", answer),
+            Asked::KeyState(_, answer) => not_built("read a key's state", answer),
+            Asked::Hung(_, answer) => not_built("find hung windows", answer),
+            Asked::MovePointer(_, answer) => not_built("move the pointer", answer),
+        }
+    }
+
     /// Takes a request of the control plane's: a read answered at once
     /// from the reducer's records, a menu opened at once, or an input to
     /// step.
@@ -1351,6 +1345,13 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>
 #[cfg(test)]
 #[path = "control_tests.rs"]
 mod control_tests;
+
+/// The answer to a work the shell does not do yet, logged as Core's
+/// defect: no feature built asks it.
+fn not_built<W: Blocking>(work: &'static str, answer: WorkAnswer<W>) -> WorkAnswered {
+    tracing::error!(target: DEFECT_TARGET, work, "Core's shell does no such blocking work yet");
+    answer.not_built()
+}
 
 #[cfg(test)]
 mod tests {
@@ -1519,7 +1520,7 @@ mod tests {
     }
 
     /// A process the harness names to ignore is never opened: its `Open`
-    /// steps `Unopened`, the `Gone` path, while the same process not
+    /// steps `Unopened` as ignored, while the same process not
     /// ignored is opened with its integrity level
     /// (`docs/design/protocol.md`, change 5).
     #[test]
@@ -1527,7 +1528,10 @@ mod tests {
         let ignored = IgnoredProcesses::hold([Pid(std::process::id())]);
         let unopened = opened(ignored);
         assert!(
-            matches!(unopened, Input::Unopened(GENERATION)),
+            matches!(
+                unopened,
+                Input::Unopened(GENERATION, verbatim_core_rewrite::Unopened::Ignored)
+            ),
             "{unopened:?}"
         );
         let open = opened(IgnoredProcesses::default());

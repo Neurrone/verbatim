@@ -187,7 +187,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
             Ok(front) => InFront::Read(front),
             // Only a fault of the shell is a defect; the user leaving, or
             // the work not started in time, is a reason of its own.
-            Err(why @ (WorkFailed::Failed | WorkFailed::Malformed)) => {
+            Err(why @ (WorkFailed::Failed | WorkFailed::NotBuilt | WorkFailed::Malformed)) => {
                 cx.with(false, |shared| {
                     shared.log(Decision::Defect(Defect::ForegroundFailed));
                 });
@@ -317,7 +317,7 @@ async fn read_windows(
     let failed = match read {
         Ok(read) => return Some(read.into_iter().collect()),
         Err(WorkFailed::NotStarted | WorkFailed::Left) => Decision::Dropped(Dropped::Unread),
-        Err(WorkFailed::Failed | WorkFailed::Malformed) => {
+        Err(WorkFailed::Failed | WorkFailed::NotBuilt | WorkFailed::Malformed) => {
             cx.with(false, |shared| {
                 shared.log(Decision::Defect(Defect::AcceptanceFailed));
             });

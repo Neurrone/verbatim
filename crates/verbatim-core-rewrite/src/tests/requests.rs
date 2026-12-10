@@ -339,7 +339,7 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
     );
     let work = rig.work.expect("work began");
     assert_eq!(
-        rig.step(Input::Worked(work, Some(WorkDone::Read(None)))),
+        rig.step(Input::worked(work, Some(WorkDone::Read(None)))),
         ["ask 40 Activate"]
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say later"]);
@@ -1034,7 +1034,7 @@ fn blocking_work_answers_its_job() {
         assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
         rig.pass(just_under(HANDLING_DEADLINE)).nothing();
         let work = rig.work.expect("work began");
-        assert_eq!(rig.step(Input::Worked(work, ending)), [said]);
+        assert_eq!(rig.step(Input::worked(work, ending)), [said]);
     }
 }
 

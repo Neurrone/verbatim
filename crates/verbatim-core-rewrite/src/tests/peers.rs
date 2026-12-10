@@ -515,7 +515,7 @@ fn an_applications_exit_lets_go_of_its_outpost() {
         [
             "ended 40 6",
             "exited 6 Deliberate(PipeClosed)",
-            "ended 40 10"
+            "not opened 40 10 Gone"
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

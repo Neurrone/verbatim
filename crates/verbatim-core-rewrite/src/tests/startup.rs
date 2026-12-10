@@ -38,7 +38,7 @@ const SHORT: Duration = Duration::from_millis(209);
 #[track_caller]
 fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
     let number = rig.work.take().expect("the work was begun");
-    rig.step(Input::Worked(number, Some(WorkDone::FocusWindow(read))))
+    rig.step(Input::worked(number, Some(WorkDone::FocusWindow(read))))
 }
 
 /// The startup job's read of the window, begun, finds it gone: it ends

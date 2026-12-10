@@ -56,7 +56,9 @@ use super::status::Status;
 use super::thing::{Reader, Thing};
 use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, Wake, after};
 use super::what::On;
-use super::work::{ShellWork, WorkDone};
+#[cfg(test)]
+use super::work::WorkDone;
+use super::work::{Work, WorkAnswered};
 use crate::core::Core;
 #[cfg(any(test, feature = "sim"))]
 use crate::features::probe;
@@ -102,9 +104,8 @@ pub enum Input {
     /// A program was opened for its outpost: its run, as read, and its
     /// integrity level.
     Opened(PeerGeneration, ProcessRun, Integrity),
-    /// A program could not be opened for its outpost: it is gone, cannot be
-    /// opened, is another run, or is ignored.
-    Unopened(PeerGeneration),
+    /// A program could not be opened for its outpost, for this reason.
+    Unopened(PeerGeneration, Unopened),
     /// A child's process exited, for this reason.
     Exited(PeerGeneration, ChildEnd),
     /// The keyboard hook is installed, a fact of Core's readiness
@@ -129,8 +130,8 @@ pub enum Input {
     /// requests whose windows are hung, and what is in use, `None` with no
     /// window in front.
     Checked(Vec<RequestNumber>, Option<InUse>),
-    /// A job's blocking work ended; `None` when it had not started in time.
-    Worked(RequestNumber, Option<WorkDone>),
+    /// A job's blocking work ended, as its [`Answer`](crate::WorkAnswer) said.
+    Worked(WorkAnswered),
     /// The reducer's next wake, [`Reducer::next_due`], came.
     Time,
     /// What speech reached, posted by the speech root
@@ -147,6 +148,31 @@ pub enum Input {
     /// A probe to queue.
     #[cfg(any(test, feature = "sim"))]
     Probe(probe::Job),
+}
+
+#[cfg(test)]
+impl Input {
+    /// Work `number`'s answer, `None` when it had not started in time,
+    /// made as no shell can make it, for tests of a malformed answer and
+    /// of answers built by hand.
+    pub(crate) const fn worked(number: RequestNumber, done: Option<WorkDone>) -> Self {
+        Self::Worked(WorkAnswered { number, done })
+    }
+}
+
+/// Why a program could not be opened for its outpost. Each leaves the run
+/// as gone to Core, which opens it again for the next request that needs
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unopened {
+    /// The harness names its process to be ignored.
+    Ignored,
+    /// Its run has ended, or its process is another run.
+    Gone,
+    /// Windows refused the opening, as for a protected process.
+    Refused,
+    /// The opening failed for another reason, logged where it failed.
+    Failed,
 }
 
 /// What speech reached, in order with the utterances Core said.
@@ -206,8 +232,8 @@ pub enum Effect {
     Press(Chord),
     /// Find which of these requests' windows are hung, and what is in use.
     Check(Vec<(RequestNumber, WindowHandle)>),
-    /// Do this blocking work, unless this time has passed.
-    Work(RequestNumber, ShellWork, Time),
+    /// Do this blocking work, unless its time has passed.
+    Work(Work),
     /// Give up on the worker doing this blocking work.
     AbandonWork(RequestNumber),
     /// Core is ready, said once: its keyboard hook is installed, its
@@ -269,6 +295,9 @@ pub enum Decision {
     NotFocused(NotKept),
     /// A peer's generation ended: its pipe ended, or it never started.
     Ended(Peer, PeerGeneration),
+    /// An outpost's generation never started, since its program could not
+    /// be opened, for this reason.
+    NotOpened(Peer, PeerGeneration, Unopened),
     /// A child's process exited, for this reason.
     Exited(PeerGeneration, ChildEnd),
     /// Core holds this many of a reader's objects, more than it should ever
@@ -1100,7 +1129,7 @@ impl Shared {
             // Its ticket comes back once, so a child it names is still pending.
             Input::LaunchFailed(ticket) => self.close(ticket.generation(), Unanswered::ReaderEnded),
             Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
-            Input::Unopened(generation) => self.unopened(generation),
+            Input::Unopened(generation, why) => self.unopened(generation, why),
             Input::Exited(generation, end) => self.exited(generation, end),
             Input::Hooked => {
                 if let Readiness::Waiting { hooked, .. } = &mut self.readiness {
@@ -1119,7 +1148,7 @@ impl Shared {
                 self.settle(number, EndedBy::Shell, Err(why));
             }
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
-            Input::Worked(number, done) => self.worked(number, done),
+            Input::Worked(answered) => self.worked(answered),
             Input::Time => {}
             Input::SpeechProgress(progress) => self.speech_progress(progress),
             Input::HarnessKey(number) => self.harness_key(number),
@@ -2238,7 +2267,7 @@ impl Shared {
 
     /// The program of the outpost `generation` could not be opened: it is
     /// gone, and so is what Core wants of it.
-    fn unopened(&mut self, generation: PeerGeneration) {
+    fn unopened(&mut self, generation: PeerGeneration, why: Unopened) {
         // One given up as it was opened has ended already.
         let Some((peer, Child { generation, state })) = self.core.links.remove(generation) else {
             return;
@@ -2255,7 +2284,7 @@ impl Shared {
                 return self.core.links.start(peer, Child { generation, state });
             }
         };
-        self.log(Decision::Ended(peer, generation));
+        self.log(Decision::NotOpened(peer, generation, why));
         self.answer_all(unsent(requests).collect(), Unanswered::NotThere);
         if let Peer::Outpost(run) = peer {
             self.queue(peers::Job(Became::Gone(run)).into());

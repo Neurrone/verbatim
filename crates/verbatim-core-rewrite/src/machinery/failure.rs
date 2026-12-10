@@ -73,7 +73,11 @@ pub enum WorkFailed {
     NotStarted,
     /// The user left what it was about.
     Left,
-    /// The shell answered another work's answer.
+    /// The shell does no such work yet.
+    NotBuilt,
+    /// Another work's answer came: only a defect of Core's own could make
+    /// it, since the shell answers each work through its own kind's
+    /// [`WorkAnswer`](crate::WorkAnswer).
     Malformed,
 }
 

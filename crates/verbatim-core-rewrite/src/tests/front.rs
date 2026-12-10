@@ -189,11 +189,11 @@ fn each_way_blocking_work_fails_reaches_its_job() {
     let began = r#"work WriteClipboard("text")"#;
     let endings: [(Ends, &[&str]); 3] = [
         (
-            |rig, work| rig.step(Input::Worked(work, Some(WorkDone::Failed))),
+            |rig, work| rig.step(Input::worked(work, Some(WorkDone::Failed))),
             &[began, "say Err(Failed)"],
         ),
         (
-            |rig, work| rig.step(Input::Worked(work, None)),
+            |rig, work| rig.step(Input::worked(work, None)),
             &[began, "say Err(NotStarted)"],
         ),
         (
@@ -232,11 +232,11 @@ fn late_blocking_work_is_not_the_next_works_answer() {
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(SWITCHED), ["abandon work"]);
     assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
-    rig.step(Input::Worked(stuck, Some(WorkDone::Failed)))
+    rig.step(Input::worked(stuck, Some(WorkDone::Failed)))
         .nothing();
     let work = rig.work.expect("work began");
     assert_eq!(
-        rig.step(Input::Worked(work, Some(WorkDone::Written(())))),
+        rig.step(Input::worked(work, Some(WorkDone::Written(())))),
         ["say ()"]
     );
     assert_eq!(rig.decided(), ["left 8", "late 8"]);
@@ -251,7 +251,7 @@ fn work_goes_on_while_the_user_stays() {
     rig.pass(HANDLING_DEADLINE * 2).nothing();
     let work = rig.work.expect("work began");
     assert_eq!(
-        rig.step(Input::Worked(work, Some(WorkDone::Written(())))),
+        rig.step(Input::worked(work, Some(WorkDone::Written(())))),
         ["say ()"]
     );
     assert_eq!(rig.decided(), ["ended Listener 2"]);
@@ -295,7 +295,7 @@ fn another_kind_of_wait_starts_the_time_again() {
             let work = rig.work.expect("work began");
             rig.pass(Duration::from_secs(2)).nothing();
             assert_eq!(
-                rig.step(Input::Worked(work, Some(WorkDone::Read(None)))),
+                rig.step(Input::worked(work, Some(WorkDone::Read(None)))),
                 ["ask 40 Activate"]
             );
         }
@@ -543,7 +543,7 @@ fn a_switch_ends_no_healthy_copy() {
     rig.pass(just_under(CHECK)).nothing();
     let work = rig.work.expect("work began");
     assert_eq!(
-        rig.step(Input::Worked(work, Some(WorkDone::Written(())))),
+        rig.step(Input::worked(work, Some(WorkDone::Written(())))),
         ["say ()"]
     );
 }

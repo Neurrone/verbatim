@@ -519,6 +519,7 @@ fn the_pointer_is_moved_by_the_shell_which_says_what_became_of_it() {
             "say Ok(Outside)",
         ),
         (Some(WorkDone::Failed), "say Err(Failed)"),
+        (Some(WorkDone::NotBuilt), "say Err(NotBuilt)"),
     ];
     for (done, said) in answers {
         let mut rig = Rig::new();
@@ -531,7 +532,7 @@ fn the_pointer_is_moved_by_the_shell_which_says_what_became_of_it() {
             [format!("work MovePointer({work:?})")]
         );
         let number = rig.work.expect("work began");
-        assert_eq!(rig.step(Input::Worked(number, done)), [said]);
+        assert_eq!(rig.step(Input::worked(number, done)), [said]);
         assert!(rig.idle());
     }
 }

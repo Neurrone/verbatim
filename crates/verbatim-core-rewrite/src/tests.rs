@@ -201,7 +201,11 @@ impl Rig {
         rig.unopenable.insert(OWN.pid.0);
         let did = ["launch Listener", "open 7"];
         assert_eq!(rig.step(Input::Time), did);
-        let own = Decision::Ended(Peer::Outpost(OWN), PeerGeneration(fixtures::request(3)));
+        let own = Decision::NotOpened(
+            Peer::Outpost(OWN),
+            PeerGeneration(fixtures::request(3)),
+            crate::Unopened::Gone,
+        );
         assert_eq!(std::mem::take(&mut rig.decisions), [own]);
         rig
     }
@@ -435,11 +439,13 @@ impl Rig {
                 assert_eq!(unanswered, None, "the last check is answered");
                 return None;
             }
-            Effect::Work(number, work, _) => {
+            Effect::Work(work) => {
+                let number = work.number();
+                let work = work.work();
                 let foreground = crate::ShellWork::FocusWindow(crate::Relation::Foreground);
-                if let (true, Some(read)) = (work == foreground, self.in_front.clone()) {
+                if let (true, Some(read)) = (*work == foreground, self.in_front.clone()) {
                     let done = crate::WorkDone::FocusWindow(read);
-                    self.shell.push_back(Input::Worked(number, Some(done)));
+                    self.shell.push_back(Input::worked(number, Some(done)));
                 } else {
                     self.work = Some(number);
                 }
@@ -467,6 +473,7 @@ impl Rig {
                     | Decision::GaveUp(..)
                     | Decision::NotFocused(_)
                     | Decision::Ended(..)
+                    | Decision::NotOpened(..)
                     | Decision::Exited(..)
                     | Decision::ManyHeld(..)
                     | Decision::Unusable(_)
@@ -664,7 +671,7 @@ impl Rig {
             }
             Effect::Open(generation, run) => {
                 let opened = if self.unopenable.contains(&run.pid.0) {
-                    Input::Unopened(generation)
+                    Input::Unopened(generation, crate::Unopened::Gone)
                 } else {
                     Input::Opened(generation, run, Integrity::Level(INTEGRITY))
                 };
@@ -757,7 +764,7 @@ impl Rig {
             (handle, crate::WindowRead::Found(facts))
         });
         let done = crate::WorkDone::Acceptance(reads.collect());
-        self.step(Input::Worked(work, Some(done)))
+        self.step(Input::worked(work, Some(done)))
     }
 
     /// What `did` did, and then what the pump its step asked for did once
@@ -1227,6 +1234,10 @@ fn number(number: RequestNumber) -> u64 {
 /// up by its name and whether it had waited, with no line of code.
 fn decision(decision: &Decision) -> String {
     let generation = |generation: &PeerGeneration| number(generation.0);
+    let peer_name = |peer: &Peer| match peer {
+        Peer::Outpost(run) => run.pid.0.to_string(),
+        Peer::Listener | Peer::UnassignedOutpost => format!("{peer:?}"),
+    };
     match decision {
         Decision::Late(of) => format!("late {}", number(*of)),
         Decision::Malformed(by, why) => format!("malformed {} {why:?}", generation(by)),
@@ -1244,12 +1255,9 @@ fn decision(decision: &Decision) -> String {
             format!("gave up {job}{waited}: {why:?}")
         }
         Decision::NotFocused(kept) => format!("not focused {kept:?}"),
-        Decision::Ended(peer, by) => {
-            let peer = match peer {
-                Peer::Outpost(run) => run.pid.0.to_string(),
-                Peer::Listener | Peer::UnassignedOutpost => format!("{peer:?}"),
-            };
-            format!("ended {peer} {}", generation(by))
+        Decision::Ended(peer, by) => format!("ended {} {}", peer_name(peer), generation(by)),
+        Decision::NotOpened(peer, by, why) => {
+            format!("not opened {} {} {why:?}", peer_name(peer), generation(by))
         }
         Decision::Exited(by, end) => format!("exited {} {end:?}", generation(by)),
         Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),

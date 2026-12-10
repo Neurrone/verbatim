@@ -31,7 +31,10 @@ pub const fn level(decision: &Decision) -> Level {
         Decision::Defect(_) | Decision::Malformed(..) => Level::Defect,
         Decision::ManyHeld(..) => Level::Warn,
         // Once per start or return to the user's desktop.
-        Decision::Ended(..) | Decision::Exited(..) | Decision::NoObject(_) => Level::Info,
+        Decision::Ended(..)
+        | Decision::NotOpened(..)
+        | Decision::Exited(..)
+        | Decision::NoObject(_) => Level::Info,
         Decision::Entry { .. } | Decision::Runs { .. } => Level::Trace,
         Decision::Late(_)
         | Decision::Untaken(_)

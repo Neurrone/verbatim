@@ -26,7 +26,7 @@ use crate::machinery::reads::Reads;
 use crate::machinery::settings::MultiPressTimeout;
 use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::{Timed, after};
-use crate::machinery::work::{ShellWork, WorkDone};
+use crate::machinery::work::{ShellWork, Work, WorkAnswered};
 
 /// How many calls jobs may make in one step before the `sim` build takes it for
 /// endless.
@@ -329,7 +329,8 @@ impl Shared {
             };
         }
         let not_after = after(now, HANDLING_DEADLINE);
-        self.effects.push(Effect::Work(number, work, not_after));
+        self.effects
+            .push(Effect::Work(Work::new(number, work, not_after)));
     }
 
     /// Asks for the job of `turn`, unless its chain's due time has passed
@@ -390,7 +391,7 @@ impl Shared {
     /// Blocking work `number` ended. It is an input, taken between polls,
     /// which can come with no job running or with another awaiting: that is
     /// logged as late.
-    pub(super) fn worked(&mut self, number: RequestNumber, done: Option<WorkDone>) {
+    pub(super) fn worked(&mut self, WorkAnswered { number, done }: WorkAnswered) {
         let front = self.core.queue.front();
         let now = self.core.now;
         let taken = front.and_then(|front| {
