@@ -11,7 +11,7 @@ use std::num::NonZeroU32;
 
 pub use presentation::Shape;
 pub use speech::Position;
-use verbatim_model::{Role, StateSet};
+use verbatim_model::{Message, Role, StateSet};
 
 use crate::core::NotSend;
 use crate::features::FocusRead;
@@ -57,7 +57,7 @@ enum Fetched<T> {
 /// `_states`) and, for a change, the states lost.
 #[derive(Clone, Debug)]
 struct Values {
-    name: Fetched<Option<String>>,
+    name: Fetched<Option<Name>>,
     role: Fetched<Option<Role>>,
     value: Fetched<Option<String>>,
     states: Fetched<StateSet>,
@@ -87,11 +87,49 @@ pub enum Reason {
     OnlyCache,
 }
 
+/// A control's name as presented: as read, or a phrase of Verbatim's own
+/// that a behaviour gives, said in the user's language, as NVDA's
+/// `Desktop._get_name` gives `_("Desktop")` (`NVDAObjects/window/__init__.py`
+/// 412 to 413).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Name {
+    /// As read.
+    Read(String),
+    /// This phrase.
+    Message(Message),
+}
+
+impl Name {
+    /// Whether it says nothing: read empty, or only spaces.
+    pub(crate) fn is_blank(&self) -> bool {
+        match self {
+            Self::Read(text) => text.trim().is_empty(),
+            Self::Message(_) => false,
+        }
+    }
+
+    /// Whether it is `text` as read.
+    pub(crate) fn is_read(&self, text: &str) -> bool {
+        match self {
+            Self::Read(read) => read == text,
+            Self::Message(_) => false,
+        }
+    }
+
+    /// It said as a name.
+    pub(crate) fn span(&self) -> Span {
+        match self {
+            Self::Read(text) => Span::label(text.clone()),
+            Self::Message(message) => Span::message(*message),
+        }
+    }
+}
+
 /// What an event presents a control as: what was read of it, with what
 /// rules and behaviours override. Computed for each event, never kept.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Presented {
-    name: Option<String>,
+    name: Option<Name>,
     role: Option<Role>,
     value: Option<String>,
     /// None when it reports none, as NVDA's `NVDAObject.states` is an empty
@@ -120,7 +158,7 @@ impl Presented {
     /// What `read` says, with nothing overridden.
     pub(crate) fn read(read: &FocusRead) -> Self {
         Self {
-            name: read.name().or_empty().cloned(),
+            name: read.name().or_empty().cloned().map(Name::Read),
             role: read.role().or_empty().copied(),
             value: read.value().or_empty().cloned(),
             states: read.states().or_empty().copied().unwrap_or_default(),
@@ -135,7 +173,7 @@ impl Presented {
     }
 
     /// Overrides its name.
-    pub(crate) fn set_name(&mut self, name: Option<String>) {
+    pub(crate) fn set_name(&mut self, name: Option<Name>) {
         self.name = name;
     }
 
@@ -151,8 +189,8 @@ impl Presented {
 
     /// Its name.
     #[must_use]
-    pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
+    pub const fn name(&self) -> Option<&Name> {
+        self.name.as_ref()
     }
 
     /// Its role.
@@ -187,7 +225,10 @@ impl Presented {
             states,
             description,
         } = rewrite;
-        self.name = name.or(self.name.take());
+        self.name = match name {
+            Change::Keep => self.name.take(),
+            Change::To(name) => name.map(Name::Read),
+        };
         self.value = value.or(self.value.take());
         self.states = states.or(self.states);
         self.description = description.or(self.description.take());
@@ -257,7 +298,7 @@ pub enum Heard {
 /// shows it to other code.
 #[derive(Clone, Debug, Default)]
 pub struct Reported {
-    name: LastReported<Option<String>>,
+    name: LastReported<Option<Name>>,
     value: LastReported<Option<String>>,
     states: LastReported<StateSet>,
     description: LastReported<Option<String>>,
@@ -514,138 +555,5 @@ impl Reported {
 }
 
 #[cfg(test)]
-mod tests {
-    use verbatim_model::{State, StateSet};
-
-    use super::Values;
-    use super::speech::allowed;
-    use super::{
-        Heard, LastReported, Presented, Reason, Reported, TextContent, description_heard,
-        name_heard, states_changed, value_heard,
-    };
-    use crate::features::announcement::Allowed;
-    use crate::features::announcement::Said;
-
-    fn set(states: &[State]) -> StateSet {
-        states.iter().copied().collect()
-    }
-
-    #[test]
-    fn the_states_gained_and_lost_are_against_those_last_said() {
-        let reported = Reported {
-            states: LastReported::Was(set(&[State::Checked, State::Focusable])),
-            ..Reported::default()
-        };
-        let now = set(&[State::Focusable, State::Selected]);
-        let diff = (set(&[State::Selected]), set(&[State::Checked]));
-        assert_eq!(states_changed(Some(&reported), now), diff);
-    }
-
-    #[test]
-    fn a_control_never_reported_gains_every_state_and_hears_every_value() {
-        let now = set(&[State::Checked]);
-        let gained = (now, StateSet::new());
-        let never = Reported::default();
-        assert_eq!(states_changed(Some(&never), now), gained);
-        assert_eq!(states_changed(None, now), gained);
-        let save = Presented {
-            name: Some("Save".to_owned()),
-            ..Presented::default()
-        };
-        assert_eq!(name_heard(Some(&never), &save), Heard::New);
-        assert_eq!(name_heard(None, &save), Heard::New);
-        let heard = Reported {
-            name: LastReported::Was(save.name.clone()),
-            ..Reported::default()
-        };
-        assert_eq!(name_heard(Some(&heard), &save), Heard::Already);
-        assert_eq!(name_heard(Some(&heard), &Presented::default()), Heard::New);
-    }
-
-    /// A button named and described "Save", with the value "on".
-    fn save() -> Presented {
-        Presented {
-            name: Some("Save".to_owned()),
-            value: Some("on".to_owned()),
-            description: Some("Save".to_owned()),
-            ..Presented::default()
-        }
-    }
-
-    /// Caches what an announcement for `reason` saying `said` of
-    /// `presented` fetches, with text read or not.
-    fn remember(
-        reported: &mut Reported,
-        presented: &Presented,
-        reason: Reason,
-        said: Said,
-        text: TextContent,
-    ) {
-        let allows = match said {
-            Said::Object => allowed(reason, text, presented.role),
-            Said::Name | Said::Value | Said::States | Said::Description => Allowed::only(said),
-        };
-        reported.remember(&Values::fetch(presented, allows, reason));
-    }
-
-    /// NVDA's `getObjectPropertiesSpeech` drops a description equal to the
-    /// name for any reason but a change, before it updates its cache, so the
-    /// cache keeps what it held (`speech/speech.py` 752 to 757 and 770 to
-    /// 773); a change caches it.
-    #[test]
-    fn a_focus_caches_no_description_that_is_its_name_and_a_change_does() {
-        let mut reported = Reported::default();
-        let (focus, object, plain) = (Reason::Focus, Said::Object, TextContent::NotRead);
-        remember(&mut reported, &save(), focus, object, plain);
-        assert_eq!(description_heard(Some(&reported), &save()), Heard::New);
-        assert_eq!(name_heard(Some(&reported), &save()), Heard::Already);
-        let other = Presented {
-            description: Some("Keep".to_owned()),
-            ..save()
-        };
-        remember(&mut reported, &other, focus, object, plain);
-        remember(&mut reported, &save(), focus, object, plain);
-        assert_eq!(description_heard(Some(&reported), &other), Heard::Already);
-        remember(
-            &mut reported,
-            &save(),
-            Reason::Change,
-            Said::Description,
-            plain,
-        );
-        assert_eq!(description_heard(Some(&reported), &save()), Heard::Already);
-    }
-
-    /// NVDA allows no value for a control whose text is read
-    /// (`speech/speech.py` 1020 to 1021), so its focus caches none; a value
-    /// change caches it.
-    #[test]
-    fn a_focus_whose_text_is_read_caches_no_value_and_a_change_does() {
-        let mut reported = Reported::default();
-        remember(
-            &mut reported,
-            &save(),
-            Reason::Focus,
-            Said::Object,
-            TextContent::Read,
-        );
-        assert_eq!(value_heard(Some(&reported), &save()), Heard::New);
-        remember(
-            &mut reported,
-            &save(),
-            Reason::Change,
-            Said::Value,
-            TextContent::Read,
-        );
-        assert_eq!(value_heard(Some(&reported), &save()), Heard::Already);
-        let mut plain = Reported::default();
-        remember(
-            &mut plain,
-            &save(),
-            Reason::Focus,
-            Said::Object,
-            TextContent::NotRead,
-        );
-        assert_eq!(value_heard(Some(&plain), &save()), Heard::Already);
-    }
-}
+#[path = "announcement/announcement_tests.rs"]
+mod tests;

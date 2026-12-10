@@ -5,11 +5,11 @@ use verbatim_model::request::MsaaIds;
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 
 use super::{Presentation, Shape, presentable, presentation};
-use crate::features::announcement::Presented;
+use crate::features::announcement::{Name, Presented};
 
 fn of(name: Option<&str>, role: Role) -> Presented {
     Presented {
-        name: name.map(str::to_owned),
+        name: name.map(|name| Name::Read(name.to_owned())),
         role: Some(role),
         ..Presented::default()
     }

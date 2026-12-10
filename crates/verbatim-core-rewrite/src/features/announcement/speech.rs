@@ -13,7 +13,7 @@ use std::num::NonZeroU32;
 
 use verbatim_model::{Role, State, StateSet};
 
-use super::{Allowed, Fetched, Presented, Reason, Said, TextContent, Values};
+use super::{Allowed, Fetched, Name, Presented, Reason, Said, TextContent, Values};
 use crate::machinery::speech::Span;
 
 impl Allowed {
@@ -140,7 +140,11 @@ impl Values {
         };
         let description = values.description.got().cloned().flatten();
         let named_alike = description.as_deref().is_some_and(|it| !it.is_empty())
-            && values.name.got().is_some_and(|name| *name == description);
+            && values.name.got().is_some_and(|name| {
+                name.as_ref()
+                    .zip(description.as_deref())
+                    .is_some_and(|(name, description)| name.is_read(description))
+            });
         if named_alike && reason != Reason::Change {
             values.description = Fetched::Not;
         }
@@ -162,9 +166,9 @@ pub(super) fn properties_speech(
         .got()
         .cloned()
         .flatten()
-        .filter(|it| !it.is_empty());
+        .filter(|it| !matches!(it, Name::Read(text) if text.is_empty()));
     if let Some(name) = &name {
-        spans.push(Span::label(name.clone()));
+        spans.push(name.span());
     }
     // The role spoken, and the one judged: `_role`, or the unknown role.
     let (spoken, role) = match values.role.got() {

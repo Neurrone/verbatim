@@ -408,10 +408,10 @@ pub const PRESENT: &[(Is, Override)] = &[
 ];
 
 /// NVDA's `Desktop._get_name` (`NVDAObjects/window/__init__.py` 412 to
-/// 413).
-// TODO(port): said as `Message::Desktop` once a name can carry a message.
+/// 413), its translated "Desktop".
 fn desktop(presented: &mut Presented) {
-    presented.set_name(Some("Desktop".to_owned()));
+    let name = super::announcement::Name::Message(verbatim_model::Message::Desktop);
+    presented.set_name(Some(name));
 }
 
 /// `presented`, with the overrides of `list` that `behaviours` has, top to
@@ -676,5 +676,15 @@ mod tests {
             (presented.role(), presented.value()),
             (Some(Role::MenuItem), Some("2"))
         );
+    }
+
+    /// The desktop is named by Verbatim's translated phrase, as NVDA's
+    /// `Desktop._get_name` returns `_("Desktop")`.
+    #[test]
+    fn the_desktop_is_named_in_the_users_language() {
+        let mut presented = Presented::default();
+        present_by(&mut presented, set(&[Is::Desktop]), super::PRESENT);
+        let name = crate::features::announcement::Name::Message(verbatim_model::Message::Desktop);
+        assert_eq!(presented.name(), Some(&name));
     }
 }

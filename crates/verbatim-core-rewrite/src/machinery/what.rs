@@ -305,7 +305,7 @@ impl NameChange {
 
     /// The name now.
     #[must_use]
-    pub fn now(&self) -> Option<&str> {
+    pub const fn now(&self) -> Option<&crate::features::announcement::Name> {
         self.presented.name()
     }
 

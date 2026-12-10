@@ -156,7 +156,7 @@ pub(crate) fn took(cx: &mut Cx, event: &Event<On>) {
 /// the ancestor's name.
 #[cfg(any(test, feature = "sim"))]
 pub(crate) async fn entered(cx: &mut Cx, _on: &On, ancestor: &Entered) -> Result<Verdict, Ended> {
-    let name = ancestor.presented().name().map(str::to_owned);
+    let name = ancestor.presented().name().map(shown);
     cx.change(move |core| core.features.probe.focused.push(Focused::Entered(name)));
     Ok(Verdict::Pass)
 }
@@ -165,7 +165,7 @@ pub(crate) async fn entered(cx: &mut Cx, _on: &On, ancestor: &Entered) -> Result
 /// name, and whether its node was found.
 #[cfg(any(test, feature = "sim"))]
 pub(crate) async fn gained(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict, Ended> {
-    let name = focus.presented().name().map(str::to_owned);
+    let name = focus.presented().name().map(shown);
     let found = matches!(on, On::Focus(focus) if focus.node().is_some());
     cx.change(move |core| {
         core.features
@@ -494,5 +494,14 @@ impl Probe {
             self.elements.remove(0);
         }
         self.elements.extend(element);
+    }
+}
+
+/// A presented name as the probe's record keeps it.
+#[cfg(any(test, feature = "sim"))]
+fn shown(name: &crate::features::announcement::Name) -> String {
+    match name {
+        crate::features::announcement::Name::Read(text) => text.clone(),
+        crate::features::announcement::Name::Message(message) => format!("{message:?}"),
     }
 }

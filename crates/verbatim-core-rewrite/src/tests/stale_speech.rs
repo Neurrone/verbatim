@@ -38,7 +38,11 @@ async fn announces(cx: &mut Cx, on: &On, data: &dyn Any) -> Result<Verdict, Ende
     let Some(ancestor) = data.downcast_ref::<Entered>() else {
         return Ok(Verdict::Pass);
     };
-    cx.say(ancestor.presented().name().unwrap_or_default().to_owned());
+    let name = match ancestor.presented().name() {
+        Some(crate::features::announcement::Name::Read(text)) => text.clone(),
+        Some(crate::features::announcement::Name::Message(_)) | None => String::new(),
+    };
+    cx.say(name);
     Ok(Verdict::Pass)
 }
 

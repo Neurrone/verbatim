@@ -19,7 +19,7 @@
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{Role, State};
 
-use super::Presented;
+use super::{Name, Presented};
 
 /// `OBJID_CLIENT`.
 const CLIENT: i32 = -4;
@@ -70,7 +70,7 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
         // TODO(port): NVDA reads the static text's whole text
         // (`makeTextInfo(POSITION_ALL)`); its name stands for it here.
         Some(Role::StaticText) => {
-            if blank(presented.name.as_deref()) {
+            if presented.name.as_ref().is_none_or(Name::is_blank) {
                 Presentation::Layout
             } else {
                 Presentation::Content
@@ -82,8 +82,8 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
         Some(Role::Unknown | Role::Pane | Role::TitleBar | Role::Whitespace | Role::Border)
         | None => Presentation::Layout,
         Some(role) => {
-            let unnamed =
-                blank(presented.name.as_deref()) && blank(presented.description.as_deref());
+            let unnamed = presented.name.as_ref().is_none_or(Name::is_blank)
+                && blank(presented.description.as_deref());
             // TODO(port): `PANEL`, `TEXTFRAME`, `OPTIONPANE`,
             // `INTERNALFRAME`, `FORM`, `TABLEBODY` and `REGION`.
             if unnamed && matches!(role, Role::Window | Role::PropertyPage | Role::Group) {

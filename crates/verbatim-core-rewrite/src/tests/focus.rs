@@ -62,7 +62,7 @@ pub(super) fn entry(number: u64, said: bool) -> EntryFields {
     let name = format!("Some(\"c{number}\")");
     let reported = if said {
         let was = "value: Was(None), states: Was(StateSet(0)), description: Was(None)";
-        format!("Reported {{ name: Was({name}), {was} }}")
+        format!("Reported {{ name: Was(Some(Read(\"c{number}\"))), {was} }}")
     } else {
         NEVER_SAID.to_owned()
     };
