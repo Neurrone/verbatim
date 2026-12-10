@@ -166,3 +166,8 @@ against a scripted host in `crates/verbatim-synth-host/tests/protocol.rs`
 which, among Verbatim's other processes, kills the host once the Verbatim menu's announcement has been
 heard and expects the next
 announcement to be heard in full.
+
+While Core records, each command is written as a `synth` line as it is
+written to the host's pipe, and each answer as it is read: an audio chunk
+by its sample count, format and `verbatim_recording::hash::fnv1a` of its
+samples, never its audio, and every other answer whole.

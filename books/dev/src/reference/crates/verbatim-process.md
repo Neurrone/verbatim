@@ -211,7 +211,11 @@ Public API:
   order read and the pipe's end as `Ended` after its last frame; a
   `ReadControl::Close` cancels the read in flight (`PortReader::cancel`,
   the one operation ever cancelled), keeps the reader until its
-  completion (`PortReader::settle`) and hands on nothing more.
+  completion (`PortReader::settle`) and hands on nothing more. While
+  Core records, `ReadControl::Open` carries the pipe's `Places`, and each
+  frame read, decodable or not, is written as a `receive` line at its
+  place through the recorder `ReadSet::new` was given; an `Arrived`
+  message is `Stamped` by that line.
   `RootPort::sleep_timer()` gives a `SleepTimer`, the high-resolution
   timer behind Core's `cx.sleep`, and `wait_for_sleep` waits for it:
   Windows gives such a timer no completion routine, so a thread-pool wait

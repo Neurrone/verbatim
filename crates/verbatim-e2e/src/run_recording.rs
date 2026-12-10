@@ -4,9 +4,8 @@
 //! the recording process's `recorder.jsonl` before it judges the launch's
 //! job, copies the folder into the scenario's artifacts, and checks it: the
 //! recording process's account, the sealed `recording.jsonl` loaded, and at
-//! the `video` level the joined `video.mp4`, decoded whole, with every
-//! frame `video.jsonl` counts and reaching the end of the scenario's body
-//! on the run's clock.
+//! the `video` level `video.jsonl` started and closed, its frames reaching
+//! the end of the scenario's body on the run's clock.
 
 use std::fs;
 use std::io;

@@ -2,23 +2,18 @@
 
 Verbatim's recording of its own runs, the run recording: the format of its lines, the stamps hand-offs carry, the recorder a process appends through, the loader, finalizing a log once its process ended, and sealing a recording's logs into one file. It is platform-neutral and of original code, and builds on every host. What it records and why is [the recording's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording.md); this guide says how the crate does its part.
 
-## What the writers' build adds
+## Who writes
 
-No process writes a recording yet. The build that makes them write adds, outside this crate:
+Every process of a recorded run writes its own log through its one recorder, `recorder::get()`, installed at its start (`recorder::install`). The Windows side's memory-mapped segments are `verbatim_process::recording`'s `Sink`; the recording process, `verbatim-recorder.exe`, finalizes and seals every log at the end and makes the video. The writers, each where its fact is made:
 
-- the recording process, `verbatim-recorder.exe`, which finalizes and seals every log at the end and makes the video;
-- the guardian's start of it from `--record` and `--record-folder`, and the level each Core generation is handed;
-- the Windows side's memory-mapped segments, a `Sink` that keeps `recorder::STOPPED_ROOM` bytes free for a log's last lines;
-- the writers in each process.
+- Core's shell: the pipes' `send` lines and its I/O thread's `receive` lines, the `take` of each child message, its clock reads, the keyboard hook's `key` records drained from the hook's ring, each child's exit code, and the speech side's `speech` lines.
+- The speech side: the synthesizer link's `synth` lines (an audio chunk by its length and `hash::fnv1a`, never its samples), and the mixer's `device` and `pass` lines, drained from the audio thread's ring by the delivery thread.
+- A reader: its pipe's `send` and `receive` lines, its clock reads, the gate's reading as a `gate` call, and a `callback` for each WinEvent and UI Automation handler call as it arrives.
+- The guardian: `generation` and `exit` for each Core generation.
 
-The format is short of the design's section 6.2 by the kinds those writers bring, each added with its writer under a new format version:
+Not yet written: the `call`, `answer` and `release` lines of each call into Windows or an application, the recording ids of the objects they give, and `Stamped` on the in-process channels other than the pipes' (the design's section 3.3). The extension kinds, `guest`, `import`, `limit` and `guest_end`, come with the extensions phase's hosts, as does the loader's reading of a host's subfolder. Sealing does not yet merge the runner's `markers.jsonl`; that comes with the replay build, which rewrites the runner.
 
-- `key`, for the keyboard hook's input;
-- `speech`, `synth`, `device` and `pass`, for speech and audio;
-- the guardian's `generation` and `exit`;
-- `video_start`, `video_late` and `video_end`, in the video's own file.
-
-The extension kinds, `guest`, `import`, `limit` and `guest_end`, come with the extensions phase's hosts, as does the loader's reading of a host's subfolder; the loader reads the folder's top only until then. Sealing does not yet merge the runner's `markers.jsonl`; that comes with the replay build, which rewrites the runner.
+`memory::Memory` is a recorder over a log in memory, for a writer's unit test: `Memory::written` gives each line's kind and content after the log's first lines, as the loader reads them back.
 
 ## The format
 
@@ -70,7 +65,7 @@ When the sink loses a line, the next line written is preceded by a `gap` line. W
 
 Threads are numbered in the order they first record, in a thread-local list keyed by the log, so that a test's several recorders do not share numbers. A thread names its role with `Recorder::thread`; one that records without, such as a thread of UI Automation's releasing an object, gets an unnamed `thread` line at its first line. A thread whose thread-local values are being destroyed, such as one releasing an object from a thread-local's destructor, has no number to write under: its line is counted lost, `Recorder::thread` answers `Registered::ThreadEnding`, and `Recorder::mint` answers `ObjectRef::Off`. Each thread counts the objects it receives, for `Recorder::mint`'s recording ids, so no id is shared between threads.
 
-`Recorder::call` takes the call as a closure and writes `call` before it and `answer` after it, reading the arguments and the raw answer only when the process records, so a call is never recorded with its answer missing on the success path. `Recorder::panic` never waits for the lock, since the panic may have come from inside an append on the same thread; when any thread holds it, nothing is written.
+`Recorder::call` takes the call as a closure and writes `call` before it and `answer` after it, reading the arguments and the raw answer only when the process records, so a call is never recorded with its answer missing on the success path. `Recorder::now` reads a reducer's time and writes it as a `clock` line. `Recorder::observe_json` writes an observation whose content may fail to encode, stopping the recorder as any encoding failure does. `Recorder::start` abandons its sink, which deletes what it wrote, when the header or the first lines cannot be written, so a failed start leaves no segment. `Recorder::id` names the log a recorder writes, from which a pipe's ends name it (`ids::Places`, each direction's places counted from 1). `Recorder::panic` never waits for the lock, since the panic may have come from inside an append on the same thread; when any thread holds it, nothing is written.
 
 ## Hand-offs and stamps
 

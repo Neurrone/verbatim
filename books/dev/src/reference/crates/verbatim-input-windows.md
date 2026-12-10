@@ -182,6 +182,17 @@ later wake comes, Core does not see the key. The old app's form,
 but `Handled`, and the hook translates no key for it
 (`Outlet::takes_typing`), since Core is told no typed text.
 
+## Key records
+
+`InputHook::start_recorded` installs the hook as `InputHook::start` does
+and, while the process records, gives `KeyRecords`: the hook pushes each
+key event's raw fields, its arrival, its number and its decision, with
+what the decision read (Core's view of the window in front, the window
+the permit read, Num Lock), into a ring of its own with no wake
+(`records.rs`). Core's shell drains it into `key` lines each time it takes
+its hook ring, and once more after the hook stops. A record that finds
+the ring full is counted in the next that fits.
+
 ## The message loop
 
 The hook thread's `GetMessageW` loop (`hook::pump_messages`) runs until

@@ -465,3 +465,14 @@ tests in `sound.rs` decode WAV files of each sample format, refuse what is
 not one, and check a tone's fades and a sound's conversion. A unit test in `wav.rs`
 checks that the recorder writes a valid WAV with silence where nothing
 played.
+
+## Recording
+
+`MixerBuilder::record` has a mixer write a recording's `device` and
+`pass` lines (`docs/design/recording.md`, section 3.6): the audio thread
+pushes each pass that wrote, with its padding, frames, underrun, each
+source's cancel and pause and a hash of what it wrote, and each device
+open, into a ring of its own (`mixer/passes.rs`), taking no lock; the
+delivery thread drains it into lines each loop and at its end. A record
+that finds the ring full is counted in the next that fits
+(`dropped_before`). The device notices write their own `device` lines.

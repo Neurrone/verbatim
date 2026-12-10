@@ -1006,10 +1006,9 @@ process finishes the folder, and its job after. `Scenario::finish_recording`
 copies the folder into the scenario's artifacts and checks it: the
 account names no log left unfinalized, no failed seal and, at `video`, a
 join of at least one sound file; `recording.jsonl` loads; and at `video`,
-`video.mp4` decodes with nothing logged, has every frame `video.jsonl`
-counts, and reaches the end of the scenario's body, read on the
-performance counter and placed on the run's clock by the recording's
-header. `docs/design/recording.md` (sections 7.3 and 7.5) gives the
+`video.jsonl` started and closed, and the frames it counts reach the end
+of the scenario's body, read on the performance counter and placed on the
+run's clock by the recording's header. `docs/design/recording.md` (sections 7.3 and 7.5) gives the
 recording process's own rules.
 
 **How a run on the old app is recorded** (`crates/verbatim-e2e/src/recording.rs`).

@@ -27,11 +27,15 @@ the start of `main`.
   `recorder.jsonl` through the handle held since the start. Its bound,
   from the guardian's end, is 250 s at `video` and 105 s at `detailed`;
   a join that would start past it is not started.
-- `finish`: each log's process parsed from its `process` line as ended,
-  running or unknown, by an open of its id and its creation time; the
-  running waited for until the deadline; each ended log finalized
+- `finish`: each log read on its own, so that one that cannot be read is
+  named in the account as refused and leaves the others to be finalized,
+  and one that holds nothing is deleted; each log's process parsed from
+  its `process` line as ended, running or unknown, by an open of its id
+  and its creation time; the running waited for until the deadline, and
+  sealing skipped once the bound has passed; each ended log finalized
   (`verbatim_recording::finalize`) with its exit code, the guardian's
-  from its handle and every other from the guardian's `exit` lines; and
+  from its handle and every other from the `exit` lines of the guardian's
+  log and of Core's, which writes its readers'; and
   the folder sealed (`verbatim_recording::seal::seal_folder`) once every
   log is. `--finalize <folder>` takes the token, refuses a folder that is
   done or still written, and finishes it without waiting.
