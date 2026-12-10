@@ -29,7 +29,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessId};
 use windows::core::{BOOL, HSTRING};
 
 use super::job::ProcessHandle;
-use super::page::CrashRecord;
+use super::page::{CrashReason, CrashRecord};
 use crate::overlapped::win32_error;
 
 /// What a snapshot captures: Microsoft's set for a minidump, the address
@@ -156,11 +156,18 @@ impl Snapshot {
         let file = unsafe {
             <OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(file.0)
         };
-        let exception = crash.filter(|crash| crash.pointers != 0).map(|crash| {
+        let exception = crash.and_then(|crash| match crash.reason {
+            CrashReason::Panicked | CrashReason::Exception { pointers: None } => None,
+            CrashReason::Exception {
+                pointers: Some(pointers),
+            } => Some((crash.thread, pointers)),
+        });
+        let exception = exception.map(|(thread, pointers)| {
             MINIDUMP_EXCEPTION_INFORMATION {
-                ThreadId: crash.thread,
+                ThreadId: thread.get(),
+                // A 64-bit address, as the crash handler wrote it.
                 ExceptionPointers: std::ptr::with_exposed_provenance_mut::<EXCEPTION_POINTERS>(
-                    usize::try_from(crash.pointers).unwrap_or(0),
+                    usize::from_ne_bytes(pointers.get().to_ne_bytes()),
                 ),
                 // The pointers are in the dumped process's memory.
                 ClientPointers: TRUE,

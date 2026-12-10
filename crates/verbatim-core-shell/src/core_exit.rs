@@ -67,7 +67,7 @@ pub fn install_panic_hook() {
         if thread.is(HOOK_THREAD) {
             end_without_detach(CoreEnd::Panicked.code());
         }
-        handshake(CrashReason::Panicked, 0);
+        handshake(CrashReason::Panicked);
         if !thread.is(CORE_THREAD) {
             restart(Lost::Panicked { thread });
         }
@@ -77,9 +77,9 @@ pub fn install_panic_hook() {
 /// Runs the crash handshake (`docs/design/guardian.md`, section 9): the
 /// first crashing thread writes the crash record and waits up to 2 seconds
 /// for the guardian's snapshot; a second parks for good.
-pub fn handshake(reason: CrashReason, pointers: usize) {
+pub fn handshake(reason: CrashReason) {
     match crash::claim() {
-        Claim::Claimed(claimed) => match claimed.ask(reason, pointers) {
+        Claim::Claimed(claimed) => match claimed.ask(reason) {
             Ok(asked) => match asked.wait() {
                 Snapshot::Taken => {}
                 Snapshot::NotTaken(miss) => {

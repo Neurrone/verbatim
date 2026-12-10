@@ -780,7 +780,9 @@ impl Guardian<'_> {
         };
         let record = core.link.crash();
         tracing::error!(target: DEFECT_TARGET, pid = core.pid, ?record, "Core crashed; it is snapshotted");
-        let dump = snapshot((&core.process, core.pid), Some(record), "crash");
+        // A record Core did not write whole is logged above; the dump is
+        // written without its exception.
+        let dump = snapshot((&core.process, core.pid), record.ok(), "crash");
         core.link.snapshot_taken.set()?;
         core.crash = Crash::Snapshotted {
             dump,

@@ -13,6 +13,7 @@
 //! panic hook and the exception filter ([`crash`]).
 
 use std::io;
+use std::num::NonZeroU64;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -29,6 +30,7 @@ use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObj
 
 use super::raw;
 use crate::overlapped::win32_error;
+use verbatim_model::peer::ThreadId;
 
 /// The Core page's layout: each field has one writer
 /// (`docs/design/guardian.md`, section 4). Zeroed memory, as a new section
@@ -150,17 +152,48 @@ impl std::fmt::Debug for CoreLink {
     }
 }
 
-/// What the crash record holds, read once Core has set `snapshot_wanted`.
+/// What the crash record holds, read once Core has set `snapshot_wanted`,
+/// parsed once here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CrashRecord {
     /// The thread that claimed it.
+    pub thread: ThreadId,
+    /// Why.
+    pub reason: CrashReason,
+}
+
+/// A crash record Core did not write whole: no thread, a code no
+/// [`CrashReason`] has, or a panic with exception pointers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnwrittenRecord {
+    /// The thread id the page held.
     pub thread: u32,
-    /// Why, as [`CrashReason::code`] gives it; any other value is a page
-    /// Core did not write whole.
+    /// The reason's code.
     pub reason: u32,
-    /// The address of the exception's `EXCEPTION_POINTERS` in Core, 0 for
-    /// a panic.
+    /// The pointers' address.
     pub pointers: u64,
+}
+
+impl CrashRecord {
+    /// The record the page's three words hold.
+    ///
+    /// # Errors
+    ///
+    /// [`UnwrittenRecord`] for words Core did not write whole.
+    pub fn parse(thread: u32, reason: u32, pointers: u64) -> Result<Self, UnwrittenRecord> {
+        let unwritten = UnwrittenRecord {
+            thread,
+            reason,
+            pointers,
+        };
+        let reason = match (reason, NonZeroU64::new(pointers)) {
+            (1, None) => CrashReason::Panicked,
+            (2, pointers) => CrashReason::Exception { pointers },
+            _ => return Err(unwritten),
+        };
+        let thread = ThreadId::new(thread).ok_or(unwritten)?;
+        Ok(Self { thread, reason })
+    }
 }
 
 impl CoreLink {
@@ -202,14 +235,17 @@ impl CoreLink {
 
     /// The crash record, read once `snapshot_wanted` is set, whose set and
     /// wait order Core's write before this read.
-    #[must_use]
-    pub fn crash(&self) -> CrashRecord {
+    ///
+    /// # Errors
+    ///
+    /// [`UnwrittenRecord`] for a record Core did not write whole.
+    pub fn crash(&self) -> Result<CrashRecord, UnwrittenRecord> {
         let page = self.view.page();
-        CrashRecord {
-            thread: page.crash_thread.load(Ordering::Acquire),
-            reason: page.crash_reason.load(Ordering::Acquire),
-            pointers: page.crash_pointers.load(Ordering::Acquire),
-        }
+        CrashRecord::parse(
+            page.crash_thread.load(Ordering::Acquire),
+            page.crash_reason.load(Ordering::Acquire),
+            page.crash_pointers.load(Ordering::Acquire),
+        )
     }
 
     /// The handles Core inherits, in the order [`Self::argument`] names
@@ -439,7 +475,11 @@ pub enum CrashReason {
     /// A panic on a thread of Core's.
     Panicked,
     /// A native exception reached the unhandled-exception filter.
-    Exception,
+    Exception {
+        /// The address of its `EXCEPTION_POINTERS` in Core, `None` when the
+        /// system passed none.
+        pointers: Option<NonZeroU64>,
+    },
 }
 
 impl CrashReason {
@@ -448,17 +488,18 @@ impl CrashReason {
     pub const fn code(self) -> u32 {
         match self {
             Self::Panicked => 1,
-            Self::Exception => 2,
+            Self::Exception { .. } => 2,
         }
     }
 
-    /// The reason a page's code names, `None` for any other value.
+    /// The pointers' address written in the page, 0 for none.
     #[must_use]
-    pub const fn of_code(code: u32) -> Option<Self> {
-        match code {
-            1 => Some(Self::Panicked),
-            2 => Some(Self::Exception),
-            _ => None,
+    pub const fn pointers(self) -> u64 {
+        match self {
+            Self::Panicked | Self::Exception { pointers: None } => 0,
+            Self::Exception {
+                pointers: Some(pointers),
+            } => pointers.get(),
         }
     }
 }
@@ -527,7 +568,13 @@ pub mod crash {
             .map_or(0xC000_0001, |record| record.ExceptionCode.0.cast_unsigned());
         match claim() {
             Claim::Claimed(claimed) => {
-                if let Ok(asked) = claimed.ask(CrashReason::Exception, info.expose_provenance()) {
+                // A 64-bit address: Verbatim builds only for 64-bit Windows,
+                // and the conversion compiles only there.
+                let address = u64::from_ne_bytes(info.expose_provenance().to_ne_bytes());
+                let reason = CrashReason::Exception {
+                    pointers: std::num::NonZeroU64::new(address),
+                };
+                if let Ok(asked) = claimed.ask(reason) {
                     let _ = asked.wait();
                 }
                 crate::child::end_without_detach(code)
@@ -608,21 +655,19 @@ pub mod crash {
     }
 
     impl Claimed {
-        /// Writes the record, `pointers` the exception's
-        /// `EXCEPTION_POINTERS` address or 0, and sets `snapshot_wanted`.
+        /// Writes the record and sets `snapshot_wanted`.
         ///
         /// # Errors
         ///
         /// The set's error.
-        pub fn ask(self, reason: CrashReason, pointers: usize) -> Result<Asked, WaitMiss> {
+        pub fn ask(self, reason: CrashReason) -> Result<Asked, WaitMiss> {
             let Some(link) = LINK.get() else {
                 return Err(WaitMiss::Failed(io::Error::other("no link")));
             };
             let page = link.page;
             page.crash_thread.store(thread_id(), Ordering::Release);
             page.crash_reason.store(reason.code(), Ordering::Release);
-            let pointers = u64::try_from(pointers).unwrap_or(0);
-            AtomicU64::store(&page.crash_pointers, pointers, Ordering::Release);
+            AtomicU64::store(&page.crash_pointers, reason.pointers(), Ordering::Release);
             // SAFETY: the event the link owns, open for the process's life.
             unsafe { SetEvent(raw(&link.wanted)) }
                 .map_err(|error| WaitMiss::Failed(win32_error(error)))?;
@@ -663,6 +708,40 @@ pub mod crash {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A record is parsed once: a page Core did not write whole is never
+    /// read as a panic, and an exception keeps its pointers.
+    #[test]
+    fn a_crash_record_not_written_whole_is_unwritten() {
+        let thread = ThreadId::new(7).unwrap();
+        let pointers = NonZeroU64::new(0x1000);
+        assert_eq!(
+            CrashRecord::parse(7, 1, 0),
+            Ok(CrashRecord {
+                thread,
+                reason: CrashReason::Panicked
+            })
+        );
+        assert_eq!(
+            CrashRecord::parse(7, 2, 0x1000),
+            Ok(CrashRecord {
+                thread,
+                reason: CrashReason::Exception { pointers }
+            })
+        );
+        for (thread, reason, pointers) in [(0, 1, 0), (7, 0, 0), (7, 3, 0), (7, 1, 0x1000)] {
+            assert_eq!(
+                CrashRecord::parse(thread, reason, pointers),
+                Err(UnwrittenRecord {
+                    thread,
+                    reason,
+                    pointers
+                })
+            );
+        }
+        let written = CrashReason::Exception { pointers };
+        assert_eq!((written.code(), written.pointers()), (2, 0x1000));
+    }
 
     /// The guardian's link hands Core a page whose stamp Core writes and
     /// the guardian reads, through two mappings of one section.
