@@ -356,6 +356,7 @@ impl Variant {
 /// runs on, once (`name_callback_thread`).
 pub(crate) fn log_arrival(event: &str, id: i32, element: &IUIAutomationElement) {
     name_callback_thread();
+    record_arrival(event, id);
     if tracing::enabled!(tracing::Level::DEBUG) {
         tracing::debug!(event, id, runtime_id = ?runtime_id(element), "UIA event received");
     }
@@ -366,11 +367,20 @@ pub(crate) fn log_arrival(event: &str, id: i32, element: &IUIAutomationElement) 
 /// one other path.
 pub(crate) fn log_no_sender(event: &str, id: i32) {
     name_callback_thread();
+    record_arrival(event, id);
     tracing::debug!(
         event,
         id,
         "UIA event dropped as it arrived: UIA passed no sender"
     );
+}
+
+/// Writes a handler's invocation as a `callback` line, `uia <event>` with
+/// its id (`docs/design/recording.md`, section 3.2).
+fn record_arrival(event: &str, id: i32) {
+    verbatim_recording::recorder::get().callback(&format!("uia {event}"), || {
+        vec![verbatim_recording::raw::Raw::Int(i64::from(id))]
+    });
 }
 
 /// The name the threads UI Automation runs Verbatim's event handlers on

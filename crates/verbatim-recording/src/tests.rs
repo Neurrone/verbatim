@@ -1354,15 +1354,45 @@ fn a_clock_read_and_a_call_are_written() {
     })
     .unwrap();
     assert_eq!(memory.recorder.now(|| 42), 42);
-    let dead = memory
-        .recorder
-        .call("gate", Vec::new, || true, |dead| crate::raw::Raw::Bool(*dead));
+    let dead = memory.recorder.call(
+        "gate",
+        Vec::new,
+        || true,
+        |dead| crate::raw::Raw::Bool(*dead),
+    );
     assert!(dead);
     let written = memory.written().unwrap();
     assert_eq!(written[0], ("clock", r#"{"us":42}"#.to_owned()));
     assert_eq!(
-        written[1..].iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
+        written[1..]
+            .iter()
+            .map(|(kind, _)| *kind)
+            .collect::<Vec<_>>(),
         ["call", "answer"]
     );
-    assert!(written[2].1.contains(r#""result":{"bool":true}"#), "{written:?}");
+    assert!(
+        written[2].1.contains(r#""result":{"bool":true}"#),
+        "{written:?}"
+    );
+}
+
+/// A world input is written as a `callback` line with its raw arguments,
+/// a window's handle among them.
+#[test]
+fn a_callback_is_written_with_its_raw_arguments() {
+    let memory = crate::memory::Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    memory.recorder.callback("win_event", || {
+        vec![crate::raw::Raw::Uint(0x8005), crate::raw::Raw::handle(-2)]
+    });
+    assert_eq!(
+        memory.written().unwrap(),
+        [(
+            "callback",
+            r#"{"kind":"win_event","args":[{"uint":32773},{"int":-2}]}"#.to_owned()
+        )]
+    );
 }

@@ -49,6 +49,18 @@ pub enum Raw {
     List(Vec<Raw>),
 }
 
+impl Raw {
+    /// A handle's value, such as a window's, which is pointer-sized.
+    #[must_use]
+    #[expect(
+        clippy::as_conversions,
+        reason = "a pointer-sized value is at most 64 bits on every target Verbatim builds for, so the widening is exact"
+    )]
+    pub fn handle(value: isize) -> Self {
+        Self::Int(value as i64)
+    }
+}
+
 /// A `VARIANT` as Windows gave it, `{ "vt": n, "v": ... }`: its type tag
 /// and its payload, every type kept, `VT_EMPTY` and UI Automation's
 /// not-supported value apart (`docs/design/recording.md`, section 3.1).

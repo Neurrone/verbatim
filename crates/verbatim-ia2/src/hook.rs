@@ -998,6 +998,19 @@ unsafe extern "system" fn win_event_proc(
         }
         return;
     }
+    // The WinEvent as it arrived, raw (`docs/design/recording.md`, section
+    // 3.2); its line's time is its arrival.
+    verbatim_recording::recorder::get().callback("win_event", || {
+        use verbatim_recording::raw::Raw;
+        vec![
+            Raw::Uint(u64::from(event)),
+            Raw::handle(handle_value(hwnd)),
+            Raw::Int(i64::from(id_object)),
+            Raw::Int(i64::from(id_child)),
+            Raw::Uint(u64::from(thread)),
+            Raw::Uint(u64::from(time)),
+        ]
+    });
     // `time` is on the event clock.
     let raised_ms_ago = event_clock().wrapping_sub(time);
     // The window's class, when a filter read it.

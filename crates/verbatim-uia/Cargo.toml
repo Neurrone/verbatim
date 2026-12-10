@@ -10,6 +10,7 @@ license.workspace = true
 tracing.workspace = true
 verbatim-faults = { workspace = true, optional = true }
 verbatim-model.workspace = true
+verbatim-recording.workspace = true
 verbatim-text.workspace = true
 verbatim-win32.workspace = true
 windows.workspace = true
