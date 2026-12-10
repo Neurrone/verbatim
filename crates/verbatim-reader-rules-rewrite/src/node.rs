@@ -811,10 +811,14 @@ impl<P: Platform> Finder<'_, P> {
             }
         };
         let child = self.platform.object_ids(object).held_child;
-        let mut stepped = self.platform.object_step(object, Step::Navigate(direction))?;
+        let mut stepped = self
+            .platform
+            .object_step(object, Step::Navigate(direction))?;
         if matches!(stepped, Stepped::Nothing) && child == 0 {
             stepped = match direction {
-                Direction::FirstChild => self.platform.object_step(object, Step::FirstOfChildren)?,
+                Direction::FirstChild => {
+                    self.platform.object_step(object, Step::FirstOfChildren)?
+                }
                 Direction::LastChild => self.platform.object_step(object, Step::LastOfChildren)?,
                 Direction::Next | Direction::Previous => Stepped::Nothing,
             };

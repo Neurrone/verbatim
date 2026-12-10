@@ -22,7 +22,7 @@ use super::calls_tests::{
     read, values,
 };
 use crate::arena::Names;
-use crate::platform::{CallError, Value, WindowFacts};
+use crate::platform::{CallError, Stepped, Value, WindowFacts};
 
 use crate::scripted::{Named, Scripted, logged};
 use crate::worker::{Job, Opening, Outcome};
@@ -145,6 +145,12 @@ fn a_focus_is_read_with_its_ancestors() {
     script.caches("document", 30012, Value::Text("RichEditD2DPT".to_owned()));
     script.caches("document", 30174, Value::Absent);
     script.caches("document", 30003, Value::I4(50030));
+    // The role's raw parent, for NVDA's suggestion list item rule.
+    script.then(
+        "walk(document, Parent, Raw, [30011])",
+        Ok::<_, CallError>(Some(Named("raw"))),
+    );
+    script.caches("raw", 30011, Value::Absent);
     let up = format!("walk(document, Parent, Raw, {cache})");
     script.then(up, Ok::<_, CallError>(Some(Named("notepad"))));
     script.caches("notepad", 30020, Value::I4(30));
@@ -169,6 +175,11 @@ fn a_focus_is_read_with_its_ancestors() {
     script.caches("notepad", 30012, Value::Text("Notepad".to_owned()));
     script.caches("notepad", 30174, Value::Absent);
     script.caches("notepad", 30003, Value::I4(50032));
+    script.then(
+        "walk(notepad, Parent, Raw, [30011])",
+        Ok::<_, CallError>(Some(Named("desktop"))),
+    );
+    script.caches("desktop", 30011, Value::Absent);
     let set = vec![PropertyId::Name, PropertyId::Role];
     let outcomes = reader.ask(vec![
         read(Subject::Focus(Sealed::fixture()), set.clone()),
@@ -2387,4 +2398,134 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
             "Refused(Unsupported)",
         ]
     );
+}
+
+/// The relation `relation` of the list item at child `child` of window
+/// 52's client, its object `item`, scripted by `steps` after the subject's
+/// own read: the child id of each object it reached.
+fn msaa_related(child: i32, relation: Relation, steps: impl FnOnce(&mut Scripted)) -> Vec<i32> {
+    let list = MsaaIds {
+        window: WindowHandle(52),
+        object: -4,
+        child,
+    };
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then(
+        format!("object(52, -4, {child})"),
+        Ok::<_, CallError>(Named("item")),
+    );
+    script.then("object_window(item)", Ok::<_, CallError>(WindowHandle(52)));
+    place(script, (WindowHandle(52), "SysListView32", NOTEPAD), true);
+    steps(script);
+    let related = Op::Related(BatchStep::boxed(Related {
+        subject: Subject::Msaa {
+            ids: list,
+            redirect: Redirect::No,
+        },
+        relation,
+        set: vec![PropertyId::MsaaAddress],
+    }));
+    let outcomes = reader.ask(vec![related]);
+    assert!(reader.worker.platform.done(), "every scripted call made");
+    let [StepOutcome::Done(Done::Related(reached))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let held = |read: &NodeRead| match read.values.0.as_slice() {
+        [
+            verbatim_model::peer::PropertyRead {
+                value: Ok(Some(verbatim_model::property::PropertyValue::MsaaAddress(ids))),
+                ..
+            },
+        ] => ids.held_child,
+        values => panic!("{values:?}"),
+    };
+    reached.iter().map(held).collect()
+}
+
+/// NVDA's MSAA relations (`nvda/source/NVDAObjects/IAccessible/__init__.py`
+/// 1263 to 1369): one `accNavigate` from the object's child id, a child id
+/// it answers kept only past the object's own for the next sibling, and
+/// none for a simple child's first child; at child 0 a first child that
+/// `accNavigate` does not give is `AccessibleChildren`'s.
+#[test]
+fn an_msaa_relation_is_one_navigation_from_the_objects_child_id() {
+    let next = msaa_related(2, Relation::NextSibling, |script| {
+        script.then(
+            "object_ids(item)",
+            HeldIds {
+                event: None,
+                held_child: 2,
+            },
+        );
+        script.then(
+            "object_step(item, Navigate(Next))",
+            Ok::<_, CallError>(Stepped::<Named>::Child(3)),
+        );
+        script.then("object_child(item, 3)", Named("third"));
+        place(script, (WindowHandle(52), "SysListView32", NOTEPAD), false);
+        script.then(
+            "object_ids(third)",
+            HeldIds {
+                event: None,
+                held_child: 3,
+            },
+        );
+    });
+    assert_eq!(next, [3]);
+    let backwards = msaa_related(2, Relation::NextSibling, |script| {
+        script.then(
+            "object_ids(item)",
+            HeldIds {
+                event: None,
+                held_child: 2,
+            },
+        );
+        script.then(
+            "object_step(item, Navigate(Next))",
+            Ok::<_, CallError>(Stepped::<Named>::Child(1)),
+        );
+    });
+    assert_eq!(backwards, Vec::<i32>::new());
+    let simple = msaa_related(2, Relation::FirstChild, |script| {
+        script.then(
+            "object_ids(item)",
+            HeldIds {
+                event: None,
+                held_child: 2,
+            },
+        );
+        script.then(
+            "object_step(item, Navigate(FirstChild))",
+            Ok::<_, CallError>(Stepped::<Named>::Child(1)),
+        );
+    });
+    assert_eq!(simple, Vec::<i32>::new());
+    let by_children = msaa_related(0, Relation::FirstChild, |script| {
+        script.then(
+            "object_ids(item)",
+            HeldIds {
+                event: None,
+                held_child: 0,
+            },
+        );
+        script.then(
+            "object_step(item, Navigate(FirstChild))",
+            Ok::<_, CallError>(Stepped::<Named>::Nothing),
+        );
+        script.then(
+            "object_step(item, FirstOfChildren)",
+            Ok::<_, CallError>(Stepped::<Named>::Child(1)),
+        );
+        script.then("object_child(item, 1)", Named("first"));
+        place(script, (WindowHandle(52), "SysListView32", NOTEPAD), false);
+        script.then(
+            "object_ids(first)",
+            HeldIds {
+                event: None,
+                held_child: 1,
+            },
+        );
+    });
+    assert_eq!(by_children, [1]);
 }
