@@ -666,10 +666,14 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
 
     /// Steps `Due` when the root's due has passed, so that no stream of
     /// other input holds it back: the replay steps a reader at its due in
-    /// time order.
+    /// time order. The time it decides by is written as a `clock` line, so
+    /// the replay decides by the same.
     fn due_if_passed<R: Root<Sent = S>>(&mut self, root: &mut R) -> Result<(), Ending> {
-        let now = verbatim_process::clock::now_us();
-        if root.next_due().is_some_and(|due| due.0 <= now) {
+        let Some(due) = root.next_due() else {
+            return Ok(());
+        };
+        let now = verbatim_recording::recorder::get().now(verbatim_process::clock::now_us);
+        if due.0 <= now {
             self.step(root, ShellInput::Due)?;
         }
         Ok(())

@@ -17,6 +17,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, ElementKey, Program, Time};
 use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
@@ -1349,15 +1350,19 @@ impl<M: Programs> Windows for WinPlatform<M> {
     }
 }
 
-/// A window's facts as read, raw: its class, the process serving it, its
-/// program's process, its thread, its visible and topmost bits, and its
-/// style word.
+/// A window's facts as read, raw: its class, the process serving it (null
+/// for a console whose host could not be read), its program's process, its
+/// thread, its visible and topmost bits, and its style word.
 fn window_facts_raw(facts: &WindowFacts) -> Raw {
+    let process = match facts.process {
+        ServingProcess::Process(pid) => Raw::Uint(u64::from(pid.0)),
+        ServingProcess::UnreadConsole => Raw::Null,
+    };
     Raw::List(vec![
         text_raw(&facts.class),
-        text_raw(&format!("{:?}", facts.process)),
+        process,
         Raw::Uint(u64::from(facts.program.0)),
-        text_raw(&format!("{:?}", facts.thread)),
+        Raw::Uint(u64::from(facts.thread.get())),
         Raw::Bool(facts.visible),
         Raw::Bool(facts.topmost),
         Raw::Uint(u64::from(facts.style.0)),
@@ -1453,17 +1458,17 @@ fn gate() -> bool {
 
 /// The trait's value of what a call answered.
 pub(crate) fn value(read: &VARIANT) -> Call<Value> {
-    value_of(Variant::of(read))
-}
-
-/// The trait's value of a parsed `VARIANT`: an object or another type is
-/// none of the trait's values, so the read fails as one no reader can use.
     value_of(Variant::of(read)).map_err(CallError::Failed)
 }
 
 /// A property's new value as a change event gives it: as [`value`], but
 /// for no call, so only a value of a type no reader reads fails.
 pub(crate) fn new_value(read: &VARIANT) -> Result<Value, AppFailure> {
+    value_of(Variant::of(read))
+}
+
+/// The trait's value of a parsed `VARIANT`: an object or another type is
+/// none of the trait's values, so the read fails as one no reader can use.
 fn value_of(read: Variant) -> Result<Value, AppFailure> {
     Ok(match read {
         Variant::Empty | Variant::NotSupported => Value::Absent,

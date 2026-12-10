@@ -998,11 +998,14 @@ unsafe extern "system" fn win_event_proc(
         }
         return;
     }
-    // The WinEvent as it arrived, raw (`docs/design/recording.md`, section
-    // 3.2); its line's time is its arrival.
-    verbatim_recording::recorder::get().callback("win_event", || {
+    // The WinEvent as it arrived, raw, with the hook that heard it
+    // (`docs/design/recording.md`, section 3.2); its line's time is its
+    // arrival. The filter's reads of Windows below are `call` lines.
+    let recorder = verbatim_recording::recorder::get();
+    recorder.callback("win_event", || {
         use verbatim_recording::raw::Raw;
         vec![
+            Raw::handle(hook.0.addr().cast_signed()),
             Raw::Uint(u64::from(event)),
             Raw::handle(handle_value(hwnd)),
             Raw::Int(i64::from(id_object)),
@@ -1023,20 +1026,43 @@ unsafe extern "system" fn win_event_proc(
         // The csrss-scoped hook's name changes are the desktop window's
         // alone.
         let wanted = if set.desktop_name == Some(hook) {
-            // SAFETY: `GetDesktopWindow` has no preconditions.
-            let desktop = unsafe { GetDesktopWindow() };
+            let desktop = recorder.call(
+                "desktop window",
+                Vec::new,
+                // SAFETY: `GetDesktopWindow` has no preconditions.
+                || unsafe { GetDesktopWindow() },
+                |desktop| verbatim_recording::raw::Raw::handle(handle_value(*desktop)),
+            );
             (hwnd == desktop).then_some(WinEventKind::DesktopName)
         } else {
             let ids = (event, handle_value(hwnd), id_object, id_child);
-            // SAFETY: `GetForegroundWindow` has no preconditions.
-            let in_front = || handle_value(unsafe { GetForegroundWindow() });
+            let in_front = || {
+                recorder.call(
+                    "foreground window",
+                    Vec::new,
+                    // SAFETY: `GetForegroundWindow` has no preconditions.
+                    || handle_value(unsafe { GetForegroundWindow() }),
+                    |window| verbatim_recording::raw::Raw::handle(*window),
+                )
+            };
             if shown_in_front(ids, &set.kinds, in_front) {
                 Some(WinEventKind::Show)
             } else {
                 wanted_kind(
                     ids,
                     &set.kinds,
-                    crate::window::window_class_name,
+                    |window| {
+                        recorder.call(
+                            "window class",
+                            || vec![verbatim_recording::raw::Raw::handle(window)],
+                            || crate::window::window_class_name(window),
+                            |name| {
+                                verbatim_recording::raw::Raw::Str(
+                                    verbatim_recording::utf16::Utf16::from(name.as_str()),
+                                )
+                            },
+                        )
+                    },
                     &mut class,
                 )
             }

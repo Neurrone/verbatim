@@ -687,7 +687,6 @@ fn write_by(
     }
 }
 
-/// Sets `id` to `value` among `values`, adding it when it is not there.
 /// What the recording keeps of a host's answer (`docs/design/recording.md`,
 /// section 3.6): an audio chunk's sample count, format and a hash of its
 /// samples, never its audio, and every other answer whole.
@@ -714,6 +713,7 @@ fn answer(message: &FromHost) -> serde_json::Value {
     }
 }
 
+/// Sets `id` to `value` among `values`, adding it when it is not there.
 fn set_value(values: &mut Vec<(SettingId, SettingValue)>, id: SettingId, value: SettingValue) {
     match values.iter_mut().find(|(setting, _)| *setting == id) {
         Some(entry) => entry.1 = value,
