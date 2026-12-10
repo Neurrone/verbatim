@@ -497,7 +497,10 @@ impl Live {
             self.windows
                 .step(step, scenario, speaking)
                 .map_err(|error| error.to_string())
-                .and_then(|()| self.hear(&heading, heard, end, scenario))
+                .and_then(|()| {
+                    let starts = matches!(step.action, Action::StartReader);
+                    self.hear((&heading, starts), heard, end, scenario)
+                })
                 .unwrap_or_else(|problem| panic!("{heading}: {problem}"));
         }
         // Once the reader has exited, its speech was taken to the
@@ -525,14 +528,14 @@ impl Live {
     /// some world that the steps before it met too.
     fn hear(
         &mut self,
-        heading: &str,
+        (heading, starts): (&str, bool),
         mut heard: Vec<Heard>,
         end: StepEnd,
         scenario: &mut Scenario,
     ) -> Result<(), String> {
         if end == StepEnd::End {
             heard.extend(scenario.take_to_the_end()?);
-            return self.keep(heading, &heard, Duration::ZERO, scenario);
+            return self.keep((heading, starts), &heard, Duration::ZERO, scenario);
         }
         heard.extend(scenario.speech().take_collected());
         let expected = self.expected(heading)?;
@@ -544,7 +547,7 @@ impl Live {
             heard.push(scenario.speech().take_next(STEP_TIMEOUT));
         }
         heard.extend(scenario.take_until_idle());
-        self.keep(heading, &heard, STEP_TIMEOUT, scenario)
+        self.keep((heading, starts), &heard, STEP_TIMEOUT, scenario)
     }
 
     /// The snapshot's speech for the step headed `heading`, in both
@@ -567,10 +570,12 @@ impl Live {
 
     /// Keeps what was `heard` at one step among the artifacts, each
     /// utterance's ending waited for up to `wait`, and holds it to the
-    /// snapshot of some world that the steps before it met too.
+    /// snapshot of some world that the steps before it met too; at the
+    /// reader's start, `starts`, after taking out the recording's
+    /// announcement.
     fn keep(
         &mut self,
-        heading: &str,
+        (heading, starts): (&str, bool),
         heard: &[Heard],
         wait: Duration,
         scenario: &mut Scenario,
@@ -582,9 +587,7 @@ impl Live {
             let ending = ending.ok_or_else(|| format!("{:?} did not end", said.text))?;
             lines.push(line(said, Some(&ending)));
         }
-        if self.said.is_empty()
-            && let Some(announcement) = scenario.recording_announcement()
-        {
+        if starts && let Some(announcement) = scenario.recording_announcement() {
             take_announcement(&mut lines, &spoken(announcement))?;
         }
         let problem =
@@ -666,7 +669,7 @@ fn take_announcement(lines: &mut Vec<Line>, announcement: &str) -> Result<(), St
         Some(1) if lines.first() == Some(&Line::Sound("start".to_owned())) => {
             match lines.remove(1) {
                 Line::Say(_) => Ok(()),
-                cut => Err(format!(
+                cut @ (Line::Cut(_) | Line::Sound(_) | Line::Tone { .. }) => Err(format!(
                     "the recording's announcement was not heard in full: {cut:?}"
                 )),
             }
