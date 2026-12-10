@@ -209,9 +209,7 @@ struct Counter(u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
     event: EventKind,
-    window: u64,
-    object: i32,
-    child: i32,
+    ids: MsaaIds,
     thread: Owner,
 }
 
@@ -236,18 +234,7 @@ impl Key {
                 | verbatim_model::peer::NoAnswer::Defect,
             ) => Owner::Unread,
         };
-        Self {
-            event,
-            window: ids.window.0,
-            object: ids.object,
-            child: ids.child,
-            thread,
-        }
-    }
-
-    /// The object it names, as the always-allowed objects are named.
-    const fn object(&self) -> (u64, i32, i32) {
-        (self.window, self.object, self.child)
+        Self { event, ids, thread }
     }
 }
 
@@ -301,7 +288,7 @@ impl Limiter {
         };
         if kind == EventKind::MsaaFocus {
             // OBJID_SYSMENU and OBJID_MENU.
-            if matches!(key.object, -1 | -3) && key.child == 0 {
+            if matches!(key.ids.object, -1 | -3) && key.ids.child == 0 {
                 added.menu_bar = true;
                 return added;
             }
@@ -344,7 +331,7 @@ impl Limiter {
     /// Every event, the menu slot's uncapped, the generic ones the newest
     /// ten per thread but for those of `always`, and the newest four focus
     /// events, in their order (`flushEvents`, 82 to 128).
-    pub(crate) fn flush(self, always: Option<(u64, i32, i32)>) -> Flushed {
+    pub(crate) fn flush(self, always: Option<MsaaIds>) -> Flushed {
         let mut events: Vec<(Counter, Rc<Heard>)> = self.menu.into_iter().collect();
         let mut capped = Vec::new();
         let mut generic: Vec<_> = self.generic.into_iter().collect();
@@ -354,7 +341,7 @@ impl Limiter {
             let count = per_thread.entry(key.thread).or_default();
             let before = *count;
             *count = count.saturating_add(1);
-            if before >= MAX_PER_THREAD && always != Some(key.object()) {
+            if before >= MAX_PER_THREAD && always != Some(key.ids) {
                 capped.push(entry);
                 continue;
             }

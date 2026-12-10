@@ -413,8 +413,8 @@ pub struct Route {
     pub read: Vec<PropertyValues>,
 }
 
-/// An MSAA object's ids.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// An MSAA object's ids, ordered by window, object and child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MsaaIds {
     /// The window.
     pub window: WindowHandle,

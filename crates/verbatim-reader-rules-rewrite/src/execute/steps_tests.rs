@@ -911,8 +911,7 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
         windows.collect::<Vec<_>>()
     };
     let (probed, decided) = (walked(&probed), walked(&decided));
-    let probe =
-        "[Probe { window: WindowHandle(50), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }]";
+    let probe = "[Probe { window: WindowHandle(50), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }]";
     assert_eq!(format!("{:?}", probed.probes), probe);
     assert_eq!(decided.probes, []);
     for walked in [probed, decided] {

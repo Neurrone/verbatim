@@ -180,15 +180,12 @@ impl LastQueuedFocus {
 
     /// The MSAA object whose events the limiter always keeps, by its event
     /// ids (`IAccessibleHandler/__init__.py` 1025 to 1031).
-    pub(crate) fn always_allowed(&self) -> Option<(u64, i32, i32)> {
+    pub(crate) fn always_allowed(&self) -> Option<MsaaIds> {
         match self.focus() {
             Some(QueuedFocus::Object {
                 identity: Some(identity),
                 ..
-            }) => {
-                let ids = identity.msaa_ids()?;
-                Some((ids.window.0, ids.object, ids.child))
-            }
+            }) => identity.msaa_ids(),
             None
             | Some(QueuedFocus::Element { .. } | QueuedFocus::Object { identity: None, .. }) => {
                 None

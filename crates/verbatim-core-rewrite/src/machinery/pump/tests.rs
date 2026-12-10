@@ -180,7 +180,11 @@ fn the_newest_ten_generic_events_of_a_thread_are_kept_but_for_the_focuss() {
     // The focus is child 1: its event is kept, past the cap.
     let mut limiter = Limiter::default();
     names(&mut limiter);
-    let flushed = limiter.flush(Some((9, -4, 1)));
+    let flushed = limiter.flush(Some(MsaaIds {
+        window: verbatim_model::WindowHandle(9),
+        object: -4,
+        child: 1,
+    }));
     let kept = [cause(1)].into_iter().chain((3..=12).map(cause));
     assert_eq!(traces(&flushed.events), kept.collect::<Vec<_>>());
     assert_eq!(flushed.capped, [cause(2)]);
