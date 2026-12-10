@@ -641,20 +641,20 @@ mod tests {
             }),
         ];
         let read = read(Role::MenuItem);
-        let mut presented = Presented::read(&read, &Placed::Told);
+        let mut presented = Presented::read(&read, &Placed::TOLD);
         present_by(
             &mut presented,
             set(&[Is::EditableText, Is::TreeViewItem]),
             list,
         );
         assert_eq!(presented.value(), Some("third"));
-        let mut presented = Presented::read(&read, &Placed::Told);
+        let mut presented = Presented::read(&read, &Placed::TOLD);
         present_by(&mut presented, set(&[Is::TreeViewItem]), list);
         assert_eq!(presented.value(), Some("second"));
         // The desktop's own override names it; a node rule, applied after
         // it, sets the value.
         let desktop = Judged::chosen(set(&[Is::Desktop]));
-        let presented = Presented::of(&read, &Placed::Told, desktop, &Rules::NONE);
+        let presented = Presented::of(&read, &Placed::TOLD, desktop, &Rules::NONE);
         let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
         assert_eq!(
             (presented.name(), presented.value()),
@@ -663,11 +663,11 @@ mod tests {
         let named = Change::To(Some("level 2".to_owned()));
         let rule = Rewrite::new(Change::Keep, named, Change::Keep, Change::Keep);
         let rules = [rule];
-        let presented = Presented::of(&read, &Placed::Told, desktop, &Rules::new(&[], &rules));
+        let presented = Presented::of(&read, &Placed::TOLD, desktop, &Rules::new(&[], &rules));
         assert_eq!(presented.name(), Some(&name));
         assert_eq!(presented.value(), Some("level 2"));
         // A control whose behaviours are unread is presented as read.
-        let presented = Presented::of(&read, &Placed::Told, Judged::UNREAD, &Rules::NONE);
+        let presented = Presented::of(&read, &Placed::TOLD, Judged::UNREAD, &Rules::NONE);
         assert_eq!(
             (presented.role(), presented.value()),
             (Some(Role::MenuItem), Some("2"))

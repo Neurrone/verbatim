@@ -45,9 +45,20 @@ property_set! {
 }
 
 /// What the focus line keeps of a control beside its [`FocusRead`], by its
-/// place: what that place's speech alone says.
+/// place: what that place's speech alone says. Made by a line read's split,
+/// or [`Placed::TOLD`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct Placed(Place);
+
+impl std::fmt::Debug for Placed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// A [`Placed`]'s value, by its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Placed {
+enum Place {
     /// The focus, or a control read as one: its keyboard shortcut and its
     /// level.
     Focus {
@@ -70,27 +81,30 @@ pub enum Placed {
 }
 
 impl Placed {
+    /// A control off the line that a tell is about.
+    pub const TOLD: Self = Self(Place::Told);
+
     /// The keyboard shortcut read, none for a place that reads none.
     #[must_use]
     pub fn shortcut(&self) -> Option<&String> {
-        match self {
-            Self::Focus {
+        match &self.0 {
+            Place::Focus {
                 keyboard_shortcut: read,
                 ..
             }
-            | Self::Entered {
+            | Place::Entered {
                 list_shortcut: read,
             } => read.as_ref().ok().and_then(Option::as_ref),
-            Self::Told => None,
+            Place::Told => None,
         }
     }
 
     /// The level read, none for a place that reads none.
     #[must_use]
     pub fn level(&self) -> Option<u32> {
-        match self {
-            Self::Focus { level, .. } => level.as_ref().ok().copied().flatten(),
-            Self::Entered { .. } | Self::Told => None,
+        match &self.0 {
+            Place::Focus { level, .. } => level.as_ref().ok().copied().flatten(),
+            Place::Entered { .. } | Place::Told => None,
         }
     }
 }
@@ -222,10 +236,10 @@ macro_rules! kept {
 impl LineRead for ControlRead {
     fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
         let (kept, class) = kept!(self, identity);
-        let placed = Placed::Focus {
+        let placed = Placed(Place::Focus {
             keyboard_shortcut: self.keyboard_shortcut().map(<Option<&_>>::cloned),
             level: self.level().map(<Option<&_>>::copied),
-        };
+        });
         (kept, placed, class)
     }
 }
@@ -233,9 +247,9 @@ impl LineRead for ControlRead {
 impl LineRead for EnteredRead {
     fn split(&self, identity: Option<&Identity>) -> (FocusRead, Placed, behaviours::ClassRead) {
         let (kept, class) = kept!(self, identity);
-        let placed = Placed::Entered {
+        let placed = Placed(Place::Entered {
             list_shortcut: self.list_shortcut().map(<Option<&_>>::cloned),
-        };
+        });
         (kept, placed, class)
     }
 }

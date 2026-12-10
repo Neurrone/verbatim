@@ -821,7 +821,7 @@ impl What {
             let read = carries.update(&nothing_read());
             let behaviours = chosen_told(event.window(), &told, &rules);
             (
-                Presented::of(&read, &Placed::Told, behaviours, &rules),
+                Presented::of(&read, &Placed::TOLD, behaviours, &rules),
                 behaviours,
             )
         });
