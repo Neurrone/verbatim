@@ -43,7 +43,7 @@ use verbatim_config::{ConfigStore, Settings};
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
-use verbatim_core_shell::shell::{Item, Start, ToCore, Unstarted, run_core};
+use verbatim_core_shell::shell::{Item, Start, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::System;
 use verbatim_core_shell::{Lost, core_exit};

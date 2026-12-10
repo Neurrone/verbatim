@@ -170,7 +170,8 @@ impl Range {
     }
 
     /// The range, to call.
-    pub(crate) const fn com(&self) -> &IUIAutomationTextRange {
+    #[must_use]
+    pub const fn com(&self) -> &IUIAutomationTextRange {
         &self.range
     }
 

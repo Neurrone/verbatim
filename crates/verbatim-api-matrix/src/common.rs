@@ -706,7 +706,7 @@ pub fn abandoned(
     };
     let thread = spawn(WorkerId::mint(2), CallsOnly, leased, jobs, send).expect("a worker thread");
     let run = |job: Job| {
-        to.send(ToWorker::Job(job, Names::new()))
+        to.send(verbatim_recording::recorder::get().send(ToWorker::Job(job, Names::new())))
             .expect("the worker waits");
         answered.recv_timeout(WAIT).expect("the worker answers")
     };
@@ -719,13 +719,13 @@ pub fn abandoned(
     let (subject, _reached) = reached(app, child, steps);
     let job = job(&run, subject);
     app.hold();
-    to.send(ToWorker::Job(job, Names::new()))
+    to.send(verbatim_recording::recorder::get().send(ToWorker::Job(job, Names::new())))
         .expect("the worker waits");
     let held = app.held();
     drop(lease);
     app.release();
     let outcome = answered.recv_timeout(WAIT).expect("the worker answers");
-    to.send(ToWorker::End(Outcome::Done))
+    to.send(verbatim_recording::recorder::get().send(ToWorker::End(Outcome::Done)))
         .expect("the worker waits");
     thread.join().expect("the worker ends");
     (held, outcome)

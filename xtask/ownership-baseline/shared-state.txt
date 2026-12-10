@@ -153,7 +153,10 @@ crates/verbatim-uia-rops/src/operation.rs 5
 crates/verbatim-uia/src/calls.rs 1
 crates/verbatim-uia/src/checks.rs 1
 crates/verbatim-uia/src/client.rs 1
-crates/verbatim-uia/src/com.rs 1
+# The sender's recording id, handed from a handler's `callback` line to the
+# callback that wraps the sender on the same thread and call, read once:
+# passing it in the call would change every subscription's callback type.
+crates/verbatim-uia/src/com.rs 2
 crates/verbatim-uia/src/nearest.rs 1
 crates/verbatim-uia/src/registry.rs 2
 crates/verbatim-uia/src/shape/mod.rs 1

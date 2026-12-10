@@ -30,7 +30,7 @@ use verbatim_reader_rules_rewrite::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules_rewrite::platform::Abandoned;
 use verbatim_reader_rules_rewrite::run::Run;
 
-use verbatim_reader_windows::platform::{Programs, WinPlatform};
+use verbatim_reader_windows::platform::{Programs, Range, WinPlatform};
 use verbatim_reader_windows::programs::{self, Next, Ran, RemoteCache};
 use verbatim_uia::text::{Endpoint, TextRangeExt};
 
@@ -150,14 +150,11 @@ fn same_values<T: PartialEq + std::fmt::Debug>(
     }
 }
 
-fn same_units(
-    one: &[Unit<IUIAutomationTextRange>],
-    other: &[Unit<IUIAutomationTextRange>],
-) -> Result<(), String> {
+fn same_units(one: &[Unit<Range>], other: &[Unit<Range>]) -> Result<(), String> {
     same_values("units", &one.len(), &other.len())?;
     for (one, other) in one.iter().zip(other) {
-        same_ranges("a unit's start", &one.start, &other.start)?;
-        same_ranges("a unit", &one.range, &other.range)?;
+        same_ranges("a unit's start", one.start.com(), other.start.com())?;
+        same_ranges("a unit", one.range.com(), other.range.com())?;
         same_values("a unit's text", &one.text, &other.text)?;
         same_values("a unit's offset", &one.offset, &other.offset)?;
         same_values("a unit's languages", &one.languages, &other.languages)?;
@@ -169,15 +166,12 @@ fn same_units(
 
 /// Whether a program's read is the calls' read of the same step. Each
 /// `Select` made the selection, and when is not a read.
-fn same(
-    program: &Raw<IUIAutomationTextRange>,
-    calls: &Raw<IUIAutomationTextRange>,
-) -> Result<(), String> {
+fn same(program: &Raw<Range>, calls: &Raw<Range>) -> Result<(), String> {
     match (program, calls) {
         (Raw::Caret(None), Raw::Caret(None)) | (Raw::Select(_), Raw::Select(_)) => Ok(()),
         (Raw::Caret(Some(one)), Raw::Caret(Some(other))) => {
-            same_ranges("the selection", &one.range, &other.range)?;
-            same_ranges("the caret", &one.caret, &other.caret)?;
+            same_ranges("the selection", one.range.com(), other.range.com())?;
+            same_ranges("the caret", one.caret.com(), other.caret.com())?;
             same_values(
                 "the characters before the caret",
                 &one.char_offset,
@@ -186,7 +180,7 @@ fn same(
             match (&one.ends, &other.ends) {
                 (None, None) => Ok(()),
                 (Some((one, one_top)), Some((other, other_top))) => {
-                    same_ranges("the selection's end", one, other)?;
+                    same_ranges("the selection's end", one.com(), other.com())?;
                     same_values("whether the caret is at the start", one_top, other_top)
                 }
                 (one, other) => Err(format!(
@@ -198,7 +192,7 @@ fn same(
         }
         (Raw::ReadText(one), Raw::ReadText(other)) => {
             same_units(&one.units, &other.units)?;
-            same_ranges("the first unit's end", &one.end, &other.end)?;
+            same_ranges("the first unit's end", one.end.com(), other.end.com())?;
             same_values("the movement", &one.moved, &other.moved)?;
             same_values(
                 "the characters before",
@@ -217,8 +211,8 @@ fn same(
             same_values("whether it was cut", truncated, other_truncated)
         }
         (Raw::Visible(one), Raw::Visible(other)) => {
-            same_ranges("the shown start", &one.start, &other.start)?;
-            same_ranges("the shown end", &one.end, &other.end)?;
+            same_ranges("the shown start", one.start.com(), other.start.com())?;
+            same_ranges("the shown end", one.end.com(), other.end.com())?;
             same_values(
                 "whether it is at the start",
                 &one.at_text_start,
@@ -227,8 +221,8 @@ fn same(
             same_values("the shown text", &one.text, &other.text)
         }
         (Raw::Move(one), Raw::Move(other)) => {
-            same_ranges("where it moved from", &one.from, &other.from)?;
-            same_ranges("where it moved to", &one.to, &other.to)?;
+            same_ranges("where it moved from", one.from.com(), other.from.com())?;
+            same_ranges("where it moved to", one.to.com(), other.to.com())?;
             same_values("how far it moved", &one.moved, &other.moved)?;
             same_values(
                 "the characters before",
