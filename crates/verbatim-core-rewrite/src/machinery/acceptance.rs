@@ -312,15 +312,27 @@ pub(crate) fn should_accept(
 /// [`should_accept`] for an event whose window Core's shell read as
 /// `read`: a window gone is refused, as NVDA makes no object for it and the
 /// event goes no further (`IAccessibleHandler/__init__.py` 671 and 738),
-/// unless its kind is never tested.
+/// unless its kind is never tested, or is rule 7's, which NVDA accepts from
+/// any window, whether or not it is still there (`eventHandler.py` 524 to
+/// 529).
 pub(crate) fn accept_read(
     event: Named,
     read: &WindowRead,
     background: Background,
     requested: &Requested,
 ) -> Acceptance {
-    if event == Named::Untested {
-        return Acceptance::Accepted(Why::Untested);
+    match event {
+        Named::Untested => return Acceptance::Accepted(Why::Untested),
+        Named::MenuEnd | Named::SwitchEnd | Named::DesktopSwitch => {
+            return Acceptance::Accepted(Why::AnyWindow);
+        }
+        Named::GainFocus
+        | Named::ValueChange
+        | Named::Hide
+        | Named::Show
+        | Named::Alert
+        | Named::ElementSelected
+        | Named::Other => {}
     }
     match read {
         WindowRead::Found(facts) => should_accept(event, Some(facts), background, requested),
@@ -727,6 +739,11 @@ mod tests {
             &none,
         );
         assert_eq!(gone, Acceptance::Refused(WhyNot::WindowGone));
+        // Rule 7's kinds are accepted from a window already gone.
+        for event in [Named::MenuEnd, Named::SwitchEnd, Named::DesktopSwitch] {
+            let gone = accept_read(event, &WindowRead::Gone, Background::NotReported, &none);
+            assert_eq!(gone, Acceptance::Accepted(Why::AnyWindow), "{event:?}");
+        }
         let mut facts = background("Button");
         front(&mut facts).window_is = Relation::Equal;
         let found = WindowRead::Found(Box::new(facts));
