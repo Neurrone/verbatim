@@ -8,7 +8,7 @@ use std::process::{Command, ExitCode};
 use verbatim_e2e::nvda_run::{self, COMMIT_ENV, ENV, RUNS};
 use verbatim_e2e::{artifacts, scenario_file};
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::Fixture;
+use verbatim_scenario::scenario::{Fixture, Reference};
 use verbatim_scenario::{accept, speech};
 
 use crate::agent::{self, Agent};
@@ -48,6 +48,16 @@ fn find(name: &str) -> Result<&'static Found, String> {
 /// Runs each scenario with NVDA alone and with the recorder, twice each, and
 /// takes what the two recorded runs made into its folder.
 fn nvda(found: &[&Found]) -> Result<(), String> {
+    let none = found
+        .iter()
+        .filter(|found| found.scenario.reference != Reference::Nvda);
+    let none: Vec<&str> = none.map(|found| found.scenario.name.as_str()).collect();
+    if !none.is_empty() {
+        return Err(format!(
+            "NVDA runs no reference none scenario: {}",
+            none.join(", ")
+        ));
+    }
     let root = workspace_root();
     // Read as the recorder is built, since a later commit is not its.
     let commit = commit()?;

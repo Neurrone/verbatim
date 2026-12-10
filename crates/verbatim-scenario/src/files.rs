@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use verbatim_world::World;
 
 use crate::mockapp;
-use crate::scenario::{Fixture, Scenario};
+use crate::scenario::{Fixture, Reference, Scenario};
 use crate::speech::{self, Both, Expected};
 
 /// The folders whose features hold scenarios, from the repository's root.
@@ -218,9 +218,20 @@ fn check_folder(root: &Path, found: &Found) -> Vec<String> {
     let snapshot = read(&folder, SNAPSHOT, speech::parse_snapshot, &mut problems);
     let recorded = [WORLDS[0], WORLDS[1], NVDA];
     let has = |name: &&str| folder.join(name).exists();
-    if has(&SNAPSHOT) || recorded.iter().any(has) {
-        let missing = recorded.iter().filter(|name| !has(name));
-        problems.extend(missing.map(|name| format!("{name} is missing")));
+    match scenario.reference {
+        // NVDA's run comes whole, with its worlds, as soon as any file does.
+        Reference::Nvda if has(&SNAPSHOT) || recorded.iter().any(has) => {
+            let missing = recorded.iter().filter(|name| !has(name));
+            problems.extend(missing.map(|name| format!("{name} is missing")));
+        }
+        Reference::Nvda => {}
+        // NVDA runs no such scenario, so its snapshot stands alone.
+        Reference::None(_) => {
+            let foreign = recorded.iter().filter(|name| has(name));
+            problems.extend(
+                foreign.map(|name| format!("{name}: NVDA runs no reference none scenario")),
+            );
+        }
     }
     if let Some(nvda) = &nvda {
         problems.extend(check_headings(NVDA, scenario, nvda));
@@ -393,6 +404,24 @@ press a
         assert_eq!(
             findings("runs", &runs),
             ["keys: step 2: press a: it differs from NVDA's and cites no parity entry"]
+        );
+    }
+
+    /// A `reference none` scenario's snapshot stands with no NVDA run, and
+    /// one with any of NVDA's files is refused.
+    #[test]
+    fn a_reference_none_scenario_has_its_snapshot_alone() {
+        let repository = Repository::new("none", &[]);
+        let feature = format!("{}/caret/scenarios", ROOTS[0]);
+        let scenario = format!("reference none no counterpart in NVDA\n{SCENARIO}");
+        repository.write(&format!("{feature}/keys.scenario"), &scenario);
+        let snapshot = "step 1: press leftarrow\nnothing\nstep 2: press a\nsay a\n";
+        repository.write(&format!("{feature}/keys/{SNAPSHOT}"), snapshot);
+        assert_eq!(repository.findings(), Vec::<String>::new());
+        repository.write(&format!("{feature}/keys/{NVDA}"), snapshot);
+        assert_eq!(
+            repository.findings(),
+            ["keys: nvda.txt: NVDA runs no reference none scenario"]
         );
     }
 

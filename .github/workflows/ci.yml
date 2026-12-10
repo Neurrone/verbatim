@@ -348,8 +348,8 @@ jobs:
       - uses: ./.github/actions/build-caches
       # mockapp is the scripted application the spelling errors scenario
       # reads, since the runner's classic Notepad has no spell checker.
-      - name: Build Verbatim, its child processes, the agent, and mockapp (debug)
-        run: cargo build -p verbatim-app -p verbatim-agent -p verbatim-outpost -p verbatim-listener -p verbatim-synth-host -p mockapp -p verbatim-event-record
+      - name: Build both readers, their child processes, the agent, and mockapp (debug)
+        run: cargo build -p verbatim-app -p verbatim-agent -p verbatim-outpost -p verbatim-listener -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-synth-host -p mockapp -p verbatim-event-record
       # Every scenario is recorded, video and Verbatim's own audio, when
       # ffmpeg can be started (crates/verbatim-e2e/src/recording.rs).
       # The test binary and xtask are compiled here, before the timed step,

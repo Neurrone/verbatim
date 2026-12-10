@@ -181,6 +181,9 @@ pub fn holds(condition: &WindowCondition) -> bool {
         WindowCondition::AllMinimized => shown_top_level_windows()
             .into_iter()
             .all(|window| !minimizable(window) || is_minimized(window)),
+        WindowCondition::ForegroundImage { image } => foreground_info()
+            .foreground
+            .is_some_and(|window| !window.cloaked && window.image.eq_ignore_ascii_case(image)),
     }
 }
 

@@ -8,11 +8,12 @@ use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::mockapp;
-use verbatim_scenario::scenario::{Action, Evidence, Fixture, Keys, Step, Text};
+use verbatim_scenario::scenario::{Action, Check, Evidence, Fixture, Keys, Start, Step, Text};
 use verbatim_scenario::speech::{self, Both, Expected, Line, OPENING, Steps, listed};
 
 use crate::artifacts;
@@ -258,41 +259,76 @@ impl Windows {
     }
 
     /// Does `action`. This alone sends a scenario's input, and only while one
-    /// of these windows, or a dialog of one, is in front.
+    /// of these windows, or a dialog of one, is in front ([`Self::may_send`]).
     fn act(&self, action: &Action, scenario: &mut Scenario) -> io::Result<()> {
-        let front = scenario.agent().foreground_info()?.foreground;
-        let owner = front.as_ref().map(|front| front.root_owner);
-        let mut windows = self.0.iter();
-        let window = windows
-            .find(|window| Some(window.root_owner) == owner)
-            .ok_or_else(|| {
-                io::Error::other(format!(
-                    "another window is in front, so no input was sent: {front:?}"
-                ))
-            })?;
         match action {
+            // The run's start, just before the body
+            // (`Scenario::starts_and_quits_in_its_place`), started the
+            // reader, with nothing between: its speech is this step's.
+            Action::StartReader => Ok(()),
+            Action::QuitReader => scenario.send_quit(),
             Action::Press(keys) => {
+                self.may_send(keys.iter().all(Keys::is_gesture), scenario)?;
                 let keys: Vec<String> = keys.iter().map(Keys::pressed).collect();
                 scenario.send_keys(&keys.iter().map(String::as_str).collect::<Vec<_>>())
             }
-            Action::Hold(key, times) => scenario
-                .repeat_key(
-                    &key.pressed(),
-                    REPEAT_DELAY_MS,
-                    REPEAT_INTERVAL_MS,
-                    times - 1,
-                )
-                .map(drop),
-            Action::Type(text) => scenario.type_text(text),
+            Action::Hold(key, times) => {
+                self.may_send(false, scenario)?;
+                scenario
+                    .repeat_key(
+                        &key.pressed(),
+                        REPEAT_DELAY_MS,
+                        REPEAT_INTERVAL_MS,
+                        times - 1,
+                    )
+                    .map(drop)
+            }
+            Action::Type(text) => {
+                self.may_send(false, scenario)?;
+                scenario.type_text(text)
+            }
             Action::Front(fixture) => {
+                self.in_front(scenario)?;
                 let mut windows = self.0.iter();
                 let window = windows
                     .find(|window| window.fixture == *fixture)
                     .ok_or_else(|| io::Error::other(format!("{fixture} opened no window")))?;
                 scenario.bring_window_forward(&window.title)
             }
-            Action::Close => scenario.close_launched(&window.title),
+            Action::Close => {
+                let title = self.in_front(scenario)?.title.clone();
+                scenario.close_launched(&title)
+            }
         }
+    }
+
+    /// Whether input may be sent: while one of these windows, or a dialog
+    /// of one, is in front; in a scenario that opens none, of the reader's
+    /// own windows, a reader `gesture` whatever is in front, since the
+    /// reader's hook takes it so that no application receives it, and
+    /// other input once a window of the reader's own process is in front,
+    /// waited for up to the window bound.
+    fn may_send(&self, gesture: bool, scenario: &mut Scenario) -> io::Result<()> {
+        match (self.0.is_empty(), gesture) {
+            (false, _) => self.in_front(scenario).map(drop),
+            (true, true) => Ok(()),
+            (true, false) => scenario.await_own_window(),
+        }
+    }
+
+    /// The window in front, which must be one of these or own the one that
+    /// is.
+    fn in_front(&self, scenario: &mut Scenario) -> io::Result<&Window> {
+        let front = scenario.agent().foreground_info()?.foreground;
+        let owner = front.as_ref().map(|front| front.root_owner);
+        let mut windows = self.0.iter();
+        windows
+            .find(|window| Some(window.root_owner) == owner)
+            .ok_or_else(|| {
+                io::Error::other(format!(
+                    "another window is in front, so no input was sent: {front:?}"
+                ))
+            })
     }
 }
 
@@ -311,6 +347,7 @@ fn held(until: &Evidence, scenario: &mut Scenario) -> io::Result<()> {
             return scenario.wait_for_last_shown_line(line, WINDOW_TIMEOUT);
         }
         Evidence::Handled => return Ok(()),
+        Evidence::Exit => return scenario.reader_exit().map(drop),
     };
     if held {
         Ok(())
@@ -344,6 +381,17 @@ impl Live {
             None
         };
         scenario.speech().collect_only();
+        // The reader's start is the body's first step, whose speech it is,
+        // and such a scenario opens no fixture.
+        if found.scenario.start == Start::InBody {
+            return Ok(Self {
+                found,
+                windows: Windows::default(),
+                snapshot,
+                worlds: vec![0, 1],
+                said: Vec::new(),
+            });
+        }
         // Each fixture's opening is waited for by the line that says it is
         // open; everything said on the way is the opening's speech, held
         // whole to the snapshot as a step is.
@@ -367,7 +415,7 @@ impl Live {
             worlds: vec![0, 1],
             said: Vec::new(),
         };
-        live.hear(OPENING, opening, scenario)
+        live.hear(OPENING, opening, StepEnd::Idle, scenario)
             .map_err(|problem| io::Error::other(format!("{OPENING}: {problem}")))?;
         Ok(live)
     }
@@ -382,14 +430,30 @@ impl Live {
                 heard.push(scenario.speech().take_next(STEP_TIMEOUT));
                 Ok(())
             };
+            let end = match step.until {
+                Evidence::Exit => StepEnd::End,
+                Evidence::Caret(_)
+                | Evidence::Focus(_)
+                | Evidence::LastLine(_)
+                | Evidence::Handled => StepEnd::Idle,
+            };
             self.windows
                 .step(step, scenario, speaking)
                 .map_err(|error| error.to_string())
-                .and_then(|()| self.hear(&heading, heard, scenario))
+                .and_then(|()| self.hear(&heading, heard, end, scenario))
                 .unwrap_or_else(|problem| panic!("{heading}: {problem}"));
         }
-        let late = scenario.take_all_queued();
-        assert!(late.is_empty(), "said after the last step: {late:?}");
+        // Once the reader has exited, its speech was taken to the
+        // connection's end at the last step.
+        if !scenario.exited() {
+            let late = scenario.take_all_queued();
+            assert!(late.is_empty(), "said after the last step: {late:?}");
+        }
+        if let Some(Check::ExitCode(code)) = self.found.scenario.check {
+            let exited = scenario.reader_exit();
+            let exited = exited.unwrap_or_else(|error| panic!("check exit-code {code}: {error}"));
+            assert_eq!(exited, Some(code), "check exit-code {code}");
+        }
         assert!(
             self.snapshot.is_some(),
             "{} has no {}: what this run said is in its artifacts, {SAID}, for cargo xtask scenario accept {}",
@@ -406,17 +470,16 @@ impl Live {
         &mut self,
         heading: &str,
         mut heard: Vec<Heard>,
+        end: StepEnd,
         scenario: &mut Scenario,
     ) -> Result<(), String> {
+        if end == StepEnd::End {
+            heard.extend(scenario.take_to_the_end()?);
+            return self.keep(heading, &heard, Duration::ZERO, scenario);
+        }
         heard.extend(scenario.speech().take_collected());
-        let expected = match &self.snapshot {
-            None => None,
-            Some(steps) => {
-                let step = steps.iter().find(|(of, _)| of == heading);
-                Some(&step.ok_or("the snapshot does not have it")?.1.speech.0)
-            }
-        };
-        while let Some(expected) = expected {
+        let expected = self.expected(heading)?;
+        while let Some(expected) = &expected {
             let lines: Vec<Line> = heard.iter().map(|said| line(said, None)).collect();
             if !more_to_come(&self.worlds, expected, &lines) {
                 break;
@@ -424,13 +487,46 @@ impl Live {
             heard.push(scenario.speech().take_next(STEP_TIMEOUT));
         }
         heard.extend(scenario.take_until_idle());
+        self.keep(heading, &heard, STEP_TIMEOUT, scenario)
+    }
+
+    /// The snapshot's speech for the step headed `heading`, in both
+    /// worlds; `None` while the scenario has no snapshot.
+    fn expected(&self, heading: &str) -> Result<Option<[Vec<Line>; 2]>, String> {
+        match &self.snapshot {
+            None => Ok(None),
+            Some(steps) => {
+                let step = steps.iter().find(|(of, _)| of == heading);
+                Ok(Some(
+                    step.ok_or("the snapshot does not have it")?
+                        .1
+                        .speech
+                        .0
+                        .clone(),
+                ))
+            }
+        }
+    }
+
+    /// Keeps what was `heard` at one step among the artifacts, each
+    /// utterance's ending waited for up to `wait`, and holds it to the
+    /// snapshot of some world that the steps before it met too.
+    fn keep(
+        &mut self,
+        heading: &str,
+        heard: &[Heard],
+        wait: Duration,
+        scenario: &mut Scenario,
+    ) -> Result<(), String> {
+        let expected = self.expected(heading)?;
         let mut lines = Vec::new();
-        for said in &heard {
-            let ending = scenario.speech().ending_of(said, STEP_TIMEOUT);
+        for said in heard {
+            let ending = scenario.speech().ending_of(said, wait);
             let ending = ending.ok_or_else(|| format!("{:?} did not end", said.text))?;
             lines.push(line(said, Some(&ending)));
         }
-        let problem = expected.and_then(|expected| kept_worlds(&mut self.worlds, expected, &lines));
+        let problem =
+            expected.and_then(|expected| kept_worlds(&mut self.worlds, &expected, &lines));
         let expected = Expected {
             speech: Both([lines.clone(), lines]),
             differs: None,
@@ -443,6 +539,15 @@ impl Live {
             .map_err(|error| format!("{SAID}: {error}"))?;
         problem.map_or(Ok(()), Err)
     }
+}
+
+/// How a step's speech is taken once it is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StepEnd {
+    /// Until the reader reports it idle.
+    Idle,
+    /// To the speech connection's end, as the reader has exited.
+    End,
 }
 
 /// Whether more of a step's speech is to come after `lines`: some world

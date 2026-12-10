@@ -1,0 +1,14 @@
+# Verbatim quit while its own menu is open: the menu ends with the reader,
+# which exits cleanly.
+reference none Verbatim's own menu, which NVDA has no counterpart of
+reader rewrite
+start body
+
+body
+start-reader
+  until handled
+press verbatim+v
+  until handled
+quit-reader
+  until exit
+check exit-code 0

@@ -91,11 +91,13 @@ use std::sync::{Mutex, PoisonError};
 
 use verbatim_config::Settings;
 use verbatim_scenario::files::Found;
+use verbatim_scenario::scenario::Start;
 
 use crate::artifacts::{self, OutpostCrash, ScenarioSummary};
 use crate::compare::{self, ReportHeader};
 use crate::scenario::{
-    Document, Scenario, launch_evidence_of, write_launch_evidence, write_start_failure,
+    Document, ReaderChoice, Scenario, launch_evidence_of, write_launch_evidence,
+    write_start_failure,
 };
 use crate::scenarios::{
     alt_tab_switcher, background_progress_bar, caret_keys, controlled_list_selections,
@@ -255,6 +257,9 @@ pub struct ScenarioDef {
     /// before Verbatim starts ([`crate::scenario::Document`]); `None` for
     /// most.
     pub document: Option<fn() -> Document>,
+    /// Which reader it launches: the old app for every registered
+    /// scenario, and a scenario file's `reader` field for its own.
+    pub reader: ReaderChoice,
     /// What it does.
     pub steps: Steps,
 }
@@ -287,6 +292,7 @@ impl ScenarioDef {
             local_only: None,
             expected_fallback: None,
             document: None,
+            reader: ReaderChoice::OldApp,
             steps: Steps::Code(setup, body, teardown),
         }
     }
@@ -305,7 +311,16 @@ impl ScenarioDef {
             local_only: scenario.local_only.as_deref(),
             expected_fallback: None,
             document: None,
+            reader: scenario.reader,
             steps: Steps::File(found),
+        }
+    }
+
+    /// Whether its reader starts as its body's first step (`start body`).
+    fn starts_in_body(&self) -> bool {
+        match self.steps {
+            Steps::Code(..) => false,
+            Steps::File(found) => found.scenario.start == Start::InBody,
         }
     }
 
@@ -767,8 +782,8 @@ fn run(def: &ScenarioDef, mode: Mode) {
     }
 
     let started = def.opened().and_then(|document| match mode {
-        Mode::Verbatim => Scenario::launch_with(def.settings, document),
-        Mode::Compare => Scenario::compare_with(def.settings, document),
+        Mode::Verbatim => Scenario::launch_with(def.settings, document, def.reader),
+        Mode::Compare => Scenario::compare_with(def.settings, document, def.reader),
     });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
@@ -779,10 +794,14 @@ fn run(def: &ScenarioDef, mode: Mode) {
 
     let mut state = None;
     let body_outcome = caught(|| {
-        if mode == Mode::Verbatim {
-            scenario.speech().expect_sequence(&startup_speech());
+        // A scenario that starts the reader in its body hears its start
+        // there.
+        if !def.starts_in_body() {
+            if mode == Mode::Verbatim {
+                scenario.speech().expect_sequence(&startup_speech());
+            }
+            crate::scenarios::expect_desktop(&mut scenario);
         }
-        crate::scenarios::expect_desktop(&mut scenario);
         // The measure set asserts no speech after the desktop's.
         if def.group == Group::Measure {
             scenario.speech().collect_only();
@@ -1396,6 +1415,21 @@ mod tests {
                 Err(r#"deviates_from_nvda(FILE, "Review cursor columns");"#.to_owned()),
             ]
         );
+    }
+
+    /// A scenario launches the reader it declares and nothing else: the
+    /// old app unless its file says `reader rewrite`.
+    #[test]
+    fn each_scenario_launches_the_reader_it_declares() {
+        let launched =
+            |name| crate::scenario::images(find(name).expect("registered").reader).launched;
+        assert_eq!(launched("verbatim_menu_exit"), "verbatim-guardian.exe");
+        assert_eq!(
+            launched("quit_with_the_verbatim_menu_open"),
+            "verbatim-guardian.exe"
+        );
+        assert_eq!(launched("notepad_caret"), "verbatim.exe");
+        assert_eq!(launched("quit_inside_the_verbatim_menu"), "verbatim.exe");
     }
 
     #[test]

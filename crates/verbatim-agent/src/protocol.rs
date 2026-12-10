@@ -101,10 +101,12 @@ use serde::{Deserialize, Serialize};
 /// as its application's; version 40 added [`Request::EndLaunchedProcess`],
 /// so a window left open at cleanup has its process ended only when the
 /// run started it; version 41 added [`Request::CloseEmptyUntitledTabs`],
-/// so cleanup closes an empty Notepad tab as a tab. A test run
+/// so cleanup closes an empty Notepad tab as a tab; version 42 added
+/// [`WindowCondition::ForegroundImage`], so a scenario of the reader's own
+/// windows sends its input only once one of them is in front. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 41;
+pub const AGENT_PROTOCOL_VERSION: u32 = 42;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`]), in milliseconds.
@@ -1437,6 +1439,13 @@ pub enum WindowCondition {
     /// Every visible top-level window that can be minimized is, or is
     /// cloaked, kept by the window manager but not shown.
     AllMinimized,
+    /// The foreground window, not cloaked, belongs to a process of the
+    /// executable `image`, compared without case, such as the reader's own
+    /// process for its menu.
+    ForegroundImage {
+        /// The executable's file name.
+        image: String,
+    },
 }
 
 /// One item of the Alt+Tab switcher's list, for

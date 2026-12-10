@@ -1,0 +1,16 @@
+# Verbatim's own menu, opened by Verbatim+V, and Exit chosen in it: the start
+# sound first, the menu's one item, and the exit sound last.
+reference none Verbatim's own menu, which NVDA has no counterpart of
+reader rewrite
+start body
+
+body
+start-reader
+  until handled
+press verbatim+v
+  until handled
+press downarrow
+  until focus Exit
+press enter
+  until exit
+check exit-code 0

@@ -160,34 +160,105 @@ const QUIT_TIMEOUT: Duration = Duration::from_secs(30);
 /// before it exits, and its synthesizer host ends with its job at once.
 const JOB_EMPTY_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// The executables of Verbatim's children that the supervisor ends: its
-/// outposts' and its focus listener's.
-const CHILD_IMAGES: [&str; 2] = ["verbatim-outpost.exe", "verbatim-listener.exe"];
+/// The executables of one reader the harness launches
+/// (`docs/design/live-focus.md`, step 7), chosen by a scenario's
+/// [`ReaderChoice`] and by nothing else, until the old app is deleted.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Images {
+    /// The process the harness launches, with `settings.toml` beside it.
+    pub launched: &'static str,
+    /// The processes under it that it ends as it exits, each of which must
+    /// exit with code 0, not abnormally, before it does; at least one must.
+    children: &'static [&'static str],
+    /// The process whose windows, its menu among them, are the reader's
+    /// own.
+    own_windows: &'static str,
+    /// Its packages, built beside [`SHARED_PACKAGES`].
+    pub packages: &'static [&'static str],
+    /// The tracing filter it logs with unless [`RUST_LOG_ENV`] says
+    /// otherwise.
+    filter: &'static str,
+}
+
+/// The old app, `verbatim.exe`, with its supervisor's outposts and focus
+/// listener.
+pub const OLD_APP: Images = Images {
+    launched: "verbatim.exe",
+    children: &["verbatim-outpost.exe", "verbatim-listener.exe"],
+    own_windows: "verbatim.exe",
+    packages: &["verbatim-app", "verbatim-outpost", "verbatim-listener"],
+    filter: DEFAULT_RUST_LOG,
+};
+
+/// The rewrite: the guardian, which starts Core in its generation job,
+/// and Core's outposts and listener, under Core. Core counts as one of the
+/// guardian's children, so it must exit with code 0 before the guardian
+/// does. The readers log at info: the old filter's debug directives name
+/// the old readers' crates, and the rewrite's are not yet chosen
+/// (`docs/design/logging-latency.md`, 3.6).
+pub const REWRITE: Images = Images {
+    launched: "verbatim-guardian.exe",
+    children: &[
+        "verbatim-core-rewrite.exe",
+        "verbatim-outpost-rewrite.exe",
+        "verbatim-listener-rewrite.exe",
+    ],
+    own_windows: "verbatim-core-rewrite.exe",
+    packages: &[
+        "verbatim-guardian",
+        "verbatim-core-shell",
+        "verbatim-reader-windows",
+    ],
+    filter: "info",
+};
+
+/// Which reader a scenario launches.
+pub use verbatim_scenario::scenario::Reader as ReaderChoice;
+
+/// The images of `reader`.
+#[must_use]
+pub const fn images(reader: ReaderChoice) -> &'static Images {
+    match reader {
+        ReaderChoice::OldApp => &OLD_APP,
+        ReaderChoice::Rewrite => &REWRITE,
+    }
+}
+
+impl Images {
+    /// Whether `image` is one of its [`Images::children`].
+    fn is_child(&self, image: &str) -> bool {
+        self.children
+            .iter()
+            .any(|child| image.eq_ignore_ascii_case(child))
+    }
+
+    /// Whether a crash dump named `name` is of one of its processes.
+    fn dumped(&self, name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        std::iter::once(self.launched)
+            .chain(self.children.iter().copied())
+            .chain([SYNTH_HOST_IMAGE])
+            .any(|image| name.starts_with(image))
+    }
+
+    /// The executables a run stages side by side: its own, which find each
+    /// other beside themselves, and [`SHARED_STAGED`].
+    fn staged(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.launched)
+            .chain(self.children.iter().copied())
+            .chain(SHARED_STAGED)
+    }
+}
 
 /// The executable of Verbatim's synthesizer host, which ends with
 /// Verbatim's job rather than being shut down.
 const SYNTH_HOST_IMAGE: &str = "verbatim-synth-host.exe";
-
-/// Whether `image` is one of [`CHILD_IMAGES`].
-fn is_child_image(image: &str) -> bool {
-    CHILD_IMAGES
-        .iter()
-        .any(|child| image.eq_ignore_ascii_case(child))
-}
 
 /// The folder Windows Error Reporting writes crash dumps of Verbatim's
 /// processes into, once `vm\scripts\Enable-VerbatimCrashDumps.ps1` has
 /// configured it (an elevated, one-time change). Without it there are no
 /// dumps to collect, and a crash still fails the scenario.
 pub const CRASH_DUMP_FOLDER: &str = r"C:\ProgramData\Verbatim\CrashDumps";
-
-/// The images whose crash dumps the harness collects.
-const VERBATIM_IMAGES: [&str; 4] = [
-    "verbatim.exe",
-    "verbatim-outpost.exe",
-    "verbatim-listener.exe",
-    "verbatim-synth-host.exe",
-];
 
 /// The extensions of the harness files the pre-launch sweep deletes: the
 /// fixtures written at [`Scenario::harness_file`] paths, and dumps. Not
@@ -330,6 +401,9 @@ pub struct Scenario {
     agent: AgentClient,
     /// What the scenario runs against: the Verbatim it launched, or NVDA.
     reader: Reader,
+    /// The executables of the reader the scenario launches, staged in
+    /// compare mode too.
+    images: &'static Images,
     /// The processes Verbatim was told to ignore entirely: the owner's own
     /// Windows Terminal and its console hosts. No outpost may be started
     /// for one ([`Scenario::collect_run_artifacts`]).
@@ -425,9 +499,13 @@ enum VerbatimState {
     /// Asked to quit, or ended by its process id: nothing more is asked of
     /// it.
     Quit,
-    /// Exited by itself at a step's keys ([`Scenario::send_keys_exiting`]):
-    /// nothing is left to ask it.
-    Exited,
+    /// Exited at a step ([`Scenario::send_keys_exiting`],
+    /// [`Scenario::reader_exit`]), with this exit code: nothing is left to
+    /// ask it.
+    Exited {
+        /// Its exit code, which the agent reads from its process.
+        exit_code: Option<i32>,
+    },
 }
 
 /// How [`Scenario::launch`] launches a program and brings its window
@@ -553,8 +631,9 @@ impl Scenario {
     pub fn launch_with(
         configure: Option<fn(&mut Settings)>,
         document: Option<Document>,
+        reader: ReaderChoice,
     ) -> io::Result<Self> {
-        Self::start(configure, document, None)
+        Self::start(configure, document, images(reader), None)
     }
 
     /// [`Scenario::launch_with`] in compare mode ([`crate::compare`]): the
@@ -573,8 +652,9 @@ impl Scenario {
     pub fn compare_with(
         configure: Option<fn(&mut Settings)>,
         document: Option<Document>,
+        reader: ReaderChoice,
     ) -> io::Result<Self> {
-        Self::start(configure, document, Some(connect_nvda))
+        Self::start(configure, document, images(reader), Some(connect_nvda))
     }
 
     /// [`Scenario::compare_with`] for a recording run ([`crate::nvda_run`]),
@@ -584,8 +664,11 @@ impl Scenario {
     /// # Errors
     ///
     /// As [`Scenario::launch_with`], before Verbatim's launch.
-    pub(crate) fn recording_with(document: Option<Document>) -> io::Result<Self> {
-        Self::start(None, document, Some(connect_nothing))
+    pub(crate) fn recording_with(
+        document: Option<Document>,
+        reader: ReaderChoice,
+    ) -> io::Result<Self> {
+        Self::start(None, document, images(reader), Some(connect_nothing))
     }
 
     /// The agent, for what only a scenario file's run asks of it.
@@ -602,6 +685,7 @@ impl Scenario {
     fn start(
         configure: Option<fn(&mut Settings)>,
         document: Option<Document>,
+        images: &'static Images,
         other: Option<fn(&mut AgentClient) -> io::Result<OtherReader>>,
     ) -> io::Result<Self> {
         let agent_addr =
@@ -624,7 +708,7 @@ impl Scenario {
         // before the run is not the run's (`Scenario::foreign_terminal_windows`).
         let _ = agent.take_foreign_terminal_windows()?;
 
-        let verbatim_exe = verbatim_exe_path();
+        let verbatim_exe = verbatim_exe_path().with_file_name(images.launched);
         let remote = is_remote();
         if other.is_some() && remote {
             return Err(io::Error::other(format!(
@@ -632,11 +716,12 @@ impl Scenario {
             )));
         }
         if !remote && std::env::var_os(VERBATIM_EXE_ENV).is_none() {
-            build_default_source_binaries()?;
+            build_default_source_binaries(images)?;
         }
         if !remote && !verbatim_exe.is_file() {
             return Err(io::Error::other(format!(
-                "verbatim.exe not found at {} (set {VERBATIM_EXE_ENV} to override, or {REMOTE_ENV} if it lives on the agent's machine)",
+                "{} not found at {} (set {VERBATIM_EXE_ENV} to override its folder, or {REMOTE_ENV} if it lives on the agent's machine)",
+                images.launched,
                 verbatim_exe.display()
             )));
         }
@@ -650,9 +735,9 @@ impl Scenario {
             let source_dir = verbatim_exe
                 .parent()
                 .ok_or_else(|| io::Error::other("verbatim.exe path has no parent directory"))?;
-            let stage_dir = stage_binaries(source_dir)?;
+            let stage_dir = stage_binaries(source_dir, images)?;
             write_settings(&stage_dir, run_settings(configure))?;
-            (stage_dir.join("verbatim.exe"), stage_dir)
+            (stage_dir.join(images.launched), stage_dir)
         };
         let exe_str = launch_exe
             .to_str()
@@ -702,7 +787,7 @@ impl Scenario {
                     dumps_before: None,
                 });
             }
-            let dumps_before = crash_dumps(&mut agent);
+            let dumps_before = crash_dumps(&mut agent, images);
 
             let ready_event = ready_event_name();
             agent.create_event(&ready_event)?;
@@ -721,8 +806,7 @@ impl Scenario {
             if !is_audible() {
                 env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
             }
-            let filter =
-                std::env::var(RUST_LOG_ENV).unwrap_or_else(|_| DEFAULT_RUST_LOG.to_owned());
+            let filter = std::env::var(RUST_LOG_ENV).unwrap_or_else(|_| images.filter.to_owned());
             if !filter.is_empty() {
                 env.push(("RUST_LOG".to_owned(), filter));
             }
@@ -806,6 +890,7 @@ impl Scenario {
         Ok(Self {
             agent,
             reader: started.reader,
+            images,
             ignored: started.ignored,
             speech: started.speech,
             timeline: started.timeline,
@@ -1173,7 +1258,7 @@ impl Scenario {
         matches!(
             self.reader,
             Reader::Verbatim(VerbatimRun {
-                state: VerbatimState::Exited,
+                state: VerbatimState::Exited { .. },
                 ..
             })
         )
@@ -1203,10 +1288,10 @@ impl Scenario {
         let state = self.agent.wait_for_exit(pid, QUIT_TIMEOUT)?;
         // Gone, so nothing is left to quit; one still running is quit by
         // the run as usual.
-        if matches!(state, ProcessState::Exited { .. })
+        if let ProcessState::Exited { exit_code } = state
             && let Reader::Verbatim(run) = &mut self.reader
         {
-            run.state = VerbatimState::Exited;
+            run.state = VerbatimState::Exited { exit_code };
         }
         match state {
             ProcessState::Exited { exit_code: Some(0) } => {}
@@ -2606,10 +2691,14 @@ impl Scenario {
         };
         let mut control = match std::mem::replace(&mut run.state, VerbatimState::Quit) {
             VerbatimState::Connected(control) => control,
-            // Its exit with code 0 was checked when it exited.
-            VerbatimState::Exited => {
-                run.state = VerbatimState::Exited;
-                return Ok(());
+            VerbatimState::Exited { exit_code } => {
+                run.state = VerbatimState::Exited { exit_code };
+                return match exit_code {
+                    Some(0) => Ok(()),
+                    exit_code => Err(io::Error::other(format!(
+                        "Verbatim (pid {pid}) exited at a step with {exit_code:?}"
+                    ))),
+                };
             }
             VerbatimState::Quit => {
                 return Err(io::Error::other(format!(
@@ -2624,22 +2713,7 @@ impl Scenario {
                 return Err(io::Error::other(problems.join("; ")));
             }
         };
-        // A quit has no reply: its one answer is the connection's end, as
-        // Verbatim exits, after every frame sent before it. The exit code,
-        // read below, is the report of how it went.
-        let id = control.send(Request::Quit)?;
-        loop {
-            match control.next_frame() {
-                Ok(frame @ (Frame::Reply { to, .. } | Frame::Error { to, .. })) if to == id => {
-                    return Err(io::Error::other(format!(
-                        "Verbatim (pid {pid}) answered Quit, which only its end answers: {frame:?}"
-                    )));
-                }
-                Ok(_) => {}
-                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(error),
-            }
-        }
+        quit(&mut control, pid)?;
         match self.agent.wait_for_exit(pid, QUIT_TIMEOUT)? {
             ProcessState::Exited { exit_code: Some(0) } => Ok(()),
             ProcessState::Exited { exit_code } => Err(io::Error::other(format!(
@@ -2648,6 +2722,96 @@ impl Scenario {
             ProcessState::Running => Err(io::Error::other(format!(
                 "Verbatim (pid {pid}) is still running {QUIT_TIMEOUT:?} after Quit"
             ))),
+        }
+    }
+
+    /// Asks the reader to exit cleanly (`Request::Quit`), as a scenario
+    /// file's `quit-reader` does, leaving its exit to the step's evidence
+    /// ([`Scenario::reader_exit`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is no command connection to ask, or the
+    /// request fails.
+    pub(crate) fn send_quit(&mut self) -> io::Result<()> {
+        let pid = self.pid("quit (quit-reader)")?;
+        let Reader::Verbatim(run) = &mut self.reader else {
+            return Err(no_verbatim("quit (quit-reader)"));
+        };
+        match std::mem::replace(&mut run.state, VerbatimState::Quit) {
+            VerbatimState::Connected(mut control) => quit(&mut control, pid),
+            state @ (VerbatimState::Unconnected
+            | VerbatimState::Quit
+            | VerbatimState::Exited { .. }) => {
+                run.state = state;
+                Err(io::Error::other(format!(
+                    "Verbatim (pid {pid}) has no command connection to quit"
+                )))
+            }
+        }
+    }
+
+    /// Waits up to the quit timeout for the reader's process to exit, as a
+    /// scenario file's `until exit` and `check exit-code` do, and returns
+    /// its exit code; once it has exited, at once. Its speech is then taken
+    /// to the connection's end by the step ([`Scenario::take_to_the_end`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the wait fails or the reader is still running.
+    pub(crate) fn reader_exit(&mut self) -> io::Result<Option<i32>> {
+        let pid = self.pid("wait for the exit of (until exit)")?;
+        if let Reader::Verbatim(VerbatimRun {
+            state: VerbatimState::Exited { exit_code },
+            ..
+        }) = &self.reader
+        {
+            return Ok(*exit_code);
+        }
+        match self.agent.wait_for_exit(pid, QUIT_TIMEOUT)? {
+            ProcessState::Exited { exit_code } => {
+                if let Reader::Verbatim(run) = &mut self.reader {
+                    run.state = VerbatimState::Exited { exit_code };
+                }
+                Ok(exit_code)
+            }
+            ProcessState::Running => Err(io::Error::other(format!(
+                "Verbatim (pid {pid}) is still running {QUIT_TIMEOUT:?} into the step"
+            ))),
+        }
+    }
+
+    /// Every utterance not yet taken, up to the speech connection's end,
+    /// once the reader has exited at a scenario file's step
+    /// ([`SpeechCollector::take_to_the_end`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the problem when the connection does not end in time.
+    pub(crate) fn take_to_the_end(&mut self) -> Result<Vec<crate::speech::Heard>, String> {
+        self.speech.take_to_the_end()
+    }
+
+    /// Waits up to the window bound, on window events, for a window of the
+    /// reader's own process to be in front, as a scenario of the reader's
+    /// own windows does before input that is not a reader gesture.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the wait fails or no such window came.
+    pub(crate) fn await_own_window(&mut self) -> io::Result<()> {
+        let image = self.images.own_windows;
+        let condition = WindowCondition::ForegroundImage {
+            image: image.to_owned(),
+        };
+        let (met, desktop) = self.agent.wait_for_window(condition, WINDOW_TIMEOUT)?;
+        if met {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "no window of {image} came in front within {WINDOW_TIMEOUT:?}, so no input was sent: {:?}",
+                desktop.foreground
+            )))
         }
     }
 
@@ -2678,61 +2842,12 @@ impl Scenario {
     /// once it has exited.
     fn children_shut_down_cleanly(&mut self, pid: u32) -> io::Result<Vec<String>> {
         let exits = self.agent.wait_for_job_empty(pid, JOB_EMPTY_TIMEOUT)?;
-        let verbatim_exited_at = exits.iter().position(|exit| exit.pid == pid);
-        let mut problems = Vec::new();
-        let mut outposts = 0;
-        for (index, exit) in exits.iter().enumerate() {
-            if self.expected_exits.contains(&exit.pid) {
-                continue;
-            }
-            if exit.image.eq_ignore_ascii_case(SYNTH_HOST_IMAGE) {
-                if exit.abnormal || exit.exit_code.is_some_and(is_exception_code) {
-                    problems.push(format!(
-                        "the synthesizer host process {} crashed: exit code {:?}{}",
-                        exit.pid,
-                        exit.exit_code,
-                        if exit.abnormal { ", abnormally" } else { "" }
-                    ));
-                }
-                continue;
-            }
-            if !is_child_image(&exit.image) {
-                continue;
-            }
-            outposts += 1;
-            let killed = exit.exit_code
-                == Some(i32::from_ne_bytes(
-                    verbatim_process::KILLED_EXIT_CODE.to_ne_bytes(),
-                ));
-            if killed {
-                problems.push(format!(
-                    "outpost process {} was killed: it did not exit within its time limit after the shutdown message",
-                    exit.pid
-                ));
-            } else if exit.exit_code != Some(0) || exit.abnormal {
-                problems.push(format!(
-                    "outpost process {} did not shut down cleanly: exit code {:?}{}",
-                    exit.pid,
-                    exit.exit_code,
-                    if exit.abnormal {
-                        ", abnormally (a crash)"
-                    } else {
-                        ""
-                    }
-                ));
-            } else if verbatim_exited_at.is_none_or(|at| index > at) {
-                problems.push(format!(
-                    "outpost process {} was still running when Verbatim exited, and ended with its job",
-                    exit.pid
-                ));
-            }
-        }
-        if outposts == 0 {
-            problems.push(format!(
-                "no outpost process of Verbatim's exited, not even the focus listener: {exits:?}"
-            ));
-        }
-        Ok(problems)
+        Ok(shut_down_problems(
+            &exits,
+            pid,
+            &self.expected_exits,
+            self.images,
+        ))
     }
 
     /// The Windows Terminal windows shown during the run by a process the
@@ -3144,7 +3259,7 @@ impl Scenario {
         let Some(before) = self.dumps_before.clone() else {
             return Vec::new();
         };
-        let Some(after) = crash_dumps(&mut self.agent) else {
+        let Some(after) = crash_dumps(&mut self.agent, self.images) else {
             return vec![format!(
                 "could not list {CRASH_DUMP_FOLDER} at the end of the run"
             )];
@@ -3188,7 +3303,7 @@ impl Scenario {
         Ok(exits
             .into_iter()
             .filter(|exit| {
-                is_child_image(&exit.image)
+                self.images.is_child(&exit.image)
                     && !self.expected_exits.contains(&exit.pid)
                     && (exit.abnormal || exit.exit_code.is_some_and(is_exception_code))
             })
@@ -3710,7 +3825,9 @@ impl Drop for Scenario {
                         Ok(ProcessState::Exited { .. })
                     )
                 }
-                VerbatimState::Unconnected | VerbatimState::Quit | VerbatimState::Exited => false,
+                VerbatimState::Unconnected | VerbatimState::Quit | VerbatimState::Exited { .. } => {
+                    false
+                }
             };
             if !exited {
                 for problem in self.end_by_pid() {
@@ -3762,15 +3879,11 @@ fn is_exception_code(exit_code: i32) -> bool {
     u32::from_ne_bytes(exit_code.to_ne_bytes()) >= 0xC000_0000
 }
 
-fn crash_dumps(agent: &mut AgentClient) -> Option<Vec<String>> {
+fn crash_dumps(agent: &mut AgentClient, images: &Images) -> Option<Vec<String>> {
     agent.list_files(CRASH_DUMP_FOLDER).ok().map(|names| {
         names
             .into_iter()
-            .filter(|name| {
-                VERBATIM_IMAGES
-                    .iter()
-                    .any(|image| name.to_ascii_lowercase().starts_with(image))
-            })
+            .filter(|name| images.dumped(name))
             .collect()
     })
 }
@@ -4180,6 +4293,93 @@ fn connect_with(
     Ok((control, speech))
 }
 
+/// The problems in how the job of the reader `pid`, of `images`, emptied,
+/// its processes' `exits` in the order they exited, those `expected` to
+/// have been ended by the scenario aside ([`Scenario::outposts_shut_down_cleanly`]).
+fn shut_down_problems(
+    exits: &[ProcessExit],
+    pid: u32,
+    expected: &[u32],
+    images: &Images,
+) -> Vec<String> {
+    let verbatim_exited_at = exits.iter().position(|exit| exit.pid == pid);
+    let mut problems = Vec::new();
+    let mut outposts = 0;
+    for (index, exit) in exits.iter().enumerate() {
+        if expected.contains(&exit.pid) {
+            continue;
+        }
+        if exit.image.eq_ignore_ascii_case(SYNTH_HOST_IMAGE) {
+            if exit.abnormal || exit.exit_code.is_some_and(is_exception_code) {
+                problems.push(format!(
+                    "the synthesizer host process {} crashed: exit code {:?}{}",
+                    exit.pid,
+                    exit.exit_code,
+                    if exit.abnormal { ", abnormally" } else { "" }
+                ));
+            }
+            continue;
+        }
+        if !images.is_child(&exit.image) {
+            continue;
+        }
+        outposts += 1;
+        let killed = exit.exit_code
+            == Some(i32::from_ne_bytes(
+                verbatim_process::KILLED_EXIT_CODE.to_ne_bytes(),
+            ));
+        if killed {
+            problems.push(format!(
+                "{} process {} was killed: it did not exit within its time limit after the shutdown message",
+                exit.image, exit.pid
+            ));
+        } else if exit.exit_code != Some(0) || exit.abnormal {
+            problems.push(format!(
+                "{} process {} did not shut down cleanly: exit code {:?}{}",
+                exit.image,
+                exit.pid,
+                exit.exit_code,
+                if exit.abnormal {
+                    ", abnormally (a crash)"
+                } else {
+                    ""
+                }
+            ));
+        } else if verbatim_exited_at.is_none_or(|at| index > at) {
+            problems.push(format!(
+                "{} process {} was still running when Verbatim exited, and ended with its job",
+                exit.image, exit.pid
+            ));
+        }
+    }
+    if outposts == 0 {
+        problems.push(format!(
+            "none of Verbatim's own child processes exited: {exits:?}"
+        ));
+    }
+    problems
+}
+
+/// Asks the Verbatim `pid` on `control` to quit and reads the connection to
+/// its end. A quit has no reply: its one answer is the connection's end, as
+/// Verbatim exits, after every frame sent before it. The exit code, read
+/// after, is the report of how it went.
+fn quit(control: &mut ControlClient, pid: u32) -> io::Result<()> {
+    let id = control.send(Request::Quit)?;
+    loop {
+        match control.next_frame() {
+            Ok(frame @ (Frame::Reply { to, .. } | Frame::Error { to, .. })) if to == id => {
+                return Err(io::Error::other(format!(
+                    "Verbatim (pid {pid}) answered Quit, which only its end answers: {frame:?}"
+                )));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// Fails unless `control`'s Verbatim says it is ready.
 fn require_ready(control: &mut ControlClient) -> io::Result<()> {
     let status = ok_or_error(control.request(Request::Status)?)?;
@@ -4262,19 +4462,13 @@ fn verbatim_stderr_log_path(exe_dir: &Path) -> io::Result<String> {
         .ok_or_else(|| io::Error::other("stderr log path is not valid UTF-8"))
 }
 
-/// The packages whose binaries a scenario runs: Verbatim and its child
-/// processes, mockapp and the event recorder.
-pub const SUITE_BINARIES: [&str; 6] = [
-    "verbatim-app",
-    "verbatim-outpost",
-    "verbatim-listener",
-    "verbatim-synth-host",
-    "mockapp",
-    "verbatim-event-record",
-];
+/// The packages whose binaries a scenario runs whichever reader it
+/// launches: the synthesizer host, mockapp and the event recorder.
+pub const SHARED_PACKAGES: [&str; 3] = ["verbatim-synth-host", "mockapp", "verbatim-event-record"];
 
-/// Builds [`SUITE_BINARIES`] (debug profile, the default source build
-/// [`verbatim_exe_path`] resolves to) once per test process.
+/// Builds the reader's [`Images::packages`] and [`SHARED_PACKAGES`] (debug
+/// profile, the default source build [`verbatim_exe_path`] resolves to)
+/// once per test process.
 ///
 /// `cargo test -p verbatim-e2e` builds only this crate and its library
 /// dependencies, never Verbatim's executables, so without this a
@@ -4286,15 +4480,23 @@ pub const SUITE_BINARIES: [&str; 6] = [
 /// # Errors
 ///
 /// Returns an error if cargo cannot be launched or the build fails.
-fn build_default_source_binaries() -> io::Result<()> {
-    static OUTCOME: OnceLock<Result<(), String>> = OnceLock::new();
-    OUTCOME
+fn build_default_source_binaries(images: &Images) -> io::Result<()> {
+    static OLD_APP_BUILT: OnceLock<Result<(), String>> = OnceLock::new();
+    static REWRITE_BUILT: OnceLock<Result<(), String>> = OnceLock::new();
+    let outcome = if *images == REWRITE {
+        &REWRITE_BUILT
+    } else {
+        &OLD_APP_BUILT
+    };
+    outcome
         .get_or_init(|| {
             // Cargo sets CARGO for the processes it runs, tests included.
             use std::os::windows::process::CommandExt as _;
             let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-            let packages: Vec<&str> = SUITE_BINARIES
+            let packages: Vec<&str> = images
+                .packages
                 .iter()
+                .chain(&SHARED_PACKAGES)
                 .flat_map(|package| ["-p", package])
                 .collect();
             let status = std::process::Command::new(cargo)
@@ -4343,9 +4545,9 @@ fn build_default_source_binaries() -> io::Result<()> {
 ///
 /// Returns an error if a required source binary is missing, a copy fails,
 /// or Windows Terminal cannot be downloaded or unpacked.
-fn stage_binaries(source_dir: &Path) -> io::Result<PathBuf> {
+fn stage_binaries(source_dir: &Path, images: &Images) -> io::Result<PathBuf> {
     let stage_dir = stage_directory();
-    copy_into_stage(source_dir, &stage_dir)?;
+    copy_into_stage(source_dir, &stage_dir, images)?;
     crate::windows_terminal::prepare(&stage_dir)?;
     Ok(stage_dir)
 }
@@ -4358,15 +4560,13 @@ pub fn stage_directory() -> PathBuf {
     workspace_root().join("target").join("e2e-stage")
 }
 
-/// The executables a run needs side by side: the app finds the outpost, the
-/// listener and the synthesizer host next to itself, and a scenario reading
-/// scripted text launches `mockapp`, and one reading a Windows Forms or WPF
-/// window the program mockapp's build script compiles for it, from the
-/// run's directory ([`Scenario::run_directory`]).
-const STAGED_BINARIES: [&str; 8] = [
-    "verbatim.exe",
-    "verbatim-outpost.exe",
-    "verbatim-listener.exe",
+/// The executables a run needs beside the reader's own
+/// ([`Images::staged`]): the reader finds the synthesizer host next to
+/// itself, and a scenario reading scripted text launches `mockapp`, and
+/// one reading a Windows Forms or WPF window the program mockapp's build
+/// script compiles for it, from the run's directory
+/// ([`Scenario::run_directory`]).
+const SHARED_STAGED: [&str; 5] = [
     "verbatim-synth-host.exe",
     "mockapp.exe",
     "text_box_form.exe",
@@ -4384,9 +4584,9 @@ const STAGED_WHEN_PRESENT: [&str; 1] = ["verbatim-event-record.exe"];
 /// against temporary directories instead of the real workspace's
 /// `target/e2e-stage` (which [`stage_binaries`] hardwires as its
 /// destination).
-fn copy_into_stage(source_dir: &Path, stage_dir: &Path) -> io::Result<()> {
+fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::Result<()> {
     fs::create_dir_all(stage_dir)?;
-    for name in STAGED_BINARIES {
+    for name in images.staged() {
         let source = source_dir.join(name);
         if !source.is_file() {
             return Err(io::Error::other(format!(
@@ -6105,6 +6305,55 @@ mod tests {
 
     use super::*;
 
+    fn exit(pid: u32, image: &str, exit_code: i32) -> ProcessExit {
+        ProcessExit {
+            pid,
+            image: image.to_owned(),
+            exit_code: Some(exit_code),
+            abnormal: false,
+        }
+    }
+
+    /// The rewrite's clean exit passes: Core and its readers exit with code
+    /// 0 before the guardian. A Core that exits otherwise, as one ended by
+    /// its process does, is a problem, as one still running when the
+    /// guardian exited is.
+    #[test]
+    fn the_rewrites_core_and_readers_must_each_exit_cleanly_before_the_guardian() {
+        let clean = [
+            exit(2, "verbatim-outpost-rewrite.exe", 0),
+            exit(3, "verbatim-listener-rewrite.exe", 0),
+            exit(1, "verbatim-core-rewrite.exe", 0),
+            exit(9, "verbatim-guardian.exe", 0),
+            exit(4, "verbatim-synth-host.exe", 1),
+        ];
+        assert_eq!(
+            shut_down_problems(&clean, 9, &[], &REWRITE),
+            Vec::<String>::new()
+        );
+        let mut ended = clean.clone();
+        ended[2].exit_code = Some(1);
+        assert_eq!(
+            shut_down_problems(&ended, 9, &[], &REWRITE),
+            ["verbatim-core-rewrite.exe process 1 did not shut down cleanly: exit code Some(1)"]
+        );
+        let mut late = clean.clone();
+        late.swap(2, 3);
+        assert_eq!(
+            shut_down_problems(&late, 9, &[], &REWRITE),
+            [
+                "verbatim-core-rewrite.exe process 1 was still running when Verbatim exited, and ended with its job"
+            ]
+        );
+        // The old app's images are not the rewrite's.
+        assert_eq!(
+            shut_down_problems(&clean, 9, &[], &OLD_APP),
+            [format!(
+                "none of Verbatim's own child processes exited: {clean:?}"
+            )]
+        );
+    }
+
     fn notepad(owners: Vec<u32>) -> Launched {
         Launched {
             pid: 100,
@@ -6287,7 +6536,7 @@ mod tests {
             .expect("seed verbatim-listener.exe");
         fs::write(source_dir.join("verbatim-synth-host.exe"), b"host v1")
             .expect("seed verbatim-synth-host.exe");
-        for name in &STAGED_BINARIES[4..] {
+        for name in &SHARED_STAGED[1..] {
             fs::write(source_dir.join(name), name).expect("seed a harness program");
         }
         fs::create_dir_all(source_dir.join(ESPEAK_DATA).join("voices"))
@@ -6300,7 +6549,7 @@ mod tests {
         fs::create_dir_all(source_dir.join(SOUNDS)).expect("seed the sounds folder");
         fs::write(source_dir.join(SOUNDS).join("exit.wav"), b"sound").expect("seed a sound");
 
-        copy_into_stage(&source_dir, &stage_dir).expect("first copy");
+        copy_into_stage(&source_dir, &stage_dir, &OLD_APP).expect("first copy");
         assert_eq!(
             fs::read(stage_dir.join(SOUNDS).join("exit.wav")).expect("read the staged sound"),
             b"sound"
@@ -6332,7 +6581,8 @@ mod tests {
             b"stale, must be overwritten",
         )
         .expect("simulate an out-of-date staged copy");
-        copy_into_stage(&source_dir, &stage_dir).expect("second copy overwrites the mismatch");
+        copy_into_stage(&source_dir, &stage_dir, &OLD_APP)
+            .expect("second copy overwrites the mismatch");
         assert_eq!(
             fs::read(stage_dir.join("verbatim.exe")).expect("read staged verbatim.exe"),
             b"verbatim v1",
@@ -6349,7 +6599,7 @@ mod tests {
         // be staged together or the launched copy cannot find it.
         fs::write(source_dir.join("verbatim.exe"), b"verbatim").expect("seed verbatim.exe");
 
-        let error = copy_into_stage(&source_dir, &stage_dir)
+        let error = copy_into_stage(&source_dir, &stage_dir, &OLD_APP)
             .expect_err("a missing verbatim-outpost.exe must be an error, not a silent skip");
         assert!(error.to_string().contains("verbatim-outpost.exe"));
     }

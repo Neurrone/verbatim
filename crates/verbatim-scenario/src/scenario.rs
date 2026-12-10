@@ -23,10 +23,78 @@ pub struct Scenario {
     pub parity: Vec<String>,
     /// Why it cannot hold on GitHub's runner, with what would let it back.
     pub local_only: Option<String>,
+    /// Whether NVDA runs it for its reference speech.
+    pub reference: Reference,
+    /// Which reader it launches, until the old app is deleted.
+    pub reader: Reader,
+    /// Whether the reader starts before the body, or as its first step.
+    pub start: Start,
     /// Its fixtures, in the order they run.
     pub fixtures: Vec<Fixture>,
     /// Its steps, of which there is at least one.
     pub steps: Vec<Step>,
+    /// The fact of the reader's own run checked after the last step, if
+    /// any.
+    pub check: Option<Check>,
+}
+
+/// Whether NVDA runs a scenario for its reference speech.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reference {
+    /// It does: `reference nvda`, the default.
+    Nvda,
+    /// It does not, for this reason: `reference none <reason>`.
+    None(String),
+}
+
+/// Which reader a scenario launches, until the old app is deleted
+/// (`docs/design/live-focus.md`, step 7): one value per scenario, so no
+/// scenario runs on both unless a tool is asked to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reader {
+    /// The old app, `verbatim.exe`: the default.
+    OldApp,
+    /// The rewrite, started by its guardian: `reader rewrite`.
+    Rewrite,
+}
+
+/// When the reader starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// Before the body, as every run starts it: the default.
+    BeforeBody,
+    /// As the body's first step, `start-reader`, which `start body` asks
+    /// for.
+    InBody,
+}
+
+/// A fact of the reader's own run that is not speech, checked once the
+/// last step has ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// `check exit-code <code>`: the reader's process exited with this
+    /// code, which the check waits for.
+    ExitCode(i32),
+}
+
+impl Check {
+    fn parse(line: &str) -> Result<Self, String> {
+        match head(line) {
+            ("exit-code", code) => code
+                .parse()
+                .map(Self::ExitCode)
+                .map_err(|error| format!("{code:?} is no exit code: {error}")),
+            _ => Err(format!("{line:?} is no fact the runner checks")),
+        }
+    }
+}
+
+impl fmt::Display for Check {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ExitCode(code) => write!(formatter, "check exit-code {code}"),
+        }
+    }
 }
 
 /// Text a fixture shows.
@@ -126,6 +194,13 @@ impl Keys {
     pub fn count(&self) -> usize {
         self.0.split('+').count()
     }
+
+    /// Whether it is a reader gesture, with the reader's modifier, which
+    /// the reader's hook takes so that no application receives it.
+    #[must_use]
+    pub fn is_gesture(&self) -> bool {
+        self.0.split('+').any(|key| key == "verbatim")
+    }
 }
 
 /// One thing a step does.
@@ -143,6 +218,11 @@ pub enum Action {
     Front(&'static str),
     /// `close`: closes the application in front.
     Close,
+    /// `start-reader`: starts the reader, as a run's start does, in a
+    /// `start body` scenario.
+    StartReader,
+    /// `quit-reader`: quits the reader through its control plane.
+    QuitReader,
 }
 
 impl Action {
@@ -169,6 +249,8 @@ impl Action {
                 .map(Self::Front)
                 .ok_or_else(|| format!("no fixture opens {rest:?}")),
             "close" if rest.is_empty() => Ok(Self::Close),
+            "start-reader" if rest.is_empty() => Ok(Self::StartReader),
+            "quit-reader" if rest.is_empty() => Ok(Self::QuitReader),
             _ => Err(format!("{line:?} is no step")),
         }
     }
@@ -182,6 +264,8 @@ impl Action {
             Self::Type(_) => "type",
             Self::Front(_) => "front",
             Self::Close => "close",
+            Self::StartReader => "start-reader",
+            Self::QuitReader => "quit-reader",
         }
     }
 }
@@ -196,7 +280,7 @@ impl fmt::Display for Action {
             Self::Hold(keys, times) => write!(formatter, " {} {times}", keys.0),
             Self::Type(typed) => write!(formatter, " {}", text::write(typed)),
             Self::Front(fixture) => write!(formatter, " {fixture}"),
-            Self::Close => Ok(()),
+            Self::Close | Self::StartReader | Self::QuitReader => Ok(()),
         }
     }
 }
@@ -213,8 +297,12 @@ pub enum Evidence {
     /// blank.
     LastLine(String),
     /// `handled`: the agent can read nothing of what changes, so the
-    /// reader's report that it handled the step's input.
+    /// reader's report that it handled the step's input; after
+    /// `start-reader`, which sends no input, its readiness and its idle
+    /// report.
     Handled,
+    /// `exit`: the reader's process has exited.
+    Exit,
 }
 
 impl Evidence {
@@ -230,6 +318,7 @@ impl Evidence {
             "focus" => text::read(rest).map(Self::Focus),
             "last-line" => text::read(rest).map(Self::LastLine),
             "handled" if rest.is_empty() => Ok(Self::Handled),
+            "exit" if rest.is_empty() => Ok(Self::Exit),
             _ => Err(format!("{line:?} is no evidence")),
         }
     }
@@ -242,6 +331,7 @@ impl Evidence {
             Self::Focus(_) => "focus",
             Self::LastLine(_) => "last-line",
             Self::Handled => "handled",
+            Self::Exit => "exit",
         }
     }
 }
@@ -254,7 +344,7 @@ impl fmt::Display for Evidence {
             Self::Focus(text) | Self::LastLine(text) => {
                 write!(formatter, "{kind} {}", text::write(text))
             }
-            Self::Handled => formatter.write_str(kind),
+            Self::Handled | Self::Exit => formatter.write_str(kind),
         }
     }
 }
@@ -317,8 +407,12 @@ impl Scenario {
             name: name.to_owned(),
             parity: Vec::new(),
             local_only: None,
+            reference: Reference::Nvda,
+            reader: Reader::OldApp,
+            start: Start::BeforeBody,
             fixtures: Vec::new(),
             steps: Vec::new(),
+            check: None,
         };
         let mut lines = (1..)
             .zip(text.lines().map(str::trim_end))
@@ -328,6 +422,13 @@ impl Scenario {
             scenario.header(line).map_err(at(number))?;
         }
         while let Some((number, line)) = lines.next() {
+            if let ("check", fact) = head(line) {
+                scenario.check = Some(Check::parse(fact).map_err(at(number))?);
+                if let Some((number, _)) = lines.next() {
+                    return Err(at(number)("nothing comes after the check".to_owned()));
+                }
+                break;
+            }
             let parse = |line| Action::parse(line, &scenario.fixtures);
             let action = parse(line).map_err(at(number))?;
             let mut then = Vec::new();
@@ -357,7 +458,61 @@ impl Scenario {
         }
         scenario.closes_no_notepad()?;
         scenario.focuses_no_item_by_front()?;
+        scenario.starts_and_quits_in_its_place()?;
         Ok(scenario)
+    }
+
+    /// Refuses the reader's own verbs and evidence out of their place: a
+    /// `start body` scenario's first step, and its only, is `start-reader`,
+    /// which sends no input and so ends `until handled` alone; `quit-reader`
+    /// is only in such a scenario, which opens no fixture, since the run
+    /// opens fixtures once the reader has started, and has no NVDA run;
+    /// and `until exit` ends only the last step.
+    fn starts_and_quits_in_its_place(&self) -> Result<(), String> {
+        if self.start == Start::InBody && !self.fixtures.is_empty() {
+            return Err(
+                "a start body scenario opens no fixture, which would open after the reader's start"
+                    .to_owned(),
+            );
+        }
+        if self.start == Start::InBody && self.reference == Reference::Nvda {
+            return Err("NVDA's run starts NVDA before the body, so a start body scenario says reference none".to_owned());
+        }
+        let last = self.steps.len();
+        for (index, step) in self.steps.iter().enumerate() {
+            let first = index == 0;
+            for (place, action) in step.actions().enumerate() {
+                let starts = self.start == Start::InBody && first && place == 0;
+                if (*action == Action::StartReader) != starts {
+                    let why = if starts {
+                        "a start body scenario's first step is start-reader"
+                    } else {
+                        "start-reader comes only first, in a start body scenario"
+                    };
+                    return Err(format!("{}: {why}", step.heading()));
+                }
+                if *action == Action::QuitReader && self.start != Start::InBody {
+                    return Err(format!(
+                        "{}: quit-reader comes only in a start body scenario",
+                        step.heading()
+                    ));
+                }
+            }
+            let starting = step.action == Action::StartReader;
+            if starting && (step.until != Evidence::Handled || !step.then.is_empty()) {
+                return Err(format!(
+                    "{}: start-reader sends no input, so it ends until handled alone",
+                    step.heading()
+                ));
+            }
+            if step.until == Evidence::Exit && index.saturating_add(1) != last {
+                return Err(format!(
+                    "{}: only the last step ends until exit",
+                    step.heading()
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Refuses a step that closes Notepad, which can have tabs from its last
@@ -376,7 +531,11 @@ impl Scenario {
                         ));
                     }
                     Action::Close => front = None,
-                    Action::Press(_) | Action::Hold(..) | Action::Type(_) => {}
+                    Action::Press(_)
+                    | Action::Hold(..)
+                    | Action::Type(_)
+                    | Action::StartReader
+                    | Action::QuitReader => {}
                 }
             }
         }
@@ -412,6 +571,25 @@ impl Scenario {
             "parity" => self.parity.push(rest.to_owned()),
             "local-only" if self.local_only.is_none() => self.local_only = Some(rest.to_owned()),
             "local-only" => return Err("this field comes once".to_owned()),
+            "reference" if self.reference != Reference::Nvda => {
+                return Err("this field comes once".to_owned());
+            }
+            "reference" => match head(rest) {
+                ("nvda", "") => {}
+                ("none", reason) if !reason.is_empty() => {
+                    self.reference = Reference::None(reason.to_owned());
+                }
+                _ => return Err(format!("{rest:?} is not nvda or none with a reason")),
+            },
+            "reader" if self.reader != Reader::OldApp => {
+                return Err("this field comes once".to_owned());
+            }
+            "reader" if rest == "rewrite" => self.reader = Reader::Rewrite,
+            "reader" => return Err(format!("{rest:?} is no reader but rewrite")),
+            "start" if rest == "body" && self.start == Start::BeforeBody => {
+                self.start = Start::InBody;
+            }
+            "start" => return Err(format!("start {rest:?} is not start body, once")),
             "fixture" => {
                 let fixture = Fixture::parse(rest)?;
                 if self.fixtures.iter().any(|old| old.name() == fixture.name()) {
@@ -514,6 +692,8 @@ hold tab 3
             (keys[0].pressed().as_str(), keys[0].count()),
             ("insert+t", 2)
         );
+        assert!(keys[0].is_gesture());
+        assert!(!Keys::parse("control+v").unwrap().is_gesture());
         assert_eq!(
             scenario.steps[2].then,
             [Action::Front("text-box"), Action::Close]
@@ -525,6 +705,109 @@ hold tab 3
         );
     }
 
+    const MENU: &str = "reference none Verbatim's own menu
+reader rewrite
+start body
+
+body
+start-reader
+  until handled
+press verbatim+v
+  until handled
+quit-reader
+  until exit
+check exit-code 0
+";
+
+    #[test]
+    fn a_scenario_of_the_readers_start_and_exit_holds_its_fields_verbs_and_check() {
+        let scenario = Scenario::parse("menu", MENU).expect("parses");
+        assert_eq!(
+            scenario.reference,
+            Reference::None("Verbatim's own menu".to_owned())
+        );
+        assert_eq!(scenario.reader, Reader::Rewrite);
+        assert_eq!(scenario.start, Start::InBody);
+        assert_eq!(scenario.steps[0].action, Action::StartReader);
+        assert_eq!(scenario.steps[2].action, Action::QuitReader);
+        assert_eq!(scenario.steps[2].until, Evidence::Exit);
+        assert_eq!(scenario.check, Some(Check::ExitCode(0)));
+        let plain = Scenario::parse("plain", "body\npress a\n  until handled").expect("parses");
+        assert_eq!(
+            (plain.reference, plain.reader, plain.start, plain.check),
+            (Reference::Nvda, Reader::OldApp, Start::BeforeBody, None)
+        );
+    }
+
+    #[test]
+    fn the_readers_own_verbs_are_refused_out_of_their_place() {
+        let refused = [
+            (
+                "reader old\nbody\npress a\n  until handled",
+                "line 1: \"old\" is no reader but rewrite",
+            ),
+            (
+                "reader rewrite\nreader rewrite",
+                "line 2: this field comes once",
+            ),
+            (
+                "reference none",
+                "line 1: \"none\" is not nvda or none with a reason",
+            ),
+            (
+                "reference maybe",
+                "line 1: \"maybe\" is not nvda or none with a reason",
+            ),
+            (
+                "start later",
+                "line 1: start \"later\" is not start body, once",
+            ),
+            (
+                "body\nstart-reader\n  until handled",
+                "step 1: start-reader: start-reader comes only first, in a start body scenario",
+            ),
+            (
+                "reference none r\nstart body\nbody\npress a\n  until handled",
+                "step 1: press a: a start body scenario's first step is start-reader",
+            ),
+            (
+                "reference none r\nstart body\nbody\nstart-reader\n  until handled\nstart-reader\n  until handled",
+                "step 2: start-reader: start-reader comes only first, in a start body scenario",
+            ),
+            (
+                "reference none r\nstart body\nfixture windows-terminal\nbody\nstart-reader\n  until handled",
+                "a start body scenario opens no fixture, which would open after the reader's start",
+            ),
+            (
+                "start body\nbody\nstart-reader\n  until handled",
+                "NVDA's run starts NVDA before the body, so a start body scenario says reference none",
+            ),
+            (
+                "body\nquit-reader\n  until exit",
+                "step 1: quit-reader: quit-reader comes only in a start body scenario",
+            ),
+            (
+                "reference none r\nstart body\nbody\nstart-reader\n  until focus a",
+                "step 1: start-reader: start-reader sends no input, so it ends until handled alone",
+            ),
+            (
+                "body\npress a\n  until exit\npress b\n  until handled",
+                "step 1: press a: only the last step ends until exit",
+            ),
+            (
+                "body\npress a\n  until handled\ncheck toggled a",
+                "line 4: \"toggled a\" is no fact the runner checks",
+            ),
+            (
+                "body\npress a\n  until handled\ncheck exit-code 0\npress b",
+                "line 5: nothing comes after the check",
+            ),
+        ];
+        for (text, error) in refused {
+            assert_eq!(Scenario::parse("x", text), Err(error.to_owned()), "{text}");
+        }
+    }
+
     #[test]
     fn every_evidence_reads_back_as_it_is_written() {
         for line in [
@@ -532,6 +815,7 @@ hold tab 3
             "focus Items View",
             "last-line ready> echo a",
             "handled",
+            "exit",
         ] {
             let evidence = Evidence::parse(line).expect("parses");
             assert_eq!(evidence.to_string(), line);

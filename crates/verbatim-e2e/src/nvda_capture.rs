@@ -158,7 +158,7 @@ impl Log {
             Action::Press(keys) => keys.iter().map(Keys::count).sum(),
             Action::Hold(_, times) => *times as usize,
             Action::Type(text) => text.chars().count(),
-            Action::Front(_) | Action::Close => 0,
+            Action::Front(_) | Action::Close | Action::StartReader | Action::QuitReader => 0,
         });
         // Only for some objects does a typed character come from NVDA's hook;
         // for others its helper in the application sends it
@@ -167,7 +167,12 @@ impl Log {
         let input = pressed.len() >= wanted.sum()
             && step.actions().all(|action| match action {
                 Action::Type(text) => typed.contains(text),
-                Action::Press(_) | Action::Hold(..) | Action::Front(_) | Action::Close => true,
+                Action::Press(_)
+                | Action::Hold(..)
+                | Action::Front(_)
+                | Action::Close
+                | Action::StartReader
+                | Action::QuitReader => true,
             });
         let event = match &step.until {
             // `eventHandler.executeEvent` runs each focus event, and its
@@ -200,7 +205,9 @@ impl Log {
             // terminal's text is read by a thread whose speech comes later
             // (`NVDAObjects/behaviors.py`, `LiveText._monitor`), which the
             // settle time covers.
-            Evidence::Caret(_) | Evidence::LastLine(_) | Evidence::Handled => true,
+            // NVDA runs no `start body` scenario, the only kind that ends
+            // `until exit` (`Scenario::parse`).
+            Evidence::Caret(_) | Evidence::LastLine(_) | Evidence::Handled | Evidence::Exit => true,
         };
         input && event
     }

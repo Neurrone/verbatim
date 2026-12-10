@@ -16,7 +16,7 @@ use std::time::Duration;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::instance;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::{Scenario as File, Step};
+use verbatim_scenario::scenario::{Reference, Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both, Steps};
 use verbatim_world::format::{Line as WorldLine, Reader, ReaderEvent, StepEnd, WorldTime};
 
@@ -228,12 +228,18 @@ fn reader(clock: Clock, event: ReaderEvent) -> io::Result<WorldLine> {
 ///
 /// Returns an error when the run made no recording that may be kept.
 pub fn record(found: &'static Found, run: &str) -> io::Result<()> {
+    if let Reference::None(why) = &found.scenario.reference {
+        return Err(io::Error::other(format!(
+            "NVDA runs no reference none scenario: {why}"
+        )));
+    }
     let dir = artifacts_of(&found.scenario.name, run);
     if dir.exists() {
         fs::remove_dir_all(&dir)?;
     }
     fs::create_dir_all(&dir)?;
-    let mut scenario = Scenario::recording_with(scenario_file::document(found)?)?;
+    let mut scenario =
+        Scenario::recording_with(scenario_file::document(found)?, found.scenario.reader)?;
     let recorded = recorded(found, &mut scenario, run, &dir);
     // Whatever happened, what shows why is kept and the desktop is cleared.
     let mut problems = scenario.clean_up();

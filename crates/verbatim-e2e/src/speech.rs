@@ -1883,6 +1883,42 @@ impl SpeechCollector {
         }
     }
 
+    /// Once the reader has exited at a scenario file's step, which holds
+    /// all it heard to its snapshot: every utterance collected or not yet
+    /// matched, up to the speech connection's end, waiting at most the step
+    /// timeout, each counted as matched.
+    ///
+    /// # Errors
+    ///
+    /// Returns the problem when the connection does not end in time.
+    pub(crate) fn take_to_the_end(&mut self) -> Result<Vec<Heard>, String> {
+        self.refuse_in_compare_mode("take_to_the_end");
+        let deadline = Instant::now() + self.step_timeout;
+        loop {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            match self.frames.recv_timeout(wait) {
+                Ok(Ok(frame)) => {
+                    let _ = self.take(Ok(frame));
+                }
+                Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(format!(
+                        "the speech connection did not end within {:?} after the reader exited",
+                        self.step_timeout
+                    ));
+                }
+            }
+        }
+        self.ended = true;
+        self.pauses.clear();
+        let mut taken = std::mem::take(&mut self.collected);
+        taken.extend(self.pending.drain(..).map(|utterance| Heard {
+            text: utterance.text,
+            utterance: utterance.utterance,
+        }));
+        Ok(taken)
+    }
+
     /// One row per utterance heard so far that carries the time of the
     /// event behind it, in the order they were queued: the latency report
     /// a run's artifacts keep. An utterance's time to audio includes any
