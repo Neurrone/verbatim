@@ -1887,6 +1887,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-test-temp",
+ "verbatim-win32",
  "windows",
  "windows-core",
  "workspace-hack",
@@ -2378,6 +2379,19 @@ dependencies = [
  "verbatim-uia-rops",
  "verbatim-win32",
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-recorder"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tracing",
+ "verbatim-process",
+ "verbatim-recording",
+ "verbatim-test-temp",
+ "verbatim-win32",
  "workspace-hack",
 ]
 

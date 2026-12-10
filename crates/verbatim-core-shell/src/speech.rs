@@ -57,7 +57,8 @@ pub struct SpeechStart {
     host: PathBuf,
     /// Where speech is played.
     audio: Audio,
-    /// The file that records what is played, if any.
+    /// The sound file that records what is played, at a run recording's
+    /// `video` level.
     record: Option<PathBuf>,
 }
 
@@ -75,8 +76,8 @@ impl SpeechStart {
     /// themes and the shared sounds in `folder`, as the settings file is. A
     /// theme that cannot be loaded is logged, and the built-in default
     /// theme is used in its place, so speech never depends on a theme
-    /// file. It plays on `audio`, and records to `record`, as the harness
-    /// asks.
+    /// file. It plays on `audio`, and records to `record` at a recording's
+    /// `video` level.
     #[must_use]
     pub fn new(
         settings: &Settings,
@@ -182,11 +183,12 @@ impl Speech {
                 MixerBuilder::silent()
             }
         };
-        // Records everything played, as heard, for the harness's videos; a
-        // file that cannot be made is logged, and the harness notices the
-        // missing recording.
+        // Records everything played, as heard, for the recording's video
+        // (`docs/design/recording.md`, section 7.5), its start read on the
+        // run's clock as the device first opens; a file that cannot be made
+        // is logged, and the join names the missing sound.
         if let Some(path) = record {
-            match WavRecorder::create(&path) {
+            match WavRecorder::stamped(&path, verbatim_process::clock::now_us) {
                 Ok(recorder) => mixer.tap(Box::new(recorder)),
                 Err(error) => tracing::warn!(%error, ?path, "the audio cannot be recorded"),
             }

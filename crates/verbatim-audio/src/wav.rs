@@ -5,9 +5,16 @@
 //! nothing, so the recorder fills the gaps with silence from the clock: a
 //! block of frames that has just finished playing is placed so that it
 //! ends at the time it was received. The file then runs in step with real
-//! time from the moment the recorder was created, which is written beside
-//! it (`<file>.start`, Unix time in milliseconds) so the recording can be
-//! lined up with a screen capture made by another program.
+//! time from the moment its clock started. A recorder made with
+//! [`WavRecorder::create`] starts its clock as it is made and writes the
+//! start beside the file (`<file>.start`, Unix time in milliseconds), for
+//! the old app's harness to line it up with a screen capture made by
+//! another program. One made with [`WavRecorder::stamped`], a run
+//! recording's at the `video` level (`docs/design/recording.md`, section
+//! 7.5), starts its clock as the device first opens, reading the run's
+//! clock at the same moment, and creates the file then, holding that
+//! reading in a chunk of its own, `vbst`, between `fmt ` and `data`, so the
+//! file names its own start.
 //!
 //! The header is brought up to date after every write, so the file is
 //! valid even when Verbatim is ended without warning, as the end-to-end
@@ -46,7 +53,8 @@ const SLACK_MS: u64 = 20;
 
 /// Writes played audio to a WAV file, in step with real time.
 pub struct WavRecorder {
-    /// Hands the writer thread its ends of the rings once the device opens.
+    /// Hands the writer thread its ends of the rings, and the device's
+    /// format, once the device opens.
     start: Option<Sender<Rings>>,
     /// The tap's ends of the rings, once the device has opened.
     rings: Option<(Producer<f32>, Producer<Block>)>,
@@ -62,11 +70,42 @@ struct Block {
     played_at: Instant,
 }
 
-/// The writer thread's ends of the rings, and the event the tap sets.
+/// The writer thread's ends of the rings, the event the tap sets, and the
+/// device's format as it first opened.
 struct Rings {
     samples: Consumer<f32>,
     blocks: Consumer<Block>,
     wake: Arc<dyn Signal>,
+    format: DeviceFormat,
+}
+
+/// The writer before the device opens.
+enum Waiting {
+    /// A file made with its clock started, its start written beside it.
+    Made(Writer),
+    /// A file to be made as the device opens, its start read then from
+    /// `clock`, in microseconds.
+    Stamped { path: PathBuf, clock: fn() -> u64 },
+}
+
+/// The file's header.
+#[derive(Clone, Copy)]
+enum Layout {
+    /// `RIFF`, `fmt ` and `data`: 44 bytes.
+    Plain,
+    /// With `vbst` holding the start, in microseconds on the run's clock,
+    /// before `data`: 60 bytes.
+    Stamped(u64),
+}
+
+impl Layout {
+    /// The header's length.
+    fn header(self) -> u64 {
+        match self {
+            Self::Plain => 44,
+            Self::Stamped(_) => 60,
+        }
+    }
 }
 
 /// The writing thread's state.
@@ -76,6 +115,8 @@ struct Writer {
     started: Instant,
     /// The format of the file, set by the first audio.
     format: Option<DeviceFormat>,
+    /// Its header.
+    layout: Layout,
     /// Frames written so far, silence included.
     frames: u64,
     failed: bool,
@@ -89,13 +130,31 @@ impl WavRecorder {
     ///
     /// Returns the error creating either file.
     pub fn create(path: &Path) -> io::Result<Self> {
-        let mut writer = Writer::create(path)?;
+        Self::waiting(Waiting::Made(Writer::create(path)?))
+    }
+
+    /// A recorder that creates `path` as the device first opens, holding
+    /// `clock`'s reading then, in microseconds, as its start in a `vbst`
+    /// chunk; its clock starts at that reading. A file that cannot be
+    /// created is logged by the writer, and no audio is recorded.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error starting the writer thread.
+    pub fn stamped(path: &Path, clock: fn() -> u64) -> io::Result<Self> {
+        Self::waiting(Waiting::Stamped {
+            path: path.to_owned(),
+            clock,
+        })
+    }
+
+    fn waiting(waiting: Waiting) -> io::Result<Self> {
         let (start, started) = mpsc::channel::<Rings>();
         let dropped = Arc::new(AtomicU64::new(0));
         let counted = Arc::clone(&dropped);
         thread::Builder::new()
             .name("verbatim-wav-recorder".to_owned())
-            .spawn(move || write_blocks(&mut writer, &started, &counted))?;
+            .spawn(move || write_blocks(waiting, &started, &counted))?;
         Ok(Self {
             start: Some(start),
             rings: None,
@@ -108,15 +167,27 @@ impl WavRecorder {
 /// The writer thread: once the device has opened, writes each block the
 /// tap pushes, woken by the tap, until the tap has gone and every block is
 /// written; logs the count of blocks dropped whenever it grows.
-fn write_blocks(writer: &mut Writer, started: &Receiver<Rings>, dropped: &AtomicU64) {
+fn write_blocks(waiting: Waiting, started: &Receiver<Rings>, dropped: &AtomicU64) {
     let Ok(Rings {
         mut samples,
         mut blocks,
         wake,
+        format,
     }) = started.recv()
     else {
         return;
     };
+    let mut writer = match waiting {
+        Waiting::Made(writer) => writer,
+        Waiting::Stamped { path, clock } => match Writer::stamped(&path, clock, format) {
+            Ok(writer) => writer,
+            Err(error) => {
+                warn!(target: "verbatim::audio", path = %path.display(), %error, "the sound file cannot be made; no audio is recorded");
+                return;
+            }
+        },
+    };
+    let writer = &mut writer;
     let mut logged = 0;
     loop {
         while let Ok(block) = blocks.pop() {
@@ -167,9 +238,29 @@ impl Writer {
             file,
             started,
             format: None,
+            layout: Layout::Plain,
             frames: 0,
             failed: false,
         })
+    }
+
+    /// Reads `clock` and starts the recording's clock together, then
+    /// creates `path` with a valid header holding that reading, for
+    /// audio in `format`.
+    fn stamped(path: &Path, clock: fn() -> u64, format: DeviceFormat) -> io::Result<Self> {
+        let at = clock();
+        let started = Instant::now();
+        let mut writer = Self {
+            path: path.to_path_buf(),
+            file: File::create_new(path)?,
+            started,
+            format: Some(format),
+            layout: Layout::Stamped(at),
+            frames: 0,
+            failed: false,
+        };
+        writer.write_header(format)?;
+        Ok(writer)
     }
 
     fn write(
@@ -210,15 +301,17 @@ impl Writer {
         self.write_header(format)
     }
 
-    /// Writes the 44-byte header for the data written so far.
+    /// Writes the header for the data written so far.
     fn write_header(&mut self, format: DeviceFormat) -> io::Result<()> {
-        let data_bytes =
-            u32::try_from(self.file.seek(SeekFrom::End(0))?.saturating_sub(44)).unwrap_or(u32::MAX);
+        let length = self.layout.header();
+        let end = self.file.seek(SeekFrom::End(0))?.max(length);
+        let data_bytes = u32::try_from(end.saturating_sub(length)).unwrap_or(u32::MAX);
+        let riff = u32::try_from(length.saturating_sub(8)).unwrap_or(u32::MAX);
         let channels = format.channels.get();
         let block_align = channels.saturating_mul(2);
-        let mut header = Vec::with_capacity(44);
+        let mut header = Vec::with_capacity(60);
         header.extend_from_slice(b"RIFF");
-        header.extend_from_slice(&(data_bytes.saturating_add(36)).to_le_bytes());
+        header.extend_from_slice(&(data_bytes.saturating_add(riff)).to_le_bytes());
         header.extend_from_slice(b"WAVEfmt ");
         header.extend_from_slice(&16u32.to_le_bytes());
         header.extend_from_slice(&1u16.to_le_bytes());
@@ -233,6 +326,14 @@ impl Writer {
         );
         header.extend_from_slice(&block_align.to_le_bytes());
         header.extend_from_slice(&16u16.to_le_bytes());
+        match self.layout {
+            Layout::Plain => {}
+            Layout::Stamped(at) => {
+                header.extend_from_slice(b"vbst");
+                header.extend_from_slice(&8u32.to_le_bytes());
+                header.extend_from_slice(&at.to_le_bytes());
+            }
+        }
         header.extend_from_slice(b"data");
         header.extend_from_slice(&data_bytes.to_le_bytes());
         self.file.seek(SeekFrom::Start(0))?;
@@ -258,6 +359,7 @@ impl AudioTap for WavRecorder {
                 samples,
                 blocks,
                 wake: Arc::clone(wake),
+                format,
             })
             .is_ok()
         {
@@ -383,5 +485,49 @@ mod tests {
             (before..=after).contains(&start),
             "{start} was written, not a time between {before} and {after}"
         );
+    }
+
+    /// A stamped file is valid from its creation, with its start in `vbst`
+    /// before `data`, and its sizes grow with the audio; nothing is
+    /// written beside it.
+    #[test]
+    fn a_stamped_file_holds_its_start_before_its_audio() {
+        let dir = verbatim_test_temp::TempFolder::new("audio-wav-stamped");
+        let path = dir.join("speech.wav");
+        let format = DeviceFormat {
+            sample_rate: std::num::NonZeroU32::new(1_000).unwrap(),
+            channels: std::num::NonZeroU16::new(1).unwrap(),
+            buffer_frames: std::num::NonZeroU32::new(10).unwrap(),
+        };
+        let mut writer = Writer::stamped(&path, || 0x0102_0304_0506_0708, format).unwrap();
+        let header = |data: u32| {
+            let mut expected = Vec::new();
+            expected.extend_from_slice(b"RIFF");
+            expected.extend_from_slice(&(52 + data).to_le_bytes());
+            expected.extend_from_slice(b"WAVEfmt ");
+            expected.extend_from_slice(&16u32.to_le_bytes());
+            expected.extend_from_slice(&1u16.to_le_bytes());
+            expected.extend_from_slice(&1u16.to_le_bytes());
+            expected.extend_from_slice(&1_000u32.to_le_bytes());
+            expected.extend_from_slice(&2_000u32.to_le_bytes());
+            expected.extend_from_slice(&2u16.to_le_bytes());
+            expected.extend_from_slice(&16u16.to_le_bytes());
+            expected.extend_from_slice(b"vbst");
+            expected.extend_from_slice(&8u32.to_le_bytes());
+            expected.extend_from_slice(&0x0102_0304_0506_0708_u64.to_le_bytes());
+            expected.extend_from_slice(b"data");
+            expected.extend_from_slice(&data.to_le_bytes());
+            expected
+        };
+        assert_eq!(std::fs::read(&path).unwrap(), header(0));
+        let started = writer.started;
+        writer.played(&[0.5; 10], format, started + std::time::Duration::from_millis(10));
+        drop(writer);
+        let mut expected = header(20);
+        for _ in 0..10 {
+            expected.extend_from_slice(&16_383i16.to_le_bytes());
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
+        assert!(!dir.join("speech.wav.start").exists());
     }
 }

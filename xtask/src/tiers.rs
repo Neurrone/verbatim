@@ -120,6 +120,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // reach both roles' logic crates for their executables while
             // neither reaches it (Dickson, 2026-12-06).
             "verbatim-reader-windows",
+            // The recording process: a run recording's folder, its video,
+            // finalizing and sealing (`docs/design/recording.md` 7.3).
+            "verbatim-recorder",
             "verbatim-supervisor",
             "verbatim-synth-capture",
             "verbatim-synth-espeak",

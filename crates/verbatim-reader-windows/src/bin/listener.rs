@@ -30,6 +30,7 @@ use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromListener, Time, ToListener};
 use verbatim_process::arguments::rewrite::ListenerLine;
+use verbatim_recording::ids::ReaderRole;
 use verbatim_process::link::decode;
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
@@ -126,7 +127,11 @@ fn main() {
             shell::start_failed();
         }
     };
-    let (listener, start) = Listener::new(line.ignored.into_iter().collect());
+    let (listener, start) = Listener::new(line.ignored.iter().copied().collect());
     let root = ListenerRoot { listener, start };
-    shell::run_listener(root, pipes, || CallsOnly)
+    let log = shell::ReaderLog {
+        role: ReaderRole::Listener,
+        recording: line.recording,
+    };
+    shell::run_listener(root, pipes, &log, || CallsOnly)
 }

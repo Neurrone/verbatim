@@ -151,6 +151,7 @@ fn main() -> ExitCode {
             "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
         );
     }
+    start_recorder(&arguments.recording);
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
     // above it, so the two never meet in a speech frame.
     TraceId::namespace(std::process::id());
@@ -224,7 +225,7 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let record = harness::record_audio(std::env::var_os(harness::RECORD_AUDIO));
+    let record = sound_file(&arguments.recording);
     let ready = ReadyEvent::parse(std::env::var_os(harness::READY_EVENT));
     verbatim_core_shell::locale::load(verbatim_i18n::loader(), &folder, settings.locale.as_deref());
     let speech = SpeechStart::new(&settings, &folder, (audio, record));
@@ -363,6 +364,55 @@ impl Arguments {
             }
         }
         Ok(parsed)
+    }
+}
+
+/// Starts Core's recorder when its generation records, after its log's
+/// writer and before any other thread (`docs/design/recording.md`, section
+/// 3.10).
+fn start_recorder(recording: &CoreRecording) {
+    let CoreRecording::On {
+        folder, generation, ..
+    } = recording
+    else {
+        return;
+    };
+    let Some(pid) = std::num::NonZeroU32::new(std::process::id()) else {
+        tracing::error!(target: verbatim_model::DEFECT_TARGET, "Core's process id reads as 0; it runs unrecorded");
+        return;
+    };
+    verbatim_process::recording::start::start(
+        folder,
+        verbatim_recording::ids::LogId::Core {
+            pid,
+            generation: *generation,
+        },
+        verbatim_process::recording::start::Build {
+            commit: env!("VERBATIM_COMMIT"),
+            profile: verbatim_process::recording::start::Build::profile(),
+        },
+        verbatim_process::recording::start::Starting {
+            role: "core main",
+            apartment: verbatim_recording::line::Apartment::None,
+        },
+    );
+}
+
+/// The sound file the speech side's tap writes when the generation
+/// records at the `video` level, `speech-core-<pid>-<generation>.wav` in
+/// the recording's folder; none at any other level, where no tap runs
+/// (`docs/design/recording.md`, section 3.6).
+fn sound_file(recording: &CoreRecording) -> Option<PathBuf> {
+    match recording {
+        CoreRecording::On {
+            folder,
+            generation,
+            recorded,
+        } if recorded.taps_sound() => Some(folder.join(format!(
+            "speech-core-{}-{generation}.wav",
+            std::process::id()
+        ))),
+        CoreRecording::On { .. } | CoreRecording::Off => None,
     }
 }
 

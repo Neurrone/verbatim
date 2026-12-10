@@ -3,7 +3,6 @@
 //! "The control plane").
 
 use std::ffi::OsString;
-use std::path::PathBuf;
 
 /// The manual-reset event the harness made before the launch, which Core
 /// sets once it is ready.
@@ -12,9 +11,6 @@ pub const READY_EVENT: &str = "VERBATIM_READY_EVENT";
 /// `null` plays speech through a silent device, in real time, with the
 /// capture synthesizer registered.
 pub const TEST_AUDIO: &str = "VERBATIM_TEST_AUDIO";
-
-/// A `.wav` file that records everything Verbatim plays, as heard.
-pub const RECORD_AUDIO: &str = "VERBATIM_RECORD_AUDIO";
 
 /// The event to set at readiness.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,13 +83,6 @@ impl Audio {
             )),
         }
     }
-}
-
-/// Parses [`RECORD_AUDIO`]: the file to record to, or none when unset or
-/// empty.
-#[must_use]
-pub fn record_audio(value: Option<OsString>) -> Option<PathBuf> {
-    value.filter(|path| !path.is_empty()).map(PathBuf::from)
 }
 
 /// The control pipe Core serves, in place of
@@ -250,9 +239,8 @@ impl Fault {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::path::PathBuf;
 
-    use super::{Audio, ReadyEvent, record_audio};
+    use super::{Audio, ReadyEvent};
 
     #[test]
     fn the_ready_event_is_named_only_by_a_value() {
@@ -274,16 +262,6 @@ mod tests {
         assert_eq!(
             Audio::parse(Some("quiet".into())),
             Err("VERBATIM_TEST_AUDIO is \"quiet\"; only \"null\" is understood".to_owned())
-        );
-    }
-
-    #[test]
-    fn the_recording_is_a_file_only_when_named() {
-        assert_eq!(record_audio(None), None);
-        assert_eq!(record_audio(Some(OsString::new())), None);
-        assert_eq!(
-            record_audio(Some("run.wav".into())),
-            Some(PathBuf::from("run.wav"))
         );
     }
 }

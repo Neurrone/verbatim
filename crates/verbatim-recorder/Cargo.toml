@@ -1,0 +1,25 @@
+[package]
+name = "verbatim-recorder"
+description = "The recording process: holds a run recording's folder, copies the screen into ffmpeg at the video level, and finalizes, seals and joins the recording once the guardian ends"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "verbatim-recorder"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+tracing.workspace = true
+verbatim-process.workspace = true
+verbatim-recording.workspace = true
+verbatim-win32.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-test-temp.workspace = true
+
+[lints]
+workspace = true

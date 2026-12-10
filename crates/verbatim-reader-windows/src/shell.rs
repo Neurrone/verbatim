@@ -43,6 +43,10 @@ use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
 use verbatim_win32::threads::Mta;
 
 use crate::events::{self, FollowHeard, Hearing, Hooks, refuse_calls};
+use verbatim_process::recording::args::ChildRecording;
+use verbatim_process::recording::start::{Build, Starting};
+use verbatim_recording::ids::{LogId, ReaderRole};
+use verbatim_recording::line::Apartment;
 use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
 use crate::worker::{self, Done, Lease, ToWorker};
 
@@ -366,9 +370,10 @@ fn defect(what: &str) -> ! {
 pub fn run<R: Root, M: Programs + Send + 'static>(
     root: R,
     pipes: (OwnedHandle, OwnedHandle),
+    log: &ReaderLog,
     programs: impl Fn() -> M,
 ) -> ! {
-    start(pipes, programs).serve(root, |_| Ok(None))
+    start(pipes, log, programs).serve(root, |_| Ok(None))
 }
 
 /// Runs `root` as [`run`] does, with the listener's hooks over the desktop
@@ -376,18 +381,64 @@ pub fn run<R: Root, M: Programs + Send + 'static>(
 pub fn run_listener<R: Root<Sent = FromListener>, M: Programs + Send + 'static>(
     root: R,
     pipes: (OwnedHandle, OwnedHandle),
+    log: &ReaderLog,
     programs: impl Fn() -> M,
 ) -> ! {
-    start(pipes, programs).serve(root, |hearing| Hooks::start(hearing).map(Some))
+    start(pipes, log, programs).serve(root, |hearing| Hooks::start(hearing).map(Some))
+}
+
+/// Whether a reader records, and as which role: its log's name is made of
+/// them with its process id (`docs/design/recording.md`, section 6.1).
+#[derive(Clone, Debug)]
+pub struct ReaderLog {
+    /// The reader's role.
+    pub role: ReaderRole,
+    /// Its recording, from its command line.
+    pub recording: ChildRecording,
+}
+
+/// Starts the reader's recorder, on its main thread once it has joined
+/// the MTA and before any other thread starts (`recording.md` 3.10).
+fn start_recorder(log: &ReaderLog) {
+    let ChildRecording::On {
+        folder,
+        generation,
+        peer,
+    } = &log.recording
+    else {
+        return;
+    };
+    let Some(pid) = std::num::NonZeroU32::new(std::process::id()) else {
+        tracing::error!(target: verbatim_model::DEFECT_TARGET, "this process's id reads as 0; it runs unrecorded");
+        return;
+    };
+    verbatim_process::recording::start::start(
+        folder,
+        LogId::Reader {
+            role: log.role,
+            pid,
+            generation: *generation,
+            peer: *peer,
+        },
+        Build {
+            commit: env!("VERBATIM_COMMIT"),
+            profile: Build::profile(),
+        },
+        Starting {
+            role: "reader main",
+            apartment: Apartment::Mta,
+        },
+    );
 }
 
 /// The main thread's shell, or the process's end when it cannot start.
 fn start<S: Served, M: Programs + Send + 'static, F: Fn() -> M>(
     (commands, messages): (OwnedHandle, OwnedHandle),
+    log: &ReaderLog,
     programs: F,
 ) -> Shell<S, M, F> {
     prioritize_role("main", ThreadPriority::Highest);
-    match Shell::new((commands, messages), programs) {
+    match Shell::new((commands, messages), log, programs) {
         Ok(shell) => shell,
         Err(error) => {
             tracing::error!(%error, "the reader could not start");
@@ -420,9 +471,14 @@ struct Left<S: Served> {
 }
 
 impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
-    fn new((commands, messages): (OwnedHandle, OwnedHandle), programs: F) -> std::io::Result<Self> {
+    fn new(
+        (commands, messages): (OwnedHandle, OwnedHandle),
+        log: &ReaderLog,
+        programs: F,
+    ) -> std::io::Result<Self> {
         let mta = Mta::join().map_err(std::io::Error::other)?;
         refuse_calls();
+        start_recorder(log);
         let mut port = RootPort::new()?;
         let inbox = port.inbox();
         let delivering = inbox.clone();
@@ -784,6 +840,14 @@ mod tests {
     use verbatim_model::Pid;
     use verbatim_model::peer::{ProcessRun, Time};
 
+    /// A reader that does not record.
+    fn unrecorded() -> super::ReaderLog {
+        super::ReaderLog {
+            role: verbatim_recording::ids::ReaderRole::Outpost,
+            recording: verbatim_process::recording::args::ChildRecording::Off,
+        }
+    }
+
     use verbatim_process::overlapped::{End, Flow, pipe};
     use verbatim_process::transport::{BlockingWriter, put_frame};
     use verbatim_reader_rules_rewrite::reader::Effect;
@@ -847,7 +911,7 @@ mod tests {
             let (_core_writes, commands) =
                 pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
+            let mut shell = Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
             let run = ProcessRun {
                 pid: Pid(4),
                 created: 1,
@@ -914,7 +978,7 @@ mod tests {
         let (ending, stepped) = std::thread::spawn(|| {
             let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
+            let mut shell = Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
             let mut frame = Vec::new();
             for message in [&b"ok"[..], b"not a message"] {
                 put_frame(&mut frame, |body| {
@@ -952,7 +1016,7 @@ mod tests {
             let (_core_writes, commands) =
                 pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
+            let mut shell = Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
             let unstarted = Item::Unstarted(WorkerId::mint(3), "no apartment".to_owned());
             shell.process.inbox.send(unstarted).expect("queued");
             let run = ProcessRun {

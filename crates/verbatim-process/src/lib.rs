@@ -458,6 +458,43 @@ fn set_inheritable(handles: &[HANDLE], inheritable: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// A job that ends every process in it once its handle closes: the
+/// recording process's for its ffmpeg, so that ffmpeg never outlives it
+/// (`docs/design/recording.md`, section 7.3).
+#[derive(Debug)]
+pub struct KillOnClose(OwnedHandle);
+
+impl KillOnClose {
+    /// A new job.
+    ///
+    /// # Errors
+    ///
+    /// The job could not be made.
+    pub fn new() -> io::Result<Self> {
+        create_job(None, JobEnd::KillOnClose).map(Self)
+    }
+
+    /// Puts `child` in the job, which a child that starts no process of
+    /// its own needs no suspended start for.
+    ///
+    /// # Errors
+    ///
+    /// The assignment failed.
+    pub fn assign(&self, child: &std::process::Child) -> io::Result<()> {
+        use std::os::windows::io::AsRawHandle as _;
+        let process = HANDLE(child.as_raw_handle());
+        // SAFETY: the job this value owns and the child's live process
+        // handle, both open for the call.
+        unsafe {
+            windows::Win32::System::JobObjects::AssignProcessToJobObject(
+                HANDLE(self.0.as_raw_handle()),
+                process,
+            )
+        }
+        .map_err(to_io)
+    }
+}
+
 /// Creates a job object that kills on close or not, as `end` says, and,
 /// when given, a per-process memory cap.
 fn create_job(memory_cap: Option<usize>, end: JobEnd) -> io::Result<OwnedHandle> {

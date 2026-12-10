@@ -32,6 +32,7 @@ use verbatim_model::peer::{Assignment, FromOutpost, Time, ToAssignedOutpost, ToU
 use verbatim_outpost_logic_rewrite::{Input, Outpost, Refused, Stage, Untaken};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
+use verbatim_recording::ids::ReaderRole;
 use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
@@ -175,9 +176,13 @@ fn main() {
     let root = OutpostRoot {
         outpost: Outpost::default(),
     };
+    let log = shell::ReaderLog {
+        role: ReaderRole::Outpost,
+        recording: line.recording,
+    };
     match Mode::of(line.options) {
-        Mode::Remote => shell::run(root, pipes, || Remote),
-        Mode::CallsOnly => shell::run(root, pipes, || CallsOnly),
+        Mode::Remote => shell::run(root, pipes, &log, || Remote),
+        Mode::CallsOnly => shell::run(root, pipes, &log, || CallsOnly),
     }
 }
 

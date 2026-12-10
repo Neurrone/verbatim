@@ -12,7 +12,8 @@
 //! way.
 //!
 //! It puts the shared sounds beside the executables too, since Core's shell
-//! loads the theme's sounds from its folder.
+//! loads the theme's sounds from its folder, and records the commit Core
+//! is built from, which its recording's header names.
 
 // A build script reports a failure by panicking, which fails the build
 // (`docs/design/lints-and-unsafe.md`, section 1).
@@ -30,10 +31,13 @@ use std::path::PathBuf;
 mod artifact_dir;
 #[path = "../../build-support/sounds.rs"]
 mod sounds;
+#[path = "../../build-support/source_commit.rs"]
+mod source_commit;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
     sounds::copy_sounds(&manifest_dir.join("../../sounds"));
+    source_commit::source_commit(&manifest_dir);
     let manifest = manifest_dir.join("verbatim-core-rewrite.exe.manifest");
     println!("cargo:rerun-if-changed=verbatim-core-rewrite.exe.manifest");
     if env::var("CARGO_CFG_TARGET_ENV").ok().as_deref() != Some("msvc") {
