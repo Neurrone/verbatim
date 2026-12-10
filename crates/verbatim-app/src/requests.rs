@@ -268,7 +268,7 @@ mod tests {
             vec![
                 Some(vec![verbatim_gui::ShellItem {
                     name: "Volume".to_owned(),
-                    runtime_id: Vec::new(),
+                    runtime_id: None,
                 }]),
                 None
             ]
@@ -294,7 +294,7 @@ mod tests {
         let mut outside = Outside::default();
         let chosen = verbatim_model::ShellItem {
             name: "Clock".to_owned(),
-            runtime_id: Vec::new(),
+            runtime_id: None,
         };
         let asker = |outcomes: &std::sync::Arc<std::sync::Mutex<Vec<_>>>| {
             let kept = std::sync::Arc::clone(outcomes);

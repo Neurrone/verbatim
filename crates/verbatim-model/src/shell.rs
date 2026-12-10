@@ -26,8 +26,8 @@ pub struct ShellItem {
     /// The item's accessible name, shown in the list dialog.
     pub name: String,
     /// The item's UIA runtime id, which identifies its element for as long
-    /// as the element exists; empty when the shell gave none.
-    pub runtime_id: Vec<i32>,
+    /// as the element exists; `None` when the shell gave none.
+    pub runtime_id: Option<crate::peer::ElementKey>,
 }
 
 /// One button a click's position query found that may be the item chosen:

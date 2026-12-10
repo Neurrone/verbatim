@@ -206,11 +206,15 @@ fn the_tray_list_is_every_walks_named_buttons() {
         [
             ShellItem {
                 name: "Volume".to_owned(),
-                runtime_id: vec![42, 1],
+                runtime_id: verbatim_model::peer::ElementKey::of(
+                    verbatim_model::property::RuntimeId(vec![42, 1])
+                ),
             },
             ShellItem {
                 name: "Clock".to_owned(),
-                runtime_id: vec![42, 3],
+                runtime_id: verbatim_model::peer::ElementKey::of(
+                    verbatim_model::property::RuntimeId(vec![42, 3])
+                ),
             },
         ]
     );
@@ -268,7 +272,9 @@ fn the_taskbar_list_leaves_the_notification_area_out() {
 fn a_position_read_matches_the_chosen_items_id_or_name() {
     let chosen = ShellItem {
         name: "Clock".to_owned(),
-        runtime_id: vec![42, 3],
+        runtime_id: verbatim_model::peer::ElementKey::of(verbatim_model::property::RuntimeId(
+            vec![42, 3],
+        )),
     };
     let sent = shell(ShellItemKind::SystemTray, Some(&chosen));
     let Op::Descendants { walk, .. } = &sent.batch().steps[0].op else {
@@ -325,7 +331,7 @@ fn a_position_read_matches_the_chosen_items_id_or_name() {
 fn an_item_with_no_runtime_id_is_matched_by_name_alone() {
     let chosen = ShellItem {
         name: "Volume".to_owned(),
-        runtime_id: Vec::new(),
+        runtime_id: None,
     };
     let sent = shell(ShellItemKind::Taskbar, Some(&chosen));
     let Op::Descendants { walk, .. } = &sent.batch().steps[0].op else {

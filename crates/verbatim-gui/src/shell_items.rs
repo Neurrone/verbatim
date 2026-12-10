@@ -58,11 +58,11 @@ pub fn refind<'a>(
     name_unique: bool,
     found: &'a ShellCandidates,
 ) -> Option<&'a ShellCandidate> {
-    if !chosen.runtime_id.is_empty()
+    if let Some(key) = &chosen.runtime_id
         && let Some(candidate) = found
             .candidates
             .iter()
-            .find(|candidate| candidate.item.runtime_id == chosen.runtime_id)
+            .find(|candidate| candidate.item.runtime_id.as_ref() == Some(key))
     {
         return Some(candidate);
     }
@@ -116,7 +116,9 @@ mod tests {
     fn item(name: &str, runtime_id: &[i32]) -> ShellItem {
         ShellItem {
             name: name.into(),
-            runtime_id: runtime_id.to_vec(),
+            runtime_id: verbatim_model::peer::ElementKey::of(verbatim_model::property::RuntimeId(
+                runtime_id.to_vec(),
+            )),
         }
     }
 

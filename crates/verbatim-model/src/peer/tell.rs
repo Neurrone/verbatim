@@ -84,8 +84,23 @@ pub enum Merged {
 /// An element's runtime id, never empty: an element with an empty one is
 /// told from no other, so it has no identity and its events are never
 /// merged. The one parse of the rule.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RuntimeId", into = "RuntimeId")]
 pub struct ElementKey(RuntimeId);
+
+impl TryFrom<RuntimeId> for ElementKey {
+    type Error = &'static str;
+
+    fn try_from(runtime_id: RuntimeId) -> Result<Self, Self::Error> {
+        Self::of(runtime_id).ok_or("an empty runtime id is no element's key")
+    }
+}
+
+impl From<ElementKey> for RuntimeId {
+    fn from(key: ElementKey) -> Self {
+        key.0
+    }
+}
 
 impl ElementKey {
     /// The key of `runtime_id`, `None` for an empty one.

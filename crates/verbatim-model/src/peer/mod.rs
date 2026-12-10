@@ -45,4 +45,4 @@ pub use program::{
 };
 pub use read::{PropertyRead, PropertyReads, Reading, SetMismatch};
 pub use set::{PropertySet, property_set, props};
-pub use tell::{Checked, Kept, MergeKey, Merged, Payload, Tell, Told};
+pub use tell::{Checked, ElementKey, Kept, MergeKey, Merged, Payload, Tell, Told};

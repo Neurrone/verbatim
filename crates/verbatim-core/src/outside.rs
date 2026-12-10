@@ -217,12 +217,12 @@ pub fn shell(kind: ShellItemKind, chosen: Option<&ShellItem>) -> Sent<Shell> {
                 PropertyId::Name,
                 PropertyValue::Text(chosen.name.clone()),
             )];
-            if !chosen.runtime_id.is_empty() {
+            if let Some(key) = &chosen.runtime_id {
                 same.insert(
                     0,
                     Matcher::Is(
                         PropertyId::RuntimeId,
-                        PropertyValue::RuntimeId(RuntimeId(chosen.runtime_id.clone())),
+                        PropertyValue::RuntimeId(key.runtime_id().clone()),
                     ),
                 );
             }
@@ -308,7 +308,9 @@ fn item(node: &NodeRead) -> Option<ShellItem> {
     };
     Some(ShellItem {
         name,
-        runtime_id: runtime_id(node).map(|id| id.0.clone()).unwrap_or_default(),
+        runtime_id: runtime_id(node)
+            .cloned()
+            .and_then(verbatim_model::peer::ElementKey::of),
     })
 }
 
