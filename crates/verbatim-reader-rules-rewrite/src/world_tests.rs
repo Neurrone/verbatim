@@ -205,7 +205,7 @@ fn a_windows_facts_are_its_record_and_a_window_not_recorded_has_none() {
                 thread: ThreadId::new(8124).expect("a thread"),
                 visible: true,
                 topmost: false,
-                style: crate::platform::Style(0x0008_0000),
+                style: crate::platform::Style(0x14CF_0000),
             })
         )
     );

@@ -286,7 +286,7 @@ pub const RELATIONS: [&str; 20] = [
 /// of an event's sender, which a test in `verbatim-scenario-replay`'s
 /// `event.rs` holds to Verbatim's table. The header's defaults are only of
 /// these, so that a property never read of a sender is a miss.
-pub const EVENT_CACHE: [&str; 30] = [
+pub const EVENT_CACHE: [&str; 32] = [
     "FrameworkId",
     "AutomationId",
     "ClassName",
@@ -313,6 +313,8 @@ pub const EVENT_CACHE: [&str; 30] = [
     "ValueValue",
     "ValueIsReadOnly",
     "RangeValueValue",
+    "RangeValueMinimum",
+    "RangeValueMaximum",
     "ExpandCollapseExpandCollapseState",
     "SelectionItemIsSelected",
     "HelpText",
