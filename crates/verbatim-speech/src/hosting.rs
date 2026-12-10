@@ -56,7 +56,6 @@ pub struct HostDescription {
     pub places_marks: bool,
     /// Whether it speaks pitch changes itself
     /// ([`SynthDriver::changes_pitch`](crate::SynthDriver::changes_pitch)).
-    #[serde(default)]
     pub changes_pitch: bool,
     /// Its settings, in display order.
     pub settings: Vec<SettingDescriptor>,

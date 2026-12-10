@@ -1,4 +1,4 @@
-//! Control-plane protocol v6 ([`PROTOCOL_VERSION`] gives each version's
+//! Control-plane protocol v7 ([`PROTOCOL_VERSION`] gives each version's
 //! change).
 //!
 //! Newline-delimited compact JSON over the named pipe
@@ -21,7 +21,7 @@ use verbatim_model::{
 };
 
 /// The protocol version this vocabulary defines. Version 1 added
-/// [`LatencyRecord::stages`]; a v0 peer's records read with no stages.
+/// [`LatencyRecord::stages`].
 /// Version 2 added [`Request::AwaitIdle`], [`Request::DumpFocus`], and
 /// the handled-input frame. Version 3 removed the request that injected a
 /// gesture into the keyboard hook's thread, and added
@@ -34,8 +34,9 @@ use verbatim_model::{
 /// its run and gives its status and end typed by state, carries no reader
 /// id in a tree dump's nodes, reports Core's focus with its queue, its
 /// front's request and its held ids, a window no program serves reported
-/// [`ServedBy::Plain`], and removes the handled-input frame.
-pub const PROTOCOL_VERSION: u32 = 6;
+/// [`ServedBy::Plain`], and removes the handled-input frame. Version 7
+/// requires every field an older peer could leave out.
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// The pipe name clients connect to.
 pub const PIPE_NAME: &str = r"\\.\pipe\verbatim-control";
@@ -92,8 +93,7 @@ pub enum Request {
         /// screen are read too. They are left out otherwise, since for
         /// some elements, a window's title bar among them, the
         /// application's UI thread is asked for them; the reply then shows
-        /// them as not read. Absent from older requests, read as false.
-        #[serde(default)]
+        /// them as not read.
         locations: bool,
     },
     /// Asks Verbatim to write its flight recorder's current contents to
@@ -156,7 +156,6 @@ pub enum Frame {
         /// Which backend sourced it.
         backend: Backend,
         /// Facts about the window the event concerns, when it had one.
-        #[serde(default)]
         window: Option<WindowFacts>,
         /// The event itself.
         event: NormalizedEvent,
@@ -174,7 +173,6 @@ pub enum Frame {
         /// Milliseconds since the Unix epoch when the OS event behind this
         /// utterance was first observed; `None` for Core-originated speech
         /// with no triggering event, such as the startup announcement.
-        #[serde(default)]
         event_observed_at_ms: Option<u64>,
         /// Milliseconds since the Unix epoch when the utterance was queued.
         queued_at_ms: u64,
@@ -256,7 +254,6 @@ pub enum ReplyPayload {
         /// were read, as the request asked. When not, every node's
         /// rectangle is absent and its states never hold `Offscreen`,
         /// which then say nothing of where it is.
-        #[serde(default)]
         locations: bool,
     },
     /// Answer to [`Request::DumpRecorder`]: the path the dump was written
@@ -440,7 +437,6 @@ pub struct StatusInfo {
     /// current focus, if any window
     /// has the foreground. A client that acts right after connecting
     /// waits for this rather than for a fixed time.
-    #[serde(default)]
     pub ready: bool,
 }
 
@@ -575,8 +571,7 @@ pub struct LatencyRecord {
     pub audio_started_at_ms: Option<u64>,
     /// How long each stage the timeline passed took, in pipeline order. A
     /// stage the timeline did not pass, or has not reached yet, is left
-    /// out. Empty from a v0 peer.
-    #[serde(default)]
+    /// out.
     pub stages: Vec<LatencyStage>,
 }
 

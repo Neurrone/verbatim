@@ -286,7 +286,7 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
         .line
         .iter()
         .map(|entry| (entry.identity.as_deref(), entry.window));
-    let element = |n| format!("Identity(Element(RuntimeId([42, {n}])))");
+    let element = |n| format!("Identity(Element(ElementKey(RuntimeId([42, {n}]))))");
     let (first, second) = (element(1), element(2));
     assert_eq!(
         line.collect::<Vec<_>>(),

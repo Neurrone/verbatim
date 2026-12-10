@@ -515,13 +515,11 @@ pub struct Utterance {
     /// drop it once that node is no longer relevant to the focus
     /// ([`FocusValidity`]). `None` for every other utterance, which only a
     /// cancel ends early.
-    #[serde(default)]
     pub validity: Option<FocusValidity>,
     /// Whether say-all is reading this utterance, so the theme's "play
     /// sounds during say all" setting decides whether its indications play
     /// their sounds or are spoken instead (`books/dev/src/reference/crates/verbatim-config.md`,
     /// "Themes"). `false` for every other utterance.
-    #[serde(default)]
     pub say_all: bool,
 }
 
@@ -539,7 +537,6 @@ pub struct FocusValidity {
     pub node: NodeId,
     /// The window that node is, when it is one, so that another outpost's
     /// node for the same window's object is the same object.
-    #[serde(default)]
     pub window: Option<WindowIdentity>,
 }
 
@@ -582,7 +579,6 @@ pub struct FocusNow {
     /// menu that contains it, as some applications focus a submenu's first
     /// item and then the submenu: the item's speech is still heard
     /// (`docs/nvda/speech.md`, "Expired focus speech").
-    #[serde(default)]
     pub menu_item_of_focus: Option<NodeId>,
     /// The nodes of the focus and its line that the focus taken silently
     /// in their place replaced, under ids that ended or were superseded:

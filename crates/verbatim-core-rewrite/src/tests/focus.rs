@@ -70,7 +70,9 @@ pub(super) fn entry(number: u64, said: bool) -> EntryFields {
         "role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None), {PRESENTATION}"
     );
     EntryFields {
-        identity: Some(format!("Identity(Element(RuntimeId([42, {number}])))")),
+        identity: Some(format!(
+            "Identity(Element(ElementKey(RuntimeId([42, {number}]))))"
+        )),
         window: 1,
         app: "NotRead".to_owned(),
         read: format!("FocusRead {{ fields: FocusReadFields {{ name: Ok({name}), {unread} }} }}"),
