@@ -3002,6 +3002,23 @@ impl Scenario {
             .map(|(_, folder)| folder.clone())
     }
 
+    /// What a recorded run on the rewrite says of its recording at each
+    /// start, after the start sound (`docs/design/recording.md`, section
+    /// 7.6); nothing for a run on the old app or an unrecorded one.
+    #[must_use]
+    pub fn recording_announcement(&self) -> Option<&'static str> {
+        if *self.images != REWRITE {
+            return None;
+        }
+        match crate::run_recording::level() {
+            crate::run_recording::Level::Off => None,
+            crate::run_recording::Level::Detailed => Some("Recording enabled"),
+            crate::run_recording::Level::Video => {
+                Some("Recording with screen and audio capture enabled")
+            }
+        }
+    }
+
     /// Whether the run writes `focus.txt`: a run on the old app only, since
     /// a run on the rewrite is recorded instead (Dickson, 2026-12-10).
     #[must_use]
@@ -3506,7 +3523,10 @@ impl Scenario {
         let mut problems = Vec::new();
         for (pid, folder) in &folders {
             let name = folder.path.rsplit('\\').next().unwrap_or("recording");
-            let body_end = (Some(*pid) == current).then_some(body_end_counter);
+            // The performance counter is the agent's machine's; a remote
+            // run's harness reads another's, so it checks no body end.
+            let body_end =
+                (Some(*pid) == current && !is_remote()).then_some(body_end_counter);
             problems.extend(folder.collect(&mut self.agent, &artifacts.join(name), body_end));
         }
         if !problems.is_empty() {

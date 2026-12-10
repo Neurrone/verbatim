@@ -28,7 +28,8 @@ pub(crate) fn body(scenario: &mut Scenario, _state: &mut ScenarioState) {
     scenario
         .replace_verbatim()
         .expect("a second Verbatim replaces the first");
-    scenario.speech().expect_sequence(&startup_speech());
+    let expected = startup_speech(scenario);
+    scenario.speech().expect_sequence(&expected);
     super::expect_desktop(scenario);
     assert!(
         scenario

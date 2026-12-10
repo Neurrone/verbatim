@@ -627,13 +627,16 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 }
 
 /// The speech every scenario starts with: Verbatim's start sound, heard in
-/// full. Verbatim speaks no start message, as NVDA speaks none
-/// (NVDA's `core.py` 739); the announcement of the desktop, which
-/// has the focus once every window is minimized (`Scenario::launch`),
-/// follows, asserted after it.
+/// full, then, for a recorded run on the rewrite, the recording's
+/// announcement of its level (`docs/design/recording.md`, section 7.6),
+/// which NVDA has none of (NVDA's `core.py` 739). The announcement of the
+/// desktop, which has the focus once every window is minimized
+/// (`Scenario::launch`), follows, asserted after it.
 #[must_use]
-pub fn startup_speech() -> [crate::speech::Expected; 1] {
-    [crate::speech::heard("sound: start")]
+pub fn startup_speech(scenario: &Scenario) -> Vec<crate::speech::Expected> {
+    let mut speech = vec![crate::speech::heard("sound: start")];
+    speech.extend(scenario.recording_announcement().map(crate::speech::heard));
+    speech
 }
 
 /// Looks up `name` and runs it: the body of every scenario's `#[test]` in
@@ -799,7 +802,8 @@ fn run(def: &ScenarioDef, mode: Mode) {
         // there.
         if !def.starts_in_body() {
             if mode == Mode::Verbatim {
-                scenario.speech().expect_sequence(&startup_speech());
+                let expected = startup_speech(&scenario);
+                scenario.speech().expect_sequence(&expected);
             }
             match reader_of(def.reader) {
                 ReaderChoice::OldApp => crate::scenarios::expect_desktop(&mut scenario),

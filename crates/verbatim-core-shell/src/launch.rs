@@ -83,6 +83,24 @@ impl Launcher {
         }
     }
 
+    /// What Core says of its recording at its start, from the level it was
+    /// handed (`docs/design/recording.md`, section 7.6); nothing when the
+    /// run is not recorded.
+    #[must_use]
+    pub fn announcement(&self) -> Option<verbatim_model::Message> {
+        use verbatim_model::Message;
+        use verbatim_process::recording::args::Recorded;
+        match &self.recording {
+            CoreRecording::Off => None,
+            CoreRecording::On { recorded, .. } => Some(match recorded {
+                Recorded::Detailed => Message::RecordingEnabled,
+                Recorded::Video => Message::RecordingVideoEnabled,
+                Recorded::VideoFailed => Message::RecordingVideoFailed,
+                Recorded::RecorderFailed => Message::RecordingFailed,
+            }),
+        }
+    }
+
     /// The recording a reader of the launch of `peer` is handed.
     fn child_recording(&self, peer: std::num::NonZeroU64) -> ChildRecording {
         match &self.recording {

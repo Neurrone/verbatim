@@ -887,6 +887,16 @@ impl Reducer {
         }
     }
 
+    /// Queues the recording's announcement, `said`, which Core's shell
+    /// resolves from the level it was handed, before Core's first step,
+    /// so that it is said in its first turn, before the focus
+    /// (`docs/design/recording.md`, section 7.6).
+    pub fn announce_recording(&mut self, said: verbatim_model::Message) {
+        self.shared
+            .borrow_mut()
+            .queue(crate::features::recording::Job { said }.into());
+    }
+
     /// The generation that serves `peer`, whose pipe carries its messages.
     #[must_use]
     pub fn serving(&self, peer: Peer) -> Option<PeerGeneration> {

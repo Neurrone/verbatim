@@ -654,6 +654,7 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         fault,
     } = start;
     fault.hold_start();
+    let announcement = launcher.announcement();
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
     let control = (pipe.as_str(), ready);
@@ -677,7 +678,10 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
     // start plays it, a restart's included (`docs/design/guardian.md`,
     // section 2.5).
     shell.devices.play(Earcon::Start);
-    let reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
+    let mut reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
+    if let Some(said) = announcement {
+        reducer.announce_recording(said);
+    }
     if let Err(error) = shell.mark_started(started) {
         tracing::error!(target: DEFECT_TARGET, %error, "Core could not tell its guardian it started");
         end_without_detach(CoreEnd::Defect.code());

@@ -488,6 +488,10 @@ pub fn message_text(message: verbatim_model::Message) -> String {
         Message::DialogRequiresResponse => {
             i18n_embed_fl::fl!(loader, "message-dialog-requires-response")
         }
+        Message::RecordingEnabled => i18n_embed_fl::fl!(loader, "recording-enabled"),
+        Message::RecordingVideoEnabled => i18n_embed_fl::fl!(loader, "recording-video-enabled"),
+        Message::RecordingVideoFailed => i18n_embed_fl::fl!(loader, "recording-video-failed"),
+        Message::RecordingFailed => i18n_embed_fl::fl!(loader, "recording-failed"),
     }
 }
 
