@@ -1,6 +1,6 @@
 # The live focus slice's NVDA ports: acceptance, the last queued focus, the foreground, focus speech and out-of-turn input, with Core's pump, drain and waits
 
-The design of record for the skeleton's live focus item (`docs/roadmap/skeleton.md`, "Live focus spoken" and the items it builds). The order: the guardian, then a failed call saying why, then logging and latency (`docs/roadmap/skeleton.md` 43, Dickson, 2026-12-09), all built; then live focus, built before the run recording's writers under Dickson's instruction of 2026-12-10 to move to the next item when one is blocked; its first builds have landed, and the recording's writers' build records its scenarios (`recording.md`, "The three builds") (section 2). So nothing in live focus relies on a recording: its end-to-end runs are live and unrecorded, compared by hand with NVDA's live reference, and its captures are made with `verbatim-event-record` (section 8.3). It is built in three builds, each merged whole (section 8.1).
+The design of record for the skeleton's live focus item (`docs/roadmap/skeleton.md`, "Live focus spoken" and the items it builds). The order: the guardian, then a failed call saying why, then logging and latency (`docs/roadmap/skeleton.md` 43, Dickson, 2026-12-09), all built; then live focus, built before the run recording's writers under Dickson's instruction of 2026-12-10 to move to the next item when one is blocked; its first builds have landed, and the recording's writers' build records its scenarios (`recording.md`, "The three builds") (section 2). So nothing in live focus relies on a recording: its end-to-end runs are live and unrecorded, compared by hand with NVDA's live reference, and its captures are made with `verbatim-event-record` (section 8.3). It is built in three builds, each merged whole (section 8.1), and a follow-up build after them (section 13).
 
 A design for these items of `docs/roadmap/skeleton.md`, and the Core work the jobs and pump design adds to them:
 
@@ -1529,3 +1529,271 @@ The parity ledger gains the rows marked pending, and loses the third bullet of "
 - The replay over recordings is a later build; until it lands, live runs compared by hand with NVDA's live reference are the speech evidence (section 8.3).
 - The rewrite sends the control plane's event subscribers no `Frame::Event` (only `OutpostEnded`, `crates/verbatim-control/src/plane.rs` 258 to 265), which the harness's `subscribe_events` reads (`crates/verbatim-e2e/src/scenario.rs` 935 to 946). The scenarios that need it stay on the old app: `measure_focus_flood` (`scenarios/measure.rs` 515 to 517) and the scenarios of `crash_recovery.rs`, `rapid_tabbing_in_settings.rs`, `terminal.rs`, `terminal_flood.rs` and `text_box.rs`. Its producer is proposed in section 10.
 - The guardian's message box when it cannot replace a running Verbatim, `replace-failed` (`crates/verbatim-guardian/src/launch.rs` 262 to 277), stays in English: the guardian reads no settings and has no `verbatim-config` dependency, as the old app's locale read before its single-instance replacement did (`crates/verbatim-app/src/main.rs` 179 to 190). It waits for the phrases item's guardian line (`docs/roadmap/skeleton.md`, "The guardian's message box text in the interface language").
+
+## 13. The focus follow-up build
+
+One build after the three of section 8.1, on its own branch, merged whole; its scope was agreed by Dickson on 2026-12-10. Every NVDA citation is to the pinned source under `nvda/source/`, each line read again for this section; every claim about Verbatim's code was checked with a grep against main at d42b168e9.
+
+### 13.1 Scope
+
+- [ ] The foreground's object queued as NVDA queues it, its ancestors read at its job's turn (section 13.2): `processForegroundWinEvent` (`IAccessibleHandler/__init__.py` 816 to 895), `processFocusNVDAEvent` (762 to 783), `shouldAllowIAccessibleFocusEvent` (`NVDAObjects/IAccessible/__init__.py` 874 to 892), `doPreGainFocus` (`eventHandler.py` 378 to 428).
+- [ ] The MSAA and UI Automation reader rules (section 13.3): `IAccessible._get_parent` (`NVDAObjects/IAccessible/__init__.py` 1229 to 1261); `_get_name` (961 to 976); `_get_next`, `_get_previous`, `_get_firstChild`, `_get_lastChild` and `_get_children` (1263 to 1421) with `WindowRoot`'s siblings (2330 to 2335); `EditBase._get_states` (`NVDAObjects/window/edit.py` 1030 to 1034, chosen at `NVDAObjects/window/__init__.py` 127 to 134) through `_get_states`' merge (`IAccessible/__init__.py` 1093 to 1095); `ComboBoxWithoutValuePattern` (`NVDAObjects/UIA/__init__.py` 1377 to 1386, 2762 to 2766); `SuggestionListItem` (1423 to 1440, 2885 to 2891); `ProgressBar` (2933 to 2950); the half-pressed toggle (2075 to 2079, `controlTypes/processAndLabelStates.py` 147); UI Automation's `correctAPIForRelation` on its relations (2130 to 2134, 2156 to 2233); `TreeViewItem._get_role` and `_get_value` (`NVDAObjects/IAccessible/sysTreeView32.py` 47 to 48, 84 to 85) and `OutlineItem._get_value` (`IAccessible/__init__.py` 2437 to 2443).
+- [ ] An MSAA item's place and level (section 13.4), the pending parity entry "The place and level of an MSAA item" (`docs/parity/focus-announcement.md`): `_get_positionInfo` (`IAccessible/__init__.py` 1782 to 1816), `sysListView32.ListItem._get_positionInfo` (`IAccessible/sysListView32.py` 463 to 466), `TreeViewItem._get_positionInfo` (`sysTreeView32.py` 189 to 214, with `_get_treeview_hItem` 50 to 61 and `_get_treeview_level` 63 to 64).
+- [ ] A dialog's text, with its cost measured (section 13.5): `Dialog` (`NVDAObjects/behaviors.py` 89 to 201, `getDialogText` 93 to 184), chosen for MSAA at `IAccessible/__init__.py` 2847 to 2849 and 2884 and for UI Automation at `UIA/__init__.py` 1407 to 1417. The shortcut's spelling, the pending parity entry "Keyboard shortcuts": `getKeyboardShortcutsSpeech` and the functions it calls (`speech/shortcutKeys.py` 25 to 151).
+- [ ] The narrower ancestor read (section 13.6): `_objectSpeech_calculateAllowedProps`' focus-entered rules (`speech/speech.py` 969 to 976).
+- [ ] Verbatim's menu said as "Verbatim menu" alone (section 13.7): `prePopup` and `postPopup` (`gui/__init__.py` 170 to 197); `appModules/nvda.py` 198 to 207.
+- [ ] The harness's dumps and waits (section 13.8).
+- [ ] Core's startup tests asserting speech (section 13.9).
+- [ ] The window-switch measurement (section 13.10).
+
+Out of scope: "blank" for an empty classic edit, the text build's; IAccessible2's group position and the encoded descriptions of Qt and two app modules, each a `TODO(port)` (section 13.4); the group box's description (`IAccessible/__init__.py` 2389 to 2398), still the `TODO(port)` in `features/announcement/presentation.rs`; the list view's columns in an item's name (`sysListView32.py` 790 to 825), the product phase's native lists.
+
+### 13.2 The foreground's object queued as NVDA queues it
+
+This part changes when facts are read and who holds them across the queue, so it carries the lifecycle tables of `REVIEW.md`.
+
+#### The fault
+
+In `dialog_in_notepad`, Escape closes the Open dialog and Verbatim says Notepad's title, then "Text editor document", cut, then the title again. The drain's `foreground` (`machinery/drain.rs` 453 to 477) judges the last queued focus's foreground rules, then awaits `focus::candidate` (`machinery/focus.rs` 974 to 1017): the window's API, then one ask that reads the object and its whole ancestor line up to `MAX_DEPTH` (`of_msaa_event`, 986). Only once that answer arrives does `try_run` hand `Drained::Focus` to `Shared::drained` (`drain.rs` 94 to 100), which writes the last queued focus and joins the job. A UI Automation focus arriving during that ask is judged at its arrival against the older last queued focus, joins at once and commits first; the foreground's focus then commits after it, an ancestor of the focus just said, which drops the document's speech as stale and says the title again. The same window holds for an MSAA focus on Notepad's client judged while the client still reported focus: it passes `unforced` (1033 to 1061) and joins behind the document by the same await.
+
+#### NVDA's path
+
+`processForegroundWinEvent` reads `lastQueuedFocusObject` (843), applies its two rules (844 to 866), builds the object by `winEventToNVDAEvent` (880 to 886) and queues `gainFocus` (894). `processFocusNVDAEvent` tests the repeat by event ids (767 to 771) and `shouldAllowIAccessibleFocusEvent`, which reads the object's states and walks its parents only while none is focused (`IAccessible/__init__.py` 874 to 892), then queues (782). A menu start's object is built and its role tested before it is queued (940 to 974). `_setInitialFocus` (`core.py` 422 to 435), `_fakeFocus` (`IAccessibleHandler/__init__.py` 991 to 1002) and `_handleUserDesktop` (809 to 813) each queue `gainFocus` on `objectWithFocus()`. In every case the ancestors are read when the event runs: `doPreGainFocus` calls `api.setFocusObject` (`eventHandler.py` 386), which reads the focus's ancestors (`api.py` 80 to 150). NVDA keeps a narrower race of the same shape: its UI Automation thread can queue a focus between its main thread's read at 843 and its `queueEvent` at 894, while `winEventToNVDAEvent` builds the object.
+
+#### What the replaced code does, and what relies on it
+
+Followed from the entry points: the drain's `focus_event`, `foreground` and `menu_start` (`drain.rs` 428, 453, 588), and the focus job's paths with an object in `machinery/focus/with_focus.rs` (`initial`, `fake` and `queue_object_with_focus`, through `object_with_focus` at 89 and `plain_with_focus` at 150), each through `Drawn` (`focus.rs` 711 to 715) to `gain_drawn` (1103 to 1141).
+
+| What the old code takes in or gives out | Who relies on it | Maps to |
+|---|---|---|
+| `candidate`'s one ask, the object and its line read with `ControlRead` up to the line held (`focus.rs` 984 to 990) | the drain's three candidates | the object alone read with `CandidateRead` (below); the line read at the job's turn |
+| `of_msaa_event`, `of_focus` and `of_plain` with a walk (`crates/verbatim-model/src/peer/plan.rs` 451 to 480), and `Reached`'s line | `candidate`, `object_with_focus` and `plain_with_focus` only | the three read the object and its node with no walk; `Reached`'s line goes when a grep finds no other reader |
+| `Drawn.object`, a `Found<ControlRead>` committed with no read at the turn | `gain_drawn`'s commit | read again at the turn with the line, as `execute` reads a node (1343 to 1380) |
+| `Drawn.line`, the walk read at the drain | `gain_drawn`, `unforced`, `fake` | the turn's read; `unforced` reads ancestors' states live |
+| `Drawn.held`, the `AsOf<Focus, Held>` of the line held at the drain | `gain_drawn`'s `met` and the commit's stale refusal | read at the turn, inside the read's loop, as `execute` reads it |
+| `unforced`'s ancestors' states from the line, and `focused_above` only when the walk met the line held (1049 to 1056) | the drain's MSAA focus; `fake` | the object's own states, then `focused_above`'s live walk only when the object is not focused, NVDA's loop |
+| `gain_drawn`'s narrow ordering rule: the committed focus's watch pumped once when the walk met it (1114 to 1121) | ADR 0003's narrow ordering rule | kept, in the one read-and-commit loop below, for a drawn focus |
+| `gain_drawn`'s refused commit, read again through `execute` (1137 to 1139) | a commit that another commit replaced | the loop's next turn |
+| `read_no_line` on a drawn walk's failure (818 to 831) | the three failure arms of section 6.4, step 1 | the same function, at the turn |
+| The walk's window probes, written as the drain's answer arrives | Core's verdicts | written as the job's answer arrives, as for any answer |
+| `QueuedFocus::Object { identity, root, role, caret }` from the drain's read | the last queued focus's methods | the same fields, from the object read |
+| `CaretTarget::of_element(&read.caret())` at startup, from `ControlRead` | the caret redirect's Word rule, one typed set on both paths | `CandidateRead` holds the same `CaretRead` fields, so a path that lacks one still fails to compile |
+| The candidate's failed ask, `Refused(Unread(why))`, and the drain's due on `NotResponding` (`drain.rs` 397 to 402) | the drain's fallback to the next older candidate | unchanged, for the object read |
+| The latency line counting the line's asks as earlier in the trace (`crates/verbatim-core-shell/src/latency.rs` 447 to 451) | the latency report | the line's ask counted under the speaking focus job |
+
+The old Core (`crates/verbatim-core`) is the old app's and is not changed.
+
+#### The design
+
+Every path that NVDA queues as `gainFocus` on an object it built reads, before the join, only what its judgements read, and reads the line at the job's turn.
+
+```rust
+property_set! {
+    // What a candidate's judgements read before it is queued: the role (a menu start's test, the queued focus's role),
+    // the states (shouldAllowIAccessibleFocusEvent) and the caret target's set.
+    pub struct CandidateRead, CandidateReadFields { role: props::Role, states: props::States, class_name: props::ClassName,
+        automation_id: props::AutomationId, text_pattern: props::HasTextPattern, window_class: props::WindowClass }
+}
+pub(super) enum Candidate { Valid(IdRef<Node>, QueuedFocus), Repeat, Refused(Refusal) }   // Valid carries the node alone
+enum Kind { Gain(Box<Event<EventElement>>), Drawn(IdRef<Node>), Reattach(ProcessRun), Initial, Fake }
+enum NarrowRule { Kept, Skipped }   // a drawn focus keeps ADR 0003's narrow ordering rule; Cx::focus_now, NVDA's executeEvent, skips it
+async fn read_and_commit(cx: &mut Cx, node: IdRef<Node>, narrow: NarrowRule) -> Result<(), GaveUp>
+```
+
+- `candidate`: the window's API as today; one ask of the object with its node and `CandidateRead`, with the redirect its kind gives and no walk; for `Tests::Focus`, `unforced(cx, &object)`: the repeat, then the object's states, then, when it is not focused, `focused_above`'s live walk of the states to the top; for `Tests::MenuStart`, the role; then `Valid(node, queued)`. The drain hands `Drained::Focus` with `focus::Job::drawn(node)` as today, so the last queued focus is written as soon as the object is identified.
+- `object_with_focus` and `plain_with_focus` read the object the same way and return the node, the `QueuedFocus` and how it was served; `fake` passes the object read to `unforced`.
+- `read_and_commit` is `execute` (`focus.rs` 1343 to 1380) with the narrow ordering rule: in a loop, the line held read now; one ask of the node's `ControlRead` and its ancestors up to that line; `read_no_line` on a failed walk; `met`; the watch pumped once when `narrow` is `Kept` and the walk met the committed focus; then `commit_and_run`, and a stale commit goes round again. `gain_drawn` becomes `read_and_commit(cx, node, NarrowRule::Kept)` and `Cx::focus_now` calls it with `Skipped`, so one function reads and commits a node.
+- A UI Automation focus is unchanged: it joins at its arrival, and its job already reads its line at its turn (`gain_element`, 833 onward).
+
+Cost, per MSAA focus, foreground, menu start or focus with object: one round trip more, since the object and its line are two asks where they were one; the object's role and states read twice, once to judge and once to speak, at most two MSAA calls more; `focused_above`'s walk only for an object not focused. All in the outpost of the object's program, as today. A round trip is about 1 to 2 ms, the cost Dickson accepted for a caret pass (2026-12-09); section 13.10 measures it on a window switch.
+
+#### Speech in each sequence this changes
+
+| Sequence | NVDA | Verbatim today | Verbatim after |
+|---|---|---|---|
+| `dialog_in_notepad`, Escape: Notepad's foreground drained, the document's UI Automation focus told after the foreground's object is read | the foreground joins first: speech cut, the title, then "Text editor document", entering below the window | the document's focus joins during the foreground's line read: the title, "Text editor document" cut, the title again | as NVDA |
+| The same, the document's focus told before the drain takes the foreground | the foreground refused as the focus within it; the title as an entered ancestor, then "Text editor document" | the same | the same |
+| The same, the document's focus told while the foreground's object is read | NVDA's narrower race: the title after the document | the same | the same, the window now one object read, as NVDA's |
+| `switching_windows`, Notepad brought to the front, the foreground alone | speech cut, the window's name, then the focus enters below it | the same, the name as the drain read it | the same, the name as read at the job's turn |
+| Startup, the fake focus and the desktop return | the focus with its entered ancestors | the same, the line as read before the join | the same, the line as read at the turn |
+| Verbatim's menu, the menu start | "Verbatim menu" | the same | the same |
+
+#### Facts
+
+| Fact | Owner | Writers | Readers |
+|---|---|---|---|
+| A drawn focus's node, from the candidate's read to its job's end | the focus job's `Kind::Drawn`, an `IdRef<Node>` | the drain or the job with an object, once, at the join | `read_and_commit` at the job's turn |
+| The candidate's role and states | a local `Found<CandidateRead>` of the step that judges it | the candidate's ask | `unforced` and the menu start's test in that step; the `QueuedFocus` fields copied once into the last queued focus at the join, as today |
+| The last queued focus | unchanged (section 9) | unchanged; now written before the line is read | unchanged |
+| The line held, for a drawn focus's walk | the focus record | the commit | `read_and_commit`, inside its loop |
+| Removed: `Drawn.line` and `Drawn.held` | | | |
+
+No fact is held twice: after the build, a grep for `held()` finds the line held read only inside the loops of `read_and_commit` and `gain_element`, and the candidate's read is a local of the step that made it.
+
+#### Decisions made outside Core's running job
+
+None is added. The drain is the pump job. Its foreground rules judge the last queued focus at its turn; a UI Automation focus that arrives while the object is read is not seen by them, as NVDA's main thread does not see its UI Automation thread's `queueEvent` between 843 and 894. That is NVDA's race, kept by the scope's ruling to match NVDA; the window it leaves is one object read, as NVDA's is one `winEventToNVDAEvent`.
+
+#### Mechanisms added to save calls, round trips, wake-ups or time
+
+None. The change adds a round trip, the price of NVDA's order.
+
+#### States
+
+| Type | Invalid values it can hold | Why a type cannot remove them |
+|---|---|---|
+| `Kind::Drawn(IdRef<Node>)` | a node of a reader that ended before the job's turn | the reader is another process; the turn's ask answers `ReaderEnded`, and the job ends logged as `GaveUp` |
+| `Candidate::Valid` | none: it carries only the node and the queued focus | |
+| `NarrowRule` | none | |
+| `CandidateRead` | a failed role or states read | each is `Result<Option<T>, AppFailure>`: a failed role is no menu, as today; failed states are not focused, so the live walk decides |
+
+#### Order
+
+| Rule | Kept by |
+|---|---|
+| The last queued focus is written before any ancestor of a drawn focus is read | `Candidate::Valid` and `Kind::Drawn` hold no line, so no walk is read before the join |
+| A drawn focus's line is judged against the line held at its own turn | `read_and_commit` reads `held()` inside its loop, and `commit` refuses a line another commit replaced (`Ran::Stale`) |
+| The narrow ordering rule runs at most once per drawn job | the loop's local flag, as in `gain_element` |
+| A judgement of the candidate's states comes from the same step's read | the read is a local of the step and is not kept |
+
+#### Threads
+
+No new thread or resource. The candidate's read and the turn's read are Core's asks, answered by the outpost of the object's program on its worker; the node's COM object stays in that outpost's arena, used, blocked on and dropped there, as today.
+
+#### Lifetimes
+
+| Resource | Owner | Until |
+|---|---|---|
+| The drawn node in the outpost's arena | the `IdRef<Node>` in the waiting focus job | the job's end, or its drop when replaced or never run; the reader then releases it, as for today's `Drawn` (`crates/verbatim-model/src/peer/ids.rs` 232 to 237) |
+
+#### Failures
+
+| Failure | Becomes |
+|---|---|
+| The candidate's object read fails | `Refused(Unread(why))`, and the next older candidate is tried, as today |
+| The live states walk fails | not allowed, `Refused(NotFocused)`, as NVDA's loop ends with no focused object |
+| The turn's walk fails | `read_no_line`'s three arms (section 6.4, step 1) |
+| The turn's object read fails | the ask's failure, `GaveUp`, as `execute`'s today |
+| The node's reader ended before the turn | `GaveUp(ReaderEnded)`, nothing committed or said. Today the drain's read was committed and said; NVDA would speak an object whose calls fail. A reader ending in the milliseconds between a drain and its job is rare, so it is logged and accepted |
+
+#### Test tools
+
+The rig can answer the candidate's read and the turn's read with objects that disagree, a node in one window and its ancestors in another; the tests build both answers from one window tree through the existing read builders, so they cannot. The rig can tell a UI Automation focus between any two of Core's inputs, which reality does too: the faulty run's timeline shows the document's focus told about 117 ms after Notepad's foreground and spoken 3 ms before the foreground's focus. That order is captured with `verbatim-event-record`, Escape closing Notepad's Open dialog, before the rig test that uses it is accepted, as section 8.3's captures are.
+
+#### Lifecycle states added and removed
+
+Added: `NarrowRule`, an argument of one call, no waiting state. Removed: `Drawn`'s line with its kept `AsOf<Focus, Held>`, a kept fact judged after a wait; `gain_drawn` and `execute` as two functions. No timer, message or waiting state is added.
+
+### 13.3 The MSAA and UI Automation reader rules
+
+Each rule is ported as NVDA's class method writes it, in the reader rules (`crates/verbatim-reader-rules-rewrite/src/node.rs` and `values.rs`), so that the focus line, the navigator once built and every later read get it. Each runs in the outpost of the object's program, or in the listener for its own reads, and is decided by the reader that reads its facts, in the same read.
+
+- A simple child's parent. `parent` (`node.rs` 808 to 850) takes, for an MSAA object whose child id is above 0, the same object at child 0 by `object_child(object, 0)`, which makes no call (`platform.rs` 488 to 491); only an object that cannot be made goes on to the window's parent. No `accParent` call is made for a simple child. This puts the desktop's list in the startup line, so startup on File Explorer's desktop says "Desktop list" before the item. `MsaaRead::FocusedWithin` walks by the same `parent`.
+- An empty `accParent`. Where `object_parent` answers `None` (`node.rs` 837 to 839), the walk goes on from the window's parent window, as `after_failed_parent` does for a failed call, since NVDA's fallback is `super().parent` for both (`IAccessible/__init__.py` 1260 and 1261). No new call.
+- The edit in a named combo box. `Msaa::read` for `Name`: an object of the editable text role has its parent read through `parent`, and the grandparent when the parent is a window object; when that is a combo box whose name is not blank, the name is empty. Two to four MSAA calls per editable text (the parents' roles and the combo box's name), as NVDA's. `_get_name`'s whitespace rule (976) comes with it in `Msaa::text`, since the combo box's test depends on it.
+- Children and siblings. `msaa_related` (`node.rs` 764 to 796): a simple child has no children, with no call; `NextSibling` and `PreviousSibling` are one `accNavigate` from the object's own child id, a new `Platform::object_navigate` implemented in `crates/verbatim-reader-windows`, with NVDA's checks on the child id it answers (1263 to 1309), and a window object steps by NVDA's usable windows (2330 to 2335); a child that is a window object becomes that window's object in its API through `in_window` (868 to 900), as `_get_children` maps it (1394 to 1416), and a child whose window is not a descendant of the object's window is dropped (1417 to 1419, `IsChild`, a call to Windows only). This replaces a read of every sibling and a comparison of each (`node.rs` 767 to 795) with one call per step.
+- UI Automation's relations. `related`'s element arm (`node.rs` 726 to 754) gives a sibling or child that is its own window's root element to `in_window`, as `parent` does for the parent: NVDA's `correctAPIForRelation` (`UIA/__init__.py` 2130 to 2134) on `next`, `previous`, `firstChild`, `lastChild` and `children` (2156 to 2233). A class lookup per such element, and a probe only when nothing else decides.
+- "Multi line". The reader's `WindowFacts` (`platform.rs` 235 to 252) holds the window's style word in place of `system_menu`, from the same `GetWindowLongW(GWL_STYLE)`, with `system_menu()` and `multiline()` as its methods, so the style is one fact. `Msaa::read` for `States` adds `Multiline` for the client or window object at child 0 of a window whose normalized class is `Edit`, `RichEdit`, `RichEdit20`, `REComboBox20W` or `RICHEDIT50W` and whose style has `ES_MULTILINE`. No call beyond today's.
+- A combo box's value from its selected item. `Uia::value` (`values.rs` 737 onward): a combo box, or a list whose class holds `LoopingSelector`, with no Value pattern, has the name of its first selected element. The `ValueFromSelection` property and its conversion go, since Core never reads it (`machinery/what.rs` 965). One refresh of the selected element, in the reader.
+- Suggestion list items. `Uia::role` (`values.rs` 645 onward): an element whose raw-view parent's automation id, lowercased, is `suggestionslist` or `contextmenu` is a list item. The `ParentAutomationId` property goes as Core never reads it (`what.rs` 970); the parent's automation id is read inside the role rule, one raw-view step per role read, as NVDA's.
+- A progress bar. `Uia::value` for a progress bar: the range value scaled to its minimum and maximum, both cached properties, rounded half to even as Python's `round`, then "%"; the Value pattern's text when there is no range value.
+- "Half pressed". `State::HalfPressed` joins Verbatim's `State` (`crates/verbatim-model/src/tree.rs`); an indeterminate toggle button gets it where today it gets `Mixed` (`values.rs` 699), and `label_states` says no "not pressed" beside it, as `processAndLabelStates.py` 147; it leaves the `TODO(port)` list of section 6.5.
+- A tree item's role and value. `Msaa::read` gives an object at a child id above 0 in a `SysTreeView32` window the tree item role and no value, and drops an outline item's value that is an integer. Core's `tree_view::present` and its `PRESENT` entry (`features/behaviours.rs` 405 to 406) go, so the navigator and speech read one value.
+
+What users hear: "Desktop list" in the startup line (section 13.9); the Open dialog's field said "edit" with no name; "multi line" on a multi-line classic edit; a Settings combo box's selected item; "list item" for a Start suggestion; "45%" for a progress bar; "half pressed". Each matches NVDA.
+
+### 13.4 An MSAA item's place and level
+
+`MsaaRead` gains `Place(PlacePart)`, with `enum PlacePart { Index, Total, Level }`, and the `POSITION_IN_SET`, `SET_SIZE` and `LEVEL` entries (`crates/verbatim-model/src/property.rs` 719 to 766) gain their MSAA reads, which removes the three `TODO(port)` markers there. The reader rules compute one place per object read, kept for that read as the role and states are:
+
+- an object at a child id above 0 in a `SysListView32` window: the index is the child id, the total `LVM_GETITEMCOUNT`, one window message;
+- an object at a child id above 0 in a `SysTreeView32` window: the level is its `accValue` read as an integer, one MSAA call; the item by `TVM_MAPACCIDTOHTREEITEM`, or the child id itself for a tree view before comctl 6, then the index and the total counted by `TVM_GETNEXTITEM` back and forward, one message per sibling, as NVDA's loop, by the platform's existing `message` (`platform.rs` 464), as `tree_children` already counts (`values.rs` 983 onward);
+- otherwise none: IAccessible2's group position waits for IAccessible2, the encoded descriptions for the Qt class and the app modules that set them, and the child id with its parent's count for `guessObjectPositionInformationWhenUnavailable`, off by default and not in the settings file, each a `TODO(port)`.
+
+The outpost sends the messages to the application's window. A tree view's count grows with the siblings, as NVDA's does; one large tree's figure is measured in section 13.10. Speech: a desktop icon is "Recycle Bin 1 of 5", and a tree item says "level 2" first when its level changed, through the built "level put first". The parity entry is rewritten as NVDA's behaviour, with the routes not ported named.
+
+### 13.5 A dialog's text and the shortcut's spelling
+
+The dialog's text is NVDA's `Dialog._get_description`: the object's own description when it is not blank, else `getDialogText`. It is chosen as NVDA chooses `Dialog`: an MSAA object of role dialog, alert or property page, or a client of class `MsiDialogCloseClass`; a UI Automation element whose `IsDialog` holds, or a window element of a dialog class (`UIAHandler/__init__.py`, `UIADialogClassNames`). The behaviour is a new `Is::Dialog` in `features/behaviours.rs`.
+
+The walk is NVDA's descent by role: each child's role, states and name; descent only into the container roles of `behaviors.py` 111 to 122; invisible and unavailable children skipped; static text, labels, links and read-only single-line edits kept, with the grouping and label-for-next rules over neighbouring children. The reader walks with the existing `Op::Descendants`, whose `Walk` gains one field, `descend: Option<Matcher>`, what a node must match for its children to be walked, beside `matcher` and `prune` (`crates/verbatim-model/src/batch.rs` 284 to 305). It is a field of an existing request, not a new kind (ADR 0003, "A new command adds no kind of request"), so it is Claude's (Claude, 2026-12-10). Core then runs `getDialogText` over the answered tree, rule for rule, in `features/announcement/dialog.rs`; Core is in the GPL tier, and the rules are speech. A read-only single-line edit's text is its value, which the MSAA edit proxy gives as its window text, the characters NVDA's `EditTextInfo` gives for one line; the text build's `makeTextInfo(POSITION_ALL)` replaces it, a `TODO(port)` there.
+
+It is read at the entered dialog's `FocusEntered`, before the dialog is spoken, and only when its own description is blank, as NVDA reads `description` there: one ask to the outpost of the dialog's program, with one call per property per child walked. NVDA caches `isPresentableFocusAncestor` because the walk is slow (`behaviors.py` 198 to 202); Verbatim's presentable judgement reads no dialog text, so nothing is cached. The walk's nodes, calls and time to answer on the Open dialog and on a message box are measured in section 13.10 and reported. Speech: "Open dialog File name:" where today "Open dialog". The roadmap's two `Dialog` items (`docs/roadmap/product.md` 109 and 210) are ticked, and the parity entries "A dialog's text" (`docs/parity/focus-context.md`) and "Dialog text, which NVDA reads on entering a dialog" (`docs/parity/focus-announcement.md`) are rewritten as NVDA's behaviour.
+
+The shortcut's spelling replaces the `TODO(port)` in `features/announcement/speech.rs` (214): `getKeyboardShortcutsSpeech`, `_getKeyboardShortcutSpeech`, `_splitShortcut` and `_splitSequentialShortcut` ported as written, each key of one character said as the existing `SegmentContent::Character` (`crates/verbatim-model/src/speech.rs` 168 to 173), which the speech process says by the character table and as itself otherwise, NVDA's `processSpeechSymbol` and character mode together; a longer key is text. No call into the application, and no change to the speech messages. "Alt+n" becomes "Alt+" then the character "n", as NVDA's "Alt+ n". The pending entry "Keyboard shortcuts" closes as NVDA's.
+
+### 13.6 The narrower ancestor read
+
+Every focus path's walk reads `ControlRead` (`features.rs` 53 to 69) for each ancestor. Entered ancestors are spoken with reason focus-entered, which allows no value, no level and no shortcut but a list's (`speech/speech.py` 969 to 976). A new `property_set!`, `EnteredRead`, holds what the ancestors' speech, presentation and behaviours read: name, role, states, description, position in set, set size, `IsContent`, `SystemMenu` and the window class. The walks of `gain_element`, `read_and_commit` and the UI Automation completion read it. An entered list has its shortcut read by one more ask at its `FocusEntered`, before it is spoken, so the shortcut is read only where NVDA says it. Before writing it, the builder lists every reader of a line entry's fields (`presented_at`, `behaviours_at`, `Entered::presented`, the commit's `Unnamed`), each mapped to `EnteredRead` or to its own read, and a field read outside the entered speech stays in the set. Cost: three to five MSAA calls fewer per MSAA ancestor (the value, the level, the caret set and the shortcut), and one round trip more for each entered list. Speech: unchanged.
+
+### 13.7 Verbatim's menu said as "Verbatim menu" alone
+
+NVDA's `prePopup` raises its frame only when another process is in front, and never shows it (`gui/__init__.py` 186 to 188); a focus on it is then an invisible object of unknown role, which `appModules/nvda.py` 204 to 207 silences. Verbatim's `pre_popup` shows its 1x1 frame and forces it to the front (`crates/verbatim-gui/src/lib.rs` 701 to 706), so its focus is a visible window named "Verbatim", said before the menu's start cancels it: the race of `docs/flaky-tests.md`, "Verbatim's hidden frame said or not as its menu opens".
+
+The build's first step, before any code that depends on it, is two live checks on the desktop, each kept as an API matrix case:
+
+- The frame raised and never shown: `pre_popup` calls `force_foreground` (`crates/verbatim-gui/src/foreground.rs`) without `show_frame`, and only when the foreground's process is not Verbatim's, as NVDA's. The check: the tray menu and Verbatim+V's menu open with the keyboard; the listener is told the menu's start and its items' focuses; Escape and Exit close it; `post_popup` returns the foreground; the frame's MSAA read gives the invisible state and the unknown role.
+- The menu named by dynamic annotation: the GUI thread sets `PROPID_ACC_NAME` to "Verbatim" on the popup menu's `HMENU` at `CHILDID_SELF` through `IAccPropServices::SetHmenuPropStr` as the menu is built, and clears it as the menu is destroyed. The check: the outpost's MSAA read of the popup menu's name gives "Verbatim".
+
+With both: `features/own_program.rs`' naming rule, `named`, and its `TODO(port)` for `isNvdaMenu` go, since the menu's own name is "Verbatim"; the silence rule stays and now applies, as NVDA's. The step's speech is "Verbatim menu" alone; the two menu scenarios' snapshots lose "cut Verbatim", and the flaky entry is removed. The annotation's COM object is created, used and released on the GUI thread; it is an in-process `oleacc` object whose release calls into no application.
+
+Fallbacks: if Windows does not give the menu the keyboard from a frame it never showed, `pre_popup` keeps showing it and the race stays, reported with its rate over the menu scenarios' runs for a ruling; if the annotation is not read back, `named` stays as built. Each is reported, not worked around.
+
+The hidden-frame marker (`crates/verbatim-gui/src/hidden_frame.rs`, `HIDDEN_FRAME_WINDOW_PROP`) has no reader in the rewrite: a grep finds its readers only in the old app's crates (`verbatim-core`, `verbatim-outpost`, `verbatim-listener`) and in `verbatim-win32`'s `window_is_hidden_frame`, `window_belongs_to_hidden_frame` and `window_facts`, which neither the rewrite's readers nor Core's shell call. The GUI is shared with the old app, which suppresses its frame by the marker and still runs every scenario not declared `reader rewrite`. So the marker, its constant and the old readers' checks are removed with the old app at its deletion (Claude, 2026-12-10); this build has no rewrite code of them to remove.
+
+### 13.8 The harness's dumps and waits
+
+On a wait for speech that runs out, the harness dumps Verbatim's process. On the rewrite, `verbatim_pid` is the guardian's (`crates/verbatim-e2e/src/scenario.rs` 1036 to 1041), whose state says nothing of the wait. For a rewrite run, `record_dumps` (3075 to 3114) dumps instead Core's process, `verbatim-core-rewrite.exe` (the image table `REWRITE`, 198 to 213), then the listener, then each outpost of the launch, within the dumps' shared time, a process skipped for time named by the existing line. The old app's dump is unchanged, since its `verbatim.exe` is its Core.
+
+The waits become a bound per reader. `STEP_TIMEOUT` and `IDLE_TIMEOUT` (`crates/verbatim-e2e/src/speech.rs` 78 and 92) stay 75 s for the old app, with their check against its worst step, four focus read deadlines and a handling deadline. A rewrite run's are 30 s, checked at compile time against the rewrite's worst step, two handling deadlines (`verbatim_model::HANDLING_DEADLINE`, 11 s): after section 13.2, a drawn focus's drain, which holds one deadline for its reads (`drain.rs` 398), and its job's line read, one ask under one deadline. The scenario's `Reader` chooses the bound, so no scenario waits by the other's, and a failure names the bound it waited.
+
+### 13.9 Core's startup tests asserting speech
+
+The startup tests (`crates/verbatim-core-rewrite/src/tests/startup.rs`) that commit a focus assert what is said, not only the commit or the ask: `an_msaa_window_has_its_client_objects_focus_chain_read` (188) answers the read and asserts the entered ancestors and the focus said; a new test of the desktop's list view item at child 3 asserts "Desktop list" then the item with its place, which fails on today's parent rule and passes with section 13.3's; the desktop return's and the fake focus's committing tests assert their speech the same way. Each expected line is derived from NVDA's rules over the read, as section 7's tables are.
+
+### 13.10 The window-switch measurement
+
+The foreground steps' cost per window switch (section 6.4: one shell work, a hop and two wakes) and section 13.2's added round trip are measured with `cargo xtask measure --reader rewrite` over `measure_focus_text_box` (`crates/verbatim-e2e/src/scenarios/measure.rs` 284 to 296), two Windows Forms text boxes brought forward by turns, which waits only for windows; release build, at most 20 runs, on the commit before the build and on the build. Figures per switch: the foreground event to the first sound, from the latency line; Core's asks and the calls into the application; Core's wake-ups; Core's processor time. The same session measures the dialog text's walk on the Open dialog and a message box, and a tree view's place on a large tree. A figure past a budget in `books/dev/src/reference/performance.md` is reported as an overrun; the window switch's event-to-sound figure joins that ledger as a speech-path cost, named by the run that gives it.
+
+### 13.11 Tests, by item
+
+From the rewrite's verification strategy: Core's rig for logic, the reader rules' scripted platform for the rules, the API matrix for what Windows does, and live end-to-end runs against NVDA's live reference for speech. The replay over recordings is a later build, so no replay is marked passing. Each test is first shown failing with its rule removed or broken, as named.
+
+- Section 13.2, rig: the drain's ask for a foreground, an MSAA focus and a menu start holds no ancestors step, which fails on today's code; the last queued focus is the foreground's once its object read answers, and a UI Automation focus told then in its window joins behind it, the two committed in that order and said as the first row of the speech table, shown failing with the walk put back before the join; an MSAA focus not focused is taken only when the live walk finds a focused ancestor, and refused when the walk fails; a drawn focus's walk that reads no line commits by `read_no_line`'s arms at its turn; the narrow ordering rule runs once for a drawn focus and not for `focus_now`; a reader ended before the turn ends the job logged. Re-expressed with the walk answered at the job's turn: in `tests/drain.rs`, every test through `answers_object` (126) and `a_drained_focus_whose_walk_read_no_line_commits_it_alone` (669); in `tests/msaa.rs`, `an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focused` (749), `the_probe_of_an_msaa_focuss_walk_is_written` (628) and `an_msaa_focuss_ancestors_are_kept_by_their_nodes` (649), with `an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live` (776) merged into the first, since the walk is always live; and the tests of `tests/startup.rs` and `tests/foreground.rs` that answer a walk. Live: `dialog_in_notepad` on the rewrite, at most 20 runs locally, each step's speech against NVDA's live reference, with the count of runs that repeat the title before and after.
+- Section 13.3, scripted platform (`execute/steps_tests.rs`, `values_tests.rs`): a list view item at child 1's parent is the list at child 0, with no `accParent` call, beside `a_focus_on_a_list_at_child_0_is_read_as_its_focused_item`; an empty `accParent` goes on from the window above; the edit under a named combo box, directly and through a window object, has an empty name, and one under an unnamed combo box keeps its own; a simple child has no children; a sibling step is one `accNavigate`; a child window object is its window's object, and a child in another window tree is dropped; a UI Automation sibling that is its window's root changes API; `Multiline` for each class and style; the combo box, suggestion, progress bar (half to even, a range not 0 to 100, no range) and half-pressed rules; the tree item's role and value, and an outline item's integer value dropped. API matrix: `accNavigate` on a list box, a list view and a dialog's client; a multi-line edit's style.
+- Section 13.4, scripted platform: a list view item's index and total; a tree item's level, index and total, and an old tree view whose child id is its item; none elsewhere. API matrix: `LVM_GETITEMCOUNT` and the tree view messages against real windows. Rig: "N of M" and "level 2" said, the level first only when it changed.
+- Section 13.5, rig: `getDialogText`'s rules each at its boundary (an invisible child, a container descended, a focused descendant under a refused descent, the grouping and graphic rules, the label for the next object, a read-only multi-line edit left out), over trees built from a capture of the Open dialog and one of a message box made with `verbatim-event-record`; a dialog with its own description keeps it; the shortcut's split for "Alt+n", "Control+Shift+F1", a sequential shortcut and two shortcuts. Scripted platform: `descend` walks only matching nodes' children. Live: `dialog_in_notepad`'s Control+O step against NVDA's reference.
+- Section 13.6, rig: an entered list says its shortcut and an entered group does not; the walk's set holds no value; each mapped reader of a line entry still gets its field. Shown failing with the shortcut read for every ancestor.
+- Section 13.7: the two API matrix cases first; then the two menu scenarios live, each 20 times locally, with "Verbatim menu" alone in every run; rig: the frame's focus, invisible with the unknown role, silent.
+- Section 13.8, unit: the rewrite's bound and the old app's chosen by `Reader`, and the processes dumped for each. Shown failing with the guardian dumped.
+- Section 13.9: the startup tests above, each shown failing with its spoken line changed.
+- Section 13.10: the measurements, no test.
+
+`books/dev/src/reference/test-coverage.md` gains or changes the rows of each item's feature.
+
+### 13.12 Size against NVDA's lines
+
+NVDA's lines for the behaviour, about 690:
+
+- the foreground's order: none new, since `processForegroundWinEvent`, `processFocusNVDAEvent` and `shouldAllowIAccessibleFocusEvent` are counted in section 1;
+- the reader rules: about 370 (`_get_parent` 15, `_get_name` 16, the MSAA relations 164, `EditBase`'s states and its choice 16, the combo box 15, the suggestion item 25, the progress bar 18, half pressed 6, the tree and outline items 11, UI Automation's relations 83);
+- the place and level: about 60;
+- the dialog's text: about 120; the shortcut's spelling: about 100;
+- the narrower ancestor read: 8;
+- the frame's popup: about 28.
+
+The rewrite's, without tests, about 830: the foreground's order about 20 net, since `read_and_commit` replaces `gain_drawn` and `execute` and `Drawn` goes; the reader rules about 360, less Core's tree item override; the place and level about 110; the dialog's text about 180 with the walk's field, and the shortcut's spelling about 70; the narrower read about 55; the menu's annotation and the frame about 30 net, less `named`. That is about 1.2 times NVDA's lines. Outside the comparison: the harness's dumps and bounds, about 50 lines, and the startup tests. A figure to report, not a gate.
+
+### 13.13 Decisions taken here
+
+Each Claude's (2026-12-10), for Dickson to reverse:
+
+- Every object NVDA queues as `gainFocus` after building it, not only a foreground, reads its line at its job's turn, so one function reads and commits a node (section 13.2).
+- A reader ended between a drawn focus's drain and its turn says nothing, logged, where today the drain's read is said (section 13.2, "Failures").
+- `Walk` gains `descend`, a field of an existing request (section 13.5).
+- The window's style word replaces `system_menu` in the reader's `WindowFacts` (section 13.3).
+- An entered list's shortcut is read by its own ask at its `FocusEntered` (section 13.6).
+- The hidden-frame marker goes with the old app, not in this build (section 13.7).
+- The end-to-end bound is per reader, the old app's kept until its deletion (section 13.8).
+
+No item of "Who decides" comes up: the work stays in the processes and threads that run it today, the one change to Core's protocol is a field, and every speech change matches NVDA. Should the live runs show Escape's repeated title in the narrower window more often than NVDA's live reference does, the remedy, judging the foreground's rules again as its focus joins, is a difference from NVDA; it is reported with the counts rather than built.
