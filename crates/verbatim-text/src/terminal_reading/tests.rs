@@ -1693,17 +1693,21 @@ fn a_typed_lines_wrap_shown_over_two_reads_says_nothing_for_the_empty_row() {
 }
 
 #[test]
-fn a_caret_counted_past_the_reads_text_is_no_caret() {
-    // "The read": a program writes a line break between the read's text and
-    // its caret, so the caret's rows are counted from a document end one row
-    // lower than the text's, and the counted row, "status: done", is another
-    // row than the caret's, "footer gone". The read has no caret, so the row
-    // above is not taken for the caret's line and only the new row is
-    // spoken (conhost_status_bar, GitHub run 48433468310).
+fn a_row_added_between_a_reads_text_and_its_caret_puts_the_caret_one_row_short() {
+    // The limit "a read's text and its caret's count of rows to the
+    // document's end are two calls" (terminal-model.md, "Limits"): a program
+    // writes a line break between them, so the caret's rows are counted from
+    // a document end one row lower than the text's. The caret lands on
+    // "status: done", one row short of "footer gone", and that older row is
+    // spoken as the caret's line before the new one (conhost_status_bar,
+    // GitHub run 48433468310).
     let screen = |rows: &[&str], caret: usize, column: usize, at_ms: u64| Read {
         text: ReadText::unpadded(&rows.join("\r\n")),
-        screen: (0..3)
-            .map(|row| format!("{:20}", rows.get(row).unwrap_or(&"")))
+        screen: rows
+            .iter()
+            .chain(std::iter::repeat(&""))
+            .take(3)
+            .map(|row| format!("{row:20}"))
             .collect::<Vec<_>>()
             .join("\r\n"),
         ..screen_read(rows, 20, caret, column, at_ms)
@@ -1722,14 +1726,20 @@ fn a_caret_counted_past_the_reads_text_is_no_caret() {
     let step = reader.read(&torn, false, None);
     assert_eq!(
         step.outcome.as_ref().and_then(|outcome| outcome.caret),
-        None
+        Some(1)
     );
     assert_eq!(
         Step {
             outcome: None,
             ..step
         },
-        says(vec![line(2, "footer gone")])
+        Step {
+            followed: true,
+            ..says(vec![
+                caret(1, Unit::Line, "status: done"),
+                line(2, "footer gone"),
+            ])
+        }
     );
 }
 

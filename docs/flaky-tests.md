@@ -147,6 +147,11 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 ## Terminal scenarios, single failures on GitHub's runner
 
+- `conhost_status_bar` (run 48433468310, 2026-12-10; the same scenario passed in run 48431316908)
+  - How: after the step's key, "status: done" is heard where "footer gone" and then "ready>" are expected.
+  - Cause: a torn read. The read's text and its caret's count of rows to the document's end (`caret_rows` in `crates/verbatim-core/src/terminal/reader.rs`) are two calls, and the console host wrote the line break after "footer gone" between them, so the caret was counted one row short, on "status: done", which the reading rules took for the caret's line and spoke first. Replaying the run's flight recorder with `cargo xtask replay` shows the caret's row and the read's caret line disagreeing; the passing run's read is whole. The reading rules list it as a limit (`books/dev/src/explanation/design/terminal-model.md`, "Limits"), pinned by `a_row_added_between_a_reads_text_and_its_caret_puts_the_caret_one_row_short` in `crates/verbatim-text/src/terminal_reading/tests.rs`.
+  - Fix: waits for Dickson's ruling on a change to the reading rules, which are closed to changes, or to the read; otherwise the product phase's terminal reading in Core ([product phase](roadmap/product.md)).
+
 - `conhost_long_lines` (run 41333390347, 2026-11-01)
   - How: after Enter, "r" is heard where "part1 part2 ... part10" is expected. The step sends Enter and then the typed "n" 1 ms later; Core spoke "r" 5 ms after the key, from a snapshot showing "ready> .\grow.ps1" and an empty caret row.
   - Cause: not yet named. Which rule produced "r" is not shown; the typed-echo rules and the key line's handling were candidates, and that code has since been replaced (dbd39d56, 89c36cc8). It has failed once in about 120 failed-run logs from 2026-10-30 to 2026-11-20.

@@ -844,7 +844,7 @@ impl Screen {
     /// A memory of `rows`, a read whose query gave the screen's height as
     /// `asked`, 0 for a first read, with no history of its own.
     fn fresh(rows: Vec<Row>, read: &Read, (width, height): (usize, usize), asked: usize) -> Self {
-        let caret = ReadCaret::of(&rows, caret_row(&rows, read), read);
+        let caret = ReadCaret::of(&rows, caret_row(rows.len(), read.caret_rows_to_end), read);
         let mut fresh = Self {
             next: next_of(rows.len(), read.above, asked),
             rows,
@@ -1164,7 +1164,7 @@ impl TerminalMemory {
         let last_height = self.screen.as_ref().map(|screen| screen.height);
         let (width, height) = measure(&read.screen, &read.caret_line, last_height);
         let rows = split_rows(&read.text, width);
-        let caret = caret_row(&rows, read);
+        let caret = caret_row(rows.len(), read.caret_rows_to_end);
         let shape = Outcome {
             caret,
             width,
@@ -1312,7 +1312,7 @@ impl TerminalMemory {
         let last_height = self.screen.as_ref().map(|screen| screen.height);
         let (width, height) = measure(&read.screen, &read.caret_line, last_height);
         let rows = split_rows(&read.text, width);
-        let caret = caret_row(&rows, read);
+        let caret = caret_row(rows.len(), read.caret_rows_to_end);
         let shape = Outcome {
             caret,
             width,
@@ -2979,22 +2979,11 @@ fn row_pieces<'a>(
     }
 }
 
-/// The caret's row in `read`, split into `rows`: from how many rows the
-/// caret's row and those below it hold, unless that row is another row
-/// than the caret's as the read gave it, neither text starting with the
-/// other. A read is several calls, so a program writing between the
-/// text's and the caret's leaves the caret counted from a document end
-/// the text does not reach, and such a read has no caret; the same row
-/// grown or cut at its end between them, or the console host's empty row
-/// past a pending wrap, is still the caret's ("The read").
-fn caret_row(rows: &[Row], read: &Read) -> Option<usize> {
-    let to_end = usize::try_from(read.caret_rows_to_end).ok()?;
-    let row = rows.len().checked_sub(to_end).filter(|_| to_end > 0)?;
-    let (counted, shown) = (
-        crate::trim_padding(&rows.get(row)?.text),
-        crate::trim_padding(&read.caret_line),
-    );
-    (counted.starts_with(shown) || shown.starts_with(counted)).then_some(row)
+/// The caret's row in a read of `rows` rows, from how many rows the
+/// caret's row and those below it hold.
+fn caret_row(rows: usize, to_end: u32) -> Option<usize> {
+    let to_end = usize::try_from(to_end).ok()?;
+    (to_end > 0 && to_end <= rows).then(|| rows.saturating_sub(to_end))
 }
 
 /// The rows of `text`, a read's text from a row's start, split as the
