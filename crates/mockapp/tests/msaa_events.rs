@@ -446,12 +446,13 @@ fn tip_window(app: &common::MockApp, name: &str) -> HWND {
             )
         }
         .expect("mockapp made the tooltip window");
-        if verbatim_win32::provider::serving(
+        let served = verbatim_win32::provider::serving(
             &verbatim_win32::window_facts::SystemReads,
             found.0 as isize,
             None,
-        ) == verbatim_win32::window_facts::Serving::Process(verbatim_model::Pid(app.pid()))
-        {
+        );
+        let app = verbatim_win32::window_facts::Serving::Process(verbatim_model::Pid(app.pid()));
+        if served.same_process(app) == verbatim_model::peer::window::Same::Yes {
             return found;
         }
         after = Some(found);

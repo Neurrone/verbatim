@@ -231,7 +231,7 @@ pub enum RangeUnit {
 }
 
 /// What Windows says of a window, with no call into its application.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct WindowFacts {
     /// Its class's name, empty when Windows gives none.
     pub class: String,

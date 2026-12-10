@@ -151,21 +151,30 @@ mod over_the_world {
     fn a_windows_facts_say_how_it_stands_to_what_is_in_front() {
         let mut platform = notepad();
         assert_eq!(
-            acceptance(&mut platform, WindowHandle(31)).map(|facts| *facts),
-            Some(document_window())
+            format!(
+                "{:?}",
+                acceptance(&mut platform, WindowHandle(31)).map(|facts| *facts)
+            ),
+            format!("{:?}", Some(document_window()))
         );
-        assert_eq!(acceptance(&mut platform, WindowHandle(99)), None);
         assert_eq!(
-            Front::read(&mut platform),
-            Front {
-                foreground: Some(Foreground {
-                    handle: WindowHandle(30),
-                    class: Class::of("Notepad"),
-                    process: verbatim_model::peer::window::ServingProcess::Process(Pid(8120)),
-                    root_owner: Some(WindowHandle(30)),
-                }),
-                active: Some(WindowHandle(30)),
-            }
+            format!("{:?}", acceptance(&mut platform, WindowHandle(99))),
+            "None"
+        );
+        assert_eq!(
+            format!("{:?}", Front::read(&mut platform)),
+            format!(
+                "{:?}",
+                Front {
+                    foreground: Some(Foreground {
+                        handle: WindowHandle(30),
+                        class: Class::of("Notepad"),
+                        process: verbatim_model::peer::window::ServingProcess::Process(Pid(8120)),
+                        root_owner: Some(WindowHandle(30)),
+                    }),
+                    active: Some(WindowHandle(30)),
+                }
+            )
         );
     }
 
@@ -180,7 +189,10 @@ mod over_the_world {
             assert_eq!(named, WindowHandle(10), "{kind:?}");
             let facts = facts.expect("read").expect("the desktop's facts");
             assert!(facts.desktop, "{kind:?}");
-            assert_eq!(facts.window, facet(10, "#32769", 600, 604));
+            assert_eq!(
+                format!("{:?}", facts.window),
+                format!("{:?}", facet(10, "#32769", 600, 604))
+            );
         }
         let (named, _) = named_window(&mut platform, EventKind::MsaaFocus, Some(WindowHandle(31)))
             .expect("its window");
@@ -207,7 +219,13 @@ mod over_the_world {
             panic!("an MSAA object");
         };
         assert_eq!(msaa.ids, ids);
-        assert_eq!(msaa.window, Ok(Some(Box::new(document_window()))));
+        assert_eq!(
+            format!("{:?}", msaa.window),
+            format!(
+                "{:?}",
+                Ok::<_, verbatim_model::peer::NoAnswer>(Some(Box::new(document_window())))
+            )
+        );
         assert_eq!(msaa.front.active, Some(WindowHandle(30)));
     }
 }

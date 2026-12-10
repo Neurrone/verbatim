@@ -13,7 +13,7 @@ use crate::{Pid, WindowHandle};
 /// The facts about the window a tell is judged by, gathered by the reader
 /// with calls that cannot hang as it places the tell. No relation is held
 /// without the window it relates to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WindowFacts {
     /// The window itself.
     pub window: Facet,
@@ -37,7 +37,7 @@ pub struct WindowFacts {
 }
 
 /// One window of the facts.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Facet {
     /// The window.
     pub handle: WindowHandle,
@@ -51,14 +51,34 @@ pub struct Facet {
 }
 
 /// The process that serves a window that is there, as Windows' reads
-/// name it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// name it. It cannot be compared, since an unread console host is no
+/// process the same as another: [`Self::same_process`] is the one rule.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum ServingProcess {
     /// This process serves it.
     Process(Pid),
     /// A console window whose console host could not be read from its
     /// client: never the client, which would then connect into the host.
     UnreadConsole,
+}
+
+impl ServingProcess {
+    /// Whether `self` and `other` name the same process: unknown when
+    /// either is an unread console host.
+    #[must_use]
+    pub const fn same_process(self, other: Self) -> Same {
+        match (self, other) {
+            (Self::Process(one), Self::Process(another)) => {
+                if one.0 == another.0 {
+                    Same::Yes
+                } else {
+                    Same::No
+                }
+            }
+            (Self::UnreadConsole, Self::Process(_) | Self::UnreadConsole)
+            | (Self::Process(_), Self::UnreadConsole) => Same::Unknown,
+        }
+    }
 }
 
 /// Whether two reads name the same thing, when either may be a miss.
@@ -166,7 +186,7 @@ impl Topmost {
 }
 
 /// The foreground window, and how a window stands to it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct InFront {
     /// The foreground window.
     pub window: WindowHandle,

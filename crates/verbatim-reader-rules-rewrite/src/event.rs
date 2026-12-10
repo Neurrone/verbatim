@@ -137,7 +137,7 @@ pub struct Msaa {
 }
 
 /// What Windows says is in front, each `None` where Windows names none.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Front {
     /// The foreground window, with its facts; `None` when Windows names
     /// none, or it has gone by the time its facts are read.
@@ -147,7 +147,7 @@ pub struct Front {
 }
 
 /// The foreground window, with the facts a window is judged against.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Foreground {
     /// The window.
     pub handle: WindowHandle,
@@ -772,16 +772,16 @@ mod tests {
     fn a_failed_walk_to_the_events_window_is_sent_with_why() {
         let timed_out = || Err(CallError::Failed(AppFailure::TimedOut));
         let (found, lines) = logged(|| checked(false, timed_out()));
-        assert_eq!(found.window, Err(NoAnswer::Failed(AppFailure::TimedOut)));
+        assert_eq!(format!("{:?}", found.window), "Err(Failed(TimedOut))");
         assert_eq!(lines, [(false, Level::DEBUG)]);
         let (found, lines) = logged(|| checked(false, Err(CallError::Refused)));
-        assert_eq!(found.window, Err(NoAnswer::Defect));
+        assert_eq!(format!("{:?}", found.window), "Err(Defect)");
         assert_eq!(lines, [(true, Level::ERROR)]);
         let (found, lines) = logged(|| checked(true, timed_out()));
-        assert_eq!(found.window, Ok(None));
+        assert_eq!(format!("{:?}", found.window), "Ok(None)");
         assert_eq!(lines, [(false, Level::DEBUG)]);
         let (found, lines) = logged(|| checked(false, Ok(None)));
-        assert_eq!(found.window, Ok(None));
+        assert_eq!(format!("{:?}", found.window), "Ok(None)");
         assert_eq!(lines, []);
     }
 

@@ -1067,3 +1067,20 @@ fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
     let parsed = answer_to(walk(), under_another);
     assert!(matches!(parsed, Err(Malformed::Tree)));
 }
+
+/// An unread console host is never the same process as another, not even
+/// as another unread one: the one rule both the model and win32 use.
+#[test]
+fn an_unread_console_host_is_no_process_the_same_as_another() {
+    use window::{Same, ServingProcess};
+    let process = |pid| ServingProcess::Process(crate::Pid(pid));
+    assert_eq!(process(4).same_process(process(4)), Same::Yes);
+    assert_eq!(process(4).same_process(process(8)), Same::No);
+    for (one, other) in [
+        (ServingProcess::UnreadConsole, ServingProcess::UnreadConsole),
+        (ServingProcess::UnreadConsole, process(4)),
+        (process(4), ServingProcess::UnreadConsole),
+    ] {
+        assert_eq!(one.same_process(other), Same::Unknown);
+    }
+}

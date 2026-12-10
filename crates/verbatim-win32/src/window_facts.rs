@@ -10,7 +10,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use verbatim_model::peer::window::Same;
+use verbatim_model::peer::window::{Same, ServingProcess};
 use verbatim_model::request::{NodeWindow, ProgramOf};
 use verbatim_model::tell::{AcceptanceFacts, Hung, Relation, WindowFacet};
 use verbatim_model::{Pid, WindowHandle};
@@ -157,8 +157,9 @@ pub enum Served {
     Raised(Raised),
 }
 
-/// The process serving a window, as far as it can be read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The process serving a window, as far as it can be read. It cannot be
+/// compared: [`Self::same_process`] is the rule, the model's.
+#[derive(Clone, Copy, Debug)]
 pub enum Serving {
     /// The process that serves the window's UIA.
     Process(Pid),
@@ -173,14 +174,19 @@ impl Serving {
     /// either is not a process.
     #[must_use]
     pub const fn same_process(self, other: Self) -> Same {
-        let one = match self {
-            Self::Process(one) => one,
-            Self::UnreadConsole | Self::NoWindow => return Same::Unknown,
-        };
-        match other {
-            Self::Process(another) if one.0 == another.0 => Same::Yes,
-            Self::Process(_) => Same::No,
-            Self::UnreadConsole | Self::NoWindow => Same::Unknown,
+        match (self.window(), other.window()) {
+            (Some(one), Some(another)) => one.same_process(another),
+            (None, _) | (_, None) => Same::Unknown,
+        }
+    }
+
+    /// The process serving a window that is there, `None` for no window.
+    #[must_use]
+    pub const fn window(self) -> Option<ServingProcess> {
+        match self {
+            Self::Process(pid) => Some(ServingProcess::Process(pid)),
+            Self::UnreadConsole => Some(ServingProcess::UnreadConsole),
+            Self::NoWindow => None,
         }
     }
 
@@ -831,27 +837,27 @@ mod tests {
         let mut desk = Desk::default();
         desk.add(9, CONSOLE_WINDOW_CLASS, DESKTOP, 0);
         desk.add(1, "Notepad", DESKTOP, 0);
-        assert_eq!(
-            crate::provider::serving(&desk, 9, None),
-            Serving::Process(Pid(300))
+        assert!(
+            matches!(crate::provider::serving(&desk, 9, None), Serving::Process(pid) if pid == Pid(300))
         );
-        assert_eq!(
-            crate::provider::serving(&desk, 1, None),
-            Serving::Process(Pid(200))
+        assert!(
+            matches!(crate::provider::serving(&desk, 1, None), Serving::Process(pid) if pid == Pid(200))
         );
-        assert_eq!(crate::provider::serving(&desk, 4, None), Serving::NoWindow);
+        assert!(matches!(
+            crate::provider::serving(&desk, 4, None),
+            Serving::NoWindow
+        ));
         desk.hosts_unread = true;
-        assert_eq!(
+        assert!(matches!(
             crate::provider::serving(&desk, 9, None),
             Serving::UnreadConsole
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             Owner::new(100, 200).serving(CONSOLE_WINDOW_CLASS, &desk, None),
             Serving::UnreadConsole
-        );
-        assert_eq!(
-            crate::provider::serving(&desk, 1, None),
-            Serving::Process(Pid(200))
+        ));
+        assert!(
+            matches!(crate::provider::serving(&desk, 1, None), Serving::Process(pid) if pid == Pid(200))
         );
     }
 
@@ -868,33 +874,29 @@ mod tests {
         desk.add(1, "Notepad", DESKTOP, 0);
         desk.hosts_unread = true;
         let thread = |thread| Some(Raised::Thread(thread));
-        assert_eq!(
-            crate::provider::serving(&desk, 9, thread(77)),
-            Serving::Process(Pid(400))
+        assert!(
+            matches!(crate::provider::serving(&desk, 9, thread(77)), Serving::Process(pid) if pid == Pid(400))
         );
-        assert_eq!(
+        assert!(matches!(
             crate::provider::serving(&desk, 9, None),
             Serving::UnreadConsole
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             crate::provider::serving(&desk, 9, thread(78)),
             Serving::UnreadConsole
-        );
-        assert_eq!(
-            crate::provider::serving(&desk, 1, thread(77)),
-            Serving::Process(Pid(200))
+        ));
+        assert!(
+            matches!(crate::provider::serving(&desk, 1, thread(77)), Serving::Process(pid) if pid == Pid(200))
         );
         // A UI Automation event's sender names its provider, the console
         // host, for its console window, so the tell's facets name the
         // process the tell does.
         let provider = Some(Raised::Provider(Pid(500)));
-        assert_eq!(
-            crate::provider::serving(&desk, 9, provider),
-            Serving::Process(Pid(500))
+        assert!(
+            matches!(crate::provider::serving(&desk, 9, provider), Serving::Process(pid) if pid == Pid(500))
         );
-        assert_eq!(
-            crate::provider::serving(&desk, 1, provider),
-            Serving::Process(Pid(200))
+        assert!(
+            matches!(crate::provider::serving(&desk, 1, provider), Serving::Process(pid) if pid == Pid(200))
         );
         let facts = WindowPart::read(&desk, 9, Some(Served::Raised(Raised::Provider(Pid(500)))))
             .with_foreground(&desk);

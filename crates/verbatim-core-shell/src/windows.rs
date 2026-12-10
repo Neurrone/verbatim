@@ -154,9 +154,8 @@ mod tests {
         };
         assert_eq!(facts.window.handle, window);
         assert_eq!(facts.window.class, Class::of("ConsoleWindowClass"));
-        assert_eq!(
-            facts.window.process,
-            verbatim_model::peer::window::ServingProcess::Process(Pid(host))
+        assert!(
+            matches!(facts.window.process, verbatim_model::peer::window::ServingProcess::Process(pid) if pid == Pid(host))
         );
         // A top-level window's parent, as `GA_PARENT` gives it, is the desktop.
         assert_eq!(facts.parent_class, Some(Class::of("#32769")));
@@ -164,7 +163,10 @@ mod tests {
         assert_eq!(facts.root_owner.handle, window);
         assert_eq!(facts.topmost, Topmost::Neither);
         assert!(!facts.desktop);
-        assert_eq!(System.acceptance(WindowHandle(0)), WindowRead::Gone);
+        assert!(matches!(
+            System.acceptance(WindowHandle(0)),
+            WindowRead::Gone
+        ));
 
         let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
         let WindowRead::Found(facts) = System.acceptance(desktop) else {

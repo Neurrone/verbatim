@@ -195,18 +195,21 @@ fn a_range_moves_expands_and_extends_by_the_recorded_boundaries() {
 fn a_windows_facts_are_its_record_and_a_window_not_recorded_has_none() {
     let (mut platform, _server) = notepad();
     assert_eq!(
-        platform.window(WindowHandle(30)),
-        Some(WindowFacts {
-            class: "Notepad".to_owned(),
-            process: ServingProcess::Process(Pid(8120)),
-            program: Pid(8120),
-            thread: ThreadId::new(8124).expect("a thread"),
-            visible: true,
-            topmost: false,
-            system_menu: true,
-        })
+        format!("{:?}", platform.window(WindowHandle(30))),
+        format!(
+            "{:?}",
+            Some(WindowFacts {
+                class: "Notepad".to_owned(),
+                process: ServingProcess::Process(Pid(8120)),
+                program: Pid(8120),
+                thread: ThreadId::new(8124).expect("a thread"),
+                visible: true,
+                topmost: false,
+                system_menu: true,
+            })
+        )
     );
-    assert_eq!(platform.window(WindowHandle(99)), None);
+    assert_eq!(format!("{:?}", platform.window(WindowHandle(99))), "None");
     assert!(!platform.hung(WindowHandle(30)));
     assert!(!platform.hung(WindowHandle(99)));
     assert_eq!(

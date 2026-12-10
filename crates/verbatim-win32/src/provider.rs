@@ -314,9 +314,8 @@ mod tests {
             };
             assert_ne!(owner, console.host, "the console's client owns its window");
             assert_eq!(console_host_of(owner), Some(console.host));
-            assert_eq!(
-                serving(&SystemReads, console.window, None),
-                Serving::Process(Pid(console.host))
+            assert!(
+                matches!(serving(&SystemReads, console.window, None), Serving::Process(pid) if pid == Pid(console.host))
             );
         });
     }
@@ -371,7 +370,7 @@ mod tests {
         let served_by = serving(&SystemReads, window.0 as isize, None);
         // SAFETY: the window this thread created.
         let _ = unsafe { DestroyWindow(window) };
-        assert_eq!(served_by, Serving::Process(Pid(std::process::id())));
+        assert!(matches!(served_by, Serving::Process(pid) if pid == Pid(std::process::id())));
     }
 
     /// A walk cut short whose outermost element is its window's own has

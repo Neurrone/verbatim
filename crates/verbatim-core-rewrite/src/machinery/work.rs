@@ -158,7 +158,7 @@ impl<W: Blocking> WorkAnswer<W> {
 
 /// A work's answer, as [`WorkAnswer`] made it: its number, and what it gave,
 /// `None` when it had not started in time.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct WorkAnswered {
     number: RequestNumber,
     done: Option<WorkDone>,
@@ -218,7 +218,7 @@ pub enum Relation {
 /// thread's focus window when that names one. What it is decides
 /// which API reads it (84 to 98): the desktop window, a ghost and a hung
 /// window are plain.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum FocusWindowRead {
     /// The desktop window.
     Desktop(WindowHandle),
@@ -251,7 +251,7 @@ pub enum FocusWindowRead {
 /// A window's acceptance facts as Core's shell read them: its facts, with
 /// how it stands to the foreground window and the foreground thread's
 /// active window, or that it had gone.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum WindowRead {
     /// Its facts.
     Found(Box<WindowFacts>),
@@ -367,7 +367,7 @@ pub enum PointerMoved {
 }
 
 /// What the shell answers, made only through a [`WorkAnswer`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum WorkDone {
     /// The work failed.
     Failed,

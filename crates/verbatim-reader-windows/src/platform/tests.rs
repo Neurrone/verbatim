@@ -65,7 +65,7 @@ fn a_variant_is_the_traits_value_or_a_failed_read() {
 fn a_miss_of_windows_is_none() {
     on_a_platform(|platform| {
         let none = WindowHandle(0);
-        assert_eq!(platform.window(none), None);
+        assert!(platform.window(none).is_none());
         for which in [Ancestor::Parent, Ancestor::Root, Ancestor::RootOwner] {
             assert_eq!(platform.ancestor(none, which), None);
         }
