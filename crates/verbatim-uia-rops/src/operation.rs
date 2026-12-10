@@ -913,14 +913,16 @@ impl Value {
 
 /// A returned object, raw: a property value as its `PropertyType` and its
 /// payload as stored, read only by the getter of its own type; a vector of
-/// these; an element or a range as `object` names it; and anything else
-/// as null (`docs/design/recording.md`, section 3.1).
+/// these; an element or a range as `object` names it; a failed read of its
+/// type or size as its `HRESULT`; and an object of any other interface as
+/// [`Raw::Unrecognized`] (`docs/design/recording.md`, section 3.1).
 fn raw_inspectable(value: &IInspectable, object: &mut dyn FnMut(Received) -> Raw) -> Raw {
     if let Ok(property) = value.cast::<IPropertyValue>() {
-        let Ok(kind) = property.Type() else {
-            return Raw::Null;
-        };
         let code = |error: windows::core::Error| Raw::Hresult(error.code().0);
+        let kind = match property.Type() {
+            Ok(kind) => kind,
+            Err(error) => return code(error),
+        };
         let v = match kind {
             PropertyType::Boolean => property.GetBoolean().map_or_else(code, Raw::Bool),
             PropertyType::Int32 => property
@@ -976,8 +978,9 @@ fn raw_inspectable(value: &IInspectable, object: &mut dyn FnMut(Received) -> Raw
         }));
     }
     if let Ok(vector) = value.cast::<IVector<IInspectable>>() {
-        let Ok(size) = vector.Size() else {
-            return Raw::Null;
+        let size = match vector.Size() {
+            Ok(size) => size,
+            Err(error) => return Raw::Hresult(error.code().0),
         };
         return Raw::List(
             (0..size)
@@ -995,7 +998,7 @@ fn raw_inspectable(value: &IInspectable, object: &mut dyn FnMut(Received) -> Raw
     if let Ok(range) = value.cast::<IUIAutomationTextRange>() {
         return object(Received::TextRange(range));
     }
-    Raw::Null
+    Raw::Unrecognized
 }
 
 /// How a register's kind is read back into Rust.

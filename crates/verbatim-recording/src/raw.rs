@@ -45,6 +45,9 @@ pub enum Raw {
     /// holds where the element does not support the property: apart from
     /// `VT_EMPTY` and from any other object.
     NotSupported,
+    /// An object of an interface the writer reads none of: a returned
+    /// object that is neither a value, a vector, an element nor a range.
+    Unrecognized,
     /// Several values: a call's outputs, an array's items.
     List(Vec<Raw>),
 }

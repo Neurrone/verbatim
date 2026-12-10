@@ -41,7 +41,7 @@ Raw values (`raw::Raw`) keep the type they came as:
 
 - integers, and an `HRESULT` as its number;
 - a `VARIANT` as `{"vt":n,"v":...}`, with UI Automation's not-supported value its own `not_supported`, apart from `VT_EMPTY`;
-- a remote program's operand as `{"type":n,"v":...}`;
+- a remote program's operand as `{"type":n,"v":...}`, and a returned object of an interface the writer reads none of as `unrecognized`;
 - bytes as base64, and an object by its recording id (`o<thread>.<n>`);
 - a float as its IEEE 754 bits, so that a NaN, an infinity and a negative zero, which JSON's numbers cannot hold, come back exactly.
 

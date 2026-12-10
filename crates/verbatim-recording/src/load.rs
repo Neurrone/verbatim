@@ -804,6 +804,7 @@ fn give_objects(raw: &Raw, given: &mut BTreeSet<ObjectId>) {
         | Raw::Bytes(_)
         | Raw::Hresult(_)
         | Raw::Null
-        | Raw::NotSupported => {}
+        | Raw::NotSupported
+        | Raw::Unrecognized => {}
     }
 }
