@@ -192,9 +192,15 @@ and, while the process records, gives `KeyRecords`: the hook pushes each
 key event's raw fields, its arrival, its number and its decision, with
 what the decision read (Core's view of the window in front, the window
 the permit read, Num Lock), into a ring of its own with no wake
-(`records.rs`). Core's shell drains it into `key` lines each time it takes
-its hook ring, and once more after the hook stops. A record that finds
-the ring full is counted in the next that fits.
+(`records.rs`), before it posts anything of the key. Core's shell drains
+it into `key` lines each time it has taken its hook ring and before it
+writes that ring's `take` lines, so a key's line comes before the `take`
+of each of its posts, and once more after the hook stops. A record that finds
+the ring full is counted as lines lost (`Recorder::lost`), which the
+`gap` line before the log's next line counts; the hook's thread gives its
+end of the ring back as it ends, so that the records dropped after the
+last that fitted are counted too (`InputHook::stop_recorded`). A
+transition no machine decided is written with a `null` key number.
 
 ## The message loop
 

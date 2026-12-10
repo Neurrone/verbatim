@@ -27,9 +27,11 @@ pub enum FromHook {
 }
 
 /// What the hook told Core, as Core's `take` line writes it: a key by its
-/// number alone, since the key's own line, which Core writes from the
-/// hook's records before it takes the hook's ring, holds the key's event
-/// and decision (`docs/design/recording.md`, section 3.4).
+/// number alone, since the key's own `key` line holds its event and
+/// decision. That line comes first: the hook pushes a key's record before
+/// it posts anything of the key, and Core's shell writes the records it
+/// finds after taking the hook's ring and before writing the ring's
+/// `take` lines (`docs/design/recording.md`, section 3.4).
 impl serde::Serialize for FromHook {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(serde::Serialize)]

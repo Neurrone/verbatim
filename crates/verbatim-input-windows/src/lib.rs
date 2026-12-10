@@ -295,7 +295,9 @@ pub(crate) enum KeyReport {
 #[derive(Debug)]
 pub struct InputHook {
     thread_id: u32,
-    join: Option<JoinHandle<()>>,
+    /// The hook's thread, which gives back its end of the key records'
+    /// ring as it ends.
+    join: Option<JoinHandle<Option<records::KeyRing>>>,
 }
 
 impl InputHook {
@@ -354,9 +356,7 @@ impl InputHook {
 
         let join = thread::Builder::new()
             .name("verbatim-input-hook".to_owned())
-            .spawn(move || {
-                hook_thread(config, map, (ports, foreground), records, &ready_tx);
-            })?;
+            .spawn(move || hook_thread(config, map, (ports, foreground), records, &ready_tx))?;
 
         match ready_rx.recv() {
             Ok(Ok(thread_id)) => Ok(Self {
@@ -377,17 +377,35 @@ impl InputHook {
     }
 }
 
-impl Drop for InputHook {
-    fn drop(&mut self) {
+impl InputHook {
+    /// Unhooks and joins the hook's thread, then writes the key records
+    /// it pushed before it ended through `records`, counting as lost those
+    /// it dropped after the last that fitted.
+    pub fn stop_recorded(mut self, records: &mut KeyRecords) {
+        match self.end() {
+            Some(ring) => records.end(&ring),
+            // A thread that panicked gives back no ring; its panic is
+            // recorded as such.
+            None => records.drain(),
+        }
+    }
+
+    /// Unhooks and joins the hook's thread, giving back its end of the
+    /// key records' ring.
+    fn end(&mut self) -> Option<records::KeyRing> {
         // Wake the hook thread's message loop so it unhooks and returns.
         // SAFETY: posting WM_QUIT to a thread id is always sound; the target
         // thread may already have exited, in which case this simply fails.
         unsafe {
             let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
         }
-        if let Some(join) = self.join.take() {
-            let _ = join.join();
-        }
+        self.join.take().and_then(|join| join.join().ok().flatten())
+    }
+}
+
+impl Drop for InputHook {
+    fn drop(&mut self) {
+        let _ring = self.end();
     }
 }
 
@@ -397,14 +415,15 @@ impl Drop for InputHook {
 const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 /// The body of the hook thread: install the hook, publish readiness, pump
-/// messages until `WM_QUIT`, then unhook.
+/// messages until `WM_QUIT`, then unhook, giving back its end of the key
+/// records' ring.
 fn hook_thread(
     config: DecisionConfig,
     map: GestureMap,
     effects: Effects,
     records: Option<records::KeyRing>,
     ready_tx: &mpsc::Sender<io::Result<u32>>,
-) {
+) -> Option<records::KeyRing> {
     prioritize_role("keyboard hook", HOOK_PRIORITY);
     // COM for the text services' profile manager, which typing asks which
     // keyboard profile is active (`typed`); it lives as long as the thread
@@ -417,7 +436,7 @@ fn hook_thread(
         Ok(module) => HINSTANCE(module.0),
         Err(error) => {
             let _ = ready_tx.send(Err(io::Error::from_raw_os_error(error.code().0)));
-            return;
+            return records;
         }
     };
 
@@ -435,7 +454,7 @@ fn hook_thread(
         Ok(hook) => hook,
         Err(error) => {
             let _ = ready_tx.send(Err(io::Error::from_raw_os_error(error.code().0)));
-            return;
+            return records;
         }
     };
 
@@ -460,8 +479,7 @@ fn hook_thread(
         unsafe {
             let _ = UnhookWindowsHookEx(hook);
         }
-        hook::HOOK_STATE.with(|state| *state.borrow_mut() = None);
-        return;
+        return hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records);
     }
 
     hook::pump_messages();
@@ -470,7 +488,7 @@ fn hook_thread(
     unsafe {
         let _ = UnhookWindowsHookEx(hook);
     }
-    hook::HOOK_STATE.with(|state| *state.borrow_mut() = None);
+    hook::HOOK_STATE.with(|state| state.borrow_mut().take()?.records)
 }
 
 /// COM initialized on this thread as a single-threaded apartment, until

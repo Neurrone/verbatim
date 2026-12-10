@@ -539,9 +539,9 @@ impl Hook {
     /// pushed before it ended.
     fn stop(&mut self) {
         if let Self::Installed { held, records } = std::mem::replace(self, Self::Stopped) {
-            drop(held);
-            if let Some(mut records) = records {
-                records.drain();
+            match records {
+                Some(mut records) => held.stop_recorded(&mut records),
+                None => drop(held),
             }
         }
     }
@@ -609,18 +609,17 @@ impl Devices for Attached {
     }
 
     fn keys(&mut self, completion: &Completion) -> Option<Vec<FromHook>> {
-        let woke = self.keys.woke(completion);
-        if woke {
-            self.hook.drain();
+        if !self.keys.woke(completion) {
+            return None;
         }
-        woke.then(|| {
-            let recorder = verbatim_recording::recorder::get();
-            self.keys
-                .take()
-                .into_iter()
-                .map(|told| recorder.take(told))
-                .collect()
-        })
+        // The ring is taken before the hook's records are written: the hook
+        // pushes a key's record before it posts anything of the key, so
+        // every post taken here has its record in by now, and its `key`
+        // line comes before the post's `take`.
+        let taken = self.keys.take();
+        self.hook.drain();
+        let recorder = verbatim_recording::recorder::get();
+        Some(taken.into_iter().map(|told| recorder.take(told)).collect())
     }
 
     fn after_speech(&self, answer: IdleAnswer) {

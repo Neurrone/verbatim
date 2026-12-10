@@ -3,9 +3,13 @@
 //! received it, the key number it minted, its decision and the shared
 //! facts the decision read. The hook thread may neither log nor block, so
 //! with recording on it pushes each record into a ring of its own, with no
-//! wake; Core's shell drains it each time it takes Core's hook ring and at
-//! Core's end, writing each as a `key` line. A record that finds the ring
-//! full is dropped, never a key, and counted in the next that fits.
+//! wake, before it posts anything of the key; Core's shell drains it each
+//! time it has taken Core's hook ring, before that ring's `take` lines, and
+//! at Core's end, writing each as a `key` line. A record that finds the ring
+//! full is dropped, never a key, and counted as lines lost, which the
+//! recorder's `gap` line before the next line written counts.
+
+use std::num::NonZeroU64;
 
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::json;
@@ -92,8 +96,20 @@ impl KeyRecords {
     /// Writes every record in the ring as a `key` line.
     pub fn drain(&mut self) {
         while let Ok((raw, decided, dropped)) = self.ring.pop() {
+            if let Some(dropped) = NonZeroU64::new(dropped) {
+                self.recorder.lost(dropped);
+            }
             self.recorder
-                .observe_json(|| Ok(Observed::Key(record(raw, decided, dropped)?)));
+                .observe_json(|| Ok(Observed::Key(record(raw, decided)?)));
+        }
+    }
+
+    /// Writes the records left once the hook has ended, and counts as lost
+    /// those its end of the ring, `ended`, dropped after the last that fitted.
+    pub(crate) fn end(&mut self, ended: &KeyRing) {
+        self.drain();
+        if let Some(dropped) = NonZeroU64::new(ended.dropped) {
+            self.recorder.lost(dropped);
         }
     }
 }
@@ -114,12 +130,11 @@ pub(crate) fn ends(recorder: &'static Recorder) -> Option<(KeyRing, KeyRecords)>
 }
 
 /// The `key` line of a record.
-fn record(raw: Raw, decided: Decided, dropped: u64) -> Result<KeyRecord, serde_json::Error> {
+fn record(raw: Raw, decided: Decided) -> Result<KeyRecord, serde_json::Error> {
     // A transition decided by no machine has no number of its own.
-    let none = KeySeq::NONE_YET.get();
     let (seq, decision, read) = match decided {
-        Decided::Undecided => (none, json!({"decision": "undecided"}), json!({})),
-        Decided::PassedOn => (none, json!({"decision": "passed on"}), json!({})),
+        Decided::Undecided => (None, json!({"decision": "undecided"}), json!({})),
+        Decided::PassedOn => (None, json!({"decision": "passed on"}), json!({})),
         Decided::Machine {
             seq,
             passed,
@@ -128,7 +143,7 @@ fn record(raw: Raw, decided: Decided, dropped: u64) -> Result<KeyRecord, serde_j
             window,
             num_lock,
         } => (
-            seq.get(),
+            Some(seq.get()),
             json!({"decision": if passed { "pass" } else { "swallow" }, "act": act}),
             json!({"view": view, "window": window, "num_lock": num_lock}),
         ),
@@ -142,7 +157,7 @@ fn record(raw: Raw, decided: Decided, dropped: u64) -> Result<KeyRecord, serde_j
         time: raw.time,
         extra: raw.extra,
         decision: Json::of(&decision)?,
-        read: Json::of(&json!({"facts": read, "dropped_before": dropped}))?,
+        read: Json::of(&read)?,
     })
 }
 
@@ -168,7 +183,9 @@ mod tests {
 
     /// Each key the hook pushed is written as a `key` line when Core's
     /// shell drains the ring, with its decision and what it read; a record
-    /// that found the ring full is counted in the next that fitted.
+    /// that found the ring full is counted in a `gap` before the next that
+    /// fitted, and those dropped after the last that fitted when the hook
+    /// ends, before the log's next line.
     #[test]
     fn each_key_pushed_is_written_when_drained() {
         let memory = Memory::start(LogId::Core {
@@ -192,20 +209,31 @@ mod tests {
         ring.dropped = 2;
         ring.push(raw(0x41), Decided::Undecided);
         records.drain();
+        ring.dropped = 3;
+        records.end(&ring);
+        memory
+            .recorder
+            .observe(|| Observed::Key(record(raw(0x42), Decided::PassedOn).unwrap()));
         assert_eq!(
             memory.written().unwrap(),
             [
                 (
                     "key",
-                    r#"{"seq":0,"arrived":9,"vk":38,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{"dropped_before":0,"facts":{}}}"#.to_owned()
+                    r#"{"seq":null,"arrived":9,"vk":38,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{}}"#.to_owned()
                 ),
                 (
                     "key",
-                    r#"{"seq":1,"arrived":9,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"act":"gesture","decision":"swallow"},"read":{"dropped_before":0,"facts":{"num_lock":true,"view":null,"window":7}}}"#.to_owned()
+                    r#"{"seq":1,"arrived":9,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"act":"gesture","decision":"swallow"},"read":{"num_lock":true,"view":null,"window":7}}"#.to_owned()
                 ),
+                ("gap", r#"{"lost":2}"#.to_owned()),
                 (
                     "key",
-                    r#"{"seq":0,"arrived":9,"vk":65,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"undecided"},"read":{"dropped_before":2,"facts":{}}}"#.to_owned()
+                    r#"{"seq":null,"arrived":9,"vk":65,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"undecided"},"read":{}}"#.to_owned()
+                ),
+                ("gap", r#"{"lost":3}"#.to_owned()),
+                (
+                    "key",
+                    r#"{"seq":null,"arrived":9,"vk":66,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{}}"#.to_owned()
                 ),
             ]
         );

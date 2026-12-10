@@ -159,7 +159,9 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
                 pressed,
             });
 
-        let raw = crate::records::Raw {
+        // Read only while the run is recorded: the clock read is the
+        // record's alone.
+        let raw = || crate::records::Raw {
             vk: kbd.vkCode,
             scan: kbd.scanCode,
             flags: kbd.flags.0,
@@ -177,14 +179,13 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
             let Some(state) = state.as_mut() else {
                 return KeyDecision::Pass;
             };
-            let (decision, decided) = match event {
-                Some(event) => decide_reading(state, event, kbd.scanCode, kbd.dwExtraInfo),
-                None => (KeyDecision::Pass, crate::records::Decided::Undecided),
-            };
-            if let Some(records) = state.records.as_mut() {
-                records.push(raw, decided);
+            let raw = state.records.is_some().then(raw);
+            if let Some(event) = event {
+                decide_reading(state, event, kbd.scanCode, kbd.dwExtraInfo, raw)
+            } else {
+                record(state, raw, crate::records::Decided::Undecided);
+                KeyDecision::Pass
             }
-            decision
         });
 
         if decision == KeyDecision::Swallow {
@@ -398,22 +399,39 @@ pub(crate) fn decide(
     scan_code: u32,
     extra_info: usize,
 ) -> KeyDecision {
-    decide_reading(state, event, scan_code, extra_info).0
+    decide_reading(state, event, scan_code, extra_info, None)
 }
 
-/// [`decide`], with what the decision read, for the key's record.
+/// Pushes the record of a key received as `raw`, decided as `decided`,
+/// while the run is recorded: before anything the key posts, so that its
+/// `key` line, which Core's shell writes as it drains the records before
+/// it takes its ring, comes before the `take` of any of its posts.
+fn record(
+    state: &mut HookState,
+    raw: Option<crate::records::Raw>,
+    decided: crate::records::Decided,
+) {
+    if let (Some(raw), Some(records)) = (raw, state.records.as_mut()) {
+        records.push(raw, decided);
+    }
+}
+
+/// [`decide`], recording the key as received, `raw`, with what the
+/// decision read ([`record`]), while the run is recorded.
 fn decide_reading(
     state: &mut HookState,
     event: KeyEvent,
     scan_code: u32,
     extra_info: usize,
-) -> (KeyDecision, crate::records::Decided) {
+    raw: Option<crate::records::Raw>,
+) -> KeyDecision {
     // A key Verbatim passes on, with the modifiers sent around it, goes
     // straight to the application, reading nothing: it was decided and
     // reported when it was pressed. Its place takes the line up to it.
     if let Some(place) = passed_on_sequence(extra_info) {
         state.machine.passed_on(place);
-        return (KeyDecision::Pass, crate::records::Decided::PassedOn);
+        record(state, raw, crate::records::Decided::PassedOn);
+        return KeyDecision::Pass;
     }
     // Whether either Alt key is down is the machine's to keep; its
     // change is reported ahead of what the key did.
@@ -448,16 +466,6 @@ fn decide_reading(
     } else {
         state.last_key
     };
-    let alt_down = state.machine.alt_down();
-    if alt_down != alt_was {
-        state.ports.report(KeyReport::Alt { down: alt_down });
-    }
-    if let Some(effect) = decision.speech {
-        state.ports.speech(effect, key_seq);
-    }
-    state
-        .ports
-        .decided(key_seq, now_us, (event, source), &decision);
     let verdict = decision.verdict();
     let act = match &decision.act {
         Act::Swallowed => "swallowed",
@@ -474,6 +482,17 @@ fn decide_reading(
         window: window.map(|window| window.0.addr().cast_signed()),
         num_lock,
     };
+    record(state, raw, decided);
+    let alt_down = state.machine.alt_down();
+    if alt_down != alt_was {
+        state.ports.report(KeyReport::Alt { down: alt_down });
+    }
+    if let Some(effect) = decision.speech {
+        state.ports.speech(effect, key_seq);
+    }
+    state
+        .ports
+        .decided(key_seq, now_us, (event, source), &decision);
     match decision.act {
         Act::Swallowed => {}
         Act::Gesture { gesture, mask } => {
@@ -534,12 +553,11 @@ fn decide_reading(
     {
         state.ports.report(KeyReport::Handled(numbered.number));
     }
-    let verdict = if verdict == Verdict::Pass {
+    if verdict == Verdict::Pass {
         KeyDecision::Pass
     } else {
         KeyDecision::Swallow
-    };
-    (verdict, decided)
+    }
 }
 
 #[cfg(test)]
@@ -712,6 +730,100 @@ mod tests {
             }),
             desktop_switches: 0,
         }
+    }
+
+    /// Ports that, at each post, write the key records pushed so far, as
+    /// Core's shell does once it has taken its ring, and note how many `key`
+    /// lines its log then holds.
+    struct Draining {
+        records: Arc<Mutex<crate::records::KeyRecords>>,
+        memory: &'static verbatim_recording::memory::Memory,
+        seen: Arc<Mutex<Vec<usize>>>,
+    }
+
+    impl Draining {
+        fn post(&self) {
+            self.records.lock().unwrap().drain();
+            let keys = self
+                .memory
+                .written()
+                .unwrap()
+                .iter()
+                .filter(|(kind, _)| *kind == "key")
+                .count();
+            self.seen.lock().unwrap().push(keys);
+        }
+    }
+
+    impl Outlet for Draining {
+        fn speech(&mut self, _: verbatim_input::KeySpeechEffect, _: KeySeq) {
+            self.post();
+        }
+
+        fn decided(
+            &mut self,
+            _: KeySeq,
+            _: u64,
+            _: (KeyEvent, verbatim_input::KeySource),
+            _: &verbatim_input::Decision,
+        ) {
+            self.post();
+        }
+
+        fn report(&mut self, _: KeyReport) {
+            self.post();
+        }
+
+        fn takes_typing(&self) -> bool {
+            false
+        }
+    }
+
+    /// A key's record is pushed before anything the key posts, so its
+    /// `key` line comes before the `take` of any of its posts.
+    #[test]
+    fn a_keys_record_is_pushed_before_its_posts() {
+        let memory = Box::leak(Box::new(
+            verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+                pid: std::num::NonZeroU32::MIN,
+                generation: std::num::NonZeroU32::MIN,
+            })
+            .unwrap(),
+        ));
+        let (ring, records) = crate::records::ends(memory.recorder).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let ports = KeyPorts::of(Draining {
+            records: Arc::new(Mutex::new(records)),
+            memory,
+            seen: Arc::clone(&seen),
+        });
+        let foreground = Arc::new(ForegroundView::new());
+        foreground.set(Some(in_front()));
+        let escape_id = GestureId::parse("kb:escape").expect("valid id");
+        let map = GestureMap::new([]).with_observed([escape_id]);
+        let mut state = HookState::new(
+            DecisionMachine::new(DecisionConfig::default(), map),
+            (ports, foreground),
+            typed::Typing::default(),
+        );
+        state.front = window_in_front;
+        state.records = Some(ring);
+        let escape = KeyEvent::new(0x1B, false, true).scanned(0x01);
+        let raw = crate::records::Raw {
+            vk: 0x1B,
+            scan: 0x01,
+            flags: 0,
+            time: 0,
+            extra: 0,
+            arrived: 0,
+        };
+        decide_reading(&mut state, escape, 0x01, 0, Some(raw));
+        let seen = seen.lock().unwrap().clone();
+        assert!(!seen.is_empty(), "the key posted");
+        assert!(
+            seen.iter().all(|&keys| keys == 1),
+            "the key's line was written before each post: {seen:?}"
+        );
     }
 
     /// The letter X, a key neither held nor observed, pressed or released.

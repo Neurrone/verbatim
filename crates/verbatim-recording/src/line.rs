@@ -493,8 +493,9 @@ impl Visitor<'_> for ExitVisitor {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeyRecord {
-    /// The key number the hook minted.
-    pub seq: u64,
+    /// The key number the hook minted, none for a transition no machine
+    /// decided.
+    pub seq: Option<u64>,
     /// When it arrived at the hook, on the run's clock.
     pub arrived: u64,
     /// The virtual key.
@@ -947,7 +948,7 @@ mod tests {
                 exit: Exit::Unknown,
             }),
             Kind::Key(KeyRecord {
-                seq: 4,
+                seq: Some(4),
                 arrived: 10,
                 vk: 0x41,
                 scan: 30,

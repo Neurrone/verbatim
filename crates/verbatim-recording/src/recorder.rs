@@ -523,6 +523,16 @@ impl Recorder {
         }
     }
 
+    /// Counts `count` lines lost before they reached the recorder, such as
+    /// the records a thread that may not block dropped when their ring
+    /// was full: the next line written follows a `gap` that counts them,
+    /// as for lines the sink lost.
+    pub fn lost(&self, count: NonZeroU64) {
+        if let Self::On(log) = self {
+            log.lost(count);
+        }
+    }
+
     /// Writes a clock read `us` given to a reducer.
     pub fn clock(&self, us: u64) {
         if let Self::On(log) = self {
@@ -861,6 +871,16 @@ impl Log {
 
     /// Writes `kind`, numbering its line; none when recording stopped,
     /// which a failure of the sink or of the line's encoding does now.
+    fn lost(&self, count: NonZeroU64) {
+        let mut state = self.lock();
+        let State::Recording(writing) = &mut *state else {
+            return;
+        };
+        if let Err(why) = lose_many(writing, count) {
+            self.halt(&mut state, why);
+        }
+    }
+
     fn write(&self, kind: &Kind) -> Option<NonZeroU64> {
         let content = kind.content();
         let mut state = self.lock();
@@ -988,15 +1008,23 @@ fn give(writing: &mut Writing, text: &str) -> Result<Given, StopWhy> {
 /// Under the lock: counts one line lost, giving it the next number.
 fn lose(writing: &mut Writing) -> Result<NonZeroU64, StopWhy> {
     let number = writing.next;
-    let following = number
-        .checked_add(1)
+    lose_many(writing, NonZeroU64::MIN)?;
+    Ok(number)
+}
+
+/// Under the lock: counts `count` lines lost, giving them the next
+/// numbers.
+fn lose_many(writing: &mut Writing, count: NonZeroU64) -> Result<(), StopWhy> {
+    let following = writing
+        .next
+        .checked_add(count.get())
         .ok_or_else(|| StopWhy::Failed("the log numbered every line it can".to_owned()))?;
     writing.lost = writing
         .lost
-        .checked_add(1)
+        .checked_add(count.get())
         .ok_or_else(|| StopWhy::Failed("the log lost more lines than it can count".to_owned()))?;
     writing.next = following;
-    Ok(number)
+    Ok(())
 }
 
 /// `why` with a failure's text cut to [`WHY_LIMIT`] bytes, at a character's
