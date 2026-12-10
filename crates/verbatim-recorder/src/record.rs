@@ -58,26 +58,25 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
     // The frame thread's own deadline bounds its first frame; the margin
     // is its encoder's start and first write.
     let capture = match capture {
-        Some(capture) => match capture
-            .started
-            .recv_timeout(VIDEO_START_LIMIT.saturating_add(ENCODER_MARGIN))
-        {
-            Ok(Started::Running) => Some(capture),
-            Ok(Started::Failed(why)) => {
-                tracing::warn!(why, "the video did not start; recording without it");
-                Some(capture)
+        Some(mut capture) => {
+            match capture.started(VIDEO_START_LIMIT.saturating_add(ENCODER_MARGIN)) {
+                Ok(Started::Running) => Some(capture),
+                Ok(Started::Failed(why)) => {
+                    tracing::warn!(why, "the video did not start; recording without it");
+                    Some(capture)
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    tracing::warn!("the video did not start within 33 s; recording without it");
+                    Some(capture)
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    tracing::warn!(
+                        "the frame thread ended without saying it started; recording without video"
+                    );
+                    Some(capture)
+                }
             }
-            Err(RecvTimeoutError::Timeout) => {
-                tracing::warn!("the video did not start within 33 s; recording without it");
-                Some(capture)
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                tracing::warn!(
-                    "the frame thread ended without saying it started; recording without video"
-                );
-                Some(capture)
-            }
-        },
+        }
         None => None,
     };
     ready

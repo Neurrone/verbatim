@@ -56,8 +56,8 @@ pub enum Started {
 
 /// The main thread's end of the frame thread.
 pub struct Capture {
-    /// The start's one report.
-    pub started: Receiver<Started>,
+    /// The start's one report, until it is waited for.
+    started: Option<Receiver<Started>>,
     stop: Sender<()>,
     /// The frame thread's alarm, woken with the stop.
     alarm: Option<Arc<Alarm>>,
@@ -65,6 +65,16 @@ pub struct Capture {
 }
 
 impl Capture {
+    /// Waits up to `limit` for the start's report, once: the report's
+    /// channel is dropped after, so a frame thread that reports later is
+    /// refused rather than left waiting for a reader.
+    pub fn started(&mut self, limit: Duration) -> Result<Started, RecvTimeoutError> {
+        match self.started.take() {
+            Some(started) => started.recv_timeout(limit),
+            None => Err(RecvTimeoutError::Disconnected),
+        }
+    }
+
     /// Stops the video and waits for its end, within ffmpeg's two bounds
     /// and a margin: how it ended, as `video.jsonl` holds it.
     pub fn stop(self) -> Result<VideoEnd, String> {
@@ -105,7 +115,7 @@ pub fn start(folder: &Path, video_running: Signal, deadline: Instant) -> Capture
             drop(started);
             let _ = ended.send(VideoEnd::NotStarted(why));
             return Capture {
-                started: failed_rx,
+                started: Some(failed_rx),
                 stop,
                 alarm: None,
                 ended: ended_rx,
@@ -129,7 +139,7 @@ pub fn start(folder: &Path, video_running: Signal, deadline: Instant) -> Capture
         tracing::warn!(%error, "the frame thread could not start");
     }
     Capture {
-        started: started_rx,
+        started: Some(started_rx),
         stop,
         alarm: Some(alarm),
         ended: ended_rx,
@@ -247,7 +257,15 @@ fn capture(
     if let Err(error) = write_frame(&mut encoder, &frame) {
         return Err(not_started(error));
     }
+    // Set before the recording process hears of the start, since it sets
+    // `ready` as it hears, and the guardian reads `video_running` then.
+    if let Err(error) = running.set() {
+        tracing::warn!(%error, "video_running could not be set");
+    }
     if started.send(Started::Running).is_err() {
+        if let Err(error) = running.reset() {
+            tracing::warn!(%error, "video_running could not be reset");
+        }
         return Err(not_started(
             "the recording process had stopped waiting for the video's start".to_owned(),
         ));
@@ -258,9 +276,6 @@ fn capture(
         width: size.0,
         height: size.1,
     });
-    if let Err(error) = running.set() {
-        tracing::warn!(%error, "video_running could not be set");
-    }
     let mut written: u64 = 1;
     let mut slot: u64 = 1;
     loop {
