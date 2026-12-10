@@ -971,7 +971,7 @@ impl OutpostUnderTest {
             .take(route.steps.len())
             .collect();
         let window = hwnd(route.window);
-        let top = verbatim_win32::window::top_level_of(window.0 as isize);
+        let top = verbatim_win32::window::old::top_level_of(window.0 as isize);
         let top = WindowHandle(u64::try_from(top).expect("a window handle"));
         let batch = focus_batch(
             Some(verbatim_model::batch::WindowOf::TopLevelOf(top)),

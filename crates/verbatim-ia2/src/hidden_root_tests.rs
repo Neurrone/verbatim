@@ -40,7 +40,7 @@ fn checked(
     window: isize,
     client_role: impl Fn(isize) -> Option<Role>,
 ) -> (bool, Vec<(PropertyId, Option<PropertyValue>)>) {
-    let top = verbatim_win32::window::top_level_of(window);
+    let top = verbatim_win32::window::old::top_level_of(window);
     let mut read = Vec::new();
     let Ok(holds) = check().evaluate::<std::convert::Infallible>(&mut |id| {
         let value = window_property(top, id, &client_role)

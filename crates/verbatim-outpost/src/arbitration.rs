@@ -250,7 +250,8 @@ fn decide(
             (Lists::First, None) | (Lists::Skipped, _) => Arc::clone(&arbitrator.probe),
         }
     };
-    let thread = Some(verbatim_win32::window::window_thread(hwnd)).filter(|&thread| thread != 0);
+    let thread =
+        Some(verbatim_win32::window::old::window_thread(hwnd)).filter(|&thread| thread != 0);
     let started = Instant::now();
     let probed = probe(hwnd);
     tracing::debug!(
@@ -388,7 +389,7 @@ mod tests {
             Some(Probed {
                 verdict: Verdict::NotUia,
                 began_us: 1_000,
-                thread: Some(verbatim_win32::window::window_thread(desktop)),
+                thread: Some(verbatim_win32::window::old::window_thread(desktop)),
             })
         );
         assert!(
@@ -431,7 +432,7 @@ mod tests {
             request.told(),
             [verbatim_model::request::Probe {
                 window: verbatim_model::WindowHandle(u64::from_ne_bytes(desktop.to_ne_bytes())),
-                thread: verbatim_win32::window::window_thread(desktop),
+                thread: verbatim_win32::window::old::window_thread(desktop),
                 answer: ProviderAnswer::NoProvider,
                 began_us: 1_000,
             }]

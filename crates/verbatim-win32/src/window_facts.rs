@@ -35,11 +35,12 @@ pub trait WindowReads {
     /// The process `thread` belongs to (`GetProcessIdOfThread`), `None`
     /// when the thread cannot be opened.
     fn process_of_thread(&self, thread: u32) -> Option<u32>;
-    /// `GetAncestor` with `GA_PARENT`.
+    /// `GetAncestor` with `GA_PARENT`, 0 for none, as the old protocol's
+    /// facts hold it.
     fn parent(&self, window: isize) -> isize;
-    /// `GetAncestor` with `GA_ROOT`.
+    /// `GetAncestor` with `GA_ROOT`, 0 for no window.
     fn root(&self, window: isize) -> isize;
-    /// `GetAncestor` with `GA_ROOTOWNER`.
+    /// `GetAncestor` with `GA_ROOTOWNER`, 0 for no window.
     fn root_owner(&self, window: isize) -> isize;
     /// Whether `child` is a child window of `parent` (`IsChild`).
     fn is_child(&self, parent: isize, child: isize) -> bool;
@@ -53,6 +54,12 @@ pub trait WindowReads {
     fn active_window(&self) -> isize;
     /// Whether the window is Verbatim's hidden frame.
     fn hidden_frame(&self, window: isize) -> bool;
+}
+
+/// A window as the old protocol's facts hold it, 0 for none: only those
+/// facts, which go with the old crates, take it.
+fn old_handle(window: Option<isize>) -> isize {
+    window.unwrap_or(0)
 }
 
 /// A window's owner by `GetWindowThreadProcessId`: its thread, and its
@@ -557,15 +564,15 @@ impl WindowReads for SystemReads {
     }
 
     fn parent(&self, window: isize) -> isize {
-        crate::window::parent(window)
+        old_handle(crate::window::parent(window))
     }
 
     fn root(&self, window: isize) -> isize {
-        crate::window::top_level_of(window)
+        old_handle(crate::window::top_level_of(window))
     }
 
     fn root_owner(&self, window: isize) -> isize {
-        crate::window::root_owner_of(window)
+        old_handle(crate::window::root_owner_of(window))
     }
 
     fn is_child(&self, parent: isize, child: isize) -> bool {
@@ -581,11 +588,11 @@ impl WindowReads for SystemReads {
     }
 
     fn foreground(&self) -> isize {
-        crate::window::foreground_window_handle()
+        old_handle(crate::window::foreground_window_handle())
     }
 
     fn active_window(&self) -> isize {
-        crate::window::active_window()
+        old_handle(crate::window::active_window())
     }
 
     fn hidden_frame(&self, window: isize) -> bool {

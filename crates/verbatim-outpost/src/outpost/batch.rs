@@ -414,14 +414,14 @@ impl Run<'_, '_> {
         let hwnd = match which {
             WindowOf::Handle(window) => Some(hwnd_of(*window)),
             WindowOf::TopLevelOf(window) => {
-                Some(verbatim_win32::window::top_level_of(hwnd_of(*window)))
+                Some(verbatim_win32::window::old::top_level_of(hwnd_of(*window)))
             }
             WindowOf::ClassPath(classes) => super::class_path::class_path_window(classes),
             WindowOf::Focused => self
                 .focus_window()
                 .ok()
-                .map(verbatim_win32::window::top_level_of),
-            WindowOf::Foreground => Some(verbatim_win32::window::foreground_window_handle()),
+                .map(verbatim_win32::window::old::top_level_of),
+            WindowOf::Foreground => Some(verbatim_win32::window::old::foreground_window_handle()),
         };
         hwnd.filter(|&hwnd| hwnd != 0 && read::serves(self.context, hwnd))
             .filter(|&hwnd| !visible || verbatim_win32::window::window_is_visible(hwnd))

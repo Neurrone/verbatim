@@ -752,7 +752,7 @@ impl<R: WindowReads> CheckCalls for SenderCalls<'_, R> {
 
     fn probe(&mut self, window: isize) -> Probe {
         let began_us = (self.now)();
-        let thread = verbatim_win32::window::window_thread(window);
+        let thread = verbatim_win32::window::old::window_thread(window);
         Probe {
             window: WindowHandle::from(window),
             thread,
@@ -863,7 +863,7 @@ pub fn check_event(
             (None, Walked::Failed, _) => PendingWindow::Failed,
             (None, _, _) => PendingWindow::NoWindow,
         },
-        thread: window.map_or(0, verbatim_win32::window::window_thread),
+        thread: window.map_or(0, verbatim_win32::window::old::window_thread),
         checked: found.checked,
         parent: found.parent,
     }

@@ -34,9 +34,15 @@ use verbatim_model::CallKind;
 use verbatim_win32::calls::{CallError, count};
 
 pub(crate) use verbatim_win32::window::{
-    desktop_window, is_child, is_enabled, is_multiline_edit, parent, rect, related, style,
-    top_child, window_class_name, window_exists, window_is_visible,
+    desktop_window, is_child, is_enabled, is_multiline_edit, rect, related, style, top_child,
+    window_class_name, window_exists, window_is_visible,
 };
+
+/// The window's parent, 0 for none, as the old acquire reads it: only it
+/// takes this form, and it goes with the old crates.
+pub(crate) fn parent(handle: isize) -> isize {
+    verbatim_win32::window::old::parent(handle)
+}
 
 /// The `HWND` for a handle value.
 fn handle(hwnd: isize) -> HWND {

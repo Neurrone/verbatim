@@ -7,15 +7,15 @@ the combo box a message (`GetComboBoxInfo`), a call into its application;
 every other query is safe on any thread, a hung application's windows
 included, and none is counted (`books/dev/src/reference/performance.md`, "What
 counts as a call"). Window handles are `isize`. A query that may find no
-window answers `None`, except these, which still answer 0 for none until
-their callers move to the Windows `Platform`, which converts them at its
-boundary: `window::parent`, `top_level_of`, `root_owner_of`,
-`window_thread`, `foreground_window_handle` and `active_window`;
+window or thread answers `None`, and a thread is a `ThreadId`, which cannot
+be 0. Only the old crates' forms answer 0 for none: `window::old` (the same
+reads, 0 for none, and a thread's focus with 0 for the foreground's),
 `provider::parent_window`, `outermost_nearest_window` and
-`plain_windows_start`; and `window_facts`' `WindowReads` (`parent`, `root`,
-`root_owner`, `foreground`, `active_window`) and `Owner`, whose zeros mean
-no window. `window::window_class_name` and `WindowReads::class` answer an
-empty string for no window. It is a
+`plain_windows_start`, and `window_facts`' `WindowReads` (`parent`, `root`,
+`root_owner`, `foreground`, `active_window`) and `Owner`, which the old
+protocol's facts read; they go with the old crates.
+`window::window_class_name` and `WindowReads::class` answer an empty string
+for no window. It is a
 Windows-specific crate and depends on `verbatim-model`,
 `verbatim-reader-rules` and the Windows bindings.
 
@@ -92,10 +92,11 @@ Public API:
   `root_owner_of` (the top of the owner chain, `GA_ROOTOWNER`),
   `foreground_window_handle`,
   `focus_window` (the window with the keyboard focus, else the active
-  window), `thread_focus_window(thread)` (a thread's focus window alone,
-  as NVDA's reads of the focus take it), `gui_thread(thread)` (a thread's
-  active and focus windows in one `GetGUIThreadInfo`, 0 for the
-  foreground's). `window_classes(hwnd)` reads the
+  window), `thread_focus_window(of)` (a thread's focus window alone,
+  as NVDA's reads of the focus take it), `gui_thread(of)` (a thread's
+  active and focus windows in one `GetGUIThreadInfo`), each of a
+  `GuiOf::{Foreground, Thread(ThreadId)}`, so that NVDA's read of thread 0
+  as the foreground's is a choice the caller writes. `window_classes(hwnd)` reads the
   `WindowClasses` the class verdict judges
   ([verbatim-reader-rules](verbatim-reader-rules.md)).
   `window_is_hidden_frame` and `window_belongs_to_hidden_frame` recognize

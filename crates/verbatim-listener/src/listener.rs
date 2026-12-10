@@ -318,7 +318,7 @@ fn foreground_report(front: Front) -> ListenerToCore {
         verbatim_win32::provider::serving(&SystemReads, front.window, raised_by).old_process();
     ListenerToCore::Foreground {
         window: front.window,
-        root_owner: verbatim_win32::window::root_owner_of(front.window),
+        root_owner: verbatim_win32::window::old::root_owner_of(front.window),
         process,
         observed_at_us: front.observed_at_us,
         thread: front.thread,
@@ -1037,7 +1037,7 @@ fn arrived(
         let answered = if hwnd == 0 {
             0
         } else {
-            verbatim_win32::window::window_thread(hwnd)
+            verbatim_win32::window::old::window_thread(hwnd)
         };
         checks.hand(pid, answered, event);
     }
@@ -1358,7 +1358,7 @@ fn front_now(observed_at_us: u64) -> Option<Front> {
     }
     Some(Front {
         window,
-        thread: verbatim_win32::window::window_thread(window),
+        thread: verbatim_win32::window::old::window_thread(window),
         console: window_class_name(window) == CONSOLE_WINDOW_CLASS,
         observed_at_us,
     })
@@ -1986,7 +1986,7 @@ mod tests {
         let [ListenerToCore::Hung(hung)] = sent else {
             panic!("one report of a hung window: {sent:?}");
         };
-        let thread = verbatim_win32::window::window_thread(desktop_window());
+        let thread = verbatim_win32::window::old::window_thread(desktop_window());
         let process =
             verbatim_win32::provider::serving(&SystemReads, desktop_window(), None).old_process();
         let none = verbatim_model::tell::WindowFacet {
@@ -2119,7 +2119,7 @@ mod tests {
         drop(callback);
         let runtime_id = RuntimeId(sender.runtime_id());
         let desktop = desktop_handle();
-        let desktop_thread = verbatim_win32::window::window_thread(desktop_window());
+        let desktop_thread = verbatim_win32::window::old::window_thread(desktop_window());
         assert_eq!(first.kind, EventKind::UiaFocus);
         assert_eq!(
             first.object,

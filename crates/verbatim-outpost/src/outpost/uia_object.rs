@@ -543,7 +543,7 @@ pub(super) fn programmed(
     if answer.read_classically
         && let Some(window) = window
     {
-        context.read_classically(verbatim_win32::window::top_level_of(window));
+        context.read_classically(verbatim_win32::window::old::top_level_of(window));
     }
     Ok(match answer.steps.into_iter().next() {
         Some(Ran::Done(found)) => Ok(found),

@@ -190,23 +190,24 @@ struct RootFacts {
     process: Option<u32>,
 }
 
-/// `window`'s [`RootFacts`], read locally.
-fn root_facts(window: isize) -> RootFacts {
-    let root = top_level_of(window);
+/// `window`'s [`RootFacts`], read locally; `None` for a window gone, which
+/// has no top-level window.
+fn root_facts(window: isize) -> Option<RootFacts> {
+    let root = top_level_of(window)?;
     let mut owners = Vec::new();
     let mut last = root;
     while let Some(owner) = related(last, GW_OWNER) {
         owners.push(owner);
         last = owner;
     }
-    RootFacts {
+    Some(RootFacts {
         root,
         owners,
         class: window_class_name(root),
         process: serving(&SystemReads, root, None)
             .old_process()
             .map(|pid| pid.0),
-    }
+    })
 }
 
 /// The `--window` rule: an element is the target's when its root window
@@ -221,9 +222,9 @@ fn counts_as_target(hwnd: isize, pid: u32, facts: &RootFacts) -> bool {
 }
 
 /// Whether `window` counts as part of the `--window` target `hwnd`, served
-/// by `pid`. Local calls only.
+/// by `pid`: a window gone counts as no part of it. Local calls only.
 pub(crate) fn window_in_target(hwnd: isize, pid: u32, window: isize) -> bool {
-    counts_as_target(hwnd, pid, &root_facts(window))
+    root_facts(window).is_some_and(|facts| counts_as_target(hwnd, pid, &facts))
 }
 
 /// Opens `pid` for waiting on its end.

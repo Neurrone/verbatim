@@ -1259,10 +1259,10 @@ impl ReducerThread<'_> {
                 window: judged,
                 ghost: Some(in_front),
                 root_owner: WindowHandle(u64::from_ne_bytes(
-                    verbatim_win32::window::root_owner_of(handle).to_ne_bytes(),
+                    verbatim_win32::window::old::root_owner_of(handle).to_ne_bytes(),
                 )),
                 process: Some(process),
-                thread: verbatim_win32::window::window_thread(handle),
+                thread: verbatim_win32::window::old::window_thread(handle),
                 class: verbatim_win32::window::window_class_name(handle),
                 console,
                 integrity,

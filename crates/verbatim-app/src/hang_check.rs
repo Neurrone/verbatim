@@ -83,7 +83,7 @@ struct Windows;
 
 impl FrontReads for Windows {
     fn foreground(&self) -> isize {
-        verbatim_win32::window::foreground_window_handle()
+        verbatim_win32::window::old::foreground_window_handle()
     }
 
     fn desktop(&self) -> isize {
@@ -91,11 +91,11 @@ impl FrontReads for Windows {
     }
 
     fn thread_of(&self, window: isize) -> u32 {
-        verbatim_win32::window::window_thread(window)
+        verbatim_win32::window::old::window_thread(window)
     }
 
     fn thread_focus(&self, thread: u32) -> Option<isize> {
-        verbatim_win32::window::thread_focus_window(thread)
+        verbatim_win32::window::old::thread_focus_window(thread)
     }
 
     fn exists(&self, window: isize) -> bool {
@@ -127,7 +127,7 @@ impl FrontReads for Windows {
     }
 
     fn root_owner(&self, window: isize) -> isize {
-        verbatim_win32::window::root_owner_of(window)
+        verbatim_win32::window::old::root_owner_of(window)
     }
 
     fn class(&self, window: isize) -> String {

@@ -13,9 +13,9 @@
 use verbatim_core_rewrite::{FocusWindowRead, InUse, Relation, WindowRead};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{ProcessKey, ProcessRun, ThreadId};
+use verbatim_model::peer::{ProcessKey, ProcessRun};
 use verbatim_win32::process::ProcessRead;
-use verbatim_win32::window::{self, Readability};
+use verbatim_win32::window::{self, GuiOf, Readability};
 
 /// The reads.
 pub trait Windows {
@@ -53,20 +53,15 @@ impl Windows for System {
     }
 
     fn in_use(&self) -> Option<InUse> {
-        let front = window::foreground_window_handle();
-        if front == 0 {
-            return None;
-        }
+        let front = window::foreground_window_handle()?;
         let front = window::hung_window_from_ghost(front).unwrap_or(front);
         // A window gone between the reads leaves nothing in front.
-        let root_owner = match window::root_owner_of(front) {
-            0 => return None,
-            root_owner => root_owner,
-        };
-        let own = ThreadId::new(window::window_thread(front))?;
-        let focus = window::thread_focus_window(own.get()).map(window::window_thread);
-        let thread = focus.and_then(ThreadId::new).unwrap_or(own);
-        Some(InUse::new(window_handle(root_owner), thread))
+        let root_owner = window::root_owner_of(front)?;
+        let own = window::window_thread(front)?;
+        // The thread of the window with the keyboard focus, else, with no
+        // focus window or one gone, the window in front's own.
+        let focus = window::thread_focus_window(GuiOf::Thread(own)).and_then(window::window_thread);
+        Some(InUse::new(window_handle(root_owner), focus.unwrap_or(own)))
     }
 
     fn acceptance(&self, window: WindowHandle) -> WindowRead {
@@ -82,20 +77,24 @@ impl Windows for System {
     /// window a ghost stands in for, and a hung window. A ghost in front is
     /// ADR 0003's plain window ("A frozen window").
     fn foreground_window(&self) -> Option<WindowHandle> {
-        match window::foreground_window_handle() {
-            0 => None,
-            front => Some(window_handle(front)),
-        }
+        window::foreground_window_handle().map(window_handle)
     }
 
     fn focus_window(&self, relation: Relation) -> FocusWindowRead {
         let front = match window::foreground_window_handle() {
-            0 => window::desktop_window(),
-            front => front,
+            Some(front) => front,
+            None => window::desktop_window(),
         };
         let focus = match relation {
+            // NVDA reads the focus of the front window's thread, whose id is
+            // 0 for a window gone since, which Windows reads as the
+            // foreground thread's.
             Relation::Focus => {
-                window::thread_focus_window(window::window_thread(front)).unwrap_or(front)
+                let of = match window::window_thread(front) {
+                    Some(thread) => GuiOf::Thread(thread),
+                    None => GuiOf::Foreground,
+                };
+                window::thread_focus_window(of).unwrap_or(front)
             }
             Relation::Foreground => front,
         };

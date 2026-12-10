@@ -547,7 +547,7 @@ impl Context {
         self.remote_operations
             && hwnd.is_none_or(|hwnd| {
                 self.classic_windows().get(&hwnd)
-                    != Some(&verbatim_win32::window::window_thread(hwnd))
+                    != Some(&verbatim_win32::window::old::window_thread(hwnd))
             })
     }
 
@@ -560,7 +560,7 @@ impl Context {
             "a window is marked for classic reading"
         );
         self.classic_windows()
-            .insert(hwnd, verbatim_win32::window::window_thread(hwnd));
+            .insert(hwnd, verbatim_win32::window::old::window_thread(hwnd));
     }
 
     /// Forgets what was learned about a destroyed window, whose handle may
@@ -628,7 +628,7 @@ impl Context {
             ))
         } else {
             WindowState::Responsive {
-                thread: verbatim_win32::window::window_thread(window),
+                thread: verbatim_win32::window::old::window_thread(window),
             }
         }
     }
@@ -849,7 +849,9 @@ impl Outpost {
             remote_operations: options.remote_operations,
             classic_windows: Lock::new(HashMap::new()),
             focused_element,
-            foreground: Lock::new(Arc::new(verbatim_win32::window::foreground_window_handle)),
+            foreground: Lock::new(Arc::new(
+                verbatim_win32::window::old::foreground_window_handle,
+            )),
             focus_window: Lock::new(Arc::new(verbatim_win32::window::focus_window)),
             window_readability: Lock::new(Arc::new(verbatim_win32::window::readability)),
             heard: OnceLock::new(),

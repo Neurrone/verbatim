@@ -3,13 +3,9 @@
 //! thread and cannot block on a hung application, and they are not counted
 //! (`books/dev/src/reference/performance.md`, "What counts as a call"). Window handles are
 //! `isize`, and every function tolerates any handle value, failing on one
-//! that names no window. A function that may find no window answers
-//! `None`, except these, which still answer 0 for none until their callers
-//! move to the Windows `Platform`, which converts them at its boundary:
-//! [`parent`], [`top_level_of`], [`root_owner_of`], [`window_thread`],
-//! [`foreground_window_handle`] and [`active_window`] (and the private
-//! `ancestor`); and [`window_class_name`] answers an empty string for no
-//! window. The outposts, the focus listener,
+//! that names no window. A function that may find no window or thread
+//! answers `None`; only [`window_class_name`], which the old crates alone
+//! read, answers an empty string for no window. The outposts, the focus listener,
 //! the MSAA client and Core's supervisor all read windows through them.
 
 use std::ffi::c_void;
@@ -36,6 +32,7 @@ use verbatim_reader_rules::class::WindowClasses;
 
 use crate::provider::{served_by, serving};
 use crate::window_facts::{Owner, SystemReads};
+use verbatim_model::peer::ThreadId;
 use verbatim_model::peer::window::Same;
 
 /// The `HWND` for a handle value, the form this crate's callers pass
@@ -140,26 +137,24 @@ pub fn combo_box_list(handle: isize) -> Option<isize> {
 }
 
 /// `handle`'s classes as the class verdict judges them: its own, normalized
-/// as NVDA normalizes it, and its root ancestor's. An invalid handle's root
-/// is 0, whose class reads as empty.
+/// as NVDA normalizes it, and its root ancestor's. An invalid handle has
+/// no root, whose class reads as empty, as an invalid handle's own does.
 #[must_use]
 pub fn window_classes(handle: isize) -> WindowClasses {
-    WindowClasses::new(
-        &window_class_name(handle),
-        &window_class_name(top_level_of(handle)),
-    )
+    let root = top_level_of(handle).map_or_else(String::new, window_class_name);
+    WindowClasses::new(&window_class_name(handle), &root)
 }
 
-/// The id of the thread that owns `handle`, or 0 for none. Batch limits are
+/// The thread that owns `handle`, `None` for no window. Batch limits are
 /// counted per application UI thread, as NVDA counts them.
 #[must_use]
-pub fn window_thread(handle: isize) -> u32 {
+pub fn window_thread(handle: isize) -> Option<ThreadId> {
     if handle == 0 {
-        return 0;
+        return None;
     }
     // SAFETY: GetWindowThreadProcessId tolerates any handle, returning 0 for
     // an invalid one.
-    unsafe { GetWindowThreadProcessId(hwnd(handle), None) }
+    ThreadId::new(unsafe { GetWindowThreadProcessId(hwnd(handle), None) })
 }
 
 /// Whether the window is a standard or rich edit control made multi-line
@@ -195,9 +190,9 @@ pub fn rect(handle: isize) -> Option<RECT> {
     Some(rect)
 }
 
-/// The window's parent (`GetAncestor` with `GA_PARENT`), zero for none.
+/// The window's parent (`GetAncestor` with `GA_PARENT`), `None` for none.
 #[must_use]
-pub fn parent(handle: isize) -> isize {
+pub fn parent(handle: isize) -> Option<isize> {
     ancestor(handle, GA_PARENT)
 }
 
@@ -224,10 +219,11 @@ pub fn related(handle: isize, command: GET_WINDOW_CMD) -> Option<isize> {
 }
 
 /// `handle`'s ancestor by `flags` (`GetAncestor`), 0 for none.
-fn ancestor(handle: isize, flags: GET_ANCESTOR_FLAGS) -> isize {
+fn ancestor(handle: isize, flags: GET_ANCESTOR_FLAGS) -> Option<isize> {
     // SAFETY: GetAncestor tolerates any handle, returning null for an
     // invalid one.
-    handle_value(unsafe { GetAncestor(hwnd(handle), flags) })
+    let above = unsafe { GetAncestor(hwnd(handle), flags) };
+    (!above.0.is_null()).then(|| handle_value(above))
 }
 
 /// Whether `handle` is Core's hidden main frame: it carries the marker
@@ -291,15 +287,16 @@ pub fn window_belongs_to_hidden_frame(handle: isize) -> bool {
     if window_is_hidden_frame(handle) {
         return true;
     }
-    let root = top_level_of(handle);
-    root != 0 && root != handle && window_is_hidden_frame(root)
+    top_level_of(handle).is_some_and(|root| root != handle && window_is_hidden_frame(root))
 }
 
-/// The system's foreground window, or 0 when no window has the foreground.
+/// The system's foreground window, `None` when no window has the
+/// foreground.
 #[must_use]
-pub fn foreground_window_handle() -> isize {
+pub fn foreground_window_handle() -> Option<isize> {
     // SAFETY: GetForegroundWindow has no preconditions.
-    handle_value(unsafe { GetForegroundWindow() })
+    let front = unsafe { GetForegroundWindow() };
+    (!front.0.is_null()).then(|| handle_value(front))
 }
 
 /// `target_pid`'s top-level window for a tree dump: the foreground window
@@ -308,9 +305,8 @@ pub fn foreground_window_handle() -> isize {
 /// only.
 #[must_use]
 pub fn main_window_of(target_pid: u32) -> Option<isize> {
-    let front = foreground_window_handle();
-    (front != 0 && served_by(front, target_pid) && !window_is_hidden_frame(front))
-        .then_some(front)
+    foreground_window_handle()
+        .filter(|&front| served_by(front, target_pid) && !window_is_hidden_frame(front))
         .or_else(|| {
             top_level_windows(target_pid)
                 .into_iter()
@@ -318,23 +314,19 @@ pub fn main_window_of(target_pid: u32) -> Option<isize> {
         })
 }
 
-/// `handle`'s top-level window (`GetAncestor` with `GA_ROOT`), or 0 for an
-/// invalid handle.
+/// `handle`'s top-level window (`GetAncestor` with `GA_ROOT`), `None` for
+/// an invalid handle.
 #[must_use]
-pub fn top_level_of(handle: isize) -> isize {
-    // SAFETY: GetAncestor tolerates any handle, returning null for an invalid
-    // one.
-    handle_value(unsafe { GetAncestor(hwnd(handle), GA_ROOT) })
+pub fn top_level_of(handle: isize) -> Option<isize> {
+    ancestor(handle, GA_ROOT)
 }
 
 /// The top of window `handle`'s owner chain (`GetAncestor` with
 /// `GA_ROOTOWNER`), a local call; the window itself when it has no owner,
-/// and 0 for an invalid handle.
+/// and `None` for an invalid handle.
 #[must_use]
-pub fn root_owner_of(handle: isize) -> isize {
-    // SAFETY: GetAncestor tolerates any handle, returning null for an invalid
-    // one.
-    handle_value(unsafe { GetAncestor(hwnd(handle), GA_ROOTOWNER) })
+pub fn root_owner_of(handle: isize) -> Option<isize> {
+    ancestor(handle, GA_ROOTOWNER)
 }
 
 /// Whether a window can be read, by Windows' own state: the one answer
@@ -510,17 +502,36 @@ pub struct GuiThread {
     pub focus: Option<isize>,
 }
 
-/// The windows of thread `thread`, 0 for the foreground's
-/// (`GetGUIThreadInfo`), read in one call; `None` when the thread cannot be
-/// read. A local call.
+/// Whose windows a read of a thread's windows names: the foreground
+/// thread's, as Windows reads thread 0, or one thread's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuiOf {
+    /// The thread that has the foreground.
+    Foreground,
+    /// This thread.
+    Thread(ThreadId),
+}
+
+impl GuiOf {
+    /// The thread `GetGUIThreadInfo` is given.
+    const fn id(self) -> u32 {
+        match self {
+            Self::Foreground => 0,
+            Self::Thread(thread) => thread.get(),
+        }
+    }
+}
+
+/// The windows of `of`'s thread (`GetGUIThreadInfo`), read in one call;
+/// `None` when the thread cannot be read. A local call.
 #[must_use]
-pub fn gui_thread(thread: u32) -> Option<GuiThread> {
+pub fn gui_thread(of: GuiOf) -> Option<GuiThread> {
     let mut info = GUITHREADINFO {
         cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
         ..Default::default()
     };
     // SAFETY: `info` has cbSize set before the call; the call fails safely.
-    unsafe { GetGUIThreadInfo(thread, &raw mut info) }.ok()?;
+    unsafe { GetGUIThreadInfo(of.id(), &raw mut info) }.ok()?;
     let window = |handle: HWND| (!handle.0.is_null()).then_some(handle_value(handle));
     Some(GuiThread {
         active: window(info.hwndActive),
@@ -528,20 +539,12 @@ pub fn gui_thread(thread: u32) -> Option<GuiThread> {
     })
 }
 
-/// The window with the keyboard focus on thread `thread`
+/// The window with the keyboard focus on `of`'s thread
 /// (`GetGUIThreadInfo`'s `hwndFocus`), `None` when it has none or the
 /// thread cannot be read. A local call.
 #[must_use]
-pub fn thread_focus_window(thread: u32) -> Option<isize> {
-    // SAFETY: `info` has cbSize set before the call; the call fails safely.
-    unsafe {
-        let mut info = GUITHREADINFO {
-            cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
-            ..Default::default()
-        };
-        GetGUIThreadInfo(thread, &raw mut info).ok()?;
-        (!info.hwndFocus.0.is_null()).then_some(handle_value(info.hwndFocus))
-    }
+pub fn thread_focus_window(of: GuiOf) -> Option<isize> {
+    gui_thread(of)?.focus
 }
 
 /// Whether the window in front belongs to the same application as `handle`
@@ -650,18 +653,11 @@ pub fn is_topmost(window: isize) -> bool {
 }
 
 /// The active window of the thread that has the keyboard input
-/// (`GetGUIThreadInfo`), 0 for none: a local call.
+/// (`GetGUIThreadInfo`), `None` for none or when it cannot be read: a
+/// local call.
 #[must_use]
-pub fn active_window() -> isize {
-    let mut info = GUITHREADINFO {
-        cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
-        ..Default::default()
-    };
-    // SAFETY: `info` has cbSize set before the call, which fails safely.
-    if unsafe { GetGUIThreadInfo(0, &raw mut info) }.is_err() {
-        return 0;
-    }
-    handle_value(info.hwndActive)
+pub fn active_window() -> Option<isize> {
+    gui_thread(GuiOf::Foreground)?.active
 }
 
 /// Reads the foreground window's handle. An outpost reads the system's
@@ -860,5 +856,52 @@ mod tests {
                 "a console window being read is its console host's"
             );
         });
+    }
+}
+
+/// The window reads in the old protocol's forms, 0 for no window or thread:
+/// only the old crates read them, and they go with those crates.
+pub mod old {
+    use super::GuiOf;
+
+    /// [`super::window_thread`], 0 for none.
+    #[must_use]
+    pub fn window_thread(handle: isize) -> u32 {
+        super::window_thread(handle).map_or(0, verbatim_model::peer::ThreadId::get)
+    }
+
+    /// [`super::parent`], 0 for none.
+    #[must_use]
+    pub fn parent(handle: isize) -> isize {
+        super::parent(handle).unwrap_or(0)
+    }
+
+    /// [`super::top_level_of`], 0 for none.
+    #[must_use]
+    pub fn top_level_of(handle: isize) -> isize {
+        super::top_level_of(handle).unwrap_or(0)
+    }
+
+    /// [`super::root_owner_of`], 0 for none.
+    #[must_use]
+    pub fn root_owner_of(handle: isize) -> isize {
+        super::root_owner_of(handle).unwrap_or(0)
+    }
+
+    /// [`super::foreground_window_handle`], 0 for none.
+    #[must_use]
+    pub fn foreground_window_handle() -> isize {
+        super::foreground_window_handle().unwrap_or(0)
+    }
+
+    /// [`super::thread_focus_window`] of thread `thread`, the foreground's
+    /// for 0, as Windows reads it.
+    #[must_use]
+    pub fn thread_focus_window(thread: u32) -> Option<isize> {
+        let of = match verbatim_model::peer::ThreadId::new(thread) {
+            Some(thread) => GuiOf::Thread(thread),
+            None => GuiOf::Foreground,
+        };
+        super::thread_focus_window(of)
     }
 }

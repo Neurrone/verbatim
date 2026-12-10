@@ -75,7 +75,7 @@ impl Windows for SystemWindows {
             Ancestor::Root => crate::window::top_level_of(isize::from(window)),
             Ancestor::RootOwner => crate::window::root_owner_of(isize::from(window)),
         };
-        handle(found)
+        found.map(WindowHandle::from)
     }
 
     fn desktop(&mut self) -> Option<WindowHandle> {
@@ -83,11 +83,11 @@ impl Windows for SystemWindows {
     }
 
     fn foreground(&mut self) -> Option<WindowHandle> {
-        handle(crate::window::foreground_window_handle())
+        crate::window::foreground_window_handle().map(WindowHandle::from)
     }
 
     fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        let thread = crate::window::gui_thread(0)?;
+        let thread = crate::window::gui_thread(crate::window::GuiOf::Foreground)?;
         Some(ThreadWindows {
             active: thread.active.map(WindowHandle::from),
             focus: thread.focus.map(WindowHandle::from),

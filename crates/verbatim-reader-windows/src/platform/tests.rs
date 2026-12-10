@@ -309,9 +309,10 @@ fn measure_a_followed_events_local_calls() {
         let mta = Mta::join().expect("the apartment");
         let hearing = Hearing::<()>::new(&mta, Arc::new(|()| {})).expect("a shared client");
         let mut platform = WinPlatform::shared(mta, &hearing, CallsOnly);
-        let front = verbatim_win32::window::gui_thread(0)
+        let front = verbatim_win32::window::gui_thread(verbatim_win32::window::GuiOf::Foreground)
             .and_then(|thread| thread.focus)
-            .unwrap_or_else(verbatim_win32::window::foreground_window_handle);
+            .or_else(verbatim_win32::window::foreground_window_handle)
+            .expect("a window in front");
         let window = WindowHandle::from(front);
         let facts = platform.window(window).expect("a window in front");
         let verbatim_model::peer::window::ServingProcess::Process(process) = facts.process else {

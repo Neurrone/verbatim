@@ -790,7 +790,9 @@ fn walk_end(
                     .ancestors
                     .last()
                     .map_or(hwnd, |ancestor| ancestor.hwnd);
-                if outermost != 0 && verbatim_win32::window::top_level_of(outermost) != outermost {
+                if outermost != 0
+                    && verbatim_win32::window::old::top_level_of(outermost) != outermost
+                {
                     AncestorsEnd::ProcessBoundary
                 } else {
                     AncestorsEnd::Top

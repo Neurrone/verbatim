@@ -22,11 +22,11 @@ mod shape;
 pub mod table;
 
 use std::collections::HashMap;
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
+use verbatim_model::peer::ThreadId;
 use verbatim_model::peer::batch::{self, Batch, Op, Point, Subject, When};
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::text_range_unit;
@@ -70,7 +70,7 @@ impl Programs for Remote {
 #[derive(Default)]
 pub struct RemoteCache {
     programs: ProgramCache<Shapes, Registers>,
-    classic: HashMap<WindowHandle, NonZeroU32>,
+    classic: HashMap<WindowHandle, ThreadId>,
 }
 
 impl std::fmt::Debug for RemoteCache {
@@ -89,8 +89,8 @@ impl RemoteCache {
 }
 
 /// The thread that owns `window`, `None` for a window that does not exist.
-fn owning_thread(window: WindowHandle) -> Option<NonZeroU32> {
-    NonZeroU32::new(verbatim_win32::window::window_thread(isize::from(window)))
+fn owning_thread(window: WindowHandle) -> Option<ThreadId> {
+    verbatim_win32::window::window_thread(isize::from(window))
 }
 
 /// What a segment does next ([`next`]).

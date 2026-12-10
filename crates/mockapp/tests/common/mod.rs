@@ -256,7 +256,7 @@ impl MockApp {
         let window = find_window(&self.title);
         core_driver::Raiser {
             pid: self.pid(),
-            thread: verbatim_win32::window::window_thread(window.0 as isize),
+            thread: verbatim_win32::window::old::window_thread(window.0 as isize),
         }
     }
 

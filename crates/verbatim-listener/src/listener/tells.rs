@@ -285,7 +285,7 @@ impl Tells {
 
 /// The window `GetForegroundWindow` names now, 0 for none.
 fn foreground() -> isize {
-    verbatim_win32::window::foreground_window_handle()
+    verbatim_win32::window::old::foreground_window_handle()
 }
 
 /// The listener's one record of the applications that raised events, under

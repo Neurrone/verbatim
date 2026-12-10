@@ -26,6 +26,7 @@ use verbatim_reader_rules::dialog::{Visited as Identity, is_dialog};
 
 use verbatim_model::protocol::UiaSnapshotFact;
 use verbatim_model::request::KnownAncestor;
+use verbatim_win32::window::old::{parent, top_level_of};
 use verbatim_win32::window::window_class_name;
 
 use super::store::element;
@@ -33,9 +34,7 @@ use super::window::{window_style, window_text};
 use super::{Context, RequestContext};
 use verbatim_reader_rules::CONSOLE_WINDOW_CLASS;
 use verbatim_win32::provider::served_by;
-use verbatim_win32::window::{
-    desktop_window, parent, top_level_of, window_belongs_to_hidden_frame, window_exists,
-};
+use verbatim_win32::window::{desktop_window, window_belongs_to_hidden_frame, window_exists};
 
 /// Cap on the ancestors read for a node.
 pub(super) const MAX_ANCESTOR_HOPS: u32 = 64;
@@ -1292,7 +1291,7 @@ fn neighbor_nearest_window(
         return from_window;
     }
     from_window
-        .map(verbatim_win32::window::parent)
+        .map(verbatim_win32::window::old::parent)
         .filter(|&parent| parent != 0)
 }
 
@@ -1309,7 +1308,7 @@ fn parent_of_window(
     else {
         return Err(ReadError::Gone);
     };
-    let parent = verbatim_win32::window::parent(window);
+    let parent = verbatim_win32::window::old::parent(window);
     if parent == 0 {
         return Ok(None);
     }

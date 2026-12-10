@@ -347,9 +347,9 @@ impl CoreDriver {
         let window = self.outpost.foreground();
         self.feed(QueueInput::Foreground(ForegroundReport {
             window: WindowHandle::from(window),
-            root_owner: WindowHandle::from(verbatim_win32::window::root_owner_of(window)),
+            root_owner: WindowHandle::from(verbatim_win32::window::old::root_owner_of(window)),
             process: self.reads().serving_process(window),
-            thread: verbatim_win32::window::window_thread(window),
+            thread: verbatim_win32::window::old::window_thread(window),
             class: verbatim_win32::window::window_class_name(window),
             ghost: None,
             console: false,
@@ -586,7 +586,7 @@ impl CoreDriver {
         (object, child): (i32, i32),
     ) -> Option<Event> {
         let window = window.0 as isize;
-        let thread = verbatim_win32::window::window_thread(window);
+        let thread = verbatim_win32::window::old::window_thread(window);
         let reads = TestReads {
             app: self.app,
             foreground: self.outpost.foreground(),
@@ -764,12 +764,14 @@ impl CoreDriver {
                 let window = self.outpost.foreground();
                 LiveFront::Window(FrontWindow {
                     window: WindowHandle::from(window),
-                    root_owner: WindowHandle::from(verbatim_win32::window::root_owner_of(window)),
+                    root_owner: WindowHandle::from(verbatim_win32::window::old::root_owner_of(
+                        window,
+                    )),
                     process: self
                         .reads()
                         .serving_process(window)
                         .expect("a test's window is served by its application"),
-                    thread: verbatim_win32::window::window_thread(window),
+                    thread: verbatim_win32::window::old::window_thread(window),
                     class: verbatim_win32::window::window_class_name(window),
                 })
             });
@@ -1372,15 +1374,15 @@ impl WindowReads for TestReads {
     }
 
     fn parent(&self, window: isize) -> isize {
-        verbatim_win32::window::parent(window)
+        verbatim_win32::window::old::parent(window)
     }
 
     fn root(&self, window: isize) -> isize {
-        verbatim_win32::window::top_level_of(window)
+        verbatim_win32::window::old::top_level_of(window)
     }
 
     fn root_owner(&self, window: isize) -> isize {
-        verbatim_win32::window::root_owner_of(window)
+        verbatim_win32::window::old::root_owner_of(window)
     }
 
     fn is_child(&self, parent: isize, child: isize) -> bool {
