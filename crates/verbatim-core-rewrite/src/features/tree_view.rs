@@ -17,12 +17,9 @@ property_set! {
     pub struct ChildCount, ChildCountFields { child_count: props::ChildCount }
 }
 
-// Its role and value (47 to 48, 84 to 85) are the reader's, as it reads
-// the item.
+// Its role, value, place and level (47 to 48, 84 to 85, 189 to 214) are
+// the reader's, as it reads the item.
 // TODO(port): its check states, by `TVM_GETITEMSTATE` (66 to 82).
-// TODO(port): `_get_positionInfo`, its level and place among its siblings
-// (`NVDAObjects/IAccessible/sysTreeView32.py` 189 onwards;
-// `docs/parity/focus-announcement.md`, "The place and level of an MSAA item").
 
 /// `event_stateChange`, 216 to 226, written after the default: when the
 /// focused item has just expanded, say how many items it holds. `gained` is

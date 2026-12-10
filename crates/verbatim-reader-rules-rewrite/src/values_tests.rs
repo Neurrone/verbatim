@@ -1284,3 +1284,76 @@ fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
         [role(Role::TreeItem), Ok(Some(shown("two")))]
     );
 }
+
+/// An MSAA item's place, by the class NVDA's `_staticMap` gives it
+/// (`NVDAObjects/IAccessible/__init__.py` 2862 to 2886): a list view's item
+/// is its child id of the list's `LVM_GETITEMCOUNT`
+/// (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466); a tree view's
+/// item has its `accValue` as its level and its siblings counted by
+/// `TVM_GETNEXTITEM` (`NVDAObjects/IAccessible/sysTreeView32.py` 189 to
+/// 214), its item mapped from the child id or, before comctl 6, the child
+/// id itself; anything else, a list view's scroll bar included, has none.
+#[test]
+fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
+    const PLACE: [PropertyId; 3] = [
+        PropertyId::PositionInSet,
+        PropertyId::SetSize,
+        PropertyId::Level,
+    ];
+    let at = |child| HeldIds {
+        event: Some(MsaaIds {
+            window: WINDOW,
+            object: -4,
+            child,
+        }),
+        held_child: child,
+    };
+    let count = |n: u32| Ok(Some(PropertyValue::Count(n)));
+    // The desktop's third icon of five.
+    let mut script = Scripted::new();
+    script
+        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(34)))
+        .then("window(256)", Some(facts("SysListView32", true)))
+        .then("object_ids(o)", at(3))
+        .then("message(256, 4100, 0, 0)", Ok::<_, CallError>(5_i64));
+    assert_eq!(msaa(&mut script, &PLACE), [count(3), count(5), Ok(None)]);
+    assert!(script.done(), "{script:?}");
+    // The second of three items at level 2, its item mapped.
+    let tree = |mapped: i64| {
+        let item = if mapped == 0 { 7 } else { mapped };
+        let mut script = Scripted::new();
+        script
+            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(36)))
+            .then("window(256)", Some(facts("SysTreeView32", true)))
+            .then("window(256)", Some(facts("SysTreeView32", true)))
+            .then("object_ids(o)", at(7))
+            .then("field(o, Value)", Ok::<_, CallError>(text("2")))
+            .then("object_ids(o)", at(7))
+            .then("message(256, 4394, 7, 0)", Ok::<_, CallError>(mapped))
+            .then(
+                format!("message(256, 4362, 2, {item})"),
+                Ok::<_, CallError>(90_i64),
+            )
+            .then("message(256, 4362, 2, 90)", Ok::<_, CallError>(0_i64))
+            .then(
+                format!("message(256, 4362, 1, {item})"),
+                Ok::<_, CallError>(110_i64),
+            )
+            .then("message(256, 4362, 1, 110)", Ok::<_, CallError>(0_i64));
+        let place = msaa(&mut script, &PLACE);
+        assert!(script.done(), "{script:?}");
+        place
+    };
+    assert_eq!(tree(100), [count(2), count(3), count(2)]);
+    // A tree view before comctl 6 maps nothing: the child id is its item.
+    assert_eq!(tree(0), [count(2), count(3), count(2)]);
+    // A list view's scroll bar, and a plain list box's item, have none.
+    for (class, role) in [("SysListView32", 3), ("ListBox", 34)] {
+        let mut script = Scripted::new();
+        script
+            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(role)))
+            .then("window(256)", Some(facts(class, true)));
+        assert_eq!(msaa(&mut script, &PLACE), [Ok(None), Ok(None), Ok(None)]);
+        assert!(script.done(), "{script:?}");
+    }
+}

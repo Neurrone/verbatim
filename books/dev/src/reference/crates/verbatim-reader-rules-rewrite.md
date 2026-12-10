@@ -238,7 +238,10 @@ space alone is none; an edit inside a named combo box has no name; the
 client object at child 0 of a standard edit window whose style word
 (`WindowFacts::style`, a `Style`) has `ES_MULTILINE` is multi-line; a tree
 view's item is a tree item with no value and an outline item's whole-number
-value is dropped; a UI Automation combo box or looping selector with no
+value is dropped; a list view's item has its child id of the list's item
+count as its place, and a tree view's item its `accValue` as its level and
+its siblings counted by message as its place, read once per read of the
+object; a UI Automation combo box or looping selector with no
 `Value` pattern has its first selected element's name; a progress bar's
 value is its range as a percentage, rounded half to even; and a toggle
 button's indeterminate state is half pressed. A text step on an element

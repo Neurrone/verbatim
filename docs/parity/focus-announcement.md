@@ -55,11 +55,9 @@ Verbatim, in the rewrite's Core:
 
 ### The place and level of an MSAA item
 
-NVDA says an MSAA list or tree item's place in its set and its level: from IAccessible2's group position, from an encoded description, or from the item's child id and its parent's child count (`NVDAObjects/IAccessible/__init__.py` 1783 to 1809); a Win32 list view item by its child id and `LVM_GETITEMCOUNT` (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466); a Win32 tree view item by its level and its siblings (`NVDAObjects/IAccessible/sysTreeView32.py` 189 onwards). So a desktop icon is "Recycle Bin 1 of 5", and the first item of a Win32 tree view says "level 2" first when its level changed.
+NVDA says an MSAA item's place in its set and its level by the class it gives the item (`NVDAObjects/IAccessible/__init__.py` 2862 to 2886): a Win32 list view's item by its child id and `LVM_GETITEMCOUNT` (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466), and a Win32 tree view's item by its `accValue` as its level and its siblings counted by `TVM_GETNEXTITEM` (`NVDAObjects/IAccessible/sysTreeView32.py` 189 to 214). So a desktop icon is "Recycle Bin 1 of 5", and a Win32 tree view's item says "level 2" first when its level changed. Verbatim reads the same, by the same classes and messages (`books/dev/src/reference/crates/verbatim-reader-rules-rewrite.md`).
 
-Verbatim, in the rewrite's Core, reads the place and level through UI Automation alone, so an MSAA list or tree item says neither: "Recycle Bin", and no level. The port is the next small build.
-
-**Pending** (Claude, 2026-12-10).
+Not ported, each a `TODO(port)` in the reader: IAccessible2's group position, until an object is read through IAccessible2; the encoded descriptions of the Qt class and the app modules that set them; and the child id with its parent's child count, which NVDA uses only for classes that allow it and for `guessObjectPositionInformationWhenUnavailable`, off by default and not in Verbatim's settings file (`NVDAObjects/IAccessible/__init__.py` 1782 to 1816).
 
 ### Keyboard shortcuts
 

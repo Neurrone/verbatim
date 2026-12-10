@@ -8,7 +8,7 @@ use verbatim_model::peer::RuntimeId;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, PropertyRead, PropertyReads};
 use verbatim_model::property::{
-    MsaaRead, Number, PropertyId, PropertyValue, UiaConversion, WindowRead,
+    MsaaRead, Number, PlacePart, PropertyId, PropertyValue, UiaConversion, WindowRead,
 };
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
@@ -192,6 +192,7 @@ pub fn read<P: Platform>(
                 window,
                 role_field: None,
                 state_field: None,
+                place: None,
             };
             answers(set.iter().map(|&id| (id, id)), |id| msaa.read(id))
         }
@@ -920,6 +921,18 @@ struct Msaa<'a, P: Platform> {
     role_field: Option<Call<Option<i32>>>,
     /// `accState` as this read made it, once, likewise.
     state_field: Option<Call<Option<i32>>>,
+    /// The item's place as this read made it, once, since its index and
+    /// total are counted together.
+    place: Option<Call<Place>>,
+}
+
+/// An MSAA item's place among its siblings and its level, each none where
+/// its class gives none: NVDA's `positionInfo`.
+#[derive(Clone, Copy, Debug, Default)]
+struct Place {
+    index: Option<u32>,
+    total: Option<u32>,
+    level: Option<u32>,
 }
 
 /// What Windows says of `window`.
@@ -1064,6 +1077,7 @@ impl<P: Platform> Msaa<'_, P> {
             window,
             role_field: None,
             state_field: None,
+            place: None,
         }
     }
 
@@ -1188,8 +1202,136 @@ impl<P: Platform> Msaa<'_, P> {
                 let ids = self.platform.object_ids(self.object);
                 Some(PropertyValue::MsaaAddress(ids))
             }
+            MsaaRead::Place(part) => {
+                let place = self.place()?;
+                match part {
+                    PlacePart::Index => place.index,
+                    PlacePart::Total => place.total,
+                    PlacePart::Level => place.level,
+                }
+                .map(PropertyValue::Count)
+            }
             // TODO(port): an edit control's text (the editable text phase).
             MsaaRead::TextSummary => None,
+        })
+    }
+
+    /// The item's place, read once per read of the object.
+    fn place(&mut self) -> Call<Place> {
+        if let Some(read) = self.place {
+            return read;
+        }
+        let read = self.read_place();
+        self.place = Some(read);
+        read
+    }
+
+    /// NVDA's `positionInfo` for the classes `_staticMap` gives one, by the
+    /// window's class and the role (`NVDAObjects/IAccessible/__init__.py`
+    /// 2862 to 2886), never by the child id alone, so that a list's scroll
+    /// bar is no item.
+    // TODO(port): `IAccessible._get_positionInfo`'s other routes
+    // (`NVDAObjects/IAccessible/__init__.py` 1782 to 1816): IAccessible2's
+    // group position, once an object is read through `IAccessible2`; the
+    // encoded descriptions of the Qt class and the app modules that set
+    // them; and the child id with its parent's child count, for
+    // `allowIAccessibleChildIDAndChildCountForPositionInfo`, which no
+    // class Verbatim reads sets, and `guessObjectPositionInformationWhenUnavailable`,
+    // off by default and not in the settings file.
+    fn read_place(&mut self) -> Call<Place> {
+        const LIST_ITEM: i32 = 34;
+        const CHECK_BUTTON: i32 = 44;
+        const LIST_VIEW_ROLES: [i32; 3] = [LIST_ITEM, CHECK_BUTTON, ROLE_MENU_ITEM];
+        let role = self.role_field()?;
+        let facts = facts(self.platform, self.window)?;
+        let class = verbatim_model::class::normalize(&facts.class);
+        let list_item = match role {
+            Some(role) if class == "SysListView32" => LIST_VIEW_ROLES.contains(&role),
+            Some(LIST_ITEM) => matches!(class, "ATL:SysListView32" | "TPTShellList"),
+            Some(_) | None => false,
+        };
+        if list_item {
+            return self.list_view_place();
+        }
+        if self.tree_view_item()? && self.child_id() > 0 {
+            return self.tree_view_place();
+        }
+        Ok(Place::default())
+    }
+
+    /// The child id NVDA's object has: the event's, else the one it is
+    /// held by.
+    fn child_id(&mut self) -> i32 {
+        let ids = self.platform.object_ids(self.object);
+        ids.event.map_or(ids.held_child, |event| event.child)
+    }
+
+    /// `ListItemWithoutColumnSupport._get_positionInfo`
+    /// (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466): the child id
+    /// and the list's `LVM_GETITEMCOUNT`.
+    fn list_view_place(&mut self) -> Call<Place> {
+        const GET_ITEM_COUNT: u32 = 0x1004;
+        let index = u32::try_from(self.child_id()).ok();
+        let total = self.platform.message(self.window, GET_ITEM_COUNT, 0, 0)?;
+        Ok(Place {
+            index,
+            total: u32::try_from(total).ok(),
+            level: None,
+        })
+    }
+
+    /// `TreeViewItem._get_positionInfo` (`sysTreeView32.py` 189 to 214),
+    /// with `_get_treeview_hItem` (50 to 61) and `_get_treeview_level` (63
+    /// and 64): the level is `accValue` as a whole number, and the index
+    /// and total are counted by `TVM_GETNEXTITEM`, one message per sibling.
+    fn tree_view_place(&mut self) -> Call<Place> {
+        const MAP_CHILD_ID: u32 = 0x112a;
+        const GET_NEXT_ITEM: u32 = 0x110a;
+        const NEXT: u64 = 1;
+        const PREVIOUS: u64 = 2;
+        let level = match self.platform.field(self.object, Field::Value)? {
+            Value::Text(text) => text.trim().parse::<u32>().ok(),
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
+        };
+        let child = self.child_id();
+        let mapped = self.platform.message(
+            self.window,
+            MAP_CHILD_ID,
+            u64::from(child.cast_unsigned()),
+            0,
+        )?;
+        // A tree view before comctl 6 names its item by the child id.
+        let item = if mapped == 0 {
+            i64::from(child)
+        } else {
+            mapped
+        };
+        let mut index: u32 = 0;
+        let mut at = item;
+        while at > 0 {
+            index = index.saturating_add(1);
+            at = self
+                .platform
+                .message(self.window, GET_NEXT_ITEM, PREVIOUS, at)?;
+        }
+        let mut total = index.saturating_sub(1);
+        let mut at = item;
+        while at > 0 {
+            total = total.saturating_add(1);
+            at = self
+                .platform
+                .message(self.window, GET_NEXT_ITEM, NEXT, at)?;
+        }
+        Ok(Place {
+            index: Some(index),
+            total: Some(total),
+            level,
         })
     }
 

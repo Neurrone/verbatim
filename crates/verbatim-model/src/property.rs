@@ -382,6 +382,20 @@ pub enum MsaaRead {
     /// The ids the object was reached at, with the child id it is held by:
     /// no call.
     Address,
+    /// A part of an item's place among its siblings and its level, for the
+    /// classes NVDA gives one: a list view's item and a tree view's item.
+    Place(PlacePart),
+}
+
+/// A part of an MSAA item's place ([`MsaaRead::Place`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PlacePart {
+    /// Its place among its siblings, from 1.
+    Index,
+    /// How many siblings it has, itself included.
+    Total,
+    /// Its level in a tree, from 1.
+    Level,
 }
 
 /// A fact of an object's window that MSAA reads ([`MsaaRead::OfWindow`]).
@@ -421,7 +435,7 @@ impl MsaaRead {
             }
             Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
             Self::TextSummary => ValueKind::TextSummary,
-            Self::TreeViewChildCount => ValueKind::Count,
+            Self::TreeViewChildCount | Self::Place(_) => ValueKind::Count,
             Self::Address => ValueKind::MsaaAddress,
         }
     }
@@ -716,9 +730,6 @@ const KEYBOARD_SHORTCUT: PropertyEntry = PropertyEntry {
     detail: Some(NodeDetail::KeyboardShortcut),
 };
 
-// TODO(port): the MSAA read of an item's place and level
-// (`docs/parity/focus-announcement.md`, "The place and level of an MSAA
-// item").
 const POSITION_IN_SET: PropertyEntry = PropertyEntry {
     id: PropertyId::PositionInSet,
     name: "position in set",
@@ -727,15 +738,12 @@ const POSITION_IN_SET: PropertyEntry = PropertyEntry {
         cached: &[uia::POSITION_IN_SET],
         conversion: UiaConversion::Count,
     }),
-    msaa: None,
+    msaa: Some(MsaaRead::Place(PlacePart::Index)),
     ia2: None,
     cost: Cost::Cheap,
     detail: Some(NodeDetail::Position),
 };
 
-// TODO(port): the MSAA read of an item's place and level
-// (`docs/parity/focus-announcement.md`, "The place and level of an MSAA
-// item").
 const SET_SIZE: PropertyEntry = PropertyEntry {
     id: PropertyId::SetSize,
     name: "set size",
@@ -744,15 +752,12 @@ const SET_SIZE: PropertyEntry = PropertyEntry {
         cached: &[uia::SIZE_OF_SET],
         conversion: UiaConversion::Count,
     }),
-    msaa: None,
+    msaa: Some(MsaaRead::Place(PlacePart::Total)),
     ia2: None,
     cost: Cost::Cheap,
     detail: Some(NodeDetail::Position),
 };
 
-// TODO(port): the MSAA read of an item's place and level
-// (`docs/parity/focus-announcement.md`, "The place and level of an MSAA
-// item").
 const LEVEL: PropertyEntry = PropertyEntry {
     id: PropertyId::Level,
     name: "level",
@@ -761,7 +766,7 @@ const LEVEL: PropertyEntry = PropertyEntry {
         cached: &[uia::LEVEL],
         conversion: UiaConversion::Count,
     }),
-    msaa: None,
+    msaa: Some(MsaaRead::Place(PlacePart::Level)),
     ia2: None,
     cost: Cost::Cheap,
     detail: Some(NodeDetail::Level),

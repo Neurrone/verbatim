@@ -260,7 +260,7 @@ read KeyboardShortcut
 read PositionInSet
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  msaa: planned product
   messages: planned product
   ia2: planned browse
   java: planned java
@@ -269,7 +269,7 @@ read PositionInSet
 read SetSize
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  msaa: planned product
   messages: planned product
   ia2: planned browse
   java: planned java
@@ -278,7 +278,7 @@ read SetSize
 read Level
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  msaa: planned product
   messages: planned product
   ia2: planned browse
   java: planned java
