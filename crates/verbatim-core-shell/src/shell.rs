@@ -1151,9 +1151,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let Exit(generation) = *exit;
         let read = self.table.exited(generation, |child| {
             let code = child.exit_code();
-            if let Ok(code) = &code {
-                record_exit(child, *code);
-            }
+            record_exit(child, &code);
             code
         });
         exit_input(generation, read)
@@ -1180,30 +1178,33 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     }
 }
 
-/// The input of a closing child's exit, given what was read of its code:
-/// `None` when no child of the generation awaited its exit.
-/// Writes a reader's exit code to Core's log, keyed by its id and creation
-/// time, since Core holds the readers' handles as the guardian holds
-/// Core's (`docs/design/recording.md`, section 7.3; Claude, 2026-12-11).
-fn record_exit(child: &verbatim_process::Kept, code: u32) {
+/// Writes a reader's exit code, `code` as it was read, to Core's log,
+/// keyed by its id and creation time, since Core holds the readers'
+/// handles as the guardian holds Core's (`docs/design/recording.md`,
+/// section 7.3; Claude, 2026-12-11). A read that failed is written as
+/// such; nothing is read while Core does not record.
+fn record_exit(child: &verbatim_process::Kept, code: &std::io::Result<u32>) {
+    use verbatim_recording::line::{ExitLine, Got};
+    use verbatim_recording::recorder::{Observed, Recorder};
+    let recorder = verbatim_recording::recorder::get();
+    if matches!(recorder, Recorder::Off) {
+        return;
+    }
     let Some(pid) = NonZeroU32::new(child.pid) else {
         tracing::error!(target: DEFECT_TARGET, "a launched child has process id 0");
         return;
     };
-    match child.created() {
-        Ok(created) => verbatim_recording::recorder::get().observe(|| {
-            verbatim_recording::recorder::Observed::Exit(verbatim_recording::line::ExitLine {
-                pid,
-                created,
-                code,
-            })
-        }),
-        Err(error) => {
-            tracing::warn!(pid, %error, "an exited reader's creation time is unread; its exit is not recorded");
-        }
-    }
+    recorder.observe(|| {
+        Observed::Exit(ExitLine {
+            pid,
+            created: Got::of(&child.created()),
+            code: Got::of(code),
+        })
+    });
 }
 
+/// The input of a closing child's exit, given what was read of its code:
+/// `None` when no child of the generation awaited its exit.
 fn exit_input(generation: PeerGeneration, read: Option<std::io::Result<u32>>) -> Vec<Input> {
     match read {
         Some(Ok(code)) => {

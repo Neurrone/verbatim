@@ -14,7 +14,7 @@ use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::account::{Account, By, LogOutcome, Logs, Outcome, Seal};
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Exit, ExitLine, Kind};
+use verbatim_recording::line::{Exit, ExitLine, Got, Kind};
 use verbatim_recording::load::{Log, holds_nothing, load_files, segment_files};
 use verbatim_recording::seal::seal_folder;
 use verbatim_win32::token::Token;
@@ -122,8 +122,15 @@ fn process_of(log: &Log) -> Named {
 fn exits<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeMap<(NonZeroU32, u64), u32> {
     logs.flat_map(|log| &log.lines)
         .filter_map(|numbered| match &numbered.line.kind {
-            Kind::Exit(ExitLine { pid, created, code }) => Some(((*pid, *created), *code)),
-            Kind::Process(_)
+            // An exit whose code or creation time was unread is no code:
+            // its end stays unknown.
+            Kind::Exit(ExitLine {
+                pid,
+                created: Got::Read(created),
+                code: Got::Read(code),
+            }) => Some(((*pid, *created), *code)),
+            Kind::Exit(ExitLine { .. })
+            | Kind::Process(_)
             | Kind::Thread(_)
             | Kind::Call(_)
             | Kind::Answer(_)

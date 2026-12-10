@@ -35,7 +35,9 @@ the start of `main`.
   sealing skipped once the bound has passed; each ended log finalized
   (`verbatim_recording::finalize`) with its exit code, the guardian's
   from its handle and every other from the `exit` lines of the guardian's
-  log and of Core's, which writes its readers'; and
+  log and of Core's, which writes its readers' (an `exit` line whose code
+  or creation time was unread, `line::Got::Failed`, leaves its end
+  unknown); and
   the folder sealed (`verbatim_recording::seal::seal_folder`) once every
   log is. `--finalize <folder>` takes the token, refuses a folder that is
   done or still written, and finishes it without waiting.

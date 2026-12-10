@@ -593,17 +593,47 @@ pub enum GenerationLine {
     },
 }
 
-/// The exit code of a process the guardian learnt of, keyed by its id and
-/// creation time, so that a reused id is never taken for it.
+/// The exit code of a process the guardian or Core learnt of, keyed by
+/// its id and creation time, so that a reused id is never taken for it;
+/// a read that failed is written as such.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExitLine {
     /// Its process id.
     pub pid: NonZeroU32,
     /// Its creation time, raw.
-    pub created: u64,
+    pub created: Got<u64>,
     /// Its exit code, raw.
-    pub code: u32,
+    pub code: Got<u32>,
+}
+
+/// A value read from Windows, or the read's failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Got<T> {
+    /// The value, raw.
+    Read(T),
+    /// The read failed, with the Windows error code it gave, when it gave
+    /// one.
+    Failed {
+        /// The Win32 error code.
+        os_error: Option<i32>,
+    },
+}
+
+impl<T> Got<T> {
+    /// What `read` gave.
+    pub fn of(read: &std::io::Result<T>) -> Self
+    where
+        T: Copy,
+    {
+        match read {
+            Ok(value) => Self::Read(*value),
+            Err(error) => Self::Failed {
+                os_error: error.raw_os_error(),
+            },
+        }
+    }
 }
 
 impl Kind {
@@ -988,8 +1018,13 @@ mod tests {
             }),
             Kind::Exit(ExitLine {
                 pid: NonZeroU32::new(812).unwrap(),
-                created: 5,
-                code: 0,
+                created: Got::Read(5),
+                code: Got::Read(0),
+            }),
+            Kind::Exit(ExitLine {
+                pid: NonZeroU32::new(812).unwrap(),
+                created: Got::Read(5),
+                code: Got::Failed { os_error: Some(6) },
             }),
         ];
         for kind in kinds {

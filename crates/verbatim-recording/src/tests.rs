@@ -1406,8 +1406,8 @@ fn an_exit_line_loads_in_cores_log_and_is_refused_in_a_readers() {
     let exit = || {
         crate::recorder::Observed::Exit(crate::line::ExitLine {
             pid: one,
-            created: 1,
-            code: 0,
+            created: crate::line::Got::Read(1),
+            code: crate::line::Got::Read(0),
         })
     };
     let core = crate::memory::Memory::start(LogId::Core {

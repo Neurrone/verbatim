@@ -14,7 +14,7 @@ use verbatim_process::recording::link::RecorderLink;
 use verbatim_process::recording::segments::SegmentNames;
 use verbatim_process::recording::start::{Build, Starting, start_over};
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Apartment, ExitLine};
+use verbatim_recording::line::{Apartment, ExitLine, Got};
 use verbatim_recording::recorder::{self, Observed};
 use verbatim_win32::segment::{self, NewSegment};
 
@@ -238,12 +238,14 @@ impl GuardianRecording {
 }
 
 /// Writes a process's exit code to the guardian's log, keyed by its id
-/// and creation time.
+/// and creation time, read only while the guardian records; a creation
+/// time that cannot be read is written as such.
 pub fn write_exit(pid: NonZeroU32, process: &ProcessHandle, code: u32) {
-    match process.created() {
-        Ok(created) => recorder::get().observe(|| Observed::Exit(ExitLine { pid, created, code })),
-        Err(error) => {
-            tracing::warn!(pid, %error, "an exited process's creation time is unread; its exit is not recorded");
-        }
-    }
+    recorder::get().observe(|| {
+        Observed::Exit(ExitLine {
+            pid,
+            created: Got::of(&process.created()),
+            code: Got::Read(code),
+        })
+    });
 }
