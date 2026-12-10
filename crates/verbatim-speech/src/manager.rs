@@ -162,7 +162,9 @@ impl std::fmt::Debug for SpeakToken {
 }
 
 /// Commands the queue thread accepts, from the manager, the settings host, and
-/// (as `SynthFinished`) the synth thread itself.
+/// (as `SynthFinished`) the synth thread itself. A reply or a closure is
+/// no content of its line.
+#[derive(serde::Serialize)]
 pub(crate) enum QueueEvent {
     /// Speak an utterance, caused by the key press numbered as given, if a
     /// key press caused it ([`SpeechManager::speak_for_key`]).
@@ -179,11 +181,12 @@ pub(crate) enum QueueEvent {
     Revert,
     SwitchSynth {
         id: SynthId,
+        #[serde(skip)]
         reply: SwitchDone,
     },
     /// Run this on the synth thread once it has carried out everything
     /// handed to it before.
-    Settle(Box<dyn FnOnce() + Send>),
+    Settle(#[serde(skip)] Box<dyn FnOnce() + Send>),
     SynthFinished,
     /// Cancel everything, as a key press does; the key press's number, when
     /// a key press cancels, fences off speech earlier presses cause that
@@ -199,7 +202,7 @@ pub(crate) enum QueueEvent {
     /// The mixer ended an utterance it had been handed, as `ending` says.
     Ended(UtteranceId, UtteranceEnding),
     /// Run this once every event sent before it has been handled.
-    AfterQueued(Box<dyn FnOnce() + Send>),
+    AfterQueued(#[serde(skip)] Box<dyn FnOnce() + Send>),
     Shutdown,
 }
 
@@ -225,7 +228,7 @@ impl SpeechControl {
     /// which), is the caller's to post again or drop.
     #[must_use]
     pub fn cancel_through(&self, key: KeySeq) -> bool {
-        self.inbox.post(QueueItem::cancel_through(key)).is_ok()
+        inbox::post(&*self.inbox, QueueEvent::Cancel(Some(key))).is_ok()
     }
 
     /// Whether the speech queue still takes what is posted
@@ -242,7 +245,7 @@ impl SpeechControl {
     /// to post again or drop.
     #[must_use]
     pub fn toggle_pause(&self) -> bool {
-        self.inbox.post(QueueItem::toggle_pause()).is_ok()
+        inbox::post(&*self.inbox, QueueEvent::TogglePause).is_ok()
     }
 
     /// Tells the manager where the focus now is: speech being spoken whose
@@ -945,7 +948,7 @@ impl QueueThread {
 
     fn run(mut self, taker: &mut dyn SpeechInboxTaker) {
         while let Some(QueueItem(event)) = taker.take() {
-            match event {
+            match verbatim_recording::recorder::get().take(event) {
                 QueueEvent::Speak(id, utterance, key)
                     if key.is_some_and(|key| key < self.cancelled_through) =>
                 {

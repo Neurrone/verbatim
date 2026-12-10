@@ -29,6 +29,7 @@ use verbatim_model::stroke::HeldStroke;
 use verbatim_model::{Arrival, CaretKey, CaretMotion, Input, KeySeq, Script, TraceId};
 use verbatim_process::link::{RingPoster, RingRefused, RingSent};
 use verbatim_process::port_queue::Poster;
+use verbatim_recording::recorder::Stamped;
 use verbatim_speech::QueueItem;
 
 use crate::KeyReport;
@@ -193,7 +194,7 @@ impl KeyPorts {
     /// ```
     #[must_use]
     pub fn to_core(
-        core: RingPoster<FromHook>,
+        core: RingPoster<Stamped<FromHook>>,
         speech: Poster<QueueItem>,
         last_key: Arc<LastKey>,
     ) -> Self {
@@ -248,11 +249,12 @@ impl std::fmt::Debug for KeyPorts {
 pub(crate) trait CoreLine: Send {
     /// What it carries.
     type Item: Send;
-    /// Sends `item`, or gives it back. A send whose item went but whose
-    /// wake Windows refused gives the report Core is to be told of it, to
-    /// post behind the item: Core's thread logs it, as the hook thread may
-    /// not ([`FromHook::WakeRefused`]).
-    fn send(&mut self, item: Self::Item) -> Result<Option<Self::Item>, Self::Item>;
+    /// Sends `item`, the hook's post number `place` of key `key`, or gives
+    /// it back. A send whose item went but whose wake Windows refused
+    /// gives the report Core is to be told of it, to post behind the item:
+    /// Core's thread logs it, as the hook thread may not
+    /// ([`FromHook::WakeRefused`]).
+    fn send(&mut self, item: Self::Item, place: Place) -> Result<Option<Self::Item>, Self::Item>;
     /// Whether its taker is still there: after a send that gave its item
     /// back, true means it was refused for now, and a later send may
     /// succeed.
@@ -264,7 +266,8 @@ pub(crate) trait CoreLine: Send {
 impl<C: Send + 'static> CoreLine for Poster<C> {
     type Item = C;
 
-    fn send(&mut self, item: C) -> Result<Option<C>, C> {
+    /// The old reducer's line records nothing.
+    fn send(&mut self, item: C, _: Place) -> Result<Option<C>, C> {
         Poster::send(self, item).map(|()| None)
     }
 
@@ -277,22 +280,40 @@ impl<C: Send + 'static> CoreLine for Poster<C> {
 /// item's wake ([`RingPoster::send`]); the refusal is reported behind it,
 /// once: the report's own refused wake is not reported again, so a system
 /// refusing every wake cannot make the hook report without end.
-impl CoreLine for RingPoster<FromHook> {
+impl CoreLine for RingPoster<Stamped<FromHook>> {
     type Item = FromHook;
 
-    fn send(&mut self, item: FromHook) -> Result<Option<FromHook>, FromHook> {
+    /// The item crosses stamped by its key's number and its place.
+    fn send(&mut self, item: FromHook, place: Place) -> Result<Option<FromHook>, FromHook> {
         let reports = !matches!(item, FromHook::WakeRefused { .. });
-        match RingPoster::send(self, item) {
+        match RingPoster::send(self, place.stamp(item)) {
             Ok(RingSent::Woken) => Ok(None),
             Ok(RingSent::Unwoken(error)) => Ok(reports.then(|| FromHook::WakeRefused {
                 os_error: error.raw_os_error(),
             })),
-            Err(RingRefused::Full(item) | RingRefused::Gone(item)) => Err(item),
+            Err(RingRefused::Full(item) | RingRefused::Gone(item)) => Err(item.refused()),
         }
     }
 
     fn is_open(&self) -> bool {
         RingPoster::is_open(self)
+    }
+}
+
+/// A post's place in the recording: the key it is of, or, for a report
+/// of no key, the last key the hook posted for, and its number among that
+/// key's posts. The hook writes no line, so its posts are named by these
+/// (`docs/design/recording.md`, section 3.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    key: KeySeq,
+    number: u32,
+}
+
+impl Place {
+    /// `item`, stamped by this place.
+    fn stamp<T>(self, item: T) -> Stamped<T> {
+        Stamped::key(self.key.get(), self.number, item)
     }
 }
 
@@ -324,7 +345,7 @@ struct Ports<C: Send + 'static> {
 /// [`KeyPorts`]' form for the rewrite's Core: its ring, the speech
 /// queue's port, and the last key, which the latency line counts from.
 struct ToCore {
-    posts: Posts<RingPoster<FromHook>>,
+    posts: Posts<RingPoster<Stamped<FromHook>>>,
     last_key: Arc<LastKey>,
 }
 
@@ -341,8 +362,10 @@ struct ToCore {
 struct Posts<L: CoreLine> {
     core: L,
     speech: Poster<QueueItem>,
-    kept_speech: VecDeque<(SpeechPost, KeySeq)>,
-    kept_core: VecDeque<(L::Item, Option<KeySeq>)>,
+    kept_speech: VecDeque<(SpeechPost, KeySeq, Place)>,
+    kept_core: VecDeque<(L::Item, Option<KeySeq>, Place)>,
+    /// The place of the last post made.
+    last: Place,
 }
 
 impl<L: CoreLine> Posts<L> {
@@ -353,7 +376,27 @@ impl<L: CoreLine> Posts<L> {
             speech,
             kept_speech: VecDeque::new(),
             kept_core: VecDeque::new(),
+            last: Place {
+                key: KeySeq::NONE_YET,
+                number: 0,
+            },
         }
+    }
+
+    /// The next post's place, of key `key`, or of the last key's when it
+    /// is of none.
+    fn place(&mut self, key: Option<KeySeq>) -> Place {
+        let key = key.unwrap_or(self.last.key);
+        self.last = Place {
+            key,
+            number: if key == self.last.key {
+                // A key makes a handful of posts, never 2^32.
+                self.last.number.saturating_add(1)
+            } else {
+                0
+            },
+        };
+        self.last
     }
 
     /// Posts a key press's effect on speech, for key `key_seq`, behind
@@ -363,14 +406,16 @@ impl<L: CoreLine> Posts<L> {
             KeySpeechEffect::Cancel => SpeechPost::Cancel(key_seq),
             KeySpeechEffect::TogglePause => SpeechPost::TogglePause,
         };
-        self.kept_speech.push_back((post, key_seq));
+        let place = self.place(Some(key_seq));
+        self.kept_speech.push_back((post, key_seq, place));
         self.flush();
     }
 
     /// Posts `item` for Core, of key `key_seq` if any, behind the items
     /// for Core kept and every kept cut.
     fn core(&mut self, item: L::Item, key_seq: Option<KeySeq>) {
-        self.kept_core.push_back((item, key_seq));
+        let place = self.place(key_seq);
+        self.kept_core.push_back((item, key_seq, place));
         self.flush();
     }
 
@@ -378,19 +423,22 @@ impl<L: CoreLine> Posts<L> {
     /// the speech posts first, then, once none is kept, the items for
     /// Core. One whose port has closed is dropped, its taker having gone.
     fn flush(&mut self) {
-        while let Some((post, key_seq)) = self.kept_speech.pop_front() {
-            if self.try_speech(post, key_seq) {
-                self.kept_speech.push_front((post, key_seq));
+        while let Some((post, key_seq, place)) = self.kept_speech.pop_front() {
+            if self.try_speech(post, key_seq, place) {
+                self.kept_speech.push_front((post, key_seq, place));
                 return;
             }
         }
-        while let Some((item, key_seq)) = self.kept_core.pop_front() {
-            match self.try_core(item, key_seq) {
+        while let Some((item, key_seq, place)) = self.kept_core.pop_front() {
+            match self.try_core(item, key_seq, place) {
                 Ok(None) => {}
                 // The report goes next, behind its item.
-                Ok(Some(report)) => self.kept_core.push_front((report, None)),
+                Ok(Some(report)) => {
+                    let place = self.place(None);
+                    self.kept_core.push_front((report, None, place));
+                }
                 Err(item) => {
-                    self.kept_core.push_front((item, key_seq));
+                    self.kept_core.push_front((item, key_seq, place));
                     return;
                 }
             }
@@ -399,11 +447,11 @@ impl<L: CoreLine> Posts<L> {
 
     /// Posts `post`, and whether it is to be kept: refused while the
     /// speech queue's port is still taken.
-    fn try_speech(&mut self, post: SpeechPost, key_seq: KeySeq) -> bool {
+    fn try_speech(&mut self, post: SpeechPost, key_seq: KeySeq, place: Place) -> bool {
         if !refused(true, Some(key_seq)) {
             let item = match post {
-                SpeechPost::Cancel(key) => QueueItem::cancel_through(key),
-                SpeechPost::TogglePause => QueueItem::toggle_pause(),
+                SpeechPost::Cancel(key) => QueueItem::cancel_through(key, place.number),
+                SpeechPost::TogglePause => QueueItem::toggle_pause(place.key, place.number),
             };
             if self.speech.send(item).is_ok() {
                 return false;
@@ -419,11 +467,12 @@ impl<L: CoreLine> Posts<L> {
         &mut self,
         item: L::Item,
         key_seq: Option<KeySeq>,
+        place: Place,
     ) -> Result<Option<L::Item>, L::Item> {
         let sent = if refused(false, key_seq) {
             Err(item)
         } else {
-            self.core.send(item)
+            self.core.send(item, place)
         };
         match sent {
             Ok(report) => Ok(report),
@@ -812,6 +861,7 @@ mod tests {
     use verbatim_model::{GestureId, LockKey, ReviewCommand, TraceId};
     use verbatim_process::link::{RingTaker, RootPort};
     use verbatim_process::port_queue::{PortQueue, port_queue};
+    use verbatim_recording::recorder::Stamp;
 
     use super::*;
 
@@ -1334,7 +1384,7 @@ mod tests {
         capacity: usize,
     ) -> (
         KeyPorts,
-        RingTaker<FromHook>,
+        RingTaker<Stamped<FromHook>>,
         RootPort<()>,
         PortQueue<QueueItem>,
     ) {
@@ -1366,10 +1416,10 @@ mod tests {
     }
 
     /// What Core's ring holds: each key's number, or a stroke's end.
-    fn told(ring: &mut RingTaker<FromHook>) -> Vec<String> {
+    fn told(ring: &mut RingTaker<Stamped<FromHook>>) -> Vec<String> {
         ring.take()
             .into_iter()
-            .map(|told| match told {
+            .map(|told| match told.refused() {
                 FromHook::Key(key) => format!("key {}", key.key().get()),
                 FromHook::Handled(number) => format!("handled {number}"),
                 FromHook::WakeRefused { .. } => "wake refused".to_owned(),
@@ -1486,6 +1536,25 @@ mod tests {
         drop(refusal);
     }
 
+    /// Each post to Core is stamped by its key and its place among that
+    /// key's posts, the cut first; a report of no key by the last key's.
+    #[test]
+    fn each_post_is_placed_among_its_keys_posts() {
+        let (mut ports, mut ring, _port, _speech) = to_core(8);
+        down_arrow(&mut ports, KeySeq::new(3));
+        ports.report(KeyReport::Handled(9));
+        down_arrow(&mut ports, KeySeq::new(4));
+        let stamps: Vec<_> = ring.take().iter().map(Stamped::stamp).collect();
+        assert_eq!(
+            stamps,
+            [
+                Stamp::Key { seq: 3, place: 1 },
+                Stamp::Key { seq: 3, place: 2 },
+                Stamp::Key { seq: 4, place: 1 },
+            ]
+        );
+    }
+
     /// A key Core's full ring refuses is kept and goes with the hook's
     /// next post, once the ring has room; a later key's cut is never held
     /// behind it.
@@ -1519,7 +1588,7 @@ mod tests {
     impl CoreLine for Unwoken {
         type Item = FromHook;
 
-        fn send(&mut self, item: FromHook) -> Result<Option<FromHook>, FromHook> {
+        fn send(&mut self, item: FromHook, _: Place) -> Result<Option<FromHook>, FromHook> {
             let reports = !matches!(item, FromHook::WakeRefused { .. });
             self.0.push(item);
             Ok(reports.then_some(FromHook::WakeRefused { os_error: Some(8) }))

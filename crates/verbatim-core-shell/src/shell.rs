@@ -503,8 +503,9 @@ pub trait Devices {
 /// The keyboard hook and today's speech pipeline, started with Core's
 /// shell and held for the process's life.
 pub struct Attached {
-    /// Where the keyboard hook's keys wait for Core's thread.
-    keys: RingTaker<FromHook>,
+    /// Where the keyboard hook's keys wait for Core's thread, each stamped
+    /// by its key and its place among that key's posts.
+    keys: RingTaker<Stamped<FromHook>>,
     hook: Hook,
     speech: Speech,
     /// The GUI, which the main thread runs.
@@ -612,7 +613,14 @@ impl Devices for Attached {
         if woke {
             self.hook.drain();
         }
-        woke.then(|| self.keys.take())
+        woke.then(|| {
+            let recorder = verbatim_recording::recorder::get();
+            self.keys
+                .take()
+                .into_iter()
+                .map(|told| recorder.take(told))
+                .collect()
+        })
     }
 
     fn after_speech(&self, answer: IdleAnswer) {

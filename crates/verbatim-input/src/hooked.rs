@@ -26,6 +26,30 @@ pub enum FromHook {
     },
 }
 
+/// What the hook told Core, as Core's `take` line writes it: a key by its
+/// number alone, since the key's own line, which Core writes from the
+/// hook's records before it takes the hook's ring, holds the key's event
+/// and decision (`docs/design/recording.md`, section 3.4).
+impl serde::Serialize for FromHook {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Told {
+            Key(u64),
+            Handled(u64),
+            WakeRefused { os_error: Option<i32> },
+        }
+        match self {
+            Self::Key(hooked) => Told::Key(hooked.key.get()),
+            Self::Handled(number) => Told::Handled(*number),
+            Self::WakeRefused { os_error } => Told::WakeRefused {
+                os_error: *os_error,
+            },
+        }
+        .serialize(serializer)
+    }
+}
+
 /// A key transition the hook decided, with its number and its time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HookedKey {

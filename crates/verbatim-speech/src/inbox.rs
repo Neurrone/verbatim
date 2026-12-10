@@ -13,10 +13,15 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
+use verbatim_recording::recorder::Stamped;
+
 use crate::manager::QueueEvent;
 
-/// One event for the speech queue thread, opaque outside this crate.
-pub struct QueueItem(pub(crate) QueueEvent);
+/// One event for the speech queue thread, opaque outside this crate,
+/// stamped: by the `send` line its poster writes, or, from the keyboard
+/// hook, which writes no line, by its key's number and its place among
+/// that key's posts (`docs/design/recording.md`, section 3.3).
+pub struct QueueItem(pub(crate) Stamped<QueueEvent>);
 
 impl QueueItem {
     /// A key press's cancel, for key press `key` (its key sequence
@@ -29,16 +34,21 @@ impl QueueItem {
     /// "What a key press does to speech"), and this keeps that order
     /// without making the cancel wait. The keyboard hook posts it to the
     /// queue's completion port itself.
+    /// It is the hook's post number `place` of the key.
     #[must_use]
-    pub fn cancel_through(key: verbatim_model::KeySeq) -> Self {
-        Self(QueueEvent::Cancel(Some(key)))
+    pub fn cancel_through(key: verbatim_model::KeySeq, place: u32) -> Self {
+        Self(Stamped::key(
+            key.get(),
+            place,
+            QueueEvent::Cancel(Some(key)),
+        ))
     }
 
     /// Shift's toggle: pauses speech where it is, or resumes it when
-    /// paused.
+    /// paused. It is the hook's post number `place` of key `key`.
     #[must_use]
-    pub fn toggle_pause() -> Self {
-        Self(QueueEvent::TogglePause)
+    pub fn toggle_pause(key: verbatim_model::KeySeq, place: u32) -> Self {
+        Self(Stamped::key(key.get(), place, QueueEvent::TogglePause))
     }
 
     /// The key a key press's cancel names
@@ -46,8 +56,8 @@ impl QueueItem {
     /// `None` for any other event: for a test that reads what was posted.
     #[must_use]
     pub fn cancels_through(&self) -> Option<verbatim_model::KeySeq> {
-        match self.0 {
-            QueueEvent::Cancel(key) => key,
+        match self.0.item() {
+            QueueEvent::Cancel(key) => *key,
             QueueEvent::Speak(..)
             | QueueEvent::ApplySetting { .. }
             | QueueEvent::Commit
@@ -68,8 +78,8 @@ impl QueueItem {
     /// subject of a fault point that refuses an utterance's post.
     #[must_use]
     pub fn speaks(&self) -> Option<verbatim_model::UtteranceId> {
-        match self.0 {
-            QueueEvent::Speak(id, ..) => Some(id),
+        match self.0.item() {
+            QueueEvent::Speak(id, ..) => Some(*id),
             QueueEvent::ApplySetting { .. }
             | QueueEvent::Commit
             | QueueEvent::Revert
@@ -149,5 +159,7 @@ impl SpeechInboxTaker for ChannelTaker {
 
 /// Posts `event` to `inbox`, giving it back when it was refused.
 pub(crate) fn post(inbox: &dyn SpeechInbox, event: QueueEvent) -> Result<(), QueueEvent> {
-    inbox.post(QueueItem(event)).map_err(|item| item.0)
+    inbox
+        .post(QueueItem(verbatim_recording::recorder::get().send(event)))
+        .map_err(|item| item.0.refused())
 }

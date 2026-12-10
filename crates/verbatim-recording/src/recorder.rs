@@ -149,6 +149,13 @@ impl<T> Stamped<T> {
     pub fn item(&self) -> &T {
         &self.item
     }
+
+    /// The item a channel refused, given back to its sender: its `send`
+    /// line stays, and no `take` ever names it.
+    #[must_use]
+    pub fn refused(self) -> T {
+        self.item
+    }
 }
 
 /// An object's recording id, or none when its process does not record.

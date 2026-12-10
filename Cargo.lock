@@ -2196,6 +2196,7 @@ dependencies = [
 name = "verbatim-input"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "verbatim-input",
  "verbatim-model",
  "workspace-hack",
@@ -2469,6 +2470,7 @@ dependencies = [
  "verbatim-audio",
  "verbatim-i18n",
  "verbatim-model",
+ "verbatim-recording",
  "verbatim-synth-capture",
  "verbatim-test-temp",
  "verbatim-text",

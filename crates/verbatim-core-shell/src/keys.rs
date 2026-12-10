@@ -15,6 +15,7 @@ use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, La
 use verbatim_model::GestureId;
 use verbatim_process::link::RingPoster;
 use verbatim_process::port_queue::Poster;
+use verbatim_recording::recorder::Stamped;
 use verbatim_speech::QueueItem;
 
 /// How many keys Core's ring holds before the hook keeps the rest on its
@@ -63,7 +64,7 @@ impl KeysStart {
 /// The error of a hook that could not be installed.
 pub fn start(
     start: KeysStart,
-    core: RingPoster<FromHook>,
+    core: RingPoster<Stamped<FromHook>>,
     speech: Poster<QueueItem>,
     last_key: Arc<LastKey>,
 ) -> std::io::Result<(InputHook, Option<KeyRecords>)> {
