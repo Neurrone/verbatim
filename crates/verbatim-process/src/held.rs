@@ -259,7 +259,7 @@ pub fn parse_pids(list: &str) -> Result<Vec<Pid>, BadPids> {
     }
     list.split(',')
         .map(|entry| match entry.trim().parse::<u32>() {
-            Ok(0) | Err(_) => Err(BadPids(entry.to_owned())),
+            Ok(0) | Err(std::num::ParseIntError { .. }) => Err(BadPids(entry.to_owned())),
             Ok(pid) => Ok(Pid(pid)),
         })
         .collect()

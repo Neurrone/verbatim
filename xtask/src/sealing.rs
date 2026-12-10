@@ -108,7 +108,8 @@ const OPEN: &[(&str, &[&str])] = &[
     // by it (Claude, 2026-12-09); what thread of Core's was lost passes
     // from the panic hook and the GUI's thread through them (Claude,
     // 2026-12-10).
-    ("lib.rs", &["Taken", "Ended", "Lost"]),
+    // A lost thread's name passes with it (Claude, 2026-12-10).
+    ("lib.rs", &["Taken", "Ended", "Lost", "ThreadName"]),
     // A program's integrity level is an input the shell steps as it opens
     // the program (Claude, 2026-12-08).
     // What Core sends a child passes to the shell in `Effect::Send`
@@ -118,7 +119,9 @@ const OPEN: &[(&str, &[&str])] = &[
     // (Claude, 2026-12-08).
     ("kinds.rs", &["Teller"]),
     ("peers.rs", &["Job"]),
-    ("work.rs", &["ShellWork", "WorkDone"]),
+    // A blocking work, as the shell takes it with its answer's token,
+    // passes from Core to its shell (Claude, 2026-12-10).
+    ("work.rs", &["ShellWork", "WorkDone", "Asked"]),
     // A command's scope, the line control it binds to, a user's map entry
     // and what a press comes to pass between the machinery, the features'
     // command tables and the shell (Claude, 2026-12-05).

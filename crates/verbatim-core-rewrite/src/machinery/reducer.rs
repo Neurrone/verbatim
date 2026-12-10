@@ -156,7 +156,7 @@ impl Input {
     /// made as no shell can make it, for tests of a malformed answer and
     /// of answers built by hand.
     pub(crate) const fn worked(number: RequestNumber, done: Option<WorkDone>) -> Self {
-        Self::Worked(WorkAnswered { number, done })
+        Self::Worked(WorkAnswered::new(number, done))
     }
 }
 

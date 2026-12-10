@@ -152,10 +152,7 @@ impl<W: Blocking> WorkAnswer<W> {
     }
 
     const fn answered(self, done: Option<WorkDone>) -> WorkAnswered {
-        WorkAnswered {
-            number: self.number,
-            done,
-        }
+        WorkAnswered::new(self.number, done)
     }
 }
 
@@ -163,8 +160,20 @@ impl<W: Blocking> WorkAnswer<W> {
 /// `None` when it had not started in time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkAnswered {
-    pub(crate) number: RequestNumber,
-    pub(crate) done: Option<WorkDone>,
+    number: RequestNumber,
+    done: Option<WorkDone>,
+}
+
+impl WorkAnswered {
+    /// The answer as it was made: by [`WorkAnswer`], or in a test by hand.
+    pub(crate) const fn new(number: RequestNumber, done: Option<WorkDone>) -> Self {
+        Self { number, done }
+    }
+
+    /// Its work's number, and what the work gave.
+    pub(crate) fn into_parts(self) -> (RequestNumber, Option<WorkDone>) {
+        (self.number, self.done)
+    }
 }
 
 /// The work as the shell takes it.

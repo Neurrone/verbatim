@@ -391,7 +391,8 @@ impl Shared {
     /// Blocking work `number` ended. It is an input, taken between polls,
     /// which can come with no job running or with another awaiting: that is
     /// logged as late.
-    pub(super) fn worked(&mut self, WorkAnswered { number, done }: WorkAnswered) {
+    pub(super) fn worked(&mut self, answered: WorkAnswered) {
+        let (number, done) = answered.into_parts();
         let front = self.core.queue.front();
         let now = self.core.now;
         let taken = front.and_then(|front| {

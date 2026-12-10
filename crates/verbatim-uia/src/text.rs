@@ -398,7 +398,7 @@ impl TextRangeExt for IUIAutomationTextRange {
                 {
                     Err(error)
                 }
-                Err(_) => Ok(VARIANT::default()),
+                Err(windows::core::Error { .. }) => Ok(VARIANT::default()),
             })
             .collect()
     }

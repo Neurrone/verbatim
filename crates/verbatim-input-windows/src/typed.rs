@@ -128,10 +128,9 @@ impl Typing {
                 kind: profile.dwProfileType,
                 language: profile.langid,
             },
-            Err(error) => {
-                tracing::debug!(%error, "the active keyboard profile could not be read");
-                ProfileRead::Unread
-            }
+            // The hook's thread logs nothing (the hook rule): an unread
+            // profile is judged as a plain keyboard's where it is read.
+            Err(windows::core::Error { .. }) => ProfileRead::Unread,
         }
     }
 
