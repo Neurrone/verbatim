@@ -553,12 +553,17 @@ async fn other(
         });
         return;
     };
+    let mut tell = heard.tell;
     let job = if caret {
-        lists::Job::on_focus(Event::about(*heard.tell, ())).into()
+        // NVDA queues either as `caret` on the focus, which its pending
+        // test for a caret event counts, a show included (634 to 664).
+        tell.kind = EventKind::SystemCaret;
+        lists::Job::on_focus(Event::about(*tell, ())).into()
     } else {
-        let event = Event::about(*heard.tell, EventObject::Msaa(ids));
+        let event = Event::about(*tell, EventObject::Msaa(ids));
         lists::Job::new(event.map(On::Element)).into()
     };
+    let kind = if caret { EventKind::SystemCaret } else { kind };
     cx.queued_event(Drained::Event {
         job,
         teller,

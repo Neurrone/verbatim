@@ -934,3 +934,15 @@ fn a_generic_event_in_an_undecided_window_probes_it() {
     unknown.root.class = verbatim_model::peer::window::Class::of("Unknown");
     assert_eq!(rig.accepts([unknown]), ["ask 40 Read"]);
 }
+
+/// A caret's show goes to the focus as a caret event, as NVDA queues it as
+/// `caret`, so the caret wait's pending test counts it as one.
+#[test]
+fn an_msaa_caret_show_goes_to_the_focus_as_a_caret_event() {
+    let mut rig = Rig::listening_with(&[APP]);
+    msaa_focus_committed(&mut rig);
+    told(&mut rig, EventKind::Show, ids(9, CARET, 0)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    accepts(&mut rig, &[9]).nothing();
+    assert_eq!(super::pump::watched(&mut rig), [EventKind::SystemCaret]);
+}
