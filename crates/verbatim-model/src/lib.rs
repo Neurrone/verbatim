@@ -48,6 +48,7 @@ pub mod peer;
 pub mod property;
 pub mod protocol;
 pub mod request;
+pub mod required;
 mod settings;
 mod shell;
 mod speech;

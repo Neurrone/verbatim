@@ -515,6 +515,7 @@ pub struct Utterance {
     /// drop it once that node is no longer relevant to the focus
     /// ([`FocusValidity`]). `None` for every other utterance, which only a
     /// cancel ends early.
+    #[serde(deserialize_with = "crate::required::present")]
     pub validity: Option<FocusValidity>,
     /// Whether say-all is reading this utterance, so the theme's "play
     /// sounds during say all" setting decides whether its indications play
@@ -537,6 +538,7 @@ pub struct FocusValidity {
     pub node: NodeId,
     /// The window that node is, when it is one, so that another outpost's
     /// node for the same window's object is the same object.
+    #[serde(deserialize_with = "crate::required::present")]
     pub window: Option<WindowIdentity>,
 }
 
@@ -579,6 +581,7 @@ pub struct FocusNow {
     /// menu that contains it, as some applications focus a submenu's first
     /// item and then the submenu: the item's speech is still heard
     /// (`docs/nvda/speech.md`, "Expired focus speech").
+    #[serde(deserialize_with = "crate::required::present")]
     pub menu_item_of_focus: Option<NodeId>,
     /// The nodes of the focus and its line that the focus taken silently
     /// in their place replaced, under ids that ended or were superseded:
@@ -668,6 +671,43 @@ mod tests {
         assert!(key(1, None).is_same_object(&key(1, Some(7))));
         assert!(!key(1, None).is_same_object(&key(2, None)));
         assert!(!key(1, Some(7)).is_same_object(&key(2, None)));
+    }
+
+    /// A none another process must send is sent as `null`, and a message
+    /// that leaves it out is refused, never read as none.
+    #[test]
+    fn a_message_missing_a_required_none_is_refused() {
+        let validity = FocusValidity {
+            node: NodeId::new(1),
+            window: None,
+        };
+        let now = FocusNow {
+            focus: key(2, None),
+            ancestors: Vec::new(),
+            foreground: None,
+            menu_item_of_focus: None,
+            replaced: Vec::new(),
+        };
+        for (text, field) in [
+            (serde_json::to_string(&validity).unwrap(), "window"),
+            (serde_json::to_string(&now).unwrap(), "menu_item_of_focus"),
+        ] {
+            let null = format!(r#""{field}":null"#);
+            assert!(text.contains(&null), "{text}");
+            let missing = text
+                .replace(&format!(",{null}"), "")
+                .replace(&format!("{null},"), "");
+            let read = if field == "window" {
+                serde_json::from_str::<FocusValidity>(&missing).map(|_| ())
+            } else {
+                serde_json::from_str::<FocusNow>(&missing).map(|_| ())
+            };
+            let error = read.unwrap_err().to_string();
+            assert!(
+                error.starts_with(&format!("missing field `{field}`")),
+                "{error}"
+            );
+        }
     }
 
     /// A window's focus speech, reported by one outpost, holds while the

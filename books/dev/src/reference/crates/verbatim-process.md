@@ -407,8 +407,10 @@ Public API:
   holds.
 - `held` — processes held open by handle, so a pid names one process and
   no other while held. `Target::open(pid)` holds a target application
-  (`NotHeld` when it has exited or cannot be opened), with `has_exited`
-  and `image_stem` (`stem_of` reads any process handle's lower-cased
+  (`NotHeld` when it has exited or cannot be opened), with `exit` (an
+  `ExitRead`: `Exited` with its code, `Running`, or `Unread` with the
+  error), `known_exited` (an exit that cannot be read is not known) and
+  `image_stem` (`stem_of` reads any process handle's lower-cased
   executable stem). `IgnoredProcesses` (`IGNORE_PIDS_ENV`,
   `VERBATIM_IGNORE_PIDS`; `from_env`, `hold`, `contains`, `list`,
   `parse_pids`) are the processes Verbatim ignores, named by the

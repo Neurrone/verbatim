@@ -35,7 +35,8 @@ use verbatim_model::{
 /// id in a tree dump's nodes, reports Core's focus with its queue, its
 /// front's request and its held ids, a window no program serves reported
 /// [`ServedBy::Plain`], and removes the handled-input frame. Version 7
-/// requires every field an older peer could leave out.
+/// requires every field an older peer could leave out, a none sent as
+/// `null`.
 pub const PROTOCOL_VERSION: u32 = 7;
 
 /// The pipe name clients connect to.
@@ -156,6 +157,7 @@ pub enum Frame {
         /// Which backend sourced it.
         backend: Backend,
         /// Facts about the window the event concerns, when it had one.
+        #[serde(deserialize_with = "verbatim_model::required::present")]
         window: Option<WindowFacts>,
         /// The event itself.
         event: NormalizedEvent,
@@ -173,6 +175,7 @@ pub enum Frame {
         /// Milliseconds since the Unix epoch when the OS event behind this
         /// utterance was first observed; `None` for Core-originated speech
         /// with no triggering event, such as the startup announcement.
+        #[serde(deserialize_with = "verbatim_model::required::present")]
         event_observed_at_ms: Option<u64>,
         /// Milliseconds since the Unix epoch when the utterance was queued.
         queued_at_ms: u64,
@@ -782,6 +785,29 @@ mod tests {
             .expect("not end of stream");
         assert_eq!(read_request, request);
         assert_eq!(read_frame, frame);
+    }
+
+    /// Version 7 requires a none to be sent: a frame that leaves out its
+    /// observed time is refused, never read as speech with no event.
+    #[test]
+    fn a_frame_missing_a_required_none_is_refused() {
+        let frame = Frame::Speech {
+            utterance: verbatim_model::UtteranceId(3),
+            trace_id: verbatim_model::TraceId::mint(),
+            text: "OK".to_owned(),
+            event_observed_at_ms: None,
+            queued_at_ms: 5,
+        };
+        let text = serde_json::to_string(&frame).unwrap();
+        assert!(text.contains(r#""event_observed_at_ms":null,"#), "{text}");
+        let missing = text.replace(r#""event_observed_at_ms":null,"#, "");
+        let error = serde_json::from_str::<Frame>(&missing)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with("missing field `event_observed_at_ms`"),
+            "{error}"
+        );
     }
 
     /// Each shape version 6 changed reads back as written, and reads as

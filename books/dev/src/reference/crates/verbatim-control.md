@@ -1,7 +1,7 @@
 # verbatim-control
 
 The control plane (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the control protocol
-(`PROTOCOL_VERSION`, 6), the rewrite's Core's control plane (`plane`), and
+(`PROTOCOL_VERSION`, 7), the rewrite's Core's control plane (`plane`), and
 the old app's named-pipe server (`server`), kept until the old app is
 deleted. Each version's change is given on `PROTOCOL_VERSION`; both serve
 every client in its own version's vocabulary.
@@ -67,7 +67,8 @@ Public API:
   asked; without them every node has no rectangle and no `Offscreen`
   state, which then say nothing, since for some elements, a window's
   title bar among them, the application's UI thread is asked for them;
-  both fields default to false, so older messages read unchanged); a walk that
+  both fields are required, as every field is since version 7, a none
+  sent as `null`); a walk that
   could not complete at all comes
   back as `Frame::Error`, the same convention `OpenMenu` uses.
   `ReplyPayload::DumpRecorder` answers `Request::DumpRecorder` with the path Core wrote its flight recorder's contents to.
