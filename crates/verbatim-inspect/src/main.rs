@@ -42,7 +42,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use verbatim_control::client::{Client, ok_or_error};
-use verbatim_control::protocol::DumpedNode;
+use verbatim_control::protocol::{DumpedNode, FieldRead};
 use verbatim_control::protocol::{
     Frame, LatencyRecord, LatencyStage, OutpostState, ReplyPayload, Request, StatusInfo,
 };
@@ -265,13 +265,23 @@ fn summarize_event(event: &NormalizedEvent) -> String {
 }
 
 fn summarize_node(node: &NodeSnapshot) -> String {
-    summary(Some(node.role), node.name.as_deref())
+    summary(&Ok(Some(node.role)), &Ok(node.name.clone()))
 }
 
-/// A node's role, or that it was not read, and its name.
-fn summary(role: Option<Role>, name: Option<&str>) -> String {
-    let role = role.map_or_else(|| "(role not read)".to_owned(), |role| format!("{role:?}"));
-    format!("{role} {}", name.unwrap_or("(no name)"))
+/// A node's role and name, each as read: none, or a failed read with why,
+/// shown apart from each other (Dickson, 2026-12-10).
+fn summary(role: &FieldRead<Role>, name: &FieldRead<String>) -> String {
+    let role = match role {
+        Ok(Some(role)) => format!("{role:?}"),
+        Ok(None) => "(no role)".to_owned(),
+        Err(why) => format!("(role unread: {why:?})"),
+    };
+    let name = match name {
+        Ok(Some(name)) => name.clone(),
+        Ok(None) => "(no name)".to_owned(),
+        Err(why) => format!("(name unread: {why:?})"),
+    };
+    format!("{role} {name}")
 }
 
 fn watch_speech(client: &mut Client) -> io::Result<()> {
@@ -426,7 +436,7 @@ fn print_tree_node(node: &DumpedNode, depth: usize, locations: bool) {
     println!(
         "{}{}{place}",
         "  ".repeat(depth),
-        summary(node.role, node.name.as_deref())
+        summary(&node.role, &node.name)
     );
     for child in &node.children {
         print_tree_node(child, depth.saturating_add(1), locations);
@@ -446,9 +456,7 @@ fn location_of(node: &DumpedNode) -> String {
             )
         },
     );
-    if node
-        .states
-        .is_some_and(|states| states.contains(verbatim_model::State::Offscreen))
+    if matches!(node.states, Ok(Some(states)) if states.contains(verbatim_model::State::Offscreen))
     {
         place.push_str(", off screen");
     }
@@ -501,5 +509,20 @@ mod tests {
             duration_us: 500,
         };
         assert_eq!(stage_line(&reducer), "reducer: 0.5 ms");
+    }
+
+    /// A failed read prints apart from an empty one (Dickson, 2026-12-10).
+    #[test]
+    fn a_failed_read_prints_apart_from_an_empty_one() {
+        use verbatim_model::peer::AppFailure;
+        assert_eq!(summary(&Ok(None), &Ok(None)), "(no role) (no name)");
+        assert_eq!(
+            summary(&Err(AppFailure::TimedOut), &Err(AppFailure::Unreadable)),
+            "(role unread: TimedOut) (name unread: Unreadable)"
+        );
+        assert_eq!(
+            summary(&Ok(Some(Role::Button)), &Ok(Some("OK".into()))),
+            "Button OK"
+        );
     }
 }

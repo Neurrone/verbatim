@@ -10,7 +10,7 @@ use std::marker::PhantomData;
 use verbatim_model::peer::batch::{MAX_DEPTH, MAX_NODES, Malformed, Subject, View, Walk, WindowOf};
 use verbatim_model::peer::props::Cell as TableCell;
 use verbatim_model::peer::step::{Descendants, NodePlace, Tree};
-use verbatim_model::peer::{Asks, NodeWindow, NotRead, property_set, props};
+use verbatim_model::peer::{AppFailure, Asks, NodeWindow, NotRead, property_set, props};
 use verbatim_model::{Backend, HANDLING_DEADLINE, NodeDetails, Role, StateSet};
 
 use super::failure::OrEmpty as _;
@@ -65,40 +65,44 @@ impl Dumped {
     }
 }
 
-/// One node of a dumped tree: what was read of it, and its children. A
-/// property its reader could not read is `None`.
+/// One node of a dumped tree: what was read of it, and its children. Its
+/// role, name, value and states each keep their read: a value, none, or
+/// why the application's call failed, so that a report shows a failed
+/// read apart from an empty one; speech empties a failure by NVDA's rule
+/// ([`crate::machinery::failure::OrEmpty`]), a report does not (Dickson,
+/// 2026-12-10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DumpedNode {
-    role: Option<Role>,
-    name: Option<String>,
-    value: Option<String>,
-    states: Option<StateSet>,
+    role: Result<Option<Role>, AppFailure>,
+    name: Result<Option<String>, AppFailure>,
+    value: Result<Option<String>, AppFailure>,
+    states: Result<Option<StateSet>, AppFailure>,
     details: NodeDetails,
     children: Vec<DumpedNode>,
 }
 
 impl DumpedNode {
-    /// Its role, if read.
+    /// Its role's read.
     #[must_use]
-    pub const fn role(&self) -> Option<Role> {
+    pub const fn role(&self) -> Result<Option<Role>, AppFailure> {
         self.role
     }
 
-    /// Its name, if read.
+    /// Its name's read.
     #[must_use]
-    pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
+    pub const fn name(&self) -> &Result<Option<String>, AppFailure> {
+        &self.name
     }
 
-    /// Its value, if read.
+    /// Its value's read.
     #[must_use]
-    pub fn value(&self) -> Option<&str> {
-        self.value.as_deref()
+    pub const fn value(&self) -> &Result<Option<String>, AppFailure> {
+        &self.value
     }
 
-    /// Its states, if read.
+    /// Its states' read.
     #[must_use]
-    pub const fn states(&self) -> Option<StateSet> {
+    pub const fn states(&self) -> Result<Option<StateSet>, AppFailure> {
         self.states
     }
 
@@ -161,10 +165,10 @@ trait AsDumped: verbatim_model::peer::PropertySet + Send + 'static {
 macro_rules! dumped_node {
     ($read:expr, $rect:expr) => {
         DumpedNode {
-            role: $read.role().or_empty().copied(),
-            name: $read.name().or_empty().cloned(),
-            value: $read.value().or_empty().cloned(),
-            states: $read.states().or_empty().copied(),
+            role: $read.role().map(Option::<&_>::copied),
+            name: $read.name().map(Option::<&_>::cloned),
+            value: $read.value().map(Option::<&_>::cloned),
+            states: $read.states().map(Option::<&_>::copied),
             details: NodeDetails {
                 description: $read.description().or_empty().cloned(),
                 keyboard_shortcut: $read.keyboard_shortcut().or_empty().cloned(),

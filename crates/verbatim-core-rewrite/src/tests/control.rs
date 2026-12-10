@@ -573,7 +573,7 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     let tree = descended(vec![dumped(1, None), dumped(2, Some(0))], true);
     let node = |number: u64, children: &str| {
         format!(
-            "DumpedNode {{ role: Some(Button), name: Some(\"n{number}\"), value: None, states: None, details: NodeDetails {{ description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }}, children: [{children}] }}"
+            "DumpedNode {{ role: Ok(Some(Button)), name: Ok(Some(\"n{number}\")), value: Ok(None), states: Ok(None), details: NodeDetails {{ description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }}, children: [{children}] }}"
         )
     };
     let dumped = format!(
@@ -583,6 +583,38 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     assert_eq!(rig.answer(APP, tree), [format!("answer Ok({dumped})")]);
     assert_eq!(dump_answered(&answers), format!("Given(Ok({dumped}))"));
     assert_eq!(rig.kept(APP), []);
+}
+
+/// A dumped node keeps a failed read apart from an empty one: its name's
+/// read timed out, its value has none, where speech would empty both
+/// (Dickson, 2026-12-10).
+#[test]
+fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
+    use verbatim_model::peer::{AppFailure, PropertyRead};
+    let mut rig = Rig::listening_with(&[APP]);
+    let mut window = fixtures::window(3);
+    window.top_level = WindowHandle(2);
+    focus_in(&mut rig, window);
+    let (input, replies) = dump_tree(false);
+    assert_eq!(rig.step(input), ["ask 40 Descendants"]);
+    let values = answers::<DumpRead>([
+        PropertyRead {
+            id: PropertyId::Name,
+            value: Err(AppFailure::TimedOut),
+        },
+        has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+    ]);
+    let node = Descendant {
+        node: identified(1, 1, values),
+        parent: None,
+        root: 0,
+    };
+    let dumped = "Dumped { root: DumpedNode { role: Ok(Some(Button)), name: Err(TimedOut), value: Ok(None), states: Ok(None), details: NodeDetails { description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }, children: [] }, truncated: false, locations: false }";
+    assert_eq!(
+        rig.answer(APP, descended(vec![node], true)),
+        [format!("answer Ok({dumped})")]
+    );
+    assert_eq!(dump_answered(&replies), format!("Given(Ok({dumped}))"));
 }
 
 /// Each ending of a tree dump gives its exact answer: no focus; a focus
@@ -636,7 +668,7 @@ fn each_ending_of_a_tree_dump_gives_its_answer() {
         ),
         (
             descended(vec![dumped(1, None)], false),
-            "Ok(Dumped { root: DumpedNode { role: Some(Button), name: Some(\"n1\"), value: None, states: None, details: NodeDetails { description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }, children: [] }, truncated: true, locations: false })",
+            "Ok(Dumped { root: DumpedNode { role: Ok(Some(Button)), name: Ok(Some(\"n1\")), value: Ok(None), states: Ok(None), details: NodeDetails { description: None, keyboard_shortcut: None, position_in_set: None, set_size: None, level: None, rect: None, top_level_client: false, class_name: None, cell: None, table_counts: None, parent_automation_id: None, window: None, above_boundary: false, desktop_window: false, uia_layout: false, described: false }, children: [] }, truncated: true, locations: false })",
         ),
     ];
     for (outcome, answer) in endings {

@@ -158,8 +158,9 @@ pipe, each in microseconds.
 - `dump-tree` asks for the accessibility tree of the window holding the
   focus, walked from its top-level window, and prints one node per line
   indented two spaces per depth level, reusing the same role-and-name
-  summary the event stream uses, with "(role not read)" for a node whose
-  role could not be read. The rewrite's Core asks the outpost of the
+  summary the event stream uses: "(no role)" or "(no name)" for one the
+  application gave none of, and "(role unread: why)" or "(name unread:
+  why)" for one whose read failed, with the failure. The rewrite's Core asks the outpost of the
   focus's program, in order behind that outpost's other requests, and
   answers an error with no focus, or when the focus's program could not
   be read; the old app dumped the main window of the application holding

@@ -10,8 +10,8 @@ use std::iter;
 
 use verbatim_model::peer::batch::{Known, Subject, WalkEnd};
 use verbatim_model::peer::{
-    IdRef, Identity, Node, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun, ServedBy,
-    Unanswered,
+    AppFailure, IdRef, Identity, Node, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun,
+    ServedBy, Unanswered,
 };
 use verbatim_model::{Role, UtteranceId};
 
@@ -171,17 +171,19 @@ pub struct ReportedLine {
     ancestors: Vec<ReportedEntry>,
 }
 
-/// What was read of one control of the line, as reported.
+/// What was read of one control of the line, as reported: each of its
+/// role, name, value and states a read, a failure kept apart from none, as
+/// a dumped node's are ([`crate::DumpedNode`]; Dickson, 2026-12-10).
 #[derive(Clone, Debug)]
 pub struct ReportedEntry {
-    /// Its role, if read.
-    role: Option<Role>,
-    /// Its name, if read.
-    name: Option<String>,
-    /// Its value, if read.
-    value: Option<String>,
-    /// Its states, if read.
-    states: Option<verbatim_model::StateSet>,
+    /// Its role's read.
+    role: Result<Option<Role>, AppFailure>,
+    /// Its name's read.
+    name: Result<Option<String>, AppFailure>,
+    /// Its value's read.
+    value: Result<Option<String>, AppFailure>,
+    /// Its states' read.
+    states: Result<Option<verbatim_model::StateSet>, AppFailure>,
     /// Its window.
     window: NodeWindow,
     /// Its program's name, as of the commit.
@@ -203,27 +205,27 @@ impl ReportedLine {
 }
 
 impl ReportedEntry {
-    /// Its role, if read.
+    /// Its role's read.
     #[must_use]
-    pub const fn role(&self) -> Option<Role> {
+    pub const fn role(&self) -> Result<Option<Role>, AppFailure> {
         self.role
     }
 
-    /// Its name, if read.
+    /// Its name's read.
     #[must_use]
-    pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
+    pub const fn name(&self) -> &Result<Option<String>, AppFailure> {
+        &self.name
     }
 
-    /// Its value, if read.
+    /// Its value's read.
     #[must_use]
-    pub fn value(&self) -> Option<&str> {
-        self.value.as_deref()
+    pub const fn value(&self) -> &Result<Option<String>, AppFailure> {
+        &self.value
     }
 
-    /// Its states, if read.
+    /// Its states' read.
     #[must_use]
-    pub const fn states(&self) -> Option<verbatim_model::StateSet> {
+    pub const fn states(&self) -> Result<Option<verbatim_model::StateSet>, AppFailure> {
         self.states
     }
 
@@ -241,10 +243,10 @@ impl ReportedEntry {
 
     fn of(entry: &LineEntry) -> Self {
         Self {
-            role: entry.read.role().or_empty().copied(),
-            name: entry.read.name().or_empty().cloned(),
-            value: entry.read.value().or_empty().cloned(),
-            states: entry.read.states().or_empty().copied(),
+            role: entry.read.role().map(Option::<&_>::copied),
+            name: entry.read.name().map(Option::<&_>::cloned),
+            value: entry.read.value().map(Option::<&_>::cloned),
+            states: entry.read.states().map(Option::<&_>::copied),
             window: entry.window.clone(),
             app: entry.app.clone(),
         }

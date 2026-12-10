@@ -36,8 +36,15 @@ use verbatim_model::{
 /// front's request and its held ids, a window no program serves reported
 /// [`ServedBy::Plain`], and removes the handled-input frame. Version 7
 /// requires every field an older peer could leave out, a none sent as
-/// `null`.
+/// `null`, and gives a dumped node's and a focus entry's role, name, value
+/// and states as a [`FieldRead`], a failed read apart from an empty one.
 pub const PROTOCOL_VERSION: u32 = 7;
+
+/// A property's read as a report carries it: its value, none, or why the
+/// application's call failed, so that a failed read shows apart from an
+/// empty one (Dickson, 2026-12-10). Speech empties a failed read by NVDA's
+/// rule; a report never does.
+pub type FieldRead<T> = Result<Option<T>, verbatim_model::peer::AppFailure>;
 
 /// The pipe name clients connect to.
 pub const PIPE_NAME: &str = r"\\.\pipe\verbatim-control";
@@ -337,14 +344,14 @@ pub struct FocusLine {
 /// What Core read of one control of the focus line.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FocusEntry {
-    /// Its role, if read.
-    pub role: Option<Role>,
-    /// Its name, if read.
-    pub name: Option<String>,
-    /// Its value, if read.
-    pub value: Option<String>,
-    /// Its states, if read.
-    pub states: Option<StateSet>,
+    /// Its role's read.
+    pub role: FieldRead<Role>,
+    /// Its name's read.
+    pub name: FieldRead<String>,
+    /// Its value's read.
+    pub value: FieldRead<String>,
+    /// Its states' read.
+    pub states: FieldRead<StateSet>,
     /// Its window's handle.
     pub window: u64,
     /// The process serving its window.
@@ -522,14 +529,14 @@ pub struct Outstanding {
 /// dump's ids name nothing once it is answered.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DumpedNode {
-    /// Its role, if read.
-    pub role: Option<Role>,
-    /// Its name.
-    pub name: Option<String>,
-    /// Its value.
-    pub value: Option<String>,
-    /// Its states, if read.
-    pub states: Option<StateSet>,
+    /// Its role's read.
+    pub role: FieldRead<Role>,
+    /// Its name's read.
+    pub name: FieldRead<String>,
+    /// Its value's read.
+    pub value: FieldRead<String>,
+    /// Its states' read.
+    pub states: FieldRead<StateSet>,
     /// Its other facts.
     pub details: NodeDetails,
     /// Its children, in order.
@@ -549,11 +556,12 @@ impl DumpedNode {
             details,
             ..
         } = snapshot;
+        // The old app's tree holds no failed read.
         Self {
-            role: Some(role),
-            name,
-            value,
-            states: Some(states),
+            role: Ok(Some(role)),
+            name: Ok(name),
+            value: Ok(value),
+            states: Ok(Some(states)),
             details,
             children: children.into_iter().map(Self::of).collect(),
         }
@@ -876,6 +884,28 @@ mod tests {
         }
     }
 
+    /// A dumped node's failed read crosses the wire apart from an empty
+    /// one, and reads back as written (Dickson, 2026-12-10).
+    #[test]
+    fn a_failed_read_crosses_the_wire_apart_from_an_empty_one() {
+        let node = DumpedNode {
+            role: Err(verbatim_model::peer::AppFailure::TimedOut),
+            name: Ok(None),
+            value: Err(verbatim_model::peer::AppFailure::Unreadable),
+            states: Ok(Some(StateSet::default())),
+            details: NodeDetails::default(),
+            children: Vec::new(),
+        };
+        let json = serde_json::to_string(&node).unwrap();
+        assert!(
+            json.starts_with(
+                r#"{"role":{"Err":"TimedOut"},"name":{"Ok":null},"value":{"Err":"Unreadable"},"states":{"Ok":"#
+            ),
+            "{json}"
+        );
+        assert_eq!(serde_json::from_str::<DumpedNode>(&json).unwrap(), node);
+    }
+
     /// A run's creation time in Windows' count reads as whole milliseconds,
     /// the part of a millisecond left out.
     #[test]
@@ -920,10 +950,10 @@ mod tests {
             ],
         };
         let leaf = |name: &str| DumpedNode {
-            role: Some(Role::Button),
-            name: Some(name.into()),
-            value: Some("v".into()),
-            states: Some(StateSet::default()),
+            role: Ok(Some(Role::Button)),
+            name: Ok(Some(name.into())),
+            value: Ok(Some("v".into())),
+            states: Ok(Some(StateSet::default())),
             details: NodeDetails::default(),
             children: Vec::new(),
         };

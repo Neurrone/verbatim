@@ -56,8 +56,11 @@ Public API:
   Shift again or by a cancel ending the pause: whether it paused, and
   when, sent once the change is applied, once per change.
   `ReplyPayload::DumpTree` answers `Request::DumpTree { locations }` with
-  the walked tree, each node a `DumpedNode` (role and states, each `None`
-  when the reader could not read it, name, value, details and children,
+  the walked tree, each node a `DumpedNode` (role, name, value and
+  states, each a `FieldRead<T>`, `Result<Option<T>, AppFailure>`: a
+  value, none, or why the application's call failed, so that a failed
+  read shows apart from an empty one, which speech's emptying rule does
+  not keep (Dickson, 2026-12-10); then details and children,
   with no reader id, which would name nothing a client can use;
   `DumpedNode::of` turns the old app's `verbatim_model::TreeNode` into
   one), whether it is incomplete
@@ -112,8 +115,8 @@ Public API:
   expecting its replacement. `DumpFocus` answers with a `FocusReport`:
   Core's committed focus (`CommittedFocus::None`, or `Live` or
   `Detached` with its commit number and its line, the focus and its
-  ancestors nearest first, each a `FocusEntry` with its role and states,
-  each `None` when unread, name, value, window, the program serving it,
+  ancestors nearest first, each a `FocusEntry` with its role, name, value
+  and states, each a `FieldRead` as a dumped node's, its window, the program serving it,
   `ServedBy::Process { pid, created_ms }`, `Unopenable(pid)` for a
   program Core could not open, `Unreadable`, or `Plain` for a window no
   program serves, read as NVDA's plain `Window` (Dickson, 2026-12-10), and its application's
@@ -122,8 +125,7 @@ Public API:
   Verbatim's source, `None` for an entry not yet run), the front's
   request with its program and due time, and the ids Core holds of each
   reader (`held`, a `Vec<HeldIds { reader, ids }>`). These shapes are
-  Dickson's (2026-12-09): `ServedBy`'s variants, the optional role
-  and states of `FocusEntry` and `DumpedNode`, `WaitsAt`, `HeldIds` and
+  Dickson's (2026-12-09): `ServedBy`'s variants, `WaitsAt`, `HeldIds` and
   `created_ms` counted from 1601. The old app
   keeps none of these facts, and answers with its own focus report in
   version 5's shape, `ReplyPayload::FocusSnapshots(SnapshotFocus)`: the
