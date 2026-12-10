@@ -214,6 +214,13 @@ pub const OLD_APP: Images = Images {
     bound: crate::speech::OLD_APP_BOUND,
 };
 
+/// The rewrite's Core.
+const REWRITE_CORE: &str = "verbatim-core-rewrite.exe";
+/// The rewrite's listener, which Core starts.
+const REWRITE_LISTENER: &str = "verbatim-listener-rewrite.exe";
+/// The rewrite's outpost, one per application, which Core starts.
+const REWRITE_OUTPOST: &str = "verbatim-outpost-rewrite.exe";
+
 /// The rewrite: the guardian, which starts Core in its generation job,
 /// and Core's outposts and listener, under Core. Core counts as one of the
 /// guardian's children, so it must exit with code 0 before the guardian
@@ -222,13 +229,9 @@ pub const OLD_APP: Images = Images {
 /// (`docs/design/logging-latency.md`, 3.6).
 pub const REWRITE: Images = Images {
     launched: "verbatim-guardian.exe",
-    children: &[
-        "verbatim-core-rewrite.exe",
-        "verbatim-outpost-rewrite.exe",
-        "verbatim-listener-rewrite.exe",
-    ],
+    children: &[REWRITE_CORE, REWRITE_OUTPOST, REWRITE_LISTENER],
     beside: &["verbatim-recorder.exe"],
-    own_windows: "verbatim-core-rewrite.exe",
+    own_windows: REWRITE_CORE,
     packages: &[
         "verbatim-guardian",
         "verbatim-core-shell",
@@ -514,10 +517,10 @@ pub struct Scenario {
     /// played the application-not-responding sound, one a line, for the
     /// scenario's artifacts ([`Scenario::record_not_responding_wait_chains`]).
     not_responding_chains: Option<Vec<String>>,
-    /// Verbatim's process id and its dump, recorded when a wait for speech
-    /// ran out ([`Scenario::record_dumps`]), for the scenario's
-    /// artifacts.
-    verbatim_dump: Option<(u32, ProcessDump)>,
+    /// The process id and dump of each of Verbatim's processes dumped,
+    /// recorded when a wait for speech ran out ([`Scenario::record_dumps`]),
+    /// for the scenario's artifacts.
+    verbatim_dumps: Vec<(u32, ProcessDump)>,
     /// The dump of each other application with a window not responding
     /// after the application-not-responding sound, by process id
     /// ([`Scenario::record_not_responding_wait_chains`]), for the
@@ -1017,7 +1020,7 @@ impl Scenario {
             held: Vec::new(),
             launch_evidence: Vec::new(),
             not_responding_chains: None,
-            verbatim_dump: None,
+            verbatim_dumps: Vec::new(),
             not_responding_dumps: Vec::new(),
             to_dump: ToDump::default(),
             runner_load: None,
@@ -1090,6 +1093,27 @@ impl Scenario {
     }
 
     /// Verbatim's process id; `None` in compare mode.
+    /// The processes to dump of the Verbatim launched as `launched`, in
+    /// order: the old app's own process; for the rewrite, Core's, whose
+    /// state holds the wait, then the listener and each outpost Core
+    /// started, never the guardian, whose state says nothing of the wait
+    /// (`docs/design/live-focus.md`, section 13.8).
+    ///
+    /// # Errors
+    ///
+    /// The agent cannot list the processes.
+    fn dumped_processes(&mut self, launched: u32) -> io::Result<Vec<u32>> {
+        if *self.images != REWRITE {
+            return Ok(vec![launched]);
+        }
+        let guardian = self.agent.child_processes(launched)?;
+        let Some(core) = rewrite_core(&guardian) else {
+            return Ok(Vec::new());
+        };
+        let core_children = self.agent.child_processes(core)?;
+        Ok(rewrite_dumped(core, &core_children))
+    }
+
     fn verbatim_pid(&self) -> Option<u32> {
         match &self.reader {
             Reader::Verbatim(run) => Some(run.pid),
@@ -3210,18 +3234,28 @@ impl Scenario {
     pub fn record_dumps(&mut self, speech_waited_out: bool) -> Vec<String> {
         let to_dump = std::mem::take(&mut self.to_dump);
         let mut planned: Vec<(u32, DumpKind)> = Vec::new();
+        let mut notes = Vec::new();
         if let Some(pid) = self.verbatim_pid()
-            && self.verbatim_dump.is_none()
+            && self.verbatim_dumps.is_empty()
         {
-            if speech_waited_out {
-                planned.push((pid, DumpKind::Verbatim("a wait for speech ran out")));
+            let why = if speech_waited_out {
+                Some("a wait for speech ran out")
             } else if to_dump.verbatim_s {
-                planned.push((
-                    pid,
-                    DumpKind::Verbatim(
-                        "a window not responding, or the foreground window, is Verbatim's own",
-                    ),
-                ));
+                Some("a window not responding, or the foreground window, is Verbatim's own")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                match self.dumped_processes(pid) {
+                    Ok(pids) => {
+                        planned.extend(pids.into_iter().map(|pid| (pid, DumpKind::Verbatim(why))));
+                    }
+                    Err(error) => {
+                        notes.push(format!(
+                            "{why}, but Verbatim's processes could not be listed: {error}"
+                        ));
+                    }
+                }
             }
         }
         planned.extend(
@@ -3231,7 +3265,6 @@ impl Scenario {
                 .map(|pid| (pid, DumpKind::NotResponding)),
         );
         let started = Instant::now();
-        let mut notes = Vec::new();
         for (pid, kind) in planned {
             let (stem, what, why) = kind.names();
             let Some(left) = dump_time_left(started, Instant::now()) else {
@@ -3241,7 +3274,7 @@ impl Scenario {
             let dump = process_dump(&mut self.agent, &self.run_dir, (stem, what), pid, left);
             notes.push(dump_note(why, (stem, what), pid, &dump));
             match kind {
-                DumpKind::Verbatim(_) => self.verbatim_dump = Some((pid, dump)),
+                DumpKind::Verbatim(_) => self.verbatim_dumps.push((pid, dump)),
                 DumpKind::NotResponding => self.not_responding_dumps.push((pid, dump)),
             }
         }
@@ -3289,11 +3322,14 @@ impl Scenario {
                 "could not write the wait chains of the windows not responding: {error}"
             ));
         }
-        if let Some((pid, dump)) = &self.verbatim_dump
-            && let Err(error) =
+        for (pid, dump) in &self.verbatim_dumps {
+            if let Err(error) =
                 write_process_dump(dir, &format!("{VERBATIM_DUMP_FILE_STEM}-{pid}"), dump)
-        {
-            problems.push(format!("could not write Verbatim's dump: {error}"));
+            {
+                problems.push(format!(
+                    "could not write the dump of Verbatim's process {pid}: {error}"
+                ));
+            }
         }
         for (pid, dump) in &self.not_responding_dumps {
             if let Err(error) =
@@ -5460,6 +5496,30 @@ impl DumpKind {
     }
 }
 
+/// The rewrite's Core among the guardian's `children`, none once it has
+/// exited.
+fn rewrite_core(children: &[ProcessInfo]) -> Option<u32> {
+    children
+        .iter()
+        .find(|child| child.image.eq_ignore_ascii_case(REWRITE_CORE))
+        .map(|child| child.pid)
+}
+
+/// The rewrite's processes to dump: `core`, then the listener among its
+/// `children`, then each outpost, in the order Core started them.
+fn rewrite_dumped(core: u32, children: &[ProcessInfo]) -> Vec<u32> {
+    let of = |image: &'static str| {
+        children
+            .iter()
+            .filter(move |child| child.image.eq_ignore_ascii_case(image))
+            .map(|child| child.pid)
+    };
+    std::iter::once(core)
+        .chain(of(REWRITE_LISTENER))
+        .chain(of(REWRITE_OUTPOST))
+        .collect()
+}
+
 /// The time left for the next of a failed body's dumps, the first begun
 /// at `started`, at `now`: what remains of [`PROCESS_DUMP_TIMEOUT`], or
 /// `None` when less than [`MIN_DUMP_TIME`] does, so the dump is not
@@ -6612,6 +6672,31 @@ mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
+
+    /// A rewrite run's wait out dumps Core, then the listener, then each
+    /// outpost, never the guardian, whose children are Core and the
+    /// recorder (`docs/design/live-focus.md`, section 13.8).
+    #[test]
+    fn a_rewrite_run_dumps_core_then_the_listener_then_the_outposts_and_not_the_guardian() {
+        let process = |pid, image: &str| ProcessInfo {
+            pid,
+            image: image.to_owned(),
+        };
+        let guardian = [
+            process(7, "verbatim-recorder.exe"),
+            process(1, "Verbatim-Core-Rewrite.exe"),
+        ];
+        let core = rewrite_core(&guardian).expect("Core is the guardian's child");
+        assert_eq!(core, 1);
+        let children = [
+            process(4, "verbatim-outpost-rewrite.exe"),
+            process(2, "verbatim-listener-rewrite.exe"),
+            process(5, "verbatim-outpost-rewrite.exe"),
+            process(6, "verbatim-synth-host.exe"),
+        ];
+        assert_eq!(rewrite_dumped(core, &children), [1, 2, 4, 5]);
+        assert_eq!(rewrite_core(&[process(7, "verbatim-recorder.exe")]), None);
+    }
 
     fn exit(pid: u32, image: &str, exit_code: i32) -> ProcessExit {
         ProcessExit {

@@ -564,7 +564,10 @@ losing any of them fails the run:
   started or not ended in time), or failed after the
   application-not-responding sound with one of the windows whose wait
   chains were read, a window not responding or the foreground window,
-  being Verbatim's own: Verbatim's state, processor time and
+  being Verbatim's own: one pair per process dumped, the old app's own
+  process, or for the rewrite Core's, then the listener's, then each
+  outpost's, never the guardian's, whose state says nothing of the wait.
+  Each holds the process's state, processor time and
   modules, one fact a line as in `launched-process-<pid>.txt` below, and
   its minidump, read once the wait chains and the machine's load above
   are, while a stalled thread may still be stalled. A line summing them
