@@ -234,10 +234,16 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         other(cx, heard, teller, &mut fake);
         if tried {
             // The events after a run are judged by facts read after its calls.
-            match read_windows(cx, &events, start).await {
-                Some(again) => reads = again,
-                None => return,
-            }
+            let Some(again) = read_windows(cx, &events, start).await else {
+                // The menu or switch event held for the end goes with them.
+                if let Some(fake) = fake {
+                    cx.with(false, |shared| {
+                        shared.fate(fake.cause, Decision::Dropped(Dropped::Unread));
+                    });
+                }
+                return;
+            };
+            reads = again;
         }
     }
     try_run(cx, &mut runs, &reads, start).await;
@@ -493,7 +499,7 @@ fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Hea
     let Ok(heard) = Rc::try_unwrap(heard) else {
         // Only a foreground is held twice, and it is never this one.
         cx.with(false, |shared| {
-            shared.fate(cause, Decision::Defect(Defect::AcceptanceMissed));
+            shared.fate(cause, Decision::Defect(Defect::HeardTwice));
         });
         return;
     };

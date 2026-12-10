@@ -527,6 +527,28 @@ fn window_facts_never_read_drop_every_event_of_the_drain() {
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
 
+/// A menu end held for the drain's end is dropped and logged with the
+/// events after a run when their windows' second read fails.
+#[test]
+fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    told(&mut rig, EventKind::MenuEnd, client(1)).nothing();
+    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
+    told(&mut rig, EventKind::NameChange, client(2)).nothing();
+    told(&mut rig, EventKind::ValueChange, client(3)).nothing();
+    let did = rig.answer(APP, activated());
+    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    // The focus's run is tried, then the name change queued, and the
+    // value change's window is read again.
+    assert_eq!(reads_object(&mut rig, 20, client(0)), [reads(&[9])]);
+    let work = rig.work.expect("a work was begun");
+    assert_eq!(rig.step(Input::Worked(work, None)), COMMITTED);
+    // The value change and the menu end held for the end.
+    assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
+}
+
 /// A candidate whose ask fails is that candidate's false, and the older is
 /// tried.
 #[test]
