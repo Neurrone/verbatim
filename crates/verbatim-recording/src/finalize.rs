@@ -28,6 +28,9 @@ pub enum Finalized {
     Cut(NonZeroU64),
     /// The log was finalized before, by an earlier run.
     Before,
+    /// No segment held a line, not even the header: its process ended
+    /// before its recorder started, and its segments were deleted.
+    Empty,
 }
 
 /// Why a log could not be finalized; it is left as written, and the
@@ -88,7 +91,13 @@ pub fn finalize(
     // the one before them, which holds the log's end.
     let mut empty: Vec<PathBuf> = Vec::new();
     let (segment, path, bytes) = loop {
-        let (segment, path) = segments.pop().ok_or(FinalizeError::NoLog(log))?;
+        let Some((segment, path)) = segments.pop() else {
+            // Every segment was empty: a log whose recorder never started.
+            for path in empty {
+                fs::remove_file(&path).map_err(|error| io(&path, error))?;
+            }
+            return Ok(Finalized::Empty);
+        };
         let bytes = fs::read(&path).map_err(|error| io(&path, error))?;
         match content(&bytes) {
             Some([]) => empty.push(path),

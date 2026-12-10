@@ -41,6 +41,8 @@ impl Sink for Buffer {
     fn append_last(&mut self, lines: &[u8]) -> Appended {
         self.append(lines)
     }
+
+    fn abandon(&mut self) {}
 }
 
 impl Memory {

@@ -381,18 +381,50 @@ pub fn segment_files(
 pub fn load_folder(folder: &Path) -> Result<Folder, LoadError> {
     let mut logs = Vec::new();
     for (id, files) in segment_files(folder)? {
-        let mut bytes = Vec::with_capacity(files.len());
-        for (segment, path) in files {
-            let read = fs::read(&path).map_err(|error| LoadError::Io { path, error })?;
-            bytes.push((segment, read));
-        }
-        let segments: Vec<(NonZeroU32, &[u8])> = bytes
-            .iter()
-            .map(|(segment, read)| (*segment, read.as_slice()))
-            .collect();
-        logs.push(load_log(id, &segments)?);
+        logs.push(load_files(id, &files)?);
     }
     Ok(Folder { logs })
+}
+
+/// Whether no segment of `files` holds a byte of content: a log whose
+/// recorder never wrote its header.
+///
+/// # Errors
+///
+/// A file cannot be read.
+pub fn holds_nothing(files: &[(NonZeroU32, PathBuf)]) -> Result<bool, LoadError> {
+    for (_, path) in files {
+        let bytes = fs::read(path).map_err(|error| LoadError::Io {
+            path: path.clone(),
+            error,
+        })?;
+        if bytes.iter().any(|&byte| byte != 0) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Loads `id`'s log from its segments' `files`, as [`segment_files`]
+/// lists them.
+///
+/// # Errors
+///
+/// A file cannot be read, or the log cannot be loaded ([`load_log`]).
+pub fn load_files(id: LogId, files: &[(NonZeroU32, PathBuf)]) -> Result<Log, LoadError> {
+    let mut bytes = Vec::with_capacity(files.len());
+    for (segment, path) in files {
+        let read = fs::read(path).map_err(|error| LoadError::Io {
+            path: path.clone(),
+            error,
+        })?;
+        bytes.push((*segment, read));
+    }
+    let segments: Vec<(NonZeroU32, &[u8])> = bytes
+        .iter()
+        .map(|(segment, read)| (*segment, read.as_slice()))
+        .collect();
+    load_log(id, &segments)
 }
 
 /// Loads a sealed recording: its header, then every process's lines in
@@ -639,12 +671,24 @@ fn check(
             | Kind::Pass(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
             }
-            Kind::Generation(_) | Kind::Exit(_) => {
+            Kind::Generation(_) => {
                 if id != LogId::Guardian {
-                    return Err(rule(format!(
-                        "a {} line, which only the guardian writes",
-                        line.kind.name()
-                    )));
+                    return Err(rule(
+                        "a generation line, which only the guardian writes".to_owned(),
+                    ));
+                }
+                threads.writer(thread, gapped).map_err(rule)?;
+            }
+            // The guardian writes Core's exits, and Core's shell its
+            // readers', since each holds its children's handles.
+            Kind::Exit(_) => {
+                match id {
+                    LogId::Guardian | LogId::Core { .. } => {}
+                    LogId::Reader { .. } => {
+                        return Err(rule(
+                            "an exit line in a reader's log, which holds no child".to_owned(),
+                        ));
+                    }
                 }
                 threads.writer(thread, gapped).map_err(rule)?;
             }

@@ -84,35 +84,35 @@ pub fn start(folder: &Path, id: LogId, build: Build, starting: Starting) {
 /// `Recorder::off()` is installed and why is logged at warn.
 pub fn start_over(first: NewSegment, names: SegmentNames, build: Build, starting: Starting) {
     let id = names.id;
-    let header = match header(build) {
-        Ok(header) => header,
+    let begun = header(build).and_then(|header| Ok((header, process_start()?)));
+    let (header, process) = match begun {
+        Ok(begun) => begun,
         Err(why) => {
             if let Err(error) = first.delete() {
                 tracing::warn!(%error, "an unused first segment could not be deleted");
             }
-            tracing::warn!(
-                why,
-                "this process's recording cannot start; it runs unrecorded"
-            );
-            install_off();
+            unrecorded(&why);
             return;
         }
     };
-    let started = process_start().and_then(|process| {
-        let sink = Segments::start(first, names).map_err(|error| error.0)?;
-        Recorder::start(
-            Box::new(sink),
-            id,
-            &header,
-            process,
-            ThreadStart {
-                name: std::thread::current().name().map(str::to_owned),
-                role: ThreadRole::Named(starting.role.to_owned()),
-                apartment: starting.apartment,
-            },
-            Box::new(crate::clock::now_us),
-        )
-    });
+    // `Segments::start` deletes `first` when it fails, and `Recorder::start`
+    // abandons the sink, whose drop deletes it.
+    let started = Segments::start(first, names)
+        .map_err(|error| error.0)
+        .and_then(|sink| {
+            Recorder::start(
+                Box::new(sink),
+                id,
+                &header,
+                process,
+                ThreadStart {
+                    name: std::thread::current().name().map(str::to_owned),
+                    role: ThreadRole::Named(starting.role.to_owned()),
+                    apartment: starting.apartment,
+                },
+                Box::new(crate::clock::now_us),
+            )
+        });
     match started {
         Ok(recording) => {
             if recorder::install(recording).is_err() {
@@ -122,14 +122,18 @@ pub fn start_over(first: NewSegment, names: SegmentNames, build: Build, starting
                 );
             }
         }
-        Err(why) => {
-            tracing::warn!(
-                why,
-                "this process's recording cannot start; it runs unrecorded"
-            );
-            install_off();
-        }
+        Err(why) => unrecorded(&why),
     }
+}
+
+/// Logs why this process's recording cannot start, and installs
+/// `Recorder::off()`.
+fn unrecorded(why: &str) {
+    tracing::warn!(
+        why,
+        "this process's recording cannot start; it runs unrecorded"
+    );
+    install_off();
 }
 
 /// Installs `Recorder::off()`, so that every writer reads it.

@@ -36,6 +36,7 @@ struct Buffer {
     bytes: Arc<Mutex<Vec<u8>>>,
     offered: Arc<Mutex<Vec<String>>>,
     script: VecDeque<Step>,
+    abandoned: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Sink for Buffer {
@@ -61,6 +62,10 @@ impl Sink for Buffer {
     fn append_last(&mut self, lines: &[u8]) -> Appended {
         self.bytes.lock().unwrap().extend_from_slice(lines);
         Appended::Written
+    }
+
+    fn abandon(&mut self) {
+        self.abandoned.store(true, Ordering::Relaxed);
     }
 }
 
@@ -129,6 +134,7 @@ fn recorder(log: LogId, script: Vec<Step>, from: u64) -> Recorded {
         bytes: Arc::clone(&bytes),
         offered: Arc::clone(&offered),
         script: script.into(),
+        abandoned: Arc::default(),
     };
     let clock = Arc::new(AtomicU64::new(from));
     let recorder = Recorder::start(
@@ -1280,4 +1286,60 @@ fn a_finalized_folder_is_sealed_and_its_segments_deleted() {
     assert_eq!(seal_folder(folder.path()).unwrap(), sealed);
     assert!(!folder.path().join("core-30-1-1.jsonl").exists());
     assert_eq!(std::fs::read_to_string(&sealed).unwrap(), expected);
+}
+
+/// A start whose first lines cannot be written abandons its sink, whose
+/// drop then deletes what it holds, so that no log is left with a header
+/// and no process line; a start that writes them does not.
+#[test]
+fn a_start_that_fails_after_writing_abandons_its_sink() {
+    for (script, abandons) in [
+        (vec![Step::Answer(Appended::Lost)], true),
+        (
+            vec![
+                Step::Answer(Appended::Written),
+                Step::Answer(Appended::Failed("disk full".to_owned())),
+            ],
+            true,
+        ),
+        (Vec::new(), false),
+    ] {
+        let abandoned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let sink = Buffer {
+            bytes: Arc::default(),
+            offered: Arc::default(),
+            script: script.into(),
+            abandoned: Arc::clone(&abandoned),
+        };
+        let started = Recorder::start(
+            Box::new(sink),
+            core_id(13),
+            &header(),
+            process_start(),
+            main_thread(),
+            Box::new(|| 0),
+        );
+        assert_eq!(started.is_err(), abandons);
+        assert_eq!(abandoned.load(Ordering::Relaxed), abandons);
+    }
+}
+
+/// A log whose segments hold nothing, its process having ended before its
+/// recorder wrote the header, is named empty by the loader's check and
+/// deleted by finalizing, leaving the folder loadable.
+#[test]
+fn finalizing_deletes_a_log_that_holds_nothing() {
+    let folder = verbatim_test_temp::TempFolder::new("recording-empty");
+    let core = core_id(19);
+    let path = folder.path().join("core-19-1-1.jsonl");
+    std::fs::write(&path, [0; 64]).unwrap();
+    let files = crate::load::segment_files(folder.path()).unwrap();
+    assert!(crate::load::holds_nothing(&files[&core]).unwrap());
+    assert!(load_folder(folder.path()).is_err());
+    assert_eq!(
+        finalize(folder.path(), core, Exit::Unknown, 9).unwrap(),
+        Finalized::Empty
+    );
+    assert!(!path.exists());
+    assert_eq!(load_folder(folder.path()).unwrap().logs, []);
 }

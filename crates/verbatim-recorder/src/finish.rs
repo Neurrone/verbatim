@@ -15,7 +15,7 @@ use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, ExitLine, Kind};
-use verbatim_recording::load::{Folder, load_folder};
+use verbatim_recording::load::{Log, holds_nothing, load_files, segment_files};
 use verbatim_recording::seal::seal_folder;
 use verbatim_win32::token::Token;
 
@@ -40,7 +40,10 @@ fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
         Ok(process) => match (process.created(), process.exit()) {
             (Ok(made), _) if made != created => ProcessState::Ended,
             (Ok(_), ExitRead::Running) => ProcessState::Running(process),
-            (Ok(_), ExitRead::Exited(_) | ExitRead::Unread(_)) => ProcessState::Ended,
+            (Ok(_), ExitRead::Exited(_)) => ProcessState::Ended,
+            (Ok(_), ExitRead::Unread(error)) => {
+                ProcessState::Unknown(format!("whether it has exited is unread: {error}"))
+            }
             (Err(error), _) => {
                 ProcessState::Unknown(format!("its creation time is unread: {error}"))
             }
@@ -63,30 +66,50 @@ pub enum Running {
     Refuse,
 }
 
-/// Each log's process, from its `process` line.
-fn processes(folder: &Folder) -> Vec<(LogId, Named)> {
-    folder
-        .logs
-        .iter()
-        .map(|log| {
-            let started = log.lines.first().map(|first| &first.line.kind);
-            let process = match started {
-                Some(Kind::Process(process)) => Ok((process.pid, process.created)),
-                Some(_) | None => Err("its first line is no process line".to_owned()),
-            };
-            (log.id, process)
-        })
-        .collect()
+/// A log of the folder, as read on its own, so that one log that cannot
+/// be read leaves the others to be finalized.
+enum Read {
+    /// Loaded.
+    Loaded(Log),
+    /// No segment held a byte: its process ended after making its first
+    /// segment and before its recorder wrote the header.
+    Empty,
+    /// It could not be loaded, and why.
+    Refused(String),
 }
 
-/// The exit codes the guardian's log and Core's hold, by process id and
-/// creation time: the guardian writes Core's, and Core its readers'.
-fn exits(folder: &Folder) -> BTreeMap<(NonZeroU32, u64), u32> {
-    folder
-        .logs
-        .iter()
-        .filter(|log| matches!(log.id, LogId::Guardian | LogId::Core { .. }))
-        .flat_map(|log| &log.lines)
+/// Every log of `folder`, each read on its own.
+fn read_logs(folder: &Path) -> Result<Vec<(LogId, Read)>, String> {
+    let logs = segment_files(folder)
+        .map_err(|error| format!("the folder's segments could not be listed: {error}"))?;
+    Ok(logs
+        .into_iter()
+        .map(|(id, files)| {
+            let read = match load_files(id, &files) {
+                Ok(log) => Read::Loaded(log),
+                Err(error) => match holds_nothing(&files) {
+                    Ok(true) => Read::Empty,
+                    Ok(false) => Read::Refused(error.to_string()),
+                    Err(unread) => Read::Refused(format!("{error}; {unread}")),
+                },
+            };
+            (id, read)
+        })
+        .collect())
+}
+
+/// A log's process, from its `process` line.
+fn process_of(log: &Log) -> Named {
+    let Some(Kind::Process(process)) = log.lines.first().map(|first| &first.line.kind) else {
+        return Err("its first line is no process line".to_owned());
+    };
+    Ok((process.pid, process.created))
+}
+
+/// The exit codes the logs hold, by process id and creation time: the
+/// guardian writes Core's, and Core its readers'.
+fn exits<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeMap<(NonZeroU32, u64), u32> {
+    logs.flat_map(|log| &log.lines)
         .filter_map(|numbered| match &numbered.line.kind {
             Kind::Exit(ExitLine { pid, created, code }) => Some(((*pid, *created), *code)),
             Kind::Process(_)
@@ -132,19 +155,36 @@ pub fn finalize_logs(
     guardian: &GuardianExit<'_>,
     running: Running,
 ) -> Result<Value, String> {
-    let loaded =
-        load_folder(folder).map_err(|error| format!("the folder could not be loaded: {error}"))?;
-    let codes = exits(&loaded);
-    let mut states: Vec<(LogId, Named, ProcessState)> = processes(&loaded)
-        .into_iter()
-        .map(|(id, process)| {
-            let state = match &process {
-                Ok((pid, created)) => probe(*pid, *created),
-                Err(why) => ProcessState::Unknown(why.clone()),
-            };
-            (id, process, state)
-        })
-        .collect();
+    let read = read_logs(folder)?;
+    let codes = exits(read.iter().filter_map(|(_, read)| match read {
+        Read::Loaded(log) => Some(log),
+        Read::Empty | Read::Refused(_) => None,
+    }));
+    let mut logs = Vec::new();
+    let mut all = true;
+    let mut states: Vec<(LogId, Named, ProcessState)> = Vec::new();
+    for (id, read) in read {
+        match read {
+            Read::Loaded(log) => {
+                let process = process_of(&log);
+                let state = match &process {
+                    Ok((pid, created)) => probe(*pid, *created),
+                    Err(why) => ProcessState::Unknown(why.clone()),
+                };
+                states.push((id, process, state));
+            }
+            // Finalizing deletes its segments ([`Finalized::Empty`]).
+            Read::Empty => states.push((
+                id,
+                Err("its recorder never started".to_owned()),
+                ProcessState::Ended,
+            )),
+            Read::Refused(why) => {
+                all = false;
+                logs.push(json!({"log": id.to_string(), "refused": why}));
+            }
+        }
+    }
     match running {
         Running::WaitUntil(deadline) => {
             for (_, _, state) in &mut states {
@@ -173,8 +213,6 @@ pub fn finalize_logs(
             }
         }
     }
-    let mut logs = Vec::new();
-    let mut all = true;
     for (id, process, state) in states {
         let outcome = match state {
             ProcessState::Ended => {
@@ -235,10 +273,17 @@ fn exit_of(
 /// is done or still written, and finishes it without waiting.
 pub fn finalize_command(folder: &Path) -> Result<(), String> {
     let done = folder.join("recorder.jsonl");
+    let finished = || Err(format!("{} is finished already", folder.display()));
+    // Checked before the token is made, so that a finished folder gains no
+    // file, and again once it is held, against a recording process that
+    // finished in between.
+    if done.exists() {
+        return finished();
+    }
     let token = Token::take(&folder.join("recorder.jsonl.part"), false)
         .map_err(|error| format!("{}: {error}", folder.display()))?;
     if done.exists() {
-        return Err(format!("{} is finished already", folder.display()));
+        return finished();
     }
     let logs = finalize_logs(folder, &GuardianExit::NotHeld, Running::Refuse)?;
     let join = crate::join::join(folder);

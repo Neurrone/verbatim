@@ -46,9 +46,22 @@ enum SegmentWork {
 enum Retired {
     /// A filled segment, or the current one at a stop.
     Mapped(Mapped),
+    /// The current segment of a log whose recorder could not start:
+    /// unmapped and deleted.
+    Abandoned(Mapped),
     /// At a stop, a request's receiver: the thread takes its answer and
     /// unmaps it.
     Asked(Receiver<Made>),
+}
+
+/// What the sink's drop does with its current segment.
+#[derive(Clone, Copy, Debug)]
+enum Ending {
+    /// Unmaps it, keeping what it holds: the log's end.
+    Keep,
+    /// Unmaps and deletes it: its recorder could not start
+    /// ([`Sink::abandon`]).
+    Delete,
 }
 
 /// The next segment's state.
@@ -82,6 +95,8 @@ impl SegmentNames {
 pub struct Segments {
     /// The current segment, taken only by `Drop`.
     current: ManuallyDrop<Mapped>,
+    /// What `Drop` does with the current segment.
+    ending: Ending,
     /// The current segment's number in its log.
     number: NonZeroU32,
     /// The next segment's state.
@@ -139,6 +154,7 @@ impl Segments {
     fn over(first: Mapped, names: SegmentNames, server: Sender<SegmentWork>) -> Self {
         Self {
             current: ManuallyDrop::new(first),
+            ending: Ending::Keep,
             number: NonZeroU32::MIN,
             next: Next::Idle,
             server,
@@ -241,6 +257,10 @@ impl Sink for Segments {
             Appended::Failed("the log's last lines did not fit the room kept for them".to_owned())
         }
     }
+
+    fn abandon(&mut self) {
+        self.ending = Ending::Delete;
+    }
 }
 
 impl Drop for Segments {
@@ -248,7 +268,10 @@ impl Drop for Segments {
         #[expect(unsafe_code, reason = "the current segment is taken once, at the drop")]
         // SAFETY: `current` is taken here only, and `self` is not used after.
         let current = unsafe { ManuallyDrop::take(&mut self.current) };
-        self.retire(Retired::Mapped(current));
+        self.retire(match self.ending {
+            Ending::Keep => Retired::Mapped(current),
+            Ending::Delete => Retired::Abandoned(current),
+        });
         if let Next::Asked(receiver) = std::mem::replace(&mut self.next, Next::Idle) {
             self.retire(Retired::Asked(receiver));
         }
@@ -272,6 +295,11 @@ fn serve(work: &Receiver<SegmentWork>) {
                 let _ = answer.send(made);
             }
             SegmentWork::Retire(Retired::Mapped(mapped)) => drop(mapped),
+            SegmentWork::Retire(Retired::Abandoned(mapped)) => {
+                if let Err(error) = mapped.delete() {
+                    tracing::warn!(%error, "an abandoned log's segment could not be deleted");
+                }
+            }
             SegmentWork::Retire(Retired::Asked(receiver)) => drop(receiver.try_recv()),
         }
     }

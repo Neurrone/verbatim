@@ -65,6 +65,11 @@ pub trait Sink: Send {
     /// into the room the sink keeps for them, so that they are written
     /// after a failure too. Nothing is appended after them.
     fn append_last(&mut self, lines: &[u8]) -> Appended;
+
+    /// Marks what the sink holds as abandoned, since its recorder could
+    /// not start: its drop deletes it, so that no log is left without its
+    /// first lines.
+    fn abandon(&mut self);
 }
 
 /// What became of a line given to a [`Sink`].
@@ -305,11 +310,37 @@ impl Recorder {
         starting: ThreadStart,
         clock: ClockFn,
     ) -> Result<Self, String> {
-        let header = header_text(header).map_err(|error| error.to_string())?;
+        // Every line is encoded before the sink is written, so that only
+        // the sink's own failure or the thread's end can stop the start
+        // once it has written.
+        let encoded = header_text(header)
+            .map_err(|error| error.to_string())
+            .and_then(|header| {
+                let process = Kind::Process(process)
+                    .content()
+                    .map_err(|error| error.to_string())?;
+                let thread = Kind::Thread(starting)
+                    .content()
+                    .map_err(|error| error.to_string())?;
+                Ok((header, process, thread))
+            });
+        let (header, process, thread) = match encoded {
+            Ok(encoded) => encoded,
+            Err(why) => {
+                sink.abandon();
+                return Err(why);
+            }
+        };
         match sink.append(header.as_bytes()) {
             Appended::Written => {}
-            Appended::Lost => return Err("the header's line was lost".to_owned()),
-            Appended::Failed(why) => return Err(why),
+            Appended::Lost => {
+                sink.abandon();
+                return Err("the header's line was lost".to_owned());
+            }
+            Appended::Failed(why) => {
+                sink.abandon();
+                return Err(why);
+            }
         }
         let log = Log {
             serial: SERIALS.fetch_add(1, Ordering::Relaxed),
@@ -322,32 +353,19 @@ impl Recorder {
                 threads: 0,
             })),
         };
-        let process = Kind::Process(process)
-            .content()
-            .map_err(|error| error.to_string())?;
-        let thread = Kind::Thread(starting)
-            .content()
-            .map_err(|error| error.to_string())?;
-        let mut state = log.lock();
-        let State::Recording(writing) = &mut *state else {
-            return Err("the log stopped before its first line".to_owned());
-        };
-        // The process line is the log's first, written by the starting
-        // thread, the process's first; that thread's own line follows it.
-        let number = match log.register(writing) {
-            Ok(Some(number)) => number,
-            Ok(None) => return Err("the starting thread is ending".to_owned()),
-            Err(why) => return Err(format!("{why:?}")),
-        };
-        for (name, content) in [("process", process), ("thread", thread)] {
-            match log.put(writing, number, name, &content) {
-                Ok(Given::Written(_)) => {}
-                Ok(Given::Lost(_)) => return Err(format!("the {name} line was lost")),
-                Err(why) => return Err(format!("{why:?}")),
+        match log.first_lines(&process, &thread) {
+            Ok(()) => Ok(Self::On(Arc::new(log))),
+            Err(why) => {
+                let state = log
+                    .state
+                    .into_inner()
+                    .unwrap_or_else(PoisonError::into_inner);
+                if let State::Recording(mut writing) = state {
+                    writing.sink.abandon();
+                }
+                Err(why)
             }
         }
-        drop(state);
-        Ok(Self::On(Arc::new(log)))
     }
 
     /// Numbers the calling thread with its `name`, `role` and `apartment`,
@@ -704,6 +722,29 @@ pub fn quit() -> Quit {
 }
 
 impl Log {
+    /// Writes the log's first lines, the `process` line and the starting
+    /// thread's `thread` line, by the starting thread, the process's
+    /// first.
+    fn first_lines(&self, process: &str, thread: &str) -> Result<(), String> {
+        let mut state = self.lock();
+        let State::Recording(writing) = &mut *state else {
+            return Err("the log stopped before its first line".to_owned());
+        };
+        let number = match self.register(writing) {
+            Ok(Some(number)) => number,
+            Ok(None) => return Err("the starting thread is ending".to_owned()),
+            Err(why) => return Err(format!("{why:?}")),
+        };
+        for (name, content) in [("process", process), ("thread", thread)] {
+            match self.put(writing, number, name, content) {
+                Ok(Given::Written(_)) => {}
+                Ok(Given::Lost(_)) => return Err(format!("the {name} line was lost")),
+                Err(why) => return Err(format!("{why:?}")),
+            }
+        }
+        Ok(())
+    }
+
     /// The log's state, a poisoned lock taken as it is.
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -976,6 +1017,8 @@ mod tests {
         fn append_last(&mut self, _lines: &[u8]) -> Appended {
             Appended::Written
         }
+
+        fn abandon(&mut self) {}
     }
 
     fn writing() -> Writing {
