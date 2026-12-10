@@ -240,3 +240,123 @@ fn the_segment_thread_makes_refuses_retires_and_ends() {
         std::fs::remove_file(folder.path().join(name)).unwrap();
     }
 }
+
+/// Section 8.3's per-line figures over the real sink and segment thread:
+/// the time per line on the writing thread, encode and copy under the lock,
+/// for lines of the sizes the five scenarios write, and the process's page
+/// faults per line, the segment thread's touch included. A measurement, run
+/// by hand: `cargo test -p verbatim-process --release --lib per_line -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn per_line_cost() {
+    use verbatim_recording::ids::{Dir, PipeId, Places, ReaderRole};
+    const LINES: u32 = 200_000;
+    let folder = TempFolder::new("segments-per-line");
+    let names = SegmentNames {
+        folder: folder.path().to_owned(),
+        id: LogId::Core {
+            pid: NonZeroU32::new(10).unwrap(),
+            generation: NonZeroU32::MIN,
+        },
+    };
+    let first = segment::create_new(&names.path(NonZeroU32::MIN)).unwrap();
+    let sink = Segments::start(first, names).unwrap();
+    let header = Header {
+        version: VERSION,
+        commit: "x".to_owned(),
+        profile: Profile::Release,
+        windows: Windows {
+            build: 1,
+            revision: 1,
+            display_version: Utf16::from("25H2"),
+            uia_core: Utf16::from("1"),
+        },
+        frequency: NonZeroU64::MIN,
+        offset: 0,
+        video: VideoStart::None,
+    };
+    let recorder = Recorder::start(
+        Box::new(sink),
+        LogId::Guardian,
+        &header,
+        ProcessStart {
+            pid: NonZeroU32::MIN,
+            image: Utf16::from("g.exe"),
+            created: 1,
+        },
+        ThreadStart {
+            name: Some("main".to_owned()),
+            role: ThreadRole::Named("main".to_owned()),
+            apartment: verbatim_recording::line::Apartment::None,
+        },
+        Box::new(crate::clock::now_us),
+    )
+    .unwrap();
+    let mut places = Places::new(PipeId {
+        child: LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        },
+        dir: Dir::ToCore,
+    });
+    // A child's message of about 200 bytes, as the pipes' lines hold.
+    let message = serde_json::json!({"announce": {"trace": 12_345, "speech": [
+        "verbatim-e2e-explorer_focus-explorer-folder - File Explorer", "Items View list",
+        "Inner not selected 1 of 4"], "window": 1_234_567, "at": 1_796_921_470_185_872_u64}});
+    let faults = page_faults();
+    let started = std::time::Instant::now();
+    for n in 0..LINES {
+        match n % 4 {
+            0 => recorder.clock(u64::from(n)),
+            1 => drop(recorder.receive(places.next_place(), &message)),
+            2 => recorder.callback("win_event", || {
+                use verbatim_recording::raw::Raw;
+                vec![
+                    Raw::Uint(0x8005),
+                    Raw::handle(1_234_567),
+                    Raw::Int(-4),
+                    Raw::Int(0),
+                    Raw::Uint(4_242),
+                    Raw::Uint(99_999),
+                ]
+            }),
+            _ => recorder.pipe_send(places.next_place()),
+        }
+    }
+    let elapsed = started.elapsed();
+    let faults = page_faults() - faults;
+    println!(
+        "{LINES} lines: {:.3} µs per line, {:.4} page faults per line ({faults} in all)",
+        elapsed.as_secs_f64() * 1e6 / f64::from(LINES),
+        f64::from(faults) / f64::from(LINES),
+    );
+}
+
+/// This process's page faults so far.
+fn page_faults() -> u32 {
+    #[repr(C)]
+    #[derive(Default)]
+    struct MemoryCounters {
+        size: u32,
+        page_faults: u32,
+        rest: [usize; 8],
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn K32GetProcessMemoryInfo(process: isize, counters: *mut MemoryCounters, size: u32)
+        -> i32;
+    }
+    let mut counters = MemoryCounters {
+        size: u32::try_from(std::mem::size_of::<MemoryCounters>()).unwrap(),
+        ..MemoryCounters::default()
+    };
+    // SAFETY: the pseudo handle of the current process needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: the counters are a writable struct of the size given.
+    let ok = unsafe { K32GetProcessMemoryInfo(process, &raw mut counters, counters.size) };
+    assert_ne!(ok, 0);
+    counters.page_faults
+}
