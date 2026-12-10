@@ -21,6 +21,7 @@ The reviewer gets the diff and the item it implements, not the author's reasonin
 - A default (`unwrap_or`, `unwrap_or_default`, 0, the first index, an empty string) on a value that can be missing for a reason outside Verbatim's code: another process, the system, a file or the user.
 - A rule that decides a fact another function already decides. The change calls that function or replaces both.
 - An invalid value a new type can hold, or a defect log, catch-all arm or run-time check that a plain type could remove: a per-state enum, a token with a private constructor, consuming `self` or a `!Send` marker. A run-time check stays only for a value from another process, the system or a file.
+- A catch-all Clippy's `wildcard_enum_match_arm` cannot see, checked by hand: a tuple scrutinee's `_` (`match (a, b) { .., _ => }`), `matches!`, and a wildcard nested inside a variant, because the command scopes' catch-alls hid a planned variant (Dickson, 2026-12-10).
 - An ordering rule (before, exactly once, never after) kept by a comment where a type or a consumed token could keep it.
 - A resource used, blocked on or dropped on a thread its rule forbids: a COM object, a handle, a lock, a window, a buffer in flight, or a call that may block.
 - A resource whose owner, or the moment it ends, is not one value: a writer dropped with a write in flight, a handle with two closers.
