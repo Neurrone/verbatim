@@ -33,6 +33,7 @@ path = "src/bin/outpost.rs"
 
 [dev-dependencies]
 verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-test-temp.workspace = true
 
 [lints]
 workspace = true

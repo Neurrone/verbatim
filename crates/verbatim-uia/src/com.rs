@@ -2,6 +2,8 @@
 //! apartment initialization and extraction of scalars from the `VARIANT`s and
 //! `SAFEARRAY`s that UIA returns.
 
+use verbatim_recording::raw::Raw;
+use verbatim_recording::recorder::ObjectRef;
 use windows::Win32::Foundation::{
     CO_E_OBJNOTCONNECTED, E_UNEXPECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED,
     RPC_E_SERVER_DIED_DNE,
@@ -355,8 +357,8 @@ impl Variant {
 /// object or a type the readers do not read as its tag alone
 /// (`docs/design/recording.md`, section 3.1). Local, as [`Variant::of`].
 #[must_use]
-pub fn raw_variant(value: &VARIANT) -> verbatim_recording::raw::Raw {
-    use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
+pub fn raw_variant(value: &VARIANT) -> Raw {
+    use verbatim_recording::raw::{F64Bits, RawAnswer};
     use verbatim_recording::utf16::Utf16;
     let vt = value.vt();
     let v = if vt == VT_BSTR {
@@ -396,7 +398,9 @@ pub fn raw_variant(value: &VARIANT) -> verbatim_recording::raw::Raw {
 /// runs on, once (`name_callback_thread`).
 pub(crate) fn log_arrival(event: &str, id: i32, element: &IUIAutomationElement) {
     name_callback_thread();
-    record_arrival(event, id);
+    let sender = verbatim_recording::recorder::get().mint();
+    SENDER.set(sender);
+    record_arrival(event, id, Some(sender));
     if tracing::enabled!(tracing::Level::DEBUG) {
         tracing::debug!(event, id, runtime_id = ?runtime_id(element), "UIA event received");
     }
@@ -407,7 +411,8 @@ pub(crate) fn log_arrival(event: &str, id: i32, element: &IUIAutomationElement) 
 /// one other path.
 pub(crate) fn log_no_sender(event: &str, id: i32) {
     name_callback_thread();
-    record_arrival(event, id);
+    SENDER.set(ObjectRef::Off);
+    record_arrival(event, id, None);
     tracing::debug!(
         event,
         id,
@@ -416,11 +421,32 @@ pub(crate) fn log_no_sender(event: &str, id: i32) {
 }
 
 /// Writes a handler's invocation as a `callback` line, `uia <event>` with
-/// its id (`docs/design/recording.md`, section 3.2).
-fn record_arrival(event: &str, id: i32) {
+/// its id and its sender's recording id, null for none
+/// (`docs/design/recording.md`, section 3.2).
+fn record_arrival(event: &str, id: i32, sender: Option<ObjectRef>) {
     verbatim_recording::recorder::get().callback(&format!("uia {event}"), || {
-        vec![verbatim_recording::raw::Raw::Int(i64::from(id))]
+        let sender = match sender {
+            Some(ObjectRef::Id(object)) => Raw::Object(object),
+            Some(ObjectRef::Off) | None => Raw::Null,
+        };
+        vec![Raw::Int(i64::from(id)), sender]
     });
+}
+
+thread_local! {
+    /// The recording id of the sender of the event this thread's handler
+    /// is delivering, from its `callback` line to the callback's take of
+    /// it ([`delivered_sender`]).
+    static SENDER: std::cell::Cell<ObjectRef> = const { std::cell::Cell::new(ObjectRef::Off) };
+}
+
+/// The recording id the `callback` line gave the sender of the event this
+/// thread is delivering, taken once by the callback that wraps the sender,
+/// so that the calls on it name the object the line gave; `Off` when the
+/// process does not record, or once taken.
+#[must_use]
+pub fn delivered_sender() -> ObjectRef {
+    SENDER.replace(ObjectRef::Off)
 }
 
 /// The name the threads UI Automation runs Verbatim's event handlers on

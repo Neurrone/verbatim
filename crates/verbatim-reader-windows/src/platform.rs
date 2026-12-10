@@ -114,6 +114,16 @@ impl Element {
         Self(InMta::new(mta, element), Rid::mint())
     }
 
+    /// An event's sender, delivered to this thread, under the recording id
+    /// its `callback` line gave it.
+    #[must_use]
+    pub(crate) fn delivered(mta: &Mta, element: ById) -> Self {
+        Self(
+            InMta::new(mta, element),
+            Rid(verbatim_uia::delivered_sender()),
+        )
+    }
+
     /// Its recording id, raw.
     pub(crate) fn raw(&self) -> Raw {
         self.1.raw()
@@ -367,6 +377,11 @@ impl<M: Programs> WinPlatform<M> {
 
     pub(crate) fn element(&self, element: ById) -> Element {
         Element::new(&self.mta, element)
+    }
+
+    /// An event's sender, delivered to this thread ([`Element::delivered`]).
+    pub(crate) fn delivered(&self, element: ById) -> Element {
+        Element::delivered(&self.mta, element)
     }
 
     fn open<'a>(&'a self, element: &'a Element) -> &'a ById {

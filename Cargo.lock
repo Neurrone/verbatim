@@ -2388,6 +2388,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
+ "verbatim-test-temp",
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",

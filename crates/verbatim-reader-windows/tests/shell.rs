@@ -27,6 +27,7 @@ use std::io::{BufReader, Write};
 use std::path::Path;
 use std::time::Duration;
 
+use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_model::Pid;
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::message::{
@@ -34,12 +35,17 @@ use verbatim_model::peer::message::{
     OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
 };
 use verbatim_model::peer::{NonEmpty, Outcome, ProcessRun, RequestNumber, Spent};
+
 use verbatim_process::arguments::Pipes;
 use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::link::{decode, encode};
 use verbatim_process::overlapped::{End, Flow, pipe};
+use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
+use verbatim_recording::line::Kind;
+use verbatim_recording::load::load_folder;
+use verbatim_test_temp::TempFolder;
 use verbatim_win32::process::{ProcessRead, read_process};
 
 /// How long the test waits for what it is owed before it fails.
@@ -60,13 +66,27 @@ enum Reader {
 }
 
 fn start(reader: Reader, log_stem: &str) -> Started {
+    start_recording(reader, log_stem, ChildRecording::Off)
+}
+
+/// A reader started as [`start`] does, recording as `recording` says.
+fn start_recording(reader: Reader, log_stem: &str, recording: ChildRecording) -> Started {
     let (commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
     let arguments = move |pipe_in, pipe_out| {
         let pipes = Pipes { pipe_in, pipe_out };
+        let recording = recording.clone();
         match reader {
-            Reader::Listener => ListenerLine::default().command_line(pipes),
-            Reader::Outpost => OutpostLine::default().command_line(pipes),
+            Reader::Listener => ListenerLine {
+                recording,
+                ..ListenerLine::default()
+            }
+            .command_line(pipes),
+            Reader::Outpost => OutpostLine {
+                recording,
+                ..OutpostLine::default()
+            }
+            .command_line(pipes),
         }
     };
     let exe = match reader {
@@ -343,6 +363,63 @@ fn an_undecodable_frame_ends_the_listener_as_malformed() {
     .expect("framed");
     started.commands.write_all(&frame).expect("written");
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::Malformed));
+}
+
+/// A recording reader's log begins with its process line and then its
+/// starting thread's, the main thread's, before any other thread's line
+/// (`docs/design/recording.md`, section 3.10); its header comes first.
+#[test]
+fn a_recording_readers_log_begins_with_its_process_and_its_main_thread() {
+    let folder = TempFolder::new("reader-start-order");
+    let recording = ChildRecording::On {
+        folder: folder.path().to_owned(),
+        generation: NonZeroU32::MIN,
+        peer: NonZeroU64::MIN,
+    };
+    let mut started = start_recording(Reader::Listener, "shell-test-start-order", recording);
+    started.send(&ToListener::Ask(ask(1, ListenerAsk::Ping)));
+    let (ping, started) = listeners_next(started, "the ping is answered");
+    assert!(ping.is_some(), "an answer before the pipe's end");
+    assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
+    let loaded = load_folder(folder.path()).expect("the folder loads");
+    let [log] = loaded.logs.as_slice() else {
+        panic!(
+            "one log: {:?}",
+            loaded.logs.iter().map(|log| log.id).collect::<Vec<_>>()
+        );
+    };
+    let first: Vec<_> = log
+        .lines
+        .iter()
+        .take(2)
+        .map(|numbered| &numbered.line)
+        .collect();
+    let [process, thread] = first.as_slice() else {
+        panic!("two lines at least: {:#?}", log.lines);
+    };
+    assert!(matches!(process.kind, Kind::Process(_)), "{process:?}");
+    let Kind::Thread(start) = &thread.kind else {
+        panic!("the starting thread's line second: {thread:?}");
+    };
+    assert_eq!(start.name.as_deref(), Some("main"), "{start:?}");
+    assert_eq!(
+        process.th, thread.th,
+        "the process line is the starting thread's"
+    );
+    let threads: Vec<_> = log
+        .lines
+        .iter()
+        .filter(|numbered| matches!(numbered.line.kind, Kind::Thread(_)))
+        .map(|numbered| numbered.line.th)
+        .collect();
+    assert!(threads.len() > 1, "other threads record: {threads:?}");
+    assert!(
+        log.lines
+            .iter()
+            .position(|numbered| numbered.line.th != thread.th)
+            .is_some_and(|other| other > 1),
+        "no other thread writes before the starting thread's line"
+    );
 }
 
 /// The exit code of `reader`, which has exited.

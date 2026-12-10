@@ -264,7 +264,7 @@ fn heard_uia<O: Of>(
         }
     };
     let mut platform = WinPlatform::shared(mta, hearing, CallsOnly);
-    let sender = platform.element(ById::delivered(raw.clone(), ids));
+    let sender = platform.delivered(ById::delivered(raw.clone(), ids));
     let delivered = of.heard(&mut platform, kind, sender, change);
     platform.end().leave();
     match delivered {

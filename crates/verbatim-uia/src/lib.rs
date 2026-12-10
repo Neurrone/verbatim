@@ -100,8 +100,8 @@ pub use client::{
     Visited, release_mta_usage,
 };
 pub use com::{
-    CallFailure, Variant, element_is_gone, init_mta, is_mixed, is_not_supported, leave_mta,
-    raw_variant, runtime_id, timed_out, variant_element, variant_f64, variant_i32,
+    CallFailure, Variant, delivered_sender, element_is_gone, init_mta, is_mixed, is_not_supported,
+    leave_mta, raw_variant, runtime_id, timed_out, variant_element, variant_f64, variant_i32,
     variant_i32_array, variant_optional_bool, variant_string,
 };
 pub use element::{ElementExt, WalkerExt, containing_grid, elements_of, runtime_id_key, table_id};
