@@ -140,6 +140,35 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
     assert!(rig.read(|core| core.queue.last_focus().is_set()));
 }
 
+/// A recorded run's announcement is owed to the first focus: said after
+/// that focus's cancel and before its speech, so nothing cuts it, and
+/// owed no more (`docs/design/recording.md`, section 7.6).
+#[test]
+fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_its_speech() {
+    let mut rig = Rig::pooled();
+    rig.reducer
+        .announce_recording(verbatim_model::Message::RecordingVideoEnabled);
+    rig.listening();
+    let did = rig.step(Input::Hooked);
+    assert_eq!(did, [READS]);
+    let did = answered(&mut rig, program("RAIL_WINDOW"));
+    assert_eq!(did, FOCUS_READ);
+    rig.read.take().expect("a read was asked");
+    let ids = super::drain::ids(9, -4, 0);
+    let did = answers_object(&mut rig, 20, ids);
+    assert_eq!(
+        did,
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say RecordingVideoEnabled",
+            "say c20"
+        ]
+    );
+}
+
 /// A Word document with the focus at startup is judged a Word document by
 /// its own class name, read with it, as NVDA chooses `WordDocument` for
 /// the element (`NVDAObjects/UIA/__init__.py` 1264 to 1273): an input

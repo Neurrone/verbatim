@@ -580,6 +580,9 @@ pub(super) struct Shared {
     pub(super) harness: Harness,
     /// Whether Core quits.
     pub(super) lifetime: Lifetime,
+    /// The recording's announcement, owed until the first focus Core
+    /// speaks.
+    pub(super) recording: Announcement,
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
@@ -602,6 +605,30 @@ enum Readiness {
     Focusing,
     /// It has.
     Said,
+}
+
+/// The recording's announcement of its level (`docs/design/recording.md`,
+/// section 7.6): owed from Core's start until the first focus it commits,
+/// which says it after that focus's cancel and before its own speech, so
+/// nothing cuts it; Core's startup always commits a focus before it says
+/// it is ready.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Announcement {
+    /// Said with the first focus.
+    Owed(verbatim_model::Message),
+    /// None is owed: the run is not recorded, or it was said.
+    #[default]
+    None,
+}
+
+impl Announcement {
+    /// The announcement owed, which is then no longer owed.
+    pub(super) fn take(&mut self) -> Option<verbatim_model::Message> {
+        match std::mem::take(self) {
+            Self::Owed(said) => Some(said),
+            Self::None => None,
+        }
+    }
 }
 
 /// How Core leaves when it quits.
@@ -874,6 +901,7 @@ impl Reducer {
             },
             harness: Harness::default(),
             lifetime: Lifetime::Running,
+            recording: Announcement::None,
             #[cfg(feature = "sim")]
             calls: 0,
         };
@@ -887,14 +915,11 @@ impl Reducer {
         }
     }
 
-    /// Queues the recording's announcement, `said`, which Core's shell
-    /// resolves from the level it was handed, before Core's first step,
-    /// so that it is said in its first turn, before the focus
-    /// (`docs/design/recording.md`, section 7.6).
+    /// Owes the recording's announcement, `said`, which Core's shell
+    /// resolves from the level it was handed before Core's first step,
+    /// to the first focus Core commits ([`Announcement`]).
     pub fn announce_recording(&mut self, said: verbatim_model::Message) {
-        self.shared
-            .borrow_mut()
-            .queue(crate::features::recording::Job::new(said).into());
+        self.shared.borrow_mut().recording = Announcement::Owed(said);
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.

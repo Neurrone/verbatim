@@ -1210,6 +1210,11 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) 
     if level == Level::One {
         foreground_steps(cx, outermost).await;
     }
+    // The recording's announcement, owed to the first focus, after its
+    // cancel and before its speech (`docs/design/recording.md`, 7.6).
+    if let Some(said) = cx.with(false, |shared| shared.recording.take()) {
+        cx.say([crate::machinery::speech::Span::message(said)]);
+    }
     let (focus, gained, behaviours) = gained;
     let entered = entered
         .into_iter()

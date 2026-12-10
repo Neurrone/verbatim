@@ -11,7 +11,6 @@ pub mod gui;
 pub mod own_program;
 #[cfg(any(test, feature = "sim"))]
 pub mod probe;
-pub mod recording;
 pub mod say_all;
 pub mod tree_view;
 
@@ -173,8 +172,6 @@ pub enum Job {
     EditableText(editable_text::Job),
     /// Verbatim's own windows'.
     Gui(gui::Job),
-    /// The recording's announcement at the start.
-    Recording(recording::Job),
     /// The pump job.
     Pump(drain::Job),
     /// A desktop switch's, and the return's.
@@ -193,7 +190,6 @@ impl Job {
             | Self::Commands(_)
             | Self::EditableText(_)
             | Self::Gui(_)
-            | Self::Recording(_)
             | Self::Pump(_)
             | Self::Desktop(_) => false,
         }
@@ -216,7 +212,6 @@ impl Job {
             | Self::Event(_)
             | Self::Pump(_)
             | Self::Desktop(_)
-            | Self::Recording(_)
             | Self::Commands(_) => None,
         }
     }
@@ -311,7 +306,6 @@ entries!(
     Commands,
     EditableText,
     Gui,
-    Recording,
     Pump,
     Desktop
 );
