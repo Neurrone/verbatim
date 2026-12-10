@@ -1,0 +1,24 @@
+press alt+v
+pause 1000
+press alt+e
+pause 800
+type abc def
+pause 800
+press leftarrow
+pause 500
+press leftarrow
+pause 500
+press rightarrow
+pause 500
+press home
+pause 500
+press end
+pause 500
+press downarrow
+pause 500
+press uparrow
+pause 500
+press backspace
+pause 500
+press alt+v
+pause 500

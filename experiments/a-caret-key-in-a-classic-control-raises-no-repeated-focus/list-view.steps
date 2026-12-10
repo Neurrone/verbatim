@@ -1,0 +1,17 @@
+pause 1000
+press shift+tab
+pause 1000
+press tab
+pause 1000
+press downarrow
+pause 600
+press downarrow
+pause 600
+press uparrow
+pause 600
+press control+tab
+pause 1000
+press tab
+pause 1000
+press downarrow
+pause 600
