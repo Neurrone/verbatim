@@ -20,9 +20,10 @@ use std::fs;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
-use crate::ids::{Dir, LogId, PipePlace, Role};
-use crate::line::{Header, Kind, Sent, StopWhy, header_text};
+use crate::ids::{Dir, LogId, PipePlace};
+use crate::line::{Header, Kind, Sent, StopWhy, VideoStart, header_text};
 use crate::load::{Ending, Folder, LoadError, Log, load_folder, segment_files};
+use crate::video::{VideoError, load_video};
 
 /// Why a recording could not be sealed.
 #[derive(Debug)]
@@ -98,7 +99,8 @@ pub struct Sealed {
 fn is_end(log: LogId, at: PipePlace, sending: bool) -> bool {
     let child = at.pipe.child;
     let from_child = matches!(at.pipe.dir, Dir::ToCore);
-    let core_side = log.role == Role::Core && log.generation == child.generation;
+    let core_side =
+        matches!(log, LogId::Core { .. }) && log.generation().is_some_and(|generation| child.generation() == Some(generation));
     if sending == from_child {
         log == child
     } else {
@@ -120,18 +122,22 @@ fn may_have_lost_sends(log: &Log) -> bool {
     })
 }
 
-/// Seals `folder`'s logs into one file.
+/// Seals `folder`'s logs into one file, whose header holds `video`, the
+/// video's start where the recording has one.
 ///
 /// # Errors
 ///
 /// The logs' headers differ, a pipe's lines do not pair, or the edges
 /// contradict the logs' orders.
-pub fn seal(folder: &Folder) -> Result<Sealed, SealError> {
+pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
     let first = folder.logs.first().ok_or(SealError::Empty)?;
-    let header: &Header = &first.header;
-    if let Some(other) = folder.logs.iter().find(|log| log.header != *header) {
+    if let Some(other) = folder.logs.iter().find(|log| log.header != first.header) {
         return Err(SealError::Headers(other.id));
     }
+    let header = &Header {
+        video,
+        ..first.header.clone()
+    };
     let mut sends: BTreeMap<PipePlace, (usize, usize)> = BTreeMap::new();
     for (index, log) in folder.logs.iter().enumerate() {
         for (place, numbered) in log.lines.iter().enumerate() {
@@ -236,6 +242,8 @@ pub enum SealFolderError {
     Unfinalized(Vec<LogId>),
     /// The logs could not be sealed.
     Seal(SealError),
+    /// The folder's `video.jsonl` could not be read for the video start.
+    Video(VideoError),
     /// A file could not be written, renamed or deleted.
     Io {
         /// The file.
@@ -257,6 +265,7 @@ impl fmt::Display for SealFolderError {
                 Ok(())
             }
             Self::Seal(error) => error.fmt(f),
+            Self::Video(error) => error.fmt(f),
             Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
         }
     }
@@ -285,7 +294,16 @@ pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
     let sealed_before = fs::exists(&path).map_err(|error| io(&path, error))?;
     if !sealed_before {
         let loaded = load_folder(folder).map_err(SealFolderError::Load)?;
-        let sealed = seal(&loaded).map_err(SealFolderError::Seal)?;
+        let video_path = folder.join("video.jsonl");
+        let video = match fs::read(&video_path) {
+            Ok(bytes) => match load_video(&bytes).map_err(SealFolderError::Video)?.start() {
+                Some(at) => VideoStart::At(at),
+                None => VideoStart::None,
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => VideoStart::None,
+            Err(error) => return Err(io(&video_path, error)),
+        };
+        let sealed = seal(&loaded, video).map_err(SealFolderError::Seal)?;
         if !sealed.unfinalized.is_empty() {
             return Err(SealFolderError::Unfinalized(sealed.unfinalized));
         }

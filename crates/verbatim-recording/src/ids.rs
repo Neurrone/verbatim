@@ -9,64 +9,93 @@ use std::str::FromStr;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
-/// What a process that writes a log is. The guardian and the recording
-/// process write no log of segments: their files, `guardian.jsonl` and
-/// `recorder.jsonl`, are no process's log (`docs/design/recording.md`,
-/// section 6.2).
+/// What a reader is: the two processes Core's shell launches that read
+/// applications.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Role {
-    /// Core's process.
-    Core,
+pub enum ReaderRole {
     /// The focus listener.
     Listener,
     /// An outpost, the reader of one application.
     Outpost,
-    /// An extension host.
-    ExtensionHost,
-    /// A synthesizer host.
-    SynthHost,
 }
 
-impl Role {
-    /// Every role, for parsing.
-    const ALL: [Self; 5] = [
-        Self::Core,
-        Self::Listener,
-        Self::Outpost,
-        Self::ExtensionHost,
-        Self::SynthHost,
-    ];
+impl ReaderRole {
+    /// Every reader's role, for parsing.
+    const ALL: [Self; 2] = [Self::Listener, Self::Outpost];
 
     /// The role's name in a log's file name and its lines.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Self::Core => "core",
             Self::Listener => "listener",
             Self::Outpost => "outpost",
-            Self::ExtensionHost => "extension_host",
-            Self::SynthHost => "synth_host",
         }
     }
 }
 
-/// One process's log in one recording: its role, its process id and the
-/// Core generation it belongs to (section 6.1). A process id names one
-/// process while it lives; the generation and the role keep a later
-/// process given the same id apart, which Windows reuses.
+/// One process's log in one recording (section 6.1), named so that no two
+/// logs of a folder share a name: the guardian, one per folder; Core, one
+/// per generation, which the guardian numbers; and a reader, which Core's
+/// reducer numbers once per launch by its peer generation, since Windows
+/// may give a later reader of one generation an ended reader's process id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LogId {
-    /// What the process is.
-    pub role: Role,
-    /// Its process id.
-    pub pid: NonZeroU32,
-    /// The Core generation it belongs to, counted from 1.
-    pub generation: NonZeroU32,
+pub enum LogId {
+    /// The guardian's log, written `guardian`.
+    Guardian,
+    /// A Core generation's, written `core-<pid>-<generation>`.
+    Core {
+        /// Its process id.
+        pid: NonZeroU32,
+        /// The guardian's count of the Core generations it started, from 1.
+        generation: NonZeroU32,
+    },
+    /// A reader's, written `<role>-<pid>-<generation>-<peer>`.
+    Reader {
+        /// What reader it is.
+        role: ReaderRole,
+        /// Its process id.
+        pid: NonZeroU32,
+        /// The Core generation that launched it.
+        generation: NonZeroU32,
+        /// Its launch's peer generation, minted by Core's reducer.
+        peer: NonZeroU32,
+    },
+}
+
+impl LogId {
+    /// The Core generation the log belongs to; none for the guardian's,
+    /// which outlives every generation.
+    #[must_use]
+    pub fn generation(self) -> Option<NonZeroU32> {
+        match self {
+            Self::Guardian => None,
+            Self::Core { generation, .. } | Self::Reader { generation, .. } => Some(generation),
+        }
+    }
+
+    /// The process id its name holds; none for the guardian's, whose
+    /// `process` line holds it.
+    #[must_use]
+    pub fn pid(self) -> Option<NonZeroU32> {
+        match self {
+            Self::Guardian => None,
+            Self::Core { pid, .. } | Self::Reader { pid, .. } => Some(pid),
+        }
+    }
 }
 
 impl fmt::Display for LogId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}-{}-{}", self.role.name(), self.pid, self.generation)
+        match self {
+            Self::Guardian => f.write_str("guardian"),
+            Self::Core { pid, generation } => write!(f, "core-{pid}-{generation}"),
+            Self::Reader {
+                role,
+                pid,
+                generation,
+                peer,
+            } => write!(f, "{}-{pid}-{generation}-{peer}", role.name()),
+        }
     }
 }
 
@@ -101,21 +130,27 @@ impl FromStr for LogId {
 
     fn from_str(text: &str) -> Result<Self, BadName> {
         let bad = || BadName(text.to_owned());
-        let mut parts = text.split('-');
-        let (Some(role), Some(pid), Some(generation), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return Err(bad());
-        };
-        let role = Role::ALL
-            .into_iter()
-            .find(|candidate| candidate.name() == role)
-            .ok_or_else(bad)?;
-        Ok(Self {
-            role,
-            pid: number(text, pid)?,
-            generation: number(text, generation)?,
-        })
+        let parts: Vec<&str> = text.split('-').collect();
+        match parts.as_slice() {
+            ["guardian"] => Ok(Self::Guardian),
+            ["core", pid, generation] => Ok(Self::Core {
+                pid: number(text, pid)?,
+                generation: number(text, generation)?,
+            }),
+            [role, pid, generation, peer] => {
+                let role = ReaderRole::ALL
+                    .into_iter()
+                    .find(|candidate| candidate.name() == *role)
+                    .ok_or_else(bad)?;
+                Ok(Self::Reader {
+                    role,
+                    pid: number(text, pid)?,
+                    generation: number(text, generation)?,
+                    peer: number(text, peer)?,
+                })
+            }
+            [..] => Err(bad()),
+        }
     }
 }
 
@@ -234,13 +269,43 @@ mod tests {
 
     #[test]
     fn a_log_id_reads_back_from_its_text() {
-        let id = LogId {
-            role: Role::ExtensionHost,
-            pid: NonZeroU32::new(4321).unwrap(),
-            generation: NonZeroU32::new(2).unwrap(),
+        let n = |n: u32| NonZeroU32::new(n).unwrap();
+        for (id, text) in [
+            (LogId::Guardian, "guardian"),
+            (
+                LogId::Core {
+                    pid: n(4321),
+                    generation: n(2),
+                },
+                "core-4321-2",
+            ),
+            (
+                LogId::Reader {
+                    role: ReaderRole::Outpost,
+                    pid: n(812),
+                    generation: n(1),
+                    peer: n(3),
+                },
+                "outpost-812-1-3",
+            ),
+        ] {
+            assert_eq!(id.to_string(), text);
+            assert_eq!(text.parse::<LogId>(), Ok(id));
+        }
+    }
+
+    /// Two readers of one generation given one process id are two logs,
+    /// told apart by their peer generations.
+    #[test]
+    fn readers_with_one_pid_and_generation_have_two_names() {
+        let n = |n: u32| NonZeroU32::new(n).unwrap();
+        let reader = |peer| LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: n(812),
+            generation: n(1),
+            peer: n(peer),
         };
-        assert_eq!(id.to_string(), "extension_host-4321-2");
-        assert_eq!("extension_host-4321-2".parse::<LogId>(), Ok(id));
+        assert_ne!(reader(1).to_string(), reader(2).to_string());
     }
 
     #[test]
@@ -253,7 +318,10 @@ mod tests {
             "core-x-1",
             "core-+1-1",
             "core-1-+1",
-            "guardian-1-1",
+            "guardian-1",
+            "listener-1-1",
+            "outpost-1-1-0",
+            "synth_host-1-1-1",
         ] {
             assert!(text.parse::<LogId>().is_err(), "{text}");
         }

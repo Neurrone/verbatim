@@ -33,7 +33,7 @@
 use std::cell::RefCell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::thread::AccessError;
 
 use serde::Serialize;
@@ -578,8 +578,9 @@ impl Recorder {
         }
     }
 
-    /// Ends recording at a normal quit, with a `stopped` line.
-    pub fn quit(&self) {
+    /// Ends recording at a normal quit, with a `stopped` line; outside
+    /// this crate only [`quit`] calls it, on the installed recorder.
+    pub(crate) fn quit(&self) {
         if let Self::On(log) = self {
             log.stop(StopWhy::Quit);
         }
@@ -596,6 +597,49 @@ impl Recorder {
             },
         }
     }
+}
+
+/// The process's one recorder, set once by its start ([`install`]).
+static INSTALLED: OnceLock<Recorder> = OnceLock::new();
+
+/// The recorder of a process that installed none, which records nothing.
+static NOT_INSTALLED: Recorder = Recorder::Off;
+
+/// Installs `recorder` as the process's one recorder, which every writer
+/// reads through [`get`], so a library's call site records with no handle
+/// passed to it (section 3.10). The process's start installs it before any
+/// thread but its log writer and its segment thread.
+///
+/// # Errors
+///
+/// A recorder was installed before, a defect: the first stays, and
+/// `recorder` is given back.
+pub fn install(recorder: Recorder) -> Result<(), Recorder> {
+    INSTALLED.set(recorder)
+}
+
+/// The process's recorder: the one installed, or [`Recorder::Off`] in a
+/// process that installed none, which does not record, such as the old
+/// app's or a test's.
+#[must_use]
+pub fn get() -> &'static Recorder {
+    INSTALLED.get().unwrap_or(&NOT_INSTALLED)
+}
+
+/// The token a deliberate end hands `verbatim_process::log::finish`, made
+/// only by [`quit`] once the installed recorder has stopped with its
+/// `stopped` line, so that the line is written before the log's end
+/// (section 8.2).
+#[derive(Debug)]
+#[must_use]
+pub struct Quit(());
+
+/// Stops the installed recorder at a deliberate end, writing its `stopped`
+/// line, or nothing when the process does not record, and gives the token
+/// the log's end takes.
+pub fn quit() -> Quit {
+    get().quit();
+    Quit(())
 }
 
 impl Log {
@@ -859,7 +903,6 @@ fn unwritable(error: serde_json::Error) -> StopWhy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::Role;
 
     /// A sink that takes every line.
     struct Taking;
@@ -886,8 +929,7 @@ mod tests {
     fn log() -> Log {
         Log {
             serial: SERIALS.fetch_add(1, Ordering::Relaxed),
-            id: LogId {
-                role: Role::Core,
+            id: LogId::Core {
                 pid: NonZeroU32::MIN,
                 generation: NonZeroU32::MIN,
             },

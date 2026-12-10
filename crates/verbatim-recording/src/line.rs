@@ -31,7 +31,7 @@ use crate::utf16::Utf16;
 
 /// The format's version, which the header carries. A change to any line
 /// kind changes it and ships a one-way converter (section 6.4).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +50,21 @@ pub struct Header {
     /// The run's clock offset, in microseconds, from the performance
     /// counter's to the Unix epoch's (`verbatim_process::clock`).
     pub offset: u64,
+    /// Where the video starts: in a sealed recording of the `video` level,
+    /// the shared clock's reading at its first frame, so that a line at
+    /// time t is at t minus it in the video (section 7.5).
+    pub video: VideoStart,
+}
+
+/// Where a recording's video starts, as its header says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VideoStart {
+    /// No video start is known: a process's log, which is written before
+    /// any video is joined, or a sealed recording with no video.
+    None,
+    /// The video's first frame, in microseconds on the run's clock.
+    At(u64),
 }
 
 /// The profile Verbatim was built with.
@@ -140,12 +155,30 @@ pub enum Kind {
     Cut(Cut),
     /// The process's exit code, written by finalizing.
     End(End),
+    /// A key the keyboard hook received, with its decision and what the
+    /// decision read (section 3.4).
+    Key(KeyRecord),
+    /// An utterance's start, mark, end or cut, as the speech side reports
+    /// it (section 3.6).
+    Speech(Recorded),
+    /// The synthesizer link: a command as written, or an answer as read.
+    Synth(Synth),
+    /// The audio device: an open with its format, or a device event.
+    Device(Recorded),
+    /// An audio pass that wrote frames or found an underrun.
+    Pass(Pass),
+    /// The guardian's: a Core generation's start or end (section 6.2).
+    Generation(GenerationLine),
+    /// The guardian's: the exit code of a process it learnt of.
+    Exit(ExitLine),
 }
 
 /// A process's start.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProcessStart {
+    /// Its process id, which the guardian's log's name does not hold.
+    pub pid: NonZeroU32,
     /// Its image's path.
     pub image: Utf16,
     /// Its creation time, raw, as `GetProcessTimes` gives it of the
@@ -390,8 +423,9 @@ pub struct End {
     pub exit: Exit,
 }
 
-/// A process's exit code as finalizing learnt it: from `guardian.jsonl`,
-/// or not at all where the guardian ended before writing it (section 7.3).
+/// A process's exit code as finalizing learnt it: from the guardian's log
+/// or Core's, from the guardian's handle, or not at all where neither log
+/// holds it (section 7.3).
 /// Written as the number, or as `"unknown"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -442,6 +476,111 @@ impl Visitor<'_> for ExitVisitor {
     }
 }
 
+/// A key the keyboard hook received (section 3.4): its raw
+/// `KBDLLHOOKSTRUCT`, the key number it minted, its decision and the
+/// shared facts the decision read, written by Core's shell as it drains
+/// the hook's own ring.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyRecord {
+    /// The key number the hook minted.
+    pub seq: u64,
+    /// When it arrived at the hook, on the run's clock.
+    pub arrived: u64,
+    /// The virtual key.
+    pub vk: u32,
+    /// The scan code.
+    pub scan: u32,
+    /// The flags, the injected and lower-integrity bits among them.
+    pub flags: u32,
+    /// Windows' time for it, in milliseconds.
+    pub time: u32,
+    /// Its extra information.
+    pub extra: u64,
+    /// The hook's decision.
+    pub decision: Json,
+    /// The shared facts the decision read.
+    pub read: Json,
+}
+
+/// A record of the speech side or the audio device, as its own type
+/// writes it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recorded {
+    /// What happened, such as `start`, `mark`, `end`, `cut`, `open` or
+    /// `invalidated`.
+    pub what: String,
+    /// Its content.
+    pub item: Json,
+}
+
+/// The synthesizer link, recorded by Core's speech side (section 3.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Synth {
+    /// A command as it was written to the host's pipe.
+    Command(Json),
+    /// An answer as it was read: a chunk's length and hash, never its
+    /// audio; a mark; the end; a failure.
+    Answer(Json),
+}
+
+/// An audio pass that wrote frames or found an underrun (section 3.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pass {
+    /// The pass's number.
+    pub n: u64,
+    /// When it ran, on the run's clock.
+    pub at: u64,
+    /// The device's padding it read.
+    pub padding: u32,
+    /// The frames it wrote.
+    pub frames: u32,
+    /// A hash of the frames.
+    pub hash: u64,
+    /// Whether the padding read was 0 with sound waiting.
+    pub underrun: bool,
+    /// The inputs it decided on.
+    pub inputs: Json,
+}
+
+/// A Core generation's start or end, in the guardian's log.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GenerationLine {
+    /// A generation started.
+    Start {
+        /// Its number.
+        n: NonZeroU32,
+        /// Core's process id.
+        pid: NonZeroU32,
+        /// Core's creation time, raw.
+        created: u64,
+    },
+    /// A generation ended, and why.
+    End {
+        /// Its number.
+        n: NonZeroU32,
+        /// Why: a quit, a crash, a hang or a restart.
+        why: String,
+    },
+}
+
+/// The exit code of a process the guardian learnt of, keyed by its id and
+/// creation time, so that a reused id is never taken for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExitLine {
+    /// Its process id.
+    pub pid: NonZeroU32,
+    /// Its creation time, raw.
+    pub created: u64,
+    /// Its exit code, raw.
+    pub code: u32,
+}
+
 impl Kind {
     /// The kind's key in its line.
     #[must_use]
@@ -462,6 +601,13 @@ impl Kind {
             Self::Stopped(_) => "stopped",
             Self::Cut(_) => "cut",
             Self::End(_) => "end",
+            Self::Key(_) => "key",
+            Self::Speech(_) => "speech",
+            Self::Synth(_) => "synth",
+            Self::Device(_) => "device",
+            Self::Pass(_) => "pass",
+            Self::Generation(_) => "generation",
+            Self::Exit(_) => "exit",
         }
     }
 
@@ -490,6 +636,12 @@ impl Kind {
             Self::Stopped(content) => serde_json::to_string(content),
             Self::Cut(content) => serde_json::to_string(content),
             Self::End(content) => serde_json::to_string(content),
+            Self::Key(content) => serde_json::to_string(content),
+            Self::Speech(content) | Self::Device(content) => serde_json::to_string(content),
+            Self::Synth(content) => serde_json::to_string(content),
+            Self::Pass(content) => serde_json::to_string(content),
+            Self::Generation(content) => serde_json::to_string(content),
+            Self::Exit(content) => serde_json::to_string(content),
         }
     }
 }
@@ -624,6 +776,13 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "stopped" => Kind::Stopped(map.next_value()?),
         "cut" => Kind::Cut(map.next_value()?),
         "end" => Kind::End(map.next_value()?),
+        "key" => Kind::Key(map.next_value()?),
+        "speech" => Kind::Speech(map.next_value()?),
+        "synth" => Kind::Synth(map.next_value()?),
+        "device" => Kind::Device(map.next_value()?),
+        "pass" => Kind::Pass(map.next_value()?),
+        "generation" => Kind::Generation(map.next_value()?),
+        "exit" => Kind::Exit(map.next_value()?),
         unknown => {
             return Err(de::Error::custom(format!(
                 "{unknown:?} is no line kind of format version {VERSION}"
@@ -635,7 +794,7 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::{Dir, PipeId, Role};
+    use crate::ids::{Dir, PipeId, ReaderRole};
 
     fn core() -> LogId {
         "core-100-1".parse().unwrap()
@@ -687,10 +846,11 @@ mod tests {
     fn every_kind_reads_back_as_written() {
         let pipe = PipePlace {
             pipe: PipeId {
-                child: LogId {
-                    role: Role::Outpost,
+                child: LogId::Reader {
+                    role: ReaderRole::Outpost,
                     pid: NonZeroU32::new(7).unwrap(),
                     generation: NonZeroU32::new(1).unwrap(),
+                    peer: NonZeroU32::new(2).unwrap(),
                 },
                 dir: Dir::ToChild,
             },
@@ -698,6 +858,7 @@ mod tests {
         };
         let kinds = vec![
             Kind::Process(ProcessStart {
+                pid: NonZeroU32::new(812).unwrap(),
                 image: Utf16::from(r"C:\v\core.exe"),
                 created: 133_800_000_000_000_000,
             }),
@@ -760,6 +921,50 @@ mod tests {
             }),
             Kind::End(End {
                 exit: Exit::Unknown,
+            }),
+            Kind::Key(KeyRecord {
+                seq: 4,
+                arrived: 10,
+                vk: 0x41,
+                scan: 30,
+                flags: 0x10,
+                time: 99,
+                extra: 0,
+                decision: json(&serde_json::json!("pass")),
+                read: json(&serde_json::json!({"composing": false})),
+            }),
+            Kind::Speech(Recorded {
+                what: "start".to_owned(),
+                item: json(&serde_json::json!({"utterance": 3})),
+            }),
+            Kind::Device(Recorded {
+                what: "open".to_owned(),
+                item: json(&serde_json::json!({"rate": 48000})),
+            }),
+            Kind::Synth(Synth::Command(json(&serde_json::json!({"say": "a"})))),
+            Kind::Synth(Synth::Answer(json(&serde_json::json!({"samples": 480})))),
+            Kind::Pass(Pass {
+                n: 7,
+                at: 11,
+                padding: 0,
+                frames: 480,
+                hash: 0xABCD,
+                underrun: true,
+                inputs: json(&serde_json::json!([])),
+            }),
+            Kind::Generation(GenerationLine::Start {
+                n: NonZeroU32::new(1).unwrap(),
+                pid: NonZeroU32::new(812).unwrap(),
+                created: 5,
+            }),
+            Kind::Generation(GenerationLine::End {
+                n: NonZeroU32::new(1).unwrap(),
+                why: "quit".to_owned(),
+            }),
+            Kind::Exit(ExitLine {
+                pid: NonZeroU32::new(812).unwrap(),
+                created: 5,
+                code: 0,
             }),
         ];
         for kind in kinds {

@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::finalize::{Finalized, finalize};
-use crate::ids::{Dir, LogId, PipeId, PipePlace, Role, ThreadNo};
+use crate::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use crate::line::{
     Answer, Apartment, Backtrace, Call, Clock, Cut, End, Exit, Gap, Header, Json, Kind, Line,
     Origin, ProcessStart, Profile, Receive, Release, Sent, StopWhy, Stopped, Take, ThreadRole,
-    ThreadStart, VERSION, Windows, header_text,
+    ThreadStart, VERSION, VideoStart, Windows, header_text,
 };
 use crate::load::{Ending, Folder, LoadError, Log, load_folder, load_log, load_sealed};
 use crate::raw::Raw;
@@ -77,14 +77,23 @@ fn header() -> Header {
         },
         frequency: NonZeroU64::new(10_000_000).unwrap(),
         offset: 1_000,
+        video: VideoStart::None,
     }
 }
 
-fn id(role: Role, pid: u32) -> LogId {
-    LogId {
-        role,
+fn core_id(pid: u32) -> LogId {
+    LogId::Core {
         pid: NonZeroU32::new(pid).unwrap(),
         generation: NonZeroU32::MIN,
+    }
+}
+
+fn outpost_id(pid: u32) -> LogId {
+    LogId::Reader {
+        role: ReaderRole::Outpost,
+        pid: NonZeroU32::new(pid).unwrap(),
+        generation: NonZeroU32::MIN,
+        peer: NonZeroU32::MIN,
     }
 }
 
@@ -98,6 +107,7 @@ fn main_thread() -> ThreadStart {
 
 fn process_start() -> ProcessStart {
     ProcessStart {
+        pid: NonZeroU32::MIN,
         image: Utf16::from("core.exe"),
         created: 1,
     }
@@ -172,8 +182,8 @@ fn json(item: &serde_json::Value) -> Json {
 
 #[test]
 fn a_recorded_process_reads_back_whole_and_in_order() {
-    let core = id(Role::Core, 10);
-    let outpost = id(Role::Outpost, 20);
+    let core = core_id(10);
+    let outpost = outpost_id(20);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, Vec::new(), 100);
@@ -283,7 +293,7 @@ fn a_recorder_that_is_off_writes_nothing_and_stamps_off() {
 
 #[test]
 fn a_lost_line_is_counted_in_a_gap_and_its_take_is_accepted() {
-    let core = id(Role::Core, 11);
+    let core = core_id(11);
     // The send is lost; the gap and the take are written.
     let Recorded {
         recorder, bytes, ..
@@ -300,7 +310,7 @@ fn a_lost_line_is_counted_in_a_gap_and_its_take_is_accepted() {
 
 #[test]
 fn a_lost_thread_line_leaves_the_thread_loadable_after_its_gap() {
-    let core = id(Role::Core, 40);
+    let core = core_id(40);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, opened(vec![Appended::Lost]), 0);
@@ -331,7 +341,7 @@ fn a_lost_thread_line_leaves_the_thread_loadable_after_its_gap() {
 
 #[test]
 fn an_answer_to_a_lost_call_is_accepted_after_its_gap() {
-    let core = id(Role::Core, 41);
+    let core = core_id(41);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, opened(vec![Appended::Lost]), 0);
@@ -352,7 +362,7 @@ fn an_answer_to_a_lost_call_is_accepted_after_its_gap() {
 
 #[test]
 fn a_lost_gap_line_counts_the_line_after_it_lost_without_offering_it() {
-    let core = id(Role::Core, 42);
+    let core = core_id(42);
     // The send is lost, then the gap before the clock read.
     let Recorded {
         recorder,
@@ -385,7 +395,7 @@ fn a_lost_gap_line_counts_the_line_after_it_lost_without_offering_it() {
 
 #[test]
 fn a_gap_written_by_a_new_thread_comes_before_its_thread_line() {
-    let core = id(Role::Core, 43);
+    let core = core_id(43);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, opened(vec![Appended::Lost]), 0);
@@ -410,7 +420,7 @@ fn a_gap_written_by_a_new_thread_comes_before_its_thread_line() {
 
 #[test]
 fn a_sink_that_fails_stops_recording_with_a_stopped_line() {
-    let core = id(Role::Core, 13);
+    let core = core_id(13);
     let Recorded {
         recorder, bytes, ..
     } = recorder(
@@ -438,7 +448,7 @@ fn a_sink_that_fails_stops_recording_with_a_stopped_line() {
 
 #[test]
 fn a_failure_while_numbering_a_thread_is_stopped_under_its_number() {
-    let core = id(Role::Core, 44);
+    let core = core_id(44);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, opened(vec![Appended::Failed("gone".to_owned())]), 0);
@@ -459,7 +469,7 @@ fn a_failure_while_numbering_a_thread_is_stopped_under_its_number() {
 
 #[test]
 fn an_item_that_cannot_be_written_stops_recording_with_a_stopped_line() {
-    let core = id(Role::Core, 45);
+    let core = core_id(45);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, Vec::new(), 0);
@@ -474,7 +484,7 @@ fn an_item_that_cannot_be_written_stops_recording_with_a_stopped_line() {
 
 #[test]
 fn a_panic_while_the_lock_is_held_writes_nothing_and_waits_for_nothing() {
-    let core = id(Role::Core, 46);
+    let core = core_id(46);
     let slot: Arc<Mutex<Option<Recorder>>> = Arc::new(Mutex::new(None));
     let inner = Arc::clone(&slot);
     // The clock's line is offered with the lock held, and the sink then
@@ -495,7 +505,7 @@ fn a_panic_while_the_lock_is_held_writes_nothing_and_waits_for_nothing() {
 
 #[test]
 fn a_panic_after_a_panic_inside_an_append_is_written_through_the_poisoned_lock() {
-    let core = id(Role::Core, 47);
+    let core = core_id(47);
     let mut script = opened(Vec::new());
     script.push(Step::Then(Box::new(|| panic!("the sink panicked"))));
     let Recorded {
@@ -520,7 +530,7 @@ fn a_line_written_while_a_thread_ends_is_counted_lost() {
     thread_local! {
         static AT_EXIT: RefCell<Option<AtExit>> = const { RefCell::new(None) };
     }
-    let core = id(Role::Core, 48);
+    let core = core_id(48);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, Vec::new(), 0);
@@ -552,7 +562,7 @@ fn a_line_written_while_a_thread_ends_is_counted_lost() {
 
 #[test]
 fn a_thread_that_records_unnamed_gets_its_line_first() {
-    let core = id(Role::Core, 14);
+    let core = core_id(14);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, Vec::new(), 0);
@@ -656,7 +666,7 @@ fn opened_with(log: LogId, rest: Vec<Line>) -> Vec<Line> {
 
 #[test]
 fn a_take_of_a_stamp_no_line_holds_is_refused() {
-    let core = id(Role::Core, 12);
+    let core = core_id(12);
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, Vec::new(), 0);
@@ -680,7 +690,7 @@ fn a_take_of_a_stamp_no_line_holds_is_refused() {
 
 #[test]
 fn an_answer_to_no_call_and_an_object_never_given_are_refused() {
-    let core = id(Role::Core, 15);
+    let core = core_id(15);
     let answered = opened_with(
         core,
         vec![line(
@@ -725,7 +735,7 @@ fn an_answer_to_no_call_and_an_object_never_given_are_refused() {
 
 #[test]
 fn the_loader_refuses_threads_out_of_their_order() {
-    let core = id(Role::Core, 50);
+    let core = core_id(50);
     let skipped = opened_with(core, vec![thread_line(core, 3)]);
     assert!(refused(core, &skipped).contains("thread 3 is numbered where thread 2 is next"));
 
@@ -746,8 +756,8 @@ fn the_loader_refuses_threads_out_of_their_order() {
 
 #[test]
 fn the_loader_refuses_lines_out_of_their_place() {
-    let core = id(Role::Core, 51);
-    let other = id(Role::Outpost, 52);
+    let core = core_id(51);
+    let other = outpost_id(52);
     let mut foreign = opening(core);
     foreign.push(clock_line(other, 1));
     assert!(refused(core, &foreign).contains("a line of outpost-52-1"));
@@ -816,7 +826,7 @@ fn the_loader_refuses_lines_out_of_their_place() {
 
 #[test]
 fn the_loader_refuses_segments_out_of_their_order_and_other_versions() {
-    let core = id(Role::Core, 53);
+    let core = core_id(53);
     let text = log_text(&opening(core));
     let third = NonZeroU32::new(3).unwrap();
     assert!(matches!(
@@ -831,13 +841,13 @@ fn the_loader_refuses_segments_out_of_their_order_and_other_versions() {
     let text = log_text_with(&later, &opening(core));
     assert!(matches!(
         load_log(core, &[(NonZeroU32::MIN, text.as_bytes())]),
-        Err(LoadError::Header { why }) if why.contains("its version is 2")
+        Err(LoadError::Header { why }) if why.contains("its version is 3")
     ));
 }
 
 #[test]
 fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
-    let core = id(Role::Core, 16);
+    let core = core_id(16);
     let whole = log_text(&opening(core));
     let mut last = whole.clone().into_bytes();
     last.extend_from_slice(b"{\"p\":\"core-16-1\",\"th\":1");
@@ -899,7 +909,7 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
 #[test]
 fn finalizing_cuts_a_torn_line_deletes_unwritten_segments_and_runs_twice() {
     let folder = verbatim_test_temp::TempFolder::new("recording-finalize");
-    let core = id(Role::Core, 17);
+    let core = core_id(17);
     let mut first = log_text(&opening(core)).into_bytes();
     first.extend_from_slice(&[0; 16]);
     let mut second = clock_line(core, 1).text().unwrap().into_bytes();
@@ -956,7 +966,7 @@ fn finalizing_cuts_a_torn_line_deletes_unwritten_segments_and_runs_twice() {
 #[test]
 fn finalizing_writes_an_unknown_exit() {
     let folder = verbatim_test_temp::TempFolder::new("recording-unknown");
-    let core = id(Role::Core, 18);
+    let core = core_id(18);
     std::fs::write(
         folder.path().join("core-18-1-1.jsonl"),
         log_text(&opening(core)),
@@ -1004,8 +1014,8 @@ fn a_folder_entry_that_is_no_part_of_a_recording_is_refused() {
 /// Core's and an outpost's logs, where the outpost receives Core's message
 /// at an earlier time than Core sent it, and answers.
 fn exchange_lines(core_send_t: u64, outpost_receive_t: u64) -> (Vec<Line>, Vec<Line>) {
-    let core = id(Role::Core, 30);
-    let outpost = id(Role::Outpost, 31);
+    let core = core_id(30);
+    let outpost = outpost_id(31);
     let mut core_lines = opening(core);
     core_lines.extend([
         line(
@@ -1059,14 +1069,14 @@ fn folder_of(logs: &[(LogId, &[Line])]) -> Folder {
 fn exchange(core_send_t: u64, outpost_receive_t: u64) -> Folder {
     let (core_lines, outpost_lines) = exchange_lines(core_send_t, outpost_receive_t);
     folder_of(&[
-        (id(Role::Core, 30), &core_lines),
-        (id(Role::Outpost, 31), &outpost_lines),
+        (core_id(30), &core_lines),
+        (outpost_id(31), &outpost_lines),
     ])
 }
 
 #[test]
 fn sealing_orders_by_the_pipes_before_the_clock() {
-    let sealed = seal(&exchange(100, 90)).unwrap();
+    let sealed = seal(&exchange(100, 90), VideoStart::None).unwrap();
     let order: Vec<(String, &str)> = sealed
         .text
         .lines()
@@ -1082,11 +1092,11 @@ fn sealing_orders_by_the_pipes_before_the_clock() {
         [
             ("core-30-1", "process"),
             ("core-30-1", "thread"),
-            ("outpost-31-1", "process"),
-            ("outpost-31-1", "thread"),
+            ("outpost-31-1-1", "process"),
+            ("outpost-31-1-1", "thread"),
             ("core-30-1", "send"),
-            ("outpost-31-1", "receive"),
-            ("outpost-31-1", "send"),
+            ("outpost-31-1-1", "receive"),
+            ("outpost-31-1-1", "send"),
             ("core-30-1", "receive"),
         ]
     );
@@ -1107,9 +1117,9 @@ fn sealing_refuses_a_message_received_but_never_sent() {
         .lines
         .retain(|line| !matches!(line.line.kind, Kind::Send(_)));
     assert!(
-        matches!(seal(&folder), Err(SealError::Unsent { .. })),
+        matches!(seal(&folder, VideoStart::None), Err(SealError::Unsent { .. })),
         "{:?}",
-        seal(&folder)
+        seal(&folder, VideoStart::None)
     );
 }
 
@@ -1118,7 +1128,7 @@ fn sealing_accepts_a_message_whose_sender_stopped_for_a_failure() {
     let (mut core_lines, outpost_lines) = exchange_lines(100, 90);
     // Core stopped recording before its send, and sent the message on.
     core_lines[2] = line(
-        id(Role::Core, 30),
+        core_id(30),
         1,
         100,
         Kind::Stopped(Stopped {
@@ -1127,29 +1137,29 @@ fn sealing_accepts_a_message_whose_sender_stopped_for_a_failure() {
     );
     core_lines.truncate(3);
     let folder = folder_of(&[
-        (id(Role::Core, 30), &core_lines),
-        (id(Role::Outpost, 31), &outpost_lines),
+        (core_id(30), &core_lines),
+        (outpost_id(31), &outpost_lines),
     ]);
-    seal(&folder).unwrap();
+    seal(&folder, VideoStart::None).unwrap();
 
     // A sender that quit sent nothing after its `stopped` line.
     core_lines[2] = line(
-        id(Role::Core, 30),
+        core_id(30),
         1,
         100,
         Kind::Stopped(Stopped { why: StopWhy::Quit }),
     );
     let folder = folder_of(&[
-        (id(Role::Core, 30), &core_lines),
-        (id(Role::Outpost, 31), &outpost_lines),
+        (core_id(30), &core_lines),
+        (outpost_id(31), &outpost_lines),
     ]);
-    assert!(matches!(seal(&folder), Err(SealError::Unsent { .. })));
+    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::Unsent { .. })));
 }
 
 #[test]
 fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
-    let core = id(Role::Core, 30);
-    let outpost = id(Role::Outpost, 31);
+    let core = core_id(30);
+    let outpost = outpost_id(31);
     let (core_lines, outpost_lines) = exchange_lines(100, 90);
 
     // Two sends at one place.
@@ -1161,7 +1171,7 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         Kind::Send(Sent::Pipe(pipe(outpost, Dir::ToChild, 1))),
     ));
     let folder = folder_of(&[(core, &twice), (outpost, &outpost_lines)]);
-    assert!(matches!(seal(&folder), Err(SealError::SentTwice(_))));
+    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::SentTwice(_))));
 
     // Two receives at one place.
     let mut twice = outpost_lines.clone();
@@ -1175,10 +1185,10 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         }),
     ));
     let folder = folder_of(&[(core, &core_lines), (outpost, &twice)]);
-    assert!(matches!(seal(&folder), Err(SealError::ReceivedTwice(_))));
+    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::ReceivedTwice(_))));
 
     // A send on the outpost's pipe written by another outpost.
-    let stranger = id(Role::Outpost, 32);
+    let stranger = outpost_id(32);
     let mut wrong = opening(stranger);
     wrong.push(line(
         stranger,
@@ -1191,14 +1201,14 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         (outpost, &outpost_lines),
         (stranger, &wrong),
     ]);
-    assert!(matches!(seal(&folder), Err(SealError::WrongEnd { .. })));
+    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::WrongEnd { .. })));
 
     // Core receives the answer before it sends the question.
     let mut early = opening(core);
     early.push(core_lines[3].clone());
     early.push(core_lines[2].clone());
     let folder = folder_of(&[(core, &early), (outpost, &outpost_lines)]);
-    assert!(matches!(seal(&folder), Err(SealError::Cycle)));
+    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::Cycle)));
 
     // A log made under another header.
     let mut other = header();
@@ -1210,10 +1220,10 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
             load_log(outpost, &[(NonZeroU32::MIN, text.as_bytes())]).unwrap(),
         ],
     };
-    assert!(matches!(seal(&folder), Err(SealError::Headers(log)) if log == outpost));
+    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::Headers(log)) if log == outpost));
 
     assert!(matches!(
-        seal(&Folder { logs: Vec::new() }),
+        seal(&Folder { logs: Vec::new() }, VideoStart::None),
         Err(SealError::Empty)
     ));
 }
@@ -1222,15 +1232,15 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
 fn a_finalized_folder_is_sealed_and_its_segments_deleted() {
     let folder = verbatim_test_temp::TempFolder::new("recording-seal-folder");
     let (core_lines, outpost_lines) = exchange_lines(100, 90);
-    let core = id(Role::Core, 30);
-    let outpost = id(Role::Outpost, 31);
+    let core = core_id(30);
+    let outpost = outpost_id(31);
     std::fs::write(
         folder.path().join("core-30-1-1.jsonl"),
         log_text(&core_lines),
     )
     .unwrap();
     std::fs::write(
-        folder.path().join("outpost-31-1-1.jsonl"),
+        folder.path().join("outpost-31-1-1-1.jsonl"),
         log_text(&outpost_lines),
     )
     .unwrap();
@@ -1245,11 +1255,11 @@ fn a_finalized_folder_is_sealed_and_its_segments_deleted() {
     assert!(!folder.path().join("recording.jsonl").exists());
 
     finalize(folder.path(), outpost, Exit::Code(0), 300).unwrap();
-    let expected = seal(&load_folder(folder.path()).unwrap()).unwrap().text;
+    let expected = seal(&load_folder(folder.path()).unwrap(), VideoStart::None).unwrap().text;
     let sealed = seal_folder(folder.path()).unwrap();
     assert_eq!(std::fs::read_to_string(&sealed).unwrap(), expected);
     assert!(!folder.path().join("core-30-1-1.jsonl").exists());
-    assert!(!folder.path().join("outpost-31-1-1.jsonl").exists());
+    assert!(!folder.path().join("outpost-31-1-1-1.jsonl").exists());
 
     // A segment a run that ended mid-way left behind is deleted, and the
     // sealed file kept.

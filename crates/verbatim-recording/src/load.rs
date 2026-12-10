@@ -33,7 +33,7 @@ use std::fs;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 
-use crate::ids::{LogId, ObjectId, Role, ThreadNo};
+use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{Exit, Header, HeaderLine, Kind, Line, Origin, Sent, Take, VERSION};
 use crate::raw::Raw;
 
@@ -77,7 +77,8 @@ pub enum Ending {
 }
 
 /// A segment file's name parsed: its log and its place among the log's
-/// segments, `<role>-<pid>-<generation>-<segment>.jsonl` (section 6.1).
+/// segments, `<log>-<segment>.jsonl`, the log named as [`LogId`] writes it
+/// (section 6.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SegmentName {
     /// Its log.
@@ -109,13 +110,12 @@ impl SegmentName {
 }
 
 /// The files of a recording's folder that are not segments, by name: the
-/// runner's markers, the guardian's and the recording process's records,
-/// the sealed recording and the file it is written under until it is
-/// whole, and the video level's files (section 6.1). The sound files are
-/// named by [`is_other_entry`].
-pub const OTHER_ENTRIES: [&str; 12] = [
+/// runner's markers, the recording process's record, the sealed recording
+/// and the file it is written under until it is whole, and the video
+/// level's files (section 6.1). The sound files are named by
+/// [`is_other_entry`].
+pub const OTHER_ENTRIES: [&str; 11] = [
     "markers.jsonl",
-    "guardian.jsonl",
     "recorder.jsonl",
     "recorder.jsonl.part",
     "recording.jsonl",
@@ -139,7 +139,7 @@ pub fn is_other_entry(name: &str) -> bool {
     name.strip_prefix("speech-")
         .and_then(|rest| rest.strip_suffix(".wav"))
         .and_then(|log| log.parse::<LogId>().ok())
-        .is_some_and(|log| log.role == Role::Core)
+        .is_some_and(|log| matches!(log, LogId::Core { .. }))
 }
 
 /// Why a recording could not be loaded.
@@ -539,27 +539,8 @@ fn check(
         let thread = match line.th {
             Origin::Thread(thread) => thread,
             Origin::Finalizer => {
-                match &line.kind {
-                    Kind::Cut(_) => {}
-                    Kind::End(end) => ended = Some(end.exit),
-                    Kind::Process(_)
-                    | Kind::Thread(_)
-                    | Kind::Call(_)
-                    | Kind::Answer(_)
-                    | Kind::Release(_)
-                    | Kind::Callback(_)
-                    | Kind::Send(_)
-                    | Kind::Take(_)
-                    | Kind::Receive(_)
-                    | Kind::Clock(_)
-                    | Kind::Panic(_)
-                    | Kind::Gap(_)
-                    | Kind::Stopped(_) => {
-                        return Err(rule(format!(
-                            "the finalizing wrote a {} line, which only a process writes",
-                            line.kind.name()
-                        )));
-                    }
+                if let Some(exit) = finalizer_line(&line.kind).map_err(rule)? {
+                    ended = Some(exit);
                 }
                 numbered.push(Numbered { n, line });
                 continue;
@@ -650,7 +631,21 @@ fn check(
             Kind::Send(Sent::Pipe(_))
             | Kind::Take(Take::Key { .. } | Take::Pass { .. } | Take::Off { .. })
             | Kind::Clock(_)
-            | Kind::Panic(_) => {
+            | Kind::Panic(_)
+            | Kind::Key(_)
+            | Kind::Speech(_)
+            | Kind::Synth(_)
+            | Kind::Device(_)
+            | Kind::Pass(_) => {
+                threads.writer(thread, gapped).map_err(rule)?;
+            }
+            Kind::Generation(_) | Kind::Exit(_) => {
+                if id != LogId::Guardian {
+                    return Err(rule(format!(
+                        "a {} line, which only the guardian writes",
+                        line.kind.name()
+                    )));
+                }
                 threads.writer(thread, gapped).map_err(rule)?;
             }
             Kind::Process(_) | Kind::Cut(_) | Kind::End(_) => {
@@ -672,6 +667,38 @@ fn check(
         lines: numbered,
         ending,
     })
+}
+
+/// A line the finalizing wrote: `cut`, or `end` with its exit; any other
+/// kind is refused, since only a process writes it.
+fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
+    match kind {
+        Kind::Cut(_) => Ok(None),
+        Kind::End(end) => Ok(Some(end.exit)),
+        Kind::Process(_)
+        | Kind::Thread(_)
+        | Kind::Call(_)
+        | Kind::Answer(_)
+        | Kind::Release(_)
+        | Kind::Callback(_)
+        | Kind::Send(_)
+        | Kind::Take(_)
+        | Kind::Receive(_)
+        | Kind::Clock(_)
+        | Kind::Panic(_)
+        | Kind::Gap(_)
+        | Kind::Stopped(_)
+        | Kind::Key(_)
+        | Kind::Speech(_)
+        | Kind::Synth(_)
+        | Kind::Device(_)
+        | Kind::Pass(_)
+        | Kind::Generation(_)
+        | Kind::Exit(_) => Err(format!(
+            "the finalizing wrote a {} line, which only a process writes",
+            kind.name()
+        )),
+    }
 }
 
 /// Refuses an object in `args` that no earlier answer or callback gave,

@@ -4,8 +4,8 @@
 //! and their format ([`line`], [`raw`], [`ids`], [`utf16`]), the stamps
 //! hand-offs carry and the recorder neutral code appends through
 //! ([`recorder`]), the loader ([`load`]), finalizing a log once its process
-//! ended ([`finalize`]) and sealing a recording's logs into one file
-//! ([`seal`]).
+//! ended ([`finalize`]), sealing a recording's logs into one file
+//! ([`seal`]), and the video's own file ([`video`]).
 //!
 //! It is platform-neutral and of original code: the memory-mapped
 //! segments a process's log is written into are a [`recorder::Sink`] of
@@ -39,6 +39,7 @@ pub mod raw;
 pub mod recorder;
 pub mod seal;
 pub mod utf16;
+pub mod video;
 
 #[cfg(test)]
 mod tests;
