@@ -154,9 +154,24 @@ impl Run {
     /// How an earlier step holds for a later one: what is not there does not,
     /// and `None` when nothing is known, since it was refused, failed or was
     /// skipped.
-    pub(crate) fn holds(&self, on: StepPlace) -> Option<bool> {
-        let (outcome, found) = self.answered.get(usize::from(on.0))?;
-        holds(outcome, found.holds)
+    ///
+    /// # Errors
+    ///
+    /// [`Unreached`] for a place no step has answered.
+    pub(crate) fn holds(&self, on: StepPlace) -> Result<Option<bool>, Unreached> {
+        let (outcome, found) = self.answered(on)?;
+        Ok(holds(outcome, found.holds))
+    }
+
+    /// The outcome at an earlier step's place. The batch's parse names
+    /// only earlier places, so a place no step has answered is a defect,
+    /// logged here.
+    fn answered(&self, on: StepPlace) -> Result<&(StepOutcome, Found), Unreached> {
+        self.answered.get(usize::from(on.0)).ok_or_else(|| {
+            tracing::error!(target: verbatim_model::DEFECT_TARGET, place = on.0,
+                "a step named a place no step has answered");
+            Unreached
+        })
     }
 
     /// The place of its next step.
@@ -218,11 +233,21 @@ impl Run {
     }
 
     /// What the step at `of` found, `None` unless it was done.
-    pub(crate) fn found(&self, of: StepPlace) -> Option<&Found> {
-        match self.answered.get(usize::from(of.0))? {
+    ///
+    /// # Errors
+    ///
+    /// [`Unreached`] for a place no step has answered.
+    pub(crate) fn found(&self, of: StepPlace) -> Result<Option<&Found>, Unreached> {
+        Ok(match self.answered(of)? {
             (StepOutcome::Done(_), found) => Some(found),
-            _ => None,
-        }
+            (
+                StepOutcome::Refused(_)
+                | StepOutcome::NotThere(_)
+                | StepOutcome::Failed(_)
+                | StepOutcome::Skipped,
+                _,
+            ) => None,
+        })
     }
 
     /// Takes the objects kept for it that no outcome names, for the worker
@@ -273,6 +298,10 @@ const fn holds(outcome: &StepOutcome, found: bool) -> Option<bool> {
 pub(crate) fn lets_run(holds: Option<bool>, negated: bool) -> bool {
     holds.is_some_and(|holds| holds != negated)
 }
+
+/// A step's place that no outcome is at, which only a defect names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Unreached;
 
 #[cfg(test)]
 mod tests {

@@ -20,6 +20,15 @@ use crate::{KeySeq, NodeId, TraceId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Pid(pub u32);
 
+impl Pid {
+    /// The process an id Windows or UI Automation gave names, `None` for
+    /// 0, which names none.
+    #[must_use]
+    pub const fn known(id: u32) -> Option<Self> {
+        if id == 0 { None } else { Some(Self(id)) }
+    }
+}
+
 impl std::fmt::Display for Pid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.0)

@@ -267,7 +267,8 @@ pub fn uia_heard<P: Platform>(
     let nearest = Nearest::of(nearest, window);
     // A process that cannot be read is none: the event is not heard.
     let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
-        Ok(Value::I4(pid)) => u32::try_from(pid).ok().map(Pid),
+        // A process id of 0, or below, names no process.
+        Ok(Value::I4(pid)) => u32::try_from(pid).ok().and_then(Pid::known),
         Ok(
             Value::Absent
             | Value::Bool(_)

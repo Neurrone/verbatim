@@ -333,6 +333,12 @@ type Answered<T> = Result<T, Unanswered>;
 /// another reader.
 const GONE: Unanswered = Unanswered::NotThere(Missing::Id);
 
+impl From<crate::run::Unreached> for Unanswered {
+    fn from(_: crate::run::Unreached) -> Self {
+        Self::Failed(Failure::Defect)
+    }
+}
+
 /// What a step that named a held id answers when the id names nothing of
 /// the kind it asked: gone once released, and a defect, logged where it
 /// was found, when it names another kind.
@@ -536,9 +542,9 @@ impl<P: Platform> Segment<'_, P> {
     fn runs(&mut self, platform: &mut P, op: &Op) -> Answered<bool> {
         let (holds, negated) = match op.when() {
             When::Always => return Ok(true),
-            When::Step(when) => (self.run.holds(when.test.on), when.negated),
+            When::Step(when) => (self.run.holds(when.test.on)?, when.negated),
             When::Text(when) => match &when.test {
-                Holds::Step(test) => (self.run.holds(test.on), when.negated),
+                Holds::Step(test) => (self.run.holds(test.on)?, when.negated),
                 Holds::NotAfter { point, than } => {
                     // Only a text step takes this test, and each names its text.
                     let Some(subject) = op.subject() else {
@@ -813,7 +819,7 @@ impl<P: Platform> Segment<'_, P> {
     /// What an earlier step found.
     fn earlier(&self, of: StepPlace) -> Answered<&Found> {
         self.run
-            .found(of)
+            .found(of)?
             .ok_or(Unanswered::NotThere(Missing::Object))
     }
 

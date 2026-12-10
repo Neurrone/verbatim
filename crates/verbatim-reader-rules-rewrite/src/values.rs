@@ -543,7 +543,8 @@ impl<P: Platform> Uia<'_, P> {
             UiaConversion::Window => self.own_window()?.map(PropertyValue::Window),
             UiaConversion::Process => self
                 .count(first)?
-                .map(|pid| PropertyValue::Process(Pid(pid))),
+                .and_then(Pid::known)
+                .map(PropertyValue::Process),
             // Read above, before the cached ids.
             UiaConversion::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
             UiaConversion::Number => match self.cached(first)? {
