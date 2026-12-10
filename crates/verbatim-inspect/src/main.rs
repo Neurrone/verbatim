@@ -265,12 +265,12 @@ fn summarize_event(event: &NormalizedEvent) -> String {
 }
 
 fn summarize_node(node: &NodeSnapshot) -> String {
-    summary(&Ok(Some(node.role)), &Ok(node.name.clone()))
+    summary(Ok(Some(node.role)), &Ok(node.name.clone()))
 }
 
 /// A node's role and name, each as read: none, or a failed read with why,
 /// shown apart from each other (Dickson, 2026-12-10).
-fn summary(role: &FieldRead<Role>, name: &FieldRead<String>) -> String {
+fn summary(role: FieldRead<Role>, name: &FieldRead<String>) -> String {
     let role = match role {
         Ok(Some(role)) => format!("{role:?}"),
         Ok(None) => "(no role)".to_owned(),
@@ -436,7 +436,7 @@ fn print_tree_node(node: &DumpedNode, depth: usize, locations: bool) {
     println!(
         "{}{}{place}",
         "  ".repeat(depth),
-        summary(&node.role, &node.name)
+        summary(node.role, &node.name)
     );
     for child in &node.children {
         print_tree_node(child, depth.saturating_add(1), locations);
@@ -515,13 +515,13 @@ mod tests {
     #[test]
     fn a_failed_read_prints_apart_from_an_empty_one() {
         use verbatim_model::peer::AppFailure;
-        assert_eq!(summary(&Ok(None), &Ok(None)), "(no role) (no name)");
+        assert_eq!(summary(Ok(None), &Ok(None)), "(no role) (no name)");
         assert_eq!(
-            summary(&Err(AppFailure::TimedOut), &Err(AppFailure::Unreadable)),
+            summary(Err(AppFailure::TimedOut), &Err(AppFailure::Unreadable)),
             "(role unread: TimedOut) (name unread: Unreadable)"
         );
         assert_eq!(
-            summary(&Ok(Some(Role::Button)), &Ok(Some("OK".into()))),
+            summary(Ok(Some(Role::Button)), &Ok(Some("OK".into()))),
             "Button OK"
         );
     }

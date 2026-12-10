@@ -84,8 +84,8 @@ pub struct DumpedNode {
 impl DumpedNode {
     /// Its role's read.
     #[must_use]
-    pub const fn role(&self) -> Result<Option<Role>, AppFailure> {
-        self.role
+    pub const fn role(&self) -> &Result<Option<Role>, AppFailure> {
+        &self.role
     }
 
     /// Its name's read.
@@ -102,8 +102,8 @@ impl DumpedNode {
 
     /// Its states' read.
     #[must_use]
-    pub const fn states(&self) -> Result<Option<StateSet>, AppFailure> {
-        self.states
+    pub const fn states(&self) -> &Result<Option<StateSet>, AppFailure> {
+        &self.states
     }
 
     /// Its other facts.

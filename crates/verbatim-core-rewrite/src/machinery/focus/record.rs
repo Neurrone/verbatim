@@ -207,8 +207,8 @@ impl ReportedLine {
 impl ReportedEntry {
     /// Its role's read.
     #[must_use]
-    pub const fn role(&self) -> Result<Option<Role>, AppFailure> {
-        self.role
+    pub const fn role(&self) -> &Result<Option<Role>, AppFailure> {
+        &self.role
     }
 
     /// Its name's read.
@@ -225,8 +225,8 @@ impl ReportedEntry {
 
     /// Its states' read.
     #[must_use]
-    pub const fn states(&self) -> Result<Option<verbatim_model::StateSet>, AppFailure> {
-        self.states
+    pub const fn states(&self) -> &Result<Option<verbatim_model::StateSet>, AppFailure> {
+        &self.states
     }
 
     /// Its window.

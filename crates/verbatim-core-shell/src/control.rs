@@ -147,10 +147,10 @@ fn dump_failure(failed: &DumpFailed) -> String {
 
 fn node_reply(node: &DumpedNode) -> protocol::DumpedNode {
     protocol::DumpedNode {
-        role: node.role(),
+        role: *node.role(),
         name: node.name().clone(),
         value: node.value().clone(),
-        states: node.states(),
+        states: *node.states(),
         details: node.details().clone(),
         children: node.children().iter().map(node_reply).collect(),
     }
@@ -245,10 +245,10 @@ fn entry_reply(entry: &ReportedEntry) -> FocusEntry {
     let window = entry.window();
     let served_by = served_by(window.process);
     FocusEntry {
-        role: entry.role(),
+        role: *entry.role(),
         name: entry.name().clone(),
         value: entry.value().clone(),
-        states: entry.states(),
+        states: *entry.states(),
         window: window.handle.0,
         served_by,
         app: match entry.app() {
