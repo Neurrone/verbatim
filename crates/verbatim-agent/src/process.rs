@@ -722,14 +722,13 @@ pub fn kill(pid: u32, reach: KillReach) -> io::Result<KillOutcome> {
                 KillReach::Job => {}
                 // The child alone, through the entry's own handle.
                 KillReach::ProcessAlone => {
-                    if running {
+                    if running
                         // SAFETY: the entry's handle stays open while the
                         // lock is held.
-                        if let Err(error) = unsafe { TerminateProcess(child, 1) } {
-                            if !already_exited(child) {
-                                return Err(io::Error::other(error));
-                            }
-                        }
+                        && let Err(error) = unsafe { TerminateProcess(child, 1) }
+                        && !already_exited(child)
+                    {
+                        return Err(io::Error::other(error));
                     }
                     return Ok(if running {
                         KillOutcome::Terminated

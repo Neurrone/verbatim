@@ -163,12 +163,12 @@ impl Duplication {
         }
         .map_err(|error| io::Error::other(format!("a frame could not be read: {error}")))?;
         let (width, height) = self.size;
-        let row = width * 4;
-        let pitch = mapped.RowPitch as usize;
+        let row = width.saturating_mul(4);
+        let pitch = usize::try_from(mapped.RowPitch).map_err(io::Error::other)?;
         for (y, out) in frame.chunks_exact_mut(row).take(height).enumerate() {
             // SAFETY: the mapping holds `height` rows `pitch` bytes apart,
             // so row `y` starts inside it.
-            let start = unsafe { mapped.pData.cast::<u8>().add(y * pitch) };
+            let start = unsafe { mapped.pData.cast::<u8>().add(y.saturating_mul(pitch)) };
             // SAFETY: each row is at least `row` bytes long, and the mapping
             // lasts until it is unmapped below.
             let source = unsafe { std::slice::from_raw_parts(start, row) };
@@ -182,8 +182,12 @@ impl Duplication {
 
 /// Fails unless a frame or duplication of `width` by `height` is the
 /// capture's `size`, which its staging texture and ffmpeg's input have.
+///
+/// # Errors
+///
+/// The sizes differ.
 pub fn same_size(size: (usize, usize), width: u32, height: u32) -> io::Result<()> {
-    if (width as usize, height as usize) == size {
+    if (usize::try_from(width), usize::try_from(height)) == (Ok(size.0), Ok(size.1)) {
         return Ok(());
     }
     Err(io::Error::other(format!(

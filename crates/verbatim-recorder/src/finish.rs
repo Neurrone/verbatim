@@ -50,8 +50,21 @@ fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
     }
 }
 
+/// A log's process as its `process` line names it, its id and creation
+/// time, or why it names none.
+type Named = Result<(NonZeroU32, u64), String>;
+
+/// What finalizing does with a log whose process still runs.
+#[derive(Clone, Copy, Debug)]
+pub enum Running {
+    /// Waits for it until this instant.
+    WaitUntil(Instant),
+    /// Refuses the whole folder: the finalize command's.
+    Refuse,
+}
+
 /// Each log's process, from its `process` line.
-fn processes(folder: &Folder) -> Vec<(LogId, Result<(NonZeroU32, u64), String>)> {
+fn processes(folder: &Folder) -> Vec<(LogId, Named)> {
     folder
         .logs
         .iter()
@@ -111,30 +124,29 @@ pub enum GuardianExit<'a> {
 }
 
 /// Finalizes every log of `folder` whose process has ended, waiting for the
-/// running ones until `processes_by`, and seals the folder if every log
-/// is: the account, as JSON. When `wait` is false, a running or unknown
-/// process refuses the whole folder, finalizing nothing.
+/// running ones as `running` says, and seals the folder if every log is:
+/// the account, as JSON. Refusing, a running or unknown process refuses
+/// the whole folder, finalizing nothing.
 pub fn finalize_logs(
     folder: &Path,
     guardian: &GuardianExit<'_>,
-    processes_by: Option<Instant>,
+    running: Running,
 ) -> Result<Value, String> {
     let loaded =
         load_folder(folder).map_err(|error| format!("the folder could not be loaded: {error}"))?;
     let codes = exits(&loaded);
-    let mut states: Vec<(LogId, Result<(NonZeroU32, u64), String>, ProcessState)> =
-        processes(&loaded)
-            .into_iter()
-            .map(|(id, process)| {
-                let state = match &process {
-                    Ok((pid, created)) => probe(*pid, *created),
-                    Err(why) => ProcessState::Unknown(why.clone()),
-                };
-                (id, process, state)
-            })
-            .collect();
-    match processes_by {
-        Some(deadline) => {
+    let mut states: Vec<(LogId, Named, ProcessState)> = processes(&loaded)
+        .into_iter()
+        .map(|(id, process)| {
+            let state = match &process {
+                Ok((pid, created)) => probe(*pid, *created),
+                Err(why) => ProcessState::Unknown(why.clone()),
+            };
+            (id, process, state)
+        })
+        .collect();
+    match running {
+        Running::WaitUntil(deadline) => {
             for (_, _, state) in &mut states {
                 if let ProcessState::Running(process) = state {
                     let left = deadline.saturating_duration_since(Instant::now());
@@ -144,7 +156,7 @@ pub fn finalize_logs(
                 }
             }
         }
-        None => {
+        Running::Refuse => {
             let busy: Vec<String> = states
                 .iter()
                 .filter_map(|(id, _, state)| match state {
@@ -228,7 +240,7 @@ pub fn finalize_command(folder: &Path) -> Result<(), String> {
     if done.exists() {
         return Err(format!("{} is finished already", folder.display()));
     }
-    let logs = finalize_logs(folder, &GuardianExit::NotHeld, None)?;
+    let logs = finalize_logs(folder, &GuardianExit::NotHeld, Running::Refuse)?;
     let join = crate::join::join(folder);
     let account = json!({"finalized_by": "the finalize command", "logs": logs, "video": join});
     write_account(token, &account, &done)

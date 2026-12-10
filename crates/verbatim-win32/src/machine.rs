@@ -123,7 +123,10 @@ fn uia_core() -> Result<String, String> {
             &raw mut length,
         )
     };
-    if !found.as_bool() || value.is_null() || (length as usize) < size_of::<VS_FIXEDFILEINFO>() {
+    if !found.as_bool()
+        || value.is_null()
+        || usize::try_from(length).is_ok_and(|length| length < size_of::<VS_FIXEDFILEINFO>())
+    {
         return Err(failed("has no fixed version"));
     }
     // SAFETY: a `VS_FIXEDFILEINFO` inside `block`, which outlives the read;

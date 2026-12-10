@@ -884,10 +884,7 @@ impl Scenario {
             if let Some(folder) = &folder {
                 folder.empty(&mut agent)?;
             }
-            let arguments = folder
-                .as_ref()
-                .map(RunFolder::arguments)
-                .unwrap_or_default();
+            let arguments = folder.as_ref().map_or_else(Vec::new, RunFolder::arguments);
             let mut recording = if !rewrite && crate::recording::enabled() {
                 Some(Recording::start(&mut agent, &run_dir).map_err(|error| {
                     io::Error::other(format!("the recording could not start: {error}"))
@@ -2677,10 +2674,7 @@ impl Scenario {
         if let Some(folder) = &folder {
             folder.empty(&mut self.agent)?;
         }
-        let arguments = folder
-            .as_ref()
-            .map(RunFolder::arguments)
-            .unwrap_or_default();
+        let arguments = folder.as_ref().map_or_else(Vec::new, RunFolder::arguments);
         let waited = ready_timeout(folder.as_ref());
         let (launched, ignored) =
             self.agent
@@ -2985,10 +2979,10 @@ impl Scenario {
         // A recorded run's recording process is in the launch's job and
         // outlives the guardian until it has finished the folder.
         let mut problems = Vec::new();
-        if let Some(folder) = self.run_folder(pid) {
-            if let Err(error) = folder.await_finished(&mut self.agent) {
-                problems.push(error.to_string());
-            }
+        if let Some(folder) = self.run_folder(pid)
+            && let Err(error) = folder.await_finished(&mut self.agent)
+        {
+            problems.push(error.to_string());
         }
         let exits = self.agent.wait_for_job_empty(pid, JOB_EMPTY_TIMEOUT)?;
         problems.extend(shut_down_problems(
@@ -3532,8 +3526,7 @@ impl Scenario {
             let name = folder.path.rsplit('\\').next().unwrap_or("recording");
             // The performance counter is the agent's machine's; a remote
             // run's harness reads another's, so it checks no body end.
-            let body_end =
-                (Some(*pid) == current && !is_remote()).then_some(body_end_counter);
+            let body_end = (Some(*pid) == current && !is_remote()).then_some(body_end_counter);
             problems.extend(folder.collect(&mut self.agent, &artifacts.join(name), body_end));
         }
         if !problems.is_empty() {

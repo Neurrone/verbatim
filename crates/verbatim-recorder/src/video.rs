@@ -23,6 +23,19 @@ use verbatim_win32::duplication::Duplication;
 /// Frames a second.
 const RATE: u32 = 15;
 
+/// [`RATE`], to divide by.
+#[expect(clippy::as_conversions, reason = "a u32 widens to u64, in a constant")]
+const RATE_DIVISOR: std::num::NonZeroU64 = std::num::NonZeroU64::new(RATE as u64).unwrap();
+
+/// The instant `wait` from now.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "a wait of at most 30 s from now is far inside Instant's range"
+)]
+fn after(wait: Duration) -> Instant {
+    Instant::now() + wait
+}
+
 /// ffmpeg's bound to exit once its input closes, then its bound once
 /// ended (section 7.5).
 const FFMPEG_CLOSE: Duration = Duration::from_secs(15);
@@ -38,7 +51,6 @@ pub enum Started {
 }
 
 /// The main thread's end of the frame thread.
-#[derive(Debug)]
 pub struct Capture {
     /// The start's one report.
     pub started: Receiver<Started>,
@@ -56,10 +68,11 @@ impl Capture {
         if let Some(alarm) = &self.alarm {
             alarm.wake();
         }
-        match self
-            .ended
-            .recv_timeout(FFMPEG_CLOSE + FFMPEG_KILLED + Duration::from_secs(5))
-        {
+        match self.ended.recv_timeout(
+            FFMPEG_CLOSE
+                .saturating_add(FFMPEG_KILLED)
+                .saturating_add(Duration::from_secs(5)),
+        ) {
             Ok(end) => Ok(end),
             Err(RecvTimeoutError::Timeout) => {
                 Err("the frame thread did not end in time".to_owned())
@@ -182,9 +195,9 @@ fn capture(
     let mut duplication = Duplication::new().map_err(|error| not_started(error.to_string()))?;
     let (width, height) = duplication.size;
     let mut frame = vec![0_u8; width.saturating_mul(height).saturating_mul(4)];
-    let interval = 1_000_000 / u64::from(RATE);
+    let interval = 1_000_000 / RATE_DIVISOR;
     // The first frame with a present time is the video start.
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = after(Duration::from_secs(30));
     let present = loop {
         if stop.try_recv().is_ok() {
             return Err(not_started("stopped before its first frame".to_owned()));
@@ -192,19 +205,24 @@ fn capture(
         match duplication.take_newest(&mut frame) {
             Ok(Some(present)) => break present,
             Ok(None) if Instant::now() < deadline => {
-                alarm.set(Instant::now() + Duration::from_micros(interval));
+                alarm.set(after(Duration::from_micros(interval)));
                 alarm.wait();
             }
             Ok(None) => return Err(not_started("no frame was presented within 30 s".to_owned())),
             Err(error) => return Err(not_started(error.to_string())),
         }
     };
-    let at = shared_clock(present)
-        .ok_or_else(|| not_started(format!("a present time of {present} reads before the counter's start")))?;
+    let at = shared_clock(present).ok_or_else(|| {
+        not_started(format!(
+            "a present time of {present} reads before the counter's start"
+        ))
+    })?;
     let size = match (u32::try_from(width), u32::try_from(height)) {
         (Ok(width), Ok(height)) => (width, height),
         (Err(_), _) | (_, Err(_)) => {
-            return Err(not_started(format!("a screen of {width} by {height} is too large")));
+            return Err(not_started(format!(
+                "a screen of {width} by {height} is too large"
+            )));
         }
     };
     let mut encoder = encoder(folder, (width, height)).map_err(not_started)?;
@@ -224,16 +242,10 @@ fn capture(
     let mut written: u64 = 1;
     let mut slot: u64 = 1;
     loop {
-        let due = at.saturating_add(slot.saturating_mul(1_000_000) / u64::from(RATE));
+        let due = at.saturating_add(slot.saturating_mul(1_000_000) / RATE_DIVISOR);
         let now = verbatim_process::clock::now_us();
-        if let Err(error) = timer.wait(Duration::from_micros(due.saturating_sub(now))) {
-            return Err(close(
-                encoder,
-                written,
-                Some(format!("the slot timer: {error}")),
-                running,
-            ));
-        }
+        alarm.set(after(Duration::from_micros(due.saturating_sub(now))));
+        alarm.wait();
         match stop.try_recv() {
             Ok(()) | Err(TryRecvError::Disconnected) => break,
             Err(TryRecvError::Empty) => {}
@@ -304,7 +316,7 @@ fn write_frame(encoder: &mut Encoder, frame: &[u8]) -> Result<(), String> {
 /// shared clock; none for a negative reading, which no counter gives.
 fn shared_clock(present: i64) -> Option<u64> {
     let count = u128::try_from(present).ok()?;
-    let frequency = u128::from(verbatim_process::clock::frequency().get());
+    let frequency = std::num::NonZeroU128::from(verbatim_process::clock::frequency());
     let us = u64::try_from(count.saturating_mul(1_000_000) / frequency).ok()?;
     Some(verbatim_process::clock::offset().saturating_add(us))
 }

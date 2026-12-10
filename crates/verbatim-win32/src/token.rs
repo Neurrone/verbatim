@@ -95,14 +95,11 @@ impl Token {
         // SAFETY: `buffer` is zeroed, aligned and large enough for the
         // structure and the name after its start, with a null; the fields
         // are written through the pointer into it.
-        unsafe {
-            (*info).FileNameLength = length;
-            std::ptr::copy_nonoverlapping(
-                name.as_ptr(),
-                std::ptr::addr_of_mut!((*info).FileName).cast::<u16>(),
-                name.len(),
-            );
-        }
+        unsafe { (*info).FileNameLength = length };
+        // SAFETY: as above: a place inside `buffer`.
+        let to = unsafe { std::ptr::addr_of_mut!((*info).FileName) }.cast::<u16>();
+        // SAFETY: `to` has room for the name and its null within `buffer`.
+        unsafe { std::ptr::copy_nonoverlapping(name.as_ptr(), to, name.len()) };
         let size = u32::try_from(bytes).map_err(io::Error::other)?;
         // SAFETY: the open file's handle, with `DELETE` access, and the
         // structure built above, of `size` bytes, which outlives the call.

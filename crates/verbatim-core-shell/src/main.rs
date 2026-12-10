@@ -140,18 +140,7 @@ fn main() -> ExitCode {
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let filter = chosen.text().to_owned();
-    let unmade = matches!(logs, LogFolder::Unmade);
-    if let Err(error) = log::start(Some(logs), chosen) {
-        report_error!("Verbatim's Core cannot start: {error}");
-        end_without_detach(CoreEnd::StartFailed.code());
-    }
-    if unmade {
-        tracing::warn!(
-            "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
-        );
-    }
-    start_recorder(&arguments.recording);
+    let filter = start_log(logs, chosen, &arguments.recording);
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
     // above it, so the two never meet in a speech frame.
     TraceId::namespace(std::process::id());
@@ -365,6 +354,23 @@ impl Arguments {
         }
         Ok(parsed)
     }
+}
+
+/// Starts Core's log, then its recorder: the log's filter, as text.
+fn start_log(logs: LogFolder, chosen: log::Chosen, recording: &CoreRecording) -> String {
+    let filter = chosen.text().to_owned();
+    let unmade = matches!(logs, LogFolder::Unmade);
+    if let Err(error) = log::start(Some(logs), chosen) {
+        report_error!("Verbatim's Core cannot start: {error}");
+        end_without_detach(CoreEnd::StartFailed.code());
+    }
+    if unmade {
+        tracing::warn!(
+            "the guardian could not make this launch's log folder, so no reader or synthesizer host writes a log file"
+        );
+    }
+    start_recorder(recording);
+    filter
 }
 
 /// Starts Core's recorder when its generation records, after its log's

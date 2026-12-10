@@ -10,7 +10,7 @@ use verbatim_process::recording::args::Level;
 use verbatim_process::recording::link::RecorderStart;
 use verbatim_win32::token::Token;
 
-use crate::finish::{GuardianExit, finalize_logs, left, write_account};
+use crate::finish::{GuardianExit, Running, finalize_logs, left, write_account};
 use crate::video::{self, Started};
 
 /// How long the video has to start before `ready` is set without it.
@@ -77,11 +77,11 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
     let ended = Instant::now();
     let finish_by = left(ended, bound(level));
     tracing::info!("the guardian has ended; the recording is finished");
-    let video_end = capture.map(|capture| capture.stop());
+    let video_end = capture.map(crate::video::Capture::stop);
     let logs = finalize_logs(
         &folder,
         &GuardianExit::Held(&guardian),
-        Some(left(ended, PROCESSES_LIMIT)),
+        Running::WaitUntil(left(ended, PROCESSES_LIMIT)),
     )
     .unwrap_or_else(|why| json!({"failed": why}));
     let join = match level {

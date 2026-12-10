@@ -101,16 +101,15 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         Ok((link, process, pid))
     });
     let recorder = match started {
-        Ok((link, process, pid)) => match NonZeroU32::new(pid) {
-            Some(pid) => {
+        Ok((link, process, pid)) => {
+            if let Some(pid) = NonZeroU32::new(pid) {
                 tracing::info!(pid, ?level, "the recording process started");
                 RecorderProcess::Started { process, pid, link }
-            }
-            None => {
+            } else {
                 tracing::error!(target: DEFECT_TARGET, "the recording process's id reads as 0");
                 RecorderProcess::NotStarted
             }
-        },
+        }
         Err(error) => {
             tracing::warn!(%error, exe = %exe.display(), "the recording process could not start; each process records its log alone");
             RecorderProcess::NotStarted
@@ -140,21 +139,17 @@ fn take(folder: &Path) -> Result<NewSegment, String> {
             .filter_map(Result::ok)
             .all(|entry| entry.path() == path)
     });
-    match alone {
-        Ok(true) => Ok(first),
-        Ok(false) | Err(_) => {
-            let why = match alone {
-                Ok(_) => "it holds something else".to_owned(),
-                Err(error) => format!("it could not be read: {error}"),
-            };
-            match first.delete() {
-                Ok(()) => Err(why),
-                Err(error) => Err(format!(
-                    "{why}; {} could not be deleted: {error}",
-                    path.display()
-                )),
-            }
-        }
+    let why = match alone {
+        Ok(true) => return Ok(first),
+        Ok(false) => "it holds something else".to_owned(),
+        Err(error) => format!("it could not be read: {error}"),
+    };
+    match first.delete() {
+        Ok(()) => Err(why),
+        Err(error) => Err(format!(
+            "{why}; {} could not be deleted: {error}",
+            path.display()
+        )),
     }
 }
 
@@ -244,7 +239,7 @@ pub fn write_exit(pid: NonZeroU32, process: &ProcessHandle, code: u32) {
     match process.created() {
         Ok(created) => recorder::get().observe(|| Observed::Exit(ExitLine { pid, created, code })),
         Err(error) => {
-            tracing::warn!(pid, %error, "an exited process's creation time is unread; its exit is not recorded")
+            tracing::warn!(pid, %error, "an exited process's creation time is unread; its exit is not recorded");
         }
     }
 }

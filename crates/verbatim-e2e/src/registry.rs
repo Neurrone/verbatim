@@ -639,6 +639,22 @@ pub fn startup_speech(scenario: &Scenario) -> Vec<crate::speech::Expected> {
     speech
 }
 
+/// Hears the reader's start, before setup: Verbatim's start speech, and
+/// the desktop.
+fn hear_start(def: &ScenarioDef, mode: Mode, scenario: &mut Scenario) {
+    if mode == Mode::Verbatim {
+        let expected = startup_speech(scenario);
+        scenario.speech().expect_sequence(&expected);
+    }
+    match reader_of(def.reader) {
+        ReaderChoice::OldApp => crate::scenarios::expect_desktop(scenario),
+        // The rewrite says no focus until live focus's third build, focus
+        // speech, so the desktop is only waited for in front
+        // (`docs/design/live-focus.md`, 8.3).
+        ReaderChoice::Rewrite => crate::scenarios::desktop_in_front(scenario),
+    }
+}
+
 /// Looks up `name` and runs it: the body of every scenario's `#[test]` in
 /// `crates/verbatim-e2e/tests/e2e.rs`. Those tests are `#[ignore]`d, so a
 /// workspace test run lists them as ignored rather than running them, and
@@ -801,17 +817,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
         // A scenario that starts the reader in its body hears its start
         // there.
         if !def.starts_in_body() {
-            if mode == Mode::Verbatim {
-                let expected = startup_speech(&scenario);
-                scenario.speech().expect_sequence(&expected);
-            }
-            match reader_of(def.reader) {
-                ReaderChoice::OldApp => crate::scenarios::expect_desktop(&mut scenario),
-                // The rewrite says no focus until live focus's third build,
-                // focus speech, so the desktop is only waited for in front
-                // (`docs/design/live-focus.md`, 8.3).
-                ReaderChoice::Rewrite => crate::scenarios::desktop_in_front(&mut scenario),
-            }
+            hear_start(def, mode, &mut scenario);
         }
         // The measure set asserts no speech after the desktop's.
         if def.group == Group::Measure {
@@ -829,13 +835,15 @@ fn run(def: &ScenarioDef, mode: Mode) {
             panic::resume_unwind(payload);
         }
     });
-    // When the body ended, on the wall clock `gdigrab` stamps the video's
-    // first frame with, so the recording's check can tell that the video
-    // reaches it.
-    let body_end_ms = crate::timeline::unix_ms();
-    // And on the performance counter, which a run on the rewrite's own
-    // recording places on its clock (`docs/design/recording.md`, 7.5).
-    let body_end_counter = verbatim_process::clock::counter();
+    // When the body ended, so the recording's check can tell that the video
+    // reaches it: on the wall clock the old app's capture stamps its first
+    // frame with, and on the performance counter, which a run on the
+    // rewrite's recording places on its clock (`docs/design/recording.md`,
+    // 7.5).
+    let body_end = (
+        crate::timeline::unix_ms(),
+        verbatim_process::clock::counter(),
+    );
     // Where the body failed, with what it failed with: a failed speech
     // assertion records its own point, and any other failure's is the
     // step under way now, before the teardown adds to the timeline.
@@ -900,13 +908,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
         problems.extend(write_comparison(def, &scenario, &dir, steps));
         None
     } else {
-        verbatim_artifacts(
-            def,
-            &mut scenario,
-            &dir,
-            (body_end_ms, body_end_counter),
-            &mut problems,
-        )
+        verbatim_artifacts(def, &mut scenario, &dir, body_end, &mut problems)
     };
     foreground.push(format!("after cleanup: {}", scenario.cleanup_report()));
     let optional_utterances: Vec<String> = scenario

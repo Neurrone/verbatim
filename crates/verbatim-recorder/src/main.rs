@@ -31,13 +31,14 @@ fn main() -> ExitCode {
         report_error!("the recording process cannot read the run's clock: {error}");
         return ExitCode::FAILURE;
     }
+    let arguments: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     #[expect(
         unsafe_code,
         reason = "the inherited handles are taken once, before any thread starts"
     )]
     // SAFETY: first in `main`, before any thread: the handles named are
     // the guardian's, inherited for this process alone.
-    let command = unsafe { RecorderCommand::parse(std::env::args_os().skip(1).collect()) };
+    let command = unsafe { RecorderCommand::parse(&arguments) };
     let command = match command {
         Ok(command) => command,
         Err(refused) => {

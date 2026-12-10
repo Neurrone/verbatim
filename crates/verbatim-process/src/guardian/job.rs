@@ -471,6 +471,30 @@ pub fn handle_value(handle: &OwnedHandle) -> usize {
     handle.as_raw_handle().expose_provenance()
 }
 
+/// Takes a handle this process inherited, as its value, making it no
+/// longer inheritable.
+///
+/// # Safety
+///
+/// `value` must be a handle this process inherited and that nothing else
+/// owns, taken once.
+///
+/// # Errors
+///
+/// The value names no open handle.
+pub unsafe fn take_inherited(value: usize) -> io::Result<OwnedHandle> {
+    let handle = HANDLE(std::ptr::with_exposed_provenance_mut(value));
+    let mut flags = 0_u32;
+    // SAFETY: only reads the handle table, failing for a value that names
+    // no open handle.
+    unsafe { windows::Win32::Foundation::GetHandleInformation(handle, &raw mut flags) }
+        .map_err(win32_error)?;
+    // SAFETY: an open handle, which the caller promises nothing else owns.
+    let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
+    crate::set_inheritable(&[handle], false)?;
+    Ok(owned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,28 +522,4 @@ mod tests {
         let other = GenerationJob::create(None).expect("a second job");
         assert!(matches!(other.holds(&process), InJob::No));
     }
-}
-
-/// Takes a handle this process inherited, as its value, making it no
-/// longer inheritable.
-///
-/// # Safety
-///
-/// `value` must be a handle this process inherited and that nothing else
-/// owns, taken once.
-///
-/// # Errors
-///
-/// The value names no open handle.
-pub unsafe fn take_inherited(value: usize) -> io::Result<OwnedHandle> {
-    let handle = HANDLE(std::ptr::with_exposed_provenance_mut(value));
-    let mut flags = 0_u32;
-    // SAFETY: only reads the handle table, failing for a value that names
-    // no open handle.
-    unsafe { windows::Win32::Foundation::GetHandleInformation(handle, &raw mut flags) }
-        .map_err(win32_error)?;
-    // SAFETY: an open handle, which the caller promises nothing else owns.
-    let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-    crate::set_inheritable(&[handle], false)?;
-    Ok(owned)
 }

@@ -119,12 +119,13 @@ fn main() -> ExitCode {
     }
     let mut judge_steps = false;
     for argument in rest {
-        match argument.to_str() {
-            Some("--judge-steps") => judge_steps = true,
-            Some(_) | None => tracing::warn!(
+        if argument.to_str() == Some("--judge-steps") {
+            judge_steps = true;
+        } else {
+            tracing::warn!(
                 ?argument,
                 "an argument the guardian does not know is passed over"
-            ),
+            );
         }
     }
     if let Err(refusal) = check_interactive_session() {

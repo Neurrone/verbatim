@@ -3,6 +3,7 @@
 //! start against the video start, mixed without scaling, and muxed with
 //! the capture, the video copied, into `video.mp4`.
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -33,9 +34,13 @@ struct Sound {
 /// Why a sound file is skipped.
 fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
     let header = bytes.get(..HEADER).ok_or("it is shorter than its header")?;
-    let field = |at: usize, len: usize| header.get(at..at + len).ok_or("its header is short");
+    let field = |at: usize, len: usize| {
+        header
+            .get(at..at.saturating_add(len))
+            .ok_or("its header is short")
+    };
     let word = |at: usize| -> Result<u32, String> {
-        let bytes: [u8; 4] = field(at, 4)?.try_into().map_err(|_| "a short field")?;
+        let bytes: [u8; 4] = field(at, 4)?.try_into().map_err(|_short| "a short field")?;
         Ok(u32::from_le_bytes(bytes))
     };
     if field(0, 4)? != b"RIFF"
@@ -48,7 +53,7 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
     if field(36, 4)? != b"vbst" || word(40)? != 8 || field(52, 4)? != b"data" {
         return Err("its header holds no start".to_owned());
     }
-    let start: [u8; 8] = field(44, 8)?.try_into().map_err(|_| "a short start")?;
+    let start: [u8; 8] = field(44, 8)?.try_into().map_err(|_short| "a short start")?;
     if word(56)? == 0 {
         return Err("it holds no audio".to_owned());
     }
@@ -90,7 +95,8 @@ pub fn join(folder: &Path) -> Value {
         let path = entry.path();
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if !(name.starts_with("speech-core-") && name.ends_with(".wav")) {
+        // Core names its sound files in lower case (`speech-core-<pid>-<generation>.wav`).
+        if !(name.starts_with("speech-core-") && path.extension().is_some_and(|ext| ext == "wav")) {
             continue;
         }
         match std::fs::read(&path)
@@ -143,10 +149,10 @@ fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> R
     let mut filters = Vec::new();
     for (index, sound) in sounds.iter().enumerate() {
         let after = sound.start.saturating_sub(video_start);
-        let samples = u128::from(after) * u128::from(sound.rate) / 1_000_000;
+        let samples = u128::from(after).saturating_mul(u128::from(sound.rate)) / 1_000_000;
+        let input = index.saturating_add(1);
         filters.push(format!(
-            "[{}:a]adelay=delays={samples}S:all=1[a{index}]",
-            index + 1
+            "[{input}:a]adelay=delays={samples}S:all=1[a{index}]"
         ));
     }
     command.args(["-map", "0:v"]);
@@ -156,7 +162,10 @@ fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> R
             command.args(["-filter_complex", &filters.join(";"), "-map", "[a0]"]);
         }
         count => {
-            let inputs: String = (0..count).map(|index| format!("[a{index}]")).collect();
+            let inputs: String = (0..count).fold(String::new(), |mut inputs, index| {
+                let _ = write!(inputs, "[a{index}]");
+                inputs
+            });
             filters.push(format!(
                 "{inputs}amix=inputs={count}:normalize=0:duration=longest[mixed]"
             ));

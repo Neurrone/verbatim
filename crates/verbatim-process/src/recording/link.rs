@@ -133,9 +133,9 @@ impl RecorderCommand {
     /// # Errors
     ///
     /// The line is neither form, or a handle is not open.
-    pub unsafe fn parse(args: Vec<OsString>) -> Result<Self, RecorderRefused> {
+    pub unsafe fn parse(args: &[OsString]) -> Result<Self, RecorderRefused> {
         let refused = |why: &str| RecorderRefused(why.to_owned());
-        match args.as_slice() {
+        match args {
             [flag, folder] if flag == FINALIZE => {
                 let folder = std::path::absolute(folder).map_err(|error| {
                     RecorderRefused(format!("{FINALIZE} {}: {error}", folder.display()))
@@ -157,7 +157,9 @@ impl RecorderCommand {
                     .split(',')
                     .map(str::parse)
                     .collect::<Result<_, _>>()
-                    .map_err(|_| refused("handles that are not numbers"))?;
+                    .map_err(|error| {
+                        RecorderRefused(format!("handles that are not numbers: {error}"))
+                    })?;
                 let [guardian, ready, video_running] = values[..] else {
                     return Err(refused("not three handles"));
                 };
@@ -197,7 +199,7 @@ mod tests {
     #[test]
     fn the_finalize_command_and_a_stranger_line() {
         // SAFETY: no handle is named.
-        let parsed = unsafe { RecorderCommand::parse(vec![FINALIZE.into(), "rel".into()]) };
+        let parsed = unsafe { RecorderCommand::parse(&[FINALIZE.into(), "rel".into()]) };
         let Ok(RecorderCommand::Finalize(folder)) = parsed else {
             panic!("{parsed:?}");
         };
@@ -208,7 +210,7 @@ mod tests {
             vec![FINALIZE.into()],
         ] {
             // SAFETY: no handle is named.
-            assert!(unsafe { RecorderCommand::parse(line) }.is_err());
+            assert!(unsafe { RecorderCommand::parse(&line) }.is_err());
         }
     }
 }

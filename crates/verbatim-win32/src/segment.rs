@@ -190,13 +190,10 @@ impl Mapped {
         // SAFETY: the view is `SEGMENT_BYTES` long and mapped for writing
         // while this value lives; `written + bytes.len()` is within it, and
         // `bytes` cannot overlap a view only this value reaches.
-        unsafe {
-            std::ptr::copy_nonoverlapping(
-                bytes.as_ptr(),
-                self.view.Value.cast::<u8>().add(self.written),
-                bytes.len(),
-            );
-        }
+        let at = unsafe { self.view.Value.cast::<u8>().add(self.written) };
+        // SAFETY: `at` is in the view, with room for `bytes`, which cannot
+        // overlap a view only this value reaches.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), at, bytes.len()) };
         self.written = self.written.saturating_add(bytes.len());
         true
     }
@@ -206,9 +203,11 @@ impl Mapped {
     fn touch(&self) {
         let base = self.view.Value.cast::<u8>();
         for offset in (0..SEGMENT_BYTES).step_by(PAGE) {
-            // SAFETY: `offset` is within the view, mapped for writing; a
-            // volatile write so that the touch is made.
-            unsafe { base.add(offset).write_volatile(0) };
+            // SAFETY: `offset` is within the view.
+            let page = unsafe { base.add(offset) };
+            // SAFETY: the page is mapped for writing; a volatile write so
+            // that the touch is made.
+            unsafe { page.write_volatile(0) };
         }
     }
 }
@@ -217,10 +216,9 @@ impl Drop for Mapped {
     fn drop(&mut self) {
         // SAFETY: the view and the mapping this value owns, released once,
         // here; the file closes after, with its own drop.
-        unsafe {
-            let _ = UnmapViewOfFile(self.view);
-            let _ = CloseHandle(self.mapping);
-        }
+        let _ = unsafe { UnmapViewOfFile(self.view) };
+        // SAFETY: the mapping this value owns, closed once, after its view.
+        let _ = unsafe { CloseHandle(self.mapping) };
         let _ = &self.file;
     }
 }
