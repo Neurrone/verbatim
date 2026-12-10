@@ -4,6 +4,7 @@
 //! with a diagnosis at the source.
 
 use crate::protocol::SessionInfo;
+use verbatim_process::session::Station;
 
 /// Gathers [`SessionInfo`] for the calling process.
 ///
@@ -14,7 +15,15 @@ pub fn current() -> windows::core::Result<SessionInfo> {
     let session = verbatim_process::session::current()?;
     Ok(SessionInfo {
         session_id: session.id,
-        interactive_window_station: session.interactive_window_station,
+        // Not known to be a service's: the agent starts, and says why.
+        interactive_window_station: match session.station {
+            Station::Interactive => true,
+            Station::NotInteractive => false,
+            Station::Unread(error) => {
+                eprintln!("verbatim-agent: the window station could not be read: {error}");
+                true
+            }
+        },
         input_desktop_name: session.input_desktop_name,
     })
 }

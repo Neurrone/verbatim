@@ -161,6 +161,17 @@ pub struct Contained {
     kill_on_drop: bool,
 }
 
+/// What reading a process's exit gave.
+#[derive(Debug)]
+pub enum ExitRead {
+    /// It runs.
+    Running,
+    /// It exited with this code.
+    Exited(u32),
+    /// Its exit could not be read: each reader says what that leaves known.
+    Unread(io::Error),
+}
+
 impl Contained {
     /// Whether the process has exited, by whatever means. A process that
     /// is being ended counts as exited only once the system has finished
@@ -200,23 +211,24 @@ impl Contained {
         }
     }
 
-    /// The process's exit code, once it has exited; `None` while it runs
-    /// or when the code cannot be read.
+    /// Whether the process has exited, and with what code:
+    /// [`ExitRead::Unread`] only once it has exited.
     #[must_use]
-    pub fn exit_code(&self) -> Option<u32> {
+    pub fn exit(&self) -> ExitRead {
         if !self.has_exited() {
-            return None;
+            return ExitRead::Running;
         }
         let mut code = 0u32;
         // SAFETY: the process handle this value owns; `code` is a local.
-        unsafe {
+        match unsafe {
             windows::Win32::System::Threading::GetExitCodeProcess(
                 HANDLE(self.process.as_raw_handle()),
                 &raw mut code,
             )
+        } {
+            Ok(()) => ExitRead::Exited(code),
+            Err(error) => ExitRead::Unread(error.into()),
         }
-        .ok()
-        .map(|()| code)
     }
 
     /// Ends every process in the child's job with [`KILLED_EXIT_CODE`],

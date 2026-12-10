@@ -62,6 +62,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use verbatim_audio::{Lane, MixerBuilder, WavRecorder};
 use verbatim_config::ConfigStore;
 use verbatim_control::protocol::{OutpostState, OutpostStatus, Program, SnapshotFocus, StatusInfo};
+use verbatim_process::session::Station;
 
 use verbatim_control::server::{ControlServer, ServerHandlers};
 use verbatim_core::{ReducerRecorder, SrState, reduce};
@@ -217,13 +218,17 @@ fn main() -> ExitCode {
 fn check_interactive_session() -> Result<(), String> {
     let session = verbatim_process::session::current()
         .map_err(|error| format!("could not read this process's session: {error}"))?;
-    if session.interactive_window_station {
-        Ok(())
-    } else {
-        Err(format!(
+    match session.station {
+        Station::Interactive => Ok(()),
+        // Not known to be a service's: the start goes on, and says why.
+        Station::Unread(error) => {
+            tracing::warn!(%error, "this process's window station could not be read; starting");
+            Ok(())
+        }
+        Station::NotInteractive => Err(format!(
             "this process's window station is not interactive (session {}), so no screen reader can work here. It was probably started from a non-interactive context such as WinRM, PowerShell Direct, or a service, rather than from the signed-in user's desktop.",
             session.id
-        ))
+        )),
     }
 }
 

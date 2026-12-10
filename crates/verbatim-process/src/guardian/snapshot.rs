@@ -247,7 +247,7 @@ mod tests {
             "the clone {clone} broke away from the job: {pids:?}"
         );
         assert!(
-            matches!(process.exit(), super::super::job::ExitRead::Running),
+            matches!(process.exit(), crate::ExitRead::Running),
             "the snapshot leaves the process running"
         );
         let path =

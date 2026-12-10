@@ -11,9 +11,10 @@ use std::time::Duration;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
+use verbatim_process::ExitRead;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::guardian::job::{
-    Access, ExitRead, GenerationJob, InJob, JobList, ProcessHandle, system_time,
+    Access, GenerationJob, InJob, JobList, ProcessHandle, system_time,
 };
 use verbatim_process::guardian::page::{CoreLink, CrashRecord};
 use verbatim_process::guardian::pipe::{Begun, Finished, InstancePipe, Pending};

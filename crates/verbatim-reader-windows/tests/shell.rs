@@ -162,7 +162,7 @@ impl Started {
             self.reader.wait_for_exit(BOUND),
             "the reader ends within {BOUND:?}"
         );
-        ChildEnd::parse(self.reader.exit_code().expect("an exit code"))
+        ChildEnd::parse(exit_code(&self.reader))
     }
 
     /// How the outpost ended, once Core's pipe is closed, with every
@@ -177,7 +177,7 @@ impl Started {
         while let Some(frame) = read_frame(&mut self.messages).expect("read") {
             written.push(decode::<FromOutpost>(frame.parts()).expect("a message"));
         }
-        let end = ChildEnd::parse(self.reader.exit_code().expect("an exit code"));
+        let end = ChildEnd::parse(exit_code(&self.reader));
         (written, end)
     }
 }
@@ -343,4 +343,14 @@ fn an_undecodable_frame_ends_the_listener_as_malformed() {
     .expect("framed");
     started.commands.write_all(&frame).expect("written");
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::Malformed));
+}
+
+/// The exit code of `reader`, which has exited.
+fn exit_code(reader: &verbatim_process::Contained) -> u32 {
+    match reader.exit() {
+        verbatim_process::ExitRead::Exited(code) => code,
+        exit @ (verbatim_process::ExitRead::Running | verbatim_process::ExitRead::Unread(_)) => {
+            panic!("the reader exited with a code: {exit:?}")
+        }
+    }
 }

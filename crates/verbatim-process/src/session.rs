@@ -26,11 +26,22 @@ pub struct Session {
     /// Whether the process's window station is interactive
     /// (`GetProcessWindowStation` plus the `WSF_VISIBLE` flag from
     /// `GetUserObjectInformationW`).
-    pub interactive_window_station: bool,
+    pub station: Station,
     /// The name of the current input desktop, when `OpenInputDesktop`
     /// succeeds. `None` when it cannot be opened, which itself is
     /// diagnostic: a non-interactive window station has no input desktop.
     pub input_desktop_name: Option<String>,
+}
+
+/// Whether the process's window station is interactive, as read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Station {
+    /// It carries `WSF_VISIBLE`: the interactive logon's `WinSta0`.
+    Interactive,
+    /// It does not: a service's or a remote shell's.
+    NotInteractive,
+    /// It could not be read, so this is not known.
+    Unread(windows::core::Error),
 }
 
 /// Reads the calling process's [`Session`].
@@ -38,10 +49,10 @@ pub struct Session {
 /// # Errors
 ///
 /// Returns an error only if `ProcessIdToSessionId` itself fails, which in
-/// practice does not happen for the calling process's own pid; window
-/// station and desktop lookups degrade to `false`/`None` on failure
-/// instead of erroring, since "I could not determine this" is itself part
-/// of the diagnosis.
+/// practice does not happen for the calling process's own pid. The window
+/// station's read names its own failure ([`Station::Unread`]), and the
+/// desktop's name is `None` when it cannot be read, since "I could not
+/// determine this" is itself part of the diagnosis.
 pub fn current() -> windows::core::Result<Session> {
     // SAFETY: GetCurrentProcessId has no preconditions.
     let pid = unsafe { GetCurrentProcessId() };
@@ -52,7 +63,7 @@ pub fn current() -> windows::core::Result<Session> {
 
     Ok(Session {
         id: session_id,
-        interactive_window_station: window_station_is_interactive(),
+        station: station(),
         input_desktop_name: input_desktop_name(),
     })
 }
@@ -61,15 +72,14 @@ pub fn current() -> windows::core::Result<Session> {
 /// `WSF_VISIBLE` flag, which only the `WinSta0` window station a real
 /// interactive logon owns carries. Session 0 services get a non-visible
 /// window station.
-fn window_station_is_interactive() -> bool {
+fn station() -> Station {
     // SAFETY: GetProcessWindowStation has no preconditions and returns a
     // handle owned by the process (not closed by the caller).
-    let Ok(station) = (unsafe { GetProcessWindowStation() }) else {
-        return false;
+    let station = match unsafe { GetProcessWindowStation() } {
+        Ok(station) if !station.0.is_null() => station,
+        Ok(_) => return Station::Unread(windows::core::Error::from_thread()),
+        Err(error) => return Station::Unread(error),
     };
-    if station.0.is_null() {
-        return false;
-    }
     let mut flags = USEROBJECTFLAGS::default();
     let needed = &mut 0u32;
     // SAFETY: `station` is a valid window station handle from the call
@@ -84,7 +94,13 @@ fn window_station_is_interactive() -> bool {
             Some(needed),
         )
     };
-    result.is_ok() && (flags.dwFlags & u32::try_from(WSF_VISIBLE).unwrap_or(0)) != 0
+    match result {
+        Err(error) => Station::Unread(error),
+        Ok(()) if flags.dwFlags & u32::try_from(WSF_VISIBLE).unwrap_or(0) != 0 => {
+            Station::Interactive
+        }
+        Ok(()) => Station::NotInteractive,
+    }
 }
 
 /// The current input desktop's name, or `None` when it cannot be opened —
@@ -214,7 +230,7 @@ mod tests {
             session.expect("reads the session"),
             Session {
                 id: token_session_id(),
-                interactive_window_station: false,
+                station: Station::NotInteractive,
                 input_desktop_name: None,
             }
         );

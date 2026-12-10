@@ -965,7 +965,7 @@ impl Owner {
     /// exited, the one held included, or cannot be opened.
     fn hold_target(&mut self, pid: Pid) -> Result<(), NotHeld> {
         match self.apps.get(&pid) {
-            Some(target) if target.has_exited() => Err(NotHeld::Exited),
+            Some(target) if target.known_exited() => Err(NotHeld::Exited),
             Some(_) => Ok(()),
             None => {
                 let target = Target::open(pid)?;
@@ -995,7 +995,7 @@ impl Owner {
 
     /// Whether `pid`'s process has exited, or is not held.
     fn has_exited(&self, pid: Pid) -> bool {
-        self.apps.get(&pid).is_none_or(Target::has_exited)
+        self.apps.get(&pid).is_none_or(Target::known_exited)
     }
     /// Tells the running listener that `pid`'s process, `target`, has
     /// exited, keeping `target` open until it answers. With no listener
@@ -1614,7 +1614,7 @@ impl Owner {
         let exited: Vec<Pid> = self
             .apps
             .iter()
-            .filter(|(_, target)| target.has_exited())
+            .filter(|(_, target)| target.known_exited())
             .map(|(pid, _)| *pid)
             .collect();
         for pid in exited {

@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use verbatim_process::Waited;
+use verbatim_process::{ExitRead, Waited};
 
 use super::owner::Child;
 use super::writer::{Outgoing, ToChild};
@@ -53,8 +53,9 @@ pub(super) enum Ending {
     /// It exited with code 0 after the shutdown message.
     Clean,
     /// It had already exited, or exited with another code: it crashed or
-    /// failed rather than shutting down.
-    Exited(Option<u32>),
+    /// failed rather than shutting down; its exit is logged where it was
+    /// read.
+    Exited,
     /// It had not exited within the limit and was killed through its job.
     Killed,
     /// It was killed through its job without its limit having passed: the
@@ -83,22 +84,26 @@ pub(super) fn retire<M: ToChild>(
     let process_id = process.process_id;
     if contained.has_exited() {
         writer.close();
-        let code = contained.exit_code();
-        tracing::info!(label, %process_id, why, ?code, "ended: it had already exited");
-        return Ending::Exited(code);
+        let exit = contained.exit();
+        tracing::info!(label, %process_id, why, ?exit, "ended: it had already exited");
+        return Ending::Exited;
     }
     let _ = writer.push(Outgoing::Shutdown);
     writer.close();
     let waited = contained.wait(limit);
     if let Ok(Waited::Exited) = waited {
-        let code = contained.exit_code();
+        let exit = contained.exit();
         let elapsed_ms = started.elapsed().as_millis();
-        if code == Some(0) {
-            tracing::info!(label, %process_id, why, elapsed_ms, "shut down cleanly");
-            return Ending::Clean;
+        match exit {
+            ExitRead::Exited(0) => {
+                tracing::info!(label, %process_id, why, elapsed_ms, "shut down cleanly");
+                return Ending::Clean;
+            }
+            ExitRead::Exited(_) | ExitRead::Unread(_) | ExitRead::Running => {
+                tracing::warn!(label, %process_id, why, elapsed_ms, ?exit, "exited with an error while shutting down");
+            }
         }
-        tracing::warn!(label, %process_id, why, elapsed_ms, ?code, "exited with an error while shutting down");
-        return Ending::Exited(code);
+        return Ending::Exited;
     }
     let ending = if let Err(error) = waited {
         tracing::error!(label, %process_id, why, %error, "killing it: the wait for its exit failed");
@@ -141,7 +146,7 @@ impl ShutdownSummary {
     pub(super) fn count(&mut self, ending: Ending) {
         match ending {
             Ending::Clean => self.clean += 1,
-            Ending::Exited(_) => self.exited += 1,
+            Ending::Exited => self.exited += 1,
             Ending::Killed => self.killed += 1,
             Ending::KilledOnFailure => self.killed_on_failure += 1,
         }

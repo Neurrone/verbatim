@@ -150,12 +150,12 @@ impl ApplicationNames {
     /// whether its process has exited.
     fn name(&mut self, pid: u32) -> String {
         if let Some((process, name)) = self.0.get(&pid)
-            && !process.has_exited()
+            && !process.known_exited()
         {
             return name.clone();
         }
         // Every exited process's entry goes, so none is held open after it.
-        self.0.retain(|_, (process, _)| !process.has_exited());
+        self.0.retain(|_, (process, _)| !process.known_exited());
         let Ok(process) = Target::open(Pid(pid)) else {
             return String::new();
         };

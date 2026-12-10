@@ -134,7 +134,10 @@ fn an_outpost_whose_application_exits_says_so_and_shuts_down_cleanly() {
         "the outpost said nothing more and closed its pipe"
     );
     assert!(outpost.wait_for_exit(WAIT), "the outpost exits");
-    assert_eq!(outpost.exit_code(), Some(0), "it shut down cleanly");
+    assert!(
+        matches!(outpost.exit(), verbatim_process::ExitRead::Exited(0)),
+        "it shut down cleanly"
+    );
 }
 
 fn a_spare_takes_its_application_from_assign_and_ends_on_one_it_cannot_watch() {
@@ -174,7 +177,10 @@ fn a_spare_takes_its_application_from_assign_and_ends_on_one_it_cannot_watch() {
         "the outpost said nothing more and closed its pipe"
     );
     assert!(outpost.wait_for_exit(WAIT), "the outpost exits");
-    assert_eq!(outpost.exit_code(), Some(1), "it exited for the failure");
+    assert!(
+        matches!(outpost.exit(), verbatim_process::ExitRead::Exited(1)),
+        "it exited for the failure"
+    );
 
     drop(application.stdin.take());
     let status = application.wait().expect("the stand-in exits");

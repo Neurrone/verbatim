@@ -30,7 +30,8 @@ use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, Request};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::end::ENDED_BY_GUARDIAN;
-use verbatim_process::guardian::job::{Access, ExitRead, ProcessHandle};
+use verbatim_process::ExitRead;
+use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::pipe::{self, Opened, instance_name};
 use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 

@@ -314,7 +314,7 @@ struct Application {
 impl Application {
     /// Its process, opened, is seen to have exited.
     fn exited(&self) -> bool {
-        self.target.as_ref().is_some_and(Target::has_exited)
+        self.target.as_ref().is_some_and(Target::known_exited)
     }
 }
 

@@ -771,8 +771,8 @@ fn parent(settings: &Settings) {
     if !child.wait_for_exit(Duration::from_secs(10)) {
         fail("the child did not exit");
     }
-    let exited = child.exit_code();
-    if exited != Some(0) {
+    let exited = child.exit();
+    if !matches!(exited, verbatim_process::ExitRead::Exited(0)) {
         fail(&format!(
             "the child exited with {exited:?}; its log is {}",
             verbatim_process::launch_log_dir(exe.parent().unwrap_or(Path::new(".")))

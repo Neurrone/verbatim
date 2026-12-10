@@ -11,6 +11,8 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::ExitRead;
+
 use windows::Win32::Foundation::{
     DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, FILETIME, HANDLE, WAIT_OBJECT_0,
     WAIT_TIMEOUT,
@@ -72,17 +74,6 @@ impl Access {
             ),
         }
     }
-}
-
-/// What reading a process's exit code gave.
-#[derive(Debug)]
-pub enum ExitRead {
-    /// It runs.
-    Running,
-    /// It exited with this code.
-    Exited(u32),
-    /// It exited, but its code could not be read.
-    Unread(io::Error),
 }
 
 /// A process handle the guardian or a launch holds.
@@ -163,7 +154,8 @@ impl ProcessHandle {
         unsafe { TerminateProcess(raw(&self.0), code) }.map_err(win32_error)
     }
 
-    /// Whether it has exited, and with what code.
+    /// Whether it has exited, and with what code: [`ExitRead::Unread`] only
+    /// once a wait has shown it exited.
     #[must_use]
     pub fn exit(&self) -> ExitRead {
         // SAFETY: the process this value holds; a zero wait only reads it.

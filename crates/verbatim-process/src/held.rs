@@ -17,6 +17,8 @@
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 
+use crate::ExitRead;
+
 use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{
     GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -89,10 +91,15 @@ impl Target {
         // and is owned by nothing else.
         let process = unsafe { OwnedHandle::from_raw_handle(handle.0) };
         let target = Self { process };
-        if target.has_exited() {
-            return Err(NotHeld::Exited);
+        match target.exit() {
+            ExitRead::Exited(_) => Err(NotHeld::Exited),
+            ExitRead::Running => Ok(target),
+            // Not known to have exited: held, and judged at each read.
+            ExitRead::Unread(error) => {
+                tracing::debug!(%error, "a held process's exit could not be read");
+                Ok(target)
+            }
         }
-        Ok(target)
     }
 
     /// The process's executable name without its extension, lower-cased,
@@ -102,24 +109,45 @@ impl Target {
         stem_of(HANDLE(self.process.as_raw_handle()))
     }
 
-    /// Whether the process has exited.
+    /// Whether the process is known to have exited: one whose exit cannot
+    /// be read is not, so what serves it is kept until a later read shows
+    /// it ended.
     #[must_use]
-    pub fn has_exited(&self) -> bool {
+    pub fn known_exited(&self) -> bool {
+        match self.exit() {
+            ExitRead::Exited(_) => true,
+            ExitRead::Running => false,
+            ExitRead::Unread(error) => {
+                tracing::debug!(%error, "a held process's exit could not be read");
+                false
+            }
+        }
+    }
+
+    /// Whether the process has exited, and with what code.
+    /// [`ExitRead::Unread`] leaves it unknown: the code could not be read.
+    #[must_use]
+    pub fn exit(&self) -> ExitRead {
         let handle = HANDLE(self.process.as_raw_handle());
         let mut exit_code = 0u32;
         // SAFETY: the handle is open with at least limited query access;
         // `exit_code` is a local.
-        let running = unsafe { GetExitCodeProcess(handle, &raw mut exit_code) }.is_ok()
-            && exit_code == STILL_ACTIVE.0.cast_unsigned();
-        if !running {
-            return true;
+        if let Err(error) = unsafe { GetExitCodeProcess(handle, &raw mut exit_code) } {
+            return ExitRead::Unread(error.into());
+        }
+        if exit_code != STILL_ACTIVE.0.cast_unsigned() {
+            return ExitRead::Exited(exit_code);
         }
         // A process can end with STILL_ACTIVE as its exit code; a handle that
         // can be waited on tells for certain.
         // SAFETY: a zero-timeout wait on an open handle; one opened without
         // SYNCHRONIZE fails the wait, and the exit code above stands.
         let waited = unsafe { WaitForSingleObject(handle, 0) };
-        waited == WAIT_OBJECT_0
+        if waited == WAIT_OBJECT_0 {
+            ExitRead::Exited(exit_code)
+        } else {
+            ExitRead::Running
+        }
     }
 }
 

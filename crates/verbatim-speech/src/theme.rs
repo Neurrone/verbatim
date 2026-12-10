@@ -174,10 +174,9 @@ impl ActiveTheme {
     /// was loaded, or for an indication outside the catalogue, the same
     /// default [`Theme::setting`] gives.
     fn setting(&self, indication: Indication) -> Cow<'_, IndicationSetting> {
-        self.settings.get(&indication).map_or_else(
-            || Cow::Owned(indication.default_setting()),
-            Cow::Borrowed,
-        )
+        self.settings
+            .get(&indication)
+            .map_or_else(|| Cow::Owned(indication.default_setting()), Cow::Borrowed)
     }
 
     /// The pitch change of the voice style `setting` names, 0 for none.
