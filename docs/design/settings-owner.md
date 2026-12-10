@@ -1,6 +1,6 @@
 # Who writes `settings.toml` in the rewrite: design
 
-Status: reviewed once (2026-12-10); its build waits for Dickson's decision below. Item: `docs/roadmap/skeleton.md`, "Who writes `settings.toml` in the rewrite, a short ownership design before its build, saving every change as the guardian design relies on" (Dickson, 2026-12-07).
+Status: reviewed once (2026-12-10); its decision approved (Dickson, 2026-12-10). Item: `docs/roadmap/skeleton.md`, "Who writes `settings.toml` in the rewrite, a short ownership design before its build, saving every change as the guardian design relies on" (Dickson, 2026-12-07).
 
 Terms used here:
 
@@ -18,14 +18,14 @@ Rules applied:
 - The state plan (`docs/porting/state.md` 102 to 103: `core.settings`, and `enum Loaded { File(Config), Missing, Unreadable(ParseError) }`; 273: the speech root's `wanted: BTreeMap<ProfileName, Values>`); the configurability phase (`docs/roadmap/configurability.md` 25: the format for profiles, triggers, gestures and themes is decided when that phase starts, Dickson, 2026-12-03); the settings file is a public contract (CLAUDE.md, "Who decides", 1).
 - The AsOf item (`docs/roadmap/skeleton.md` 76): no settings value here is kept and judged later outside its owner. The saver's copy is never judged. `Loaded` is moved to the saver, not copied: the main thread reads every consumer's part from it first (`ReaderSettings` is `Copy`, taken by value), and `Saver::start` takes it after `SpeechStart::new` (`crates/verbatim-core-shell/src/main.rs` 162), the last of them, and before `Start::new`, which takes the reader section's writer. The one candidate, a settings dialog showing values read as it opens and writing them at OK, is the product phase's GUI rewiring's.
 
-## Decision for Dickson
+## Decision
 
-**Which thread writes the file** ("Who decides", 3). Recommended: the saver stays one dedicated thread in Core's process, as in the old app and as the guardian's Limitations already name it, and each section's owner posts its own value to it directly. Reasons:
+**Which thread writes the file** ("Who decides", 3): one dedicated saver thread in Core's process, as in the old app and as the guardian's Limitations already name it, and each section's owner posts its own value to it directly (Dickson, 2026-12-10). Reasons:
 
 - Core's thread must not block on a file write: a write with its flush takes milliseconds, and a slow disk, an antivirus scan or a locked file could hold Core's step past its 1-second limit (guardian, section 6).
 - A pool of workers gives no order between two writes of the file, so an older section could land after a newer one; one thread draining one port writes in the order posted.
 - Each section's owner posts its own value, so the saver judges nothing: it keeps the newest value of each section and serializes. Rejected with it: the speech root handing its section to Core to forward, since Core would hold a copy of a fact the speech root owns and each speech commit would cost Core a step.
-- Moving the start's work on the file (the bad file's backup, the first write of a missing file, the `themes` folder) from the main thread onto the saver is part of the same question: it makes the saver the file's one writer from Core's start, and keeps that work off Core's start to `started`.
+- The start's work on the file (the bad file's backup, the first write of a missing file, the `themes` folder) moves from the main thread onto the saver with it: this makes the saver the file's one writer from Core's start, and keeps that work off Core's start to `started`.
 
 Nothing else here is Dickson's: the format is unchanged, and `Effect::Save` is an effect of Core's driver to its own shell, like `Effect::Profiles`, not a message of Core's protocol with its children, so it is not a new kind of request under ADR 0003 (Claude, 2026-12-07).
 

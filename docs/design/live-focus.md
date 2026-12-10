@@ -742,7 +742,7 @@ Meaning per `T` for the focus (Claude, 2026-12-10), with seven stamped kinds:
 #### Owners in this build
 
 - The committed focus: `Focus`'s one `generation: Generation<Focus>` field, outside `Now`, replaces the per-variant `FocusGeneration` (`machinery/focus.rs` 84, 97, 330). It is bumped where `next` mints a number today (758 to 764): at each commit and at a reattach. A detach writes no new focus and keeps the line, so it bumps nothing, as today's `Detached` keeps its commit's number.
-- The last queued focus and the foreground object hand out no value: every reader judges through the record's own methods at the moment of deciding (sections 6.2 and 6.4). Each gains a `Generation` and a stamp with its first reader that keeps it, which this build has none of: a decision for Dickson (section 10).
+- The last queued focus and the foreground object hand out no value: every reader judges through the record's own methods at the moment of deciding (sections 6.2 and 6.4). Neither gains a `Generation` in this build (Dickson, 2026-12-10; section 10).
 - The navigator, when it is built, judged by `is` (NVDA's `obj != api.getNavigatorObject()`, `review.py` 175).
 - An application's run: no code keeps an `Application` record's fact across a wait (`Applications` is read only by `runs()` for the listener's watch, `machinery/applications.rs` 15 to 27). It becomes an owner with its first such reader, the app modules of the extensions phase, whose NVDA comparisons are `self.appModule != api.getFocusObject().appModule` (`NVDAObjects/UIA/__init__.py` 2542). `ProcessRun` is Windows' identity of a run, not a fact of Core's, and keeps its `==`.
 
@@ -1350,11 +1350,9 @@ None is open. Approved: the unsorted events and the pump job, with the pump job 
 
 The timed wait and both delayed calls with their form; `cx.run_ahead_after` built now; the names `cx.queue_after` and `cx.run_ahead_after`; the per-pass round trip at about 1 to 2 ms; a command cancelling a caret pass's ask; the desktop switch's silent end of a caret wait; the selection and neighbouring-character evidence kept; the order of builds, the guardian, then a failed call saying why, then logging and latency, then the recording's writers and the recording process, then live focus, with live focus now built before the recording's writers as section 2 says; the porting guide's update. Each is recorded where it applies above.
 
-### Open for Dickson: the roadmap item's scope in this build
+### The roadmap item's scope in this build (Dickson, 2026-12-10)
 
-The item names five owners: the committed focus and its line, the foreground, the last queued focus, the navigator once built, and an application's run. This build gives only the focus a `Generation` and `AsOf`. The last queued focus and the foreground object meet the rule by handing out no value at all: every reader judges through the record's methods at the moment of deciding, so none can keep one (section 6.10). The navigator is not built, and no code keeps an application's record across a wait. Each of the four gains its `Generation` with its first reader that keeps its fact. Building them now would add stamps nothing reads, which Clippy refuses as dead code.
-
-Recommendation: accept this reading. The bug is unwritable for all five in this build: for the focus by the type, for the two records by having no value to keep, and for the other two by having no reader. If he wants the generations built now, the cost is about 20 lines per owner, and the question is only which reader to give each.
+The item names five owners: the committed focus and its line, the foreground, the last queued focus, the navigator once built, and an application's run. Only the focus gets a `Generation` and `AsOf` now. The last queued focus and the foreground object meet the rule by handing out no value at all: every reader judges through the record's methods at the moment of deciding, so none can keep one (section 6.10). The navigator and an application's run gain their `Generation` if a reader needs one later: the navigator is not built, and no code keeps an application's record across a wait. The bug is unwritable for all five in this build: for the focus by the type, for the two records by having no value to keep, and for the other two by having no reader.
 
 ### Proposed for Dickson: `Frame::Event`'s producer
 

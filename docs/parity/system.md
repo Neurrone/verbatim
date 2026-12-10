@@ -26,7 +26,7 @@ NVDA plays its error sound for a logged error only in its test versions: `playEr
 
 Verbatim plays the error sound, in every build, for every error logged on any thread of Core's process: the log's hook posts it to Core's thread, which plays it. An error in a reader or the synthesizer host plays nothing, nor does one when the log is filtered off.
 
-**Pending** (Claude, 2026-12-10).
+**Approved** (Dickson, 2026-12-10).
 
 ### The lock state's unknown value
 

@@ -47,6 +47,18 @@ two, "does not apply" with its reason included:
 A message that gives an agent new work answers them again, because steps
 were missed when they were left to memory.
 
+## Standing rulings
+
+The brief carries, quoted, every standing ruling of Dickson's that its work
+can reach, not only the rulings its own item names (Dickson, 2026-12-10). At
+least:
+
+- The terminal reading rules are closed to changes (Dickson, 2026-10-26): a
+  terminal failure becomes a recorded limit, or a question for Dickson with
+  its evidence, never an edit to the rules.
+- No existing feature is removed without Dickson's yes; a study or a design
+  that would drop one asks.
+
 ## How work is done
 
 Point to the "How work is done" section of `CLAUDE.md`.

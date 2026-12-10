@@ -155,7 +155,7 @@ captures and troubleshooting.
     edit text through window messages, NVDA's `EditTextInfo` for the caret,
     the line, words and characters in the harness's text box.
   - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
-    writes `settings.toml`, reviewed once, its writing thread for Dickson.
+    writes `settings.toml`, reviewed once, its saver thread approved.
   - [shell-tray-and-sounds.md](design/shell-tray-and-sounds.md) — the skeleton
     phase: the new shell's start and exit sounds, and the tray icon and menu
     opened by Verbatim+V, holding Exit; reviewed once and fixed.

@@ -11,7 +11,7 @@ NVDA is cited at its pinned commit `732d1ce2f`. A path with no prefix is under `
   - Today the rewrite answers every MSAA text step with `NoText` (`crates/verbatim-reader-rules-rewrite/src/execute/text.rs` 29 to 30). So in the text box, a caret key is sent and nothing is said, and the focus speech has no line.
   - After this build, both say what NVDA says (section 5).
 - **Review.** The rewrite's Core has no review command yet; review is the product phase's (`docs/roadmap/product.md`, the `review_` rows from 410). Core's jobs use only `Caret`, `ReadText` and the caret wait. So the edit source's `Move` and `Select` are put off to the review commands' build (Claude, 2026-12-10). The roadmap item's "review in a text box reads it" is met by this source, which the review build uses; the words and characters review reads are the units the caret keys already read here (`crates/verbatim-core-rewrite/src/features/editable_text.rs` 55 and 63).
-- **No protocol change.** The build needs no new batch step and no new kind of request, reply or queue hook (section 3.5). Nothing waits for Dickson but the differences in section 12, pending in the parity ledger, and one open point on the caret pass's read (section 13).
+- **No protocol change.** The build needs no new batch step and no new kind of request, reply or queue hook (section 3.5). Nothing waits for Dickson but the differences in section 12, pending in the parity ledger; the caret pass's read is decided by a measurement (section 13).
 - **Where the new work is.** It is below the steps:
   - an edit control's text source in the reader's logic crate;
   - three calls added to the reader's `Platform` and seven messages added to its integer allow-list, each split into a raw half and a parse as the recording design asks;
@@ -227,7 +227,7 @@ Counts are from NVDA's source and this design. A request is one crossing between
 | Control+Right Arrow or Right Arrow, moved at the first pass | as Down Arrow, the pass's read being the word or character with its line: 18 sends in 2 requests | 9 sends |
 
 - **What the per-pass line read buys.** It is the kept neighbouring-character evidence (Dickson, 2026-12-09): a key that changes only the characters beside the caret is said at the change, not at the bound; and when the caret moves, the pass already holds the line, saving the request that would read it.
-- **A cheaper read for the edit.** The characters beside the caret are in the whole text, which `WM_GETTEXTLENGTH` and `WM_GETTEXT` give in 2 sends with no line rule; the selection is in `EM_GETSEL`. A pass of `EM_GETSEL` and the text would cost 3 sends, the worst case about 8 + 13 × 3 + 7, about 54, and the move's line would be read once at the end in a third request. That departs from jobs-and-pump's rule that each pass reads the caret's line ([jobs and pump](jobs-and-pump.md) 537 and 822), so this design keeps the rule and leaves the change as an open point (section 13).
+- **A cheaper read for the edit.** The characters beside the caret are in the whole text, which `WM_GETTEXTLENGTH` and `WM_GETTEXT` give in 2 sends with no line rule; the selection is in `EM_GETSEL`. A pass of `EM_GETSEL` and the text would cost 3 sends, the worst case about 8 + 13 × 3 + 7, about 54, and the move's line would be read once at the end in a third request. That departs from jobs-and-pump's rule that each pass reads the caret's line ([jobs and pump](jobs-and-pump.md) 537 and 822), so this design keeps the rule until the measurement decides (section 13).
 - **Measurement.** The build measures, with `cargo xtask trace scenario` at most 20 runs each, beside the old app's `measure_keys_text_box`: a Down Arrow's press to first speech in the text box over `switching_windows`; and the worst case, a Down Arrow on the text box's last line, its sends, `accState` reads, requests, wakes and processor time to the bound. The figures go in their tests, which `books/dev/src/reference/performance.md` names. No mechanism is added for speed, so no figure gates the design.
 
 ## 5. Speech, by sequence
@@ -468,11 +468,11 @@ The old crates stay until the deletion build. This build deletes nothing and map
 | `accState` fails on the edit | states read as 0 (`NVDAObjects/IAccessible/__init__.py` 1081 to 1086), so a protected field's text is read | the read fails, and nothing is said |
 | A failed or timed-out send | reads as 0: line 0, a caret at 0 or an empty text | the step fails, and nothing is said |
 
-## 13. Open for Dickson
+## 13. Decisions for Dickson
 
 Nothing blocks the build. The rows of section 12 are pending in `docs/parity/text.md` until he approves or reverses them.
 
-One open point, not changed here: the caret wait's per-pass read of the caret's line ([jobs and pump](jobs-and-pump.md) 537 and 822) costs a classic edit about 8 sends a pass, about 112 sends for a key that does not move. An edit could take the neighbouring-character evidence from `EM_GETSEL` and the whole text, about 3 sends a pass and about 54 in the worst case, reading the line once at the end in a third request when the caret moves (section 4). That needs the rule to let a source read the characters beside the caret without its line. The measurement in section 4 shows whether the difference matters.
+The caret wait's per-pass read for a classic edit is decided by the live focus build's measurement of the worst case (Dickson, 2026-12-10). The caret wait's per-pass read of the caret's line ([jobs and pump](jobs-and-pump.md) 537 and 822) costs a classic edit about 8 sends a pass, about 112 sends for a key that does not move. An edit could take the neighbouring-character evidence from `EM_GETSEL` and the whole text, about 3 sends a pass and about 54 in the worst case, reading the line once at the end in a third request when the caret moves (section 4). That needs the rule to let a source read the characters beside the caret without its line. The measurement in section 4, a Down Arrow on the text box's last line, decides whether the edit keeps the line read or takes the cheaper one.
 
 ## Limits
 
