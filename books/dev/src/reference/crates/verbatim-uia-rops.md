@@ -347,6 +347,13 @@ caller trims before it decodes it, or `Null`, which a provider may give
 for an empty string, so the caller says what a null means; a value of
 another type is a `ResultType` error.
 
+`Operation::raw_answer` reads a run's answer raw for a recording: its
+status, its extended error, and each operand asked back that it produced,
+read a second time from the same result by the getter of its own
+`PropertyType` alone, a vector item by item, and an element or a range
+handed to the caller (`Received`) to be named by its recording id; the
+typed reads above are unchanged.
+
 ## Layer 3: the focus ancestry
 
 `focus_ancestry(uia, query, remote)`, with `focus_ancestry_remote` and

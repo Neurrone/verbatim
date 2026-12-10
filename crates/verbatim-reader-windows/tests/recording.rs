@@ -1,0 +1,74 @@
+//! The Windows platform's call lines, read back from a recorder installed
+//! as this test binary's own (`docs/design/recording.md`, section 3.1): a
+//! call writes its raw arguments and its raw answer, a failure as its
+//! code, never as the failure decoded, and an object a call answers is
+//! named by a recording id that its release names again.
+
+use std::num::{NonZeroU32, NonZeroU64};
+
+use verbatim_model::WindowHandle;
+use verbatim_model::peer::MsaaIds;
+use verbatim_reader_rules_rewrite::platform::{Platform as _, Windows as _};
+use verbatim_reader_windows::platform::{CallsOnly, WinPlatform};
+use verbatim_recording::ids::{LogId, ReaderRole};
+use verbatim_recording::memory::Memory;
+use verbatim_win32::threads::Mta;
+
+/// A window handle no window has: Windows' handles are even.
+const NO_WINDOW: isize = 0x7FFF_FFF1;
+
+#[test]
+fn a_call_writes_its_raw_answer_and_an_object_its_release() {
+    let memory = Memory::install(LogId::Reader {
+        role: ReaderRole::Outpost,
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+        peer: NonZeroU64::MIN,
+    })
+    .expect("the test's recorder");
+    std::thread::spawn(|| {
+        let mta = Mta::join().expect("the apartment");
+        let mut platform = WinPlatform::new(mta, CallsOnly).expect("a client");
+        let desktop = platform.desktop().expect("the desktop's window");
+        let element = platform
+            .window_element(desktop, &[])
+            .expect("the desktop's element");
+        drop(element);
+        let failed = platform.object(MsaaIds {
+            window: WindowHandle::from(NO_WINDOW),
+            object: 0,
+            child: 0,
+        });
+        assert!(failed.is_err());
+        platform.end().leave();
+    })
+    .join()
+    .expect("the platform's thread");
+    let written = memory.written().expect("the log");
+    let line = |kind: &str, holding: &str| {
+        written
+            .iter()
+            .position(|(name, content)| *name == kind && content.contains(holding))
+            .unwrap_or_else(|| panic!("no {kind} line holding {holding}: {written:#?}"))
+    };
+    // The element's answer names it by its id, and its release names it
+    // again, after it.
+    let asked = line("call", "uia element from handle");
+    let (_, answered) = &written[asked + 1];
+    let id = answered
+        .split("\"object\":")
+        .nth(1)
+        .and_then(|rest| rest.split('}').next())
+        .unwrap_or_else(|| panic!("an object's id: {answered}"));
+    assert!(line("release", id) > asked, "{written:#?}");
+    // The failed call's answer is the code Windows gave, a number, where
+    // the platform decodes it into a failure.
+    let asked = line("call", "msaa object from event");
+    let (kind, answered) = &written[asked + 1];
+    assert_eq!(*kind, "answer");
+    // `E_INVALIDARG`, for a window that is none.
+    assert!(
+        answered.ends_with("\"result\":{\"hresult\":-2147024809}}"),
+        "a code: {answered}"
+    );
+}

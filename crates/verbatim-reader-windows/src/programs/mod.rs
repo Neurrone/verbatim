@@ -21,10 +21,10 @@ mod read;
 mod shape;
 pub mod table;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
+use windows::Win32::UI::Accessibility::IUIAutomationElement;
 
 use verbatim_model::peer::ThreadId;
 use verbatim_model::peer::batch::{self, Batch, Op, Point, Subject, When};
@@ -33,11 +33,12 @@ use verbatim_reader_rules_rewrite::execute::text_range_unit;
 use verbatim_reader_rules_rewrite::execute::{Imported, Raw, Segment};
 use verbatim_reader_rules_rewrite::platform::{Abandoned, Platform as _, RangeUnit};
 use verbatim_reader_rules_rewrite::values::Object;
-use verbatim_uia_rops::{Error, Import, ProgramCache};
+use verbatim_recording::raw::{Bytes, Raw as RecordedRaw};
+use verbatim_uia_rops::{Error, Import, ProgramCache, Received};
 
 use self::emit::Registers;
 use self::shape::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
-use crate::platform::{Programs, WinPlatform};
+use crate::platform::{Programs, Range, Rid, WinPlatform};
 
 /// An outpost's platform: runs of text steps as programs.
 #[derive(Debug)]
@@ -116,7 +117,7 @@ pub struct Ran<M: Programs> {
     /// The most instructions its steps declare they execute.
     pub worst: u32,
     /// The reads, from `first` on.
-    pub reads: Vec<Raw<IUIAutomationTextRange>>,
+    pub reads: Vec<Raw<Range>>,
     /// Why the reads stop before `last`, if they do.
     pub stopped: Option<Stopped>,
 }
@@ -215,7 +216,7 @@ fn plan_and_run<M: Programs>(
     let Object::Uia(element) = of.object() else {
         return Some(Next::Calls(first));
     };
-    let element = platform.uia_element(element).clone();
+    let element = (platform.uia_element(element).clone(), element.raw());
     let window = of.window().handle;
     if cache.is_classic(window) {
         return Some(Next::Calls(first));
@@ -377,7 +378,7 @@ fn same(one: &Subject, other: &Subject) -> bool {
 struct Plan {
     first: usize,
     shapes: Shapes,
-    ranges: Vec<IUIAutomationTextRange>,
+    ranges: Vec<Range>,
     cost: u32,
 }
 
@@ -519,7 +520,10 @@ impl Plan {
         platform: &mut WinPlatform<M>,
         cache: &mut RemoteCache,
         last: usize,
-        (of, element): (Imported<WinPlatform<M>>, &IUIAutomationElement),
+        (of, (element, element_raw)): (
+            Imported<WinPlatform<M>>,
+            &(IUIAutomationElement, RecordedRaw),
+        ),
     ) -> Ran<M> {
         let Self {
             first,
@@ -528,7 +532,9 @@ impl Plan {
             cost,
         } = self;
         let imports = || {
-            let ranges = ranges.iter().cloned().map(Import::TextRange);
+            let ranges = ranges
+                .iter()
+                .map(|range| Import::TextRange(range.com().clone()));
             std::iter::once(Import::Element(element.clone()))
                 .chain(ranges)
                 .collect()
@@ -537,7 +543,7 @@ impl Plan {
             let element = b.import_element(element);
             let ranges: Vec<_> = ranges
                 .iter()
-                .map(|range| b.import_text_range(range))
+                .map(|range| b.import_text_range(range.com()))
                 .collect();
             emit::program(b, element, &ranges, &shapes)
         };
@@ -551,7 +557,34 @@ impl Plan {
             reads: Vec::new(),
             stopped: None,
         };
-        let outcome = match operation.execute() {
+        let mut named = BTreeMap::new();
+        let run = verbatim_recording::recorder::get().call(
+            "uia remote program",
+            || {
+                let imports = std::iter::once(element_raw.clone())
+                    .chain(ranges.iter().map(Range::raw))
+                    .collect();
+                vec![
+                    RecordedRaw::Bytes(Bytes(operation.bytecode().to_vec())),
+                    RecordedRaw::List(imports),
+                ]
+            },
+            || operation.execute(),
+            |run| {
+                operation.raw_answer(run, &mut |operand, received| match received {
+                    Received::TextRange(range) => {
+                        let range = Range::new(range);
+                        let raw = range.raw();
+                        named.insert(operand, range);
+                        raw
+                    }
+                    // Held only to be written: the reference and its id
+                    // are released together.
+                    Received::Element(element) => (element, Rid::mint()).1.raw(),
+                })
+            },
+        );
+        let outcome = match run {
             Ok(outcome) => outcome,
             Err(error) => {
                 if matches!(
@@ -580,7 +613,15 @@ impl Plan {
         for step in &registers.steps {
             let found = step.ran.map_or(Ok(true), |found| outcome.get(found));
             let raw = match found {
-                Ok(true) => read::raw(platform, &outcome, &step.read, began),
+                Ok(true) => read::raw(
+                    platform,
+                    &read::Answer {
+                        outcome: &outcome,
+                        named: &named,
+                    },
+                    &step.read,
+                    began,
+                ),
                 Ok(false) => {
                     ran.stopped = Some(Stopped::NotFound);
                     break;

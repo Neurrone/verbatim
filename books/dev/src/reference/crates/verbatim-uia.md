@@ -388,6 +388,11 @@ round trip.
 The design is [ADR 0001: Focus](../adr/0001-focus.md), "Focus-following
 subscriptions".
 
+Each registration the registering thread makes or removes, and its last
+`RemoveAllEventHandlers`, is written, while the process records, as a
+`call` line with the registration's id and the element's runtime id and an
+`answer` line with its raw outcome (`record_registration`).
+
 - `Registration::with_parts(parts, scope)`, `retarget(scope)`,
   `retarget_to(scope, group)`, and `retarget_with(scope, group, also)`:
   one registration type for every event. A

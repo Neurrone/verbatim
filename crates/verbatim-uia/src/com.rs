@@ -349,6 +349,46 @@ impl Variant {
     }
 }
 
+/// `value` as Windows gave it, for a recording's `answer` line: its type
+/// tag and its payload, a string as its UTF-16 code units, UI
+/// Automation's two sentinels named apart from another object, and an
+/// object or a type the readers do not read as its tag alone
+/// (`docs/design/recording.md`, section 3.1). Local, as [`Variant::of`].
+#[must_use]
+pub fn raw_variant(value: &VARIANT) -> verbatim_recording::raw::Raw {
+    use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
+    use verbatim_recording::utf16::Utf16;
+    let vt = value.vt();
+    let v = if vt == VT_BSTR {
+        windows::core::BSTR::try_from(value)
+            .map_or(Raw::Null, |text| Raw::Str(Utf16::new(text.to_vec())))
+    } else {
+        match Variant::of(value) {
+            Variant::Empty | Variant::Unknown(_) | Variant::Other(_) | Variant::Text(_) => {
+                Raw::Null
+            }
+            Variant::NotSupported => Raw::Str(Utf16::from("not supported")),
+            Variant::Mixed => Raw::Str(Utf16::from("mixed")),
+            Variant::Bool(value) => Raw::Bool(value),
+            Variant::I4(value) => Raw::Int(i64::from(value)),
+            Variant::R8(value) => Raw::Float(F64Bits::of(value)),
+            Variant::I4s(values) => Raw::List(
+                values
+                    .into_iter()
+                    .map(|value| Raw::Int(i64::from(value)))
+                    .collect(),
+            ),
+            Variant::R8s(values) => Raw::List(
+                values
+                    .into_iter()
+                    .map(|value| Raw::Float(F64Bits::of(value)))
+                    .collect(),
+            ),
+        }
+    };
+    Raw::Variant(Box::new(RawAnswer { vt: vt.0, v }))
+}
+
 /// Logs, at debug, that a UIA event of kind `event` (`id`, its event or
 /// property id, 0 for a focus) from `element` was received, the first
 /// thing each handler does, so its arrival time shows whatever becomes of

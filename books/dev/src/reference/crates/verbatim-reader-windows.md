@@ -20,8 +20,21 @@ property ids they ask, and the raw and control view walkers; it judges
 nothing.
 
 - An element is `Element`, an `InMta` of UI Automation's, so it crosses from
-  the thread that heard it to the worker that reads it. A text range and an
-  MSAA object never leave their worker.
+  the thread that heard it to the worker that reads it. A text range,
+  `Range`, and an MSAA object never leave their worker.
+- Each call into UI Automation, MSAA or Windows is written, while the
+  process records, as a `call` line with its raw arguments and an `answer`
+  line with its raw answer (`platform::record`): a `VARIANT` as
+  `verbatim_uia::raw_variant` reads it, a failure as the code Windows gave
+  before `failure` decodes it. An element, a range, a text pattern and an
+  MSAA object carry their reference's recording id (`Rid`), minted by the
+  thread that received it, as its answer names it; each wrapper's drop
+  writes its `release` line. A remote program is one `call` with its bytes
+  and its imports by id; its `answer` holds the run's status and each
+  operand it asked back, read raw a second time from the same result
+  (`Operation::raw_answer`), each range under the id its typed read keeps.
+  `tests/recording.rs` reads them back from a recorder installed as its
+  own.
 - A failed call is decoded once, by `platform::failure` given the API's
   test of gone (`UIA`, `element_is_gone`, or `MSAA`, `verbatim_ia2::is_gone`):
   an abort from a thread whose gate is dead is `Refused`; a gone element or

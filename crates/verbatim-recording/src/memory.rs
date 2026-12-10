@@ -52,6 +52,35 @@ impl Memory {
     ///
     /// The recorder could not start ([`Recorder::start`]).
     pub fn start(id: LogId) -> Result<Self, String> {
+        let (recorder, bytes) = Self::recorder(id)?;
+        Ok(Self {
+            recorder: Box::leak(Box::new(recorder)),
+            id,
+            bytes,
+        })
+    }
+
+    /// A recorder of `id`'s log, started on the calling thread and
+    /// installed as the process's own, for a test of writers that read
+    /// [`crate::recorder::get`], run as a test binary of its own since a
+    /// process installs one recorder.
+    ///
+    /// # Errors
+    ///
+    /// The recorder could not start, or the process has one installed.
+    pub fn install(id: LogId) -> Result<Self, String> {
+        let (recorder, bytes) = Self::recorder(id)?;
+        crate::recorder::install(recorder)
+            .map_err(|_| "the process has a recorder installed".to_owned())?;
+        Ok(Self {
+            recorder: crate::recorder::get(),
+            id,
+            bytes,
+        })
+    }
+
+    /// The recorder and the buffer it appends to.
+    fn recorder(id: LogId) -> Result<(Recorder, Arc<Mutex<Vec<u8>>>), String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let clock = AtomicU64::new(1);
         let header = Header {
@@ -84,11 +113,7 @@ impl Memory {
             },
             Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
         )?;
-        Ok(Self {
-            recorder: Box::leak(Box::new(recorder)),
-            id,
-            bytes,
-        })
+        Ok((recorder, bytes))
     }
 
     /// The log written so far, read by the loader.

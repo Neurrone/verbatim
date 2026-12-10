@@ -92,7 +92,7 @@ pub use opcode::{
     pattern_related_object_method,
 };
 pub use operation::{
-    Import, Operation, Outcome, ProgramCache, Read, StrRead, Value, counting, work,
+    Import, Operation, Outcome, ProgramCache, Read, Received, StrRead, Value, counting, work,
 };
 pub use path::{
     ElementByPathFn, PathQuery, element_by_path, element_by_path_classic, element_by_path_remote,

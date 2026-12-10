@@ -429,6 +429,18 @@ impl Status {
             other => Self::Other(other),
         }
     }
+    /// The platform's value of the status.
+    #[must_use]
+    pub const fn value(self) -> i32 {
+        match self {
+            Self::Success => 0,
+            Self::MalformedBytecode => 1,
+            Self::InstructionLimitExceeded => 2,
+            Self::UnhandledException => 3,
+            Self::ExecutionFailure => 4,
+            Self::Other(other) => other,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,26 +1,51 @@
 //! Reading a program's answer into what each step's call gatherer reads
 //! ([`Raw`]), with the text adapter's own rules for the values.
 
-use windows::Win32::UI::Accessibility::IUIAutomationTextRange;
+use std::collections::BTreeMap;
 
 use verbatim_model::peer::Time;
 use verbatim_reader_rules_rewrite::execute::{
     CaretRead, MoveRead, Raw, TextRead, Unit, VisibleRead, char_count, range_text, reads_ahead,
 };
 use verbatim_reader_rules_rewrite::platform::Platform as _;
-use verbatim_uia_rops::{Error, Outcome, Reg, StrRead, Value, kind};
+use verbatim_uia_rops::{Error, OperandId, Outcome, Read, Reg, StrRead, Value, kind};
 
 use super::emit::{Gathered, TextRegisters, UnitRegisters};
-use crate::platform::{Programs, WinPlatform};
+use crate::platform::{Programs, Range, WinPlatform};
 
-/// A range register's value.
-fn range(outcome: &Outcome, reg: Reg<kind::TextRange>) -> Result<IUIAutomationTextRange, Error> {
-    outcome.get(reg)?.ok_or(Error::MissingResult(reg.id()))
+/// A run's outcome, with the ranges its answer was written with, each
+/// under the recording id its typed read takes too.
+pub struct Answer<'a> {
+    /// The outcome.
+    pub outcome: &'a Outcome,
+    /// The ranges the recorded answer named, by operand.
+    pub named: &'a BTreeMap<OperandId, Range>,
+}
+
+impl Answer<'_> {
+    fn get<K: Read>(&self, reg: Reg<K>) -> Result<K::Value, Error> {
+        self.outcome.get(reg)
+    }
+
+    fn get_utf16(&self, reg: Reg<kind::Str>) -> Result<StrRead, Error> {
+        self.outcome.get_utf16(reg)
+    }
+}
+
+/// A range register's value, under the recording id its answer named it
+/// by; one the answer did not name, as when the process does not record,
+/// is a reference received now.
+fn range(outcome: &Answer<'_>, reg: Reg<kind::TextRange>) -> Result<Range, Error> {
+    let range = outcome.get(reg)?.ok_or(Error::MissingResult(reg.id()))?;
+    Ok(match outcome.named.get(&reg.id()) {
+        Some(named) => named.again(range),
+        None => Range::new(range),
+    })
 }
 
 /// A string register's value as the provider gave it; a null, which a
 /// provider may give for an empty string, is empty, as a call's is.
-fn utf16(outcome: &Outcome, reg: Reg<kind::Str>) -> Result<Vec<u16>, Error> {
+fn utf16(outcome: &Answer<'_>, reg: Reg<kind::Str>) -> Result<Vec<u16>, Error> {
     Ok(match outcome.get_utf16(reg)? {
         StrRead::Null => Vec::new(),
         StrRead::Text(text) => text,
@@ -28,7 +53,7 @@ fn utf16(outcome: &Outcome, reg: Reg<kind::Str>) -> Result<Vec<u16>, Error> {
 }
 
 /// The characters before a point, from the text before it.
-fn counted(outcome: &Outcome, before: Option<Reg<kind::Str>>) -> Result<Option<u32>, Error> {
+fn counted(outcome: &Answer<'_>, before: Option<Reg<kind::Str>>) -> Result<Option<u32>, Error> {
     before
         .map(|before| utf16(outcome, before).map(|text| char_count(&text)))
         .transpose()
@@ -37,10 +62,10 @@ fn counted(outcome: &Outcome, before: Option<Reg<kind::Str>>) -> Result<Option<u
 /// What step `read` read, `began` being when its program was sent.
 pub fn raw<M: Programs>(
     platform: &mut WinPlatform<M>,
-    outcome: &Outcome,
+    outcome: &Answer<'_>,
     read: &Gathered,
     began: Time,
-) -> Result<Raw<IUIAutomationTextRange>, Error> {
+) -> Result<Raw<Range>, Error> {
     Ok(match read {
         Gathered::Caret(caret) => {
             if !outcome.get(caret.has)? {
@@ -83,9 +108,9 @@ pub fn raw<M: Programs>(
 
 fn read_text<M: Programs>(
     platform: &mut WinPlatform<M>,
-    outcome: &Outcome,
+    outcome: &Answer<'_>,
     text: &TextRegisters,
-) -> Result<TextRead<IUIAutomationTextRange>, Error> {
+) -> Result<TextRead<Range>, Error> {
     let mut first = unit(platform, outcome, &text.first)?;
     if let Some((went, asked)) = text.span {
         // `Text::span`: the span is the text's last when its end could
@@ -125,9 +150,9 @@ fn read_text<M: Programs>(
 /// One unit, as `Text::unit_of` and `Text::unit_at` make it.
 fn unit<M: Programs>(
     platform: &mut WinPlatform<M>,
-    outcome: &Outcome,
+    outcome: &Answer<'_>,
     registers: &UnitRegisters,
-) -> Result<Unit<IUIAutomationTextRange>, Error> {
+) -> Result<Unit<Range>, Error> {
     let language = match outcome.get(registers.culture)? {
         Value::Int(id) => platform.locale(id),
         Value::Null

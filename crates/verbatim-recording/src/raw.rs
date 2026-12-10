@@ -59,6 +59,16 @@ impl Raw {
     pub fn handle(value: isize) -> Self {
         Self::Int(value as i64)
     }
+
+    /// An unsigned pointer-sized value, such as a message's `WPARAM`.
+    #[must_use]
+    #[expect(
+        clippy::as_conversions,
+        reason = "a pointer-sized value is at most 64 bits on every target Verbatim builds for, so the widening is exact"
+    )]
+    pub fn size(value: usize) -> Self {
+        Self::Uint(value as u64)
+    }
 }
 
 /// A `VARIANT` as Windows gave it, `{ "vt": n, "v": ... }`: its type tag
