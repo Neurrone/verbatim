@@ -61,7 +61,7 @@ impl Shared {
     /// after a wait from now, if Core wants it.
     pub(super) fn peer_ended(&mut self, peer: Peer, ended: Time) {
         if let Some(wait) = self.core.peers.failed(peer, ended) {
-            let until = self.due_in(wait, Job(Became::WaitedOut(peer)).into());
+            let until = self.queue_after(wait, Job(Became::WaitedOut(peer)).into());
             self.core.peers.wait_out(peer, until);
         }
     }

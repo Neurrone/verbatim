@@ -46,7 +46,7 @@ fn unkept(cx: &mut Cx, of: Of, then: fn() -> Job) -> Unkept<'_> {
             let node = focus.expect("a focus").test_node().clone();
             cx.watch(&node, FollowGroup::Base, move |_tell| then())
         }
-        Of::Time => cx.due_in(DELAY, then),
+        Of::Time => cx.queue_after(DELAY, then),
         Of::Speech => cx.say_marked(Speech::at_mark(then()).then("text")),
     }
 }

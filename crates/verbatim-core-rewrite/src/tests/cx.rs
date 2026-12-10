@@ -143,7 +143,7 @@ mod sim {
             4 => drop(cx.send_key()),
             5 => cx.serve(APP.peer()),
             6 => drop(cx.call(&at(APP, 1), plan().0, probe::answered)),
-            7 => drop(cx.due_in(Duration::ZERO, || says("it"))),
+            7 => drop(cx.queue_after(Duration::ZERO, || says("it"))),
             8 => drop(cx.ask(&at(APP, 1), plan().0).await),
             9 => drop(cx.blocking(Clipboard::read()).await),
             _ => cx.run_pending(&Pressed::fixture()).await,

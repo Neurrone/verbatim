@@ -186,7 +186,7 @@
 //! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
-//!     cx.due_in(Duration::ZERO, probe::fired)
+//!     cx.queue_after(Duration::ZERO, probe::fired)
 //!         .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
 //!     cx.run_pending(&press).await;
 //! }
@@ -199,7 +199,7 @@
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! fn job(cx: &mut Cx, name: String) {
-//!     cx.due_in(Duration::ZERO, move || {
+//!     cx.queue_after(Duration::ZERO, move || {
 //!         drop(name);
 //!         probe::fired()
 //!     })
@@ -214,7 +214,7 @@
 //!
 //! fn job(cx: &mut Cx, name: String) {
 //!     drop(name);
-//!     cx.due_in(Duration::ZERO, move || probe::fired())
+//!     cx.queue_after(Duration::ZERO, move || probe::fired())
 //!         .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
 //! }
 //! let _ = job as fn(&mut Cx, String);
@@ -227,7 +227,7 @@
 //! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
-//!     let due = cx.due_in(Duration::ZERO, probe::fired);
+//!     let due = cx.queue_after(Duration::ZERO, probe::fired);
 //!     cx.run_pending(&press).await;
 //!     due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
 //! }
@@ -240,7 +240,7 @@
 //! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
-//!     let due = Some(cx.due_in(Duration::ZERO, probe::fired));
+//!     let due = Some(cx.queue_after(Duration::ZERO, probe::fired));
 //!     cx.run_pending(&press).await;
 //!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
 //! }
@@ -251,7 +251,7 @@
 //! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
-//!     let due = Some(cx.due_in(Duration::ZERO, probe::fired));
+//!     let due = Some(cx.queue_after(Duration::ZERO, probe::fired));
 //!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
 //!     cx.run_pending(&press).await;
 //! }
@@ -264,7 +264,7 @@
 //! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
-//!     let _due = cx.due_in(Duration::ZERO, probe::fired);
+//!     let _due = cx.queue_after(Duration::ZERO, probe::fired);
 //!     cx.run_pending(&press).await;
 //! }
 //! ```
@@ -274,7 +274,7 @@
 //! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
 //! async fn job(mut cx: Cx, press: Pressed) {
-//!     drop(cx.due_in(Duration::ZERO, probe::fired));
+//!     drop(cx.queue_after(Duration::ZERO, probe::fired));
 //!     cx.run_pending(&press).await;
 //! }
 //! ```
@@ -286,7 +286,7 @@
 //! use verbatim_core_rewrite::{Cx, Ticket, probe};
 //!
 //! fn job(cx: &mut Cx, out: Sender<Ticket>) {
-//!     cx.due_in(Duration::ZERO, probe::fired)
+//!     cx.queue_after(Duration::ZERO, probe::fired)
 //!         .keep(move |_core, ticket| drop(out.send(ticket)));
 //! }
 //! let _ = job as fn(&mut Cx, Sender<Ticket>);
@@ -297,7 +297,7 @@
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! fn job(cx: &mut Cx, out: Sender<String>) {
-//!     cx.due_in(Duration::ZERO, probe::fired)
+//!     cx.queue_after(Duration::ZERO, probe::fired)
 //!         .keep(move |_core, ticket| drop(out.send(format!("{ticket:?}"))));
 //! }
 //! let _ = job as fn(&mut Cx, Sender<String>);
@@ -860,7 +860,7 @@ pub use machinery::text::{HeldRange, TextPos};
 #[cfg(test)]
 pub use machinery::thing::Desktop;
 pub use machinery::thing::Thing;
-pub use machinery::tickets::Ticket;
+pub use machinery::tickets::{Ticket, Wake};
 pub use machinery::what::{
     Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Gained, Hide, Made,
     MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd, SelectionRemove,

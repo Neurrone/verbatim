@@ -489,6 +489,8 @@ fn event_stages(heard: &Heard) -> Result<Vec<Stage>, Backwards> {
     wait(&mut stages, never, unanswered > 0);
     let work = asks.work_us();
     wait(&mut stages, Stage::of("blocking work", work), work > 0);
+    let slept = asks.sleeping_us();
+    wait(&mut stages, Stage::of("sleeping", slept), slept > 0);
     let others = asks.running_others_us();
     wait(
         &mut stages,

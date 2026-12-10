@@ -141,7 +141,7 @@ a command or focus that ends a caret watch, a check, its owner dropping it or it
 ending, and each of those hands its owner the one ending, the reducer
 itself included for the requests it asks.
 
-A late result is asked for with `Cx::call`, `Cx::due_in` or
+A late result is asked for with `Cx::call`, `Cx::queue_after` or
 `Cx::say_marked`, each given the job it becomes. Each returns an `Unkept`, whose
 `keep` puts the `Ticket` in a record, as the examples in the crate's own
 documentation show. A late result about the focus is asked with

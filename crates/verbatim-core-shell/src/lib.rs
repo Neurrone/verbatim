@@ -43,7 +43,7 @@ use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 
 use verbatim_core_rewrite::commands;
-use verbatim_core_rewrite::{Effect, Input, Reducer};
+use verbatim_core_rewrite::{Effect, Input, Reducer, Wake};
 use verbatim_input::HookedKey;
 use verbatim_model::peer::Time;
 
@@ -52,9 +52,10 @@ pub trait Steps {
     /// Takes `input` at `now`, and says what to do, in order.
     fn step(&mut self, input: Input, now: Time) -> Vec<Effect>;
 
-    /// When it is next to step `Input::Time`: the one record of its wake,
-    /// read after each step, never copied.
-    fn next_due(&self) -> Option<Time>;
+    /// When it is next to step `Input::Time`, and whether that ends a
+    /// job's sleep: the one record of its wake, read after each step, never
+    /// copied.
+    fn next_due(&self) -> Option<Wake>;
 
     /// What a key the keyboard hook decided comes to in inputs, its gesture
     /// resolved against the records as they are now, when the key is taken
@@ -71,7 +72,7 @@ impl Steps for Reducer {
         Self::step(self, input, now)
     }
 
-    fn next_due(&self) -> Option<Time> {
+    fn next_due(&self) -> Option<Wake> {
         Self::next_due(self)
     }
 
@@ -97,12 +98,12 @@ pub trait Shell {
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>);
 
     /// Waits until something comes, or `due`, the reducer's next wake, has
-    /// come.
+    /// come: a sleep's on a high-resolution timer.
     ///
     /// # Errors
     ///
     /// The error of a wait that failed, which ends Core.
-    fn wait(&mut self, due: Option<Time>) -> std::io::Result<Vec<Self::Woken>>;
+    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Self::Woken>>;
 
     /// What a thing a wait brought comes to for the reducer, taken just
     /// before it is stepped, so that the shell's records move with the
@@ -166,7 +167,10 @@ pub fn serve<D: Steps, S: Shell>(reducer: &mut D, shell: &mut S) -> Ended {
             Err(error) => return Ended::WaitFailed(error),
         };
         for woken in woken {
-            if reducer.next_due().is_some_and(|due| due <= shell.now()) {
+            if reducer
+                .next_due()
+                .is_some_and(|due| due.at() <= shell.now())
+            {
                 steps(reducer, shell, vec![Input::Time]);
             }
             match shell.take(woken, reducer) {

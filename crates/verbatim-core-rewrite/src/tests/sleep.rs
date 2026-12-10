@@ -1,0 +1,193 @@
+//! A job's timed wait, its clock, and the direct jobs
+//! (`docs/design/jobs-and-pump.md`, "The capability").
+
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+use std::time::Duration;
+
+use verbatim_model::event_kind::EventKind;
+
+use super::{APP, Rig, activated, ask, says, unheld};
+use crate::machinery::tickets::after;
+use crate::probe::Job;
+use crate::{Cx, Input, Wake};
+
+/// The sleep of the tests, as NVDA's caret wait sleeps.
+const SLEEP: Duration = Duration::from_millis(10);
+
+/// One microsecond, the clock's step.
+const TICK: Duration = Duration::from_micros(1);
+
+/// The last time before [`SLEEP`] is due.
+const BEFORE: Duration = Duration::from_micros(9_999);
+
+/// Sleeps, then says "woke".
+async fn sleeps(mut cx: Cx) -> Result<(), crate::GaveUp> {
+    cx.sleep(SLEEP).await;
+    cx.say("woke");
+    Ok(())
+}
+
+/// A probe that waits for an answer of the application's.
+fn holding() -> Job {
+    Job::new("holding", |cx| ask(cx, APP, 1))
+}
+
+#[test]
+fn a_sleeping_job_keeps_the_front_until_its_time() {
+    let mut rig = Rig::new();
+    rig.probe(sleeps).nothing();
+    rig.step(Input::Probe(says("waiting"))).nothing();
+    assert_eq!(rig.reducer.dump().waiting(), 1);
+    rig.pass(BEFORE).nothing();
+    assert_eq!(rig.pass(TICK), ["say woke", "say waiting"]);
+}
+
+#[test]
+fn a_command_that_joins_during_a_sleep_runs_after_it() {
+    let mut rig = Rig::new();
+    rig.probe(sleeps).nothing();
+    unheld(&mut rig, says("command")).nothing();
+    assert_eq!(rig.pass(SLEEP), ["say woke", "say command"]);
+}
+
+/// The reducer takes an event's arrival while a job sleeps, so it waits in
+/// the queue, where it runs once the sleep ends.
+#[test]
+fn the_reducer_takes_inputs_while_a_job_sleeps() {
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.probe(sleeps).nothing();
+    rig.tell(EventKind::NameChange, 1).nothing();
+    assert_eq!(rig.reducer.dump().waiting(), 1);
+    assert_eq!(rig.pass(SLEEP), ["say woke"]);
+    assert_eq!(rig.reducer.core().features.probe.told().len(), 1);
+}
+
+/// A job that ends while its sleep is begun lets its timer go, and nothing
+/// wakes Core for it.
+#[test]
+fn a_sleeping_job_dropped_drops_its_timer() {
+    let mut rig = Rig::new();
+    rig.probe(|mut cx: Cx| async move {
+        let mut sleep = pin!(cx.sleep(SLEEP));
+        let mut context = Context::from_waker(Waker::noop());
+        assert_eq!(sleep.as_mut().poll(&mut context), Poll::Pending);
+        Ok(())
+    })
+    .nothing();
+    let sleeps = rig
+        .reducer
+        .next_due()
+        .map(|wake| matches!(wake, Wake::Sleep(_)));
+    assert_ne!(sleeps, Some(true), "the sleep's timer was let go");
+    rig.pass(SLEEP).nothing();
+}
+
+/// The job's clock is the stamp of the step that resumed it, the same
+/// however often it is read in one turn.
+#[test]
+fn a_jobs_clock_is_its_resuming_steps_stamp() {
+    let mut rig = Rig::new();
+    let began = rig.now;
+    rig.probe(move |mut cx: Cx| async move {
+        assert_eq!(cx.now(), began);
+        cx.sleep(Duration::from_millis(3)).await;
+        let woke = cx.now();
+        assert_eq!(cx.now(), woke);
+        cx.say(format!("{}", woke.since(began).expect("in order")));
+        Ok(())
+    })
+    .nothing();
+    assert_eq!(rig.pass(Duration::from_millis(3)), ["say 3000"]);
+}
+
+/// A direct job due while no job runs runs at its time, ahead of an entry
+/// that joined in the same step.
+#[test]
+fn a_direct_job_runs_ahead_of_the_waiting_entries() {
+    let mut rig = Rig::new();
+    rig.does(|cx| cx.run_ahead_after(SLEEP, || says("direct")))
+        .nothing();
+    rig.pass(BEFORE).nothing();
+    rig.now = after(rig.now, TICK);
+    assert_eq!(
+        rig.step(Input::Probe(says("waiting"))),
+        ["say direct", "say waiting"]
+    );
+}
+
+/// A direct job due while a job runs waits for it, then runs ahead of the
+/// entries that joined before its time came.
+#[test]
+fn a_direct_job_due_while_a_job_runs_goes_next() {
+    let mut rig = Rig::with(&[APP]);
+    rig.does(|cx| cx.run_ahead_after(SLEEP, || says("direct")))
+        .nothing();
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.step(Input::Probe(says("waiting"))).nothing();
+    rig.pass(SLEEP).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "say direct", "say waiting"]
+    );
+}
+
+/// What the world-change check finds of a job that reads a fact, sleeps
+/// and then acts.
+#[cfg(feature = "sim")]
+mod judged {
+    use verbatim_model::event_kind::EventKind;
+
+    use super::{Rig, SLEEP};
+    use crate::machinery::tickets::after;
+    use crate::{Core, Cx, Decision, Defect, Effect, GaveUp, Input};
+
+    fn told(core: &Core) -> usize {
+        core.features.probe.told().len()
+    }
+
+    /// How many reads the check finds carried across the sleep of the job
+    /// `script`, which acts once it wakes.
+    fn carried<F: Future<Output = Result<(), GaveUp>> + 'static>(
+        script: impl FnOnce(Cx) -> F + Send + 'static,
+    ) -> usize {
+        let mut rig = Rig::new();
+        rig.probe(script).nothing();
+        rig.now = after(rig.now, SLEEP);
+        let effects = rig.reducer.step(Input::Time, rig.now).into_iter();
+        effects
+            .filter(|effect| {
+                matches!(
+                    effect,
+                    Effect::Log(_, Decision::Defect(Defect::Carried(_, Some(_))))
+                )
+            })
+            .count()
+    }
+
+    /// What the job changed itself before its sleep is no change across it.
+    #[test]
+    fn a_read_the_job_itself_changed_is_not_carried() {
+        let found = carried(|mut cx| async move {
+            let _ = cx.read(told);
+            cx.change(|core| core.features.probe.tell(EventKind::NameChange, None));
+            cx.sleep(SLEEP).await;
+            cx.say("woke");
+            Ok(())
+        });
+        assert_eq!(found, 0);
+    }
+
+    /// The step that ends the sleep changes the time read before it.
+    #[test]
+    fn a_read_changed_during_a_sleep_is_carried() {
+        let found = carried(|mut cx| async move {
+            let _ = cx.read(Core::now);
+            cx.sleep(SLEEP).await;
+            cx.say("woke");
+            Ok(())
+        });
+        assert_eq!(found, 1);
+    }
+}

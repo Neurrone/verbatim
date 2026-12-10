@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
     ChildKind, Decision, Effect, Input, KeySpeech, LaunchTicket, Press, Reducer, ToChild, Traced,
+    Wake,
 };
 use verbatim_input::{
     DecisionConfig, DecisionMachine, HookedKey, KeyEvent, KeyInput, KeySource, KeyboardLayout,
@@ -141,7 +142,7 @@ impl Shell for Recording {
         self.seen.push(Seen::Applied(name));
     }
 
-    fn wait(&mut self, _due: Option<Time>) -> std::io::Result<Vec<Input>> {
+    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
         self.seen.push(Seen::Waited);
         self.wakes
             .pop()
@@ -159,7 +160,7 @@ struct Scripted<F> {
     script: F,
     taken: Vec<String>,
     /// The reducer's next wake.
-    due: Option<Time>,
+    due: Option<Wake>,
 }
 
 impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
@@ -169,7 +170,7 @@ impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
         effects
     }
 
-    fn next_due(&self) -> Option<Time> {
+    fn next_due(&self) -> Option<Wake> {
         self.due
     }
 
@@ -280,7 +281,7 @@ fn time_is_stepped_first_when_due() {
     let mut reducer = Scripted {
         script: |_: &Input| Vec::new(),
         taken: Vec::new(),
-        due: Some(Time(1_000)),
+        due: Some(Wake::Timer(Time(1_000))),
     };
     let mut shell = Recording {
         wakes: vec![vec![Input::PipeEnded(generation)]],
@@ -317,7 +318,7 @@ impl Shell for Launching {
         }
     }
 
-    fn wait(&mut self, _due: Option<Time>) -> std::io::Result<Vec<Input>> {
+    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Vec<Input>> {
         Err(std::io::Error::other("Core's wait failed"))
     }
 

@@ -14,7 +14,7 @@ use verbatim_model::cause::Cause;
 use verbatim_model::peer::batch::Known;
 use verbatim_model::peer::plan::{Prepared, of_event};
 use verbatim_model::peer::step::Heard;
-use verbatim_model::peer::{Answers, Asks, NotRead, PropertySet, Unanswered};
+use verbatim_model::peer::{Answers, Asks, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::{IdRef, Node, Tell};
 #[cfg(any(test, feature = "sim"))]
@@ -526,11 +526,44 @@ impl Cx {
         Unkept { cx, ticket }
     }
 
+    /// The job's own clock, NVDA's `time.time()`: the time stamped on the
+    /// input whose step resumed the job, the same however often it is read
+    /// in one turn. It is not a read the world-change check logs, as the
+    /// step, not Core's records, gives it.
+    #[must_use]
+    pub fn now(&self) -> Time {
+        self.with(false, |shared| shared.core.now)
+    }
+
+    /// Sleeps for `delay`, NVDA's `time.sleep` on its main thread: the job
+    /// keeps the front, so nothing else of the queue runs, while the reducer
+    /// goes on taking inputs; its timer's firing wakes it, and Core's shell
+    /// times that on a high-resolution timer. It ends the job's chain of
+    /// requests, as another kind of wait does.
+    #[track_caller]
+    pub fn sleep(&mut self, delay: Duration) -> impl Future<Output = ()> {
+        let at = Location::caller();
+        self.wait(false, move |shared, turn, wake| {
+            shared.sleep(turn, at, delay, wake);
+        })
+    }
+
+    /// Runs the job that `job` gives once `delay` has passed, at the next
+    /// point where no job runs, ahead of every waiting entry, as NVDA's
+    /// `wx.CallLater`; [`Cx::queue_after`] queues it behind them instead, as
+    /// `core.callLater`. `job` captures nothing, so the job reads what is
+    /// true when it runs; nothing cancels it, as the direct table owns its
+    /// timer.
+    pub fn run_ahead_after<J: Into<Job>>(&mut self, delay: Duration, job: fn() -> J) {
+        let job = job().into();
+        self.with(true, |shared| shared.run_ahead_after(delay, job));
+    }
+
     /// Queues the job that `job` gives once `delay` has passed. `job` captures
     /// nothing, so the job reads what is true when it runs.
-    pub fn due_in<J: Into<Job>>(&mut self, delay: Duration, job: fn() -> J) -> Unkept<'_> {
+    pub fn queue_after<J: Into<Job>>(&mut self, delay: Duration, job: fn() -> J) -> Unkept<'_> {
         let job = job().into();
-        let ticket = self.with(true, |shared| shared.due_in(delay, job));
+        let ticket = self.with(true, |shared| shared.queue_after(delay, job));
         let cx = Lent(self);
         Unkept { cx, ticket }
     }

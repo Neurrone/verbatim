@@ -5,8 +5,9 @@
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::mem::Discriminant;
+use std::panic::Location;
 use std::rc::Rc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use verbatim_model::cause::{Began, Cause, Check, TraceNumber};
@@ -43,12 +44,12 @@ use super::links::{
     Replied, Sending, ToChild, UnassignedOutpost, Unsent,
 };
 use super::peers::{self, Became};
-use super::queue::{Front, Turn, Unsaid, WaitPoint, Waits};
+use super::queue::{Front, SharedTurn, Turn, Unsaid, WaitPoint, Waits};
 use super::settings::Stack;
 use super::speech::{Marked, Speech};
 use super::status::Status;
 use super::thing::{Reader, Thing};
-use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after};
+use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, Wake, after};
 use super::what::On;
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
@@ -367,6 +368,8 @@ impl PlanFault {
 pub enum Defect {
     /// A job waited on something other than its context; it was ended.
     StrayWait,
+    /// A sleep's timer fired with no front job asleep on it.
+    StraySleep,
     /// A plan broke a rule of the protocol.
     Plan(PlanFault),
     /// A job read this request's answers through another plan's handle.
@@ -810,7 +813,10 @@ impl Reducer {
             front: front.and_then(Front::point),
             awaited: front.and_then(|front| match front.turn.borrow().run.waits {
                 Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
-                Waits::Nothing { .. } | Waits::Work { .. } | Waits::Paused { .. } => None,
+                Waits::Nothing { .. }
+                | Waits::Work { .. }
+                | Waits::Sleep { .. }
+                | Waits::Paused { .. } => None,
             }),
             paused: core.queue.paused(),
             waiting: core.queue.len(),
@@ -836,7 +842,10 @@ impl Reducer {
             .front()
             .and_then(|front| match front.turn.borrow().run.waits {
                 Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
-                Waits::Nothing { .. } | Waits::Work { .. } | Waits::Paused { .. } => None,
+                Waits::Nothing { .. }
+                | Waits::Work { .. }
+                | Waits::Sleep { .. }
+                | Waits::Paused { .. } => None,
             });
         let requests = core.links.requests();
         let asked = asked.map(|number| {
@@ -861,9 +870,9 @@ impl Reducer {
         }
     }
 
-    /// When the earliest timer is due.
+    /// When the earliest timer is due, and whether it ends a job's sleep.
     #[must_use]
-    pub fn next_due(&self) -> Option<Time> {
+    pub fn next_due(&self) -> Option<Wake> {
         self.core().timers.next()
     }
 
@@ -1401,6 +1410,33 @@ impl Shared {
             Timed::Ending(generation) => self.ending_due(generation),
             Timed::Check => self.ask_check(),
             Timed::Idle(key) => self.idle_due(key),
+            Timed::Sleep => self.slept(by),
+            Timed::Direct => {
+                let cause = self.own_cause();
+                self.core.queue.direct_due(by, cause, self.core.now);
+            }
+        }
+    }
+
+    /// The sleep of timer `by` ended: the front job, which sleeps on it, can
+    /// go on, its chain of requests ended, as another kind of wait ends it.
+    fn slept(&mut self, by: TimerNumber) {
+        let now = self.core.now;
+        let woken = self.core.queue.front().and_then(|front| {
+            let mut turn = front.turn.borrow_mut();
+            let (slept_at, wake) = turn.run.waits.take_sleep(by)?;
+            let counted = turn.slept(slept_at, now);
+            Some((wake, turn.cause.trace(), counted))
+        });
+        match woken {
+            Some((wake, trace, counted)) => {
+                // The job waits at its sleep, holding the receiver.
+                let _ = wake.send(());
+                self.spoiled(trace, counted);
+            }
+            // Only the front holds a sleep's timer, and dropping it cancels
+            // the timer before any fires.
+            None => self.log(Decision::Defect(Defect::StraySleep)),
         }
     }
 
@@ -2294,7 +2330,37 @@ impl Shared {
     }
 
     /// Queues `job` once `delay` has passed.
-    pub(super) fn due_in(&mut self, delay: Duration, job: Job) -> Ticket {
+    /// Has the job of `turn` sleep for `delay`, waiting at `at` for
+    /// `wake`.
+    pub(super) fn sleep(
+        &mut self,
+        turn: &SharedTurn,
+        at: &'static Location<'static>,
+        delay: Duration,
+        wake: Sender<()>,
+    ) {
+        let now = self.core.now;
+        let due = self.core.timers.at(after(now, delay), Timed::Sleep);
+        let mut turn = turn.borrow_mut();
+        turn.at = Some(at);
+        turn.run.waits = Waits::Sleep {
+            due,
+            slept_at: now,
+            wake,
+        };
+    }
+
+    /// Puts `job` in the direct table, to run `delay` from now, ahead of
+    /// the waiting entries.
+    pub(super) fn run_ahead_after(&mut self, delay: Duration, job: Job) {
+        let due = self
+            .core
+            .timers
+            .at(after(self.core.now, delay), Timed::Direct);
+        self.core.queue.run_ahead(due, job);
+    }
+
+    pub(super) fn queue_after(&mut self, delay: Duration, job: Job) -> Ticket {
         let at = after(self.core.now, delay);
         let timer = self.core.timers.add(at, Timed::Job(job));
         self.ticket(Awaited::Timer(timer))

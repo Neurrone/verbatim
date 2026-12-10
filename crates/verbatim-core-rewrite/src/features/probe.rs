@@ -487,7 +487,7 @@ impl Probe {
 
     #[cfg(any(test, feature = "sim"))]
     /// Takes an event.
-    fn tell(&mut self, kind: EventKind, element: Option<Element>) {
+    pub(crate) fn tell(&mut self, kind: EventKind, element: Option<Element>) {
         let to = element.as_ref().map(|element| format!("{:?}", element.0));
         self.told.push(Happened::new(kind, to));
         if self.elements.len() == 2 {

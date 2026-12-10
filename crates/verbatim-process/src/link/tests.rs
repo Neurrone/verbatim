@@ -187,6 +187,37 @@ fn a_wake_whose_drain_finds_nothing_is_not_returned() {
     ));
 }
 
+/// A sleep's wait ends when its high-resolution timer goes off, with no
+/// timeout of the port's to end it, and never before its time.
+#[test]
+fn a_sleep_is_ended_by_its_timer() {
+    const SLEEP: Duration = Duration::from_millis(10);
+    let (ended, ends) = mpsc::channel();
+    // Unjoined: a wait the timer never ends would hold the test for ever.
+    let _waiter = thread::spawn(move || {
+        let mut port = RootPort::<()>::new().expect("a port");
+        let sleep = port.sleep_timer().expect("a timer");
+        let began = Instant::now();
+        let woke = port.wait_for_sleep(&sleep, SLEEP).expect("waited");
+        let _ = ended.send((matches!(woke, Slept::Ended), began.elapsed()));
+    });
+    let (due, took) = ends.recv_timeout(BOUND).expect("the timer ended the wait");
+    assert!(due, "nothing but the timer ended the sleep");
+    assert!(took >= SLEEP, "the wait ended early, after {took:?}");
+}
+
+/// A sleep timer's wake that comes after its sleep ended otherwise is not
+/// returned to a later wait as a completion.
+#[test]
+fn a_late_sleep_wake_is_passed_over() {
+    let mut port = RootPort::<u32>::new().expect("a port");
+    let sleep = port.sleep_timer().expect("a timer");
+    // The wake a sleep left early still posts.
+    port.port().post(sleep.key()).expect("posted");
+    port.inbox().send(7).expect("sent");
+    assert!(matches!(port.wait(Some(BOUND)).expect("waited"), Woke::Inbox(items) if items == [7]));
+}
+
 #[test]
 fn no_item_is_lost_when_sends_race_the_drains() {
     const ITEMS: u32 = 20_000;

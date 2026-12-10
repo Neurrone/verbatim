@@ -18,7 +18,7 @@ use super::cx::{Cx, Worked};
 use super::failure::GaveUp;
 use super::keys::HeldKey;
 use super::kinds::Kind;
-use super::tickets::Awaited;
+use super::tickets::{Awaited, Due, TimerNumber};
 use crate::core::NotSend;
 use crate::features::Job;
 
@@ -138,6 +138,16 @@ pub(super) enum Waits {
         began: Time,
         deliver: Worked,
     },
+    /// A timed wait, [`Cx::sleep`](super::cx::Cx::sleep), NVDA's
+    /// `time.sleep` on its main thread: the job stays the front, and only
+    /// its timer's firing ends the wait, which `due` holds, so dropping the
+    /// job drops the timer. `slept_at` is the step it began sleeping, for
+    /// its figure (`docs/design/logging-latency.md`, section 4.2).
+    Sleep {
+        due: Due,
+        slept_at: Time,
+        wake: Sender<()>,
+    },
     /// To leave the front, paused, as its poll ends: set by its pause call
     /// alone, and taken by the reducer as the poll ends, before the entry
     /// goes back in the queue. The type does not keep it out of the queue,
@@ -153,7 +163,31 @@ impl Waits {
             Self::Answer { began, .. } | Self::CaretWatch { began, .. } => {
                 Some(Self::Nothing { chain: Some(began) })
             }
-            Self::Nothing { .. } | Self::Work { .. } | Self::Paused { .. } => None,
+            Self::Nothing { .. } | Self::Work { .. } | Self::Sleep { .. } | Self::Paused { .. } => {
+                None
+            }
+        }
+    }
+
+    /// Takes the sleep the job sleeps, when its timer is `by`: when it began
+    /// and what wakes the job, which then waits for nothing, its chain of
+    /// requests ended.
+    pub(super) fn take_sleep(&mut self, by: TimerNumber) -> Option<(Time, Sender<()>)> {
+        match std::mem::replace(self, Self::Nothing { chain: None }) {
+            Self::Sleep {
+                due,
+                slept_at,
+                wake,
+            } if due.timer() == by => Some((slept_at, wake)),
+            waits @ (Self::Sleep { .. }
+            | Self::Nothing { .. }
+            | Self::Answer { .. }
+            | Self::CaretWatch { .. }
+            | Self::Work { .. }
+            | Self::Paused { .. }) => {
+                *self = waits;
+                None
+            }
         }
     }
 
@@ -175,6 +209,7 @@ impl Waits {
             | Self::Nothing { .. }
             | Self::Answer { .. }
             | Self::CaretWatch { .. }
+            | Self::Sleep { .. }
             | Self::Paused { .. }) => {
                 *self = waits;
                 None
@@ -189,6 +224,7 @@ impl std::fmt::Debug for Run {
             Waits::Nothing { .. } => "Run",
             Waits::Answer { .. } | Waits::CaretWatch { .. } => "Run(awaits an answer)",
             Waits::Work { .. } => "Run(awaits blocking work)",
+            Waits::Sleep { .. } => "Run(sleeps)",
             Waits::Paused { .. } => "Run(pauses)",
         })
     }
@@ -242,6 +278,7 @@ pub struct Asks {
     unanswered: u32,
     unanswered_us: u64,
     work_us: u64,
+    sleeping_us: u64,
     running_others_us: u64,
 }
 
@@ -301,6 +338,12 @@ impl Asks {
     #[must_use]
     pub const fn work_us(&self) -> u64 {
         self.work_us
+    }
+
+    /// The time the job slept, its timed waits.
+    #[must_use]
+    pub const fn sleeping_us(&self) -> u64 {
+        self.sleeping_us
     }
 
     /// The time a drain ran the queue inside the job's turn.
@@ -410,6 +453,14 @@ impl Turn {
     pub(super) fn worked(&mut self, began: Time, now: Time) -> Result<(), Backwards> {
         self.count(|asks| {
             asks.work_us = asks.work_us.saturating_add(now.since(began)?);
+            Ok(())
+        })
+    }
+
+    /// Counts a sleep begun at `slept_at` that ended at `now`.
+    pub(super) fn slept(&mut self, slept_at: Time, now: Time) -> Result<(), Backwards> {
+        self.count(|asks| {
+            asks.sleeping_us = asks.sleeping_us.saturating_add(now.since(slept_at)?);
             Ok(())
         })
     }
@@ -611,6 +662,18 @@ impl Runs {
 #[derive(Debug)]
 pub(super) struct Resume(pub(super) Sender<()>);
 
+/// A job of [`Cx::run_ahead_after`](super::cx::Cx::run_ahead_after), NVDA's
+/// `wx.CallLater`, in the direct table: it runs at its time, at the next
+/// point where no job runs, ahead of the waiting entries
+/// (`docs/design/jobs-and-pump.md`, "The capability").
+#[derive(Debug)]
+enum Direct {
+    /// Before its time, which `due` holds.
+    Timed { due: Due, job: Job },
+    /// Its time came at the step of `ready`, which began its trace.
+    Ready { job: Job, cause: Cause, ready: Time },
+}
+
 /// The queue and what it knows of arrivals.
 #[derive(Debug, Default)]
 pub struct Queue {
@@ -625,6 +688,8 @@ pub struct Queue {
     waiting: VecDeque<Waiting>,
     front: Option<Front>,
     paused: Vec<Paused>,
+    /// The direct table, its ready jobs in the order their times came.
+    direct: Vec<Direct>,
     newest_key: KeySeq,
     _not_send: NotSend,
 }
@@ -808,9 +873,9 @@ impl Queue {
         &mut self.waiting
     }
 
-    /// How many entries wait.
-    pub(super) fn len(&self) -> usize {
-        self.waiting.len()
+    /// How many entries wait, the ready direct jobs among them.
+    pub(crate) fn len(&self) -> usize {
+        self.waiting.len().saturating_add(self.ready_direct())
     }
 
     /// The entry at the front between polls, which waits for something
@@ -841,6 +906,61 @@ impl Queue {
             .iter()
             .map(|waiting| (waiting.job.name(), None));
         started.chain(waiting).collect()
+    }
+
+    /// Puts `job` in the direct table, until `due`.
+    pub(super) fn run_ahead(&mut self, due: Due, job: Job) {
+        self.direct.push(Direct::Timed { due, job });
+    }
+
+    /// The time of the direct job of timer `by` came at the step of `now`,
+    /// which began its trace, `cause`: it is ready, behind those ready
+    /// before it.
+    pub(super) fn direct_due(&mut self, by: TimerNumber, cause: Cause, now: Time) {
+        let at = self.direct.iter().position(|direct| match direct {
+            Direct::Timed { due, .. } => due.timer() == by,
+            Direct::Ready { .. } => false,
+        });
+        // Its timer leaves the table only with it.
+        let Some(Direct::Timed { job, .. }) = at.map(|at| self.direct.remove(at)) else {
+            return;
+        };
+        self.direct.push(Direct::Ready {
+            job,
+            cause,
+            ready: now,
+        });
+    }
+
+    /// Takes the first ready direct job, as an entry to be begun: the
+    /// runner's at a point where no job runs, and the drain's.
+    pub(super) fn take_ready_direct(&mut self) -> Option<Waiting> {
+        let at = self
+            .direct
+            .iter()
+            .position(|direct| matches!(direct, Direct::Ready { .. }))?;
+        let Direct::Ready { job, cause, ready } = self.direct.remove(at) else {
+            return None;
+        };
+        self.last = EntryId(self.last.0.saturating_add(1));
+        Some(Waiting {
+            id: self.last,
+            kind: Kind::Other,
+            latest_key: self.newest_key,
+            key: None,
+            of: None,
+            job,
+            cause,
+            joined: ready,
+        })
+    }
+
+    /// How many direct jobs are ready.
+    fn ready_direct(&self) -> usize {
+        let direct = self.direct.iter();
+        direct
+            .filter(|direct| matches!(direct, Direct::Ready { .. }))
+            .count()
     }
 
     /// A key was pressed: what arrives from now on is fenced by it.

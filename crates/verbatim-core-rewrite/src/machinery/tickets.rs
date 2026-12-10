@@ -87,6 +87,13 @@ pub(crate) struct Due {
     drops: Sender<Notice>,
 }
 
+impl Due {
+    /// Its timer.
+    pub(crate) const fn timer(&self) -> TimerNumber {
+        self.timer
+    }
+}
+
 impl Drop for Due {
     fn drop(&mut self) {
         // With the reducer gone there is nothing left to cancel.
@@ -121,6 +128,33 @@ pub(crate) enum Timed {
     Check,
     /// Answers the idle waiter of this key, its time run out.
     Idle(RequestNumber),
+    /// Ends the front job's sleep ([`Cx::sleep`](super::cx::Cx::sleep)).
+    Sleep,
+    /// Makes this direct job ready
+    /// ([`Cx::run_ahead_after`](super::cx::Cx::run_ahead_after)).
+    Direct,
+}
+
+/// The reducer's next wake, and whether it ends a job's sleep, which Core's
+/// shell times on a high-resolution timer of its own, where every other
+/// wake keeps the port's whole milliseconds
+/// (`docs/design/jobs-and-pump.md`, "The timer's resolution").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wake {
+    /// A sleep ends at this time.
+    Sleep(Time),
+    /// Another timer is due at this time.
+    Timer(Time),
+}
+
+impl Wake {
+    /// When it comes.
+    #[must_use]
+    pub const fn at(self) -> Time {
+        match self {
+            Self::Sleep(at) | Self::Timer(at) => at,
+        }
+    }
 }
 
 /// The timers, each until it fires or its ticket is dropped.
@@ -181,17 +215,23 @@ impl Timers {
         self.waiting.get(&due.timer).map(|(time, _)| *time)
     }
 
-    /// How many timers of a job or a held key wait.
+    /// How many timers of a job, a direct job or a held key wait.
     pub(crate) fn work(&self) -> usize {
         let waiting = self.waiting.values();
         waiting
-            .filter(|(_, timed)| matches!(timed, Timed::Job(_) | Timed::Key(_)))
+            .filter(|(_, timed)| matches!(timed, Timed::Job(_) | Timed::Key(_) | Timed::Direct))
             .count()
     }
 
-    /// When the earliest is due.
-    pub(crate) fn next(&self) -> Option<Time> {
-        self.earliest().map(|(time, _)| time)
+    /// When the earliest is due, and whether it ends a sleep.
+    pub(crate) fn next(&self) -> Option<Wake> {
+        let (time, timer) = self.earliest()?;
+        let sleeps = matches!(self.waiting.get(&timer), Some((_, Timed::Sleep)));
+        Some(if sleeps {
+            Wake::Sleep(time)
+        } else {
+            Wake::Timer(time)
+        })
     }
 
     fn earliest(&self) -> Option<(Time, TimerNumber)> {

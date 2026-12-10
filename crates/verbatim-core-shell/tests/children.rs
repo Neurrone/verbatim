@@ -28,7 +28,7 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use verbatim_core_rewrite::ToChild;
-use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open};
+use verbatim_core_rewrite::{ChildKind, Effect, InUse, Input, Integrity, LaunchTicket, Open, Wake};
 use verbatim_core_shell::harness::{Fault, ReadyEvent};
 use verbatim_core_shell::launch::Launcher;
 use verbatim_core_shell::shell::{CoreShell, Detached, Watched};
@@ -147,7 +147,7 @@ impl verbatim_core_shell::Steps for NoKeys {
         panic!("these tests step no reducer: {input:?}")
     }
 
-    fn next_due(&self) -> Option<Time> {
+    fn next_due(&self) -> Option<Wake> {
         None
     }
 
@@ -169,7 +169,7 @@ fn until<T>(
     let bound = Time(shell.now().0 + BOUND_US);
     let mut passed = Vec::new();
     loop {
-        for woken in shell.wait(Some(bound)).expect("the wait") {
+        for woken in shell.wait(Some(Wake::Timer(bound))).expect("the wait") {
             assert!(
                 shell.now() < bound,
                 "the bound passed; inputs taken meanwhile: {passed:?}"

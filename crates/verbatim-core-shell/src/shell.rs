@@ -34,7 +34,7 @@ use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, Plane
 use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
     ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, Integrity, LaunchTicket,
-    Leaving, Reducer, SpeechProgress, ToChild, WorkDone,
+    Leaving, Reducer, SpeechProgress, ToChild, Wake, WorkDone,
 };
 use verbatim_gui::{Ended as GuiEnded, Ending, MenuHandle, Placement, Posted};
 use verbatim_input::FromHook;
@@ -45,8 +45,8 @@ use verbatim_model::{DEFECT_TARGET, Earcon, Pid, ReaderSettings};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::link::{
-    Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingTaker, RootPort, Unsent, Woke,
-    WriterState, decode, encode,
+    Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingTaker, RootPort, SleepTimer,
+    Slept, Unsent, Woke, WriterState, decode, encode,
 };
 use verbatim_process::overlapped::Completion;
 use verbatim_process::port_queue::port_queue;
@@ -190,6 +190,8 @@ enum Waking {
     Hooked(FromHook),
     /// The wake asked for is due.
     Due,
+    /// The sleep's timer went off, its wake due.
+    Slept,
 }
 
 /// A child's writer, as its entry holds it.
@@ -590,6 +592,10 @@ impl Devices for Detached {
 /// Core's shell, on Core's thread.
 pub struct CoreShell<W, D> {
     port: RootPort<ToCore>,
+    /// The high-resolution timer a job's sleep is timed on, used for that
+    /// wait only (`docs/design/jobs-and-pump.md`, "The timer's
+    /// resolution").
+    sleep: SleepTimer,
     inbox: Inbox<ToCore>,
     /// The I/O thread's inbox.
     io: Inbox<ReadControl<FromChild>>,
@@ -756,8 +762,10 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
         let devices = attach(&mut port, (&inbox, &frames))?;
+        let sleep = port.sleep_timer()?;
         Ok(Self {
             port,
+            sleep,
             inbox,
             io,
             table: Table::default(),
@@ -1124,16 +1132,26 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
         }
     }
 
-    fn wait(&mut self, due: Option<Time>) -> std::io::Result<Vec<Woken>> {
-        let timeout = due.map(|at| {
+    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Vec<Woken>> {
+        let left = |at: Time| {
             let now = verbatim_process::clock::now_us();
             Duration::from_micros(at.0.saturating_sub(now))
-        });
+        };
         // The stamp covers the whole turn: 0 just before the wait, busy as
         // it returns (`docs/design/guardian.md`, section 2.1). This is the
         // one place Core's thread waits.
         self.watched.stamp.idle();
-        let woke = self.port.wait(timeout);
+        // A sleep's end is timed on its own high-resolution timer; every
+        // other wake keeps the port's whole milliseconds.
+        let woke = match due {
+            Some(Wake::Sleep(at)) => match self.port.wait_for_sleep(&self.sleep, left(at)) {
+                Ok(Slept::Ended) => Ok(None),
+                Ok(Slept::Woke(woke)) => Ok(Some(woke)),
+                Err(error) => Err(error),
+            },
+            Some(Wake::Timer(at)) => self.port.wait(Some(left(at))).map(Some),
+            None => self.port.wait(None).map(Some),
+        };
         self.watched.stamp.busy();
         // A test fault fires in the turn after the first wait, so a hang
         // starts from idle, as the stamp sees it.
@@ -1141,7 +1159,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
         if !self.fault.waits_for_exit() {
             std::mem::replace(&mut self.fault, Fault::None).inject();
         }
-        Ok(match woke? {
+        let Some(woke) = woke? else {
+            return Ok(vec![Woken(Waking::Slept)]);
+        };
+        Ok(match woke {
             Woke::Inbox(items) => items
                 .into_iter()
                 .map(|item| match item {
@@ -1214,7 +1235,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 Vec::new()
             }
             // Stepped as `Time`, before it is taken.
-            Waking::Due => Vec::new(),
+            Waking::Due | Waking::Slept => Vec::new(),
         })
     }
 }

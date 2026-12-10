@@ -247,7 +247,7 @@ fn a_job_waiting_on_anything_but_its_context_is_ended() {
 fn a_wake_waits_its_turn() {
     let mut rig = Rig::with(&[APP]);
     rig.does(|cx| {
-        cx.due_in(Duration::from_millis(10), probe::fired)
+        cx.queue_after(Duration::from_millis(10), probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));
     })
     .nothing();
@@ -262,7 +262,7 @@ fn a_wake_waits_its_turn() {
 fn a_dropped_time_wakes_nothing() {
     let mut rig = Rig::new();
     rig.does(|cx| {
-        cx.due_in(Duration::from_millis(10), probe::fired)
+        cx.queue_after(Duration::from_millis(10), probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));
     })
     .nothing();

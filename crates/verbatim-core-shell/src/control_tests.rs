@@ -11,7 +11,7 @@ use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, Program, ReplyPayload, Request, StatusInfo,
 };
 use verbatim_core_rewrite::{
-    ControlInput, Effect, HarnessNumber, Idleness, Input, Leaving, Reducer,
+    ControlInput, Effect, HarnessNumber, Idleness, Input, Leaving, Reducer, Wake,
 };
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::{ProcessRun, Time};
@@ -88,7 +88,7 @@ fn reducer<D: Devices>(shell: &CoreShell<NoWindows, D>) -> Reducer {
 /// bound.
 fn taken<D: Devices>(shell: &mut CoreShell<NoWindows, D>, reducer: &Reducer) -> Vec<Input> {
     let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
-    let woken = shell.wait(Some(due)).expect("the wait");
+    let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     assert_eq!(woken.len(), 1, "one item: {woken:?}");
     let woken = woken.into_iter().next().expect("one");
     match shell.take(woken, reducer) {
@@ -392,6 +392,25 @@ fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
     assert_eq!(message, MENU_ENDED);
 }
 
+/// A job's 10 ms sleep ends Core's wait on the shell's sleep timer, not
+/// the port's millisecond timeout, and no earlier than its time.
+#[test]
+fn a_sleep_ends_cores_wait_at_its_time() {
+    const SLEEP: u64 = 10_000;
+    let (mut shell, _pipe) = shell();
+    let began = shell.now();
+    let woken = shell
+        .wait(Some(Wake::Sleep(Time(began.0 + SLEEP))))
+        .expect("the wait");
+    let ended = shell.now();
+    assert_eq!(
+        format!("{woken:?}"),
+        "[Woken(Slept)]",
+        "the sleep's timer, not the port's timeout, woke Core"
+    );
+    assert!(ended.0 - began.0 >= SLEEP, "it ended early, at {ended:?}");
+}
+
 /// A lost GUI loop's `ReleaseHeldKeys`, posted as the main thread posts it,
 /// ends Core's loop with the GUI's own reason, logged as the GUI's and not
 /// as a panic's, on Core's restart path.
@@ -404,7 +423,7 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
         .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded).into())
         .expect("Core's inbox takes it");
     let due = Time(shell.now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
-    let woken = shell.wait(Some(due)).expect("the wait");
+    let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let [woken] = <[_; 1]>::try_from(woken).expect("one item");
     let Taken::Release(lost) = shell.take(woken, &reducer) else {
         panic!("the loop's loss is taken between turns");

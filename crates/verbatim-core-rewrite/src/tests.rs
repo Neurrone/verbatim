@@ -25,6 +25,7 @@ mod results;
 mod review;
 mod say_all;
 mod settings;
+mod sleep;
 mod stale_speech;
 mod status;
 mod things;
@@ -63,7 +64,7 @@ use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, W
 use crate::features::ControlRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::settings::{ProfileName, Stack};
-use crate::machinery::tickets::after;
+use crate::machinery::tickets::{Wake, after};
 use crate::probe::{Focused, Job, Nothing};
 use crate::{
     AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, InUse, Input, Integrity, KeySpeech,
@@ -342,7 +343,12 @@ impl Rig {
     fn passing(&mut self, time: Duration) {
         let end = after(self.now, time);
         let mut woken = None;
-        while let Some(at) = self.reducer.next_due().filter(|at| *at <= end) {
+        while let Some(at) = self
+            .reducer
+            .next_due()
+            .map(Wake::at)
+            .filter(|at| *at <= end)
+        {
             assert!(at >= self.now, "a wake in the past");
             self.now = at;
             let did = self.did.len();

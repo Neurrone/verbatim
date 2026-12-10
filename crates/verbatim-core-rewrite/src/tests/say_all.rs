@@ -42,7 +42,7 @@ pub(super) fn reading(rig: &mut Rig) -> Did {
         let reader = HeldRange::collapsed(TextPos::new(at, 0));
         let node = focus.keep();
         cx.change(move |core| core.features.say_all.start(SayAllMode::Caret, node, reader));
-        cx.due_in(MINUTE, || says("unspoken"))
+        cx.queue_after(MINUTE, || says("unspoken"))
             .keep(|core, ticket| core.features.say_all.keep(UtteranceId(1), ticket));
         Ok(())
     });
@@ -154,7 +154,7 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
 /// ticket is dropped.
 fn takes_another(rig: &mut Rig) -> bool {
     rig.probe(|mut cx: Cx| async move {
-        cx.due_in(SECOND, || says("another"))
+        cx.queue_after(SECOND, || says("another"))
             .keep(|core, ticket| core.features.say_all.keep(UtteranceId(2), ticket));
         Ok(())
     })

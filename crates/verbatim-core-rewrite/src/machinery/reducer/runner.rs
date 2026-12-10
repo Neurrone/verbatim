@@ -18,7 +18,7 @@ use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Deliver, Halt, Owner, Posed};
-use crate::machinery::queue::{Entry, Front, SharedTurn, Task, Turn, Waits};
+use crate::machinery::queue::{Entry, Front, SharedTurn, Task, Turn, Waiting, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
 use crate::machinery::settings::MultiPressTimeout;
@@ -103,6 +103,11 @@ impl Shared {
         }
         let more = if self.core.queue.front().is_some() {
             self.aborted()
+        } else if let Some(direct) = self.core.queue.take_ready_direct() {
+            // No job runs: a ready direct job goes ahead of the paused and
+            // the waiting.
+            self.begin_entry(direct, task);
+            true
         } else {
             let (resumed, spoiled) = self.core.queue.resume(self.core.now);
             if let Some((trace, backwards)) = spoiled {
@@ -131,11 +136,16 @@ impl Shared {
                 .presses
                 .started(next.job.command(), self.core.now, timeout);
         }
-        let (turn, job) = Turn::started(next, self.core.now);
+        self.begin_entry(next, task);
+        true
+    }
+
+    /// Puts `entry` at the front, its job made a task by `task`.
+    fn begin_entry(&mut self, entry: Waiting, task: &dyn Fn(Job, SharedTurn) -> Task) {
+        let (turn, job) = Turn::started(entry, self.core.now);
         let turn = Rc::new(RefCell::new(turn));
         let task = task(job, Rc::clone(&turn));
         self.core.queue.begin(Front { task, turn });
-        true
     }
 
     /// Moves the polled `front` on as `polled` says: one paused goes under
@@ -166,7 +176,10 @@ impl Shared {
                 self.log_of(trace, Decision::Defect(Defect::StrayWait));
                 Some(front)
             }
-            waits @ (Waits::Answer { .. } | Waits::CaretWatch { .. } | Waits::Work { .. }) => {
+            waits @ (Waits::Answer { .. }
+            | Waits::CaretWatch { .. }
+            | Waits::Work { .. }
+            | Waits::Sleep { .. }) => {
                 front.turn.borrow_mut().run.waits = waits;
                 #[cfg(feature = "sim")]
                 self.judge_reads(&front.turn, Reads::stopped);
@@ -224,6 +237,7 @@ impl Shared {
                 | Waits::Answer { .. }
                 | Waits::CaretWatch { .. }
                 | Waits::Work { .. }
+                | Waits::Sleep { .. }
                 | Waits::Paused { .. } => self.core.now,
             };
             turn.run.waits = waits(number, began);

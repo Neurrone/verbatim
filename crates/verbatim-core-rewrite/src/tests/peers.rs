@@ -24,7 +24,7 @@ use super::{
     vitals,
 };
 use crate::machinery::reducer::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
-use crate::machinery::tickets::after;
+use crate::machinery::tickets::{Wake, after};
 use crate::probe::{self, Nothing};
 use crate::{Decision, Defect, Desktop, Input, Peer, PlanFault, WatchEnd};
 
@@ -574,7 +574,7 @@ fn a_time_that_has_come_is_asked_for_again() {
     assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
     let due = after(rig.now, PROBED_FOR);
     rig.pass(just_under(PROBED_FOR)).nothing();
-    assert_eq!(rig.reducer.next_due(), Some(due));
+    assert_eq!(rig.reducer.next_due().map(Wake::at), Some(due));
     rig.now = due;
     let outpost = rig.generation(APP);
     let step = |rig: &mut Rig, input| -> Vec<String> {
@@ -591,7 +591,7 @@ fn a_time_that_has_come_is_asked_for_again() {
     let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
     assert_eq!(step(&mut rig, Input::Exited(outpost, closed)), [""; 0]);
     // The replacement's timer falls due at the time that has just come.
-    assert_eq!(rig.reducer.next_due(), Some(due));
+    assert_eq!(rig.reducer.next_due().map(Wake::at), Some(due));
     assert_eq!(
         rig.decided(),
         super::lines(&[

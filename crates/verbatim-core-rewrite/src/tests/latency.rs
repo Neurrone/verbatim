@@ -238,6 +238,21 @@ fn blocking_work_counts_its_time() {
     rig.decided();
 }
 
+/// A sleep counts its time as sleeping, from the step it began to the
+/// step its timer ended it.
+#[test]
+fn a_sleep_counts_its_time() {
+    let mut rig = Rig::new();
+    let did = rig.probe(|mut cx: Cx| async move {
+        cx.sleep(Duration::from_millis(10)).await;
+        cx.say("woke");
+        Ok(())
+    });
+    did.nothing();
+    assert_eq!(rig.pass(Duration::from_millis(10)), ["say woke"]);
+    assert_eq!(asks(&path(&rig, 0)).sleeping_us(), 10_000);
+}
+
 /// A drain that runs the queue counts its time as running other jobs, and
 /// the job it ran keeps its own figures.
 #[test]

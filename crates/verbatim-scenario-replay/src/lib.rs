@@ -33,7 +33,7 @@ use std::fmt::{Debug, Display};
 use std::rc::Rc;
 use verbatim_core_rewrite::{
     ChildKind, Decision, Effect, InUse, Input, Integrity, LaunchTicket, Reducer, ShellWork, Speech,
-    SpeechProgress, ToChild, WorkDone, probe,
+    SpeechProgress, ToChild, Wake, WorkDone, probe,
 };
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
@@ -602,7 +602,7 @@ impl Replay {
             self.stop("Core dropped a launched child's open pipe undischarged");
         }
         // The shell's wait reads Core's next wake after each step.
-        self.wake_at = self.reducer.next_due();
+        self.wake_at = self.reducer.next_due().map(Wake::at);
     }
 
     fn effect(&mut self, effect: Effect) {

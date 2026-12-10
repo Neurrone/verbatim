@@ -421,7 +421,7 @@ fn an_utterance_not_ended_keeps_idle_back() {
 fn a_features_due_keeps_idle_back() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.does(|cx| {
-        cx.due_in(Duration::from_millis(10), probe::fired)
+        cx.queue_after(Duration::from_millis(10), probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));
     })
     .nothing();
