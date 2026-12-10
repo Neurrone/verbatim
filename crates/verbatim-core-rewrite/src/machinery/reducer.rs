@@ -485,6 +485,10 @@ pub enum Defect {
     AcceptanceFailed,
     /// The drain had no read of an event's window, which it asked for.
     AcceptanceMissed,
+    /// The shell failed to find the foreground window, which
+    /// `GetForegroundWindow` never does; the deferral judged nothing in
+    /// front, so it ends within its two pumps.
+    ForegroundFailed,
 }
 
 /// Core's reducer.

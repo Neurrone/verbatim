@@ -1129,6 +1129,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 let read = windows.into_iter().map(read).collect();
                 inline.push(Input::Worked(number, Some(WorkDone::Acceptance(read))));
             }
+            Effect::Work(number, ShellWork::ForegroundWindow, _) => {
+                let read = self.windows.foreground_window();
+                inline.push(Input::Worked(number, Some(WorkDone::Foreground(read))));
+            }
             Effect::Work(number, ShellWork::FocusWindow, _) => {
                 let read = self.windows.focus_window();
                 inline.push(Input::Worked(number, Some(WorkDone::FocusWindow(read))));
@@ -1402,6 +1406,10 @@ mod tests {
 
         fn focus_window(&self) -> verbatim_core_rewrite::FocusWindowRead {
             verbatim_core_rewrite::FocusWindowRead::Gone
+        }
+
+        fn foreground_window(&self) -> Option<WindowHandle> {
+            None
         }
     }
 

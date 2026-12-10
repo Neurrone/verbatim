@@ -18,7 +18,7 @@ use super::{APP, Did, Rig, activated, ask, says};
 use crate::commands::Pressed;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
-use crate::{Cx, Drain, Input};
+use crate::{Cx, Defect, Drain, Input};
 
 /// The top-level window the tests' windows are in.
 const TOP: u64 = 8;
@@ -477,6 +477,29 @@ fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
     let again = [COMMITTED.as_slice(), &["cancel 40 Withdrawn"]].concat();
     assert_eq!(reads_node(&mut rig, 21, client(3)), again);
     assert_eq!(rig.decided(), ["not focused Walk"]);
+}
+
+/// A failed read of the window in front, which `GetForegroundWindow`
+/// never gives, is a defect, judged as nothing in front: the deferral still
+/// ends within its two pumps.
+#[test]
+fn a_failed_read_of_the_window_in_front_is_a_defect_judged_as_nothing_in_front() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let failed = |rig: &mut Rig| {
+        let work = rig.work.expect("a work was begun");
+        rig.defects.push(Defect::ForegroundFailed);
+        rig.step(Input::Worked(work, Some(crate::WorkDone::Failed)))
+    };
+    told(&mut rig, EventKind::Foreground, FRONT).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    failed(&mut rig).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    failed(&mut rig).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    assert_eq!(failed(&mut rig), [reads(&[TOP])]);
+    assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
+    assert_eq!(reads_object(&mut rig, 30, FRONT), COMMITTED);
+    assert_eq!(rig.decided(), ["skipped"]);
 }
 
 /// The drain's failures, each a fate logged on the event's trace

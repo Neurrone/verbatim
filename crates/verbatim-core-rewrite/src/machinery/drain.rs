@@ -177,7 +177,12 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     if let Deferral::Read(_) = cx.with(false, |shared| shared.core.queue.deferral()) {
         let front = cx.blocking(Shell::foreground_window()).await;
         cx.chain_from(start);
-        let front = front.ok().flatten();
+        let front = front.unwrap_or_else(|_| {
+            cx.with(false, |shared| {
+                shared.log(Decision::Defect(Defect::ForegroundFailed));
+            });
+            None
+        });
         let judged = cx.with(false, |shared| shared.core.queue.judge_defer(front));
         if let Deferral::Read(_) = judged {
             cx.with(false, |shared| shared.ask_pump(Urgency::Delayed));

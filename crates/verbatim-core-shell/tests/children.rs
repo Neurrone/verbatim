@@ -67,6 +67,9 @@ impl Windows for Hung {
     fn focus_window(&self) -> verbatim_core_rewrite::FocusWindowRead {
         verbatim_core_rewrite::FocusWindowRead::Gone
     }
+    fn foreground_window(&self) -> Option<WindowHandle> {
+        None
+    }
 }
 
 /// The folder above this test that holds the readers' executables.

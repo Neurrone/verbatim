@@ -34,6 +34,10 @@ pub trait Windows {
 
     /// The window NVDA's `objectWithFocus` starts from, and what it is.
     fn focus_window(&self) -> FocusWindowRead;
+
+    /// The foreground window, `GetForegroundWindow`'s, or none when no
+    /// window is in front.
+    fn foreground_window(&self) -> Option<WindowHandle>;
 }
 
 /// Windows' own answers.
@@ -76,6 +80,13 @@ impl Windows for System {
     /// 165 to 173), then its plain arms (84 to 98): the desktop window, a
     /// window a ghost stands in for, and a hung window. A ghost in front is
     /// ADR 0003's plain window ("A frozen window").
+    fn foreground_window(&self) -> Option<WindowHandle> {
+        match window::foreground_window_handle() {
+            0 => None,
+            front => Some(window_handle(front)),
+        }
+    }
+
     fn focus_window(&self) -> FocusWindowRead {
         let front = match window::foreground_window_handle() {
             0 => window::desktop_window(),
