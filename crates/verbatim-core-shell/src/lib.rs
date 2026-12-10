@@ -28,6 +28,7 @@
 
 pub mod control;
 pub mod core_exit;
+pub mod first;
 pub mod harness;
 pub mod keys;
 pub mod latency;

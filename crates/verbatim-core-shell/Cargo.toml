@@ -39,6 +39,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 [dev-dependencies]
 tracing-subscriber.workspace = true
 verbatim-test-console.workspace = true
+verbatim-test-temp.workspace = true
 verbatim-model = { workspace = true, features = ["fixtures"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
 # A test of the shell launches by itself, with a ticket only the `sim`

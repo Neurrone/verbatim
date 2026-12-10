@@ -2058,6 +2058,7 @@ dependencies = [
  "verbatim-synth-capture",
  "verbatim-synth-hosted",
  "verbatim-test-console",
+ "verbatim-test-temp",
  "verbatim-win32",
  "workspace-hack",
 ]

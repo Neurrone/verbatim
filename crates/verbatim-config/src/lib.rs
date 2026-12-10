@@ -261,6 +261,26 @@ impl ConfigStore {
         })
     }
 
+    /// Configuration rooted at `root`, as [`load`](Self::load) gives it,
+    /// from `read`, the settings file's bytes as a read of it gave them,
+    /// or the read's error, so that a caller can keep what was read.
+    ///
+    /// # Errors
+    ///
+    /// As [`load`](Self::load), with bytes that are not UTF-8 an
+    /// unreadable file, as a read of its text finds it.
+    pub fn from_read(root: &Path, read: io::Result<Vec<u8>>) -> Result<Self, ConfigError> {
+        let path = root.join(Self::SETTINGS_FILE);
+        let text = read.and_then(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        });
+        Ok(Self {
+            root: root.to_path_buf(),
+            settings: toml_or_default(&path, text)?,
+        })
+    }
+
     /// The settings.
     #[must_use]
     pub fn settings(&self) -> &Settings {
@@ -334,7 +354,16 @@ fn read_toml_or_default<T>(path: &Path) -> Result<T, ConfigError>
 where
     T: Default + for<'de> Deserialize<'de>,
 {
-    match fs::read_to_string(path) {
+    toml_or_default(path, fs::read_to_string(path))
+}
+
+/// The TOML file at `path` from `read`, a read of its text, or the default
+/// when it does not exist.
+fn toml_or_default<T>(path: &Path, read: io::Result<String>) -> Result<T, ConfigError>
+where
+    T: Default + for<'de> Deserialize<'de>,
+{
+    match read {
         Ok(text) => {
             toml::from_str(&text).map_err(|error| ConfigError::Parse(path.to_path_buf(), error))
         }

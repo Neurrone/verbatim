@@ -45,7 +45,10 @@ executable's start, which changes the environment before any thread runs.
   load); parses what the end-to-end harness sets (`harness`: the ready
   event and the test audio, which a value other than `null` refuses, ending
   the start with `StartFailed`'s code); parses its recording arguments and
-  starts its recorder (`docs/design/recording.md`, section 3.10), and at
+  starts its recorder (`docs/design/recording.md`, section 3.10), which
+  then writes the reads made before it, its own folder and the settings
+  file's bytes as read, as `call` lines (`first`), before its own process
+  and the ignored processes' variable are read and recorded, and at
   the `video` level names its sound file, `speech-core-<pid>-<generation>.wav`,
   which speech's tap writes with its start on the run's clock; makes both
   ends of the GUI's channel (`verbatim_gui::menu`), the handle going to

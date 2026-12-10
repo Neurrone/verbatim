@@ -302,7 +302,7 @@ fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
 /// and named by Core's thread's `take` before the reducer's first step
 /// (`docs/design/recording.md`, section 3.5).
 #[derive(Debug, serde::Serialize)]
-struct Reducing {
+pub struct Reducing {
     /// The `[reader]` settings.
     settings: ReaderSettings,
     /// Core's own process, whose outpost the reducer opens.
@@ -310,6 +310,23 @@ struct Reducing {
     /// The words the recording's level is announced with, owed to the
     /// first focus, or none when the generation records nothing.
     announcement: Option<verbatim_model::Message>,
+}
+
+impl Reducing {
+    /// What the reducer starts from, `settings`, `own` and
+    /// `announcement`, given to Core's thread through a `send` line.
+    #[must_use]
+    pub fn send(
+        settings: ReaderSettings,
+        own: ProcessRun,
+        announcement: Option<verbatim_model::Message>,
+    ) -> Stamped<Self> {
+        verbatim_recording::recorder::get().send(Self {
+            settings,
+            own,
+            announcement,
+        })
+    }
 }
 
 /// Everything Core's run takes at its start, by value.
@@ -353,11 +370,7 @@ impl Start {
         (keys, speech, ready, menu): (KeysStart, SpeechStart, ReadyEvent, MenuHandle),
         (link, pipe, fault): (GuardianLink, String, Fault),
     ) -> Self {
-        let reducing = verbatim_recording::recorder::get().send(Reducing {
-            settings,
-            own,
-            announcement: launcher.announcement(),
-        });
+        let reducing = Reducing::send(settings, own, launcher.announcement());
         Self {
             reducing,
             launcher,

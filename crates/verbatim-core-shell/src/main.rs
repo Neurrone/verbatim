@@ -36,10 +36,10 @@
 
 use std::ffi::OsString;
 use std::panic::AssertUnwindSafe;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use verbatim_config::{ConfigStore, Settings};
+use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::Launcher;
@@ -55,11 +55,10 @@ use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::child::end_without_detach;
 use verbatim_process::guardian::page::crash::{self, park_forever};
 use verbatim_process::guardian::page::{GuardianLink, LinkMiss};
-use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::log::{self, LogFolder};
 use verbatim_process::recording::args::{CoreRecording, Refused};
 use verbatim_process::report_error;
-use verbatim_win32::process::{ProcessRead, read_process};
+use verbatim_win32::process::ProcessRead;
 
 /// The guardian's executable, which a user runs (`docs/design/guardian.md`,
 /// section 1), `verbatim-guardian.exe` while `verbatim-app` holds
@@ -114,14 +113,14 @@ fn main() -> ExitCode {
         report_error!("Verbatim's Core cannot start: {error}");
         end_without_detach(CoreEnd::StartFailed.code());
     }
-    let folder = match own_folder() {
+    let folder = match first::own_folder() {
         Ok(folder) => folder,
         Err(error) => {
             report_error!("Verbatim's Core cannot find its own folder: {error}");
             end_without_detach(CoreEnd::StartFailed.code());
         }
     };
-    let (settings, unread) = read_settings(&folder);
+    let (settings, unread, settings_read) = first::read_settings(&folder);
     let chosen = log::Chosen::from_env(settings.log_filter.as_deref());
     #[expect(
         unsafe_code,
@@ -141,6 +140,7 @@ fn main() -> ExitCode {
         }
     };
     let filter = start_log(logs, chosen, &arguments.recording);
+    first::record_before(&folder, &settings_read);
     // Core's trace numbers stay below 2^32, the speech pipeline's own ids
     // above it, so the two never meet in a speech frame.
     TraceId::namespace(std::process::id());
@@ -152,7 +152,7 @@ fn main() -> ExitCode {
     if let Some(error) = unread {
         tracing::warn!(%error, "the settings file could not be read; the defaults are used");
     }
-    let ProcessRead::Running { created, .. } = read_process(std::process::id()) else {
+    let ProcessRead::Running { created, .. } = first::own_process(std::process::id()) else {
         report_error!("Verbatim's Core cannot read its own process");
         end_without_detach(CoreEnd::StartFailed.code());
     };
@@ -160,7 +160,7 @@ fn main() -> ExitCode {
         pid: Pid(std::process::id()),
         created,
     };
-    let ignored = match IgnoredProcesses::from_env() {
+    let ignored = match first::ignored() {
         Ok(ignored) => ignored,
         Err(error) => {
             tracing::error!(%error, "Core cannot start");
@@ -419,23 +419,5 @@ fn sound_file(recording: &CoreRecording) -> Option<PathBuf> {
             std::process::id()
         ))),
         CoreRecording::On { .. } | CoreRecording::Off => None,
-    }
-}
-
-/// The folder Core's executable is in, beside which the readers are, and
-/// `settings.toml`.
-fn own_folder() -> std::io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    exe.parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| std::io::Error::other(format!("{} has no folder", exe.display())))
-}
-
-/// `settings.toml`, read once and never written: a file that cannot be read
-/// gives the defaults, with its error.
-fn read_settings(folder: &Path) -> (Settings, Option<verbatim_config::ConfigError>) {
-    match ConfigStore::load(folder) {
-        Ok(store) => (store.settings().clone(), None),
-        Err(error) => (Settings::default(), Some(error)),
     }
 }

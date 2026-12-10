@@ -219,12 +219,20 @@ impl IgnoredProcesses {
     ///
     /// A value that is not a list of pids, a harness's mistake.
     pub fn from_env() -> Result<Self, BadPids> {
-        match std::env::var(IGNORE_PIDS_ENV) {
-            Ok(list) => Ok(Self::hold(parse_pids(&list)?)),
-            Err(std::env::VarError::NotPresent) => Ok(Self::default()),
-            Err(std::env::VarError::NotUnicode(value)) => {
-                Err(BadPids(value.to_string_lossy().into_owned()))
-            }
+        Self::parse(std::env::var_os(IGNORE_PIDS_ENV))
+    }
+
+    /// The processes `value`, the environment variable's value as read,
+    /// names, held open, as [`from_env`](Self::from_env) gives them.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_env`](Self::from_env).
+    pub fn parse(value: Option<std::ffi::OsString>) -> Result<Self, BadPids> {
+        match value.map(std::ffi::OsString::into_string) {
+            Some(Ok(list)) => Ok(Self::hold(parse_pids(&list)?)),
+            None => Ok(Self::default()),
+            Some(Err(value)) => Err(BadPids(value.to_string_lossy().into_owned())),
         }
     }
 
