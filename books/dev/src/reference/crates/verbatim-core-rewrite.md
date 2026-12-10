@@ -301,17 +301,24 @@ window's class, else the verdict standing then, read with `Cx::decide`, which
 holds every probe told before that turn; where neither decides, a lone
 read of the window's `UiaProvider` answers a probe, which the reducer writes
 as the answer arrives and which alone judges the job, and a UI Automation window ends the job; an
-answer without the probe is malformed and ends the job; then one outpost plan reads the object, redirected to a list's
-focused child (`plan::of_msaa_event`), and its ancestors; the repeat test
-judges the identity read against an MSAA last focus accepted only; and the
-object or an ancestor must be focused (`shouldAllowIAccessibleFocusEvent`),
-read live, by a second walk of states alone when the first met the line held.
-The pump, the commit, the cut and the lists are the UI Automation focus's.
+answer without the probe is malformed and ends the job; then the drain's
+candidate read asks for the object alone, redirected to a list's focused
+child (`plan::of_msaa_event`, read as `CandidateRead`: role, states,
+classes and the text pattern, no walk); the repeat test judges the identity
+read against an MSAA last focus accepted only; and the object, or when it is
+not, an ancestor read live by a walk of states alone up to the top, must be
+focused (`shouldAllowIAccessibleFocusEvent`). A valid candidate joins as the
+last queued focus at that answer and queues `focus::Job::drawn(node)`, whose
+`read_and_commit` reads the node and its line up to the line held at the
+job's turn, so a focus queued while it waited is never judged against a line
+read before. The pump, the commit, the cut and the lists are the UI
+Automation focus's; `NarrowRule::Kept` pumps the watch once per job, as
+`gain_element` does.
 
-`Cx::focus_now(node)` is the executed focus: it reads the node and its
-ancestors, commits it and runs its lists inside the calling job, with neither
-the acceptance nor the repeat test nor the pump, and leaves the last focus
-accepted as it was. Once it has committed it returns `Ended::Refocused`, which
+`Cx::focus_now(node)` is the executed focus: it runs the same
+`read_and_commit` with `NarrowRule::Skipped`, committing the node and running
+its lists inside the calling job, with neither the acceptance nor the repeat
+test nor the pump, and leaves the last focus accepted as it was. Once it has committed it returns `Ended::Refocused`, which
 only it can make, so `?` ends every event that ran it and the replaced focus's
 remaining lists; it logs `Decision::Refocused`.
 
@@ -625,8 +632,8 @@ start (`LastQueuedFocus`), and otherwise reads the focus as NVDA's
 `objectWithFocus`. Core's shell reads the foreground's thread's focus window
 (`Shell::focus_window`, answered `FocusWindowRead`); in a program's window
 the window's API is chosen as for a focus event, and its outpost reads the
-focused object with its ancestors, through UI Automation's focused element
-(`plan::of_focus`) or by following the client object's `accFocus` chain
+focused object as a candidate, through UI Automation's focused element
+(`plan::focus_of`) or by following the client object's `accFocus` chain
 (`Redirect::FocusChain`). The object joins as the last queued focus
 (`QueuedFocus::Object`, for either API) and runs as a drained focus. The
 desktop window and a ghost are read plain by the focus listener's plain

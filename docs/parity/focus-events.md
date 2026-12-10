@@ -82,6 +82,12 @@ Verbatim:
 - A walk step that times out, in an application Windows does not report hung, and whose continuation from the parent window times out again, passes Core's due time for a focus read (`FOCUS_READ_DEADLINE`), and the focus is lost ([ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "When an application's call fails"). **Approved** (Dickson, 2026-11-07).
 - File Explorer's placeholder element, which can answer its properties after it has left the tree, is spoken without its list and always with its name. No capture of NVDA exists for this case. **Pending**: built with no recorded decision.
 
+### A focus whose outpost ended before its turn
+
+NVDA reads every object in its own process, so a focus its pump queued is always spoken when its turn comes: closing a dialog, NVDA says "Untitled - Notepad" then "Text editor document".
+
+Verbatim, in the rewrite's Core: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its line at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. A later foreground of the same window is refused as a focus within it, and an MSAA focus on the same object is a repeat, so the focus is said again only when the application raises one that is not a repeat or the user moves it ([the Core crate guide](../../books/dev/src/reference/crates/verbatim-core-rewrite.md)). **Pending** (Claude, 2026-12-11).
+
 ### When speech is cut off, and cancellation of expired focus speech
 
 NVDA drops speech for a focus no longer current on each focus change (`FocusLossCancellableSpeechCommand`), testing the object of every utterance still waiting, and keeps speech for a menu item when the focus has moved to a popup menu above it (NVDA issues 12624 and 14550, MSAA only); Shift alone pauses and resumes speech ([Speech](../nvda/speech.md), "Expired focus speech"; [Keyboard input](../nvda/input.md), "What a key press does to speech").

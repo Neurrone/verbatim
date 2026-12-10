@@ -73,7 +73,7 @@ property_set! {
     /// What a UI Automation focus's caret target is judged from, which
     /// every path that queues one reads: a focus's tell caches all but the
     /// window's class, which its window's facts give, and the object with
-    /// the focus reads them as part of its [`ControlRead`].
+    /// the focus reads them as part of its [`CandidateRead`].
     pub struct CaretRead, CaretReadFields {
         role: props::Role,
         class_name: props::ClassName,
@@ -83,7 +83,23 @@ property_set! {
     }
 }
 
-impl ControlRead {
+property_set! {
+    /// What a candidate's judgements read before it is queued, its
+    /// ancestors read at its job's turn (`docs/design/live-focus.md`,
+    /// section 13.2): the role (a menu start's test, the queued focus's
+    /// role), the states (`shouldAllowIAccessibleFocusEvent`) and the
+    /// caret target's set.
+    pub struct CandidateRead, CandidateReadFields {
+        role: props::Role,
+        states: props::States,
+        class_name: props::ClassName,
+        automation_id: props::AutomationId,
+        text_pattern: props::HasTextPattern,
+        window_class: props::WindowClass,
+    }
+}
+
+impl CandidateRead {
     /// What its caret target is judged from.
     #[must_use]
     pub fn caret(&self) -> CaretRead {
@@ -95,7 +111,9 @@ impl ControlRead {
             window_class: self.window_class().map(<Option<&_>>::cloned),
         })
     }
+}
 
+impl ControlRead {
     /// What is kept of it, and what its behaviours are chosen from, with
     /// the `identity` it was read with.
     #[must_use]

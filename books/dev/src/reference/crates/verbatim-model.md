@@ -277,8 +277,9 @@ tell, Core asks", which the protocol below carries.
   `WalkEnd`, `Msaa(window)` among them where the listener stops for the
   program's outpost to complete it, and returns the `Probe`s it made of
   windows no verdict or class decided. `plan::completion` is that
-  completion with the program's focus, and `plan::of_msaa_event` the read of
-  an MSAA focus's object and its ancestors),
+  completion with the program's focus, `plan::of_msaa_event` the read of
+  an MSAA focus's object alone and `plan::of_plain` that of a plain
+  window, neither walking),
   `Refused` (`StepRefusal`), `NotThere` (`Missing`), `Failed` or
   `Skipped`. `parse` turns a batch as it arrives into a `Parsed` one for
   a `ReaderKind`, or refuses it whole with a `Malformed` reason: more than

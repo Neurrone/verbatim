@@ -211,9 +211,9 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
 }
 
 /// The completion of a walk the listener ended at an MSAA window, and the
-/// read of an MSAA focus with its list redirect, travel with the verdicts
-/// they are given as they are sent and return the same; a walk's end at an MSAA window and its probes are
-/// parsed into its line.
+/// read of an MSAA focus with its list redirect and no walk, travel with
+/// the verdicts they are given as they are sent and return the same; a
+/// walk's end at an MSAA window and its probes are parsed into its line.
 #[test]
 fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     let verdicts = || {
@@ -224,8 +224,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     };
     let known = || vec![batch::Known::Node(sent(8, 1))];
     let completion = plan::completion::<Named>(WindowHandle(5), known(), 6).with_verdicts(verdicts);
-    let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild, known(), 6)
-        .with_verdicts(verdicts);
+    let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
     // The set each reads, the node the walk ends at, and the walk's last
     // part: its depth, whether it includes its subject, and the verdicts.
     let set = r#""set":["Name","RuntimeId","MsaaAddress"]"#;
@@ -240,8 +239,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         walk(true)
     );
     let object_text = format!(
-        r#"{{"steps":[{{"Read":{{"step":{{"subject":{{"Msaa":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},{set}}}}}}},{{"Ancestors":{{"step":{{"subject":{{"Result":0}},{until},{}"#,
-        walk(false)
+        r#"{{"steps":[{{"Read":{{"step":{{"subject":{{"Msaa":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},{set}}}}}}}]}}"#
     );
     let parts = [
         (completion.steps, completion_text),

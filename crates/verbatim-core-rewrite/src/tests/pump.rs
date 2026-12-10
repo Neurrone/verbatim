@@ -491,3 +491,69 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
     );
     assert_eq!(held(&mut rig), live_said(2, Some(4), &[4], &[4], None));
 }
+
+/// A drawn focus whose line meets the committed focus pumps that focus's
+/// watch at its turn, as the UI Automation focus job does: a pumped item
+/// that executes another focus has its line read again, with no second
+/// pump, and the executed focus, NVDA's `executeEvent`, pumps nothing
+/// (`docs/design/live-focus.md`, section 13.2).
+#[test]
+fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_now() {
+    use super::msaa::{client, drawn, msaa_focus, object, takes};
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(
+        takes(&mut rig, client(0), 20),
+        super::msaa::committed("c20")
+    );
+    let watch = rig.last(APP);
+    assert_eq!(msaa_focus(&mut rig, client(3), "Edit"), ["ask 40 Read"]);
+    drawn(&mut rig, 21, client(3));
+    probe::script([REFOCUSES]);
+    item(&mut rig, watch, EventKind::ValueChange).nothing();
+    let met = || {
+        vec![
+            Done::Read(object(21, client(3), true)),
+            super::walk(Vec::new(), WalkEnd::Met(0)),
+        ]
+    };
+    assert_eq!(super::msaa::answers(&mut rig, met()), ["ask 40 Read"]);
+    let read = fixtures::node_read(104, 9, PropertyReads::default());
+    let steps = vec![StepOutcome::Done(Done::Read(read))];
+    assert_eq!(
+        rig.answer(APP, super::answered(steps)),
+        ["ask 40 Read Ancestors"]
+    );
+    let executed = vec![
+        Done::Read(object(22, client(5), true)),
+        super::walk(Vec::new(), WalkEnd::Met(0)),
+    ];
+    // The executed focus meets the line too, and commits with no pump; the
+    // drawn focus's commit is stale, and it reads its line again.
+    assert_eq!(
+        super::msaa::answers(&mut rig, executed),
+        [
+            "ask 40 Follow",
+            "say c22",
+            "ask 40 Read Ancestors",
+            "cancel 40 Withdrawn"
+        ]
+    );
+    assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
+    // The executed focus's watch: the request before the drawn focus's read.
+    let generation = rig.reducer.serving(APP.into());
+    let mut asked = rig
+        .asked
+        .iter()
+        .rev()
+        .filter(|(to, _)| Some(*to) == generation);
+    let watch = asked.nth(1).expect("the watch was asked").1;
+    item(&mut rig, watch, EventKind::NameChange).nothing();
+    // Its line meets the executed focus, and it commits with no second pump,
+    // dropping the executed focus's watch and its waiting item.
+    assert_eq!(
+        super::msaa::answers(&mut rig, met()),
+        ["ask 40 Follow", "say c21", "cancel 40 Withdrawn"]
+    );
+    assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
+    assert_eq!(rig.decided(), [""; 0]);
+}

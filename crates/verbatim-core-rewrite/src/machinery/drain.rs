@@ -383,10 +383,10 @@ async fn try_run(
             Candidacy::Focus => focus_event(cx, &heard, reads).await,
         };
         match valid {
-            Candidate::Valid(drawn, queued) => {
+            Candidate::Valid(node, queued) => {
                 let cause = heard.cause;
                 cx.queued_event(Drained::Focus {
-                    job: focus::Job::drawn(*drawn),
+                    job: focus::Job::drawn(node),
                     queued,
                     cause,
                 });
@@ -594,8 +594,8 @@ async fn menu_start(cx: &mut Cx, Fake { heard: fake, facts }: &Fake, valid: bool
     let thing = Thing::told(&fake.tell);
     let told = (ids, facts.as_deref(), thing);
     match focus::candidate(cx, told, Tests::MenuStart, Redirect::No).await {
-        Candidate::Valid(drawn, queued) => cx.queued_event(Drained::Focus {
-            job: focus::Job::drawn(*drawn),
+        Candidate::Valid(node, queued) => cx.queued_event(Drained::Focus {
+            job: focus::Job::drawn(node),
             queued,
             cause: fake.cause,
         }),

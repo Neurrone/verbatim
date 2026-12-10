@@ -19,13 +19,21 @@ use crate::{Input, Peer};
 const READS: &str = "work FocusWindow(Focus)";
 
 /// The application's outpost taken from the pool, asked for the focus
-/// with its ancestors, and the pool filled again.
-const FOCUS_READ: [&str; 4] = [
-    "open 40",
-    "assign 40",
-    "ask 40 Read Ancestors",
-    "launch Outpost",
-];
+/// alone, and the pool filled again.
+const FOCUS_READ: [&str; 4] = ["open 40", "assign 40", "ask 40 Read", "launch Outpost"];
+
+/// The application answers the read of the object with the focus with
+/// the object of `ids`, focused, as node `number`: its job then reads that
+/// node and its line, answered with no ancestors walked: what Core did then.
+#[track_caller]
+fn draws(rig: &mut Rig, number: u64, ids: verbatim_model::peer::MsaaIds) -> Did {
+    let candidate = vec![Done::Read(super::msaa::candidate(number, ids, true))];
+    assert_eq!(
+        super::msaa::answers(rig, candidate),
+        ["ask 40 Read Ancestors"]
+    );
+    answers_object(rig, number, ids)
+}
 
 /// How long after a return to the user's desktop its job runs: NVDA's 200
 /// ms, then the delayed pump that `callLater`'s queued function asks for.
@@ -126,7 +134,7 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
     let asked = rig.read.take().expect("a read was asked");
     assert!(asked.contains("Focus"), "{asked}");
     let ids = super::drain::ids(9, -4, 0);
-    let did = answers_object(&mut rig, 20, ids);
+    let did = draws(&mut rig, 20, ids);
     assert_eq!(
         did,
         [
@@ -155,7 +163,7 @@ fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_i
     assert_eq!(did, FOCUS_READ);
     rig.read.take().expect("a read was asked");
     let ids = super::drain::ids(9, -4, 0);
-    let did = answers_object(&mut rig, 20, ids);
+    let did = draws(&mut rig, 20, ids);
     assert_eq!(
         did,
         [
@@ -189,6 +197,10 @@ fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
         ),
     ];
     let given = given.map(|(id, value)| super::has(id, value));
+    let candidate = super::answers::<crate::features::CandidateRead>(given.clone());
+    let candidate = super::identified(20, 9, candidate);
+    let asked = super::msaa::answers(&mut rig, vec![Done::Read(candidate)]);
+    assert_eq!(asked, ["ask 40 Read Ancestors"]);
     let read = super::identified(20, 9, super::control_of(20, given));
     let walk = super::walk(Vec::new(), WalkEnd::Top);
     let did = super::msaa::answers(&mut rig, vec![Done::Read(read), walk]);
@@ -231,6 +243,24 @@ fn a_hung_window_gives_no_object() {
     assert_eq!(did, [READS]);
     answered(&mut rig, FocusWindowRead::Hung(WindowHandle(9))).nothing();
     assert_eq!(rig.decided(), ["no object Hung"]);
+}
+
+/// Window `handle` read plain by the listener as the object with the focus,
+/// of class `class`: its role and class, as the plain node it is.
+fn plain_candidate(handle: u64, class: &str) -> Outcome<Results> {
+    let values = vec![
+        PropertyRead {
+            id: PropertyId::Role,
+            value: Ok(Some(PropertyValue::Role(Role::Window))),
+        },
+        PropertyRead {
+            id: PropertyId::WindowClass,
+            value: Ok(Some(PropertyValue::Text(class.to_owned()))),
+        },
+    ];
+    let values = super::answers::<crate::features::CandidateRead>(values);
+    let read = super::plain(fixtures::node_read(1, handle, values));
+    super::answered(vec![StepOutcome::Done(Done::Read(read))])
 }
 
 /// Window `handle` read plain by the listener, of class `class` and with
@@ -286,8 +316,10 @@ fn the_desktop_window_and_a_ghost_in_front_are_read_plain_and_said() {
     ] {
         let (mut rig, did) = started();
         assert_eq!(did, [READS]);
-        assert_eq!(answered(&mut rig, read), ["ask Listener Read Ancestors"]);
+        assert_eq!(answered(&mut rig, read), ["ask Listener Read"]);
         let handle = if class == "Ghost" { 2 } else { 1 };
+        let did = rig.answer(Peer::Listener, plain_candidate(handle, class));
+        assert_eq!(did, ["ask Listener Read Ancestors"], "{class}");
         let did = rig.answer(Peer::Listener, plain_read(handle, class, text));
         let committed = [
             "work FocusWindow(Foreground)",
@@ -328,13 +360,10 @@ fn the_return_reads_the_focus_200_ms_later() {
     rig.pass(SHORT).nothing();
     assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
     let read = answered(&mut rig, program("RAIL_WINDOW"));
-    assert_eq!(read, ["ask 40 Read Ancestors"]);
+    assert_eq!(read, ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
     let ids = super::drain::ids(9, -4, 0);
-    assert_eq!(
-        answers_object(&mut rig, 20, ids),
-        super::msaa::committed("c20")
-    );
+    assert_eq!(draws(&mut rig, 20, ids), super::msaa::committed("c20"));
     assert!(rig.read(|core| core.queue.last_focus().is_set()));
 }
 
@@ -387,15 +416,9 @@ fn menu_ended() -> Rig {
         ..fixtures::tell(EventKind::MsaaFocus, 1)
     };
     assert_eq!(rig.heard(tell), [super::drain::reads(&[9])]);
-    assert_eq!(
-        super::drain::accepts(&mut rig, &[9]),
-        ["ask 40 Read Ancestors"]
-    );
+    assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Read"]);
     rig.read.take().expect("the focus was read");
-    assert_eq!(
-        answers_object(&mut rig, 20, focus),
-        super::msaa::committed("c20")
-    );
+    assert_eq!(draws(&mut rig, 20, focus), super::msaa::committed("c20"));
     let end = Tell {
         object: Told::Msaa(super::drain::ids(9, -4, 0)),
         window: Ok(Some(under_top(9))),
@@ -416,10 +439,10 @@ fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
     rig.pass(Duration::from_millis(49)).nothing();
     assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
     let read = answered(&mut rig, program("Edit"));
-    assert_eq!(read, ["ask 40 Read Ancestors"]);
+    assert_eq!(read, ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
     let other = super::drain::ids(9, -4, 5);
-    let did = answers_object(&mut rig, 21, other);
+    let did = draws(&mut rig, 21, other);
     assert_eq!(
         did,
         [
@@ -438,12 +461,10 @@ fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
 fn the_fake_focus_of_the_focus_already_queued_is_a_repeat() {
     let mut rig = menu_ended();
     assert_eq!(rig.pass(FAKE), [READS]);
-    assert_eq!(
-        answered(&mut rig, program("Edit")),
-        ["ask 40 Read Ancestors"]
-    );
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     rig.read.take().expect("a read was asked");
-    answers_object(&mut rig, 21, super::drain::ids(9, -4, 0)).nothing();
+    let again = super::msaa::candidate(21, super::drain::ids(9, -4, 0), true);
+    super::msaa::answers(&mut rig, vec![Done::Read(again)]).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
 }
 
@@ -484,7 +505,9 @@ fn the_fake_focus_on_a_plain_object_runs_no_msaa_test() {
         window: WindowHandle(2),
         stands_for: WindowHandle(9),
     };
-    assert_eq!(answered(&mut rig, ghost), ["ask Listener Read Ancestors"]);
+    assert_eq!(answered(&mut rig, ghost), ["ask Listener Read"]);
+    let did = rig.answer(Peer::Listener, plain_candidate(2, "Ghost"));
+    assert_eq!(did, ["ask Listener Read Ancestors"]);
     let did = rig.answer(
         Peer::Listener,
         plain_read(2, "Ghost", "Notepad (Not Responding)"),

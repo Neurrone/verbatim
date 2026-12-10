@@ -64,7 +64,7 @@ use super::what::{Entered, Gained, On};
 use super::work::{FocusWindowRead, Relation, Shell};
 use crate::core::Core;
 use crate::features::behaviours::{Behaviours, Judged};
-use crate::features::{self, CaretRead, ControlRead, FocusSlot, own_program};
+use crate::features::{self, CandidateRead, CaretRead, ControlRead, FocusSlot, own_program};
 
 /// Say-all's node: the node of a committed focus without the number of its
 /// commit, so that no code judges the focus by it. Only
@@ -691,7 +691,11 @@ pub struct Job(Kind);
 #[derive(Debug)]
 enum Kind {
     Gain(Box<Event<EventElement>>),
-    Drawn(Box<Drawn>),
+    /// An MSAA object, or the object with the focus, that a path queued
+    /// as NVDA queues `gainFocus` on an object it built: its node, read
+    /// with its ancestors at the job's turn (`docs/design/live-focus.md`,
+    /// section 13.2).
+    Drawn(IdRef<Node>),
     Reattach(ProcessRun),
     Initial,
     Fake,
@@ -701,17 +705,6 @@ impl KeptElement for EventElement {
     fn kept_element(&self) -> Option<&EventElement> {
         Some(self)
     }
-}
-
-/// An MSAA object the drain chose as the focus, NVDA's object queued with
-/// `gainFocus` (`IAccessibleHandler/__init__.py` 782): its read, and its
-/// ancestors read up to the line held then, which the commit refuses once
-/// another commit replaced that line.
-#[derive(Debug)]
-pub(in crate::machinery) struct Drawn {
-    object: Found<ControlRead>,
-    line: Result<Line<ControlRead>, StepFailed>,
-    held: AsOf<Focus, Held>,
 }
 
 impl Job {
@@ -736,9 +729,12 @@ impl Job {
         Self(Kind::Reattach(run))
     }
 
-    /// The focus job of an object the drain chose.
-    pub(in crate::machinery) fn drawn(drawn: Drawn) -> Self {
-        Self(Kind::Drawn(Box::new(drawn)))
+    /// The focus job of the object of `node`, NVDA's object queued with
+    /// `gainFocus` (`IAccessibleHandler/__init__.py` 782): read with its
+    /// ancestors at its turn, as `doPreGainFocus` reads them
+    /// (`eventHandler.py` 386).
+    pub(in crate::machinery) const fn drawn(node: IdRef<Node>) -> Self {
+        Self(Kind::Drawn(node))
     }
 
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
@@ -773,7 +769,7 @@ impl Entry for Job {
     fn run(self, cx: Cx) -> Running {
         match self.0 {
             Kind::Gain(event) => Box::pin(gain_element(cx, *event)),
-            Kind::Drawn(drawn) => Box::pin(gain_drawn(cx, *drawn)),
+            Kind::Drawn(node) => Box::pin(gain_drawn(cx, node)),
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
             Kind::Initial => Box::pin(with_focus::initial(cx)),
             Kind::Fake => Box::pin(with_focus::fake(cx)),
@@ -956,8 +952,9 @@ pub(in crate::machinery) enum Tests {
 /// What became of a candidate the drain tried.
 #[derive(Debug)]
 pub(super) enum Candidate {
-    /// Valid, and to be queued as the focus.
-    Valid(Box<Drawn>, QueuedFocus),
+    /// Valid, and to be queued as the focus: its node alone, its ancestors
+    /// read at its job's turn.
+    Valid(IdRef<Node>, QueuedFocus),
     /// Valid, the last queued focus again: nothing is queued.
     Repeat,
     /// Not valid, so.
@@ -969,8 +966,11 @@ pub(super) enum Candidate {
 /// `processFocusNVDAEvent` 762 to 783): the object made only outside a UI
 /// Automation window (`winEventToNVDAEvent` 576 to 582), the list redirect
 /// for a focus's, the repeat of the last queued focus and
-/// `shouldAllowIAccessibleFocusEvent`, as `tests` says. Each read is a
-/// machinery read, kept out of the running job's reads.
+/// `shouldAllowIAccessibleFocusEvent`, as `tests` says. Only what those
+/// judgements read is read, the object with no walk, so the last queued
+/// focus is written as soon as the object is identified (section 13.2 of
+/// `docs/design/live-focus.md`). Each read is a machinery read, kept out of
+/// the running job's reads.
 pub(in crate::machinery) async fn candidate(
     cx: &mut Cx,
     (ids, window, about): (MsaaIds, Option<&WindowFacts>, Thing),
@@ -982,38 +982,30 @@ pub(in crate::machinery) async fn candidate(
         Ok(Backend::Msaa) => {}
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     }
-    let held = cx.with(false, |shared| shared.core.focus.held());
-    let asked = of_msaa_event::<ControlRead>(ids, redirect, held.until.clone(), MAX_DEPTH);
-    let reached = match cx.ask_prepared(about, asked).await {
-        Ok(reached) => reached,
+    let asked = of_msaa_event::<CandidateRead>(ids, redirect);
+    let object = match cx.ask_prepared(about, asked).await {
+        Ok(object) => object,
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     };
     if tests == Tests::Focus {
-        match unforced(cx, &reached.object, &reached.line).await {
+        match unforced(cx, &object).await {
             Ok(()) => {}
             Err(Unforced::Repeat) => return Candidate::Repeat,
             Err(Unforced::NotFocused) => return Candidate::Refused(Refusal::NotFocused),
         }
     }
-    let role = reached.object.read.role().or_empty().copied();
+    let role = object.read.role().or_empty().copied();
     if tests == Tests::MenuStart && role != Some(Role::Menu) {
         return Candidate::Refused(Refusal::NotMenu);
     }
-    let root = RootWindow::Known(
-        window.map_or(reached.object.window.top_level, |facts| facts.root.handle),
-    );
+    let root = RootWindow::Known(window.map_or(object.window.top_level, |facts| facts.root.handle));
     let queued = QueuedFocus::Object {
-        identity: reached.object.identity.clone(),
+        identity: object.identity.clone(),
         root,
         role,
         caret: CaretTarget::Takes,
     };
-    let drawn = Box::new(Drawn {
-        object: reached.object,
-        line: reached.line,
-        held: held.held,
-    });
-    Candidate::Valid(drawn, queued)
+    Candidate::Valid(object.node, queued)
 }
 
 /// Why an MSAA focus queued with no force is not queued.
@@ -1028,12 +1020,12 @@ pub(in crate::machinery) enum Unforced {
 /// (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 767 to 772):
 /// the repeat of the last queued focus, then
 /// `shouldAllowIAccessibleFocusEvent` (`NVDAObjects/IAccessible/__init__.py`
-/// 874 to 892), the object or an ancestor focused, read live; a walk that
-/// failed has no ancestors to read.
+/// 874 to 892): the object's own states, then, when it is not focused, its
+/// ancestors' read live to the first focused one; a walk that failed finds
+/// none, as NVDA's loop ends with no focused object.
 pub(in crate::machinery) async fn unforced(
     cx: &mut Cx,
-    object: &Found<ControlRead>,
-    line: &Result<Line<ControlRead>, StepFailed>,
+    object: &Found<CandidateRead>,
 ) -> Result<(), Unforced> {
     let identity = object.identity.as_ref();
     if cx.with(false, |shared| {
@@ -1041,19 +1033,16 @@ pub(in crate::machinery) async fn unforced(
     }) {
         return Err(Unforced::Repeat);
     }
-    let focused = |read: &ControlRead| {
-        read.states()
-            .or_empty()
-            .is_some_and(|states| states.contains(State::Focused))
-    };
-    let mut allowed = focused(&object.read);
-    if let Ok(line) = line {
-        allowed = allowed || line.ancestors.iter().any(|found| focused(&found.read));
-        if !allowed && matches!(line.end, WalkEnd::Met(_)) {
-            // A read that gave up shows no focused ancestor.
-            allowed = matches!(focused_above(cx, &object.node).await, Ok(true));
-        }
-    }
+    let focused = object
+        .read
+        .states()
+        .or_empty()
+        .is_some_and(|states| states.contains(State::Focused));
+    // A walk that gave up shows no focused ancestor.
+    let allowed = focused
+        || focused_above(cx, &object.node)
+            .await
+            .is_ok_and(|above| above);
     if allowed {
         Ok(())
     } else {
@@ -1097,49 +1086,15 @@ pub(in crate::machinery) async fn window_api(
     Ok(probe.answer.backend())
 }
 
-/// An object the drain chose, committed with the ancestors its read walked
-/// when no other commit replaced the line held meanwhile, and read again
-/// with them otherwise, as [`Cx::focus_now`] reads a node.
-async fn gain_drawn(mut cx: Cx, drawn: Drawn) -> Result<(), GaveUp> {
-    let Drawn { object, line, held } = drawn;
-    let node = object.node.clone();
-    let line = match line {
-        Ok(line) => line,
-        Err(failed) => match read_no_line(failed)? {
-            Some(line) => line,
-            None => return Ok(()),
-        },
-    };
-    let met = held.met(line.end)?;
-    if met == Some(0)
-        && let Some(mark) = cx.read(pumped_watch)
-    {
-        cx.run_watch_pending(mark.pump()).await;
-        if !cx.still(&mark) {
-            return execute(&mut cx, node).await;
-        }
-    }
-    let end = line.end;
-    let walked = line.ancestors.into_iter().map(|found| {
-        let node = Kept::Node(found.node.clone());
-        (Unnamed::of(found), node)
-    });
-    let commit = Commit {
-        focus: Unnamed::of(object),
-        walked: walked.collect(),
-        met,
-        end,
-        held,
-    };
-    if commit_and_run(&mut cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
-        return execute(&mut cx, node).await;
-    }
-    Ok(())
+/// The focus job of an object a path drew, NVDA's `gainFocus` on it: read
+/// with its ancestors and committed at its turn, under ADR 0003's narrow
+/// ordering rule.
+async fn gain_drawn(mut cx: Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
+    read_and_commit(&mut cx, node, NarrowRule::Kept).await
 }
 
-/// Whether an ancestor of `node` above those its walk read is focused: the
-/// walk met the line held, whose states were read at their commit, so they
-/// are read again, live, to the first focused one or the top.
+/// Whether an ancestor of `node` is focused, its states read live up to the
+/// top, as `shouldAllowIAccessibleFocusEvent` walks its parents.
 async fn focused_above(cx: &mut Cx, node: &IdRef<Node>) -> Result<bool, GaveUp> {
     let walk = Ancestors::<StatesRead> {
         subject: Subject::from(node),
@@ -1335,7 +1290,7 @@ impl Cx {
     /// a read that failed, with the focus unchanged.
     pub async fn focus_now(&mut self, node: IdRef<Node>) -> Result<Infallible, Ended> {
         self.descend()?;
-        let executed = execute(self, node).await;
+        let executed = read_and_commit(self, node, NarrowRule::Skipped).await;
         self.leave();
         executed?;
         self.log(Decision::Refocused(self.running()));
@@ -1343,9 +1298,23 @@ impl Cx {
     }
 }
 
-/// Reads `node` and its ancestors up to the line held, and commits it; read
-/// again when another commit replaced that line during the read.
-async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
+/// Whether a commit of a node runs ADR 0003's narrow ordering rule, the
+/// committed focus's watch pumped when the walk met it: a drawn focus keeps
+/// it; [`Cx::focus_now`], NVDA's `executeEvent`, skips it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NarrowRule {
+    Kept,
+    Skipped,
+}
+
+/// Reads `node` and its ancestors up to the line held, and commits it, as
+/// NVDA's `doPreGainFocus` reads the focus's ancestors as the event runs
+/// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
+/// commit replaced that line during the read or the watch's pump.
+async fn read_and_commit(cx: &mut Cx, node: IdRef<Node>, narrow: NarrowRule) -> Result<(), GaveUp> {
+    // Whether this commit tried ran the committed focus's waiting watch
+    // items: once per commit tried, as in `gain_element`.
+    let mut pumped = false;
     loop {
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
@@ -1367,22 +1336,35 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
             },
         };
         let met = held.held.met(line.end)?;
+        if narrow == NarrowRule::Kept
+            && !pumped
+            && met == Some(0)
+            && let Some(mark) = cx.read(pumped_watch)
+        {
+            pumped = true;
+            cx.run_watch_pending(mark.pump()).await;
+            if !cx.still(&mark) {
+                continue;
+            }
+        }
         let end = line.end;
         let walked = line.ancestors.into_iter().map(|found| {
             let node = Kept::Node(found.node.clone());
             (Unnamed::of(found), node)
         });
-        let walked = walked.collect();
         let commit = Commit {
             focus: Unnamed::of(found),
-            walked,
+            walked: walked.collect(),
             met,
             end,
             held: held.held,
         };
-        if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Ran {
-            return Ok(());
+        if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
+            // Another focus was committed: its watch is not the one pumped.
+            pumped = false;
+            continue;
         }
+        return Ok(());
     }
 }
 

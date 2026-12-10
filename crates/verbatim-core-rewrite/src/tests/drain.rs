@@ -13,7 +13,7 @@ use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{Payload, Tell, Told, fixtures};
 use verbatim_model::{Role, WindowHandle};
 
-use super::msaa::{answers, client, committed, object, replacing};
+use super::msaa::{answers, candidate, client, committed, object, replacing};
 use super::{APP, Did, Rig, activated, ask, says};
 use crate::commands::Pressed;
 use crate::features::{CaretRead, CaretReadFields};
@@ -100,14 +100,24 @@ pub(super) fn accepts(rig: &mut Rig, windows: &[u64]) -> Did {
     rig.accepts(windows.iter().map(|window| under_top(*window)))
 }
 
-/// The application answers the read of the object of `ids`, which is what
-/// was asked, focused, read as node `number`, with no ancestors walked:
-/// what Core did.
+/// The application answers the candidate's read of the object of `ids`,
+/// which is what was asked, focused, as node `number`, with no walk: what
+/// Core did.
 #[track_caller]
-fn reads_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
+fn candidate_of(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
     let asked = rig.read.take().expect("a read was asked");
     assert!(asked.contains(&format!("{ids:?}")), "{asked}");
-    answers_object(rig, number, ids)
+    assert!(!asked.contains("Ancestors"), "{asked}");
+    answers(rig, vec![Done::Read(candidate(number, ids, true))])
+}
+
+/// The application answers the candidate's read of the object of `ids`,
+/// focused, as node `number`, whose job then reads that node and its line
+/// at its turn, answered with no ancestors walked: what Core did then.
+#[track_caller]
+fn reads_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
+    assert_eq!(candidate_of(rig, number, ids), [READ]);
+    reads_node(rig, number, ids)
 }
 
 /// The application answers the read of node `number`, which is what was
@@ -152,8 +162,13 @@ fn holding() -> Job {
     Job::new("holding", |cx| ask(cx, APP, 1))
 }
 
-/// The read of an object's line, asked of the application.
+/// The read of a drawn focus's node and its line at its job's turn, asked
+/// of the application.
 const READ: &str = "ask 40 Read Ancestors";
+
+/// A candidate's read of its object alone, with no walk, asked of the
+/// application.
+const CANDIDATE: &str = "ask 40 Read";
 
 #[test]
 fn an_msaa_focus_asks_for_a_pump_at_once() {
@@ -208,7 +223,7 @@ fn a_delayed_request_while_a_job_runs_is_timed_from_the_rounds_end() {
         ["work ForegroundWindow"]
     );
     assert_eq!(front_is(&mut rig, TOP), [reads(&[TOP, 9])]);
-    assert_eq!(accepts(&mut rig, &[TOP, 9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[TOP, 9]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
     // The foreground's two copies are skipped, on its own trace.
     assert_eq!(rig.decided(), ["skipped", "skipped"]);
@@ -229,7 +244,7 @@ fn a_foreground_and_its_windows_focus_are_one_batch_and_the_focus_is_taken() {
         ["work ForegroundWindow"]
     );
     assert_eq!(front_is(&mut rig, TOP), [reads(&[TOP, 9])]);
-    assert_eq!(accepts(&mut rig, &[TOP, 9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[TOP, 9]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
     assert_eq!(rig.decided(), ["skipped", "skipped"]);
     rig.pass(PUMP_MAX_DELAY).nothing();
@@ -245,7 +260,7 @@ fn a_lists_focus_then_its_items_take_the_item_alone() {
     rig.pass(Duration::from_millis(1)).nothing();
     told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(3)), committed("c20"));
     assert_eq!(rig.decided(), ["skipped"]);
     let item = "object Some(Identity(Object { ids: MsaaIds { window: WindowHandle(9), object: -4, child: 3 }, held_child: Some(3) }))";
@@ -265,9 +280,9 @@ fn an_msaa_focus_waiting_for_the_pump_joins_after_a_ui_automation_focus_told_lat
     super::msaa::uia_tell(&mut rig, 7, rail, None).nothing();
     // The drain reads F's window before U's job asks its read.
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(
-        reads_object(&mut rig, 20, client(0)),
+        candidate_of(&mut rig, 20, client(0)),
         ["ask Listener Read Ancestors"]
     );
     // F joined last, so it is the last queued focus.
@@ -276,13 +291,13 @@ fn an_msaa_focus_waiting_for_the_pump_joins_after_a_ui_automation_focus_told_lat
         super::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
         ["ask 40 Read"]
     );
-    // U is committed; then F's job, its line read before that commit,
-    // reads it again.
+    // U is committed; then F's job reads its line at its turn, after that
+    // commit, so nothing it read is stale.
     let then = [&committed("c7")[..], &[READ.to_owned()]].concat();
     assert_eq!(super::finds(&mut rig, 7, 9), then);
     let again = replacing("c20");
     assert_eq!(reads_node(&mut rig, 20, client(0)), again);
-    assert_eq!(rig.decided(), ["not focused Walk"]);
+    assert_eq!(rig.decided(), [""; 0]);
 }
 
 /// The worked example "The whole pump delayed": a UI Automation event's
@@ -346,7 +361,7 @@ fn a_deferral_is_counted_alike_by_a_jobs_drain_and_the_pumps() {
     front_is(&mut rig, 5).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, 5), [reads(&[TOP])]);
-    assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
+    assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), committed("c30"));
     // Its generic copy, older than its focus copy, is skipped.
     assert_eq!(rig.decided(), ["skipped"]);
@@ -371,7 +386,7 @@ fn a_focus_then_another_windows_foreground_takes_only_the_window() {
     assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, 12), [reads(&[9, 12])]);
     let facts = vec![window(9, TOP, 12), window(12, 12, 12)];
-    assert_eq!(rig.accepts(facts), [READ]);
+    assert_eq!(rig.accepts(facts), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, other), committed("c30"));
     // The focus, now in a window behind, is refused by acceptance, and the
     // foreground's older copy skipped.
@@ -389,15 +404,15 @@ fn a_repeat_of_the_last_queued_focus_ends_its_run_with_nothing_queued() {
         told(&mut rig, EventKind::MsaaFocus, client(0)),
         [reads(&[9])]
     );
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     told(&mut rig, EventKind::MsaaFocus, client(1)).nothing();
     told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
-    reads_object(&mut rig, 21, client(0)).nothing();
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    candidate_of(&mut rig, 21, client(0)).nothing();
     assert_eq!(rig.decided(), ["repeat", "skipped"]);
 }
 
@@ -419,7 +434,7 @@ fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
     front_is(&mut rig, TOP).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, TOP), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
     let refused = "refused NotInFront";
     assert_eq!(rig.decided(), [refused, refused]);
@@ -435,12 +450,13 @@ fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
     told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
-    let unfocused = vec![
-        Done::Read(object(21, client(3), false)),
-        super::walk(Vec::new(), WalkEnd::Top),
-    ];
-    assert_eq!(answers(&mut rig, unfocused), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    // Not focused itself, so its ancestors' states are read live, and
+    // none is focused.
+    let unfocused = vec![Done::Read(candidate(21, client(3), false))];
+    assert_eq!(answers(&mut rig, unfocused), ["ask 40 Ancestors"]);
+    let above = super::walk(vec![super::msaa::states_of(5, false)], WalkEnd::Top);
+    assert_eq!(answers(&mut rig, vec![above]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
     assert_eq!(rig.decided(), ["refused NotFocused"]);
 }
@@ -469,21 +485,18 @@ fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
     told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
-    assert_eq!(reads_object(&mut rig, 20, client(0)), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
-    // The switch ran at the front, then F's job commits, and F2's job,
-    // its line read before that commit, reads it again.
-    let then = [
-        SWITCHED.map(str::to_owned).as_slice(),
-        &committed("c20"),
-        &[READ.to_owned()],
-    ]
-    .concat();
-    assert_eq!(reads_object(&mut rig, 21, client(3)), then);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    assert_eq!(candidate_of(&mut rig, 20, client(0)), [reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    // The switch runs at the front, then F's job reads its line, commits,
+    // and F2's job reads its own after that commit.
+    let then = [SWITCHED.map(str::to_owned).as_slice(), &[READ.to_owned()]].concat();
+    assert_eq!(candidate_of(&mut rig, 21, client(3)), then);
+    let then = [&committed("c20")[..], &[READ.to_owned()]].concat();
+    assert_eq!(reads_node(&mut rig, 20, client(0)), then);
     let again = replacing("c21");
     assert_eq!(reads_node(&mut rig, 21, client(3)), again);
-    assert_eq!(rig.decided(), ["not focused Walk"]);
+    assert_eq!(rig.decided(), [""; 0]);
 }
 
 /// A failed read of the window in front, which `GetForegroundWindow`
@@ -498,7 +511,7 @@ fn a_failed_read_of_the_window_in_front_is_a_defect_and_ends_the_deferral() {
     rig.defects.push(Defect::ForegroundFailed);
     let did = rig.step(Input::worked(work, Some(crate::WorkDone::Failed)));
     assert_eq!(did, [reads(&[TOP])]);
-    assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
+    assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), committed("c30"));
     assert_eq!(rig.decided(), ["skipped"]);
 }
@@ -513,7 +526,7 @@ fn a_read_of_the_window_in_front_not_started_is_no_defect() {
     let work = rig.work.expect("a work was begun");
     let did = rig.step(Input::worked(work, None));
     assert_eq!(did, [reads(&[TOP])]);
-    assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
+    assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), committed("c30"));
     assert_eq!(rig.decided(), ["skipped"]);
 }
@@ -561,12 +574,13 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     told(&mut rig, EventKind::ValueChange, client(3)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     // The focus's run is tried, then the name change queued, and the
     // value change's window is read again.
-    assert_eq!(reads_object(&mut rig, 20, client(0)), [reads(&[9])]);
+    assert_eq!(candidate_of(&mut rig, 20, client(0)), [reads(&[9])]);
     let work = rig.work.expect("a work was begun");
-    assert_eq!(rig.step(Input::worked(work, None)), committed("c20"));
+    assert_eq!(rig.step(Input::worked(work, None)), [READ]);
+    assert_eq!(reads_node(&mut rig, 20, client(0)), committed("c20"));
     // The value change and the menu end held for the end.
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
@@ -586,7 +600,7 @@ fn the_drain_judges_a_window_by_its_own_read_not_the_tells() {
         ..fixtures::tell(EventKind::MsaaFocus, 1)
     };
     assert_eq!(rig.heard(tell), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
 }
 
@@ -600,10 +614,10 @@ fn a_candidate_whose_ask_fails_leaves_the_older_tried() {
     told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     rig.read = None;
     let failed = verbatim_model::peer::Outcome::NotThere;
-    assert_eq!(rig.answer(APP, failed), [READ]);
+    assert_eq!(rig.answer(APP, failed), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
     assert_eq!(rig.decided(), ["refused Unread(Unanswered(NotThere))"]);
 }
@@ -618,7 +632,7 @@ fn a_candidate_unanswered_past_the_due_leaves_the_older_refused() {
     told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     // Core withdraws the ask at its deadline, which is the drain's due.
     let passed = rig.pass(verbatim_model::HANDLING_DEADLINE);
     assert_eq!(passed, ["cancel 40 Withdrawn"]);
@@ -637,7 +651,7 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
         told(&mut rig, EventKind::MsaaFocus, client(0)),
         [reads(&[9])]
     );
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 20, client(0)), committed("c20"));
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     let away = Tell {
@@ -655,8 +669,8 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, TOP), [reads(&[9, 12])]);
     let facts = vec![under_top(9), window(12, 12, TOP)];
-    assert_eq!(rig.accepts(facts), [READ]);
-    reads_object(&mut rig, 21, client(0)).nothing();
+    assert_eq!(rig.accepts(facts), [CANDIDATE]);
+    candidate_of(&mut rig, 21, client(0)).nothing();
     // The foreground's two copies were refused: its window was not the one
     // in front.
     let refused = "refused Acceptance(Unrelated)";
@@ -672,7 +686,8 @@ fn a_drained_focus_whose_walk_read_no_line_commits_it_alone() {
         told(&mut rig, EventKind::MsaaFocus, client(0)),
         [reads(&[9])]
     );
-    assert_eq!(accepts(&mut rig, &[9]), [READ]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    assert_eq!(candidate_of(&mut rig, 20, client(0)), [READ]);
     let missing = verbatim_model::peer::batch::Missing::Object;
     let steps = vec![
         StepOutcome::Done(Done::Read(object(20, client(0), true))),
@@ -770,7 +785,7 @@ fn a_foreground_is_deferred_while_no_window_is_in_front() {
     nothing(&mut rig).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     assert_eq!(nothing(&mut rig), [reads(&[TOP])]);
-    assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
+    assert_eq!(accepts(&mut rig, &[TOP]), [CANDIDATE]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), committed("c30"));
     assert_eq!(rig.decided(), ["skipped"]);
 }
@@ -782,7 +797,7 @@ const CARET: i32 = -8;
 /// focus drained.
 fn msaa_focus_committed(rig: &mut Rig) {
     assert_eq!(told(rig, EventKind::MsaaFocus, client(0)), [reads(&[9])]);
-    assert_eq!(accepts(rig, &[9]), [READ]);
+    assert_eq!(accepts(rig, &[9]), [CANDIDATE]);
     assert_eq!(reads_object(rig, 20, client(0)), committed("c20"));
 }
 
@@ -928,4 +943,61 @@ fn an_msaa_caret_show_goes_to_the_focus_as_a_caret_event() {
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     accepts(&mut rig, &[9]).nothing();
     assert_eq!(super::pump::watched(&mut rig), [EventKind::SystemCaret]);
+}
+
+/// The candidate's read is of the object alone: the drawn focus F joins as
+/// the last queued focus at its answer, with no walk, so a UI Automation
+/// focus U told while F's job reads its line at its turn joins behind it.
+/// F is committed and said, then U, each once, as NVDA's pump queues F
+/// before its UI Automation thread queues U (`docs/design/live-focus.md`,
+/// section 13.2).
+#[test]
+fn a_ui_automation_focus_told_during_a_drawn_focuss_turn_read_is_committed_after_it() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(
+        told(&mut rig, EventKind::MsaaFocus, client(0)),
+        [reads(&[9])]
+    );
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    assert_eq!(candidate_of(&mut rig, 20, client(0)), [READ]);
+    // F is the last queued focus from its candidate's answer.
+    assert!(last_focus(&rig).starts_with("object "));
+    let rail = Ok(Some(fixtures::window_of_class(9, "RAIL_WINDOW")));
+    super::msaa::uia_tell(&mut rig, 7, rail, None).nothing();
+    let then = [
+        &committed("c20")[..],
+        &["ask Listener Read Ancestors".to_owned()],
+    ]
+    .concat();
+    assert_eq!(reads_node(&mut rig, 20, client(0)), then);
+    assert_eq!(
+        super::hears(&mut rig, 7, 9, &[], WalkEnd::Top),
+        ["ask 40 Read"]
+    );
+    assert_eq!(super::finds(&mut rig, 7, 9), replacing("c7"));
+    assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// A drawn focus whose reader ends while its job reads its line at its
+/// turn ends that job, logged, with nothing said.
+#[test]
+fn a_drawn_focus_whose_reader_ends_before_its_turn_read_is_answered_ends_logged() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(
+        told(&mut rig, EventKind::MsaaFocus, client(0)),
+        [reads(&[9])]
+    );
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    assert_eq!(candidate_of(&mut rig, 20, client(0)), [READ]);
+    let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(ended, ["close gone"]);
+    assert_eq!(
+        rig.decided(),
+        [
+            "ended 40 6",
+            "gave up focus after waiting: GaveUp(Unanswered(ReaderEnded))",
+            "exited 6 Deliberate(PipeClosed)"
+        ]
+    );
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

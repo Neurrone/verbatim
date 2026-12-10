@@ -433,81 +433,28 @@ pub fn completion<S: PropertySet>(
     }
 }
 
-/// What an outpost read of an MSAA focus event's object ([`of_msaa_event`]).
-#[derive(Debug)]
-pub struct Reached<S> {
-    /// The object, after NVDA's redirect to a list's focused child.
-    pub object: Found<S>,
-    /// Its ancestors, or why they could not be read.
-    pub line: Result<Line<S>, StepFailed>,
-}
-
 /// The read of the object an MSAA focus event names by `ids`, redirected as
 /// `redirect` says (a focus's to a list's focused child, as NVDA's focus
 /// handler redirects it; a foreground's and a menu start's not), with its
-/// node, and of its ancestors up to one of `until`, at most `depth` of them.
-/// It fails as the object's read does: the walk's failure is its own.
+/// node and no walk: what the candidate's judgements read before it is
+/// queued, its ancestors read at its job's turn, as NVDA's `doPreGainFocus`
+/// reads them (`docs/design/live-focus.md`, section 13.2).
 #[must_use]
 pub fn of_msaa_event<S: PropertySet>(
     ids: MsaaIds,
     redirect: Redirect,
-    until: Vec<Known>,
-    depth: u32,
-) -> Prepared<Reached<S>, NotRead> {
-    reached(Subject::Msaa { ids, redirect }, until, depth)
+) -> Prepared<Found<S>, NotRead> {
+    Read::<S>::of(Subject::Msaa { ids, redirect })
+        .with_node()
+        .prepare()
 }
 
-/// The read of the program's focused element, by UI Automation, with its
-/// node, and of its ancestors up to one of `until`, at most `depth` of
-/// them, as NVDA's `objectWithFocus` reads it in a UI Automation window
-/// (`NVDAObjects/UIA/__init__.py` 1531 to 1545). It fails as the element's
-/// read does: the walk's failure is its own.
+/// The read of `window` as NVDA's plain `Window`, with its node and no
+/// walk, by the focus listener's plain slot (`docs/design/live-focus.md`,
+/// section 8.5).
 #[must_use]
-pub fn of_focus<S: PropertySet>(until: Vec<Known>, depth: u32) -> Prepared<Reached<S>, NotRead> {
-    reached(Subject::Focus(Sealed::new()), until, depth)
-}
-
-/// The read of `window` as NVDA's plain `Window`, with its node, and of its
-/// ancestors up to one of `until`, at most `depth` of them, by the focus
-/// listener's plain slot (`docs/design/live-focus.md`, section 8.5).
-#[must_use]
-pub fn of_plain<S: PropertySet>(
-    window: WindowHandle,
-    until: Vec<Known>,
-    depth: u32,
-) -> Prepared<Reached<S>, NotRead> {
-    reached(Subject::Plain(window), until, depth)
-}
-
-/// The read of `subject`, with its node, and of its ancestors.
-fn reached<S: PropertySet>(
-    subject: Subject,
-    until: Vec<Known>,
-    depth: u32,
-) -> Prepared<Reached<S>, NotRead> {
-    let mut plan = Plan::new();
-    let object = plan.add(Read::<S>::of(subject).with_node());
-    // The object's read is the plan's first step.
-    let line = plan.add(Ancestors::<S> {
-        subject: Subject::Result(StepPlace(0)),
-        until,
-        depth,
-        include_subject: false,
-        set: PhantomData,
-    });
-    let Prepared { steps, parse } = plan.prepare();
-    Prepared {
-        steps,
-        parse: Box::new(move |results, misread| {
-            let got = parse(results, misread)?;
-            Ok(got.map_err(NotRead::from).and_then(|mut got| {
-                Ok(Reached {
-                    object: got.get(object)?,
-                    line: got.get(line),
-                })
-            }))
-        }),
-    }
+pub fn of_plain<S: PropertySet>(window: WindowHandle) -> Prepared<Found<S>, NotRead> {
+    Read::<S>::of(Subject::Plain(window)).with_node().prepare()
 }
 
 /// The read of the program's focused object, with its node, which may not be
