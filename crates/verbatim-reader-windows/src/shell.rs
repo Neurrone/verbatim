@@ -43,12 +43,12 @@ use verbatim_win32::process::{ExitWait, Opened, open_to_wait};
 use verbatim_win32::threads::Mta;
 
 use crate::events::{self, FollowHeard, Hearing, Hooks, refuse_calls};
+use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
+use crate::worker::{self, Done, Lease, ToWorker};
 use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Apartment;
-use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
-use crate::worker::{self, Done, Lease, ToWorker};
 
 /// What a root takes besides Core's messages ([`Root::message`]).
 #[derive(Debug)]
@@ -911,7 +911,8 @@ mod tests {
             let (_core_writes, commands) =
                 pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell = Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
+            let mut shell =
+                Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
             let run = ProcessRun {
                 pid: Pid(4),
                 created: 1,
@@ -978,7 +979,8 @@ mod tests {
         let (ending, stepped) = std::thread::spawn(|| {
             let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell = Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
+            let mut shell =
+                Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
             let mut frame = Vec::new();
             for message in [&b"ok"[..], b"not a message"] {
                 put_frame(&mut frame, |body| {
@@ -1016,7 +1018,8 @@ mod tests {
             let (_core_writes, commands) =
                 pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-            let mut shell = Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
+            let mut shell =
+                Shell::new((commands, messages), &unrecorded(), || CallsOnly).expect("a shell");
             let unstarted = Item::Unstarted(WorkerId::mint(3), "no apartment".to_owned());
             shell.process.inbox.send(unstarted).expect("queued");
             let run = ProcessRun {

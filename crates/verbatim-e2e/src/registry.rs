@@ -636,7 +636,11 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 #[must_use]
 pub fn startup_speech(scenario: &Scenario) -> Vec<crate::speech::Expected> {
     let mut speech = vec![crate::speech::heard("sound: start")];
-    speech.extend(scenario.recording_announcement().map(crate::speech::cut_off));
+    speech.extend(
+        scenario
+            .recording_announcement()
+            .map(crate::speech::cut_off),
+    );
     speech
 }
 

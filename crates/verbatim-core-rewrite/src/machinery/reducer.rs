@@ -894,7 +894,7 @@ impl Reducer {
     pub fn announce_recording(&mut self, said: verbatim_model::Message) {
         self.shared
             .borrow_mut()
-            .queue(crate::features::recording::Job { said }.into());
+            .queue(crate::features::recording::Job::new(said).into());
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.

@@ -30,7 +30,6 @@ use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::{FromListener, Time, ToListener};
 use verbatim_process::arguments::rewrite::ListenerLine;
-use verbatim_recording::ids::ReaderRole;
 use verbatim_process::link::decode;
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
@@ -38,6 +37,7 @@ use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
+use verbatim_recording::ids::ReaderRole;
 
 /// The listener's root, as the shell steps it.
 struct ListenerRoot {

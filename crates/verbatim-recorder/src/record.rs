@@ -3,6 +3,7 @@
 //! video at its level, the wait for the guardian's end, and finishing in
 //! one path for every end.
 
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -52,8 +53,14 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
                 tracing::warn!(why, "the video did not start; recording without it");
                 Some(capture)
             }
-            Err(_) => {
+            Err(RecvTimeoutError::Timeout) => {
                 tracing::warn!("the video did not start within 30 s; recording without it");
+                Some(capture)
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                tracing::warn!(
+                    "the frame thread ended without saying it started; recording without video"
+                );
                 Some(capture)
             }
         },

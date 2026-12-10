@@ -784,7 +784,7 @@ mod tests {
         assert_eq!(
             run_options(&args, false).err(),
             Some(format!(
-                "{} lacks what a run stages: verbatim-guardian.exe, verbatim-core-rewrite.exe, verbatim-outpost-rewrite.exe, verbatim-listener-rewrite.exe, verbatim-synth-host.exe, mockapp.exe, text_box_form.exe, forms_password.exe, wpf_password.exe, espeak-ng-data, sounds",
+                "{} lacks what a run stages: verbatim-guardian.exe, verbatim-core-rewrite.exe, verbatim-outpost-rewrite.exe, verbatim-listener-rewrite.exe, verbatim-recorder.exe, verbatim-synth-host.exe, mockapp.exe, text_box_form.exe, forms_password.exe, wpf_password.exe, espeak-ng-data, sounds",
                 folder.display()
             ))
         );

@@ -127,9 +127,11 @@ crates/verbatim-reader-windows/src/events.rs 1
 # written and its sink (the recording's design, section 8.1); each
 # thread's own number and object count for a log, which only that thread
 # reads and writes; and the count that keys those per-thread entries to
-# their log, so that no log's numbers are taken for another's. None
-# copies a fact another record owns.
-crates/verbatim-recording/src/recorder.rs 3
+# their log, so that no log's numbers are taken for another's; and the
+# process's one installed recorder, set once at its start, which a
+# library's call site reads in place of a handle passed through every
+# caller (section 3.10). None copies a fact another record owns.
+crates/verbatim-recording/src/recorder.rs 4
 # reason: an Open dropped inside Core's step calls its drop hook, a plain
 # function with no reference to the replay, as the world's unopened
 # elements do; the thread's count is the hand-off the step reads.

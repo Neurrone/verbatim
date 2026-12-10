@@ -14,7 +14,15 @@ use crate::machinery::speech::Span;
 #[derive(Debug)]
 pub struct Job {
     /// What is said.
-    pub said: Message,
+    said: Message,
+}
+
+impl Job {
+    /// The job that says `said`.
+    #[must_use]
+    pub fn new(said: Message) -> Self {
+        Self { said }
+    }
 }
 
 impl From<Job> for super::Job {

@@ -9,9 +9,9 @@ pub mod editable_text;
 pub mod events;
 pub mod gui;
 pub mod own_program;
-pub mod recording;
 #[cfg(any(test, feature = "sim"))]
 pub mod probe;
+pub mod recording;
 pub mod say_all;
 pub mod tree_view;
 

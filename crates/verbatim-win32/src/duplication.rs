@@ -19,8 +19,8 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice, IDXGIOutput1,
-    IDXGIOutputDuplication, IDXGIResource,
+    DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice,
+    IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
 };
 use windows::core::Interface;
 
@@ -134,13 +134,14 @@ impl Duplication {
                     copied?;
                 }
                 Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(newest),
-                Err(_) => {
+                Err(error) if error.code() == DXGI_ERROR_ACCESS_LOST => {
                     let duplication = duplicate(&self.device)?;
                     // SAFETY: the duplication is a live interface.
                     let mode = unsafe { duplication.GetDesc() }.ModeDesc;
                     same_size(self.size, mode.Width, mode.Height)?;
                     self.output = duplication;
                 }
+                Err(error) => return Err(io::Error::other(format!("no frame: {error}"))),
             }
         }
     }

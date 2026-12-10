@@ -217,14 +217,13 @@ fn capture(
             "a present time of {present} reads before the counter's start"
         ))
     })?;
-    let size = match (u32::try_from(width), u32::try_from(height)) {
-        (Ok(width), Ok(height)) => (width, height),
-        (Err(_), _) | (_, Err(_)) => {
-            return Err(not_started(format!(
-                "a screen of {width} by {height} is too large"
-            )));
-        }
-    };
+    let size = u32::try_from(width)
+        .and_then(|across| u32::try_from(height).map(|down| (across, down)))
+        .map_err(|error| {
+            not_started(format!(
+                "a screen of {width} by {height} is too large: {error}"
+            ))
+        })?;
     let mut encoder = encoder(folder, (width, height)).map_err(not_started)?;
     if let Err(error) = write_frame(&mut encoder, &frame) {
         return Err(not_started(error));
@@ -280,8 +279,17 @@ fn close(
     drop(encoder.input.take());
     let process = ProcessHandle::open(encoder.child.id(), Access::WatchAndEnd);
     let exited = match &process {
-        Ok(process) => process.wait_exit(FFMPEG_CLOSE).unwrap_or(false),
-        Err(_) => false,
+        Ok(process) => match process.wait_exit(FFMPEG_CLOSE) {
+            Ok(exited) => exited,
+            Err(error) => {
+                tracing::warn!(%error, "ffmpeg's exit could not be waited for; it is ended");
+                false
+            }
+        },
+        Err(error) => {
+            tracing::warn!(%error, "ffmpeg could not be opened to wait; it is ended");
+            false
+        }
     };
     let how = if exited {
         match failed {

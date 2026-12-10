@@ -32,7 +32,6 @@ use verbatim_model::peer::{Assignment, FromOutpost, Time, ToAssignedOutpost, ToU
 use verbatim_outpost_logic_rewrite::{Input, Outpost, Refused, Stage, Untaken};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::OutpostLine;
-use verbatim_recording::ids::ReaderRole;
 use verbatim_process::link::{Undecoded, decode};
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
@@ -41,6 +40,7 @@ use verbatim_reader_windows::events::FollowHeard;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::programs::Remote;
 use verbatim_reader_windows::shell::{self, Root, ShellInput, Stop};
+use verbatim_recording::ids::ReaderRole;
 use verbatim_win32::process::{Hold, RunHeld, hold_run};
 
 /// The outpost's root, as the shell steps it, which holds its program's
