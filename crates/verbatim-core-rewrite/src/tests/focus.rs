@@ -46,7 +46,7 @@ pub(super) fn held(rig: &mut Rig) -> Held {
             node: focus.node().map(|node| node.test_node().id()),
             line: focus.line_fields(),
             late: focus.late(),
-            queued: core.queue.last_focus.element_id(),
+            queued: core.queue.last_focus().element_id(),
         }
     })
 }

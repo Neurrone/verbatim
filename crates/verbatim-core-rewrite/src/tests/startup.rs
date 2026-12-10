@@ -86,13 +86,13 @@ fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
     let mut rig = Rig::pooled();
     rig.listening();
     rig.change(|core| {
-        core.queue
-            .last_focus
-            .queue(crate::machinery::queue::last_focus::QueuedFocus::Object {
+        core.queue.last_focus_mut().queue(
+            crate::machinery::queue::last_focus::QueuedFocus::Object {
                 identity: None,
                 root: crate::machinery::queue::last_focus::RootWindow::Unknown,
                 role: None,
-            });
+            },
+        );
     })
     .nothing();
     rig.step(Input::Hooked).nothing();
@@ -112,7 +112,7 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
     let ids = super::drain::ids(9, -4, 0);
     let did = answers_object(&mut rig, 20, ids);
     assert_eq!(did, ["ask 40 Follow", "stop all speech", "ready"]);
-    assert!(rig.read(|core| core.queue.last_focus.is_set()));
+    assert!(rig.read(|core| core.queue.last_focus().is_set()));
 }
 
 /// A program's MSAA window: its client object is read with its `accFocus`
@@ -182,7 +182,7 @@ fn the_return_reads_the_focus_200_ms_later() {
     rig.read.take().expect("a read was asked");
     let ids = super::drain::ids(9, -4, 0);
     assert_eq!(answers_object(&mut rig, 20, ids), super::msaa::COMMITTED);
-    assert!(rig.read(|core| core.queue.last_focus.is_set()));
+    assert!(rig.read(|core| core.queue.last_focus().is_set()));
 }
 
 /// A focus committed within the 200 ms leaves the due, which reads the

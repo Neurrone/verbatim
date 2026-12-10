@@ -49,13 +49,32 @@ const CARET_EVENTS: [EventKind; 4] = [
 pub struct CaretStart {
     /// The selection before the key, held in the outpost as NVDA holds the
     /// caret's bookmark.
-    pub baseline: IdRef<Baseline>,
+    baseline: IdRef<Baseline>,
     /// The caret's line then.
-    pub line: String,
+    line: String,
     /// The caret's byte offset in that line.
-    pub offset: u32,
+    offset: u32,
     /// What else counts as the key's effect besides the caret's move.
-    pub effect: EffectTest,
+    effect: EffectTest,
+}
+
+impl CaretStart {
+    /// The read before the key: the selection `baseline`, the caret's
+    /// `line` and its byte `offset` in it, and the key's other `effect`.
+    #[must_use]
+    pub const fn new(
+        baseline: IdRef<Baseline>,
+        line: String,
+        offset: u32,
+        effect: EffectTest,
+    ) -> Self {
+        Self {
+            baseline,
+            line,
+            offset,
+            effect,
+        }
+    }
 }
 
 /// Where a pass found the caret: its selection, held in the outpost, as
@@ -80,9 +99,23 @@ impl CaretAt {
 #[derive(Debug)]
 pub struct Waited {
     /// Whether the caret moved, or a focus or caret event ended the wait.
-    pub moved: bool,
+    moved: bool,
     /// The caret as last read.
-    pub at: Option<CaretAt>,
+    at: Option<CaretAt>,
+}
+
+impl Waited {
+    /// Whether the caret moved, or a focus or caret event ended the wait.
+    #[must_use]
+    pub const fn moved(&self) -> bool {
+        self.moved
+    }
+
+    /// The caret as last read.
+    #[must_use]
+    pub fn at(self) -> Option<CaretAt> {
+        self.at
+    }
 }
 
 /// Why a caret key's wait ended with nothing to say: a failure, logged as

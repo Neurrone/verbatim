@@ -71,9 +71,21 @@ const OPEN: &[(&str, &[&str])] = &[
             // The trace a logged decision is about, which the shell writes
             // (Claude, 2026-12-10).
             "Traced",
+            // Why an event was refused or no object had the focus, in the
+            // decisions the shell logs (Claude, 2026-12-10).
+            "Refusal",
+            "NoObject",
         ],
     ),
     ("event.rs", &["EventObject"]),
+    // How a job drains and why a caret key's wait said nothing pass between
+    // the machinery and the features' jobs (Claude, 2026-12-10).
+    ("drain.rs", &["Drain"]),
+    ("caret.rs", &["Silent"]),
+    // The shell's reads of a window and Core's next wake pass between Core
+    // and its shell (Claude, 2026-12-10).
+    ("work.rs", &["WindowRead", "FocusWindowRead"]),
+    ("tickets.rs", &["Wake"]),
     // The review position passes between the focus's record and the review
     // keys, which make and read it (Claude, 2026-12-06).
     ("record.rs", &["Review"]),

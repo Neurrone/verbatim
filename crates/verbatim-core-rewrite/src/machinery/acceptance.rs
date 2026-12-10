@@ -195,11 +195,11 @@ pub(crate) struct Requested(Vec<Request>);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Request {
     /// The event's name.
-    pub(crate) event: Named,
+    event: Named,
     /// The process whose windows it comes from.
-    pub(crate) process: Pid,
+    process: Pid,
     /// Their class.
-    pub(crate) class: Class,
+    class: Class,
 }
 
 impl Requested {

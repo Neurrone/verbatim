@@ -83,7 +83,7 @@ fn a_sleeping_job_dropped_drops_its_timer() {
     let sleeps = rig
         .reducer
         .next_due()
-        .map(|wake| matches!(wake, Wake::Sleep(_)));
+        .map(|wake| !matches!(wake, Wake::Timer(_)));
     assert_ne!(sleeps, Some(true), "the sleep's timer was let go");
     rig.pass(SLEEP).nothing();
 }

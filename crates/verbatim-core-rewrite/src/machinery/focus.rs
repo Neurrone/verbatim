@@ -118,7 +118,7 @@ impl Unnamed {
 /// What becomes of a listener's tell as it arrives
 /// (`docs/design/live-focus.md`, section 6.2).
 #[derive(Debug)]
-pub(in crate::machinery) enum Arrival {
+pub(super) enum Arrival {
     /// Refused, so: logged on the tell's trace, and no entry is made.
     Dropped(Refusal),
     /// Its window read broke the reader's rule: logged
@@ -881,7 +881,7 @@ pub(in crate::machinery) enum Tests {
 
 /// What became of a candidate the drain tried.
 #[derive(Debug)]
-pub(in crate::machinery) enum Candidate {
+pub(super) enum Candidate {
     /// Valid, and to be queued as the focus.
     Valid(Box<Drawn>, QueuedFocus),
     /// Valid, the last queued focus again: nothing is queued.

@@ -647,12 +647,12 @@
 //!     let mut got = cx.ask_focus(start).await?;
 //!     let (from, mut lines) = (got.get(from)?, got.get(line)?);
 //!     let line = lines.chunks.into_last();
-//!     let start = CaretStart {
-//!         baseline: from.held,
-//!         line: line.text,
-//!         offset: line.offset,
-//!         effect: EffectTest { unit: false, line: false }, // a deleting key: below
-//!     };
+//!     let start = CaretStart::new(
+//!         from.held,
+//!         line.text,
+//!         line.offset,
+//!         EffectTest { unit: false, line: false }, // a deleting key: below
+//!     );
 //!     cx.send_caret_key()?;
 //!     // NVDA's timeout multiplier, 3 in Windows Terminal, and whether caret
 //!     // events count, which they do not in a terminal.
@@ -661,7 +661,7 @@
 //!         Err(Silent::GaveUp(why)) => return Err(why),
 //!         Err(Silent::DesktopSwitch) => return Ok(()),
 //!     };
-//!     let Some(at) = (match waited.at {
+//!     let Some(at) = (match waited.at() {
 //!         Some(at) => Some(at),
 //!         None => read_caret(&mut cx, &on).await?,
 //!     }) else {

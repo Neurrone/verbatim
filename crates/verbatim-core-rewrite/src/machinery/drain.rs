@@ -23,7 +23,7 @@ use super::focus::{self, Candidate, Tests};
 use super::kinds::{Kind, Teller};
 use super::pump::{Deferral, Flushed, Heard, Unsorted, Urgency};
 use super::queue::last_focus::{Drops, QueuedFocus};
-use super::queue::{Entry, Pause, Running};
+use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
 use super::thing::Thing;
@@ -66,7 +66,7 @@ impl MayFlush {
 /// What a drain chose, which the reducer joins with its kind: a job does
 /// not know its kind (`docs/design/rewrite/design.md`, rule 7).
 #[derive(Debug)]
-pub(in crate::machinery) enum Drained {
+pub(super) enum Drained {
     /// A focus, which becomes the last queued focus as it joins.
     Focus {
         job: focus::Job,
@@ -107,26 +107,6 @@ impl Shared {
     /// Logs `decision` on the trace of `cause`.
     fn fate(&mut self, cause: Cause, decision: Decision) {
         self.log_of(cause.trace(), decision);
-    }
-}
-
-impl Cx {
-    /// Drains the MSAA events Core has heard and no drain has taken, and,
-    /// with [`Drain::Flush`], runs what waits in the queue, as NVDA's
-    /// `processPendingEvents` does, before going on.
-    #[track_caller]
-    pub fn drain(&mut self, drain: Drain<'_>) -> impl Future<Output = ()> {
-        let at = std::panic::Location::caller();
-        let flush = matches!(drain, Drain::Flush(_));
-        async move {
-            drain_unsorted(self).await;
-            if flush {
-                self.wait(false, move |_shared, turn, answer| {
-                    turn.borrow_mut().pause(at, Pause::Round, answer);
-                })
-                .await;
-            }
-        }
     }
 }
 
@@ -192,7 +172,7 @@ enum Candidacy {
 }
 
 /// NVDA's `pumpAll`, in its order.
-async fn drain_unsorted(cx: &mut Cx) {
+pub(super) async fn drain_unsorted(cx: &mut Cx) {
     let start = cx.now();
     if let Deferral::Read(_) = cx.with(false, |shared| shared.core.queue.deferral()) {
         let front = cx.blocking(Shell::foreground_window()).await;

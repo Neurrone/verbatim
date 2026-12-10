@@ -756,7 +756,7 @@ pub struct Queue {
     /// job ready.
     order: Order,
     /// NVDA's last queued focus.
-    pub(crate) last_focus: LastQueuedFocus,
+    pub(super) last_focus: LastQueuedFocus,
     waiting: VecDeque<Waiting>,
     front: Option<Front>,
     paused: Vec<Paused>,
@@ -767,6 +767,18 @@ pub struct Queue {
 }
 
 impl Queue {
+    /// NVDA's last queued focus.
+    #[cfg(any(test, feature = "sim"))]
+    pub(crate) const fn last_focus(&self) -> &LastQueuedFocus {
+        &self.last_focus
+    }
+
+    /// NVDA's last queued focus, for a test to set.
+    #[cfg(test)]
+    pub(crate) const fn last_focus_mut(&mut self) -> &mut LastQueuedFocus {
+        &mut self.last_focus
+    }
+
     /// Begins a trace, at the step of `now`, as `began` says: its cause,
     /// with whether its number reached the bound below which Core's numbers
     /// stay apart from the earcons' ids, which is a defect (section 4.1).

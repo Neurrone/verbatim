@@ -366,7 +366,7 @@ The shell's own reducers (the speech reducer, the audio thread, the hook thread,
   - `filters`, Core's, from the last `SetFilters`, and its one-shot batches, a batch that waits on its start registrations held as `Unrun | Ran`.
   - `apps: BTreeMap<Pid, ListenedApp>`, whose record of an id changes only to a run created later, as [the protocol's design](../protocol.md), change 4, gives.
   - `registration: Registration`, the desktop-wide handlers and hooks, made at its start on the registration thread.
-  - `foreground`, a `Pending` (`crates/verbatim-listener-logic-rewrite/src/foreground.rs`): every MSAA tell behind a foreground not yet in front is held until `GetForegroundWindow` names it or `FOREGROUND_HOLD_US` passes, and the consoles' thread watch (ADR 0001). What is in front is a value that the callback reads and stamps on the event, or that comes with the hold's timer, so the reducer makes no call (Claude, 2026-11-28). A held tell is told with what is in front as it is released (Claude, 2026-12-05).
+  - No foreground hold: every MSAA tell is told at once, with what was in front as it was heard, a value the callback reads and stamps on the event, so the reducer makes no call (Claude, 2026-11-28). Core defers a foreground whose window is not in front yet in its drain, as NVDA's #3831 does (`Defer::Until` in `crates/verbatim-core-rewrite/src/machinery/pump.rs`; Dickson, 2026-12-09).
 - `ListenedApp`, one per process whose events the listener hears:
   - Its process's run. Once Core's `Watch` names the run, a thread-pool wait on its handle, a token held in this record whose drop cancels it ([the protocol's design](../protocol.md), change 17).
   - `check: WorkerSlot` and `reading: WorkerSlot`, from its first UI Automation event.

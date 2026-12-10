@@ -183,7 +183,7 @@ fn front_is(rig: &mut Rig, window: u64) -> Did {
 
 /// The last queued focus, as a test shows it.
 fn last_focus(rig: &Rig) -> String {
-    rig.reducer.core().queue.last_focus.shown()
+    rig.reducer.core().queue.last_focus().shown()
 }
 
 /// The worked example "The delayed request timed from the round's end": a

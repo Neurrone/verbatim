@@ -229,7 +229,6 @@ The pending facts are predicates over `waiting`, read as `Core::focus_waits` and
 
 - The listener is always listening and has one state: it registers its desktop handlers at its start, holds the filters of Core's last `SetFilters`, applied in the step that answers it, and watches the exit of each program Core names in a `Watch` ([the protocol's design](../design/protocol.md), change 4).
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
-- The pending foreground, built as `Pending<T>: Clear | Holding { front: WindowHandle, until: Time, held: Vec<T> }` (`crates/verbatim-listener-logic-rewrite/src/foreground.rs`).
 - `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; the console thread map; identity.
 
 ## An outpost

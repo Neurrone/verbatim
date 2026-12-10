@@ -127,15 +127,15 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     let mut got = cx.ask_focus(start).await?;
     let (from, lines) = (got.get(from)?, got.get(line)?);
     let line = lines.chunks.into_last();
-    let start = CaretStart {
-        baseline: from.held,
-        line: line.text,
-        offset: line.offset,
-        effect: EffectTest {
+    let start = CaretStart::new(
+        from.held,
+        line.text,
+        line.offset,
+        EffectTest {
             unit: false,
             line: false,
         },
-    };
+    );
     cx.send_caret_key()?;
     // TODO(port): the multiplier and events of the controls that change
     // them (`winConsoleUIA.py` 374 to 376; `NVDAObjects/behaviors.py` 527 to
@@ -148,8 +148,8 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     // TODO(port): `caretMovementFailed` (`editableText.py` 190 to 191), which
     // every edit field fires (`NVDAObjects/behaviors.py` 245) and only
     // browse mode handles (`browseMode.py` 2017), not built.
-    let _ = waited.moved;
-    post_moved(&mut cx, &on, (unit, &press), waited.at).await
+    let _ = waited.moved();
+    post_moved(&mut cx, &on, (unit, &press), waited.at()).await
 }
 
 /// `_caretScriptPostMovedHelper` (165 to 179): says `unit` at `at`, or at

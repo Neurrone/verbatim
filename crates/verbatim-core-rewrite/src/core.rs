@@ -112,7 +112,7 @@ impl Core {
         verbatim_model::peer::PeerGeneration,
         verbatim_model::peer::Id,
     )> {
-        let token = self.queue.last_focus.token()?;
+        let token = self.queue.last_focus().token()?;
         Some((token.object()?.of(), token.id()))
     }
 

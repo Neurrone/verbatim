@@ -13,14 +13,22 @@ use super::queue::{Entry, Running};
 use super::reducer::Shared;
 use super::speech::Span;
 use super::tickets::Ticket;
+use crate::core::NotSend;
 
 /// How long after a return to the user's desktop the focus is read, NVDA's
 /// `callLater(200, _handleUserDesktop)`.
 const RETURN_DELAY: Duration = Duration::from_millis(200);
 
-/// The return to the user's desktop, in the input desktop's record.
+/// The input desktop's record: the return to the user's desktop.
 #[derive(Debug, Default)]
-pub(crate) enum DesktopReturn {
+pub(crate) struct DesktopReturn {
+    due: Return,
+    _not_send: NotSend,
+}
+
+/// The return to the user's desktop.
+#[derive(Debug, Default)]
+enum Return {
     /// No return waits.
     #[default]
     Idle,
@@ -90,7 +98,7 @@ const fn returned_job() -> Job {
 fn switched(mut cx: Cx, user: bool) {
     if user {
         cx.queue_after(RETURN_DELAY, returned_job)
-            .keep(|core, ticket| core.desktop = DesktopReturn::Due(ticket));
+            .keep(|core, ticket| core.desktop.due = Return::Due(ticket));
     } else {
         cx.with(true, Shared::stop_all_speech);
         cx.say([Span::message(Message::SecureDesktop)]);
@@ -100,7 +108,7 @@ fn switched(mut cx: Cx, user: bool) {
 /// `_handleUserDesktop`: the object with the focus queued as a focus, with
 /// no repeat test, whatever was committed since the return.
 async fn returned(mut cx: Cx) -> Result<(), GaveUp> {
-    cx.with(false, |shared| shared.core.desktop = DesktopReturn::Idle);
+    cx.with(false, |shared| shared.core.desktop.due = Return::Idle);
     queue_object_with_focus(&mut cx).await;
     Ok(())
 }

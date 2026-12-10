@@ -22,6 +22,7 @@ use verbatim_model::request::FollowGroup;
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};
+use super::drain::{Drain, drain_unsorted};
 use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
@@ -161,6 +162,24 @@ const fn captures_nothing<F>() {
 }
 
 impl Cx {
+    /// Drains the MSAA events Core has heard and no drain has taken, and,
+    /// with [`Drain::Flush`], runs what waits in the queue, as NVDA's
+    /// `processPendingEvents` does, before going on.
+    #[track_caller]
+    pub fn drain(&mut self, drain: Drain<'_>) -> impl Future<Output = ()> {
+        let at = std::panic::Location::caller();
+        let flush = matches!(drain, Drain::Flush(_));
+        async move {
+            drain_unsorted(self).await;
+            if flush {
+                self.wait(false, move |_shared, turn, answer| {
+                    turn.borrow_mut().pause(at, Pause::Round, answer);
+                })
+                .await;
+            }
+        }
+    }
+
     /// A job's context on `shared`, its turn `turn`.
     pub(super) fn new(shared: Rc<RefCell<Shared>>, turn: SharedTurn) -> Self {
         Self {

@@ -169,9 +169,9 @@ impl Defer {
 /// trace at the step it arrived in, which its fate is logged on.
 #[derive(Debug)]
 pub(crate) struct Heard {
-    pub(crate) ids: MsaaIds,
-    pub(crate) tell: Box<Tell>,
-    pub(crate) cause: Cause,
+    pub(super) ids: MsaaIds,
+    pub(super) tell: Box<Tell>,
+    pub(super) cause: Cause,
 }
 
 /// An event's place in the limiter: newer places are higher.
@@ -231,16 +231,16 @@ pub(crate) struct Limiter {
 #[derive(Debug, Default)]
 pub(crate) struct Added {
     /// Whether it was refused as a focus on a menu bar's own object.
-    pub(crate) menu_bar: bool,
+    pub(super) menu_bar: bool,
     /// The events it replaced, each by the trace it was heard on.
-    pub(crate) replaced: Vec<Cause>,
+    pub(super) replaced: Vec<Cause>,
 }
 
 /// A flush: the events in their order, and those the caps dropped.
 #[derive(Debug)]
 pub(crate) struct Flushed {
-    pub(crate) events: Vec<Rc<Heard>>,
-    pub(crate) capped: Vec<Cause>,
+    pub(super) events: Vec<Rc<Heard>>,
+    pub(super) capped: Vec<Cause>,
 }
 
 impl Limiter {

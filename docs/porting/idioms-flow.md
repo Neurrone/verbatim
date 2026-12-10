@@ -96,7 +96,7 @@ cx.ask(window, [/* probe: step undecided */]).await?;
 ### Deferring for the system to catch up
 
 - NVDA: holds foreground judgement for up to two pump cycles until the system's state is consistent. `IAccessibleHandler/internalWinEventHandler.py:233` (`_shouldGetEvents`).
-- Verbatim: the listener's `Pending::Holding { front, until, .. }` (`crates/verbatim-listener-logic-rewrite/src/foreground.rs`); each event is told with what is in front as it is released.
+- Verbatim: Core's drain, which sees every queued event in order, defers by `Defer::Until { window, tries }` (`crates/verbatim-core-rewrite/src/machinery/pump.rs`) for at most two pumps; the listener tells each event at once, with what was in front as it was heard.
 - Trap: pump cycles mean nothing across processes; a listener deciding by its own cycle count drops or admits what Core would judge otherwise.
 
 ### Fallback chain tried in order

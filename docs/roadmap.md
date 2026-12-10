@@ -161,7 +161,7 @@ Each lane owns the crates and folders below, and checks a kept crate it owns jus
 Each shared file has one owner. A change to one lands first as its own small commit, its callers fixed so that `cargo xtask ci` passes, before either lane builds on it. Until the Core lane starts, the Windows lane claims the Core-owned files the shells need.
 
 - The `Platform` trait, `crates/verbatim-reader-rules-rewrite/src/platform.rs`: Core's; the Windows lane implements it.
-- The reader reducers, `reader.rs`, `crew.rs`, `worker.rs`, `run.rs`, `arena.rs` and `outbox.rs` beside it, with `crates/verbatim-listener-logic-rewrite/src/foreground.rs` and `crates/verbatim-outpost-logic-rewrite/src/watch.rs`: Core's.
+- The reader reducers, `reader.rs`, `crew.rs`, `worker.rs`, `run.rs`, `arena.rs` and `outbox.rs` beside it,: Core's.
 - The step list, `crates/verbatim-model/src/peer/` (`step.rs`, `batch.rs`, `plan.rs`, `message.rs`): Core's, each new step Dickson's.
 - The world format, `crates/verbatim-world/src/format.rs` and `reads.rs`: Tooling's; the Windows lane's recorder writes it.
 - `crates/verbatim-scenario-replay`: Tooling's; a Core change that breaks it fixes it.

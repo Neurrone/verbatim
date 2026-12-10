@@ -22,7 +22,10 @@ fn orders(outcomes: &[StepOutcome]) -> Vec<Order> {
 
 /// The program compares the text's end with its start, and the start
 /// with the caret a caret read in the same program found, as the calls
-/// do.
+/// do; and one pass of a caret key's wait runs as one program: the caret,
+/// its selection's ends against the selection a caret read held before the
+/// key, each imported, and its line, as the calls read them, within the
+/// instructions its steps declare (the pass's read cost).
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn contract() {
@@ -52,16 +55,6 @@ fn contract() {
         [Order::After, Order::Before],
         "{outcomes:?}"
     );
-}
-
-/// One pass of a caret key's wait as one program: the caret, its
-/// selection's ends against the selection a caret read held before the key,
-/// each imported, and its line, as the calls read them, within the
-/// instructions its steps declare (the pass's read cost).
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_caret_pass() {
-    let app = MockApp::start(Api::Uia);
     let caret = |subject| {
         Op::from(Caret {
             subject,
