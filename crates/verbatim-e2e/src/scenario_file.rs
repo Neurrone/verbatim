@@ -582,6 +582,11 @@ impl Live {
             let ending = ending.ok_or_else(|| format!("{:?} did not end", said.text))?;
             lines.push(line(said, Some(&ending)));
         }
+        if self.said.is_empty()
+            && let Some(announcement) = scenario.recording_announcement()
+        {
+            take_announcement(&mut lines, &spoken(announcement))?;
+        }
         let problem =
             expected.and_then(|expected| kept_worlds(&mut self.worlds, &expected, &lines));
         let expected = Expected {
@@ -647,6 +652,34 @@ fn left(expected: &[Line], lines: &[Line]) -> Option<usize> {
     left.filter(|_| both.all(|(expected, line)| expected.says_as(line)))
 }
 
+/// Takes the recording's announcement, `announcement`, out of the first
+/// step's `lines`, since it is the run's level and not the scenario's
+/// speech, after holding it to its rule: heard in full, right after the
+/// start sound and before the focus (`docs/design/recording.md`, section
+/// 7.6).
+fn take_announcement(lines: &mut Vec<Line>, announcement: &str) -> Result<(), String> {
+    let said = |line: &Line| match line {
+        Line::Say(text) | Line::Cut(text) => text == announcement,
+        Line::Sound(_) | Line::Tone { .. } => false,
+    };
+    match lines.iter().position(said) {
+        Some(1) if lines.first() == Some(&Line::Sound("start".to_owned())) => {
+            match lines.remove(1) {
+                Line::Say(_) => Ok(()),
+                cut => Err(format!(
+                    "the recording's announcement was not heard in full: {cut:?}"
+                )),
+            }
+        }
+        Some(at) => Err(format!(
+            "the recording's announcement was said at {at}, not right after the start sound: {lines:?}"
+        )),
+        None => Err(format!(
+            "the recording's announcement was not said: {lines:?}"
+        )),
+    }
+}
+
 /// What Verbatim said as a line of the snapshot, cut off when it ended so,
 /// and taken as heard in full while it has no ending.
 fn line(heard: &Heard, ending: Option<&UtteranceEnding>) -> Line {
@@ -663,6 +696,22 @@ fn line(heard: &Heard, ending: Option<&UtteranceEnding>) -> Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first step's announcement is taken out when heard in full right
+    /// after the start sound, and refused when cut or out of place.
+    #[test]
+    fn the_announcement_is_taken_only_when_heard_in_its_place() {
+        let start = || Line::Sound("start".to_owned());
+        let say = |text: &str| Line::Say(text.to_owned());
+        let mut lines = vec![start(), say("rec"), say("focus")];
+        assert_eq!(take_announcement(&mut lines, "rec"), Ok(()));
+        assert_eq!(lines, [start(), say("focus")]);
+        let mut cut = vec![start(), Line::Cut("rec".to_owned()), say("focus")];
+        assert!(take_announcement(&mut cut, "rec").is_err());
+        let mut late = vec![start(), say("focus"), say("rec")];
+        assert!(take_announcement(&mut late, "rec").is_err());
+        assert!(take_announcement(&mut vec![start()], "rec").is_err());
+    }
 
     #[test]
     fn a_live_run_waits_for_the_rest_of_a_worlds_speech() {
