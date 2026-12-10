@@ -45,7 +45,7 @@ pub struct System;
 
 impl Windows for System {
     fn hung(&self, window: WindowHandle) -> bool {
-        let handle = handle(window);
+        let handle = isize::from(window);
         let judged = window::hung_window_from_ghost(handle).unwrap_or(handle);
         window::readability(judged).is_hung()
     }
@@ -59,7 +59,10 @@ impl Windows for System {
         // The thread of the window with the keyboard focus, else, with no
         // focus window or one gone, the window in front's own.
         let focus = window::thread_focus_window(GuiOf::Thread(own)).and_then(window::window_thread);
-        Some(InUse::new(window_handle(root_owner), focus.unwrap_or(own)))
+        Some(InUse::new(
+            WindowHandle::from(root_owner),
+            focus.unwrap_or(own),
+        ))
     }
 
     fn acceptance(&self, window: WindowHandle) -> WindowRead {
@@ -75,7 +78,7 @@ impl Windows for System {
     /// window a ghost stands in for, and a hung window. A ghost in front is
     /// ADR 0003's plain window ("A frozen window").
     fn foreground_window(&self) -> Option<WindowHandle> {
-        window::foreground_window_handle().map(window_handle)
+        window::foreground_window_handle().map(WindowHandle::from)
     }
 
     fn focus_window(&self, relation: Relation) -> FocusWindowRead {
@@ -96,7 +99,7 @@ impl Windows for System {
             }
             Relation::Foreground => front,
         };
-        let of = |handle: isize| WindowHandle(u64::from_ne_bytes(handle.to_ne_bytes()));
+        let of = WindowHandle::from;
         if focus == window::desktop_window() {
             return FocusWindowRead::Desktop(of(focus));
         }
@@ -126,16 +129,6 @@ impl Windows for System {
     }
 }
 
-/// `window` as Windows' handle.
-fn handle(window: WindowHandle) -> isize {
-    isize::from_ne_bytes(window.0.to_ne_bytes())
-}
-
-/// Windows' `handle` as a window.
-fn window_handle(handle: isize) -> WindowHandle {
-    WindowHandle(u64::from_ne_bytes(handle.to_ne_bytes()))
-}
-
 #[cfg(test)]
 mod tests {
     use verbatim_core_rewrite::WindowRead;
@@ -143,7 +136,7 @@ mod tests {
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_test_console::Console;
 
-    use super::{System, Windows, window_handle};
+    use super::{System, Windows};
 
     /// The facts acceptance judges a window by are read from Windows alone:
     /// a console's window is read with its class, the console host that
@@ -153,7 +146,7 @@ mod tests {
     #[test]
     fn a_windows_acceptance_facts_are_read_and_a_missing_one_is_gone() {
         let (window, host, read) = Console::with(|console| {
-            let window = window_handle(console.window);
+            let window = WindowHandle::from(console.window);
             (window, console.host, System.acceptance(window))
         });
         let WindowRead::Found(facts) = read else {
@@ -173,7 +166,7 @@ mod tests {
         assert!(!facts.desktop);
         assert_eq!(System.acceptance(WindowHandle(0)), WindowRead::Gone);
 
-        let desktop = window_handle(verbatim_win32::window::desktop_window());
+        let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
         let WindowRead::Found(facts) = System.acceptance(desktop) else {
             panic!("the desktop is gone");
         };
