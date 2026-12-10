@@ -406,14 +406,15 @@
 //! use verbatim_model::{TextDetails, TextUnit};
 //!
 //! async fn focus_entered(cx: &mut Cx, _on: &On, ancestor: &Entered) -> Result<Verdict, Ended> {
-//!     if let Some(name) = ancestor.presented().name() {
+//!     if let Some(name) = ancestor.presented().name().and_then(|name| name.text()) {
 //!         cx.say(name.to_owned());
 //!     }
 //!     Ok(Verdict::Pass)
 //! }
 //!
 //! async fn gain_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict, Ended> {
-//!     cx.say(focus.presented().name().unwrap_or_default().to_owned());
+//!     let name = focus.presented().name().and_then(|name| name.text());
+//!     cx.say(name.unwrap_or_default().to_owned());
 //!     let On::Focus(handle) = on else { return Ok(Verdict::Pass) };
 //!     let Some(node) = handle.node() else { return Ok(Verdict::Pass) };
 //!     let mut t = node.plan();
@@ -443,7 +444,8 @@
 //!
 //! async fn gain_focus(cx: &mut Cx, _on: &On, focus: &Gained) -> Result<Verdict, Ended> {
 //!     for ancestor in focus.ancestors() {
-//!         cx.say(ancestor.presented().name().unwrap_or_default().to_owned());
+//!         let name = ancestor.presented().name().and_then(|name| name.text());
+//!         cx.say(name.unwrap_or_default().to_owned());
 //!     }
 //!     Ok(Verdict::Pass)
 //! }

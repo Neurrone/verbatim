@@ -13,7 +13,7 @@ use std::num::NonZeroU32;
 
 use verbatim_model::{Role, State, StateSet};
 
-use super::{Allowed, Fetched, Name, Presented, Reason, Said, TextContent, Values};
+use super::{Allowed, Fetched, Presented, Reason, Said, TextContent, Values};
 use crate::machinery::speech::Span;
 
 impl Allowed {

@@ -1851,7 +1851,7 @@ fn a_pass_compares_with_the_held_selections_ends() {
         end: SelectionEdge::Start,
     };
     let outcomes = reader.ask(vec![compared(gone, end(SelectionEdge::End))]);
-    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Id)]");
 }
 
 /// A step that fails partway, its walk finding a node gone, releases what
