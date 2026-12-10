@@ -48,6 +48,7 @@ pub const fn level(decision: &Decision) -> Level {
         | Decision::Dropped(_)
         | Decision::Repeat
         | Decision::Skipped
+        | Decision::Faked
         // NVDA's limiter logs its cap at debug
         // (`IAccessibleHandler/orderedWinEventLimiter.py` 104 to 105).
         | Decision::Capped => Level::Debug,
