@@ -69,33 +69,49 @@ use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use crate::compare::CompareStep;
 use crate::timeline::Timeline;
 
-/// How long an assertion waits for each expected utterance to be queued,
-/// and then for each to end: a bound on a hang, not a latency expectation.
-/// A step that passes waits only for its evidence; the bound covers the
-/// worst step a slow application can make: an application's events held
-/// behind its listener read's marker for three focus read deadlines, its
-/// report's, and one outpost program queued behind the released marker.
-pub const STEP_TIMEOUT: Duration = Duration::from_secs(75);
+/// How long a run on the old app waits for each expected utterance to be
+/// queued, then for each to end, and for Verbatim to become idle: a bound
+/// on a hang, not a latency expectation. A step that passes waits only for
+/// its evidence; the bound covers the worst step a slow application can
+/// make: an application's events held behind its listener read's marker
+/// for three focus read deadlines, its report's, and one outpost program
+/// queued behind the released marker.
+pub const OLD_APP_BOUND: Duration = Duration::from_secs(75);
 
-/// The longest a step can wait before its speech: four focus read
-/// deadlines and one program's handling deadline, 63 seconds.
-const WORST_STEP: Duration = verbatim_model::FOCUS_READ_DEADLINE
+/// The longest a step on the old app can wait before its speech: four
+/// focus read deadlines and one program's handling deadline, 63 seconds.
+const OLD_APP_WORST_STEP: Duration = verbatim_model::FOCUS_READ_DEADLINE
     .saturating_mul(4)
     .saturating_add(verbatim_model::HANDLING_DEADLINE);
 
-// A step's wait holds the longest a step can wait before its speech.
-const _: () = assert!(STEP_TIMEOUT.as_micros() > WORST_STEP.as_micros());
+// The old app's waits hold the longest a step can wait before its speech.
+const _: () = assert!(OLD_APP_BOUND.as_micros() > OLD_APP_WORST_STEP.as_micros());
 
-/// How long [`SpeechCollector::expect_nothing_more`] lets Verbatim take to
-/// become idle: a bound on a hang, covering the worst step as
-/// [`STEP_TIMEOUT`] does.
-const IDLE_TIMEOUT: Duration = Duration::from_secs(75);
+/// The same bound for a run on the rewrite, whose jobs each run their asks
+/// as one chain under one handling deadline from its start
+/// (`docs/design/live-focus.md`, section 13.8): an MSAA step's worst is the
+/// job running when its event arrives, the drain's chain and the drawn
+/// focus's own, three chains; a UI Automation focus's, the listener's
+/// checks under one transaction timeout, the job running and its own job.
+pub const REWRITE_BOUND: Duration = Duration::from_secs(40);
 
-// The idle wait holds the longest a step can wait before its speech.
-const _: () = assert!(IDLE_TIMEOUT.as_micros() > WORST_STEP.as_micros());
+// The rewrite's waits hold three chains of asks in turn, an MSAA step's
+// worst, and the listener's check with two, a UI Automation focus's.
+const _: () = assert!(
+    REWRITE_BOUND.as_micros()
+        > verbatim_model::HANDLING_DEADLINE
+            .saturating_mul(3)
+            .as_micros()
+);
+const _: () = assert!(
+    REWRITE_BOUND.as_micros()
+        > verbatim_model::UIA_TRANSACTION_TIMEOUT
+            .saturating_add(verbatim_model::HANDLING_DEADLINE.saturating_mul(2))
+            .as_micros()
+);
 
-/// How much longer than [`IDLE_TIMEOUT`] Verbatim's answer to `AwaitIdle`
-/// may take to arrive: a bound on a hang.
+/// How much longer than the bound Verbatim's answer to `AwaitIdle` may
+/// take to arrive: a bound on a hang.
 const IDLE_ANSWER_MARGIN: Duration = Duration::from_secs(4);
 
 /// Where a [`SpeechCollector`]'s reader thread reads frames from: the
@@ -460,7 +476,8 @@ pub struct SpeechCollector {
     reader: Option<JoinHandle<()>>,
     /// The scenario's shared action-and-speech log (see [`crate::timeline`]).
     timeline: Timeline,
-    /// How long an assertion waits; [`STEP_TIMEOUT`] outside unit tests.
+    /// How long an assertion or the idle wait waits: the reader's bound,
+    /// [`OLD_APP_BOUND`] or [`REWRITE_BOUND`], outside unit tests.
     step_timeout: Duration,
     /// Utterances read and not yet matched by an assertion, oldest first.
     pending: VecDeque<Utterance>,
@@ -543,11 +560,21 @@ impl SpeechCollector {
     /// Returns an error if the subscribe request fails, the read timeout
     /// cannot be cleared, the connection cannot be split, or the reader
     /// thread cannot be started.
-    pub fn subscribe(mut control: ControlClient, timeline: Timeline) -> io::Result<Self> {
+    pub fn subscribe(
+        mut control: ControlClient,
+        timeline: Timeline,
+        bound: Duration,
+    ) -> io::Result<Self> {
         ok_or_error(control.request(Request::SubscribeSpeech)?)?;
         control.set_read_timeout(None)?;
         let (sender, receiver) = control.split()?;
-        Self::from_source(Box::new(receiver), Box::new(sender), timeline, STEP_TIMEOUT)
+        Self::from_source(Box::new(receiver), Box::new(sender), timeline, bound)
+    }
+
+    /// How long each of its waits lasts at most: the reader's bound.
+    #[must_use]
+    pub const fn bound(&self) -> Duration {
+        self.step_timeout
     }
 
     /// A collector in compare mode ([`Self::compare_mode`]) reading NVDA's
@@ -562,7 +589,7 @@ impl SpeechCollector {
         sink: Box<dyn RequestSink>,
         timeline: Timeline,
     ) -> io::Result<Self> {
-        let mut collector = Self::from_source(source, sink, timeline, STEP_TIMEOUT)?;
+        let mut collector = Self::from_source(source, sink, timeline, OLD_APP_BOUND)?;
         collector.compare_mode();
         Ok(collector)
     }
@@ -816,7 +843,7 @@ impl SpeechCollector {
 
     /// Asserts that the next utterances are exactly `texts`, in order, each
     /// heard in full, with nothing else in between, each queued and ended
-    /// within [`STEP_TIMEOUT`].
+    /// within the reader's bound ([`Self::bound`]).
     ///
     /// # Panics
     ///
@@ -1102,7 +1129,7 @@ impl SpeechCollector {
     /// # Panics
     ///
     /// Panics if the next utterance is anything else, if it ends without
-    /// having played, or if it does not start within [`STEP_TIMEOUT`].
+    /// having played, or if it does not start within the reader's bound ([`Self::bound`]).
     pub fn expect_started(&mut self, text: &str) -> Heard {
         if self.record_interrupted([text]) {
             return Heard {
@@ -1200,7 +1227,7 @@ impl SpeechCollector {
 
     /// Asserts that `heard`, matched by
     /// [`expect_started`](Self::expect_started), ended as `ending` says,
-    /// waiting up to [`STEP_TIMEOUT`] for it to end.
+    /// waiting up to the reader's bound ([`Self::bound`]) for it to end.
     ///
     /// # Panics
     ///
@@ -1263,7 +1290,7 @@ impl SpeechCollector {
         }
     }
 
-    /// Asserts that speech was paused next, waiting up to [`STEP_TIMEOUT`]
+    /// Asserts that speech was paused next, waiting up to the reader's bound ([`Self::bound`])
     /// for Verbatim to report it: the evidence that Shift's pause has been
     /// applied.
     ///
@@ -1276,7 +1303,7 @@ impl SpeechCollector {
     }
 
     /// Asserts that speech was resumed next, waiting up to
-    /// [`STEP_TIMEOUT`] for Verbatim to report it.
+    /// the reader's bound ([`Self::bound`]) for Verbatim to report it.
     ///
     /// # Panics
     ///
@@ -1366,7 +1393,7 @@ impl SpeechCollector {
         }
     }
 
-    /// Waits up to [`STEP_TIMEOUT`] until an utterance no assertion has
+    /// Waits up to the reader's bound ([`Self::bound`]) until an utterance no assertion has
     /// matched yet is queued, without matching it: evidence that Verbatim
     /// has spoken for a change, after which the scenario reads state it
     /// fixes its expectation from, then asserts the utterance exactly. In
@@ -1416,7 +1443,7 @@ impl SpeechCollector {
             self.close_step();
             return;
         }
-        self.await_idle(after_input, IDLE_TIMEOUT);
+        self.await_idle(after_input, self.step_timeout);
         if self.mode == Mode::CollectOnly {
             // Collected, never failed on: the timeline keeps every
             // utterance with its time, and Verbatim's log its latency.
@@ -1453,7 +1480,7 @@ impl SpeechCollector {
     /// Panics if Verbatim does not become idle.
     pub fn take_until_idle(&mut self, after_input: Option<u64>) -> Vec<Heard> {
         self.refuse_in_compare_mode("take_until_idle");
-        self.await_idle(after_input, IDLE_TIMEOUT);
+        self.await_idle(after_input, self.step_timeout);
         let taken: Vec<Heard> = self
             .pending
             .drain(..)
@@ -1477,12 +1504,12 @@ impl SpeechCollector {
     ///
     /// Panics if Verbatim does not become idle or the connection fails.
     pub fn take_all_queued(&mut self, after_input: Option<u64>) -> Vec<Heard> {
-        self.take_all_queued_within(after_input, IDLE_TIMEOUT)
+        self.take_all_queued_within(after_input, self.step_timeout)
     }
 
     /// [`Self::take_all_queued`], letting Verbatim take up to `bound` to
     /// become idle: for a measurement whose keys Verbatim is known to keep
-    /// waiting longer than [`IDLE_TIMEOUT`]. A bound on a hang.
+    /// waiting longer than the reader's bound ([`Self::bound`]). A bound on a hang.
     ///
     /// # Panics
     ///
@@ -1626,7 +1653,7 @@ impl SpeechCollector {
     /// what has arrived, and marks how many entries the timeline then
     /// held, as they were when the answer came.
     fn settle(&mut self) {
-        self.await_idle(None, IDLE_TIMEOUT);
+        self.await_idle(None, self.step_timeout);
         let count = self.timeline.entry_count();
         self.read_arrived();
         self.steps.settled_at = Some(count);

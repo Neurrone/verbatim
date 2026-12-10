@@ -24,7 +24,7 @@ use crate::scenario::{
 };
 use crate::scenarios::measure::{REPEAT_DELAY_MS, REPEAT_INTERVAL_MS};
 use crate::scenarios::{self, terminal, text_box};
-use crate::speech::{Heard, STEP_TIMEOUT};
+use crate::speech::Heard;
 
 /// What Verbatim said in a live run, in the snapshot's layout, in its
 /// artifacts.
@@ -460,7 +460,10 @@ impl Live {
         let windows = open(found, opener, scenario, &mut |scenario, text| {
             loop {
                 let _ = scenario.speech().take_collected();
-                let said = scenario.speech().take_next(STEP_TIMEOUT);
+                let said = {
+                    let speech = scenario.speech();
+                    speech.take_next(speech.bound())
+                };
                 if says(&said.text, text) {
                     let _ = scenario.take_until_idle();
                     return Ok(());
@@ -484,7 +487,10 @@ impl Live {
             let mut heard = Vec::new();
             let speaking = &mut |scenario: &mut Scenario| {
                 heard.extend(scenario.speech().take_collected());
-                heard.push(scenario.speech().take_next(STEP_TIMEOUT));
+                heard.push({
+                    let speech = scenario.speech();
+                    speech.take_next(speech.bound())
+                });
                 Ok(())
             };
             let end = match step.until {
@@ -544,10 +550,18 @@ impl Live {
             if !more_to_come(&self.worlds, expected, &lines) {
                 break;
             }
-            heard.push(scenario.speech().take_next(STEP_TIMEOUT));
+            heard.push({
+                let speech = scenario.speech();
+                speech.take_next(speech.bound())
+            });
         }
         heard.extend(scenario.take_until_idle());
-        self.keep((heading, starts), &heard, STEP_TIMEOUT, scenario)
+        self.keep(
+            (heading, starts),
+            &heard,
+            scenario.speech().bound(),
+            scenario,
+        )
     }
 
     /// The snapshot's speech for the step headed `heading`, in both

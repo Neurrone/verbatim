@@ -39,7 +39,6 @@ use super::text_box::{self, BOX_NAME};
 use crate::artifacts;
 use crate::registry::ScenarioState;
 use crate::scenario::{Document, Scenario, WINDOW_TIMEOUT, harness_marker};
-use crate::speech::STEP_TIMEOUT;
 
 pub(crate) use super::no_teardown as teardown;
 
@@ -832,7 +831,10 @@ pub(crate) fn body_stale_caret_console_host(scenario: &mut Scenario, state: &mut
         scenario
             .send_gesture("kb:verbatim+downarrow")
             .expect("sends say all");
-        let first = scenario.speech().take_next(STEP_TIMEOUT);
+        let first = {
+            let speech = scenario.speech();
+            speech.take_next(speech.bound())
+        };
         let ending = scenario.speech().ending_of(&first, SAY_ALL_FIRST_UTTERANCE);
         truth.write(&serde_json::json!({
             "step": "say all", "first": first.text, "ending": format!("{ending:?}"),

@@ -196,6 +196,10 @@ pub struct Images {
     /// The tracing filter it logs with unless [`RUST_LOG_ENV`] says
     /// otherwise.
     filter: &'static str,
+    /// How long a wait for its speech or its idle report may last: a bound
+    /// on a hang, chosen by the reader (`docs/design/live-focus.md`,
+    /// section 13.8).
+    pub bound: Duration,
 }
 
 /// The old app, `verbatim.exe`, with its supervisor's outposts and focus
@@ -207,6 +211,7 @@ pub const OLD_APP: Images = Images {
     own_windows: "verbatim.exe",
     packages: &["verbatim-app", "verbatim-outpost", "verbatim-listener"],
     filter: DEFAULT_RUST_LOG,
+    bound: crate::speech::OLD_APP_BOUND,
 };
 
 /// The rewrite: the guardian, which starts Core in its generation job,
@@ -231,6 +236,7 @@ pub const REWRITE: Images = Images {
         "verbatim-recorder",
     ],
     filter: "info",
+    bound: crate::speech::REWRITE_BOUND,
 };
 
 /// Which reader a scenario launches.
@@ -923,10 +929,12 @@ impl Scenario {
             let connected = match ready {
                 // The status check is part of connecting, so that its failure
                 // takes the cleanup below as every other start failure does.
-                Ok(EventOutcome::Signalled) => connect(&agent_addr).and_then(|mut connected| {
-                    require_ready(&mut connected.0)?;
-                    Ok(connected)
-                }),
+                Ok(EventOutcome::Signalled) => {
+                    connect(&agent_addr, images.bound).and_then(|mut connected| {
+                        require_ready(&mut connected.0)?;
+                        Ok(connected)
+                    })
+                }
                 Ok(EventOutcome::Exited { exit_code }) => Err(io::Error::other(format!(
                     "Verbatim exited ({exit_code:?}) before it was ready; see {stderr_path}, \
                      {STDERR_FILE_NAME} in the scenario's artifacts"
@@ -2730,7 +2738,8 @@ impl Scenario {
                 )));
             }
         }
-        let (mut control, speech) = connect_with(&agent_addr, self.timeline.clone())?;
+        let (mut control, speech) =
+            connect_with(&agent_addr, self.timeline.clone(), self.images.bound)?;
         require_ready(&mut control)?;
         if let Reader::Verbatim(run) = &mut self.reader {
             run.state = VerbatimState::Connected(control);
@@ -4568,10 +4577,14 @@ fn connect_nothing(_agent: &mut AgentClient) -> io::Result<OtherReader> {
 }
 
 /// Connects to a just-launched, ready Verbatim: the command connection,
-/// then a second one subscribed to its speech.
-fn connect(agent_addr: &str) -> io::Result<(ControlClient, SpeechCollector, Timeline)> {
+/// then a second one subscribed to its speech, whose waits last at most
+/// `bound`.
+fn connect(
+    agent_addr: &str,
+    bound: Duration,
+) -> io::Result<(ControlClient, SpeechCollector, Timeline)> {
     let timeline = Timeline::new();
-    let (control, speech) = connect_with(agent_addr, timeline.clone())?;
+    let (control, speech) = connect_with(agent_addr, timeline.clone(), bound)?;
     Ok((control, speech, timeline))
 }
 
@@ -4579,10 +4592,11 @@ fn connect(agent_addr: &str) -> io::Result<(ControlClient, SpeechCollector, Time
 fn connect_with(
     agent_addr: &str,
     timeline: Timeline,
+    bound: Duration,
 ) -> io::Result<(ControlClient, SpeechCollector)> {
     let control = AgentClient::connect(agent_addr)?.open_control_tunnel()?;
     let speech_tunnel = AgentClient::connect(agent_addr)?.open_control_tunnel()?;
-    let speech = SpeechCollector::subscribe(speech_tunnel, timeline)
+    let speech = SpeechCollector::subscribe(speech_tunnel, timeline, bound)
         .map_err(|error| io::Error::other(format!("could not subscribe to speech: {error}")))?;
     Ok((control, speech))
 }
