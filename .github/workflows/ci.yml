@@ -135,6 +135,9 @@ jobs:
       # pays that cost before the tests and shows it in the job log.
       - name: Warm the Windows speech platform
         run: cargo xtask warm-speech
+      - name: Probe the session the tests run in
+        shell: pwsh
+        run: ./.github/diag-session.ps1
       - name: Run CI checks
         if: ${{ !inputs.coverage }}
         run: cargo xtask ci
@@ -197,6 +200,9 @@ jobs:
       # pays that cost before the tests and shows it in the job log.
       - name: Warm the Windows speech platform
         run: cargo xtask warm-speech
+      - name: Probe the session the tests run in
+        shell: pwsh
+        run: ./.github/diag-session.ps1
       - name: Run CI checks
         run: cargo xtask ci
       # The unit tests launch the synthesizer host as Verbatim does, and

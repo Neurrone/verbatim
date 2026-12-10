@@ -421,7 +421,7 @@ fn a_gui_loop_that_ends_unasked_restarts_core_with_its_line() {
     let names = Names::new("gui-loop-ended");
     let mut guardian = Guardian::start(&names, &[], None);
     let first = guardian.core_started();
-    guardian.expect_once("Verbatim's frame and menu are up");
+    guardian.expect_once("Verbatim's frame and menu are up tray_icon=true");
     let frame = hidden_frame_of(first);
     // SAFETY: a message with no pointers, posted to a window of Core's.
     unsafe { PostMessageW(Some(frame), WM_QUIT, WPARAM(0), LPARAM(0)) }.expect("posted");
