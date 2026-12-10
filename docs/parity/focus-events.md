@@ -58,6 +58,15 @@ Verbatim commits the ghost as NVDA does ([ADR 0003](../../books/dev/src/referenc
 - A move to the plain window's parent or siblings meets the edge, "No containing object", "No next" or "No previous", where NVDA reaches the desktop and the neighbouring top-level windows, which Core does not read. **Approved** (Dickson, 2026-11-19).
 - The task switcher's end over a ghost plays the sound, where NVDA is silent, and the application's answering again then says its window, where NVDA says nothing (Capture 3, case 4). **Pending**: built with no recorded decision.
 
+### The secure desktop
+
+NVDA, at a switch away from the user's desktop, cancels speech and says "Secure Desktop" at priority `NOW` (`winAPI/secureDesktop.py` 35 to 70); at a switch back it reads the focus 200 ms later, once for each switch (`IAccessibleHandler/__init__.py` 796, 809 to 812).
+
+Verbatim:
+
+- "Secure Desktop" is said after the cut at normal priority, since its speech has no priorities yet; nothing is queued ahead of it at that point, so it is heard at once. **Approved** (Dickson, 2026-12-10).
+- Two switches back within 200 ms read and say the focus once, 200 ms after the second, where NVDA says it twice. **Approved** (Dickson, 2026-12-10).
+
 ### A focus whose element is gone before its read
 
 NVDA waits for every call of a focus's read, and loses the name of File Explorer's placeholder element when a main-loop pass comes between the event and its handling.
