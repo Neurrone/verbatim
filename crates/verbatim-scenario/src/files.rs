@@ -236,13 +236,7 @@ fn check_folder(root: &Path, found: &Found) -> Vec<String> {
     if let Some(nvda) = &nvda {
         problems.extend(check_headings(NVDA, scenario, nvda));
     }
-    // The snapshot's opening comes before its steps.
-    let snapshot_steps = snapshot
-        .as_ref()
-        .map(|snapshot| match snapshot.split_first() {
-            Some(((heading, _), steps)) if heading == speech::OPENING => steps,
-            _ => &snapshot[..],
-        });
+    let snapshot_steps = snapshot.as_ref().map(|snapshot| &snapshot[..]);
     if let Some(steps) = snapshot_steps {
         problems.extend(check_headings(SNAPSHOT, scenario, steps));
     }
@@ -362,17 +356,15 @@ press a
         assert_eq!(findings("cited", &cited), Vec::<String>::new());
     }
 
+    /// Nothing said before the first step is compared, so a snapshot holds
+    /// no opening (`docs/design/rewrite/scenarios.md`).
     #[test]
-    fn a_snapshots_opening_comes_before_its_steps_and_is_no_nvda_step() {
+    fn a_snapshot_holds_no_opening() {
         let mut files = folder("say a", "say a");
         files[2].1 = format!("opening\nsay keys\n{}", files[2].1);
-        assert_eq!(findings("opening", &files), Vec::<String>::new());
-        // Anywhere else it is no step of the scenario's.
-        let mut files = folder("say a", "say a");
-        files[2].1.push_str("opening\nsay keys\n");
         assert_eq!(
-            findings("late", &files),
-            ["keys: snapshot.txt: its headings are not the scenario's steps"]
+            findings("opening", &files),
+            ["keys: snapshot.txt: \"opening\" comes before any step"]
         );
     }
 

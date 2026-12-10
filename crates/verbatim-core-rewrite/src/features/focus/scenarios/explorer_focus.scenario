@@ -2,7 +2,6 @@
 # and back.
 parity docs/parity/focus-announcement.md#focus-announcement-content-and-property-order
 reader rewrite
-local-only its opening races the startup message against File Explorer's title, two orders of four
 fixture explorer-folder files=items
 
 body

@@ -1,17 +1,5 @@
 # Verbatim's expected speech for explorer_focus.
 
-opening
-world 1
-say NVDA
-say verbatim-e2e-explorer_focus-explorer-folder-{run} - File Explorer
-say Items View list
-say Inner not selected 1 of 4
-world 2
-cut NVDA
-say File Explorer
-say Items View list
-say Inner not selected 1 of 4
-
 step 1: press downarrow
 say alpha 2 of 4
 

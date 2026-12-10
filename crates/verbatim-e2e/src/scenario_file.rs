@@ -14,7 +14,7 @@ use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::mockapp;
 use verbatim_scenario::scenario::{Action, Check, Evidence, Fixture, Keys, Start, Step, Text};
-use verbatim_scenario::speech::{self, Both, Expected, Line, OPENING, Steps, listed};
+use verbatim_scenario::speech::{self, Both, Expected, Line, Steps, listed};
 
 use crate::artifacts;
 use crate::registry::ScenarioState;
@@ -425,31 +425,27 @@ impl Live {
             });
         }
         // Each fixture's opening is waited for by the line that says it is
-        // open; everything said on the way is the opening's speech, held
-        // whole to the snapshot as a step is.
-        let mut opening = Vec::new();
+        // open, then for Core to be idle; nothing said before the first step
+        // is compared, so no race of the start's or the fixtures' speech is
+        // part of the snapshot (`docs/design/rewrite/scenarios.md`).
         let opener = Opener::Verbatim(crate::scenario::reader_of(found.scenario.reader));
         let windows = open(found, opener, scenario, &mut |scenario, text| {
             loop {
-                opening.extend(scenario.speech().take_collected());
+                let _ = scenario.speech().take_collected();
                 let said = scenario.speech().take_next(STEP_TIMEOUT);
-                let open = says(&said.text, text);
-                opening.push(said);
-                if open {
-                    opening.extend(scenario.take_until_idle());
+                if says(&said.text, text) {
+                    let _ = scenario.take_until_idle();
                     return Ok(());
                 }
             }
         })?;
-        let mut live = Self {
+        let live = Self {
             found,
             windows,
             snapshot,
             worlds: vec![0, 1],
             said: Vec::new(),
         };
-        live.hear(OPENING, opening, StepEnd::Idle, scenario)
-            .map_err(|problem| io::Error::other(format!("{OPENING}: {problem}")))?;
         Ok(live)
     }
 
