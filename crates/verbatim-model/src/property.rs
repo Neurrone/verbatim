@@ -129,6 +129,11 @@ pub enum PropertyId {
     /// Core's verdict from it as it writes a walk's probes (Claude,
     /// 2026-12-06).
     UiaProvider,
+    /// The keyboard shortcut of an object whose role is a list, and none
+    /// for any other: what an entered ancestor's speech says of a shortcut
+    /// (`speech/speech.py` 969 to 976), read without a call for any other
+    /// role (`docs/design/live-focus.md`, section 13.6).
+    ListShortcut,
 }
 
 impl PropertyId {
@@ -170,6 +175,7 @@ impl PropertyId {
             Self::IsContent => &IS_CONTENT,
             Self::SystemMenu => &SYSTEM_MENU,
             Self::UiaProvider => &UIA_PROVIDER,
+            Self::ListShortcut => &LIST_SHORTCUT,
         }
     }
 
@@ -252,6 +258,9 @@ pub enum UiaConversion {
     FirstText,
     /// The access key, else the accelerator key.
     Shortcut,
+    /// As [`Self::Shortcut`], of an element whose role is a list; absent
+    /// for any other.
+    ListShortcut,
     /// The control type mapped to a [`Role`].
     ControlTypeToRole,
     /// The state properties and pattern availabilities mapped to a
@@ -317,6 +326,7 @@ impl UiaConversion {
             Self::Text
             | Self::FirstText
             | Self::Shortcut
+            | Self::ListShortcut
             | Self::NearestWindowClass
             | Self::ParentAutomationId => ValueKind::Text,
             Self::ControlTypeToRole => ValueKind::Role,
@@ -364,6 +374,9 @@ pub enum MsaaRead {
     Description,
     /// `accKeyboardShortcut`.
     KeyboardShortcut,
+    /// `accKeyboardShortcut` of an object whose role is a list, its role
+    /// read first; absent for any other.
+    ListShortcut,
     /// `accLocation`.
     Location,
     /// A fact of the window the object is in, read from the window alone,
@@ -424,6 +437,7 @@ impl MsaaRead {
             | Self::Value
             | Self::Description
             | Self::KeyboardShortcut
+            | Self::ListShortcut
             | Self::OfWindow(WindowRead::Class) => ValueKind::Text,
             Self::Role => ValueKind::Role,
             Self::State => ValueKind::States,
@@ -1123,6 +1137,20 @@ const UIA_PROVIDER: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+const LIST_SHORTCUT: PropertyEntry = PropertyEntry {
+    id: PropertyId::ListShortcut,
+    name: "list shortcut",
+    kind: ValueKind::Text,
+    uia: Some(UiaRead {
+        cached: &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY, uia::CONTROL_TYPE],
+        conversion: UiaConversion::ListShortcut,
+    }),
+    msaa: Some(MsaaRead::ListShortcut),
+    ia2: None,
+    cost: Cost::Cheap,
+    detail: None,
+};
+
 /// The whole table, in [`PropertyId`] order.
 pub const PROPERTIES: &[PropertyEntry] = &[
     NAME,
@@ -1159,6 +1187,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     IS_CONTENT,
     SYSTEM_MENU,
     UIA_PROVIDER,
+    LIST_SHORTCUT,
 ];
 
 pub use crate::peer::objects::RuntimeId;
@@ -1588,6 +1617,12 @@ pub mod props {
         Probe,
         Probe
     );
+    marker!(
+        /// [`PropertyId::ListShortcut`].
+        ListShortcut,
+        String,
+        Text
+    );
 }
 
 /// Declares a set of properties fixed at compile time: a struct with one
@@ -1732,7 +1767,7 @@ mod tests {
                 1
             );
         }
-        assert_eq!(PROPERTIES.len(), 34);
+        assert_eq!(PROPERTIES.len(), 35);
     }
 
     #[test]

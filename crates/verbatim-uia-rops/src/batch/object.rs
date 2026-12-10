@@ -259,7 +259,8 @@ pub(super) fn read(
                     | PropertyId::FocusedWithin
                     | PropertyId::IsContent
                     | PropertyId::SystemMenu
-                    | PropertyId::UiaProvider) => element
+                    | PropertyId::UiaProvider
+                    | PropertyId::ListShortcut) => element
                         .as_ref()
                         .and_then(|element| resolver.value(element, id)),
                 },
@@ -395,7 +396,8 @@ pub(super) fn test(
                 | PropertyId::FocusedWithin
                 | PropertyId::IsContent
                 | PropertyId::SystemMenu
-                | PropertyId::UiaProvider => None,
+                | PropertyId::UiaProvider
+                | PropertyId::ListShortcut => None,
             }
         } else {
             if element.is_none() {

@@ -353,20 +353,21 @@ pub struct Line<S, N = IdRef<Node>> {
     pub probes: Vec<Probe>,
 }
 
-/// What the listener read of an event's element. It has no node, since the
-/// listener can't watch one.
+/// What the listener read of an event's element, of set `S`, and of its
+/// ancestors, of set `A`. It has no node, since the listener can't watch
+/// one.
 #[derive(Debug)]
-pub struct Heard<S> {
+pub struct Heard<S, A> {
     /// The element.
     pub element: Found<S, ()>,
     /// Its ancestors, or why they could not be read.
-    pub line: Result<Line<S, ()>, StepFailed>,
+    pub line: Result<Line<A, ()>, StepFailed>,
 }
 
-impl<S> Heard<S> {
+impl<S, A> Heard<S, A> {
     /// What was read, without the nodes.
-    pub(super) fn of(element: Found<S>, line: Result<Line<S>, StepFailed>) -> Self {
-        let without_nodes = |line: Line<S>| {
+    pub(super) fn of(element: Found<S>, line: Result<Line<A>, StepFailed>) -> Self {
+        let without_nodes = |line: Line<A>| {
             let ancestors = line.ancestors.into_iter();
             Line {
                 ancestors: ancestors.map(Found::without_node).collect(),

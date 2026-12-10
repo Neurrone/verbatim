@@ -223,7 +223,8 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         }]
     };
     let known = || vec![batch::Known::Node(sent(8, 1))];
-    let completion = plan::completion::<Named>(WindowHandle(5), known(), 6).with_verdicts(verdicts);
+    let completion =
+        plan::completion::<Named, Named>(WindowHandle(5), known(), 6).with_verdicts(verdicts);
     let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
     // The set each reads, the node the walk ends at, and the walk's last
     // part: its depth, whether it includes its subject, and the verdicts.
@@ -797,7 +798,8 @@ fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> 
             | PropertyId::WindowShown
             | PropertyId::IsContent
             | PropertyId::SystemMenu
-            | PropertyId::UiaProvider => {}
+            | PropertyId::UiaProvider
+            | PropertyId::ListShortcut => {}
         }
     }
     let ask = step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node();

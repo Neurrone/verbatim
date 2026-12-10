@@ -104,7 +104,9 @@ const VALUE: &[i32] = &[
 /// so that no property's cache can miss what its rule asks.
 const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [i32] {
     match conversion {
-        UiaConversion::ControlTypeToRole | UiaConversion::ValueFromSelection => ROLE,
+        UiaConversion::ControlTypeToRole
+        | UiaConversion::ValueFromSelection
+        | UiaConversion::ListShortcut => ROLE,
         UiaConversion::States => STATES,
         UiaConversion::Text if matches!(id, PropertyId::Value) => VALUE,
         UiaConversion::Text
@@ -269,7 +271,8 @@ pub fn read_plain<P: Platform>(
             | PropertyId::FocusedWithin
             | PropertyId::MsaaAddress
             | PropertyId::IsContent
-            | PropertyId::UiaProvider => None,
+            | PropertyId::UiaProvider
+            | PropertyId::ListShortcut => None,
         })
     });
     read.map_err(CallError::from)
@@ -564,12 +567,15 @@ impl<P: Platform> Uia<'_, P> {
                 };
                 text.map(PropertyValue::Text)
             }
-            UiaConversion::Shortcut => {
-                let mut keys = Vec::new();
-                for key in [Some(first), second].into_iter().flatten() {
-                    keys.extend(self.text(key)?);
+            UiaConversion::Shortcut => self.shortcut(first, second)?,
+            // An entered list's shortcut alone is said (`speech/speech.py`
+            // 969 to 976), so no other role's is read.
+            UiaConversion::ListShortcut => {
+                if self.role()? == Role::List {
+                    self.shortcut(first, second)?
+                } else {
+                    None
                 }
-                (!keys.is_empty()).then(|| PropertyValue::Text(keys.join("  ")))
             }
             UiaConversion::ControlTypeToRole => Some(PropertyValue::Role(self.role()?)),
             UiaConversion::States => Some(PropertyValue::States(self.states()?)),
@@ -673,6 +679,15 @@ impl<P: Platform> Uia<'_, P> {
     /// The window the element is, from its cache.
     fn own_window(&mut self) -> Call<Option<WindowHandle>> {
         own_window_read(self.platform, self.element)
+    }
+
+    /// The access key, else the accelerator key, as one text.
+    fn shortcut(&mut self, first: i32, second: Option<i32>) -> Call<Option<PropertyValue>> {
+        let mut keys = Vec::new();
+        for key in [Some(first), second].into_iter().flatten() {
+            keys.extend(self.text(key)?);
+        }
+        Ok((!keys.is_empty()).then(|| PropertyValue::Text(keys.join("  "))))
     }
 
     /// The role, judged once per read.
@@ -1220,6 +1235,15 @@ impl<P: Platform> Msaa<'_, P> {
             MsaaRead::Value => self.value()?,
             MsaaRead::Description => self.text(Field::Description)?,
             MsaaRead::KeyboardShortcut => self.text(Field::Shortcut)?,
+            // An entered list's shortcut alone is said (`speech/speech.py`
+            // 969 to 976), so no other role's is read.
+            MsaaRead::ListShortcut => {
+                if self.role()? == Role::List {
+                    self.text(Field::Shortcut)?
+                } else {
+                    None
+                }
+            }
             MsaaRead::Role => Some(PropertyValue::Role(if self.tree_view_item()? {
                 // `TreeViewItem._get_role` (`sysTreeView32.py` 47 and 48).
                 Role::TreeItem

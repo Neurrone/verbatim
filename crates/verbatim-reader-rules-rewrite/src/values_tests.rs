@@ -1391,3 +1391,36 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
         assert!(script.done(), "{script:?}");
     }
 }
+
+/// A list's shortcut is read only of a list, its role read first in the
+/// same read, as an entered ancestor's speech says no other's
+/// (`docs/design/live-focus.md`, section 13.6): UI Automation's from its
+/// cache, MSAA's by one `accKeyboardShortcut` call made only for a list.
+#[test]
+fn a_lists_shortcut_is_read_only_of_a_list() {
+    let shortcut = |control: i32| {
+        let values = [
+            (uia::CONTROL_TYPE, Value::I4(control)),
+            (ACCESS_KEY, text("Alt+L")),
+            (ACCELERATOR_KEY, Value::Absent),
+        ];
+        one(&values, PropertyId::ListShortcut)
+    };
+    assert_eq!(shortcut(LIST), Some(shown("Alt+L")));
+    assert_eq!(shortcut(BUTTON), None);
+    let msaa_shortcut = |role: i32, calls: &[(&str, Value)]| {
+        let mut script = Scripted::new();
+        script.then("field(o, Role)", Ok::<_, CallError>(Value::I4(role)));
+        script.then("field(o, State)", Ok::<_, CallError>(Value::Absent));
+        for (call, value) in calls {
+            script.then(*call, Ok::<_, CallError>(value.clone()));
+        }
+        let read = msaa(&mut script, &[PropertyId::ListShortcut]);
+        assert!(script.done(), "every scripted call made: {script:?}");
+        read
+    };
+    // ROLE_SYSTEM_LIST and ROLE_SYSTEM_PUSHBUTTON.
+    let list = msaa_shortcut(0x21, &[("field(o, Shortcut)", text("Alt+L"))]);
+    assert_eq!(list, [Ok(Some(shown("Alt+L")))]);
+    assert_eq!(msaa_shortcut(0x2B, &[]), [Ok(None)]);
+}

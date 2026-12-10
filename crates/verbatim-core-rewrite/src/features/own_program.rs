@@ -8,7 +8,7 @@
 use verbatim_model::peer::{NodeWindow, ProcessKey, ProcessRun};
 use verbatim_model::{Role, State};
 
-use super::ControlRead;
+use super::FocusRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::what::{Gained, On, StateChange};
@@ -23,13 +23,13 @@ const NAME: &str = "Verbatim";
 /// menus is that menu (Claude, 2026-12-10).
 // TODO(port): `isNvdaMenu` (184 to 196) judges the menu by its identity,
 // once Verbatim's own windows have a second popup menu.
-pub(crate) fn named(read: ControlRead, window: &NodeWindow, own: ProcessRun) -> ControlRead {
+pub(crate) fn named(read: FocusRead, window: &NodeWindow, own: ProcessRun) -> FocusRead {
     if !is_own(window, own) || !matches!(read.role(), Ok(Some(Role::Menu))) {
         return read;
     }
     let mut fields = read.into_fields();
     fields.name = Ok(Some(NAME.to_owned()));
-    ControlRead::new(fields)
+    FocusRead::new(fields)
 }
 
 /// Whether `window` is served by Core's own process.

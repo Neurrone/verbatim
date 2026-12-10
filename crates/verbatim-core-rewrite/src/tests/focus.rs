@@ -58,8 +58,9 @@ const NEVER_SAID: &str =
 
 /// Control `number` of window 1, as [`control`] reads it, of a program the
 /// listener has not told, with no behaviour; `said` when its focus was
-/// announced, which remembers what was read.
-pub(super) fn entry(number: u64, said: bool) -> EntryFields {
+/// announced, which remembers what was read; read as the focus when
+/// `focus`, else as an entered ancestor.
+pub(super) fn entry(number: u64, said: bool, focus: bool) -> EntryFields {
     let name = format!("Some(\"c{number}\")");
     let reported = if said {
         let was = "value: Was(None), states: Was(StateSet(0)), description: Was(None)";
@@ -77,14 +78,23 @@ pub(super) fn entry(number: u64, said: bool) -> EntryFields {
         window: 1,
         app: "NotRead".to_owned(),
         read: format!("FocusRead {{ fields: FocusReadFields {{ name: Ok({name}), {unread} }} }}"),
+        placed: if focus { FOCUS_PLACED } else { ENTERED_PLACED }.to_owned(),
         composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
         reported,
     }
 }
 
+/// What the focus's place read of a test's control: no shortcut, no level.
+const FOCUS_PLACED: &str = "Focus { keyboard_shortcut: Ok(None), level: Ok(None) }";
+
+/// What an entered ancestor's place read of a test's control: no list's
+/// shortcut.
+const ENTERED_PLACED: &str = "Entered { list_shortcut: Ok(None) }";
+
 /// What a line entry's read holds of the facts its speech and
 /// presentability add, none of which the tests' controls have.
-const PRESENTATION: &str = "keyboard_shortcut: Ok(None), position_in_set: Ok(None), set_size: Ok(None), level: Ok(None), is_content: Ok(None), system_menu: Ok(None)";
+const PRESENTATION: &str =
+    "position_in_set: Ok(None), set_size: Ok(None), is_content: Ok(None), system_menu: Ok(None)";
 
 /// What a fixture commit holds of its focus, which nothing was read of.
 pub(super) fn fixture_entry() -> EntryFields {
@@ -96,6 +106,7 @@ pub(super) fn fixture_entry() -> EntryFields {
         window: 1,
         app: "NotRead".to_owned(),
         read: format!("FocusRead {{ fields: FocusReadFields {{ {unread} }} }}"),
+        placed: FOCUS_PLACED.to_owned(),
         composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
         reported: NEVER_SAID.to_owned(),
     }
@@ -121,9 +132,10 @@ pub(super) fn live_said(
     accepted: Option<u64>,
 ) -> Held {
     let found = found.map(|number| ids(&[number + 100])[0]);
-    let line = names
-        .iter()
-        .map(|number| entry(*number, said.contains(number)));
+    let line = names.iter().enumerate().map(|(at, number)| {
+        let said = said.contains(number);
+        entry(*number, said, at == 0 || said)
+    });
     Held {
         generation: Some(format!("Generation<Focus>({generation})")),
         detached: false,

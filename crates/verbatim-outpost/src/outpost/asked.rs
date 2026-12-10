@@ -195,6 +195,7 @@ pub(super) fn values(
                     | PropertyId::MsaaAddress
                     | PropertyId::WindowShown
                     | PropertyId::UiaProvider
+                    | PropertyId::ListShortcut
                     | PropertyId::IsContent
                     | PropertyId::SystemMenu => None,
                 },

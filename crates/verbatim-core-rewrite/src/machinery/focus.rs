@@ -63,8 +63,11 @@ use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
 use super::work::{FocusWindowRead, Relation, Shell};
 use crate::core::Core;
-use crate::features::behaviours::{Behaviours, Judged};
-use crate::features::{self, CandidateRead, CaretRead, ControlRead, FocusSlot, own_program};
+use crate::features::behaviours::{Behaviours, ClassRead, Judged};
+use crate::features::{
+    self, CandidateRead, CaretRead, ControlRead, EnteredRead, FocusRead, FocusSlot, LineRead,
+    Placed, own_program,
+};
 
 /// Say-all's node: the node of a committed focus without the number of its
 /// commit, so that no code judges the focus by it. Only
@@ -106,11 +109,16 @@ enum NodeFound {
 }
 
 impl Unnamed {
-    fn of<N>(found: Found<ControlRead, N>) -> Self {
+    /// What is kept of `found`, by its place, and what its behaviours are
+    /// chosen from.
+    fn of<S: LineRead, N>(found: Found<S, N>) -> Self {
+        let (read, placed, class) = found.read.split(found.identity.as_ref());
         Self {
             identity: found.identity,
             window: found.window,
-            read: found.read,
+            read,
+            placed,
+            class,
         }
     }
 }
@@ -306,7 +314,9 @@ pub(in crate::machinery) fn class_backend(window: Option<&WindowFacts>) -> Optio
 struct Unnamed {
     identity: Option<Identity>,
     window: NodeWindow,
-    read: ControlRead,
+    read: FocusRead,
+    placed: Placed,
+    class: ClassRead,
 }
 
 /// What a commit writes, besides its node: its entries `Unnamed` as read,
@@ -535,6 +545,7 @@ fn fixture_commit(focus: &Focus, window: NodeWindow) -> Commit {
     });
     let read = ControlRead::parse(PropertyReads(nothing.collect()));
     let read = read.expect("every property answered");
+    let (read, placed, class) = read.split(None);
     // Core holds no program's name, and no listener told this window's: it
     // names none.
     let app = AppName::NotRead;
@@ -542,6 +553,8 @@ fn fixture_commit(focus: &Focus, window: NodeWindow) -> Commit {
         identity: None,
         window,
         read,
+        placed,
+        class,
     };
     Commit {
         focus: LineEntry::new(unnamed, app),
@@ -834,7 +847,8 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
     loop {
         let held = cx.read(|core| core.focus.held());
         // The read, its walk stopping at the line held or at an MSAA window.
-        let heard = cx.read_event::<ControlRead>(element, held.until.clone(), MAX_DEPTH);
+        let heard =
+            cx.read_event::<ControlRead, EnteredRead>(element, held.until.clone(), MAX_DEPTH);
         let heard = heard.await?;
         let line = match heard.line {
             Ok(line) => line,
@@ -857,7 +871,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         if let WalkEnd::Msaa(window) = end {
             end = WalkEnd::Top;
             let left = MAX_DEPTH.saturating_sub(u32::try_from(walked.len()).unwrap_or(MAX_DEPTH));
-            let asked = completion::<ControlRead>(window, held.until.clone(), left);
+            let asked = completion::<ControlRead, EnteredRead>(window, held.until.clone(), left);
             match cx.ask_prepared(Thing::from(&event), asked).await {
                 Ok(completed) => {
                     if let Ok(line) = completed.line {
@@ -1319,7 +1333,7 @@ async fn read_and_commit(cx: &mut Cx, node: IdRef<Node>, narrow: NarrowRule) -> 
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
         let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
-        let line = plan.add(Ancestors::<ControlRead> {
+        let line = plan.add(Ancestors::<EnteredRead> {
             subject: Subject::from(&node),
             until: held.until,
             depth: MAX_DEPTH,

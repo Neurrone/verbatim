@@ -199,8 +199,8 @@ fn a_rows_live_lines_follow_its_cells() {
         ]
     );
     let broken = FILE.replace(
-        "  live: A new connection fails while another process's remote operation is queued\n\nevent",
-        "  alive: A new connection\n\nevent",
+        "  live: A new connection fails while another process's remote operation is queued\n\nread ListShortcut",
+        "  alive: A new connection\n\nread ListShortcut",
     );
     assert_ne!(broken, FILE);
     let at = line_of(&broken, "  alive: A new connection");

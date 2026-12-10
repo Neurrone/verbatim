@@ -19,7 +19,7 @@ use super::{Commit, KeptNode, Lent, Level, Unnamed, WatchPump};
 use crate::core::{Core, NotSend};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::behaviours::{self, Behaviours, Composed, Judged, Rules};
-use crate::features::{FocusRead, FocusSlot};
+use crate::features::{FocusRead, FocusSlot, Placed};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation, JudgesIs, JudgesStill};
 use crate::machinery::commands::LineNode;
 use crate::machinery::cx::Judging;
@@ -115,6 +115,8 @@ pub(super) struct LineEntry {
     /// The name of the program serving its window, as of the commit.
     app: AppName,
     read: FocusRead,
+    /// What its place alone reads.
+    placed: Placed,
     composed: Composed,
     reported: Reported,
 }
@@ -561,9 +563,9 @@ impl Focus {
     pub(in crate::machinery) fn read_at_mut(
         &mut self,
         at: &AsOf<Self, Place>,
-    ) -> Option<(&mut FocusRead, Behaviours)> {
+    ) -> Option<(&mut FocusRead, &Placed, Behaviours)> {
         let entry = self.entry_mut(at)?;
-        Some((&mut entry.read, entry.composed.behaviours()))
+        Some((&mut entry.read, &entry.placed, entry.composed.behaviours()))
     }
 
     /// What was last said of the line entry `at` names.
@@ -588,8 +590,9 @@ impl Focus {
     }
 
     /// Each line entry's every field, focus first, as the tests compare the
-    /// record whole: its identity, window, program, read, behaviours and what
-    /// was said of it, the last three as their `Debug` text.
+    /// record whole: its identity, window, program, read, what its place
+    /// read, behaviours and what was said of it, the last four as their
+    /// `Debug` text.
     #[cfg(test)]
     pub(crate) fn line_fields(&self) -> Vec<EntryFields> {
         let line = self.line().into_iter();
@@ -600,6 +603,7 @@ impl Focus {
                 window: entry.window.handle.0,
                 app: format!("{:?}", entry.app),
                 read: format!("{:?}", entry.read),
+                placed: format!("{:?}", entry.placed),
                 composed: format!("{:?}", entry.composed),
                 reported: format!("{:?}", entry.reported),
             })
@@ -1307,14 +1311,16 @@ impl LineEntry {
             identity,
             window,
             read,
+            placed,
+            class,
         } = unnamed;
-        let (read, class) = read.split(identity.as_ref());
         let chosen = behaviours::of(&class, &Rules::loaded());
         Self {
             identity,
             window,
             app,
             read,
+            placed,
             composed: Composed::new(chosen),
             reported: Reported::default(),
         }
@@ -1345,7 +1351,8 @@ impl LineEntry {
     /// What it is presented as.
     fn presented(&self) -> Presented {
         let behaviours = self.composed.behaviours();
-        Presented::of(&self.read, Judged::chosen(behaviours), &Rules::loaded())
+        let behaviours = Judged::chosen(behaviours);
+        Presented::of(&self.read, &self.placed, behaviours, &Rules::loaded())
     }
 }
 
@@ -1357,6 +1364,7 @@ pub(crate) struct EntryFields {
     pub(crate) window: u64,
     pub(crate) app: String,
     pub(crate) read: String,
+    pub(crate) placed: String,
     pub(crate) composed: String,
     pub(crate) reported: String,
 }

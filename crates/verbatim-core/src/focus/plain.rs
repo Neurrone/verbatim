@@ -181,7 +181,8 @@ impl PlainObject {
                         | PropertyId::WindowShown
                         | PropertyId::IsContent
                         | PropertyId::SystemMenu
-                        | PropertyId::UiaProvider => None,
+                        | PropertyId::UiaProvider
+                        | PropertyId::ListShortcut => None,
                     },
                 })
                 .collect(),
