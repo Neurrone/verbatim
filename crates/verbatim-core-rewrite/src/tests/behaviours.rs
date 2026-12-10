@@ -104,6 +104,7 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
         | Decision::Capped
         | Decision::Repeat
         | Decision::Skipped
+        | Decision::Faked
         | Decision::Defect(_)) => panic!("only entries: {other:?}"),
     })
     .collect()
@@ -342,6 +343,7 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
             | Decision::Capped
             | Decision::Repeat
             | Decision::Skipped
+            | Decision::Faked
             | Decision::Defect(_)) => panic!("only entries: {other:?}"),
         })
         .collect();

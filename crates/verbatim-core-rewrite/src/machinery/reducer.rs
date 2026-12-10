@@ -325,6 +325,10 @@ pub enum Decision {
     Repeat,
     /// A focus older than the one the drain took, never tried.
     Skipped,
+    /// A menu or switch end with no valid focus in its drain: the object
+    /// with the focus is read 50 ms later unless another control is
+    /// committed first, NVDA's fake focus.
+    Faked,
     /// A defect of Core's own.
     Defect(Defect),
 }

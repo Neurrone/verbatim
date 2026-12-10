@@ -228,3 +228,95 @@ fn the_switch_away_cuts_speech_and_says_secure_desktop() {
     assert_eq!(rig.heard_pumped(away), [super::drain::reads(&[9])]);
     assert_eq!(super::drain::accepts(&mut rig, &[9]), SWITCHED);
 }
+
+/// How long after a menu or switch end with no valid focus the fake focus
+/// runs: NVDA's 50 ms.
+const FAKE: Duration = Duration::from_millis(50);
+
+/// Core with the application's client object committed as the focus, then
+/// a menu end alone drained: what Core did at the drain.
+fn menu_ended() -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    let focus = super::drain::ids(9, -4, 0);
+    let tell = Tell {
+        object: Told::Msaa(focus),
+        window: Ok(Some(under_top(9))),
+        ..fixtures::tell(EventKind::MsaaFocus, 1)
+    };
+    assert_eq!(rig.heard(tell), [super::drain::reads(&[9])]);
+    assert_eq!(
+        super::drain::accepts(&mut rig, &[9]),
+        ["ask 40 Read Ancestors"]
+    );
+    rig.read.take().expect("the focus was read");
+    assert_eq!(answers_object(&mut rig, 20, focus), super::msaa::COMMITTED);
+    let end = Tell {
+        object: Told::Msaa(super::drain::ids(9, -4, 0)),
+        window: Ok(Some(under_top(9))),
+        ..fixtures::tell(EventKind::MenuEnd, 2)
+    };
+    assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
+    super::drain::accepts(&mut rig, &[9]).nothing();
+    assert_eq!(rig.decided(), ["faked"]);
+    rig
+}
+
+/// A menu end with no valid focus has the object with the focus read 50 ms
+/// later, NVDA's fake focus, and queued as a focus when it is another
+/// object, focused.
+#[test]
+fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
+    let mut rig = menu_ended();
+    rig.pass(Duration::from_millis(49)).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
+    let read = answered(&mut rig, program("Edit"));
+    assert_eq!(read, ["ask 40 Read Ancestors"]);
+    rig.read.take().expect("a read was asked");
+    let other = super::drain::ids(9, -4, 5);
+    let did = answers_object(&mut rig, 21, other);
+    assert_eq!(
+        did,
+        ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"]
+    );
+}
+
+/// The fake focus tests the object with the focus as an MSAA focus with no
+/// force: the focus already queued is a repeat, and nothing is queued.
+#[test]
+fn the_fake_focus_of_the_focus_already_queued_is_a_repeat() {
+    let mut rig = menu_ended();
+    assert_eq!(rig.pass(FAKE), [READS]);
+    assert_eq!(
+        answered(&mut rig, program("Edit")),
+        ["ask 40 Read Ancestors"]
+    );
+    rig.read.take().expect("a read was asked");
+    answers_object(&mut rig, 21, super::drain::ids(9, -4, 0)).nothing();
+    assert_eq!(rig.decided(), ["repeat"]);
+}
+
+/// A commit of another control within the 50 ms makes the fake focus
+/// needless, as `_fakeFocus` returns when the focus object changed.
+#[test]
+fn a_commit_within_the_50_ms_drops_the_fake_focus() {
+    let mut rig = menu_ended();
+    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
+    assert_eq!(rig.change(commit), ["cancel 40 Withdrawn"]);
+    rig.pass(Duration::from_secs(1)).nothing();
+}
+
+/// With no focus committed whose node is found, nothing compares and no
+/// fake focus is read; that is logged.
+#[test]
+fn a_menu_end_with_no_focus_committed_reads_no_fake_focus() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let end = Tell {
+        object: Told::Msaa(super::drain::ids(9, -4, 0)),
+        window: Ok(Some(under_top(9))),
+        ..fixtures::tell(EventKind::MenuEnd, 2)
+    };
+    assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
+    super::drain::accepts(&mut rig, &[9]).nothing();
+    assert_eq!(rig.decided(), ["faked", "not focused Late(FakeFocus)"]);
+    rig.pass(Duration::from_secs(1)).nothing();
+}

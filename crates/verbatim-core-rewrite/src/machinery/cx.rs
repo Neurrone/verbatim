@@ -597,6 +597,22 @@ impl Cx {
         Unkept { cx, ticket }
     }
 
+    /// Queues the job that `job` gives once `delay` has passed, as
+    /// [`Cx::queue_after`] does, about the committed focus `of`: only
+    /// [`UnkeptFocus::keep_for`] keeps its ticket, so that the next commit
+    /// of another control drops it and its job.
+    pub fn queue_after_focus<J: Into<Job>>(
+        &mut self,
+        delay: Duration,
+        of: FocusNode,
+        job: fn() -> J,
+    ) -> UnkeptFocus<'_> {
+        let job = job().into();
+        let ticket = self.with(true, |shared| shared.queue_after(delay, job));
+        let cx = Lent(self);
+        UnkeptFocus { cx, ticket, of }
+    }
+
     /// Asks about `about`, and waits for the answer: an error says why there is
     /// none.
     #[track_caller]

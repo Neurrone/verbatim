@@ -25,17 +25,21 @@ use super::kinds::{Kind, Teller};
 use super::pump::{Deferral, Flushed, Heard, InFront, Unsorted, Urgency};
 use super::queue::last_focus::{Drops, QueuedFocus};
 use super::queue::{Entry, Running};
-use super::reducer::{Decision, Defect, Dropped, Refusal, Shared};
+use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
 use super::thing::Thing;
 use super::tickets::after;
 use super::what::On;
 use super::work::{Shell, WindowRead};
 use crate::core::Core;
-use crate::features;
+use crate::features::{self, FocusSlot};
 
 /// `OBJID_CLIENT`.
 const CLIENT: i32 = -4;
+
+/// How long after a menu or switch end with no valid focus the object with
+/// the focus is read, NVDA's `callLater(50, _fakeFocus, ..)`.
+const FAKE_FOCUS_DELAY: std::time::Duration = std::time::Duration::from_millis(50);
 /// `OBJID_CARET`.
 const CARET: i32 = -8;
 
@@ -256,15 +260,31 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         EventKind::MenuStart | EventKind::PopupStart
     ) {
         menu_start(cx, &fake, runs.valid).await;
-    } else {
-        // TODO(port): with no valid focus, the fake focus,
-        // `callLater(50, _fakeFocus, ..)` (`IAccessibleHandler/__init__.py`
-        // 976 to 1006), with the startup focus's `objectWithFocus` (live
-        // focus, section 6.9).
+    } else if runs.valid {
         cx.with(false, |shared| {
             shared.fate(fake.heard.cause, Decision::Skipped);
         });
+    } else {
+        fake_focus(cx, &fake.heard);
     }
+}
+
+/// NVDA's `processFakeFocusWinEvent` (`IAccessibleHandler/__init__.py`
+/// 976 to 988): a menu or switch end with no valid focus may mean a focus
+/// that moved with no event, so the object with the focus is read 50 ms
+/// later, unless another control is committed first. With no focus
+/// committed, or one whose node is not found, nothing compares, and none is
+/// read (`docs/design/live-focus.md`, "Limits").
+fn fake_focus(cx: &mut Cx, heard: &Heard) {
+    cx.with(false, |shared| shared.fate(heard.cause, Decision::Faked));
+    let Some(focus) = cx.with(false, |shared| shared.core.focus.node()) else {
+        cx.with(false, |shared| {
+            shared.log(Decision::NotFocused(NotKept::Late(FocusSlot::FakeFocus)));
+        });
+        return;
+    };
+    cx.queue_after_focus(FAKE_FOCUS_DELAY, focus, focus::Job::fake)
+        .keep_for(FocusSlot::FakeFocus);
 }
 
 /// A menu or switch event held for the drain's end, with its window's

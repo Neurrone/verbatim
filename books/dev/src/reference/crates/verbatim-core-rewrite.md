@@ -145,7 +145,9 @@ A late result is asked for with `Cx::call`, `Cx::queue_after` or
 `Cx::say_marked`, each given the job it becomes. Each returns an `Unkept`, whose
 `keep` puts the `Ticket` in a record, as the examples in the crate's own
 documentation show. A late result about the focus is asked with
-`Cx::call_focus`, whose `UnkeptFocus` only `keep_for` keeps ("The focus").
+`Cx::call_focus`, or a timed job about it with `Cx::queue_after_focus`, as
+the drain's fake focus is; their `UnkeptFocus` only `keep_for` keeps ("The
+focus").
 `Cx::watch` exists only for the crate's tests and the replay: the
 machinery's focus job opens the one watch a feature has.
 

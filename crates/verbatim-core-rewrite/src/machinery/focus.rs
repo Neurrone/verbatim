@@ -632,6 +632,7 @@ enum Kind {
     Drawn(Box<Drawn>),
     Reattach(ProcessRun),
     Initial,
+    Fake,
 }
 
 impl KeptElement for EventElement {
@@ -683,6 +684,12 @@ impl Job {
     pub(in crate::machinery) const fn initial() -> Self {
         Self(Kind::Initial)
     }
+
+    /// NVDA's `_fakeFocus` (`IAccessibleHandler/__init__.py` 990 to 1002),
+    /// which a menu or switch end with no valid focus queues 50 ms later.
+    pub(in crate::machinery) const fn fake() -> Self {
+        Self(Kind::Fake)
+    }
 }
 
 impl From<Job> for features::Job {
@@ -697,6 +704,7 @@ impl Entry for Job {
             Kind::Gain(_) | Kind::Drawn(_) => "focus",
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
+            Kind::Fake => "fake focus",
         }
     }
 
@@ -706,6 +714,7 @@ impl Entry for Job {
             Kind::Drawn(drawn) => Box::pin(gain_drawn(cx, *drawn)),
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
             Kind::Initial => Box::pin(with_focus::initial(cx)),
+            Kind::Fake => Box::pin(with_focus::fake(cx)),
         }
     }
 }
@@ -912,31 +921,10 @@ pub(in crate::machinery) async fn candidate(
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     };
     if tests == Tests::Focus {
-        let identity = reached.object.identity.as_ref();
-        if cx.with(false, |shared| {
-            shared.core.queue.last_focus.repeated_by(identity)
-        }) {
-            return Candidate::Repeat;
-        }
-        // NVDA's `shouldAllowIAccessibleFocusEvent`
-        // (`NVDAObjects/IAccessible/__init__.py` 874 to 892): the object or
-        // an ancestor is focused, read live; a walk that failed has no
-        // ancestors to read.
-        let focused = |read: &ControlRead| {
-            read.states()
-                .or_empty()
-                .is_some_and(|states| states.contains(State::Focused))
-        };
-        let mut allowed = focused(&reached.object.read);
-        if let Ok(line) = &reached.line {
-            allowed = allowed || line.ancestors.iter().any(|found| focused(&found.read));
-            if !allowed && matches!(line.end, WalkEnd::Met(_)) {
-                // A read that gave up shows no focused ancestor.
-                allowed = matches!(focused_above(cx, &reached.object.node).await, Ok(true));
-            }
-        }
-        if !allowed {
-            return Candidate::Refused(Refusal::NotFocused);
+        match unforced(cx, &reached.object, &reached.line).await {
+            Ok(()) => {}
+            Err(Unforced::Repeat) => return Candidate::Repeat,
+            Err(Unforced::NotFocused) => return Candidate::Refused(Refusal::NotFocused),
         }
     }
     let role = reached.object.read.role().or_empty().copied();
@@ -957,6 +945,51 @@ pub(in crate::machinery) async fn candidate(
         held: held.held,
     });
     Candidate::Valid(drawn, queued)
+}
+
+/// Why an MSAA focus queued with no force is not queued.
+pub(in crate::machinery) enum Unforced {
+    /// It repeats the last queued focus.
+    Repeat,
+    /// Neither it nor an ancestor is focused.
+    NotFocused,
+}
+
+/// NVDA's tests of an MSAA focus queued with no force
+/// (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 767 to 772):
+/// the repeat of the last queued focus, then
+/// `shouldAllowIAccessibleFocusEvent` (`NVDAObjects/IAccessible/__init__.py`
+/// 874 to 892), the object or an ancestor focused, read live; a walk that
+/// failed has no ancestors to read.
+pub(in crate::machinery) async fn unforced(
+    cx: &mut Cx,
+    object: &Found<ControlRead>,
+    line: &Result<Line<ControlRead>, StepFailed>,
+) -> Result<(), Unforced> {
+    let identity = object.identity.as_ref();
+    if cx.with(false, |shared| {
+        shared.core.queue.last_focus.repeated_by(identity)
+    }) {
+        return Err(Unforced::Repeat);
+    }
+    let focused = |read: &ControlRead| {
+        read.states()
+            .or_empty()
+            .is_some_and(|states| states.contains(State::Focused))
+    };
+    let mut allowed = focused(&object.read);
+    if let Ok(line) = line {
+        allowed = allowed || line.ancestors.iter().any(|found| focused(&found.read));
+        if !allowed && matches!(line.end, WalkEnd::Met(_)) {
+            // A read that gave up shows no focused ancestor.
+            allowed = matches!(focused_above(cx, &object.node).await, Ok(true));
+        }
+    }
+    if allowed {
+        Ok(())
+    } else {
+        Err(Unforced::NotFocused)
+    }
 }
 
 /// The API that reads `handle`, whose facts are `window`, as NVDA's

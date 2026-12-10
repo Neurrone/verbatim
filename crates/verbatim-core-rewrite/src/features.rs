@@ -85,6 +85,10 @@ pub enum FocusSlot {
     /// The probe's.
     #[cfg(any(test, feature = "sim"))]
     Probe,
+    /// The fake focus's read of the object with the focus, which a commit
+    /// of another control makes needless, as NVDA's `_fakeFocus` returns
+    /// when the focus object changed.
+    FakeFocus,
 }
 
 /// A job to queue.

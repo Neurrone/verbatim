@@ -459,7 +459,8 @@ impl Rig {
                     | Decision::Dropped(_)
                     | Decision::Capped
                     | Decision::Repeat
-                    | Decision::Skipped => self.decisions.push(decision),
+                    | Decision::Skipped
+                    | Decision::Faked => self.decisions.push(decision),
                 }
                 return None;
             }
@@ -1242,6 +1243,7 @@ fn decision(decision: &Decision) -> String {
         Decision::Capped => "capped".to_owned(),
         Decision::Repeat => "repeat".to_owned(),
         Decision::Skipped => "skipped".to_owned(),
+        Decision::Faked => "faked".to_owned(),
         Decision::Entry { .. }
         | Decision::Runs { .. }
         | Decision::Unmade { .. }

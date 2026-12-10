@@ -8,11 +8,11 @@ use verbatim_model::peer::batch::{MAX_DEPTH, Redirect};
 use verbatim_model::peer::plan::{of_focus, of_msaa_event};
 use verbatim_model::request::MsaaIds;
 
-use super::{ControlRead, Drawn, Job, Thing, window_api};
+use super::{ControlRead, Drawn, Job, Thing, Unforced, unforced, window_api};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{QueuedFocus, RootWindow};
-use crate::machinery::reducer::{Decision, NoObject};
+use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell};
 
 /// `OBJID_CLIENT`.
@@ -29,24 +29,52 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
+/// NVDA's `_fakeFocus`: run only while the focus committed when it was
+/// queued stays, since a commit of another control drops it; the object
+/// with the focus queued as a focus, tested as an MSAA focus with no force
+/// is (`processFocusNVDAEvent`), and a UI Automation one with none.
+pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
+    let (drawn, queued, api) = match object_with_focus(&mut cx).await {
+        Ok(found) => found,
+        Err(none) => {
+            cx.with(false, |shared| shared.log(Decision::NoObject(none)));
+            return Ok(());
+        }
+    };
+    if api == Backend::Msaa {
+        let why = match unforced(&mut cx, &drawn.object, &drawn.line).await {
+            Ok(()) => None,
+            Err(Unforced::Repeat) => Some(Decision::Repeat),
+            Err(Unforced::NotFocused) => Some(Decision::Refused(Refusal::NotFocused)),
+        };
+        if let Some(why) = why {
+            cx.with(false, |shared| shared.log(why));
+            return Ok(());
+        }
+    }
+    cx.queue_focus(Job::drawn(drawn), queued);
+    Ok(())
+}
+
 /// Queues the object with the focus as a focus, writing the last queued
 /// focus, as NVDA queues `gainFocus` on `objectWithFocus()` with no repeat
 /// test (`core.py` 433; `IAccessibleHandler/__init__.py` 812). When it finds
 /// none, nothing joins and why is logged.
 pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx) {
     match object_with_focus(cx).await {
-        Ok((drawn, queued)) => cx.queue_focus(Job::drawn(drawn), queued),
+        Ok((drawn, queued, _)) => cx.queue_focus(Job::drawn(drawn), queued),
         Err(none) => cx.with(false, |shared| shared.log(Decision::NoObject(none))),
     }
 }
 
 /// NVDA's `objectWithFocus`: the window from the foreground's thread, read
 /// in Core's shell; then, in a program's window, its focused object read by
-/// the program's outpost through the window's API, with its ancestors.
+/// the program's outpost through the window's API, with its ancestors, and
+/// that API.
 // TODO(port): `PlainAnswerer`'s desktop and ghost arms, answered in Core
 // from the window's facts (`docs/design/rewrite/design.md`, "Peers"; ADR
 // 0003, "A frozen window"), and the object's `focusRedirect`.
-async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus), NoObject> {
+async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus, Backend), NoObject> {
     let (facts, program) = match cx.blocking(Shell::focus_window()).await {
         Ok(FocusWindowRead::Program { facts, program }) => (facts, program),
         Ok(FocusWindowRead::Desktop(_) | FocusWindowRead::Ghost { .. }) => {
@@ -65,7 +93,8 @@ async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus), NoObject
     let about = Thing::in_window(&window, program);
     let api = window_api(cx, &about, (handle, api_of)).await;
     let held = cx.with(false, |shared| shared.core.focus.held());
-    let asked = match api.map_err(NoObject::Unread)? {
+    let api = api.map_err(NoObject::Unread)?;
+    let asked = match api {
         Backend::Uia => of_focus::<ControlRead>(held.until.clone(), MAX_DEPTH),
         Backend::Msaa => {
             let ids = MsaaIds {
@@ -90,5 +119,5 @@ async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus), NoObject
         line: reached.line,
         held: held.held,
     };
-    Ok((drawn, queued))
+    Ok((drawn, queued, api))
 }

@@ -616,7 +616,7 @@ This is [the jobs and pump design](jobs-and-pump.md), the drain as a wait of the
 - the drain's failures, each a logged fate (6.3, "The drain's failures");
 - the desktop switch at the front (6.3);
 - the caret redirect's exclusions judged at the drain from `CaretTarget` (6.3);
-- the fake focus, `cx.queue_after(50 ms, Job::FakeFocus)` from the drain, its due in the committed focus's `FocusSlot::FakeFocus` ([jobs and pump](jobs-and-pump.md), "States added and removed");
+- the fake focus, `cx.queue_after_focus(50 ms, focus, focus::Job::fake)` from the drain, its due in the committed focus's `FocusSlot::FakeFocus` ([jobs and pump](jobs-and-pump.md), "States added and removed");
 - `cx.sleep`, `cx.now`, `cx.queue_after` and `cx.run_ahead_after` (6.11.2, "The capability" and "The timer's resolution");
 - the caret job, `_hasCaretMoved` line for line, with each pass's failures, the command that cancels a pass's ask, the desktop switch's silent ending, the kept selection and neighbouring-character evidence, and the outpost watch's inputs and outputs mapped (6.11.2).
 
