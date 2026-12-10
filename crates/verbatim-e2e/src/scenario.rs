@@ -184,6 +184,10 @@ pub struct Images {
     /// The processes under it that it ends as it exits, each of which must
     /// exit with code 0, not abnormally, before it does; at least one must.
     children: &'static [&'static str],
+    /// The processes it starts that are none of its children the harness
+    /// judges, staged beside it: the rewrite's recording process, which
+    /// outlives the guardian until it has finished the recording's folder.
+    beside: &'static [&'static str],
     /// The process whose windows, its menu among them, are the reader's
     /// own.
     own_windows: &'static str,
@@ -199,6 +203,7 @@ pub struct Images {
 pub const OLD_APP: Images = Images {
     launched: "verbatim.exe",
     children: &["verbatim-outpost.exe", "verbatim-listener.exe"],
+    beside: &[],
     own_windows: "verbatim.exe",
     packages: &["verbatim-app", "verbatim-outpost", "verbatim-listener"],
     filter: DEFAULT_RUST_LOG,
@@ -217,6 +222,7 @@ pub const REWRITE: Images = Images {
         "verbatim-outpost-rewrite.exe",
         "verbatim-listener-rewrite.exe",
     ],
+    beside: &["verbatim-recorder.exe"],
     own_windows: "verbatim-core-rewrite.exe",
     packages: &[
         "verbatim-guardian",
@@ -299,6 +305,7 @@ impl Images {
     pub fn staged(&self) -> impl Iterator<Item = &'static str> {
         std::iter::once(self.launched)
             .chain(self.children.iter().copied())
+            .chain(self.beside.iter().copied())
             .chain(SHARED_STAGED)
     }
 }
