@@ -620,7 +620,7 @@ impl Cx {
         asked: Prepared<A, F>,
     ) -> impl Future<Output = Result<A, F>> {
         self.wait(true, move |shared, turn, answer| {
-            let waits: WaitsFor<F> = (|number, began| Waits::Answer { number, began }, |_by| None);
+            let waits: WaitsFor<F> = (|number, began| Waits::Answer { number, began }, || None);
             shared.ask_front(turn, at, about, asked, answer, waits);
         })
     }

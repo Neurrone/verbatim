@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::Results;
-use verbatim_model::peer::batch::{Batch, Done, Op, StepOutcome};
+use verbatim_model::peer::batch::{Batch, Done, ListenerBatch, Op, StepOutcome};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{
     Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
@@ -191,7 +191,7 @@ impl Pair for FromListener {
     }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
-        let batch = ask.ask.try_into().expect("a listener's batch");
+        let batch = ListenerBatch::from(ask.ask);
         ToListener::Ask(Ask {
             number: ask.number,
             deadline: ask.deadline,

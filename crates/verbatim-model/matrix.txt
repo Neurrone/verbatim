@@ -149,15 +149,6 @@ step MoveBySentence
   java: planned java
   office: planned office
 
-step WaitForCaret
-  uia: supported uia::step_wait_for_caret
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
-  msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned product
-  ia2: planned browse
-  java: planned java
-  office: planned office
-
 step Visible
   uia: planned product
   uia-remote: supported contract
@@ -195,7 +186,7 @@ step ReadColours
   office: not applicable, a terminal's screen, never an Office document
 
 step ComparePoints
-  uia: planned product
+  uia: supported uia::step_caret_pass
   uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product

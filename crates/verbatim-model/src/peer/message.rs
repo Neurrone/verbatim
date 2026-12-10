@@ -446,16 +446,6 @@ pub enum Handled {
     Through(Position),
 }
 
-/// What ends the running job's caret watch: a waiting job, judged as it asks
-/// and while it waits. Core's own, never on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum AbortedBy {
-    /// A queued command.
-    Command,
-    /// A queued focus.
-    Focus,
-}
-
 impl FromListener {
     /// This message, its references turned into Core's own, of objects of
     /// the listener `of` that sent it, and of the program that the request

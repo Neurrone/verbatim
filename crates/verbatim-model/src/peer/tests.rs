@@ -93,7 +93,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     };
     let listener = [
         ToListener::Ask(ask(ListenerAsk::Steps(
-            batch::Batch::new(steps()).unwrap().try_into().unwrap(),
+            batch::Batch::new(steps()).unwrap().into(),
         ))),
         ToListener::Ask(ask(ListenerAsk::SetFilters(batch::Filters::default()))),
         ToListener::Ask(ask(ListenerAsk::Ping)),
@@ -963,61 +963,6 @@ fn a_sealed_subject_travels_and_returns_the_same() {
         assert_eq!(encoded(&back), sent);
         assert_eq!(format!("{back:?}"), format!("{subject:?}"));
     }
-}
-
-/// The watch is written at place 0, about the subject given as the question is
-/// sent, and the steps behind it name their places counting it.
-#[test]
-fn a_question_after_a_key_begins_with_its_watch_about_the_subject_given() {
-    let wait = batch::CaretWait {
-        from: sent(2, 1),
-        line: String::new(),
-        offset: 0,
-        word: None,
-        effect: batch::EffectTest {
-            unit: false,
-            line: false,
-        },
-        poll_us: batch::MIN_POLL_US,
-        bound_us: 0,
-        events: true,
-    };
-    let (mut question, watch) = AfterKey::new(wait);
-    let node = sent::<Node>(7, 1);
-    let caret = question.add(step::Caret {
-        subject: (&node).into(),
-        adopt: None,
-        char_offset: false,
-    });
-    assert_eq!(question.place(&watch), Ok(StepPlace(0)));
-    assert_eq!(question.place(&caret), Ok(StepPlace(1)));
-    let prepared = question.prepare((&node).into());
-    let kinds: Vec<_> = prepared.steps.iter().map(batch::Op::kind).collect();
-    assert_eq!(format!("{kinds:?}"), "[WaitForCaret, Caret]");
-    let watched = match &prepared.steps[0] {
-        batch::Op::WaitForCaret(watch) => encoded(&watch.subject),
-        other @ (batch::Op::Read(_)
-        | batch::Op::Test(_)
-        | batch::Op::Related(_)
-        | batch::Op::Ancestors(_)
-        | batch::Op::Descendants(_)
-        | batch::Op::IsOneOf(_)
-        | batch::Op::Activate(_)
-        | batch::Op::TakeFocus(_)
-        | batch::Op::Caret(_)
-        | batch::Op::ReadText(_)
-        | batch::Op::ReadRange(_)
-        | batch::Op::CompareSelection(_)
-        | batch::Op::Select(_)
-        | batch::Op::Locate(_)
-        | batch::Op::MoveBySentence(_)
-        | batch::Op::Visible(_)
-        | batch::Op::Move(_)
-        | batch::Op::FindText(_)
-        | batch::Op::ReadColours(_)
-        | batch::Op::ComparePoints(_)) => panic!("{other:?}"),
-    };
-    assert_eq!(watched, encoded(&Subject::from(&node)));
 }
 
 /// A watch of no run, and a program named by an empty name, are refused as

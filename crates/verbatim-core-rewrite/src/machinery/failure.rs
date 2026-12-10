@@ -5,9 +5,7 @@
 //! request's and the step's own types are the model's. [`OrEmpty`] is the
 //! one way a property read that failed in its application is used.
 
-use verbatim_model::peer::{
-    AbortedBy, AppFailure, Backwards, NoPlace, NotRead, StepFailed, Unanswered,
-};
+use verbatim_model::peer::{AppFailure, Backwards, NoPlace, NotRead, StepFailed, Unanswered};
 
 /// A property's read as the reader sent it: its value, none, or why its
 /// call failed in the application, read as empty where it is used.
@@ -55,8 +53,9 @@ pub enum KeyEffect {
     KeySent,
     /// The key will never be sent.
     NeverSent,
-    /// A waiting command or focus ended the caret watch.
-    Ended(AbortedBy),
+    /// A command that joined withdrew a caret pass's ask (Dickson,
+    /// 2026-12-09).
+    Withdrawn,
 }
 
 impl From<Unanswered> for KeyEffect {

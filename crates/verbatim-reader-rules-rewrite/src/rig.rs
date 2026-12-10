@@ -175,8 +175,6 @@ impl<M: Debug> PartialEq for Did<M> {
 pub enum Given {
     /// The steps of this request.
     Steps(u64),
-    /// A look for this request's caret key.
-    Look(u64),
     /// The calls for an event.
     Check,
     /// The opening of this follow.
@@ -209,7 +207,6 @@ pub trait Shown<E: Debug>: Role<E> {
 impl<E: Debug> Shown<E> for FromOutpost {
     fn given(job: &OutpostJob) -> Given {
         match job {
-            OutpostJob::Look(run, _) => Given::Look(run.number.0.get()),
             OutpostJob::Open(opening) => Given::Open(opening.number.0.get()),
         }
     }

@@ -12,11 +12,10 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Batch, BatchStep, CaretWait, Chunk, Chunks, Done, NodeRead, Op, Read, Results, Sealed,
-    StepOutcome, Subject, Vitals, WaitForCaret, Waited,
+    Batch, BatchStep, Chunk, Chunks, Done, NodeRead, Op, Read, Results, Sealed, StepOutcome,
+    Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{RUN, ended, outpost, program, request, tell, window};
 use verbatim_model::peer::window::WindowFacts;
@@ -40,7 +39,7 @@ use verbatim_reader_rules_rewrite::rig::{
 pub use verbatim_reader_rules_rewrite::rig::{Did, Given};
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, OutpostAsks};
 use verbatim_reader_rules_rewrite::run::{FollowedElement, Opened};
-use verbatim_reader_rules_rewrite::worker::{Job, Look, OpenedFollow, Outcome, OutpostJob};
+use verbatim_reader_rules_rewrite::worker::{Job, OpenedFollow, Outcome, OutpostJob};
 
 /// The reading worker, and the first to replace it.
 pub const READING: u64 = 0;
@@ -83,31 +82,6 @@ pub fn read(subject: impl Into<Subject>) -> Op {
         subject: subject.into(),
         set: Vec::new(),
     }))
-}
-
-/// A wait for a caret key's effect on `subject`, from the selection `from`
-/// held, which compares its word when `word` is given: every 10 ms, for
-/// 100 ms, brought forward by the events of its node.
-pub fn wait(subject: Subject, from: Id, word: Option<&str>) -> Op {
-    Op::WaitForCaret(BatchStep::boxed(wait_step(subject, from, word)))
-}
-
-/// The step of [`wait`].
-pub fn wait_step(subject: Subject, from: Id, word: Option<&str>) -> WaitForCaret {
-    let wait = CaretWait {
-        from: reference(from),
-        line: "one two\r".to_owned(),
-        offset: 0,
-        word: word.map(str::to_owned),
-        effect: EffectTest {
-            unit: word.is_some(),
-            line: false,
-        },
-        poll_us: 10_000,
-        bound_us: 100_000,
-        events: true,
-    };
-    WaitForCaret { subject, wait }
 }
 
 /// What a worker answers for one step: its outcome, the objects it keeps
@@ -195,15 +169,6 @@ pub const fn failed(why: verbatim_model::peer::Failure) -> Step {
         outcome: StepOutcome::Failed(why),
         kept: Vec::new(),
         holds: false,
-    }
-}
-
-/// A caret wait's end.
-pub fn waited(waited: Waited) -> Step {
-    Step {
-        holds: waited == Waited::Effect,
-        outcome: StepOutcome::Done(Done::WaitForCaret(waited)),
-        kept: Vec::new(),
     }
 }
 
@@ -357,10 +322,11 @@ impl Served {
             owed: Vec::new(),
             asks: 0,
         };
-        served.input(Input::Due);
+        let started = stepping(|| served.outpost.start());
+        served.take(started);
         assert_eq!(served.did(), [Did::Started(READING)]);
         let assign = ToUnassignedOutpost::Assign(Assignment { program: RUN });
-        let effects = stepping(|| served.outpost.unassigned(&assign, Time(now), hold_nothing));
+        let effects = stepping(|| served.outpost.unassigned(&assign, hold_nothing));
         served.take(effects.expect("it takes its program"));
         assert_eq!(served.did(), []);
         served
@@ -382,12 +348,12 @@ impl Served {
 
     /// Writes the outpost a message of Core's, which it takes.
     pub fn core(&mut self, message: ToAssignedOutpost) {
-        let effects = stepping(|| self.outpost.assigned(message, Time(self.now)));
+        let effects = stepping(|| self.outpost.assigned(message));
         self.take(effects.expect("an assigned outpost takes it"));
     }
 
     pub fn input(&mut self, input: Input<Element>) {
-        let effects = stepping(|| self.outpost.step(input, Time(self.now)));
+        let effects = stepping(|| self.outpost.step(input));
         self.take(effects);
     }
 
@@ -468,22 +434,6 @@ impl Served {
     pub fn steps(&mut self, number: u64, steps: Vec<Step>) {
         let taken = self.job();
         self.ran(taken, number, steps);
-    }
-
-    /// Takes the next job, a look for request `number`'s key, which must
-    /// look as `look` says, and answers it: no step when the key has shown
-    /// no effect, or the wait's end and the steps after it.
-    #[track_caller]
-    pub fn look(&mut self, number: u64, look: Look, steps: Vec<Step>) {
-        let Taken { worker, job, .. } = self.job();
-        let Job::Own(OutpostJob::Look(mut run, given)) = job else {
-            panic!("not a look: {job:?}");
-        };
-        assert_eq!((run.number, given), (request(number), look));
-        for step in steps {
-            run.answer_kept(step.outcome, &step.kept, step.holds);
-        }
-        self.complete(worker, Outcome::Ran(run));
     }
 
     /// Takes the next job, the opening of follow `number`, and answers it:

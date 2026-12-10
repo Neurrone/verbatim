@@ -5,7 +5,7 @@ use crate::commands::Pressed;
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Missing, StepOutcome, StepRefusal};
-use verbatim_model::peer::{AbortedBy, Outcome, StepFailed, Unanswered};
+use verbatim_model::peer::{Outcome, StepFailed, Unanswered};
 
 use super::TIMED_OUT;
 
@@ -187,7 +187,7 @@ const UNANSWERED: [(Fails, End, Said); 14] = [
 
 /// The other ways a caret watch does, while it is out.
 const WATCH_ENDS: [(KeyEffect, End, Said); 1] = [(
-    KeyEffect::Ended(AbortedBy::Command),
+    KeyEffect::Withdrawn,
     |rig| unheld(rig, says("command")),
     &["say command", "cancel 40 Withdrawn", "say next"],
 )];
@@ -196,7 +196,7 @@ const WATCH_ENDS: [(KeyEffect, End, Said); 1] = [(
 /// released by the ending.
 const NEVER_ASKED: [(KeyEffect, End, Said); 3] = [
     (
-        KeyEffect::Ended(AbortedBy::Command),
+        KeyEffect::Withdrawn,
         |rig| unheld(rig, says("command")).and(rig.answer(APP, caret_read())),
         &["keys held 1", "say command", "say next"],
     ),
@@ -294,7 +294,7 @@ fn logged(group: usize, place: usize) -> (&'static [&'static str], &'static [&'s
         (0 | 1, 6) => (&["malformed 6 Some(Kind)"], &[]),
         (0 | 1, 11) => (&["malformed 6 Some(StepCount)"], &[]),
         (0 | 1, 12) => (READER_ENDED, EXITED),
-        (2 | 3, 0) => (&["aborted 12 by Command"], &[]),
+        (2 | 3, 0) => (&["aborted 12"], &[]),
         _ => (&[], &[]),
     }
 }
@@ -447,7 +447,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             let mut took = rig.answer(APP, caret_read());
             let mut did = match (key, command, focus) {
                 (Key::Held, false, false) => vec!["keys held 1", "ask 40 Caret"],
-                (Key::Held, true, _) => vec!["keys held 1", "say Ended(Command)"],
+                (Key::Held, true, _) => vec!["keys held 1", "say Withdrawn"],
                 // A focus waits for the pass's answer (Dickson, 2026-12-09).
                 (Key::Held, false, true) => vec!["keys held 1", "ask 40 Caret", "say Ok(())"],
                 (Key::Late | Key::NeverHeld, ..) => vec!["say KeySent"],
@@ -470,7 +470,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             // before the queued focus job; that job gives up on the gone
             // element.
             let aborted = match (key, command, focus) {
-                (Key::Held, true, _) => Some("aborted 11 by Command"),
+                (Key::Held, true, _) => Some("aborted 11"),
                 _ => None,
             };
             let gave_up =

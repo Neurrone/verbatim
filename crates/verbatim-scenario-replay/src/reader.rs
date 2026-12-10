@@ -55,8 +55,8 @@ pub(crate) enum OutpostGiven {
     Assigned(ToAssignedOutpost),
     /// What its own threads gave back.
     Back(Back<FromOutpost>),
-    /// What was due is.
-    Due,
+    /// Its start, before any input.
+    Start,
 }
 
 /// The listener: its root with its bench, and the kinds of event it hears.
@@ -176,37 +176,31 @@ impl Outposting {
         }
     }
 
-    /// When it is next to be given `Due`.
-    pub(crate) fn next_due(&self) -> Option<Time> {
-        self.root.next_due()
-    }
-
     /// Steps its root, whose effects its bench takes.
     ///
     /// # Errors
     ///
     /// When it was sent a message its state does not take.
-    pub(crate) fn step(&mut self, given: OutpostGiven, now: SimTime) -> Result<(), Stopped> {
-        let at = Time(now.0);
+    pub(crate) fn step(&mut self, given: OutpostGiven) -> Result<(), Stopped> {
         let root = &mut self.root;
         let effects = match given {
             OutpostGiven::Unassigned(message) => {
-                let taken = stepping(|| root.unassigned(&message, at, outpost::hold_nothing));
+                let taken = stepping(|| root.unassigned(&message, outpost::hold_nothing));
                 taken.map_err(|refused| match refused {
                     outpost::Refused::Untaken(untaken) => untaken,
                     outpost::Refused::Unheld(never) => match never {},
                 })
             }
-            OutpostGiven::Assigned(message) => stepping(|| root.assigned(message, at)),
+            OutpostGiven::Assigned(message) => stepping(|| root.assigned(message)),
             OutpostGiven::Back(Back::Completed(worker, outcome, figures)) => {
                 let input = outpost::Input::Completed(worker, outcome, figures);
-                Ok(stepping(|| root.step(input, at)))
+                Ok(stepping(|| root.step(input)))
             }
             OutpostGiven::Back(Back::Answered(registered)) => {
                 let input = outpost::Input::Registered(registered);
-                Ok(stepping(|| root.step(input, at)))
+                Ok(stepping(|| root.step(input)))
             }
-            OutpostGiven::Due => Ok(stepping(|| root.step(outpost::Input::Due, at))),
+            OutpostGiven::Start => Ok(stepping(|| root.start())),
         };
         self.bench
             .take(effects.map_err(|untaken| format!("an outpost {untaken:?}"))?);
@@ -216,7 +210,6 @@ impl Outposting {
     /// Gives its root a recorded event under each watch on the event's
     /// element itself.
     pub(crate) fn hear(&mut self, event: (usize, &Event), now: SimTime) {
-        let at = Time(now.0);
         let EventKind::Uia { sender, .. } = &event.1.kind else {
             return;
         };
@@ -230,7 +223,7 @@ impl Outposting {
             let of = (window, group);
             if let Some((window, heard)) = event::watched(&self.bench.server, now, of, event) {
                 let input = outpost::Input::Heard(watch, window, heard);
-                effects.extend(stepping(|| self.root.step(input, at)));
+                effects.extend(stepping(|| self.root.step(input)));
             }
         }
         self.bench.take(effects);

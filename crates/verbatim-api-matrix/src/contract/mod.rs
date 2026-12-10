@@ -303,6 +303,21 @@ pub fn check(
     app: &MockApp,
     steps: impl FnOnce(&dyn Fn() -> Subject) -> Vec<Op>,
 ) -> Vec<StepOutcome> {
+    check_after(app, |_| Vec::new(), |node, _| steps(node))
+}
+
+/// As [`check`], the steps of `then` given what an earlier batch, `first`,
+/// run by calls and kept until the end, answered: a caret pass's
+/// comparison with the selection a caret read held before the key.
+///
+/// # Panics
+///
+/// As [`check`].
+pub fn check_after(
+    app: &MockApp,
+    first: impl FnOnce(&dyn Fn() -> Subject) -> Vec<Op>,
+    then: impl FnOnce(&dyn Fn() -> Subject, &[StepOutcome]) -> Vec<Op>,
+) -> Vec<StepOutcome> {
     let mut reader = Reader::new();
     let (reach_steps, _) = reach(app, Child::Notes);
     let mut kept = reader.keep(reach_steps);
@@ -313,8 +328,15 @@ pub fn check(
         },
         other => panic!("the text field was not reached: {other:?}"),
     };
+    let subject = || Subject::Node(node.clone());
+    let first = first(&subject);
+    let mut before = if first.is_empty() {
+        Vec::new()
+    } else {
+        reader.keep(first)
+    };
     *reader.seen.lock().unwrap_or_else(PoisonError::into_inner) = Seen::default();
-    let steps = steps(&|| Subject::Node(node.clone()));
+    let steps = then(&subject, &before);
     let count = steps.len();
     let (mut outcomes, executed) = reader.keep_counted(steps);
     let seen = std::mem::take(&mut *reader.seen.lock().unwrap_or_else(PoisonError::into_inner));
@@ -356,6 +378,6 @@ pub fn check(
         );
     }
     assert_eq!(outcomes.len(), count, "an outcome per step");
-    reader.release(&mut [&mut kept, &mut outcomes]);
+    reader.release(&mut [&mut kept, &mut before, &mut outcomes]);
     outcomes
 }

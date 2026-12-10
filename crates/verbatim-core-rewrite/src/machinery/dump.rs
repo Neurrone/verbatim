@@ -282,7 +282,7 @@ impl Shared {
         };
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let posed = Posed::new(walk, about.window, number, drops, |_by| None, deliver);
+        let posed = Posed::new(walk, about.window, number, drops, || None, deliver);
         let due = after(self.core.now, HANDLING_DEADLINE);
         self.ask(
             (about.reader, Traced::OutOfTurn),

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::batch::{Batch, Condition, Op, PointOf, StepOutcome, StepPlace};
+use verbatim_model::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_model::peer::{Failure, Id, NamesIds, RequestNumber, Time};
 use verbatim_model::request::FollowGroup;
 
@@ -147,16 +147,6 @@ impl Run {
     pub(crate) fn holds(&self, on: StepPlace) -> Option<bool> {
         let (outcome, found) = self.answered.get(usize::from(on.0))?;
         holds(outcome, found.holds)
-    }
-
-    /// The outcome `when`, the condition of a step a root answers, gives it
-    /// without a run: skipped when it does not hold. Such a step has no
-    /// text, so its condition tests an earlier step alone.
-    #[must_use]
-    pub fn unless(&self, when: Option<&Condition>) -> Option<StepOutcome> {
-        let when = when?;
-        let runs = lets_run(self.holds(when.test.on), when.negated);
-        (!runs).then_some(StepOutcome::Skipped)
     }
 
     /// The place of its next step.

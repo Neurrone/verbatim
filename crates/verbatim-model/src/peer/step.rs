@@ -21,7 +21,6 @@ use crate::request::Probe;
 pub use super::batch::{
     Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
     MoveBySentence, ReadColours, ReadRange, ReadText, Select, TakeFocus, Test, Visible,
-    WaitForCaret,
 };
 
 /// Keeps [`Step`] and [`Asks`](super::plan::Asks) to the types declared here.
@@ -99,47 +98,6 @@ impl<S: Step> Step for If<S> {
 
     fn skipped() -> Option<Option<S::Answer>> {
         Some(None)
-    }
-}
-
-/// The watch that an [`AfterKey`](super::plan::AfterKey) begins with.
-#[derive(Debug)]
-pub struct CaretWatch(pub(super) WaitForCaret);
-
-impl sealed::Sealed for CaretWatch {}
-
-impl Step for CaretWatch {
-    type Answer = batch::Waited;
-    type Condition = <WaitForCaret as Conditioned>::Condition;
-
-    fn op(self, when: Option<Self::Condition>) -> Op {
-        BatchStep { step: self.0, when }.into()
-    }
-
-    fn parse(done: Done) -> Result<batch::Waited, Malformed> {
-        match done {
-            Done::WaitForCaret(waited) => Ok(waited),
-            Done::Read(_)
-            | Done::Test(_)
-            | Done::Related(_)
-            | Done::Ancestors(_)
-            | Done::Descendants(_)
-            | Done::IsOneOf(_)
-            | Done::Activate(_)
-            | Done::TakeFocus(())
-            | Done::Caret(_)
-            | Done::ReadText(_)
-            | Done::ReadRange(_)
-            | Done::CompareSelection(_)
-            | Done::Select(_)
-            | Done::Locate(_)
-            | Done::MoveBySentence(_)
-            | Done::Visible(_)
-            | Done::Move(_)
-            | Done::FindText(_)
-            | Done::ReadColours(_)
-            | Done::ComparePoints(_) => Err(Malformed::Kind),
-        }
     }
 }
 
@@ -261,7 +219,6 @@ impl<S: PropertySet> Step for ReadNode<S> {
             | Done::Select(_)
             | Done::Locate(_)
             | Done::MoveBySentence(_)
-            | Done::WaitForCaret(_)
             | Done::Visible(_)
             | Done::Move(_)
             | Done::FindText(_)

@@ -13,10 +13,10 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, Ask, Assignment, Cancel, CancelReason, Counted, Follow, Handled, HeldView, Id,
-    ListenerAsk, ListenerResult, NamesIds, NodeWindow, Object, OutpostAsk, OutpostResult,
-    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, SeenRef, Tell, Time, ToAssignedOutpost,
-    ToListener, ToUnassignedOutpost, Unanswered,
+    Ask, Assignment, Cancel, CancelReason, Counted, Follow, Handled, HeldView, Id, ListenerAsk,
+    ListenerResult, NamesIds, NodeWindow, Object, OutpostAsk, OutpostResult, PeerGeneration,
+    ProcessKey, ProcessRun, RequestNumber, SeenRef, Tell, Time, ToAssignedOutpost, ToListener,
+    ToUnassignedOutpost, Unanswered,
 };
 
 use super::harness::Answer;
@@ -440,14 +440,14 @@ impl Pair {
     }
 
     /// A job's `asking` as the pair takes it; given back for one the pair
-    /// does not take, which is answered `Refused` unsent: steps or a follow
-    /// of an object kept by a reader that does not take them.
+    /// does not take, which is answered `Refused` unsent: a follow of an
+    /// object the listener keeps, or anything asked of an unassigned
+    /// outpost.
     pub(super) fn ask(self, asking: Asking) -> Result<Paired, Asking> {
         Ok(match (self, asking) {
-            (Self::Listener, Asking::Steps(batch)) => match ListenerBatch::try_from(batch) {
-                Ok(batch) => Paired::Listener(ListenerAsk::Steps(batch)),
-                Err(alone) => return Err(Asking::Steps(alone.0)),
-            },
+            (Self::Listener, Asking::Steps(batch)) => {
+                Paired::Listener(ListenerAsk::Steps(ListenerBatch::from(batch)))
+            }
             (Self::Assigned, Asking::Steps(batch)) => Paired::Assigned(OutpostAsk::Steps(batch)),
             (Self::Assigned, Asking::Follow(follow)) => {
                 Paired::Assigned(OutpostAsk::Follow(follow))
@@ -652,8 +652,8 @@ pub(crate) enum Halt {
     /// Its peer ended it with no answer: a follow, as what it follows is
     /// gone, or a request whose work failed.
     Ended,
-    /// A waiting command or focus ended its caret watch.
-    Aborted(AbortedBy),
+    /// A command that joined withdrew its caret pass's ask.
+    Withdrawn,
 }
 
 impl From<Unanswered> for Halt {
@@ -700,15 +700,15 @@ pub(crate) struct Posed<T> {
 
 impl<T> Posed<Deliver<T>> {
     /// The request `number` that asks `asked` about a thing in `window`, whose
-    /// outcome `deliver` hands on. A caret watch's ending by a waiting job is
-    /// what `aborted` gives; for any other request, which none ends so, it
-    /// breaks the protocol.
+    /// outcome `deliver` hands on. A caret pass's withdrawal by a command is
+    /// what `withdrawn` gives; for any other request, which none withdraws
+    /// so, it breaks the protocol.
     pub(super) fn new<A: 'static, F: From<Unanswered> + 'static>(
         asked: Prepared<A, F>,
         window: Option<NodeWindow>,
         number: RequestNumber,
         notices: Sender<Notice>,
-        aborted: fn(AbortedBy) -> Option<F>,
+        withdrawn: fn() -> Option<F>,
         deliver: impl FnOnce(Result<A, F>) -> T + Send + 'static,
     ) -> Self {
         let (mut asked, parse) = asked.into_batch();
@@ -731,7 +731,7 @@ impl<T> Posed<Deliver<T>> {
                 // A request whose work failed in its reader is answered as
                 // its reader's end is (Claude, 2026-12-08).
                 Err(Halt::Ended) => Err(Unanswered::ReaderEnded.into()),
-                Err(Halt::Aborted(by)) => aborted(by).map_or_else(|| broke(Malformed::Kind), Err),
+                Err(Halt::Withdrawn) => withdrawn().map_or_else(|| broke(Malformed::Kind), Err),
                 Err(Halt::Refused) => broke(Malformed::Kind),
             };
             Delivered {

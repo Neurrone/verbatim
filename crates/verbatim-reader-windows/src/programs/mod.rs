@@ -338,7 +338,6 @@ fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
         | Op::CompareSelection(_)
         | Op::Locate(_)
         | Op::MoveBySentence(_)
-        | Op::WaitForCaret(_)
         | Op::FindText(_)
         | Op::ReadColours(_) => return None,
     };

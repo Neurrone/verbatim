@@ -4,15 +4,14 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
 use verbatim_model::peer::{Follow, Id, NamesIds, RequestNumber};
 
 use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
-use crate::execute::{self, Segment, Unanswered, of_worker};
+use crate::execute::{self, Segment, Unanswered};
 use crate::platform::{Abandoned, Opens, Platform, UnopenedElement};
 use crate::role::Role;
-use crate::run::{Found, Opened, Run};
+use crate::run::{Opened, Run};
 
 /// A job of a reader whose role is `M`.
 #[derive(Debug)]
@@ -28,9 +27,6 @@ pub enum Job<E: Debug, M: Role<E>> {
 /// The jobs only an outpost gives.
 #[derive(Debug)]
 pub enum OutpostJob {
-    /// Look for a key's effect, which the batch's next step waits for, and
-    /// run the steps after it once it shows.
-    Look(Run, Look),
     /// Find what a follow registers on, which the registration thread
     /// registers ([`crate::registration`]).
     Open(Opening),
@@ -66,15 +62,6 @@ impl Opening {
     pub fn ids(&self) -> &[Id] {
         &self.ids
     }
-}
-
-/// How a check for a key's effect looks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Look {
-    /// Whether the word at the caret is compared.
-    pub word: bool,
-    /// Whether this is the last check.
-    pub last: bool,
 }
 
 /// What a job of a reader whose role is `M` gave.
@@ -189,35 +176,6 @@ impl<P: Platform> Worker<P> {
         outcome
     }
 
-    /// Looks for a key's effect, and runs the steps after it once it shows.
-    pub(crate) fn look<M: Role<P::Element>>(
-        &mut self,
-        mut run: Run,
-        look: Look,
-        names: &Names<P::Element>,
-    ) -> Outcome<P::Element, M> {
-        let segment = Segment {
-            run: &mut run,
-            arena: &mut self.arena,
-            names,
-        };
-        match segment.look(&mut self.platform, look) {
-            Ok(Some(waited)) => {
-                let found = Found {
-                    holds: matches!(
-                        waited,
-                        StepOutcome::Done(Done::WaitForCaret(Waited::Effect))
-                    ),
-                    ..Found::default()
-                };
-                run.answer_with(waited, found);
-                self.steps(run, names)
-            }
-            Ok(None) => Outcome::Ran(run),
-            Err(Abandoned) => Outcome::Abandoned(run),
-        }
-    }
-
     /// Finds what a follow registers on.
     pub(crate) fn open(
         &mut self,
@@ -236,7 +194,7 @@ impl<P: Platform> Worker<P> {
         mut run: Run,
         names: &Names<P::Element>,
     ) -> Outcome<P::Element, M> {
-        if run.next().is_some_and(of_worker) {
+        if run.next().is_some() {
             let arena = &mut self.arena;
             let segment = Segment {
                 run: &mut run,

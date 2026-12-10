@@ -145,7 +145,6 @@ impl<E: Debug> Role<E> for FromOutpost {
 
     fn request(job: &Self::Job) -> Option<RequestNumber> {
         Some(match job {
-            OutpostJob::Look(run, _) => run.number,
             OutpostJob::Open(opening) => opening.number,
         })
     }
@@ -155,14 +154,12 @@ impl<E: Debug> Role<E> for FromOutpost {
         E: Clone,
     {
         match job {
-            OutpostJob::Look(run, _) => ids.lent(run.ids()),
             OutpostJob::Open(opening) => ids.lent(opening.ids()),
         }
     }
 
     fn taken_back(job: Self::Job) -> Option<Run> {
         match job {
-            OutpostJob::Look(run, _) => Some(run),
             // A follow's opening holds nothing yet.
             OutpostJob::Open(_) => None,
         }
@@ -177,7 +174,6 @@ impl<E: Debug> Role<E> for FromOutpost {
         E: Clone,
     {
         match job {
-            OutpostJob::Look(run, look) => worker.look(run, look, names),
             OutpostJob::Open(opening) => Outcome::Own(worker.open(&opening, names)),
         }
     }

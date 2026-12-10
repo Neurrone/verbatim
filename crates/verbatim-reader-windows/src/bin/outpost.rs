@@ -78,13 +78,17 @@ impl OutpostRoot {
 impl Root for OutpostRoot {
     type Sent = FromOutpost;
 
+    fn start(&mut self) -> Vec<Effect<Element, FromOutpost>> {
+        self.outpost.start()
+    }
+
     /// Decodes a frame by whether the outpost has its program: before it
     /// only `Ping`, `Handled` and `Assign` decode, after it only requests,
     /// cancels and held views.
     fn message(
         &mut self,
         parts: Parts<'_>,
-        now: Time,
+        _: Time,
         _: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromOutpost>>, Stop> {
         let untaken = |Untaken(stage)| {
@@ -95,7 +99,7 @@ impl Root for OutpostRoot {
         match self.outpost.stage() {
             Stage::Unassigned => {
                 let message = decode::<ToUnassignedOutpost>(parts)?;
-                let taken = self.outpost.unassigned(&message, now, Self::hold);
+                let taken = self.outpost.unassigned(&message, Self::hold);
                 taken.map_err(|refused| match refused {
                     Refused::Untaken(refused) => untaken(refused),
                     Refused::Unheld(stop) => stop,
@@ -103,7 +107,7 @@ impl Root for OutpostRoot {
             }
             Stage::Assigned => {
                 let message = decode::<ToAssignedOutpost>(parts)?;
-                self.outpost.assigned(message, now).map_err(untaken)
+                self.outpost.assigned(message).map_err(untaken)
             }
         }
     }
@@ -111,10 +115,14 @@ impl Root for OutpostRoot {
     fn step(
         &mut self,
         input: ShellInput<FromOutpost>,
-        now: Time,
+        _: Time,
         _: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromOutpost>>, ReaderEnd> {
         let input = match input {
+            // It asks for no due (`next_due`), as no caret watch waits in an
+            // outpost (`docs/design/live-focus.md`, step 6), so a due is the
+            // shell's defect.
+            ShellInput::Due => return Err(ReaderEnd::Defect),
             ShellInput::Completed(worker, outcome, figures) => {
                 Input::Completed(worker, outcome, figures)
             }
@@ -124,13 +132,12 @@ impl Root for OutpostRoot {
                 window,
                 heard,
             }) => Input::Heard(number, window, heard),
-            ShellInput::Due => Input::Due,
         };
-        Ok(self.outpost.step(input, now))
+        Ok(self.outpost.step(input))
     }
 
     fn next_due(&self) -> Option<Time> {
-        self.outpost.next_due()
+        None
     }
 }
 

@@ -12,8 +12,8 @@ use verbatim_model::peer::batch::{
     Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
-    AbortedBy, Checked, Id, IdRef, Keeper, NoPlace, NotRead, Outcome, Plan, RequestNumber,
-    ToAssignedOutpost, Unanswered, WINDOW, fixtures, step,
+    Checked, Id, IdRef, Keeper, NoPlace, NotRead, Outcome, Plan, RequestNumber, ToAssignedOutpost,
+    Unanswered, WINDOW, fixtures, step,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
@@ -265,12 +265,9 @@ fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
 fn a_command_alone_ends_a_caret_pass() {
     type Arrives = fn(&mut Rig) -> Did;
     // What each pass logs, in order.
-    let mut each_logged = [&["aborted 11 by Command"] as &[&str], &[], &[]].into_iter();
+    let mut each_logged = [&["aborted 11"] as &[&str], &[], &[]].into_iter();
     let arrivals: [(Arrives, _); 3] = [
-        (
-            |rig| unheld(rig, says("later")),
-            Some(("Command", "say later")),
-        ),
+        (|rig| unheld(rig, says("later")), Some("say later")),
         // A focus waits for the next pass, which sees it
         // (`editableText.py` 97).
         (|rig| rig.tell(EventKind::UiaFocus, 1), None),
@@ -285,10 +282,7 @@ fn a_command_alone_ends_a_caret_pass() {
         assert_eq!(rig.answer(APP, caret_read()), did);
         let took = arrives(&mut rig);
         match by {
-            Some((by, then)) => {
-                let ended = format!("say Ended({by})");
-                assert_eq!(took, [ended.as_str(), then, "cancel 40 Withdrawn"]);
-            }
+            Some(then) => assert_eq!(took, ["say Withdrawn", then, "cancel 40 Withdrawn"]),
             None => assert_eq!(took, [""; 0]),
         }
         assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
@@ -320,9 +314,9 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
 fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     let mut rig = reading(watches);
     unheld(&mut rig, says("later")).nothing();
-    let did = ["keys held 1", "say Ended(Command)", "say later"];
+    let did = ["keys held 1", "say Withdrawn", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    let aborted = Decision::Aborted(fixtures::request(11), AbortedBy::Command);
+    let aborted = Decision::Aborted(fixtures::request(11));
     assert_eq!(rig.decided(), super::lines(&[aborted]));
 }
 
@@ -341,11 +335,7 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
     );
     assert_eq!(
         unheld(&mut rig, says("later")),
-        [
-            "say Ended(Command)",
-            "work ReadClipboard",
-            "cancel 40 Withdrawn"
-        ]
+        ["say Withdrawn", "work ReadClipboard", "cancel 40 Withdrawn"]
     );
     let work = rig.work.expect("work began");
     assert_eq!(
@@ -353,7 +343,7 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
         ["ask 40 Activate"]
     );
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say later"]);
-    assert_eq!(rig.decided(), ["aborted 11 by Command"]);
+    assert_eq!(rig.decided(), ["aborted 11"]);
 }
 
 #[test]

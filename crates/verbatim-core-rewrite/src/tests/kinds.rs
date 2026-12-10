@@ -4,7 +4,7 @@ use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Payload;
-use verbatim_model::peer::{AbortedBy, PeerGeneration, Tell, Told, fixtures, step};
+use verbatim_model::peer::{PeerGeneration, Tell, Told, fixtures, step};
 use verbatim_model::property::{PropertyId, RuntimeId};
 
 use super::Did;
@@ -102,17 +102,17 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             let kind = &kinds(Teller::Listener(rig.generation(Peer::Listener)))[kind];
             // Only a command ends a caret pass's ask: a focus waits for the
             // next pass (Dickson, 2026-12-09).
-            let by = match kind {
-                Kind::Command => Some(AbortedBy::Command),
-                Kind::Focus | Kind::Event(..) | Kind::Other => None,
+            let withdraws = match kind {
+                Kind::Command => true,
+                Kind::Focus | Kind::Event(..) | Kind::Other => false,
             };
             let before = rig.reducer.dump();
             let arrived = arrives(&mut rig, kind);
             let after = rig.reducer.dump();
-            if let Some(by) = by.filter(|_| name == "caret watch") {
+            if withdraws && name == "caret watch" {
                 let ended = before.awaited().expect("it awaits the watch");
-                assert_eq!(rig.decided(), super::lines(&[Decision::Aborted(ended, by)]));
-                let did = ["say Ended(Command)", "say command", "cancel 40 Withdrawn"];
+                assert_eq!(rig.decided(), super::lines(&[Decision::Aborted(ended)]));
+                let did = ["say Withdrawn", "say command", "cancel 40 Withdrawn"];
                 assert_eq!(arrived, did, "{name}, {kind:?}");
                 assert!(rig.idle());
             } else {
@@ -152,13 +152,9 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
         rig.answer(APP, caret_read()),
         ["keys held 1", "ask 40 Caret Visible"]
     );
-    let did = [
-        "say Err(Ended(Command))",
-        "say command",
-        "cancel 40 Withdrawn",
-    ];
+    let did = ["say Err(Withdrawn)", "say command", "cancel 40 Withdrawn"];
     assert_eq!(unheld(&mut rig, says("command")), did);
-    assert_eq!(rig.decided(), ["aborted 9 by Command"]);
+    assert_eq!(rig.decided(), ["aborted 9"]);
 }
 
 /// As NVDA does, it names the command, whichever came first.
@@ -171,11 +167,11 @@ fn a_command_is_named_before_a_focus() {
     arrives(&mut rig, &Kind::Command).nothing();
     let did = [
         "keys held 1",
-        "say Ended(Command)",
+        "say Withdrawn",
         "ask Listener Read Ancestors",
     ];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    assert_eq!(rig.decided(), ["aborted 11 by Command"]);
+    assert_eq!(rig.decided(), ["aborted 11"]);
 }
 
 #[test]
@@ -197,11 +193,11 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
     let did = [
         "say Ok(None)",
         "keys held 1",
-        "say Ended(Command)",
+        "say Withdrawn",
         "say command",
     ];
     assert_eq!(rig.answer(APP, activated()), did);
-    assert_eq!(rig.decided(), ["aborted 10 by Command"]);
+    assert_eq!(rig.decided(), ["aborted 10"]);
 }
 
 #[test]

@@ -23,7 +23,10 @@ use crate::{
 };
 
 /// A wait for idleness, and where its answer arrives.
-fn await_idle(after: Option<u64>, within: Duration) -> (Input, Receiver<Answered<Idleness>>) {
+pub(super) fn await_idle(
+    after: Option<u64>,
+    within: Duration,
+) -> (Input, Receiver<Answered<Idleness>>) {
     let (answers, answered) = channel();
     let reply = Reply::new(move |answer| {
         let _ = answers.send(answer);
@@ -37,7 +40,7 @@ fn await_idle(after: Option<u64>, within: Duration) -> (Input, Receiver<Answered
 }
 
 /// The one answer given so far, which must be the only one.
-fn answered(answers: &Receiver<Answered<Idleness>>) -> Option<Answered<Idleness>> {
+pub(super) fn answered(answers: &Receiver<Answered<Idleness>>) -> Option<Answered<Idleness>> {
     let first = answers.try_recv().ok();
     assert!(answers.try_recv().is_err(), "answered once");
     first

@@ -1213,7 +1213,7 @@ fn decision(decision: &Decision) -> String {
         Decision::Untaken(of) => format!("untaken {}", number(*of)),
         Decision::Replaced(teller) => format!("replaced {teller:?}"),
         Decision::WatchEnded(of, end) => format!("watch {} ended {end:?}", number(*of)),
-        Decision::Aborted(of, by) => format!("aborted {} by {by:?}", number(*of)),
+        Decision::Aborted(of) => format!("aborted {}", number(*of)),
         Decision::Left(of) => format!("left {}", number(*of)),
         Decision::GaveUp(job, waited, why) => {
             let waited = if waited.is_some() {

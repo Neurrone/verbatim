@@ -8,14 +8,14 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    Batch, CaretWait, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed,
-    StepOutcome, StepPlace, Subject, Verdict, WindowOf,
+    Batch, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed, StepOutcome,
+    StepPlace, Subject, Verdict, WindowOf,
 };
 use super::failure::{Failure, NotRead, StepFailed, Unanswered};
 use super::ids::{IdRef, Token};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
-use super::step::{Ancestors, CaretWatch, Found, Heard, If, Line, Read, Step, WaitForCaret};
+use super::step::{Ancestors, Found, Heard, If, Line, Read, Step};
 use crate::request::MsaaIds;
 use crate::{Backend, WindowHandle};
 
@@ -135,78 +135,6 @@ impl Plan {
     }
 }
 
-/// A question about what the job's key does: a watch for the key's effect on
-/// the caret, and the reads that follow it. Only the call that sends the key
-/// takes one, and Core writes the watch's step at place 0, about the node it
-/// watches, so the question names no subject for it.
-#[derive(Debug)]
-pub struct AfterKey {
-    wait: CaretWait,
-    /// The steps behind the watch, with place 0 kept for it.
-    plan: Plan,
-}
-
-impl AfterKey {
-    /// The question that begins with a watch that waits as `wait` says.
-    #[must_use]
-    pub fn new(wait: CaretWait) -> (Self, Handle<CaretWatch>) {
-        let mut plan = Plan::new();
-        plan.parse.push((parse_boxed::<CaretWatch>, None));
-        let watch = Handle {
-            mark: Arc::clone(&plan.mark),
-            place: 0,
-            step: PhantomData,
-        };
-        (Self { wait, plan }, watch)
-    }
-
-    /// Adds `step` behind the watch, as [`Plan::add`] does.
-    pub fn add<S: Step>(&mut self, step: S) -> Handle<S> {
-        self.plan.add(step)
-    }
-
-    /// Adds `step` behind the watch, as [`Plan::add_if`] does.
-    pub fn add_if<S: Step>(&mut self, step: S, condition: S::Condition) -> Handle<If<S>> {
-        self.plan.add_if(step, condition)
-    }
-
-    /// How a later step names the step of `handle`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Plan::place`].
-    pub fn place<S>(&self, handle: &Handle<S>) -> Result<StepPlace, NoPlace> {
-        self.plan.place(handle)
-    }
-
-    /// What the step of `handle` answers, as a later step's subject.
-    ///
-    /// # Errors
-    ///
-    /// As [`Plan::place`].
-    pub fn result<S>(&self, handle: &Handle<S>) -> Result<Subject, NoPlace> {
-        self.plan.result(handle)
-    }
-
-    /// A point of what the step of `handle` answers.
-    ///
-    /// # Errors
-    ///
-    /// As [`Plan::place`].
-    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Result<Point, NoPlace> {
-        self.plan.point(handle, of)
-    }
-
-    /// The request, its watch about `subject`.
-    #[must_use]
-    pub fn prepare(self, subject: Subject) -> Prepared<Answers> {
-        let Self { wait, mut plan } = self;
-        let watch = CaretWatch(WaitForCaret { subject, wait }).op(None);
-        plan.steps.insert(0, watch);
-        plan.prepare()
-    }
-}
-
 /// Told when a job reads answers through another plan's handle, a defect of
 /// the job's.
 pub type Misread = Box<dyn Fn() + Send>;
@@ -315,7 +243,6 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
             | Op::Select(_)
             | Op::Locate(_)
             | Op::MoveBySentence(_)
-            | Op::WaitForCaret(_)
             | Op::Visible(_)
             | Op::Move(_)
             | Op::FindText(_)

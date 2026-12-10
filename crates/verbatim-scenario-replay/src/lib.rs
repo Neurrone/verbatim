@@ -95,7 +95,6 @@ enum Coming {
 enum Next {
     Coming,
     Wake,
-    Reader(PeerGeneration),
     Speech,
     Release,
     End,
@@ -276,7 +275,6 @@ impl Replay {
                     self.wake_at = None;
                     self.core(Input::Time);
                 }
-                Next::Reader(reader) => self.due(reader),
                 Next::Speech => {
                     let Some(reached) = self.speaker.reached(at) else {
                         self.stop("no mark or end was due");
@@ -358,9 +356,6 @@ impl Replay {
     /// What comes next, and when.
     fn next(&self) -> (SimTime, Next) {
         let coming = self.coming.first_key_value();
-        let outposts = self.outposts.iter();
-        let outposts = outposts.map(|(id, reader)| (reader.next_due(), *id));
-        let reader = outposts.filter_map(|(due, id)| Some((due?, id))).min();
         let release = self.server.borrow_mut().next_due(self.now);
         // While it has more to release, it goes on.
         let last = match release {
@@ -373,10 +368,6 @@ impl Replay {
         let next = [
             (coming.map(|((at, _), _)| *at), Next::Coming),
             (self.wake_at.map(|Time(at)| SimTime(at)), Next::Wake),
-            (
-                reader.map(|(Time(at), _)| SimTime(at)),
-                reader.map_or(Next::End, |(_, id)| Next::Reader(id)),
-            ),
             (self.speaker.next_due(), Next::Speech),
         ];
         let next = next.into_iter();
@@ -475,12 +466,6 @@ impl Replay {
         }
     }
 
-    /// Steps the outpost whose due it is: a listener has none, as it tells
-    /// a foreground's events at once.
-    fn due(&mut self, id: PeerGeneration) {
-        self.outpost(id, OutpostGiven::Due);
-    }
-
     /// Steps the listener, and does what it asks for.
     fn listener(&mut self, id: PeerGeneration, given: ListenerGiven) {
         let Some(listener) = self.listeners.get_mut(&id) else {
@@ -501,7 +486,7 @@ impl Replay {
                 "{id:?}, no running outpost, was given {given:?}"
             ));
         };
-        if let Err(stopped) = outpost.step(given, self.now) {
+        if let Err(stopped) = outpost.step(given) {
             self.stop(stopped);
         }
         self.work_outpost(id);
@@ -781,7 +766,7 @@ impl Replay {
             ChildKind::Outpost => {
                 let outpost = Outposting::new(&self.server);
                 self.outposts.insert(generation, outpost);
-                self.outpost(generation, OutpostGiven::Due);
+                self.outpost(generation, OutpostGiven::Start);
             }
         }
         let launched = Input::Launched(ticket.launched(stray), Pid(pid));

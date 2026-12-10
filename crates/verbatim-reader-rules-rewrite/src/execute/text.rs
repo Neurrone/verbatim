@@ -281,7 +281,6 @@ impl<P: Platform> Segment<'_, P> {
             | Op::CompareSelection(_)
             | Op::Locate(_)
             | Op::MoveBySentence(_)
-            | Op::WaitForCaret(_)
             | Op::FindText(_)
             | Op::ReadColours(_) => return Err(UNSUPPORTED),
         })

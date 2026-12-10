@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::peer::plan::Prepared;
-use verbatim_model::peer::{AbortedBy, Answers, CancelReason, RequestNumber, Time, Unanswered};
+use verbatim_model::peer::{Answers, CancelReason, RequestNumber, Time, Unanswered};
 
 use super::{Decision, Defect, Effect, PlanFault, Reducer, Shared, Traced};
 use crate::features::Job;
@@ -33,10 +33,9 @@ use crate::machinery::work::{ShellWork, WorkDone};
 #[cfg(feature = "sim")]
 const MOST_CALLS: u32 = 10_000;
 
-/// What a question waits as, by its number, and what an abort of it answers;
-/// `None` for a question no abort ends.
-pub(in crate::machinery) type WaitsFor<F> =
-    (fn(RequestNumber, Time) -> Waits, fn(AbortedBy) -> Option<F>);
+/// What a question waits as, by its number, and what its withdrawal by a
+/// command answers; `None` for a question no command withdraws.
+pub(in crate::machinery) type WaitsFor<F> = (fn(RequestNumber, Time) -> Waits, fn() -> Option<F>);
 
 /// What the reducer does next.
 enum Next {
@@ -304,7 +303,7 @@ impl Shared {
         let question = question.map_failure::<KeyEffect>();
         let waits: WaitsFor<KeyEffect> = (
             |number, began| Waits::CaretPass { number, began },
-            |by| Some(KeyEffect::Ended(by)),
+            || Some(KeyEffect::Withdrawn),
         );
         self.ask_front(turn, at, about, question, answer, waits);
     }
@@ -334,13 +333,13 @@ impl Shared {
     }
 
     /// Asks for the job of `turn`, unless its chain's due time has passed
-    /// or something that ends its caret watch waits already.
+    /// or it is a caret pass's and a command waits already.
     fn ask_at(&mut self, turn: &SharedTurn, reader: Reader, posed: Posed<Deliver<()>>, due: Time) {
-        let ends = self.ends_watch(&turn.borrow().run.waits);
+        let ends = self.withdraws(&turn.borrow().run.waits);
         let trace = turn.borrow().cause.trace();
-        let why = if let Some((number, by)) = ends {
-            self.log_of(trace, Decision::Aborted(number, by));
-            Halt::Aborted(by)
+        let why = if let Some(number) = ends {
+            self.log_of(trace, Decision::Aborted(number));
+            Halt::Withdrawn
         } else if due <= self.core.now {
             Unanswered::NotResponding.into()
         } else {
@@ -360,28 +359,31 @@ impl Shared {
         }
     }
 
-    /// The caret watch a job whose wait is `waits` waits for, with what
-    /// ends it.
-    fn ends_watch(&self, waits: &Waits) -> Option<(RequestNumber, AbortedBy)> {
+    /// The caret pass's ask a job whose wait is `waits` waits for, when a
+    /// command waits to withdraw it: only a command ends a pass's ask at
+    /// once (Dickson, 2026-12-09); a focus or a desktop switch is seen at
+    /// the next pass, as NVDA's caret wait sees it (`editableText.py` 94 to
+    /// 98).
+    fn withdraws(&self, waits: &Waits) -> Option<RequestNumber> {
         let Waits::CaretPass { number, .. } = *waits else {
             return None;
         };
-        Some((number, self.core.queue.ends_watch()?))
+        self.core.queue.command_waits().then_some(number)
     }
 
-    /// Ends the front entry's caret watch if something that waits ends it;
+    /// Withdraws the front entry's caret pass's ask if a command waits;
     /// whether it did. It runs between polls.
     fn aborted(&mut self) -> bool {
         let front = self.core.queue.front();
         let ends = front.and_then(|front| {
             let turn = front.turn.borrow();
-            Some((self.ends_watch(&turn.run.waits)?, turn.cause.trace()))
+            Some((self.withdraws(&turn.run.waits)?, turn.cause.trace()))
         });
-        let Some(((number, by), trace)) = ends else {
+        let Some((number, trace)) = ends else {
             return false;
         };
-        self.log_of(trace, Decision::Aborted(number, by));
-        self.withdraw(number, CancelReason::Withdrawn, Halt::Aborted(by));
+        self.log_of(trace, Decision::Aborted(number));
+        self.withdraw(number, CancelReason::Withdrawn, Halt::Withdrawn);
         true
     }
 

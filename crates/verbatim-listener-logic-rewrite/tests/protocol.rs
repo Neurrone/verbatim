@@ -309,7 +309,7 @@ impl Listening {
 
     fn steps(&mut self, number: u64, steps: Vec<Op>) {
         let batch = Batch::new(steps).expect("a batch");
-        let batch = ListenerBatch::try_from(batch).expect("a listener's batch");
+        let batch = ListenerBatch::from(batch);
         self.ask(number, ListenerAsk::Steps(batch));
     }
 

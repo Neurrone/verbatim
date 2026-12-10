@@ -23,14 +23,11 @@ use super::calls_tests::{
 use crate::arena::Names;
 use crate::platform::{CallError, Value, WindowFacts};
 
-use crate::run::Run;
 use crate::scripted::{Named, Scripted, logged};
-use crate::worker::{Job, Look, Opening, Outcome};
-use verbatim_model::batch::EffectTest;
+use crate::worker::{Job, Opening, Outcome};
 use verbatim_model::peer::batch::{
-    Batch, CaretWait, Descendants, View, WaitForCaret, Walk as DescendantWalk,
+    ComparePoints, Descendants, SelectionEdge, View, Walk as DescendantWalk,
 };
-use verbatim_model::peer::fixtures::request;
 
 use verbatim_model::peer::{AppFailure, FailureCode, FromOutpost};
 
@@ -1764,12 +1761,12 @@ fn a_step_is_skipped_for_its_condition_alone() {
     assert_eq!(outcomes, expected);
 }
 
-/// A watch for a key's effect that finds no caret goes on looking, as the
-/// text may have one at the next look, and ends at its bound with no
-/// effect (`nvda/source/editableText.py` 121 to 152, whose wait reads the
-/// caret again until its timeout).
+/// A caret pass compares a point with the selection a caret step held
+/// before the key, by either of its ends, as NVDA's `_hasCaretMoved`
+/// compares the caret's bookmark (`nvda/source/editableText.py` 127 to
+/// 137); a baseline the outpost no longer holds is not there.
 #[test]
-fn a_watch_that_finds_no_caret_goes_on_looking() {
+fn a_pass_compares_with_the_held_selections_ends() {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, "");
@@ -1818,39 +1815,43 @@ fn a_watch_that_finds_no_caret_goes_on_looking() {
     else {
         panic!("{outcomes:?}");
     };
-    let wait = CaretWait {
-        from: start.held.clone(),
-        line: "one two\r".to_owned(),
-        offset: 0,
-        word: None,
-        effect: EffectTest {
-            unit: true,
-            line: false,
-        },
-        poll_us: 10_000,
-        bound_us: 100_000,
-        events: true,
+    let subject = || Subject::from(&focused.node);
+    let compared = |point, than| {
+        Op::ComparePoints(BatchStep::boxed(ComparePoints {
+            subject: subject(),
+            point,
+            than,
+        }))
     };
-    let subject = Subject::from(&focused.node);
-    let wait = Op::WaitForCaret(BatchStep::boxed(WaitForCaret { subject, wait }));
-    let batch = Batch::new(vec![wait]).expect("a well-formed batch");
-    let run = Run::new(request(2), None, batch);
-    let no_caret = || Ok::<_, CallError>(Some(Vec::<Named>::new()));
-    reader.script().then("selection(document)", no_caret());
-    let look = |last| Look { word: false, last };
-    let Outcome::<_, FromOutpost>::Ran(run) = reader.worker.look(run, look(false), &Names::new())
-    else {
-        panic!("the look ran");
+    let end = |end| Point::Baseline {
+        baseline: start.held.clone(),
+        end,
     };
+    reader.script().then(
+        "set_end(rdocument_8_8, Finish, rdocument_8_8, Start)",
+        Ok::<_, CallError>(Named("caret_start")),
+    );
+    reader.script().then(
+        "set_end(rdocument_8_8, Start, rdocument_8_8, Finish)",
+        Ok::<_, CallError>(Named("caret_end")),
+    );
+    // The selection held is empty, so its ends lie at one place.
+    reader.script().then(
+        "compare(caret_start, Start, caret_end, Start)",
+        Ok::<_, CallError>(0_i64),
+    );
+    let outcomes = reader.ask(vec![compared(
+        end(SelectionEdge::Start),
+        end(SelectionEdge::End),
+    )]);
+    assert_eq!(format!("{outcomes:?}"), "[Done(ComparePoints(Same))]");
     assert!(reader.worker.platform.done());
-    assert_eq!(run.place(), 0, "it goes on looking");
-    reader.script().then("selection(document)", no_caret());
-    let Outcome::<_, FromOutpost>::Ran(run) = reader.worker.look(run, look(true), &Names::new())
-    else {
-        panic!("the look ran");
+    let gone = Point::Baseline {
+        baseline: verbatim_model::peer::fixtures::sent(99, 1),
+        end: SelectionEdge::Start,
     };
-    assert!(reader.worker.platform.done());
-    assert_eq!(format!("{:?}", run.finish()), "[Done(WaitForCaret(Bound))]");
+    let outcomes = reader.ask(vec![compared(gone, end(SelectionEdge::End))]);
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Id)]");
 }
 
 /// A step that fails partway, its walk finding a node gone, releases what

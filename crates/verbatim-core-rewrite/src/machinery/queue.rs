@@ -12,7 +12,7 @@ use std::task::{Context, Poll};
 
 use verbatim_model::cause::{Began, Cause, TraceNumber};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{AbortedBy, Backwards, PeerGeneration, RequestNumber, Spent, Time};
+use verbatim_model::peer::{Backwards, PeerGeneration, RequestNumber, Spent, Time};
 use verbatim_model::{KeySeq, WindowHandle};
 
 use super::cx::{Cx, Worked};
@@ -1035,14 +1035,6 @@ impl Queue {
         let traces = dropped.map(|entry| entry.cause.trace()).collect();
         self.waiting.retain(|entry| !replaced(entry));
         traces
-    }
-
-    /// What the waiting entries end a caret watch as. A command is named
-    /// before a focus, as NVDA checks it first (`editableText.py`, 94 and
-    /// 97).
-    pub(super) fn ends_watch(&self) -> Option<AbortedBy> {
-        let waiting = self.waiting.iter();
-        waiting.filter_map(|entry| entry.kind.ends_watch()).min()
     }
 
     /// Whether an event of one of `kinds` waits, as NVDA's

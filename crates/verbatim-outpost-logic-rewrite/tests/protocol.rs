@@ -475,14 +475,12 @@ fn a_follow_that_cannot_be_registered_ends() {
 }
 
 /// A follow lasts until Core withdraws it, as Core's next focus does: the
-/// outpost hears nothing of its window's end, and is due for nothing
-/// (`docs/design/protocol.md`, change 8).
+/// outpost hears nothing of its window's end (`docs/design/protocol.md`,
+/// change 8).
 #[test]
 fn a_follow_lasts_until_it_is_withdrawn() {
     let (mut served, _) = following();
-    assert_eq!(served.outpost.next_due(), None);
     served.now = 500_000;
-    served.input(Input::Due);
     assert_eq!(served.did(), []);
     served.cancel(20, CancelReason::Withdrawn);
     assert_eq!(served.did(), [Did::Unregisters(20)]);
@@ -685,12 +683,12 @@ fn an_ask_never_taken_fails_the_test() {
 fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
     use std::num::NonZeroU64;
     use verbatim_model::peer::batch::Vitals;
-    use verbatim_model::peer::{Handled, Position, Time, ToUnassignedOutpost};
+    use verbatim_model::peer::{Handled, Position, ToUnassignedOutpost};
     use verbatim_outpost_logic_rewrite::Outpost;
     use verbatim_reader_rules_rewrite::reader::Effect;
 
     let mut outpost = Outpost::<Element>::default();
-    let started = outpost.step(Input::Due, Time(0));
+    let started = outpost.start();
     assert_eq!(text(&started), "[Start(WorkerId(0))]");
     let mut handled = Handled::NoneYet;
     for number in 1..=200 {
@@ -699,8 +697,7 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
             deadline: None,
             handled,
         };
-        let effects =
-            outpost.unassigned(&ping, Time(0), verbatim_outpost_logic_rewrite::hold_nothing);
+        let effects = outpost.unassigned(&ping, verbatim_outpost_logic_rewrite::hold_nothing);
         let answer = FromOutpost::Answer(Answer {
             number: request(number),
             outcome: Outcome::Result(OutpostResult::Pong(Vitals {
@@ -726,13 +723,13 @@ fn an_outpost_takes_only_what_its_state_can() {
     use verbatim_model::peer::batch::Vitals;
     use verbatim_model::peer::fixtures::RUN;
     use verbatim_model::peer::{
-        Ask, Assignment, Handled, HeldView, Time, ToAssignedOutpost, ToUnassignedOutpost,
+        Ask, Assignment, Handled, HeldView, ToAssignedOutpost, ToUnassignedOutpost,
     };
     use verbatim_outpost_logic_rewrite::{Outpost, Refused, Stage, Untaken, hold_nothing};
     use verbatim_reader_rules_rewrite::reader::Effect;
 
     let mut outpost = Outpost::<Element>::default();
-    let started = outpost.step(Input::Due, Time(0));
+    let started = outpost.start();
     assert_eq!(text(&started), "[Start(WorkerId(0))]");
     // A `Ping`'s answer, `number`.
     let vitals = |number| {
@@ -759,7 +756,7 @@ fn an_outpost_takes_only_what_its_state_can() {
         })
     };
     assert_eq!(
-        outpost.assigned(asked(), Time(0)).map(|_| ()),
+        outpost.assigned(asked()).map(|_| ()),
         Err(Untaken(Stage::Unassigned))
     );
     let unassigned = ToUnassignedOutpost::Ping {
@@ -767,18 +764,16 @@ fn an_outpost_takes_only_what_its_state_can() {
         deadline: None,
         handled: Handled::NoneYet,
     };
-    let replies = outpost.unassigned(&unassigned, Time(0), hold_nothing);
+    let replies = outpost.unassigned(&unassigned, hold_nothing);
     assert_eq!(text(&replies.expect("it takes a ping")), vitals(2));
     let assign = || ToUnassignedOutpost::Assign(Assignment { program: RUN });
-    let assigned = outpost.unassigned(&assign(), Time(0), hold_nothing);
+    let assigned = outpost.unassigned(&assign(), hold_nothing);
     assert_eq!(text(&assigned.expect("it takes its program")), "[]");
     assert_eq!(outpost.stage(), Stage::Assigned);
     assert_eq!(
-        outpost
-            .unassigned(&assign(), Time(0), hold_nothing)
-            .map(|_| ()),
+        outpost.unassigned(&assign(), hold_nothing).map(|_| ()),
         Err(Refused::Untaken(Untaken(Stage::Assigned)))
     );
-    let answered = outpost.assigned(asked(), Time(0));
+    let answered = outpost.assigned(asked());
     assert_eq!(text(&answered.expect("it takes a ping")), vitals(1));
 }

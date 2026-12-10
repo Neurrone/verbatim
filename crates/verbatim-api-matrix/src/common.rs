@@ -10,11 +10,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::batch::{EffectTest, MAX_BOUND_US, MIN_POLL_US};
 use verbatim_model::peer::Follow;
 use verbatim_model::peer::batch::{
-    Ancestors, Batch, Caret, CaretWait, Done as StepDone, Op, Point, Read, ReadText, Redirect,
-    Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd, WindowOf,
+    Ancestors, Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadText,
+    Redirect, Related, Relation, SelectionEdge, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::ids::{Baseline, IdRef, NamesIds, Node};
@@ -27,7 +26,7 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
-use verbatim_reader_rules_rewrite::worker::{Look, OpenedFollow, Opening, OutpostJob, Worker};
+use verbatim_reader_rules_rewrite::worker::{OpenedFollow, Opening, OutpostJob, Worker};
 use verbatim_reader_windows::events::{self, FollowHeard, Hearing};
 use verbatim_reader_windows::platform::Programs;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
@@ -383,19 +382,6 @@ impl Reader {
     /// Runs `job` on the worker.
     pub fn run(&mut self, job: Job) -> Outcome {
         self.worker.run(job).0
-    }
-
-    /// Looks once for a caret key's effect, the wait that is `steps`'
-    /// first, the look the last of its wait when `last`.
-    pub fn look(&mut self, steps: Vec<Op>, last: bool) -> Vec<StepOutcome> {
-        let run = Run::new(request(1), None, batch(steps));
-        let look = Look { word: false, last };
-        match self.run(Job::Own(OutpostJob::Look(run, look))) {
-            Outcome::Ran(run) => run.finish(),
-            outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
-                panic!("a look's job gave {outcome:?}")
-            }
-        }
     }
 
     /// Runs `steps` as one batch, keeping what their answers name until
@@ -777,25 +763,37 @@ pub fn again(subject: &Subject) -> Subject {
     }
 }
 
-/// A wait for a caret key's effect on `subject`'s text, against the
-/// selection `from` held, which began at the start of its first line.
-pub fn wait_for_caret(subject: Subject, from: IdRef<Baseline>) -> Op {
-    Op::from(WaitForCaret {
-        subject,
-        wait: CaretWait {
-            from,
-            line: "alpha line".to_owned(),
-            offset: 0,
-            word: None,
-            effect: EffectTest {
-                unit: false,
-                line: false,
+/// One pass of a caret key's wait on `subject`'s text, as Core's caret job
+/// asks it: the caret, then where the selection's start and end lie against
+/// the selection `from` held before the key, then the caret's line.
+pub fn caret_pass(subject: &Subject, from: &IdRef<Baseline>) -> Vec<Op> {
+    let caret_at = |of| Point::Of(StepPlace(0), of);
+    let compared = |of, end| {
+        Op::from(ComparePoints {
+            subject: again(subject),
+            point: caret_at(of),
+            than: Point::Baseline {
+                baseline: from.clone(),
+                end,
             },
-            poll_us: MIN_POLL_US,
-            bound_us: MAX_BOUND_US,
-            events: false,
-        },
-    })
+        })
+    };
+    vec![
+        caret(again(subject)),
+        compared(PointOf::SelectionStart, SelectionEdge::Start),
+        compared(PointOf::SelectionEnd, SelectionEdge::End),
+        Op::from(ReadText {
+            subject: again(subject),
+            at: caret_at(PointOf::Caret),
+            movement: None,
+            unit: TextUnit::Line,
+            count: 1,
+            details: TextDetails::NONE,
+            whole: false,
+            trim: false,
+            char_offset: false,
+        }),
+    ]
 }
 
 /// The baseline a caret step's answer holds.

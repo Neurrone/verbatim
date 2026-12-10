@@ -216,7 +216,7 @@ async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, G
             )
             | KeyEffect::KeySent
             | KeyEffect::NeverSent
-            | KeyEffect::Ended(_)),
+            | KeyEffect::Withdrawn),
         ) => return Err(why.into()),
     };
     let Ok(now) = got.get(caret) else {
@@ -274,7 +274,7 @@ pub async fn read_caret(cx: &mut Cx, on: &FocusNode) -> Result<Option<CaretAt>, 
             )
             | KeyEffect::KeySent
             | KeyEffect::NeverSent
-            | KeyEffect::Ended(_)),
+            | KeyEffect::Withdrawn),
         ) => Err(why),
     }
 }

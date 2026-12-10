@@ -17,8 +17,8 @@ use verbatim_model::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled,
-    HeldView, Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
+    Answer, Cancel, CancelReason, Counted, Follow, FromListener, FromOutpost, Handled, HeldView,
+    Id, IdRef, ListenerAsk, NoPlace, Node, NonEmpty, Outcome, PeerGeneration, ProcessKey,
     ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
 use verbatim_model::peer::{Backwards, NotRead, Payload, Spent};
@@ -258,8 +258,8 @@ pub enum Decision {
     Replaced(Teller),
     /// This watch ended, or could not be opened, in this way.
     WatchEnded(RequestNumber, WatchEnd),
-    /// This caret watch was ended, by this.
-    Aborted(RequestNumber, AbortedBy),
+    /// This caret pass's ask was withdrawn, as a command joined.
+    Aborted(RequestNumber),
     /// The user had left what this request or blocking work was about.
     Left(RequestNumber),
     /// This job gave up, having last waited here, for this reason.
@@ -1320,7 +1320,7 @@ impl Shared {
                 }
             }
             Ok(Replied::Pong(_))
-            | Err(Halt::Unanswered(_) | Halt::Refused | Halt::Ended | Halt::Aborted(_)) => {
+            | Err(Halt::Unanswered(_) | Halt::Refused | Halt::Ended | Halt::Withdrawn) => {
                 self.kill(probed);
             }
             Ok(Replied::Steps(_) | Replied::FiltersSet | Replied::Idle) => {
@@ -1732,7 +1732,7 @@ impl Shared {
                     Err(Halt::Ended) => WatchEnd::Followed,
                     Err(Halt::Refused) => WatchEnd::Refused,
                     Err(Halt::Unanswered(why)) => WatchEnd::Unanswered(why),
-                    Ok(_) | Err(Halt::Aborted(_)) => {
+                    Ok(_) | Err(Halt::Withdrawn) => {
                         self.refused(from, Some(Malformed::Kind));
                         WatchEnd::Unanswered(Unanswered::Malformed)
                     }
@@ -1753,7 +1753,7 @@ impl Shared {
                         self.refused(from, Some(Malformed::Kind));
                         false
                     }
-                    Err(Halt::Unanswered(_) | Halt::Ended | Halt::Refused | Halt::Aborted(_)) => {
+                    Err(Halt::Unanswered(_) | Halt::Ended | Halt::Refused | Halt::Withdrawn) => {
                         false
                     }
                 };
@@ -2588,7 +2588,7 @@ impl Shared {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
         let asked = asked.with_verdicts(|| self.core.walk_verdicts());
-        let posed = Posed::new(asked, about.window, number, drops, |_by| None, then);
+        let posed = Posed::new(asked, about.window, number, drops, || None, then);
         let due = after(self.core.now, HANDLING_DEADLINE);
         self.ask((about.reader, traced), posed, Some(due), Owner::Call);
         self.ticket(Awaited::Request(number))
@@ -2743,7 +2743,7 @@ fn answer_probes(ending: &Ending) -> Vec<Probe> {
     match ending {
         Ok(Replied::Steps(results)) => results.probes(),
         Ok(Replied::FiltersSet | Replied::Pong(_) | Replied::Idle)
-        | Err(Halt::Ended | Halt::Refused | Halt::Unanswered(_) | Halt::Aborted(_)) => Vec::new(),
+        | Err(Halt::Ended | Halt::Refused | Halt::Unanswered(_) | Halt::Withdrawn) => Vec::new(),
     }
 }
 

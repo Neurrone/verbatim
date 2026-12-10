@@ -2,12 +2,12 @@
 //! earlier answers it may name.
 
 use super::super::batch::{
-    Activate, Ancestors, Batch, BatchStep, Before, Candidates, Caret, CaretWait, Check,
-    ComparePoints, CompareSelection, Condition, Descendants, EffectTest, FindText, Holds, IsOneOf,
-    ListenerBatch, Locate, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES,
-    MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, Malformed, Move, MoveBySentence, Op, Point, PointOf,
-    Read, ReadColours, ReadRange, ReadText, Related, Sealed, Select, StepHolds, StepPlace, Subject,
-    TakeFocus, Test, TextCondition, Through, View, Visible, WaitForCaret, Walk,
+    Activate, Ancestors, Batch, BatchStep, Before, Candidates, Caret, Check, ComparePoints,
+    CompareSelection, Condition, Descendants, FindText, Holds, IsOneOf, ListenerBatch, Locate,
+    MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS, MAX_WHOLE_UNITS, Malformed,
+    Move, MoveBySentence, Op, Point, PointOf, Read, ReadColours, ReadRange, ReadText, Related,
+    Sealed, Select, StepHolds, StepPlace, Subject, TakeFocus, Test, TextCondition, Through, View,
+    Visible, Walk,
 };
 use super::super::fixtures::sent;
 use super::super::{Anchor, Baseline, IdRef};
@@ -76,22 +76,6 @@ const fn walk(depth: u32, limit: u32, nodes: u32) -> Walk {
         include_subject: false,
         limit,
         nodes,
-    }
-}
-
-fn wait(poll_us: u32, bound_us: u32) -> CaretWait {
-    CaretWait {
-        from: baseline(),
-        line: String::new(),
-        offset: 0,
-        word: None,
-        effect: EffectTest {
-            unit: true,
-            line: true,
-        },
-        poll_us,
-        bound_us,
-        events: false,
     }
 }
 
@@ -187,11 +171,6 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
             details: TextDetails::NONE,
         }
         .into(),
-        WaitForCaret {
-            subject: subject(),
-            wait: wait(MIN_POLL_US, 0),
-        }
-        .into(),
         Visible { subject: subject() }.into(),
         ReadColours {
             subject: subject(),
@@ -249,7 +228,7 @@ fn with_points(of: StepPlace, point: &Point, other: &Point) -> Vec<Op> {
 #[test]
 fn a_subject_is_an_earlier_answer_of_nodes() {
     let kinds: std::collections::BTreeSet<_> = with_subject(READ).iter().map(Op::kind).collect();
-    assert_eq!(kinds.len(), 20, "every kind with a subject");
+    assert_eq!(kinds.len(), 19, "every kind with a subject");
     for op in with_subject(READ) {
         let kind = op.kind();
         assert_eq!(after_them(op).err(), None, "{kind:?}");
@@ -395,12 +374,6 @@ fn a_step_past_a_bound_is_refused() {
         })
     };
     let text = |count, whole| Op::from(read_text(focus(), Point::Start, count, whole));
-    let waits = |poll, bound| {
-        Op::from(WaitForCaret {
-            subject: focus(),
-            wait: wait(poll, bound),
-        })
-    };
     let finds = |read, limit, calls| Op::from(find(focus(), Point::Start, read, limit, calls));
     for (at, past) in [
         (ancestors(MAX_DEPTH), ancestors(MAX_DEPTH + 1)),
@@ -416,11 +389,6 @@ fn a_step_past_a_bound_is_refused() {
         (text(1, false), text(0, false)),
         (text(MAX_UNITS, false), text(MAX_UNITS + 1, false)),
         (text(MAX_WHOLE_UNITS, true), text(MAX_WHOLE_UNITS + 1, true)),
-        (waits(MIN_POLL_US, 1), waits(MIN_POLL_US - 1, 1)),
-        (
-            waits(MIN_POLL_US, MAX_BOUND_US),
-            waits(MIN_POLL_US, MAX_BOUND_US + 1),
-        ),
         (finds(1, 1, 1), finds(0, 1, 1)),
         (
             finds(1, MAX_FIND_MATCHES, 1),
@@ -435,20 +403,10 @@ fn a_step_past_a_bound_is_refused() {
     }
 }
 
-/// A batch with the step only an outpost takes is no listener's: it cannot
-/// be made one, and does not decode as one (`docs/design/protocol.md`,
+/// A listener's batch travels as the batch it holds (`docs/design/protocol.md`,
 /// change 3).
 #[test]
-fn a_batch_with_an_outposts_step_is_no_listeners() {
-    let caret = WaitForCaret {
-        subject: Subject::Focus(Sealed::fixture()),
-        wait: wait(MIN_POLL_US, MAX_BOUND_US),
-    };
-    let batch = Batch::new(vec![caret.into()]).unwrap();
-    let text = serde_json::to_string(&batch).unwrap();
-    assert!(ListenerBatch::try_from(batch).is_err());
-    assert!(serde_json::from_str::<ListenerBatch>(&text).is_err());
-    assert!(serde_json::from_str::<Batch>(&text).is_ok());
+fn a_listeners_batch_travels_as_its_batch() {
     let read = Batch::new(vec![
         Visible {
             subject: Subject::Focus(Sealed::fixture()),
@@ -457,7 +415,7 @@ fn a_batch_with_an_outposts_step_is_no_listeners() {
     ])
     .unwrap();
     let text = serde_json::to_string(&read).unwrap();
-    let listener = ListenerBatch::try_from(read).unwrap();
+    let listener = ListenerBatch::from(read);
     assert_eq!(serde_json::to_string(&listener).unwrap(), text);
     assert!(serde_json::from_str::<ListenerBatch>(&text).is_ok());
 }

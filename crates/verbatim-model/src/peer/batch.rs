@@ -20,9 +20,8 @@ use super::message::Time;
 use super::program::{NodeWindow, NonEmpty};
 use super::read::PropertyReads;
 pub use crate::batch::{
-    Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
-    MAX_FIND_MATCHES, MAX_NODES, MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, RangeText,
-    Relation, StepRefusal, View, Waited,
+    Check, EffectTest, FoundText, Located, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES,
+    MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, RangeText, Relation, StepRefusal, View,
 };
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
@@ -540,13 +539,6 @@ steps! {
         /// What it reads beyond the text.
         details: TextDetails,
     } => SentenceMoved,
-    /// Wait for a key's effect on the caret.
-    WaitForCaret [Condition] {
-        /// The text subject.
-        subject: Subject,
-        /// How it waits.
-        wait: CaretWait,
-    } => Waited,
     /// The text shown on screen, the whole text when the provider shows
     /// none.
     Visible [TextCondition] {
@@ -652,28 +644,6 @@ pub struct Walk {
     pub limit: u32,
     /// The most nodes visited, at most [`MAX_NODES`].
     pub nodes: u32,
-}
-
-/// How a [`WaitForCaret`] compares the caret with its starting point. Its time
-/// begins as the reader does, which is asked after the key was sent.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct CaretWait {
-    /// The selection as it was.
-    pub from: IdRef<Baseline>,
-    /// The starting line's text.
-    pub line: String,
-    /// The caret's byte offset in it.
-    pub offset: u32,
-    /// The starting word, when the unit at the caret is compared.
-    pub word: Option<String>,
-    /// The other parts of the effect test.
-    pub effect: EffectTest,
-    /// How often it checks, at least [`MIN_POLL_US`].
-    pub poll_us: u32,
-    /// How long it looks, at most [`MAX_BOUND_US`].
-    pub bound_us: u32,
-    /// Whether an event heard soon after it begins brings a look forward.
-    pub events: bool,
 }
 
 /// An object's properties as a reader read them.
@@ -1187,24 +1157,12 @@ impl Batch {
     pub fn steps(&self) -> &[Op] {
         &self.steps
     }
-
-    /// Whether the listener takes every step: it takes all but
-    /// [`WaitForCaret`], the outpost's alone (`docs/design/protocol.md`,
-    /// change 3).
-    fn listener_takes(&self) -> bool {
-        !self
-            .steps
-            .iter()
-            .any(|step| matches!(step, Op::WaitForCaret(_)))
-    }
 }
 
-/// A batch the listener takes: one with no step only an outpost takes, so
-/// that the listener is never sent a step it does not take
-/// (`docs/design/protocol.md`, change 3). One that has such a step does not
-/// decode.
+/// A batch sent to the listener, which takes every step since no step is
+/// an outpost's alone (`docs/design/protocol.md`, change 3).
 #[derive(Debug, Deserialize, NamesIds)]
-#[serde(try_from = "Batch")]
+#[serde(from = "Batch")]
 pub struct ListenerBatch {
     batch: Batch,
 }
@@ -1215,15 +1173,9 @@ impl Serialize for ListenerBatch {
     }
 }
 
-impl TryFrom<Batch> for ListenerBatch {
-    type Error = OutpostsAlone;
-
-    fn try_from(batch: Batch) -> Result<Self, OutpostsAlone> {
-        if batch.listener_takes() {
-            Ok(Self { batch })
-        } else {
-            Err(OutpostsAlone(batch))
-        }
+impl From<Batch> for ListenerBatch {
+    fn from(batch: Batch) -> Self {
+        Self { batch }
     }
 }
 
@@ -1238,16 +1190,6 @@ impl ListenerBatch {
     #[must_use]
     pub fn steps(&self) -> &[Op] {
         self.batch.steps()
-    }
-}
-
-/// A batch with a step only an outpost takes, given back.
-#[derive(Debug)]
-pub struct OutpostsAlone(pub Batch);
-
-impl std::fmt::Display for OutpostsAlone {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("a batch has a step only an outpost takes")
     }
 }
 
@@ -1267,9 +1209,6 @@ impl Op {
                     MAX_UNITS
                 };
                 (1..=most).contains(&step.count)
-            }
-            Self::WaitForCaret(step) => {
-                step.wait.poll_us >= MIN_POLL_US && step.wait.bound_us <= MAX_BOUND_US
             }
             Self::FindText(step) => {
                 step.read >= 1 && step.limit <= MAX_FIND_MATCHES && step.calls <= MAX_FIND_CALLS
@@ -1312,7 +1251,6 @@ impl Op {
             Self::Select(step) => &step.subject,
             Self::Locate(step) => &step.subject,
             Self::MoveBySentence(step) => &step.subject,
-            Self::WaitForCaret(step) => &step.subject,
             Self::Visible(step) => &step.subject,
             Self::Move(step) => &step.subject,
             Self::FindText(step) => &step.subject,
@@ -1351,7 +1289,6 @@ impl Op {
             | Self::Caret(_)
             | Self::CompareSelection(_)
             | Self::MoveBySentence(_)
-            | Self::WaitForCaret(_)
             | Self::Visible(_)
             | Self::ReadColours(_) => Vec::new(),
         }
@@ -1404,7 +1341,6 @@ impl Op {
             | Op::Select(_)
             | Op::Locate(_)
             | Op::MoveBySentence(_)
-            | Op::WaitForCaret(_)
             | Op::Visible(_)
             | Op::Move(_)
             | Op::FindText(_)
@@ -1432,11 +1368,7 @@ impl OpKind {
         match check {
             Check::Matched => matches!(self, Self::Test),
             Check::Found => {
-                self.gives_nodes()
-                    || matches!(
-                        self,
-                        Self::IsOneOf | Self::Caret | Self::WaitForCaret | Self::Move
-                    )
+                self.gives_nodes() || matches!(self, Self::IsOneOf | Self::Caret | Self::Move)
             }
         }
     }
@@ -1518,7 +1450,6 @@ impl Done {
             | Self::Select(_)
             | Self::Locate(_)
             | Self::MoveBySentence(_)
-            | Self::WaitForCaret(_)
             | Self::Visible(_)
             | Self::Move(_)
             | Self::FindText(_)
@@ -1560,7 +1491,6 @@ names_no_ids!(
     StepRefusal,
     Vitals,
     View,
-    Waited,
     Verdict,
     Walk,
     WalkEnd,

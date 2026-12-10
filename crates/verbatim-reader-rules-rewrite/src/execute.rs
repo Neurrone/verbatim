@@ -3,7 +3,6 @@
 
 #[cfg(test)]
 mod calls_tests;
-mod look;
 #[cfg(test)]
 mod reads_tests;
 #[cfg(test)]
@@ -35,13 +34,6 @@ use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 
 use crate::text::Miss;
 use crate::values::{self, Object, Source, WindowSet, cache_for};
-
-/// Whether a worker runs this step: the root answers the others itself, as
-/// it does a wait, whose checks are jobs of their own.
-#[must_use]
-pub fn of_worker(op: &Op) -> bool {
-    !matches!(op, Op::WaitForCaret(_))
-}
 
 /// What a follow of `follow` finds to register on: its node, and the
 /// object followed with it, each that is a UI Automation element, with its
@@ -343,7 +335,7 @@ impl<P: Platform> Segment<'_, P> {
         let steps = self.run.batch.steps().iter().skip(self.run.place());
         steps.enumerate().map_while(|(place, step)| {
             let begins = place > 0 && acts(step);
-            (of_worker(step) && !begins).then_some(step)
+            (!begins).then_some(step)
         })
     }
 
@@ -619,7 +611,6 @@ impl<P: Platform> Segment<'_, P> {
             | Op::Select(_)
             | Op::Locate(_)
             | Op::MoveBySentence(_)
-            | Op::WaitForCaret(_)
             | Op::Visible(_)
             | Op::Move(_)
             | Op::FindText(_)

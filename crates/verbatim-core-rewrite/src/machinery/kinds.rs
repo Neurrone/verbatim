@@ -3,7 +3,7 @@
 //! rule 7). The reducer gives a job its kind by how it arrived.
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{AbortedBy, MergeKey, PeerGeneration, RequestNumber, Tell};
+use verbatim_model::peer::{MergeKey, PeerGeneration, RequestNumber, Tell};
 
 /// Who told an event: the listener, of the desktop, or a watch's follow
 /// (`docs/design/protocol.md`, changes 3 and 4). Only events of one teller
@@ -80,16 +80,6 @@ impl Kind {
         match self {
             Self::Event(_, _, Some(_)) => self == waiting,
             Self::Event(_, _, None) | Self::Command | Self::Focus | Self::Other => false,
-        }
-    }
-
-    /// What a waiting job of this kind ends a caret pass's ask as: only a
-    /// command, at once (Dickson, 2026-12-09); a focus is seen at the next
-    /// pass, as NVDA's caret wait sees it (`editableText.py` 97).
-    pub(crate) const fn ends_watch(&self) -> Option<AbortedBy> {
-        match self {
-            Self::Command => Some(AbortedBy::Command),
-            Self::Focus | Self::Event(..) | Self::Other => None,
         }
     }
 }

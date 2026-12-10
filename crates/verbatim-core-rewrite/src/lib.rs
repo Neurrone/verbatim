@@ -753,8 +753,8 @@ pub use core::{Core, NotSend};
 pub use features::announcement::{Change, Rewrite};
 #[cfg(any(test, feature = "sim"))]
 pub use features::probe;
-pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::caret::{CaretAt, CaretStart, Silent, Waited, has_caret_moved, read_caret};
+pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::drain::{Drain, MayFlush};
 pub use machinery::dump::{DumpAnswer, DumpFailed, Dumped, DumpedNode};

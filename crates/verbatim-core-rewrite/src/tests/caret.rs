@@ -172,8 +172,8 @@ fn a_command_during_a_passs_read_ends_the_wait_silently() {
         unheld(&mut rig, says("command")),
         ["say command", "cancel 40 Withdrawn"]
     );
-    let aborted = format!("aborted {} by Command", read.0.get());
-    let gave_up = "gave up caret after waiting: GaveUp(Key(Ended(Command)))";
+    let aborted = format!("aborted {}", read.0.get());
+    let gave_up = "gave up caret after waiting: GaveUp(Key(Withdrawn))";
     assert_eq!(rig.decided(), [aborted.as_str(), gave_up]);
     assert!(rig.idle());
 }
@@ -278,4 +278,22 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
         assert_eq!(rig.decided(), ["refused NotNative"], "{name}");
         assert_eq!(rig.answer(APP, unmoved()), [PASS], "{name}");
     }
+}
+
+/// A caret key's wait keeps idle back through its sleeps and its passes,
+/// since its job is the queue's front and no outpost holds a wait: the
+/// round starts once the job has ended (`docs/design/jobs-and-pump.md`,
+/// "What the outpost's watch takes in and gives out, mapped").
+#[test]
+fn a_caret_wait_keeps_idle_back_through_its_sleeps_and_passes() {
+    let mut rig = sleeping();
+    let (input, answers) = super::control::await_idle(None, Duration::from_secs(60));
+    rig.step(input).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(10)), [PASS]);
+    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadText"]);
+    assert_eq!(super::control::answered(&answers), None);
+    let said = rig.answer(APP, super::answered(vec![line("beta")]));
+    let round = ["say beta", "ask Listener Barrier", "ask 40 Barrier"];
+    assert_eq!(said, round);
+    assert_eq!(super::control::answered(&answers), None);
 }
