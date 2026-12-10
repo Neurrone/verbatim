@@ -467,17 +467,36 @@ value), and then the node rules, so a program's rule wins over a behaviour.
 ## Speech
 
 `Cx::say` takes a `Speech`, made from text or from `Span`s, and sends none that
-has only empty text. `Effect::StopAllSpeech` stops all speech, as the focus job does when
-its walk meets nothing of the line held; every cut Core makes stops say-all in
-the same transition.
+has only empty text. `Effect::StopAllSpeech` stops all speech, as the focus
+job's foreground steps do; every cut Core makes stops say-all in the same
+transition.
+
+The foreground steps (`machinery/focus.rs`, `foreground_steps`) are NVDA's
+`doPreGainFocus` at a focus difference level of 1 or less: `Focus::commit`
+judges the level (`Level::One` when the walk met nothing and NVDA's chain
+would reach the desktop, or the top-level window changed), and the commit
+then reads the window in front through `Shell::focus_window(Relation::Foreground)`,
+reads its object through the window's API, or plain through the listener
+for the desktop window, a ghost or a hung window, writes it to
+`core.foreground` (`machinery/foreground.rs`), and stops all speech. A read
+that fails logs `Decision::NoForeground` and leaves the line's outermost
+entry the foreground object, NVDA's fallback. `Foreground` hands out no
+value: `Foreground::is` judges an identity against it, as
+`Focus::expired` does to keep the foreground object's speech current.
+
+Verbatim's own program's two rules (`features/own_program.rs`, NVDA's
+`appModules/nvda.py`) are `entry!(program: ..)` entries, which a handed-on
+event skips: an invisible control of unknown role in Core's own process
+stops its focus and state change events, and `own_program::named` names a
+popup menu of Core's own process "Verbatim" as each line entry is made.
+Core's own process run is `core.own`.
 
 `Cx::say_about` says the committed focus's announcement, given its
 `FocusHandle`. `Focus::mark` judges it at the `Say` as each commit judges a
 subject: while it is current the utterance's record in `Utterances` keeps its
 subject, an `AsOf<Focus, Announced>` of the focus's identity or
 `Unidentified`, until its `Ended`; otherwise nothing is said, and Core logs
-`Decision::NotFocused(NotKept::Speech)`. Each commit that does not cut
-judges every subject against the line it has just written, in
+`Decision::NotFocused(NotKept::Speech)`. Each commit judges every subject against the line it has just written, in
 `Core::commit`: a subject is current while it is the focus or one of its
 ancestors, or is an MSAA menu item, the focus just replaced, under the MSAA
 popup menu now focused. The focus job sends `Effect::DropStaleSpeech` of the rest before
@@ -610,9 +629,12 @@ focused object with its ancestors, through UI Automation's focused element
 (`plan::of_focus`) or by following the client object's `accFocus` chain
 (`Redirect::FocusChain`). The object joins as the last queued focus
 (`QueuedFocus::Object`, for either API) and runs as a drained focus. The
-desktop window and a ghost would be answered by the plain answerer, which
-is not built, so they log `Decision::NoObject(NoObject::Plain)`; a hung
-window is not asked.
+desktop window and a ghost are read plain by the focus listener's plain
+slot (`Subject::Plain`, a window whose `NodeWindow::process` is
+`ServedBy::Plain`), and the desktop is named "Desktop" by the `Desktop`
+behaviour; a hung window is not asked. A watch of a node the listener keeps
+is sent nowhere, as a plain window tells no events, and its ticket ends with
+its holder.
 
 A desktop switch (`machinery/desktop.rs`) is drained before any read and
 becomes its own job: away from the user's desktop it cuts speech and says

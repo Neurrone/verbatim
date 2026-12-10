@@ -69,9 +69,7 @@ impl Replay {
         }
         match decision.speech {
             Some(KeySpeechEffect::Cancel) => self.cancel(self.last_key),
-            // The replay does not pause speech, so a recording that does
-            // stops here.
-            Some(pause @ KeySpeechEffect::TogglePause) => self.stop(pause),
+            Some(KeySpeechEffect::TogglePause) => self.speaker.toggle_pause(self.now),
             None => {}
         }
         let verdict = decision.verdict();

@@ -99,7 +99,7 @@ fn the_first_focus_of_a_new_program_names_it_from_the_answer() {
     // Program 60 was never told of by a `Process`.
     assert_eq!(
         commit(&mut rig, 1, &[(60, NOTEPAD.1)]),
-        committed(Some("profiles notepad"), false)
+        committed(Some("profiles notepad"), (false, false), "c1")
     );
 }
 

@@ -116,6 +116,15 @@ reading ahead stops, and `text_range_unit` for the units UI Automation has.
 Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
 (`Finder::same`).
 
+A plain subject (`Subject::Plain`) reads a window as NVDA's plain `Window`,
+with calls to Windows that send it no message (`Platform::plain`,
+`PlainRead`), kept as `Held::Plain`: its name is the window's text, its role
+the window's, its states from its style, and its window's
+`NodeWindow::process` is `ServedBy::Plain`; its walk goes up by
+`GetAncestor(GA_PARENT)` alone; a step that needs an element is refused
+`Unsupported`. The place of a window (`place`) marks the desktop window plain
+whatever reads it, so a walk stops at it.
+
 A window subject read through MSAA names the window's client object, which
 is not fetched until a step needs it (`Reached::Window`, kept as
 `Held::Window`).

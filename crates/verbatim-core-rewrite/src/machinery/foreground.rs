@@ -1,0 +1,56 @@
+//! NVDA's foreground object, `api.getForegroundObject()` (`api.py` 160 to
+//! 175), written by the commit's foreground steps as NVDA's `doPreGainFocus`
+//! writes it (`eventHandler.py` 395 to 413; `docs/design/live-focus.md`,
+//! section 6.4). This is the one module that reaches its fields: it is
+//! judged by [`Foreground::is`] and hands out no value, so no job keeps it.
+
+use verbatim_model::peer::{Identity, NodeWindow};
+
+/// The foreground object.
+#[derive(Debug, Default)]
+pub struct Foreground {
+    object: ForegroundObject,
+}
+
+/// The foreground object, as the last foreground steps wrote it.
+#[derive(Debug, Default)]
+enum ForegroundObject {
+    /// Before the first commit at a difference level of 1 or less.
+    #[default]
+    Unset,
+    /// This object: `identity` `None` when nothing tells it from another,
+    /// as for a line entry.
+    Object {
+        identity: Option<Identity>,
+        // Read by change 5's hook view, whose design chooses between it and
+        // a tell's window in front (`docs/design/live-focus.md`, section
+        // 6.4).
+        #[expect(dead_code, reason = "the hook view's integrity part reads it")]
+        window: NodeWindow,
+    },
+}
+
+impl Foreground {
+    /// Writes the object the foreground steps found.
+    pub(crate) fn set(&mut self, identity: Option<Identity>, window: NodeWindow) {
+        self.object = ForegroundObject::Object { identity, window };
+    }
+
+    /// NVDA's `isForegroundObject` (`eventHandler.py` 240 to 242): whether
+    /// `identity` is the foreground object's, by NVDA's `==`.
+    pub(crate) fn is(&self, identity: &Identity) -> bool {
+        match &self.object {
+            ForegroundObject::Object {
+                identity: Some(own),
+                ..
+            } => own.is(identity),
+            ForegroundObject::Object { identity: None, .. } | ForegroundObject::Unset => false,
+        }
+    }
+
+    /// Whether one is set, for a test.
+    #[cfg(test)]
+    pub(crate) const fn is_set(&self) -> bool {
+        matches!(self.object, ForegroundObject::Object { .. })
+    }
+}

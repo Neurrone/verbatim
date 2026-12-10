@@ -430,7 +430,7 @@ fn speech_with_nothing_in_it_is_not_sent() {
             cx.say([Span::label(""), Span::value("")]);
             cx.say([Span::label(""), Span::state(State::Selected)]);
         }),
-        ["say "],
+        ["say Selected"],
         "the state alone"
     );
 }

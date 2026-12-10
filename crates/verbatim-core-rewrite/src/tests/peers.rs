@@ -12,8 +12,7 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
-    fixtures, step,
+    FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, fixtures, step,
 };
 use verbatim_model::request::FollowGroup;
 
@@ -26,7 +25,7 @@ use super::{
 use crate::machinery::reducer::{PROBED_FOR, SHUTDOWN_LIMIT, SILENT_FOR, TERMINATED_BOUND};
 use crate::machinery::tickets::{Wake, after};
 use crate::probe::{self, Nothing};
-use crate::{Decision, Defect, Input, Peer, PlanFault, WatchEnd};
+use crate::{Decision, Defect, Input, Peer};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
@@ -1226,16 +1225,14 @@ fn an_exit_with_no_pipes_end_before_it_ends_the_child() {
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
-/// The listener takes no follow, which is the outposts'
-/// alone (`docs/design/protocol.md`, change 3): one asked of it is a defect
-/// of Core's plan, answered as refused and never sent.
+/// The listener takes no follow, which is the outposts' alone
+/// (`docs/design/protocol.md`, change 3): a watch of a node it keeps, a
+/// plain window's, registers nothing and is never sent, so nothing is
+/// refused or logged, and its ticket's end cancels nothing
+/// (`docs/design/live-focus.md`, section 8.5).
 #[test]
-fn a_follow_asked_of_the_listener_is_refused_unsent() {
+fn a_watch_of_a_node_the_listener_keeps_is_never_sent() {
     let mut rig = Rig::listening_with(&[]);
-    let last = rig.read(crate::Core::mint);
-    // The read is the next request, its follow the one after.
-    let follow = after_requests(last, 2);
-    rig.defects = vec![Defect::Plan(PlanFault::unsent(follow))];
     let asked = rig.probe(|mut cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
         let found = cx
@@ -1248,14 +1245,8 @@ fn a_follow_asked_of_the_listener_is_refused_unsent() {
     });
     assert_eq!(asked, ["ask Listener Read"]);
     rig.answer(Peer::Listener, super::node_found(9)).nothing();
-    assert_eq!(
-        rig.decided(),
-        super::lines(&[Decision::WatchEnded(follow, WatchEnd::Refused)])
-    );
-    assert_eq!(rig.defects, []);
-}
-
-/// The request `n` after `last`.
-fn after_requests(last: RequestNumber, n: u64) -> RequestNumber {
-    RequestNumber(last.0.saturating_add(n))
+    assert_eq!(rig.decided(), [""; 0]);
+    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(9)))
+        .nothing();
+    assert_eq!(rig.decided(), [""; 0]);
 }

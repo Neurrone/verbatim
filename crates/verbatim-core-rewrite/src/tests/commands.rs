@@ -119,6 +119,7 @@ fn edit_field() -> Rig {
     commits_line(
         control(1, Role::Document, "RichEditD2DPT", Some(true)),
         Vec::new(),
+        "c1 Document",
     )
     .0
 }
@@ -132,7 +133,12 @@ fn in_tree() -> Rig {
         control(4, Role::Document, "RichEditD2DPT", Some(true)),
         control(5, Role::Pane, "Pane", None),
     ];
-    commits_line(control(1, Role::Button, "Button", None), ancestors).0
+    commits_line(
+        control(1, Role::Button, "Button", None),
+        ancestors,
+        "c1 Button",
+    )
+    .0
 }
 
 fn remap(raw: &str, layer: Layer, to: RemapTo) -> Remap {
@@ -175,6 +181,7 @@ fn each_layer_finds_its_own_commands_in_nvdas_order() {
     let rig = commits_line(
         control(1, Role::TreeItem, "SysTreeView32", None),
         Vec::new(),
+        "c1",
     )
     .0;
     assert_eq!(

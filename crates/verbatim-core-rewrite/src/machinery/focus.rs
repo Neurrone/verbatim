@@ -56,14 +56,15 @@ use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Each;
 use super::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedFocus, RootWindow};
 use super::queue::{Entry, Running};
-use super::reducer::{Decision, NotKept, Refusal, Shared};
+use super::reducer::{Decision, NoObject, NotKept, Refusal, Shared};
 use super::settings::AppName;
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
+use super::work::{FocusWindowRead, Relation, Shell};
 use crate::core::Core;
 use crate::features::behaviours::{Behaviours, Judged};
-use crate::features::{self, CaretRead, ControlRead, FocusSlot};
+use crate::features::{self, CaretRead, ControlRead, FocusSlot, own_program};
 
 /// Say-all's node: the node of a committed focus without the number of its
 /// commit, so that no code judges the focus by it. Only
@@ -306,6 +307,8 @@ struct Commit<E = LineEntry> {
     walked: Vec<(E, Kept)>,
     /// The place in the held line of the entry the walk met.
     met: Option<usize>,
+    /// Where the walk ended.
+    end: WalkEnd,
     /// The places of the line the walk was given, which the commit refuses
     /// once another commit replaced that line.
     held: AsOf<Focus, Held>,
@@ -314,14 +317,16 @@ struct Commit<E = LineEntry> {
 impl Commit<Unnamed> {
     /// Names each entry's program as its answer read it
     /// (`docs/design/protocol.md`, change 19).
-    fn named(self) -> Commit {
+    fn named(self, own: ProcessRun) -> Commit {
         let Self {
             focus,
             walked,
             met,
+            end,
             held,
         } = self;
-        let entry = |unnamed: Unnamed| {
+        let entry = |mut unnamed: Unnamed| {
+            unnamed.read = own_program::named(unnamed.read, &unnamed.window, own);
             // The window's program, a console window's client, as NVDA
             // names it, not its serving process, which routes requests.
             let app = match &unnamed.window.program {
@@ -335,6 +340,7 @@ impl Commit<Unnamed> {
             focus: entry(focus),
             walked: walked.map(|(each, kept)| (entry(each), kept)).collect(),
             met,
+            end,
             held,
         }
     }
@@ -345,6 +351,24 @@ struct Lent {
     gained: (FocusHandle, Gained, Behaviours),
     /// Outermost first.
     entered: Vec<(AncestorNode, Entered, Behaviours)>,
+    /// NVDA's focus difference level, as the foreground steps judge it.
+    level: Level,
+    /// The line's outermost entry, NVDA's `ancestors[1]` with the focus
+    /// its last fallback: the foreground object when the window in front
+    /// cannot be read.
+    outermost: (Option<Identity>, NodeWindow),
+}
+
+/// NVDA's focus difference level (`api.py` 120 to 139), as far as the
+/// foreground steps need it (`docs/design/live-focus.md`, section 6.4,
+/// step 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Level {
+    /// 1 or less: the new focus's line shares nothing with the old below
+    /// the desktop, so the foreground steps run.
+    One,
+    /// 2 or more.
+    Deeper,
 }
 
 impl Shared {
@@ -358,7 +382,7 @@ impl Shared {
         found: NodeFound,
         commit: Commit<Unnamed>,
     ) -> Option<(Lent, Vec<UtteranceId>)> {
-        let commit = commit.named();
+        let commit = commit.named(self.core.own);
         let Some(next) = self.core.focus.next(&commit) else {
             self.log(Decision::NotFocused(NotKept::Walk));
             return None;
@@ -446,7 +470,11 @@ impl crate::Core {
         if let Some(focus) = self.focus.app_names().next() {
             self.settings.committed(before, focus, say_all);
         }
-        (lent, self.focus.expired(&self.utterances, kept.as_ref()))
+        (
+            lent,
+            self.focus
+                .expired(&self.utterances, kept.as_ref(), &self.foreground),
+        )
     }
 
     /// The focus's record.
@@ -509,6 +537,7 @@ fn fixture_commit(focus: &Focus, window: NodeWindow) -> Commit {
         focus: LineEntry::new(unnamed, app),
         walked: Vec::new(),
         met: None,
+        end: WalkEnd::Top,
         held: focus.held().held,
     }
 }
@@ -885,6 +914,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
             focus: Unnamed::of(heard.element),
             walked,
             met,
+            end,
             held: held.held,
         };
         if commit_and_run(&mut cx, node, commit).await == Ran::Stale {
@@ -1074,6 +1104,7 @@ async fn gain_drawn(mut cx: Cx, drawn: Drawn) -> Result<(), GaveUp> {
             return execute(&mut cx, node).await;
         }
     }
+    let end = line.end;
     let walked = line.ancestors.into_iter().map(|found| {
         let node = Kept::Node(found.node.clone());
         (Unnamed::of(found), node)
@@ -1082,6 +1113,7 @@ async fn gain_drawn(mut cx: Cx, drawn: Drawn) -> Result<(), GaveUp> {
         focus: Unnamed::of(object),
         walked: walked.collect(),
         met,
+        end,
         held,
     };
     if commit_and_run(&mut cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
@@ -1147,17 +1179,21 @@ enum Ran {
 /// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
 async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) -> Ran {
-    let cuts = commit.met.is_none();
     let committed = cx.with(true, |shared| shared.commit_focus(found, commit));
-    let Some((Lent { gained, entered }, expired)) = committed else {
+    let Some((lent, expired)) = committed else {
         return Ran::Stale;
     };
-    // Stopping all speech has already ended every utterance dropping
-    // stale speech would name.
-    if cuts {
-        cx.with(true, Shared::stop_all_speech);
-    } else if !expired.is_empty() {
+    let Lent {
+        gained,
+        entered,
+        level,
+        outermost,
+    } = lent;
+    if !expired.is_empty() {
         cx.with(true, |shared| shared.drop_stale_speech(expired));
+    }
+    if level == Level::One {
+        foreground_steps(cx, outermost).await;
     }
     let (focus, gained, behaviours) = gained;
     let entered = entered
@@ -1173,6 +1209,88 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) 
         }
     }
     Ran::Ran
+}
+
+/// NVDA's `doPreGainFocus` at a difference level of 1 or less
+/// (`eventHandler.py` 395 to 413): the object in front read live,
+/// `objectInForeground`, else `outermost`, the line's entry below the
+/// desktop or the focus; written as the foreground object; then
+/// `event_foreground`'s `cancelSpeech` (`NVDAObjects/__init__.py` 1382 to
+/// 1388; `docs/design/live-focus.md`, section 6.4).
+async fn foreground_steps(cx: &mut Cx, outermost: (Option<Identity>, NodeWindow)) {
+    let (identity, window) = match object_in_foreground(cx).await {
+        Some(found) => (found.identity, found.window),
+        None => outermost,
+    };
+    cx.change(move |core| core.foreground.set(identity, window));
+    cx.stop_all_speech();
+}
+
+/// NVDA's `objectInForeground` (`NVDAObjects/__init__.py` 368 to 378): the
+/// foreground window's object, through the API NVDA picks for it, or read
+/// plain for the desktop window, a ghost or a hung window, as
+/// `kwargsFromSuper` makes them (`NVDAObjects/window/__init__.py` 84 to 98).
+/// `None` when it could not be read, which is logged.
+async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
+    let front = cx.blocking(Shell::focus_window(Relation::Foreground)).await;
+    let (about, subject) = match front {
+        Ok(FocusWindowRead::Program { facts, program }) => {
+            let handle = facts.window.handle;
+            let window = Ok(Some(facts.clone()));
+            let about = Thing::in_window(&window, program);
+            match window_api(cx, &about, (handle, Some(facts.as_ref()))).await {
+                Ok(backend) => {
+                    let subject = Subject::Window {
+                        which: WindowOf::Handle(handle),
+                        backend,
+                        visible: false,
+                    };
+                    (about, subject)
+                }
+                Err(why) => {
+                    cx.with(false, |shared| {
+                        shared.log(Decision::NoForeground(NoObject::Unread(why)))
+                    });
+                    return None;
+                }
+            }
+        }
+        Ok(
+            FocusWindowRead::Desktop(window)
+            | FocusWindowRead::Ghost {
+                window,
+                stands_for: _,
+            }
+            | FocusWindowRead::Hung(window),
+        ) => (Thing::plain(), Subject::Plain(window)),
+        Ok(FocusWindowRead::Gone) => {
+            cx.with(false, |shared| {
+                shared.log(Decision::NoForeground(NoObject::Gone))
+            });
+            return None;
+        }
+        Ok(FocusWindowRead::Unserved(_)) => {
+            cx.with(false, |shared| {
+                shared.log(Decision::NoForeground(NoObject::Unserved))
+            });
+            return None;
+        }
+        Err(failed) => {
+            cx.with(false, |shared| {
+                shared.log(Decision::NoForeground(NoObject::Failed(failed)))
+            });
+            return None;
+        }
+    };
+    match cx.ask(about, ReadStep::<()>::of(subject).with_node()).await {
+        Ok(found) => Some(found),
+        Err(why) => {
+            cx.with(false, |shared| {
+                shared.log(Decision::NoForeground(NoObject::Unread(why)))
+            });
+            None
+        }
+    }
 }
 
 impl Cx {
@@ -1229,6 +1347,7 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
             },
         };
         let met = held.held.met(line.end)?;
+        let end = line.end;
         let walked = line.ancestors.into_iter().map(|found| {
             let node = Kept::Node(found.node.clone());
             (Unnamed::of(found), node)
@@ -1238,6 +1357,7 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
             focus: Unnamed::of(found),
             walked,
             met,
+            end,
             held: held.held,
         };
         if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Ran {

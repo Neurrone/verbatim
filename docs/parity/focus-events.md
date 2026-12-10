@@ -6,10 +6,9 @@ Deliberate differences in how focus events are accepted, deduplicated and ordere
 
 NVDA has a duplicate test for each backend, the MSAA one by event address and the UIA one by `CompareElements` while the last focus queued still has the keyboard focus, read live; it compares with the one last focus queued from any backend and application ([Event handling](../nvda/events.md), [The UIA client](../nvda/uia.md)).
 
-Verbatim judges both tests in Core, against the readers' last focus, with three differences:
+Verbatim judges both tests in Core, against the last queued focus, as NVDA does, with two differences:
 
 - File Explorer raises a second MSAA focus on some items, a menu item of a classic list view (`SysListView32`, the start menu's Places and frequently used programs) and an item of the desktop's list, when the focus moves to it (NVDA's #474) and when the desktop comes back from another application (#2988). NVDA's Explorer app module refuses a focus whose window, object and child ids equal the last queued focus's of the same class, whatever came between (`SysListView32EmittingDuplicateFocusEvents`, `appModules/explorer.py` 56 to 72, chosen at 265 to 272). Verbatim has no such rule: it says the second focus on the same item once, with no key between, and reads a focus at the same ids after a key. After Delete on the desktop the list raises a focus at the deleted item's child id, where the next item now is (recording of 2026-11-18, 5 of 5 runs): NVDA says nothing, and Verbatim says the next item ("zz-verbatim-rec-c.txt 15 of 15"). **Approved** (Dickson, 2026-11-18: "I do want it to read").
-- The return to a focus after the user went to another top-level window and back is always spoken, with the window's title, as the same switch is when the other application's focus was taken. NVDA is silent there: its last queued focus is still the one returned to, so the foreground event is a descendant of it and the UIA focus a duplicate. The same holds after a splash or tray window that takes the foreground and reports no focus. **Approved** (Dickson, 2026-11-02).
 - The identity check: a later MSAA focus is not spoken when, with no key between, the object it reaches has the ids of the readers' last focus and reads as it does (states, role, position and set size where the control gives them with no walk, name and value). NVDA's duplicate test never holds for a child id above 0, as child ids are positions (`NVDAObjects/IAccessible/__init__.py` 863 to 872). Verbatim's settings dialog raises its list's own focus twice after the menu check read its item, and mockapp's list raises its own focus then its item's on a mouse return; NVDA says the item two or three times there, Verbatim once. Its limits: a different object at reused ids that reads the same, such as an identical item deleted and another added at once, and a tree view item's twin, whose position is not compared, are not spoken where NVDA speaks them; a stale candidate refused between a pair says the item twice; a click whose candidate is refused with no read keeps the fence, so the return to the list is not spoken. **Approved** (Dickson, 2026-11-18).
 
 ### While a focus is pending
@@ -53,10 +52,9 @@ Verbatim stops waiting for a request whose window Windows reports hung, and watc
 
 NVDA reads the focus itself at the fake focus 50 ms after a menu or popup end that no valid focus followed, at the return from the secure desktop and at its start. When the window in front is the ghost Windows shows for a hung window, it makes a plain `Window` of it, says "hungwin (Not Responding)  window" with no sound, and object navigation from it reaches the desktop and the neighbouring top-level windows (`NVDAObjects/window/__init__.py` 255 to 267, 287 to 293).
 
-Verbatim commits the ghost as NVDA does ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"). What users hear:
+Verbatim's focus listener reads the ghost and the desktop window as NVDA's plain `Window`, calling into no application, so no sound plays; it keeps no watch of the hung window behind a ghost, as NVDA keeps none, so the application's answering again says nothing unless its own events speak (Capture 3, case 4; Dickson, 2026-12-10). What users hear:
 
 - A move to the plain window's parent or siblings meets the edge, "No containing object", "No next" or "No previous", where NVDA reaches the desktop and the neighbouring top-level windows, which Core does not read. **Approved** (Dickson, 2026-11-19).
-- The task switcher's end over a ghost plays the sound, where NVDA is silent, and the application's answering again then says its window, where NVDA says nothing (Capture 3, case 4). **Pending**: built with no recorded decision.
 
 ### The fake focus and the caret redirect
 
@@ -64,8 +62,6 @@ NVDA, 50 ms after a menu, popup or task switcher end that no valid focus followe
 
 Verbatim does the same, with these differences:
 
-- With no focus committed whose node is found, as before the first focus or after its program's reader ended, no fake focus is read: after a menu end, NVDA says the new focus and Verbatim says nothing. **Pending** (Claude, 2026-12-10).
-- An MSAA caret event with no last queued focus is refused. At start NVDA has none either. After D2 has emptied Verbatim's record at a foreground of an unrelated window, NVDA still sends the event to its last queued focus, and Verbatim refuses it, so what that caret event would update, such as the review cursor or a selection, is not updated. Nothing is spoken either way. **Pending** (Claude, 2026-12-10).
 - An IAccessible2 object, such as a browser's document, takes MSAA caret events until Verbatim reads IAccessible2, where NVDA drops them. NVDA's pending test then finds no caret event, and Verbatim's does, so the caret key's read after it starts at once. What the key says is the same. **Pending** (Claude, 2026-12-10).
 
 ### The secure desktop
@@ -95,3 +91,9 @@ Verbatim:
 - Stale focus speech is dropped at each focus commit, where NVDA judges a waiting focus utterance when its turn to speak comes (`nvda/source/speech/manager.py` 496 to 510). So when the focus moves to A, then B, then back to A before A's first announcement plays, NVDA finds that announcement valid again and speaks it, while Verbatim has already dropped it at B's commit and gives the return to A its own fresh announcement. Matching NVDA would need the speech reducer to ask Core at each utterance's turn, a new kind of message and a round trip on the speech path. **Approved** (Dickson, 2026-12-08).
 - A stale utterance already handed to the synthesizer stops every utterance handed on after it, valid ones included. With the focus on X, Core says A about X and then C for a description change; both are handed on; the focus moves to Y. NVDA removes its queue only up to the latest cancelled utterance, cancels the synthesizer and pushes the rest again (`nvda/source/speech/manager.py` 565 to 580, `_doRemoveCancelledSpeechCommands`, and 382 to 436, `_pushNextSpeech`), so it says C, then "Y". Verbatim says only "Y": today's speech manager (`crates/verbatim-speech/src/manager.rs`, `drop_utterances`) can stop handed-on speech only by raising the speech source's generation, which stops all of it, and each utterance has one ending, so handing C on again would need a new mechanism. The speech reducer's requeue keeps the valid ones ([the speech reducer's design](../design/speech-reducer.md), "Stale speech"). **To be fixed** by the speech reducer, which hands the still-valid utterances on again ([the product phase](../roadmap/product.md), "Speech and audio") (Dickson, 2026-12-09).
 - Only in a race: a second Shift pressed before NVDA's main thread has applied the first pause pauses again, so speech stays paused, where Verbatim always resumes. **Pending**: built with no recorded decision.
+
+### A WinForms list's selection after the focus left its combo box
+
+NVDA's behaviour for a Windows Forms combo box, `_NetFrameworkWinFormsComboBox`, requests the selection events of its program's `ComboLBox` windows (`NVDAObjects/UIA/__init__.py` 2734 to 2743), and its acceptance accepts a requested event (`eventHandler.py` 481 to 599), so such a selection is said while the focus has left the combo box but not its program.
+
+Verbatim, in the rewrite's Core: its acceptance takes the requested events as an input, but no behaviour of Verbatim's chooses NVDA's combo box class yet, so that selection is refused and not said. **Pending** (Claude, 2026-12-10).

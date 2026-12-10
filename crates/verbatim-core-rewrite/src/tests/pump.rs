@@ -16,7 +16,7 @@ use verbatim_model::peer::{RequestNumber, fixtures, step};
 use super::Did;
 use super::focus::{Held, entered, gained, held, live_said};
 use super::{APP, Rig, activated, unheld};
-use super::{JOINED, control, finds, first, focuses, hears, reacted};
+use super::{control, finds, first, focuses, hears, joined, reacted};
 use crate::probe::{self, EntryScript, Job, Nothing};
 use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 
@@ -123,7 +123,7 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
     ];
     assert_eq!(std::mem::take(&mut rig.ran), ran.concat());
     assert_eq!(rig.reducer.core().features.probe.told(), []);
-    assert_eq!(finds(&mut rig, 4, 1), JOINED[2..]);
+    assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
     let listener = rig.generation(crate::Peer::Listener);
     let element = format!("{:?} of {listener:?}", super::ids(&[3])[0]);
@@ -151,7 +151,7 @@ fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waitin
     let pumped = [EventKind::ValueChange, EventKind::NameChange];
     assert_eq!(watched(&mut rig), pumped);
     // The commit drops the old watch, and the state change with it.
-    assert_eq!(finds(&mut rig, 4, 1), JOINED[2..]);
+    assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
     assert_eq!(watched(&mut rig), pumped);
     assert!(rig.idle());
 }
@@ -176,7 +176,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     rig.ran.clear();
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
+        ["close gone", "say c4"]
     );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
@@ -185,7 +185,12 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     // Then the focus's gain list, which has no `rules` entry.
     let ended = verbatim_model::peer::Unanswered::ReaderEnded;
     let pass = || Ran::Verdict(Verdict::Pass);
-    let gain = ["hooks", "default::gain_focus", "super::probe::gained"];
+    let gain = [
+        "own_program::gain_focus",
+        "hooks",
+        "default::gain_focus",
+        "super::probe::gained",
+    ];
     let gain = gain.into_iter().chain(["probe::scripted"]);
     let ran = [entry("probe::scripted", Ran::GaveUp(ended.into()))]
         .into_iter()
@@ -224,7 +229,7 @@ fn a_focus_that_meets_an_ancestor_pumps_nothing() {
         ["ask 40 Read"]
     );
     assert_eq!(watched(&mut rig), []);
-    assert_eq!(finds(&mut rig, 4, 1), JOINED[2..]);
+    assert_eq!(finds(&mut rig, 4, 1), joined(&[1], "c4")[2..].to_vec());
     assert_eq!(reacted(&mut rig), [entered(5), gained(4, true)]);
 }
 
@@ -248,6 +253,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
         executes(&mut rig, 4, &[], WalkEnd::Met(0)),
         [
             "ask 40 Follow",
+            "say c4",
             "ask Listener Read Ancestors",
             "cancel 40 Withdrawn"
         ]
@@ -258,7 +264,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     // Its walk meets the new focus, and it pumps no second time.
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(0)), ["ask 40 Read"]);
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
-    assert_eq!(finds(&mut rig, 4, 1), JOINED[2..]);
+    assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
     let line = [4, 4, 1, 2, 3];
     assert_eq!(
         held(&mut rig),
@@ -297,6 +303,7 @@ fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it(
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
     let after = [
         "ask 40 Follow",
+        "say c4",
         "say command",
         "say later",
         "cancel 40 Withdrawn",
@@ -330,7 +337,12 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
     // Control 4, inside control 5, which is inside control 2 of the line.
     assert_eq!(
         executes(&mut rig, 4, &[5], WalkEnd::Met(1)),
-        ["ask 40 Follow", "cancel 40 Withdrawn"]
+        [
+            "ask 40 Follow",
+            "drop stale 1",
+            "say c4",
+            "cancel 40 Withdrawn"
+        ]
     );
     let pass = |event, entry| Decision::Entry {
         event,
@@ -358,6 +370,7 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
         pass(3, "default::focus_entered"),
         pass(3, "super::probe::entered"),
         pass(3, "probe::scripted"),
+        pass(4, "own_program::gain_focus"),
         pass(4, "hooks"),
         pass(4, "default::gain_focus"),
         pass(4, "super::probe::gained"),
@@ -389,12 +402,17 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
     // The commit, then the probe of ancestor 3's list finds node 104.
     assert_eq!(
         finds(&mut rig, 1, 1),
-        ["ask 40 Follow", "stop all speech", "ask 40 Read"]
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "ask 40 Read"
+        ]
     );
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
         executes(&mut rig, 4, &[], WalkEnd::Met(0)),
-        ["ask 40 Follow", "cancel 40 Withdrawn"]
+        ["ask 40 Follow", "say c4", "cancel 40 Withdrawn"]
     );
     // Control 1's gain list never ran, so nothing was said of it.
     let line = [4, 1, 2, 3];
@@ -423,7 +441,12 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_line() {
     assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
         executes(&mut rig, 4, &[5], WalkEnd::Top),
-        ["ask 40 Follow", "stop all speech"]
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c4"
+        ]
     );
     assert_eq!(held(&mut rig), live_said(2, Some(4), &[4, 5], &[4], None));
     reacted(&mut rig);
@@ -457,6 +480,14 @@ fn an_executed_focus_whose_walk_read_no_line_commits_it_alone() {
         StepOutcome::NotThere(missing),
     ];
     let did = rig.answer(APP, super::answered(steps));
-    assert_eq!(did, ["ask 40 Follow", "stop all speech"]);
+    assert_eq!(
+        did,
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c4"
+        ]
+    );
     assert_eq!(held(&mut rig), live_said(2, Some(4), &[4], &[4], None));
 }

@@ -697,6 +697,7 @@ impl Replay {
                 | Decision::ManyHeld(..)
                 | Decision::Refused(_)
                 | Decision::NoObject(_)
+                | Decision::NoForeground(_)
                 | Decision::Dropped(_)
                 | Decision::Capped
                 | Decision::Repeat

@@ -195,7 +195,15 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
             token: sent(token, 1),
             runtime_id: crate::property::RuntimeId(vec![42, 1]),
         },
-        cached: PropertyReads::default(),
+        // Every property its kind is cached with, each read as absent.
+        cached: PropertyReads(
+            (kind.entry().cached.iter())
+                .map(|id| PropertyRead {
+                    id: *id,
+                    value: Ok(None),
+                })
+                .collect(),
+        ),
         payload: Payload::None,
         window,
         checked: None,

@@ -8,6 +8,7 @@ pub mod behaviours;
 pub mod editable_text;
 pub mod events;
 pub mod gui;
+pub mod own_program;
 #[cfg(any(test, feature = "sim"))]
 pub mod probe;
 pub mod say_all;

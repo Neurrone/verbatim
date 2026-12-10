@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
 use verbatim_model::peer::batch::Verdict;
-use verbatim_model::peer::{RequestNumber, Time};
+use verbatim_model::peer::{ProcessRun, RequestNumber, Time};
 use verbatim_model::{Backend, ReaderSettings, WindowHandle};
 
 use crate::features::Features;
@@ -13,6 +13,7 @@ use crate::machinery::applications::Applications;
 use crate::machinery::commands::Presses;
 use crate::machinery::desktop::DesktopReturn;
 use crate::machinery::focus::Focus;
+use crate::machinery::foreground::Foreground;
 use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
@@ -33,6 +34,8 @@ pub struct Core {
     pub features: Features,
     /// The focus's record, the machinery's own.
     pub(crate) focus: Focus,
+    /// The foreground object, the machinery's own.
+    pub(crate) foreground: Foreground,
     /// The input desktop's record: the return to the user's desktop.
     pub(crate) desktop: DesktopReturn,
     /// The applications' records, the machinery's own.
@@ -50,16 +53,19 @@ pub struct Core {
     /// Each window's API verdict, written as the probes are told.
     pub(crate) verdicts: Verdicts,
     pub(crate) now: Time,
+    /// Core's own process, whose outpost runs from Core's start.
+    pub(crate) own: ProcessRun,
     last_request: NonZeroU64,
     _not_send: NotSend,
 }
 
 impl Core {
-    pub(crate) fn new(now: Time, timers: Timers, file: &ReaderSettings) -> Self {
+    pub(crate) fn new(now: Time, timers: Timers, file: &ReaderSettings, own: ProcessRun) -> Self {
         Self {
             peers: Peers::default(),
             features: Features::default(),
             focus: Focus::default(),
+            foreground: Foreground::default(),
             desktop: DesktopReturn::default(),
             applications: Applications::default(),
             presses: Presses::default(),
@@ -71,6 +77,7 @@ impl Core {
             utterances: Utterances::default(),
             verdicts: Verdicts::default(),
             now,
+            own,
             last_request: NonZeroU64::MIN,
             _not_send: NotSend::default(),
         }

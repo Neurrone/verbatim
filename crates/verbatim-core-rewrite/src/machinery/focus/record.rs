@@ -10,11 +10,12 @@ use std::iter;
 
 use verbatim_model::peer::batch::{Known, Subject, WalkEnd};
 use verbatim_model::peer::{
-    IdRef, Identity, Node, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun, Unanswered,
+    IdRef, Identity, Node, NodeWindow, Object, PeerGeneration, ProcessKey, ProcessRun, ServedBy,
+    Unanswered,
 };
 use verbatim_model::{Role, UtteranceId};
 
-use super::{Commit, KeptNode, Lent, Unnamed, WatchPump};
+use super::{Commit, KeptNode, Lent, Level, Unnamed, WatchPump};
 use crate::core::{Core, NotSend};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::behaviours::{self, Behaviours, Composed, Judged, Rules};
@@ -23,6 +24,7 @@ use crate::machinery::as_of::{AsOf, FactOwner, Generation, JudgesIs, JudgesStill
 use crate::machinery::commands::LineNode;
 use crate::machinery::cx::Judging;
 use crate::machinery::failure::OrEmpty as _;
+use crate::machinery::foreground::Foreground;
 use crate::machinery::settings::AppName;
 use crate::machinery::speech::{Announced, Utterances};
 use crate::machinery::text::HeldRange;
@@ -413,16 +415,23 @@ impl Focus {
     /// The focus utterances whose subject the line just committed no longer
     /// holds, NVDA's `_checkIfValid` (`eventHandler.py` 208 to 218): one is
     /// current while its control is the focus or one of its ancestors, or is
-    /// the menu item `kept`.
-    // TODO(port): the foreground object's speech is kept too
-    // (`isForegroundObject`), once Core has a foreground record
-    // (`docs/roadmap/skeleton.md`, "The slice's foundation").
+    /// the menu item `kept`, or is the foreground object, NVDA's
+    /// `isForegroundObject` (`eventHandler.py` 240 to 242), judged before
+    /// the commit's foreground steps write it, as NVDA's removal runs before
+    /// `setForegroundObject`.
     pub(in crate::machinery) fn expired(
         &self,
         utterances: &Utterances,
         kept: Option<&Identity>,
+        foreground: &Foreground,
     ) -> Vec<UtteranceId> {
-        utterances.expired(|subject| self.current(subject, kept))
+        utterances.expired(|subject| {
+            self.current(subject, kept)
+                || match subject.open(&SEAL) {
+                    Announced::Control(id) => foreground.is(id),
+                    Announced::Unidentified => false,
+                }
+        })
     }
 
     /// Whether a focus utterance's subject is current: its control is the
@@ -504,6 +513,12 @@ impl Focus {
     /// its commit is held.
     pub(crate) fn shape_at(&self, at: &AsOf<Self, Place>) -> Option<Shape> {
         self.entry(at).map(LineEntry::shape)
+    }
+
+    /// The process serving the line entry `at`'s window, while its commit
+    /// is held.
+    pub(crate) fn served_at(&self, at: &AsOf<Self, Place>) -> Option<ServedBy> {
+        self.entry(at).map(|entry| entry.window.process)
     }
 
     /// What the line entry `at` names is presented as, from what was last
@@ -810,9 +825,11 @@ impl Focus {
             focus,
             walked,
             met,
+            end,
             held: _,
         } = commit;
         let Next(_bumped) = next;
+        let level = self.level(&focus, &walked, met, end);
         let held = std::mem::replace(&mut self.now, Now::Starting);
         let (held, late) = match held {
             Now::Starting => (None, BTreeMap::new()),
@@ -871,12 +888,54 @@ impl Focus {
         if let (Some(held), Some(met)) = (held, met) {
             ancestors.extend(held.into_iter().skip(met));
         }
+        let outermost = ancestors.last().map_or(&focus, |(entry, _)| entry);
+        let outermost = (outermost.identity.clone(), outermost.window.clone());
         self.now = Now::Live(Box::new(Live {
             line: Line { focus, ancestors },
             reach,
             late,
         }));
-        Lent { gained, entered }
+        Lent {
+            gained,
+            entered,
+            level,
+            outermost,
+        }
+    }
+
+    /// NVDA's focus difference level for the commit of `focus`, whose walk
+    /// took `walked` and met the line held at `met`, ending at `end`, as far
+    /// as the foreground steps need it (`docs/design/live-focus.md`,
+    /// section 6.4, step 1): 1 when the walk met nothing and NVDA's chain
+    /// would go on to the desktop, or the top-level window changed.
+    fn level(
+        &self,
+        focus: &LineEntry,
+        walked: &[(LineEntry, Kept)],
+        met: Option<usize>,
+        end: WalkEnd,
+    ) -> Level {
+        if met.is_some() {
+            return Level::Deeper;
+        }
+        let last = walked
+            .last()
+            .map_or(&focus.window, |(entry, _)| &entry.window);
+        let to_desktop = match end {
+            WalkEnd::Top | WalkEnd::ParentFailed { from: None, .. } => true,
+            // The parent of a top-level window is the desktop.
+            WalkEnd::ParentFailed { from: Some(_), .. } => last.handle == last.top_level,
+            WalkEnd::ProcessBoundary
+            | WalkEnd::PlainFrom(_)
+            | WalkEnd::Msaa(_)
+            | WalkEnd::Met(_) => false,
+        };
+        let old_top = self.line().map(|line| line.focus().window.top_level);
+        if to_desktop || old_top != Some(focus.window.top_level) {
+            Level::One
+        } else {
+            Level::Deeper
+        }
     }
 
     /// The commit held now, or the record's start before the first.

@@ -59,11 +59,13 @@ use verbatim_reader_rules_rewrite::worker::{Job, Outcome as Ran};
 
 type Did = verbatim_reader_rules_rewrite::rig::Did<FromListener>;
 
+/// The plain slot's worker, opened at the start.
+const PLAIN: u64 = 0;
 /// The first application's workers.
-const CHECK: u64 = 0;
-const READING: u64 = 1;
+const CHECK: u64 = 1;
+const READING: u64 = 2;
 /// The first to replace one.
-const NEXT: u64 = 2;
+const NEXT: u64 = 3;
 
 const NOTEPAD: WindowHandle = WindowHandle(30);
 /// Notepad's document, a child of its window.
@@ -201,7 +203,10 @@ impl Listening {
             process: (PROCESS, Some(running(1))),
         };
         listening.desk.take(started);
-        assert_eq!(listening.did(), [Did::RegistersDesktop]);
+        assert_eq!(
+            listening.did(),
+            [Did::RegistersDesktop, Did::Started(PLAIN)]
+        );
         listening
     }
 
@@ -1967,7 +1972,7 @@ fn a_job_never_answered_fails_the_test() {
 /// The same for a job the test took, as its worker would, and never
 /// answered.
 #[test]
-#[should_panic(expected = "jobs never answered: 0 never taken, and those of [WorkerId(1)]")]
+#[should_panic(expected = "jobs never answered: 0 never taken, and those of [WorkerId(2)]")]
 fn a_job_taken_and_never_answered_fails_the_test() {
     let mut listening = focused();
     listening.steps(3, vec![read(&token(0))]);
@@ -1992,4 +1997,29 @@ fn an_ask_never_answered_fails_the_test() {
 #[should_panic(expected = "unopened elements were dropped on their way")]
 fn an_element_dropped_on_its_way_fails_its_step() {
     stepping(|| drop(unopened("dropped")));
+}
+
+/// A read of a window as NVDA's plain `Window` names no application's
+/// object, so the plain slot's worker, opened at the start and tied to no
+/// application, runs it; a hung application's workers cannot hold it
+/// (`docs/design/live-focus.md`, section 8.5).
+#[test]
+fn a_plain_read_runs_on_the_plain_worker() {
+    let mut listening = Listening::started(&[]);
+    let plain = Op::Read(BatchStep::boxed(Read {
+        subject: Subject::Plain(WindowHandle(10)),
+        set: Vec::new(),
+    }));
+    listening.steps(2, vec![plain]);
+    assert_eq!(listening.did(), [Did::Gave(PLAIN, Given::Steps(2))]);
+    let run = listening.steps_job(PLAIN, 2, &[]);
+    // The test runs none of its steps, so the run is answered refused, by
+    // the plain worker.
+    listening.ran(PLAIN, run);
+    let refused = Did::Sent(FromListener::Answer(Answer {
+        number: request(2),
+        outcome: Outcome::Refused,
+        spent: Spent::Worker(job_worked()),
+    }));
+    assert_eq!(listening.did(), [refused]);
 }

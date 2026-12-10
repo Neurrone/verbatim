@@ -11,7 +11,7 @@ use verbatim_model::peer::step::Caret;
 use super::Did;
 use super::settings::{caret, line};
 use super::{APP, Rig, caret_read, ids};
-use super::{JOINED, first, gains};
+use super::{first, gains, joined};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::settings::FollowCaret;
@@ -75,7 +75,9 @@ fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() 
         assert!(holds_anchor(&mut rig));
         // The same control again, then another.
         let did = gains(&mut rig, number, (&[], WalkEnd::Met(1)), number);
-        assert_eq!(did, JOINED);
+        // Leaving control 1 drops what was said of it.
+        let dropped: &[u64] = if number == 1 { &[] } else { &[1, 2] };
+        assert_eq!(did, joined(dropped, &format!("c{number}")));
         assert_eq!(review(&mut rig), "unset", "control {number}");
         assert!(!holds_anchor(&mut rig), "control {number}");
     }
@@ -92,6 +94,8 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
+            "drop stale 1",
+            "say c4",
             "cancel 40 Withdrawn"
         ]
     );

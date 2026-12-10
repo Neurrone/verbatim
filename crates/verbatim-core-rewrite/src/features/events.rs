@@ -11,7 +11,7 @@
 #[cfg(test)]
 use super::probe;
 use crate::features::announcement::default;
-use crate::features::{editable_text, tree_view};
+use crate::features::{editable_text, own_program, tree_view};
 use crate::machinery::events::{Entry, entry};
 use crate::machinery::what::{
     Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
@@ -21,6 +21,7 @@ use crate::machinery::what::{
 
 /// A focus committed. The acceptance's rules judged it before the commit.
 pub const GAIN_FOCUS: &[Entry<Gained>] = &[
+    entry!(program: own_program::gain_focus), // appModules/nvda.py 204 to 207
     Entry::HOOKS,
     entry!(default::gain_focus),
     #[cfg(any(test, feature = "sim"))]
@@ -41,6 +42,7 @@ pub const FOCUS_ENTERED: &[Entry<Entered>] = &[
 
 /// A change of states.
 pub const STATE_CHANGE: &[Entry<StateChange>] = &[
+    entry!(program: own_program::state_change), // appModules/nvda.py 209 to 210
     Entry::RULES,
     Entry::HOOKS,
     entry!(default::state_change), // NVDAObjects/__init__.py 1341 to 1356

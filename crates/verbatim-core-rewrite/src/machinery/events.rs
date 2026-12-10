@@ -131,10 +131,17 @@ const fn no_hooks<E>(_core: &Core, _on: &On, _event: &E) -> Vec<(HookId, Hooked)
 /// Places a handler in a list, boxing its future: `entry!(f)` for the
 /// default's or another that every control runs, `entry!(B => f)` for
 /// behaviour `B`'s, which runs only on a control with `B`, and
-/// `entry!(document: f)` for the document's, which
-/// [`Cx::run_control_handlers`] skips as NVDA's direct call skips the tree
-/// interceptor.
+/// `entry!(document: f)` for the document's and `entry!(program: f)` for a
+/// program's built-in module's, which [`Cx::run_control_handlers`] skips as
+/// NVDA's direct call skips the tree interceptor and the app module.
 macro_rules! entry {
+    (program: $handler:path) => {
+        $crate::machinery::events::Entry::handler(
+            stringify!($handler),
+            $crate::machinery::events::Who::Program,
+            |cx, on, event| Box::pin($handler(cx, on, event)),
+        )
+    };
     (document: $handler:path) => {
         $crate::machinery::events::Entry::handler(
             stringify!($handler),
@@ -200,6 +207,9 @@ pub enum Because {
     /// A behaviour's handler replaces those after it, as an NVDA overlay's
     /// handler that does not call `super()` (Claude, 2026-12-06).
     Overridden(Is),
+    /// Verbatim's own program's built-in module dropped it
+    /// (`features/own_program.rs`).
+    OwnProgram,
     /// The test probe's reason.
     #[cfg(any(test, feature = "sim"))]
     Probe(features::probe::Why),

@@ -3,8 +3,9 @@
 //! NVDA's `FocusLossCancellableSpeechCommand` is (`eventHandler.py` 186 to
 //! 309 and 388 to 400). One test per rule and per row of Core's states for a
 //! sent utterance (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
-//! "Speech"). The probe's entry, last in each list, says what each focus and
-//! ancestor entered presents as its name.
+//! "Speech"). The default says each focus about itself; the probe's entry,
+//! last in each list, says what each ancestor entered presents as its name,
+//! plain.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -23,25 +24,21 @@ use crate::{
     Verdict,
 };
 
-/// What the probe's entry says of each focus and ancestor entered: the
-/// focus's name about the focus, an ancestor's plain.
+/// What the probe's entry does of each focus and ancestor entered: keeps
+/// the focus's handle, which the default has said, and says an ancestor's
+/// name plain.
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
 async fn announces(cx: &mut Cx, on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-    let name = if let Some(focus) = data.downcast_ref::<Gained>() {
-        focus.presented().name()
-    } else if let Some(ancestor) = data.downcast_ref::<Entered>() {
-        ancestor.presented().name()
-    } else {
+    if data.downcast_ref::<Gained>().is_some() {
+        if let On::Focus(focus) = on {
+            HANDLE.with_borrow_mut(|kept| *kept = Some(focus.clone()));
+        }
+        return Ok(Verdict::Pass);
+    }
+    let Some(ancestor) = data.downcast_ref::<Entered>() else {
         return Ok(Verdict::Pass);
     };
-    let name = name.unwrap_or_default().to_owned();
-    match on {
-        On::Focus(focus) => {
-            HANDLE.with_borrow_mut(|kept| *kept = Some(focus.clone()));
-            cx.say_about(focus, name);
-        }
-        On::Ancestor(_) | On::Element(_) => cx.say(name),
-    }
+    cx.say(ancestor.presented().name().unwrap_or_default().to_owned());
     Ok(Verdict::Pass)
 }
 
@@ -73,15 +70,16 @@ fn kept(rig: &Rig) -> (usize, usize) {
     (dump.subjects(), dump.utterances())
 }
 
-/// A focus on control 1 with ancestors 2 and 3: it cuts, then says the
-/// ancestors plain, outermost first, as utterances 1 and 2, and the focus
-/// about itself, as utterance 3.
+/// A focus on control 1 with ancestors 2 and 3: the foreground steps cut,
+/// then the probe says the ancestors plain, outermost first, as utterances
+/// 1 and 2, and the default says the focus about itself, as utterance 3.
 fn first(rig: &mut Rig) {
     let did = gains(rig, 1, (&[2, 3], WalkEnd::Top), 1);
     let said = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
+        "work FocusWindow(Foreground)",
         "stop all speech",
         "say c3",
         "say c2",
@@ -130,10 +128,12 @@ fn a_focus_inside_the_old_focus_or_the_same_control_again_keeps_its_speech() {
     }
 }
 
-/// Stopping all speech has already ended every utterance dropping stale
-/// speech would name.
+/// A commit at a window switch drops the stale speech, then its foreground
+/// steps stop all speech, as NVDA's `doPreGainFocus` removes the cancelled
+/// commands before `event_foreground` cancels speech (`eventHandler.py` 388
+/// to 413); the subjects stay until their ends arrive.
 #[test]
-fn a_commit_that_stops_all_speech_drops_nothing_and_its_subjects_stay_until_they_end() {
+fn a_window_switch_drops_stale_speech_then_stops_all_speech() {
     let mut rig = rig();
     first(&mut rig);
     let did = gains(&mut rig, 4, (&[], WalkEnd::Top), 4);
@@ -141,9 +141,11 @@ fn a_commit_that_stops_all_speech_drops_nothing_and_its_subjects_stay_until_they
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
+        "drop stale 3",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
         "stop all speech",
         "say c4",
-        "cancel 40 Withdrawn",
     ];
     assert_eq!(did, said);
     assert_eq!(kept(&rig), (2, 2));
@@ -363,13 +365,14 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
         ["ask 40 Read"]
     );
     // The first commit cuts and says the line, watching the item if it is an
-    // element.
+    // element; the popup menu entered cuts speech again, as NVDA's
+    // `event_focusEntered` does for a menu.
     let watched = (!item.1).then_some("ask 40 Follow");
-    let menu_said = under.then_some("say c2");
+    let menu_said = under.then_some(["stop all speech", "say c2"]);
     let first: Vec<_> = watched
         .into_iter()
-        .chain(["stop all speech", "say c3"])
-        .chain(menu_said)
+        .chain(["work FocusWindow(Foreground)", "stop all speech", "say c3"])
+        .chain(menu_said.into_iter().flatten())
         .chain(["say c1"])
         .collect();
     assert_eq!(finds(&mut rig, 1, 1), first);
@@ -401,34 +404,35 @@ const MENU: Read = (Role::Menu, true);
 /// above it, and both MSAA objects.
 #[test]
 fn an_msaa_menu_items_speech_is_kept_only_when_its_popup_menu_is_focused() {
-    // The item, an element, was found and watched.
-    let mut element_dropped = unfound(&["drop stale 3", "say c2"]);
+    // The default says the menu focused, its name and role. The item, an
+    // element, was found and watched.
+    let mut element_dropped = unfound(&["drop stale 3", "say c2 Menu"]);
     element_dropped.push("cancel 40 Withdrawn".to_owned());
     // The menu, an element, is found and watched.
     let [read, find, follow, _] = JOINED;
-    let menu_dropped = [read, find, follow, "drop stale 3", "say c2"].map(str::to_owned);
+    let menu_dropped = [read, find, follow, "drop stale 3", "say c2 Menu"].map(str::to_owned);
     let cases = [
-        ("kept", ITEM, true, MENU, unfound(&["say c2"])),
+        ("kept", ITEM, true, MENU, unfound(&["say c2 Menu"])),
         (
             "another role focused",
             ITEM,
             true,
             (Role::List, true),
-            unfound(&["drop stale 3", "say c2"]),
+            unfound(&["drop stale 3", "say c2 List"]),
         ),
         (
             "not a menu item",
             (Role::ListItem, true),
             true,
             MENU,
-            unfound(&["drop stale 3", "say c2"]),
+            unfound(&["drop stale 3", "say c2 Menu"]),
         ),
         (
             "the menu not above it",
             ITEM,
             false,
             MENU,
-            unfound(&["drop stale 2", "say c2"]),
+            unfound(&["drop stale 2", "say c2 Menu"]),
         ),
         (
             "the item an element",

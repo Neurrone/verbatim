@@ -11,7 +11,7 @@ use verbatim_model::{KeySeq, UtteranceId};
 
 use super::Did;
 use super::{APP, Rig, caret_read, says};
-use super::{JOINED, first, gains};
+use super::{first, gains, joined};
 use crate::commands::{
     Command, Flags, Gate, Help, Refused, Resolved, SayAllAtPress, SayAllMode, Scope, Session,
     SkimReading, Sleep, UserMap, resolve_in,
@@ -100,7 +100,7 @@ fn a_commit_leaves_say_all_reading_its_kept_node() {
     let mut rig = read_in_focus();
     // Another control, inside the same window: no cut.
     let did = gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4);
-    assert_eq!(did, JOINED);
+    assert_eq!(did, joined(&[1], "c4"));
     assert_eq!(state(&mut rig), RUNNING);
     // Its node is asked about, the old focus's, not the new one's.
     assert_eq!(
@@ -266,8 +266,11 @@ fn the_focus_jobs_cut_stops_say_all() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
+            "drop stale 1",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
             "stop all speech",
-            "cancel 40 Withdrawn"
+            "say c7"
         ]
     );
     assert_eq!(state(&mut rig), IDLE);
@@ -437,9 +440,12 @@ fn a_focus_job_that_commits_and_cuts_ends_with_the_stack_told_without_say_all() 
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
+        "drop stale 1",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
         "stop all speech",
         "profiles ",
-        "cancel 40 Withdrawn",
+        "say c7",
     ];
     assert_eq!(did, told);
 }

@@ -10,12 +10,14 @@ mod cx;
 mod drain;
 mod events;
 mod focus;
+mod foreground;
 mod front;
 mod gives_up;
 mod keys;
 mod kinds;
 mod latency;
 mod msaa;
+mod own_program;
 mod peers;
 mod pool;
 mod programs;
@@ -181,6 +183,12 @@ struct Rig {
     stepped: Time,
     /// What is in use.
     front: Option<InUse>,
+    /// What the shell answers the foreground steps' read of the window in
+    /// front with, at once; `None` leaves the work begun for the test to
+    /// answer.
+    in_front: Option<crate::machinery::work::FocusWindowRead>,
+    /// Each foreground steps' read that gave no object, in order.
+    no_foreground: Vec<crate::machinery::reducer::NoObject>,
 }
 
 impl Rig {
@@ -275,6 +283,8 @@ impl Rig {
             traces: Vec::new(),
             stepped: Time(0),
             front: None,
+            in_front: Some(crate::machinery::work::FocusWindowRead::Gone),
+            no_foreground: Vec::new(),
         }
     }
 
@@ -426,7 +436,13 @@ impl Rig {
                 return None;
             }
             Effect::Work(number, work, _) => {
-                self.work = Some(number);
+                let foreground = crate::ShellWork::FocusWindow(crate::Relation::Foreground);
+                if let (true, Some(read)) = (work == foreground, self.in_front.clone()) {
+                    let done = crate::WorkDone::FocusWindow(read);
+                    self.shell.push_back(Input::Worked(number, Some(done)));
+                } else {
+                    self.work = Some(number);
+                }
                 format!("work {work:?}")
             }
             Effect::AbandonWork(number) => {
@@ -461,6 +477,7 @@ impl Rig {
                     | Decision::Repeat
                     | Decision::Skipped
                     | Decision::Faked => self.decisions.push(decision),
+                    Decision::NoForeground(why) => self.no_foreground.push(why),
                 }
                 return None;
             }
@@ -1239,6 +1256,7 @@ fn decision(decision: &Decision) -> String {
         Decision::Unusable(property) => format!("unusable {property:?}"),
         Decision::Refused(why) => format!("refused {why:?}"),
         Decision::NoObject(why) => format!("no object {why:?}"),
+        Decision::NoForeground(why) => format!("no foreground {why:?}"),
         Decision::Dropped(why) => format!("dropped {why:?}"),
         Decision::Capped => "capped".to_owned(),
         Decision::Repeat => "repeat".to_owned(),
@@ -1283,33 +1301,44 @@ fn dropped_stale(utterances: &[UtteranceId]) -> String {
 }
 
 fn text(speech: &Speech) -> String {
-    let texts = speech
-        .segments()
-        .iter()
-        .filter_map(|segment| match &segment.content {
-            SegmentContent::Text(text)
-            | SegmentContent::Label(text)
+    let pieces = speech.segments().iter().filter_map(|segment| {
+        let piece = match &segment.content {
+            // Text is said as written, joined to the text beside it.
+            SegmentContent::Text(text) => return Some((true, text.clone())),
+            SegmentContent::Label(text)
             | SegmentContent::Value(text)
             | SegmentContent::Description(text)
             | SegmentContent::Shortcut(text)
             | SegmentContent::SpelledCapital(text)
             | SegmentContent::Character(text)
-            | SegmentContent::CharacterDescription(text) => Some(text.clone()),
-            SegmentContent::Phrase(phrase) => Some(format!("{phrase:?}")),
-            SegmentContent::Message(message) => Some(format!("{message:?}")),
-            SegmentContent::Role(role) => Some(format!("{role:?}")),
-            SegmentContent::State(state) => Some(format!("{state:?}")),
-            SegmentContent::NegatedState(state) => Some(format!("not {state:?}")),
-            SegmentContent::Position { position, set_size } => Some(match set_size {
+            | SegmentContent::CharacterDescription(text) => text.clone(),
+            SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
+            SegmentContent::Message(message) => format!("{message:?}"),
+            SegmentContent::Role(role) => format!("{role:?}"),
+            SegmentContent::State(state) => format!("{state:?}"),
+            SegmentContent::NegatedState(state) => format!("not {state:?}"),
+            SegmentContent::Position { position, set_size } => match set_size {
                 Some(size) => format!("{position} of {size}"),
                 None => format!("{position}"),
-            }),
-            SegmentContent::Level(level) => Some(format!("level {level}")),
-            SegmentContent::Row(row) => Some(format!("row {row}")),
-            SegmentContent::Column(column) => Some(format!("column {column}")),
-            SegmentContent::Mark(_) | SegmentContent::Format(_) => None,
-        });
-    texts.collect::<Vec<_>>().join(" ")
+            },
+            SegmentContent::Level(level) => format!("level {level}"),
+            SegmentContent::Row(row) => format!("row {row}"),
+            SegmentContent::Column(column) => format!("column {column}"),
+            SegmentContent::Mark(_) | SegmentContent::Format(_) => return None,
+        };
+        Some((false, piece))
+    });
+    // Each part of the speech but text is a word of its own.
+    let mut said = String::new();
+    let mut last_text = true;
+    for (is_text, piece) in pieces.filter(|(_, piece)| !piece.is_empty()) {
+        if !said.is_empty() && !(is_text && last_text) {
+            said.push(' ');
+        }
+        said.push_str(&piece);
+        last_text = is_text;
+    }
+    said
 }
 
 /// Window `handle` of `app`'s application.
@@ -1667,15 +1696,33 @@ fn reacted(rig: &mut Rig) -> Vec<Focused> {
     rig.read(|core| core.features.probe.take_focused())
 }
 
-/// A first focus found: cut, watched and said.
-const FOUND: [&str; 4] = [
+/// A first focus found: watched, the window in front read and speech cut
+/// by the foreground steps, and the focus said.
+const FOUND: [&str; 6] = [
     "ask Listener Read Ancestors",
     "ask 40 Read",
     "ask 40 Follow",
+    "work FocusWindow(Foreground)",
     "stop all speech",
+    "say c1",
 ];
 
-/// A later focus that meets the line: no cut, and the old watch dropped.
+/// A later focus that meets the line: its reads and watch, then the
+/// utterances `dropped` as stale, about controls that left the line; then
+/// the focus said, `said`, and the old watch dropped. No foreground steps
+/// run, so nothing is cut.
+fn joined(dropped: &[u64], said: &str) -> Vec<String> {
+    let mut did: Vec<String> = JOINED[..3].iter().map(|line| (*line).to_owned()).collect();
+    if !dropped.is_empty() {
+        let ids: Vec<String> = dropped.iter().map(u64::to_string).collect();
+        did.push(format!("drop stale {}", ids.join(" ")));
+    }
+    did.push(format!("say {said}"));
+    did.push(JOINED[3].to_owned());
+    did
+}
+
+/// The requests of a later focus that meets the line, with no speech.
 const JOINED: [&str; 4] = [
     "ask Listener Read Ancestors",
     "ask 40 Read",

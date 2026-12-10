@@ -2076,3 +2076,66 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
     let mut reader = Reader::new();
     assert_eq!(chain(&mut reader, "client"), named("pane"));
 }
+
+/// The desktop window and a ghost, read as NVDA's plain `Window` with calls
+/// to Windows alone: no element is fetched, its text is its name, its role
+/// the window's, its window served by no program, and its walk ends at the
+/// top (`docs/design/live-focus.md`, section 8.5).
+#[test]
+fn a_plain_window_is_read_with_calls_to_windows_alone() {
+    use crate::platform::{PlainFacts, PlainRead};
+    for (window, class, text) in [
+        (DESKTOP, "#32769", ""),
+        (WindowHandle(50), "Ghost", "hungwin (Not Responding)"),
+    ] {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        let found = PlainRead::Found(PlainFacts {
+            text: text.to_owned(),
+            visible: true,
+            disabled: false,
+        });
+        script.then(format!("plain({})", window.0), found.clone());
+        place(script, (window, class, NOTEPAD), true);
+        script.then(format!("plain({})", window.0), found);
+        let set = vec![PropertyId::Name, PropertyId::Role, PropertyId::States];
+        let steps = vec![
+            read(Subject::Plain(window), set),
+            Op::Ancestors(BatchStep::boxed(Ancestors {
+                subject: Subject::Result(StepPlace(0)),
+                set: Vec::new(),
+                until: Vec::new(),
+                depth: 8,
+                include_subject: false,
+                verdicts: Vec::new(),
+            })),
+        ];
+        script.then(format!("ancestor({}, Parent)", window.0), Some(DESKTOP));
+        script.then("desktop()", Some(DESKTOP));
+        let outcomes = reader.ask(steps);
+        let [
+            StepOutcome::Done(Done::Read(read)),
+            StepOutcome::Done(Done::Ancestors(walked)),
+        ] = outcomes.as_slice()
+        else {
+            panic!("a read and a walk: {outcomes:?}");
+        };
+        let process = verbatim_model::peer::ServedBy::Plain;
+        assert_eq!(read.window.process, process, "{class}");
+        let name = if text.is_empty() {
+            "Ok(None)".to_owned()
+        } else {
+            format!("Ok(Some(Text({text:?})))")
+        };
+        assert_eq!(
+            format!("{:?}", read.values),
+            format!(
+                "PropertyReads([PropertyRead {{ id: Name, value: {name} }}, \
+                 PropertyRead {{ id: Role, value: Ok(Some(Role(Window))) }}, \
+                 PropertyRead {{ id: States, value: Ok(Some(States(StateSet(0)))) }}])"
+            ),
+            "{class}"
+        );
+        assert_eq!((walked.ancestors.len(), walked.end), (0, WalkEnd::Top));
+    }
+}

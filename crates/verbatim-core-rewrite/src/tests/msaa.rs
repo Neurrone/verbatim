@@ -21,7 +21,7 @@ use super::Did;
 use super::focus::{entered, gained, held};
 use super::pump::{inside_the_focus, item, watched};
 use super::{APP, Rig, control_of, has};
-use super::{JOINED, control, finds, first, focuses, hears, reacted};
+use super::{control, finds, first, focuses, hears, joined, reacted};
 use crate::{Input, Peer};
 
 /// The window the tests' MSAA objects are in, whose class decides no API.
@@ -157,8 +157,29 @@ fn probed(rig: &mut Rig, answer: ProviderAnswer, began_us: u64) -> Did {
     answers(rig, vec![Done::Read(read)])
 }
 
-/// The commit of a focus the walk met nothing for.
-pub(super) const COMMITTED: [&str; 2] = ["ask 40 Follow", "stop all speech"];
+/// The commit of a focus the walk met nothing for: its watch, the
+/// foreground steps' read of the window in front and their cut, then what
+/// the focus says, `said`.
+pub(super) fn committed(said: &str) -> [String; 4] {
+    [
+        "ask 40 Follow".to_owned(),
+        "work FocusWindow(Foreground)".to_owned(),
+        "stop all speech".to_owned(),
+        format!("say {said}"),
+    ]
+}
+
+/// The same, replacing a focus: its watch is cancelled while the window in
+/// front is read.
+pub(super) fn replacing(said: &str) -> [String; 5] {
+    [
+        "ask 40 Follow".to_owned(),
+        "work FocusWindow(Foreground)".to_owned(),
+        "cancel 40 Withdrawn".to_owned(),
+        "stop all speech".to_owned(),
+        format!("say {said}"),
+    ]
+}
 
 #[test]
 fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
@@ -179,7 +200,7 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
     let met = super::walk(vec![ancestor(5, 5, false)], WalkEnd::Met(0));
     assert_eq!(
         answers(&mut rig, vec![Done::Read(focused), met]),
-        JOINED[2..]
+        joined(&[], "c4")[2..].to_vec()
     );
     assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
     let reactions = reacted(&mut rig);
@@ -215,7 +236,7 @@ fn completed(rig: &mut Rig) {
             rig,
             vec![Done::Read(control(8, 1)), super::walk(walked, WalkEnd::Top)],
         ),
-        ["stop all speech"]
+        ["work FocusWindow(Foreground)", "stop all speech", "say c1"]
     );
 }
 
@@ -304,8 +325,8 @@ fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus()
     assert!(!rig.reducer.core().focus_waits());
     assert_eq!(hears(&mut rig, 1, 1, &[], WalkEnd::Top), ["ask 40 Read"]);
     let did = [
-        COMMITTED.as_slice(),
-        &["work Acceptance([WindowHandle(9)])"],
+        &committed("c1")[..],
+        &["work Acceptance([WindowHandle(9)])".to_owned()],
     ]
     .concat();
     assert_eq!(finds(&mut rig, 1, 1), did);
@@ -395,7 +416,13 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
     // line read before that commit, reads its line again.
     assert_eq!(
         finds(&mut rig, 7, WINDOW),
-        ["ask 40 Follow", "stop all speech", "ask 40 Read Ancestors"]
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c7",
+            "ask 40 Read Ancestors"
+        ]
     );
     assert_eq!(
         answers(
@@ -405,7 +432,13 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
                 super::walk(Vec::new(), WalkEnd::Top),
             ],
         ),
-        ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"]
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
+            "stop all speech",
+            "say c20"
+        ]
     );
     // The commit its first line was read for was no longer held.
     assert_eq!(rig.decided(), ["not focused Walk"]);
@@ -444,7 +477,7 @@ fn a_verdict_stands_from_its_probes_start() {
                 super::walk(Vec::new(), WalkEnd::Top),
             ],
         ),
-        COMMITTED
+        committed("c20")
     );
     assert_eq!(msaa_focus(&mut rig, client(4), UNDECIDED), ["ask 40 Read"]);
 }
@@ -471,7 +504,7 @@ fn a_verdict_that_ends_while_a_focus_is_read_leaves_its_judgement_as_it_arrived(
         hears(&mut rig, 7, WINDOW, &[], WalkEnd::Top),
         ["ask 40 Read"]
     );
-    assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
+    assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
     assert_eq!(reacted(&mut rig), [gained(7, true)]);
     assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
@@ -498,7 +531,7 @@ fn a_verdict_that_ends_while_the_programs_focus_is_asked_leaves_its_judgement_as
         ["ask 40 Read"]
     );
     rig.pass(Duration::from_millis(20)).nothing();
-    assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
+    assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
     assert_eq!(reacted(&mut rig), [gained(7, true)]);
     assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
@@ -560,7 +593,15 @@ fn the_probe_of_the_listeners_walk_is_written() {
         rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
+    assert_eq!(
+        finds(&mut rig, 1, 1),
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
+        ]
+    );
     a_verdict_stands(&mut rig);
 }
 
@@ -577,7 +618,7 @@ fn the_probe_of_the_outposts_completion_is_written() {
     let walked = probed_walk(&rig, vec![ancestor(5, 5, false)], WalkEnd::Top);
     assert_eq!(
         answers(&mut rig, vec![Done::Read(control(8, 1)), walked]),
-        ["stop all speech"]
+        ["work FocusWindow(Foreground)", "stop all speech", "say c1"]
     );
     a_verdict_stands(&mut rig);
 }
@@ -597,7 +638,7 @@ fn the_probe_of_an_msaa_focuss_walk_is_written() {
             &mut rig,
             vec![Done::Read(object(20, client(0), true)), walked],
         ),
-        COMMITTED
+        committed("c20")
     );
     a_verdict_stands(&mut rig);
 }
@@ -620,7 +661,7 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
                 super::walk(walked, WalkEnd::Top),
             ],
         ),
-        COMMITTED
+        committed("c20")
     );
     let kept = rig.read(|core| core.focus().kept_ids());
     assert_eq!(kept, [Some(super::ids(&[5])[0])]);
@@ -667,7 +708,7 @@ fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
 #[test]
 fn an_msaa_focus_that_repeats_the_last_one_accepted_is_dropped_after_its_read() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(takes(&mut rig, client(0), 20), COMMITTED);
+    assert_eq!(takes(&mut rig, client(0), 20), committed("c20"));
     assert_eq!(takes(&mut rig, client(0), 21), [""; 0]);
     assert_eq!(rig.decided(), ["repeat"]);
 }
@@ -678,8 +719,8 @@ fn an_msaa_focus_that_repeats_the_last_one_accepted_is_dropped_after_its_read() 
 #[test]
 fn a_focus_redirected_to_the_child_last_accepted_is_no_repeat() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(takes(&mut rig, client(3), 20), COMMITTED);
-    let again = [COMMITTED.as_slice(), &["cancel 40 Withdrawn"]].concat();
+    assert_eq!(takes(&mut rig, client(3), 20), committed("c20"));
+    let again = replacing("c21");
     assert_eq!(takes(&mut rig, client(3), 21), again);
 }
 
@@ -689,7 +730,14 @@ fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
     first(&mut rig);
     assert_eq!(
         takes(&mut rig, client(0), 20),
-        ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"]
+        [
+            "ask 40 Follow",
+            "drop stale 1",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
+            "stop all speech",
+            "say c20"
+        ]
     );
     // Control 1 again, which the listener's check says still has the focus.
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
@@ -699,7 +747,7 @@ fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
 /// ancestors, live.
 #[test]
 fn an_msaa_focus_is_taken_only_if_it_or_an_ancestor_read_up_to_the_top_is_focused() {
-    for (focused, taken) in [(false, &[][..]), (true, &COMMITTED[..])] {
+    for (focused, taken) in [(false, Vec::new()), (true, committed("c20").to_vec())] {
         let mut rig = Rig::listening_with(&[APP]);
         assert_eq!(
             msaa_focus(&mut rig, client(0), "Edit"),
@@ -757,7 +805,11 @@ fn an_msaa_focus_that_meets_the_line_held_reads_its_ancestors_states_live() {
             fixtures::node_read(number, 1, PropertyReads(vec![answer]))
         };
         let above = vec![states(1, still), states(2, false)];
-        let taken: &[&str] = if still { &JOINED[2..] } else { &[] };
+        let taken: Vec<String> = if still {
+            joined(&[], "c20")[2..].to_vec()
+        } else {
+            Vec::new()
+        };
         let walked = answers(&mut rig, vec![super::walk(above, WalkEnd::Top)]);
         assert_eq!(walked, taken, "{still}");
         let logged: &[&str] = if still { &[] } else { &["refused NotFocused"] };
@@ -770,7 +822,15 @@ fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(hears(&mut rig, 1, 1, &[2], WalkEnd::Top), ["ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
+    assert_eq!(
+        finds(&mut rig, 1, 1),
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
+        ]
+    );
 }
 
 /// An MSAA focus judged MSAA at its job's first turn, by the verdict
@@ -785,7 +845,7 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
         Done::Read(object(20, client(0), true)),
         super::walk(Vec::new(), WalkEnd::Top),
     ];
-    assert_eq!(answers(&mut rig, taken), COMMITTED);
+    assert_eq!(answers(&mut rig, taken), committed("c20"));
     rig.pass(Duration::from_millis(490)).nothing();
     a_verdict_stands(&mut rig);
     rig.pass(Duration::from_millis(20)).nothing();
@@ -796,7 +856,13 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     // The commit ends the first focus's follow.
     assert_eq!(
         answers(&mut rig, taken),
-        ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"]
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
+            "stop all speech",
+            "say c21"
+        ]
     );
 }
 
@@ -822,7 +888,7 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
     rig.pass(Duration::from_millis(30)).nothing();
     let malformed = super::answered(Vec::new());
     assert_eq!(rig.answer(APP, malformed), ["ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
+    assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
     assert_eq!(
         rig.decided(),
         ["refused UiaWindow", "malformed 6 Some(StepCount)"]
@@ -876,8 +942,8 @@ fn an_msaa_focus_ends_at_its_turn_on_the_verdict_its_windows_ui_automation_focus
     assert_eq!(hears(&mut rig, 1, 1, &[], WalkEnd::Top), ["ask 40 Read"]);
     // Focus 1 is committed, and the pump reads the MSAA focus's window.
     let did = [
-        COMMITTED.as_slice(),
-        &["work Acceptance([WindowHandle(9)])"],
+        &committed("c1")[..],
+        &["work Acceptance([WindowHandle(9)])".to_owned()],
     ]
     .concat();
     assert_eq!(finds(&mut rig, 1, 1), did);
@@ -905,8 +971,8 @@ fn a_burst_of_msaa_focuses_in_a_program_not_told_of_asks_one_provider_read() {
     ];
     // The second waited for the next pump, which reads its window.
     let second = [
-        COMMITTED.as_slice(),
-        &["work Acceptance([WindowHandle(9)])"],
+        &committed("c20")[..],
+        &["work Acceptance([WindowHandle(9)])".to_owned()],
     ]
     .concat();
     assert_eq!(answers(&mut rig, taken), second);
@@ -930,7 +996,7 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
         Done::Read(object(20, client(0), true)),
         super::walk(Vec::new(), WalkEnd::Top),
     ];
-    assert_eq!(answers(&mut rig, taken), COMMITTED);
+    assert_eq!(answers(&mut rig, taken), committed("c20"));
     let accepted = rig.read(|core| core.queue.last_focus().shown());
     let ids = "MsaaIds { window: WindowHandle(9), object: -4, child: 0 }";
     let object = format!("Some(Identity(Object {{ ids: {ids}, held_child: Some(0) }}))");
@@ -945,7 +1011,13 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
     );
     assert_eq!(
         finds(&mut rig, 7, WINDOW),
-        ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"]
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
+            "stop all speech",
+            "say c7"
+        ]
     );
 }
 

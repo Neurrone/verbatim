@@ -107,18 +107,29 @@ fn layers(rig: &mut Rig) -> Stack {
     rig.read(|core| core.stack())
 }
 
-/// What a focus's commit does, with the stack it tells, if any, in order
-/// with the cut, and, when it replaces a focus, the cancel of its watch.
-pub(super) fn committed(profiles: Option<&str>, replaces: bool) -> Vec<String> {
+/// What a focus's commit at a window switch does, with the stack it tells,
+/// if any, and the old focus's speech dropped as stale when `drops`; then
+/// the foreground steps' read of the window in front, while which, when it
+/// replaces a focus, its watch is cancelled; their cut; and the focus's
+/// speech, `said`.
+pub(super) fn committed(
+    profiles: Option<&str>,
+    (replaces, drops): (bool, bool),
+    said: &str,
+) -> Vec<String> {
     let mut did = vec![
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
     ];
     did.extend(profiles);
-    did.push("stop all speech");
+    did.extend(drops.then_some("drop stale 1"));
+    did.push("work FocusWindow(Foreground)");
     did.extend(replaces.then_some("cancel 40 Withdrawn"));
-    did.into_iter().map(str::to_owned).collect()
+    did.push("stop all speech");
+    let mut did: Vec<_> = did.into_iter().map(str::to_owned).collect();
+    did.push(format!("say {said}"));
+    did
 }
 
 /// A rig with a profile for each of `apps`, named after it, and the
@@ -236,7 +247,9 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles mine notepad",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     assert_eq!(layers(&mut rig), stack(&["mine", "notepad"]));
@@ -270,8 +283,10 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles mine wordpad",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
             "stop all speech",
-            "cancel 40 Withdrawn"
+            "say c2"
         ]
     );
     assert_eq!(
@@ -297,8 +312,11 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles ",
+            "drop stale 1",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
             "stop all speech",
-            "cancel 40 Withdrawn"
+            "say c3"
         ]
     );
     write(&mut rig, TypingEcho::Always);
@@ -314,14 +332,20 @@ fn every_entry_of_the_line_names_a_layer_the_focuss_program_first_each_once() {
     ]);
     // Notepad, in Explorer, in another Notepad process.
     let did = commit(&mut rig, 1, &[NOTEPAD, EXPLORER, NOTEPAD_TOO]);
-    assert_eq!(did, committed(Some("profiles notepad explorer"), false));
+    assert_eq!(
+        did,
+        committed(Some("profiles notepad explorer"), (false, false), "c1")
+    );
     assert_eq!(
         rig.read(|core| core.setting::<SpeakTypedWords>()),
         TypingEcho::Always
     );
     // Explorer, in Notepad: the line's order decides.
     let did = commit(&mut rig, 2, &[EXPLORER, NOTEPAD]);
-    assert_eq!(did, committed(Some("profiles explorer notepad"), true));
+    assert_eq!(
+        did,
+        committed(Some("profiles explorer notepad"), (true, true), "c2")
+    );
     assert_eq!(
         rig.read(|core| core.setting::<SpeakTypedWords>()),
         TypingEcho::Off
@@ -350,7 +374,13 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
     );
     assert_eq!(
         finds(&mut rig, 1, 1),
-        ["ask 40 Follow", "profiles cmd", "stop all speech"]
+        [
+            "ask 40 Follow",
+            "profiles cmd",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
+        ]
     );
     assert_eq!(layers(&mut rig), stack(&["cmd"]));
 }
@@ -360,10 +390,13 @@ fn two_processes_under_one_name_share_its_trigger() {
     let mut rig = with_programs(&[("notepad", words(TypingEcho::Always))]);
     assert_eq!(
         commit(&mut rig, 1, &[NOTEPAD]),
-        committed(Some("profiles notepad"), false)
+        committed(Some("profiles notepad"), (false, false), "c1")
     );
     // The other Notepad process: the stack is the same, and not told again.
-    assert_eq!(commit(&mut rig, 2, &[NOTEPAD_TOO]), committed(None, true));
+    assert_eq!(
+        commit(&mut rig, 2, &[NOTEPAD_TOO]),
+        committed(None, (true, false), "c2")
+    );
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
 }
 
@@ -380,14 +413,16 @@ fn a_process_id_used_again_enters_its_new_names_trigger() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     exited(&mut rig, 50);
     process(&mut rig, 50);
     let did = commit(&mut rig, 2, &[(50, "calc")]);
-    assert_eq!(did, committed(Some("profiles calc"), true));
+    assert_eq!(did, committed(Some("profiles calc"), (true, false), "c2"));
 }
 
 #[test]
@@ -414,7 +449,15 @@ fn a_program_whose_name_was_not_read_enters_none() {
         rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
+    assert_eq!(
+        finds(&mut rig, 1, 1),
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
+        ]
+    );
     assert_eq!(layers(&mut rig), stack(&[]));
 }
 
@@ -428,13 +471,15 @@ fn a_profile_stays_in_force_after_its_process_ends_until_the_next_commit() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     exited(&mut rig, 50);
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     let did = commit(&mut rig, 2, &[EXPLORER]);
-    assert_eq!(did, committed(Some("profiles "), true));
+    assert_eq!(did, committed(Some("profiles "), (true, false), "c2"));
     assert_eq!(layers(&mut rig), stack(&[]));
 }
 
@@ -451,7 +496,9 @@ fn a_fixture_commit_names_no_program() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     // A window of WordPad's, whose name its reader read.
@@ -493,11 +540,16 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     // The settings window, opened from Notepad, keeps Notepad's profile.
-    assert_eq!(commit(&mut rig, 2, &[VERBATIM]), committed(None, true));
+    assert_eq!(
+        commit(&mut rig, 2, &[VERBATIM]),
+        committed(None, (true, true), "c2")
+    );
     let held = Hold::Held {
         names: vec![told("notepad"), told("explorer")],
         say_all: false,
@@ -507,7 +559,7 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
     // Another of its windows keeps the hold.
     assert_eq!(
         commit(&mut rig, 3, &[VERBATIM, VERBATIM]),
-        committed(None, true)
+        committed(None, (true, true), "c3")
     );
     assert_eq!(hold(&mut rig), held);
 }
@@ -522,7 +574,9 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     assert_eq!(
@@ -531,12 +585,14 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
             "stop all speech",
-            "cancel 40 Withdrawn"
+            "say c2"
         ]
     );
     let did = commit(&mut rig, 3, &[EXPLORER]);
-    assert_eq!(did, committed(Some("profiles "), true));
+    assert_eq!(did, committed(Some("profiles "), (true, true), "c3"));
     assert_eq!(hold(&mut rig), Hold::FromLine);
     assert_eq!(layers(&mut rig), stack(&[]));
 }
@@ -545,7 +601,10 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
 fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_line() {
     let mut rig = with_verbatim();
     let did = commit(&mut rig, 1, &[VERBATIM]);
-    assert_eq!(did, committed(Some("profiles verbatim"), false));
+    assert_eq!(
+        did,
+        committed(Some("profiles verbatim"), (false, false), "c1")
+    );
     assert_eq!(hold(&mut rig), Hold::FromLine);
     // And a second there still takes the line.
     assert_eq!(
@@ -555,8 +614,10 @@ fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_line() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles verbatim notepad",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
             "stop all speech",
-            "cancel 40 Withdrawn"
+            "say c2"
         ]
     );
     assert_eq!(hold(&mut rig), Hold::FromLine);
@@ -603,7 +664,9 @@ fn the_hold_takes_whether_say_all_reads_from_its_record() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     super::say_all::reading(&mut rig).nothing();
@@ -615,8 +678,10 @@ fn the_hold_takes_whether_say_all_reads_from_its_record() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
             "stop all speech",
-            "cancel 40 Withdrawn"
+            "say c2"
         ]
     );
     let held = Hold::Held {
@@ -639,7 +704,9 @@ fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_profile() {
             "ask 40 Read",
             "ask 40 Follow",
             "profiles notepad",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     let count = |rig: &mut Rig| rig.read(|core: &mut Core| core.press_count());

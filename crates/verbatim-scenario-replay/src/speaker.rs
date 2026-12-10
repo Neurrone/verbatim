@@ -168,6 +168,17 @@ struct Speaking {
     then: VecDeque<Queued>,
 }
 
+/// Whether speech is heard or paused, NVDA's `isPaused`
+/// (`speech/speech.py` 233 and `pauseSpeech`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Playback {
+    Speaking,
+    /// Paused at `since`: no utterance's time to be heard runs.
+    Paused {
+        since: SimTime,
+    },
+}
+
 #[derive(Debug)]
 pub(crate) struct Speaker {
     presenter: ThemePresenter,
@@ -175,6 +186,7 @@ pub(crate) struct Speaker {
     /// The last key that cancelled speech.
     cancelled: KeySeq,
     speaking: Option<Speaking>,
+    playback: Playback,
 }
 
 impl Speaker {
@@ -186,7 +198,24 @@ impl Speaker {
             recorded,
             cancelled: KeySeq::NONE_YET,
             speaking: None,
+            playback: Playback::Speaking,
         }
+    }
+
+    /// A key pauses speech or resumes it, as NVDA's `pauseSpeech`: on the
+    /// resume, what is being said has the paused time added to its start,
+    /// counted from when it started if that was later than the pause.
+    pub(crate) fn toggle_pause(&mut self, now: SimTime) {
+        self.playback = match self.playback {
+            Playback::Speaking => Playback::Paused { since: now },
+            Playback::Paused { since } => {
+                if let Some(speaking) = &mut self.speaking {
+                    let paused = now.0.saturating_sub(since.0.max(speaking.since.0));
+                    speaking.since = SimTime(speaking.since.0.saturating_add(paused));
+                }
+                Playback::Speaking
+            }
+        };
     }
 
     /// Takes an utterance. One cut at once is never heard, so takes no
@@ -280,6 +309,9 @@ impl Speaker {
     /// Core cuts all speech, as NVDA's `speech.cancelSpeech` does: what is
     /// held ends now, and what comes after is said.
     pub(crate) fn stop_all_speech(&mut self) -> Vec<UtteranceId> {
+        // A cut ends a pause, as `cancelSpeech` sets `isPaused` false
+        // (`speech/speech.py` 233).
+        self.playback = Playback::Speaking;
         let Some(Speaking { now, then, .. }) = self.speaking.take() else {
             return Vec::new();
         };
@@ -322,8 +354,11 @@ impl Speaker {
     }
 
     /// When the next mark or end is reached; none while what is said has no
-    /// recorded end.
+    /// recorded end, or speech is paused.
     pub(crate) fn next_due(&self) -> Option<SimTime> {
+        if let Playback::Paused { .. } = self.playback {
+            return None;
+        }
         let speaking = self.speaking.as_ref()?;
         let (point, _) = speaking.now.items.front()?;
         match (point, speaking.now.lasts) {
@@ -477,6 +512,45 @@ mod tests {
         let end = at + 120_000;
         let [first, last] = [(at, 1), (end, 2)].map(|(at, mark)| at_mark(at, utterance, mark));
         [first, last, ended(end, utterance)]
+    }
+
+    /// A pause holds what is being said: nothing is reached while paused,
+    /// and on the resume the rest comes the paused time later, as NVDA's
+    /// `pauseSpeech` pauses the synthesizer.
+    #[test]
+    fn a_pause_delays_the_rest_by_the_time_paused() {
+        let mut speaker = speaker();
+        say(&mut speaker, 0, 1, OLD);
+        assert_eq!(reached(&mut speaker, 10_000), [at_mark(0, 1, 1)]);
+        speaker.toggle_pause(SimTime(50_000));
+        assert_eq!(reached(&mut speaker, 1_000_000), []);
+        speaker.toggle_pause(SimTime(80_000));
+        let rest = [at_mark(150_000, 1, 2), ended(150_000, 1)];
+        assert_eq!(reached(&mut speaker, 1_000_000), rest);
+    }
+
+    /// What is said during a pause waits from when it was said, not from
+    /// the pause.
+    #[test]
+    fn speech_given_while_paused_waits_from_when_it_was_given() {
+        let mut speaker = speaker();
+        speaker.toggle_pause(SimTime(0));
+        say(&mut speaker, 10_000, 1, OLD);
+        assert_eq!(reached(&mut speaker, 1_000_000), []);
+        speaker.toggle_pause(SimTime(40_000));
+        assert_eq!(reached(&mut speaker, 1_000_000), whole(40_000, 1));
+    }
+
+    /// A cut ends a pause, as `cancelSpeech` clears NVDA's `isPaused`: what
+    /// is said next is heard at once.
+    #[test]
+    fn a_cut_ends_the_pause() {
+        let mut speaker = speaker();
+        say(&mut speaker, 0, 1, OLD);
+        speaker.toggle_pause(SimTime(10_000));
+        assert_eq!(speaker.stop_all_speech(), [UtteranceId(1)]);
+        say(&mut speaker, 20_000, 2, OLD);
+        assert_eq!(reached(&mut speaker, 1_000_000), whole(20_000, 2));
     }
 
     #[test]

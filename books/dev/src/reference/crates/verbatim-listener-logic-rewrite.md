@@ -16,6 +16,10 @@ checks.
 - Each application heard from through UI Automation has two workers, so that a
   stuck one holds up no other: one makes the calls for its events, the other reads its elements for
   Core. At most two reading workers are abandoned for each.
+- One more worker, the plain slot's, is opened at the start, tied to no
+  application and never closed: it runs every batch that reads a window as
+  NVDA's plain `Window` (`Subject::Plain`), the desktop window or a ghost,
+  with calls to Windows alone, so a hung application cannot hold it.
 - Core is told of a process, by its key (`ProcessKey`: its run, or
   unopenable), before its first event. The listener keeps one record per
   process id, which changes only to a run created later, or from unopenable

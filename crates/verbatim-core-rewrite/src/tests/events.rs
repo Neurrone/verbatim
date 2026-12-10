@@ -427,6 +427,7 @@ fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_defaul
     // The commit said the focus with no states. Each probe runs after the
     // default, which said the states, yet sees the diff made before it.
     let said = [
+        "say Checked".to_owned(),
         format!("say gained {checked:?} lost {none:?}"),
         format!("say gained {none:?} lost {none:?}"),
         format!("say gained {none:?} lost {checked:?}"),
@@ -487,19 +488,16 @@ fn a_range_value_told_is_the_value_now_rounded_half_to_even() {
     probe::script([says; 3]);
     // NVDA's UIA `_get_value` writes `f"{round(x)}"`: Python rounds half to
     // even, and writes a negative zero as "0".
-    let said = [
-        r#"say value Some("43")"#,
-        r#"say value Some("2")"#,
-        r#"say value Some("0")"#,
-    ];
-    for (range, said) in [42.6, 2.5, -0.4].into_iter().zip(said) {
+    // The default says each new value first.
+    for (range, value) in [(42.6, "43"), (2.5, "2"), (-0.4, "0")] {
         let told = property_now(
             &mut rig,
             watch,
             PropertyId::RangeValue,
             PropertyValue::Number(Number(range)),
         );
-        assert_eq!(told, [said]);
+        let said = [format!("say {value}"), format!("say value Some({value:?})")];
+        assert_eq!(told, said);
     }
 }
 
@@ -521,8 +519,9 @@ fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
     let range = || (PropertyId::RangeValue, PropertyValue::Number(Number(51.0)));
     did.push(told_now(&mut rig, watch, Some(true), range()));
     did.push(told_now(&mut rig, watch, None, range()));
-    let said = [r#"say value Some("medium")"#; 3];
-    assert_eq!(did, said);
+    // The default says the value once, as it changed only then.
+    let probed = r#"say value Some("medium")"#;
+    assert_eq!(did, ["say medium", probed, probed, probed]);
 }
 
 /// A change whose new value the listener could not read is said as a value
@@ -548,7 +547,8 @@ fn a_value_told_as_failed_is_said_as_none() {
     did.push(told(Ok(None)));
     did.push(told(on()));
     did.push(told(Err(AppFailure::TimedOut)));
-    let said = [r#"say value Some("on")"#, "say value None"];
+    // The default says "on" each time it comes back, and nothing for none.
+    let said = ["say on", r#"say value Some("on")"#, "say value None"];
     assert_eq!(did, [said, said].concat());
     assert_eq!(rig.decided(), [""; 0]);
 }
@@ -562,7 +562,7 @@ fn a_value_told_of_another_type_is_logged_and_what_was_known_is_kept() {
     probe::script([says; 2]);
     let on = PropertyValue::Text("on".to_owned());
     let said = property_now(&mut rig, watch, PropertyId::Value, on);
-    assert_eq!(said, [r#"say value Some("on")"#]);
+    assert_eq!(said, ["say on", r#"say value Some("on")"#]);
     let number = PropertyValue::Number(Number(3.0));
     let said = property_now(&mut rig, watch, PropertyId::Value, number);
     assert_eq!(said, [r#"say value Some("on")"#]);

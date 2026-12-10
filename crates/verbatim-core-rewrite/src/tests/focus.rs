@@ -13,8 +13,8 @@ use verbatim_model::property::{PropertyId, RuntimeId};
 
 use super::things::asks;
 use super::{
-    APP, FOUND, JOINED, OTHER, Rig, control, finds, first, focus_tell, focuses, gains, hears,
-    identified, ids, reacted, runtime,
+    APP, FOUND, OTHER, Rig, control, finds, first, focus_tell, focuses, gains, hears, identified,
+    ids, joined, reacted, runtime,
 };
 use super::{Did, TIMED_OUT};
 use crate::features::FocusSlot;
@@ -66,7 +66,9 @@ pub(super) fn entry(number: u64, said: bool) -> EntryFields {
     } else {
         NEVER_SAID.to_owned()
     };
-    let unread = "role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None)";
+    let unread = format!(
+        "role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None), {PRESENTATION}"
+    );
     EntryFields {
         identity: Some(format!("Identity(Element(RuntimeId([42, {number}])))")),
         window: 1,
@@ -77,10 +79,15 @@ pub(super) fn entry(number: u64, said: bool) -> EntryFields {
     }
 }
 
+/// What a line entry's read holds of the facts its speech and
+/// presentability add, none of which the tests' controls have.
+const PRESENTATION: &str = "keyboard_shortcut: Ok(None), position_in_set: Ok(None), set_size: Ok(None), level: Ok(None), is_content: Ok(None), system_menu: Ok(None)";
+
 /// What a fixture commit holds of its focus, which nothing was read of.
 pub(super) fn fixture_entry() -> EntryFields {
-    let unread =
-        "name: Ok(None), role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None)";
+    let unread = format!(
+        "name: Ok(None), role: Ok(None), value: Ok(None), states: Ok(None), description: Ok(None), {PRESENTATION}"
+    );
     EntryFields {
         identity: None,
         window: 1,
@@ -167,7 +174,7 @@ fn a_focus_that_meets_the_line_joins_it_drops_the_old_watch_and_enters_only_what
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let did = gains(&mut rig, 4, (&[5], WalkEnd::Met(1)), 4);
-    assert_eq!(did, JOINED);
+    assert_eq!(did, joined(&[1], "c4"));
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
     // Met at place 1, control 2: the new line is 4, 5, then 2 and 3.
     assert_eq!(held(&mut rig), live(3, Some(4), &[4, 5, 2, 3]));
@@ -179,7 +186,7 @@ fn a_focus_inside_the_committed_focus_enters_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let did = gains(&mut rig, 4, (&[], WalkEnd::Met(0)), 4);
-    assert_eq!(did, JOINED);
+    assert_eq!(did, joined(&[], "c4"));
     // The old focus, now an ancestor, keeps what was said of it.
     let kept = live_said(3, Some(4), &[4, 1, 2, 3], &[4, 1], Some(4));
     assert_eq!(held(&mut rig), kept);
@@ -195,11 +202,16 @@ fn a_focus_whose_node_is_not_found_is_committed_unfound() {
     // The application reports another element focused, as Start's search
     // results do.
     let did = gains(&mut rig, 4, (&[], WalkEnd::Top), 9);
+    // Control 1 left the line, so its speech is dropped; the walk met
+    // nothing, so the foreground steps run.
     let unfound = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
-        "stop all speech",
+        "drop stale 1",
+        "work FocusWindow(Foreground)",
         "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c4",
     ];
     assert_eq!(did, unfound);
     assert_eq!(held(&mut rig), live(3, None, &[4]));
@@ -213,7 +225,9 @@ fn a_first_focus_not_found_is_committed_unfound() {
     let unfound = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
+        "work FocusWindow(Foreground)",
         "stop all speech",
+        "say c1",
     ];
     assert_eq!(did, unfound);
     assert_eq!(held(&mut rig), live(2, None, &[1, 2]));
@@ -325,7 +339,8 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
         let mut did = super::focuses(&mut rig, 1, 1);
         did.push(rig.answer(Peer::Listener, super::answered(steps)));
         did.push(super::finds(&mut rig, 1, 1));
-        assert_eq!(did, super::FOUND, "{name:?}");
+        // With no name and no role, the focus says nothing.
+        assert_eq!(did, super::FOUND[..5], "{name:?}");
         let held = held(&mut rig);
         reported.push(held.line[0].reported.clone());
     }
@@ -386,12 +401,14 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     assert_eq!(hears(&mut rig, 4, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
     let next = [
         "ask 40 Follow",
+        "drop stale 1",
+        "say c4",
         "ask Listener Read Ancestors",
         "cancel 40 Withdrawn",
     ];
     assert_eq!(finds(&mut rig, 4, 1), next);
     assert_eq!(hears(&mut rig, 1, 1, &[], WalkEnd::Met(1)), ["ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 1, 1), JOINED[2..]);
+    assert_eq!(finds(&mut rig, 1, 1), joined(&[2], "c1")[2..].to_vec());
     assert_eq!(held(&mut rig), live(4, Some(1), &[1, 2, 3]));
     assert_eq!(reacted(&mut rig), [gained(4, true), gained(1, true)]);
 }
@@ -485,7 +502,9 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
-            "ask 40 Follow"
+            "ask 40 Follow",
+            "drop stale 1",
+            "say c4"
         ]
     );
     assert_eq!(held(&mut rig), live(3, Some(4), &[4, 2, 3]));
@@ -550,7 +569,12 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     assert_eq!(walked, ["ask 40 Read"]);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone", "stop all speech"]
+        [
+            "close gone",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
+        ]
     );
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
@@ -693,7 +717,9 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
         "cancel 40 Withdrawn",
         "ask 50 Read",
         "ask 50 Follow",
+        "work FocusWindow(Foreground)",
         "stop all speech",
+        "say c1",
     ];
     assert_eq!(focuses_the_other(&mut rig), committed);
     assert_eq!(
@@ -714,9 +740,9 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
             "watch 12 ended Unanswered(ReaderEnded)",
             "exited 6 Deliberate(PipeClosed)",
             "ended 50 8",
-            "watch 27 ended Unanswered(ReaderEnded)",
+            "watch 28 ended Unanswered(ReaderEnded)",
             "exited 8 Deliberate(PipeClosed)",
-            "late 15"
+            "late 16"
         ]
     );
     assert_eq!(
@@ -771,7 +797,9 @@ fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
-            "stop all speech"
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c1"
         ]
     );
     let before = held(&mut rig);
@@ -821,7 +849,7 @@ fn a_late_result_for_the_focus_is_kept_until_another_object_is_committed() {
     assert_eq!(held(&mut rig), kept);
     // The same object again keeps it.
     let did = gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1);
-    assert_eq!(did, JOINED);
+    assert_eq!(did, joined(&[], "c1"));
     let again = Held {
         late: vec![FocusSlot::Probe],
         ..live(3, Some(1), &[1, 2, 3])
@@ -832,6 +860,8 @@ fn a_late_result_for_the_focus_is_kept_until_another_object_is_committed() {
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
+        "drop stale 1 2",
+        "say c4",
         "cancel 40 Withdrawn Withdrawn",
     ];
     assert_eq!(did, dropped);
@@ -1006,6 +1036,8 @@ fn the_listener_keeps_the_last_focus_accepteds_element_alone() {
             "ask Listener Read Ancestors",
             "ask 40 Read",
             "ask 40 Follow",
+            "drop stale 1",
+            "say c4",
             "cancel 40 Withdrawn"
         ]
     );
@@ -1048,7 +1080,8 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         let label = format!("{identified_read} {has_node}");
         // A focus with a node is watched.
         let watched = has_node.then_some("ask 40 Follow");
-        let did: Vec<_> = watched.into_iter().chain(["stop all speech"]).collect();
+        let cut = ["work FocusWindow(Foreground)", "stop all speech", "say c1"];
+        let did: Vec<_> = watched.into_iter().chain(cut).collect();
         let found = rig.answer(APP, super::answered(steps));
         assert_eq!(found, did, "{label}");
         let found = has_node.then_some(1);
@@ -1085,15 +1118,21 @@ fn a_kept_focus_is_the_focus_while_its_control_is_and_still_only_in_its_commit()
     let one = kept(&mut rig);
     assert_eq!(judged(&mut rig, &one), (true, true));
     let did = gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1);
-    assert_eq!(did, JOINED);
+    assert_eq!(did, joined(&[], "c1"));
     assert_eq!(judged(&mut rig, &one), (true, false));
     let again = kept(&mut rig);
     assert_eq!(judged(&mut rig, &again), (true, true));
-    assert_eq!(gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4), JOINED);
+    assert_eq!(
+        gains(&mut rig, 4, (&[], WalkEnd::Met(1)), 4),
+        joined(&[1, 2], "c4")
+    );
     assert_eq!(judged(&mut rig, &one), (false, false));
     assert_eq!(judged(&mut rig, &again), (false, false));
     // The focus comes back to control 1: NVDA's `==` holds again.
-    assert_eq!(gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1), JOINED);
+    assert_eq!(
+        gains(&mut rig, 1, (&[], WalkEnd::Met(1)), 1),
+        joined(&[3], "c1")
+    );
     assert_eq!(judged(&mut rig, &one), (true, false));
 }
 
@@ -1156,9 +1195,16 @@ fn a_walk_that_read_no_line_commits_by_its_failure() {
     assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
     let gone = StepOutcome::NotThere(Missing::Object);
     assert_eq!(reads_no_line(&mut rig, gone), ["ask 40 Read"]);
-    // Met nothing: the speech is cut, the old watch withdrawn, and the line
-    // is the focus alone.
-    let cut = ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"];
+    // Met nothing: the old focus's speech is dropped, the foreground steps
+    // run while the old watch is withdrawn, and the line is the focus alone.
+    let cut = [
+        "ask 40 Follow",
+        "drop stale 1",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c4",
+    ];
     assert_eq!(finds(&mut rig, 4, 1), cut);
     let line = held(&mut rig).line;
     assert_eq!(line.len(), 1);

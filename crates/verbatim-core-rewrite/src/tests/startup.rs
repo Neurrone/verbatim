@@ -4,14 +4,18 @@
 
 use std::time::Duration;
 
-use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Payload, ProcessKey, Tell, Told, fixtures};
+use verbatim_model::peer::batch::{Done, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::{
+    Outcome, Payload, ProcessKey, ProgramOf, PropertyRead, ServedBy, Tell, Told, fixtures,
+};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, WindowHandle};
 
 use super::drain::{SWITCHED, answers_object, under_top};
 use super::{APP, Did, Rig};
-use crate::Input;
 use crate::machinery::work::{FocusWindowRead, WorkDone};
+use crate::{Input, Peer};
 
 /// The work that reads the window NVDA's `objectWithFocus` starts from.
 const READS: &str = "work FocusWindow(Focus)";
@@ -124,7 +128,16 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
     assert!(asked.contains("Focus"), "{asked}");
     let ids = super::drain::ids(9, -4, 0);
     let did = answers_object(&mut rig, 20, ids);
-    assert_eq!(did, ["ask 40 Follow", "stop all speech", "ready"]);
+    assert_eq!(
+        did,
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say c20"
+        ]
+    );
     assert!(rig.read(|core| core.queue.last_focus().is_set()));
 }
 
@@ -141,25 +154,81 @@ fn an_msaa_window_has_its_client_objects_focus_chain_read() {
     assert!(asked.contains("FocusChain"), "{asked}");
 }
 
-/// The desktop window and a ghost are plain windows, which no reader reads;
-/// a hung window is not asked (ADR 0003, "A frozen window").
+/// A hung window in front is not asked (ADR 0003, "A frozen window").
 #[test]
-fn a_plain_or_hung_window_gives_no_object() {
-    for (read, why) in [
-        (FocusWindowRead::Desktop(WindowHandle(1)), "no object Plain"),
+fn a_hung_window_gives_no_object() {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    answered(&mut rig, FocusWindowRead::Hung(WindowHandle(9))).nothing();
+    assert_eq!(rig.decided(), ["no object Hung"]);
+}
+
+/// Window `handle` read plain by the listener, of class `class` and with
+/// the text `text`, with no ancestors: as the plain node it is, whose name
+/// is the window's text and whose role is the window's.
+fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
+    let values = vec![
+        PropertyRead {
+            id: PropertyId::Name,
+            value: Ok(Some(PropertyValue::Text(text.to_owned()))),
+        },
+        PropertyRead {
+            id: PropertyId::Role,
+            value: Ok(Some(PropertyValue::Role(Role::Window))),
+        },
+        PropertyRead {
+            id: PropertyId::WindowClass,
+            value: Ok(Some(PropertyValue::Text(class.to_owned()))),
+        },
+    ];
+    let values = super::answers::<crate::features::ControlRead>(values);
+    let mut read = fixtures::node_read(1, handle, values);
+    read.window.process = ServedBy::Plain;
+    read.window.program = ProgramOf::Unreadable;
+    let steps = vec![
+        StepOutcome::Done(Done::Read(read)),
+        StepOutcome::Done(super::walk(Vec::new(), WalkEnd::Top)),
+    ];
+    super::answered(steps)
+}
+
+/// The desktop window and a ghost in front are read plain by the focus
+/// listener, no program asked, and committed as NVDA's plain `Window`: the
+/// desktop as its `Desktop`, "Desktop window", a ghost by its text; then
+/// Core is ready (`docs/design/live-focus.md`, section 8.5).
+#[test]
+fn the_desktop_window_and_a_ghost_in_front_are_read_plain_and_said() {
+    let ghost = FocusWindowRead::Ghost {
+        window: WindowHandle(2),
+        stands_for: WindowHandle(9),
+    };
+    for (read, class, text, said) in [
         (
-            FocusWindowRead::Ghost {
-                window: WindowHandle(2),
-                stands_for: WindowHandle(9),
-            },
-            "no object Plain",
+            FocusWindowRead::Desktop(WindowHandle(1)),
+            "#32769",
+            "",
+            "say Desktop Window",
         ),
-        (FocusWindowRead::Hung(WindowHandle(9)), "no object Hung"),
+        (
+            ghost,
+            "Ghost",
+            "Notepad (Not Responding)",
+            "say Notepad (Not Responding) Window",
+        ),
     ] {
         let (mut rig, did) = started();
         assert_eq!(did, [READS]);
-        answered(&mut rig, read).nothing();
-        assert_eq!(rig.decided(), [why]);
+        assert_eq!(answered(&mut rig, read), ["ask Listener Read Ancestors"]);
+        let handle = if class == "Ghost" { 2 } else { 1 };
+        let did = rig.answer(Peer::Listener, plain_read(handle, class, text));
+        let committed = [
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            said,
+        ];
+        assert_eq!(did, committed, "{class}");
+        assert_eq!(rig.decided(), [""; 0], "{class}");
     }
 }
 
@@ -194,7 +263,10 @@ fn the_return_reads_the_focus_200_ms_later() {
     assert_eq!(read, ["ask 40 Read Ancestors"]);
     rig.read.take().expect("a read was asked");
     let ids = super::drain::ids(9, -4, 0);
-    assert_eq!(answers_object(&mut rig, 20, ids), super::msaa::COMMITTED);
+    assert_eq!(
+        answers_object(&mut rig, 20, ids),
+        super::msaa::committed("c20")
+    );
     assert!(rig.read(|core| core.queue.last_focus().is_set()));
 }
 
@@ -252,7 +324,10 @@ fn menu_ended() -> Rig {
         ["ask 40 Read Ancestors"]
     );
     rig.read.take().expect("the focus was read");
-    assert_eq!(answers_object(&mut rig, 20, focus), super::msaa::COMMITTED);
+    assert_eq!(
+        answers_object(&mut rig, 20, focus),
+        super::msaa::committed("c20")
+    );
     let end = Tell {
         object: Told::Msaa(super::drain::ids(9, -4, 0)),
         window: Ok(Some(under_top(9))),
@@ -279,7 +354,13 @@ fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
     let did = answers_object(&mut rig, 21, other);
     assert_eq!(
         did,
-        ["ask 40 Follow", "stop all speech", "cancel 40 Withdrawn"]
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
+            "stop all speech",
+            "say c21"
+        ]
     );
 }
 

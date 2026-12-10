@@ -97,6 +97,12 @@ macro_rules! peer_property_set {
                 Self { fields }
             }
 
+            /// Its fields, to make another set from.
+            #[must_use]
+            $vis fn into_fields(self) -> $fields {
+                self.fields
+            }
+
             $(
                 $(#[$field_doc])*
                 #[doc = ::core::concat!(

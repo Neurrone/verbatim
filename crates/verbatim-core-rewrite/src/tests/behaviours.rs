@@ -50,13 +50,18 @@ pub(super) fn control(
 
 /// The listener tells of a focus on `read`, control 1, with no ancestor,
 /// and the application finds it: the commit is made, and its watch is the
-/// application's last request.
-fn commits(read: NodeRead) -> (Rig, RequestNumber) {
-    commits_line(read, Vec::new())
+/// application's last request; the foreground steps read the window in
+/// front and cut speech, and the focus says `said`.
+fn commits(read: NodeRead, said: &str) -> (Rig, RequestNumber) {
+    commits_line(read, Vec::new(), said)
 }
 
 /// As [`commits`], the walk finding `ancestors`, nearest first.
-pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, RequestNumber) {
+pub(super) fn commits_line(
+    read: NodeRead,
+    ancestors: Vec<NodeRead>,
+    said: &str,
+) -> (Rig, RequestNumber) {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = vec![
@@ -67,7 +72,7 @@ pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, Re
         rig.answer(Peer::Listener, super::answered(steps)),
         ["ask 40 Read"]
     );
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "stop all speech"]);
+    assert_eq!(finds(&mut rig, 1, 1), super::msaa::committed(said));
     rig.ran.clear();
     let watch = rig.last(APP);
     (rig, watch)
@@ -100,6 +105,7 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
         | Decision::Unusable(_)
         | Decision::Refused(_)
         | Decision::NoObject(_)
+        | Decision::NoForeground(_)
         | Decision::Dropped(_)
         | Decision::Capped
         | Decision::Repeat
@@ -122,7 +128,8 @@ fn counts(rig: &mut Rig, count: u32) -> Did {
     rig.answer(APP, super::answered(steps))
 }
 
-const WITH_COUNT: [&str; 5] = [
+const WITH_COUNT: [&str; 6] = [
+    "own_program::state_change",
     "rules",
     "hooks",
     "default::state_change",
@@ -132,39 +139,58 @@ const WITH_COUNT: [&str; 5] = [
 
 /// NVDA's `TreeViewItem.event_stateChange` calls the default, which says
 /// "expanded", then says the count (`NVDAObjects/IAccessible/sysTreeView32.py`
-/// 216 to 226, `NVDAObjects/__init__.py` 1341 to 1356). The default's
-/// "expanded" is owed until `announcement::speak` speaks (its `TODO(port)`),
-/// so only the count is said here.
+/// 216 to 226, `NVDAObjects/__init__.py` 1341 to 1356).
 #[test]
 fn a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default() {
-    let (mut rig, watch) = commits(control(1, Role::TreeItem, "SysTreeView32", None));
+    let (mut rig, watch) = commits(control(1, Role::TreeItem, "SysTreeView32", None), "c1");
     assert_eq!(
         states_now(&mut rig, watch, &[State::Expanded]),
-        ["ask 40 Read"]
+        ["say Expanded", "ask 40 Read"]
     );
     assert_eq!(counts(&mut rig, 3), ["say Items(3)"]);
     assert_eq!(entries(&mut rig), WITH_COUNT);
     // Expanded was said, so a change that keeps it says no count, and
     // neither does collapsing.
-    states_now(&mut rig, watch, &[State::Expanded, State::Selected]).nothing();
-    states_now(&mut rig, watch, &[State::Collapsed]).nothing();
+    assert_eq!(
+        states_now(&mut rig, watch, &[State::Expanded, State::Selected]),
+        ["say Selected"]
+    );
+    assert_eq!(
+        states_now(&mut rig, watch, &[State::Collapsed]),
+        ["say Collapsed"]
+    );
     assert_eq!(entries(&mut rig), [WITH_COUNT, WITH_COUNT].concat());
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
 }
 
 #[test]
 fn a_control_that_is_not_a_tree_view_item_skips_its_entry() {
-    let (mut rig, watch) = commits(control(1, Role::TreeItem, "QWidget", None));
-    states_now(&mut rig, watch, &[State::Expanded]).nothing();
-    let without = ["rules", "hooks", "default::state_change", "probe::scripted"];
+    let (mut rig, watch) = commits(control(1, Role::TreeItem, "QWidget", None), "c1");
+    assert_eq!(
+        states_now(&mut rig, watch, &[State::Expanded]),
+        ["say Expanded"]
+    );
+    let without = [
+        "own_program::state_change",
+        "rules",
+        "hooks",
+        "default::state_change",
+        "probe::scripted",
+    ];
     assert_eq!(entries(&mut rig), without);
 }
 
 #[test]
 fn a_focused_edit_field_holds_the_caret_keys() {
-    let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(true)));
+    let (rig, _) = commits(
+        control(1, Role::Document, "RichEditD2DPT", Some(true)),
+        "c1 Document",
+    );
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::Field);
-    let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(false)));
+    let (rig, _) = commits(
+        control(1, Role::Document, "RichEditD2DPT", Some(false)),
+        "c1 Document",
+    );
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
     let rig = Rig::listening_with(&[APP]);
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
@@ -207,7 +233,7 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let steps = vec![StepOutcome::Done(Done::Read(found))];
     assert_eq!(
         rig.answer(APP, super::answered(steps)),
-        ["ask 40 Follow", "stop all speech"]
+        super::msaa::committed(&format!("c1 {role:?}"))
     );
     rig
 }
@@ -307,7 +333,7 @@ fn a_progress_bar_outside_the_line_runs_its_entries() {
 #[test]
 fn a_focused_edit_fields_value_change_skips_the_default() {
     let field = control(1, Role::Document, "RichEditD2DPT", Some(true));
-    let (mut rig, watch) = commits(field);
+    let (mut rig, watch) = commits(field, "c1 Document");
     super::events::property_now(
         &mut rig,
         watch,
@@ -339,6 +365,7 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
             | Decision::Unusable(_)
             | Decision::Refused(_)
             | Decision::NoObject(_)
+            | Decision::NoForeground(_)
             | Decision::Dropped(_)
             | Decision::Capped
             | Decision::Repeat
@@ -354,14 +381,14 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
         ("editable_text::value_change", overridden),
     ];
     assert_eq!(ran, stopped);
-    let (mut rig, watch) = commits(control(1, Role::Button, "Button", Some(false)));
-    super::events::property_now(
+    let (mut rig, watch) = commits(control(1, Role::Button, "Button", Some(false)), "c1 Button");
+    let said = super::events::property_now(
         &mut rig,
         watch,
         PropertyId::Value,
         PropertyValue::Text("on".to_owned()),
-    )
-    .nothing();
+    );
+    assert_eq!(said, ["say on"]);
     let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
     assert_eq!(entries(&mut rig), ran);
 }

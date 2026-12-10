@@ -317,6 +317,10 @@ pub enum Decision {
     Refused(Refusal),
     /// The object with the focus was not found, so.
     NoObject(NoObject),
+    /// The object in front was not read, so the foreground steps took the
+    /// line's outermost entry, as NVDA's `doPreGainFocus` falls back to the
+    /// focus's ancestors (`eventHandler.py` 405 to 410).
+    NoForeground(NoObject),
     /// An event was dropped, so, with no entry made of it.
     Dropped(Dropped),
     /// An event was beyond the limiter's caps at the drain.
@@ -527,8 +531,6 @@ pub(super) struct Shared {
     /// The profile stack the speech root was last told, which it starts
     /// with Core's own.
     told_stack: Stack,
-    /// Core's own process, whose outpost runs from Core's start.
-    own: ProcessRun,
     /// Whether Core has said it is ready, and the facts of its readiness
     /// that only an input gives.
     readiness: Readiness,
@@ -815,7 +817,7 @@ impl Reducer {
     #[must_use]
     pub fn new(now: Time, settings: &ReaderSettings, own: ProcessRun) -> Self {
         let (notice, notices) = channel();
-        let core = Core::new(now, Timers::new(notice), settings);
+        let core = Core::new(now, Timers::new(notice), settings, own);
         // The speech root starts with the stack Core starts with.
         let told_stack = core.stack();
         let mut shared = Shared {
@@ -824,7 +826,6 @@ impl Reducer {
             check: check::Next::None,
             effects: Vec::new(),
             told_stack,
-            own,
             readiness: Readiness::Waiting {
                 hooked: false,
                 filtered: false,
@@ -2069,7 +2070,7 @@ impl Shared {
     /// outposts with no program, an ending one counted until its exit
     /// (`docs/design/protocol.md`, change 2).
     fn fill_pool(&mut self) {
-        if !self.core.links.is_up(Peer::Outpost(self.own)) || self.quitting() {
+        if !self.core.links.is_up(Peer::Outpost(self.core.own)) || self.quitting() {
             return;
         }
         while self.core.peers.runs(Peer::UnassignedOutpost) && self.core.links.pool().0 < POOL {
@@ -2100,7 +2101,7 @@ impl Shared {
     /// Whether Core's own outpost and two of the pool are up.
     fn up(&self) -> bool {
         let links = &self.core.links;
-        links.is_up(Peer::Outpost(self.own)) && links.pool().1 >= POOL
+        links.is_up(Peer::Outpost(self.core.own)) && links.pool().1 >= POOL
     }
 
     /// Queues the startup focus job once every fact of readiness but the
@@ -2672,12 +2673,20 @@ impl Shared {
     }
 
     /// Watches `node` for the events of `group`, each of which becomes the job
-    /// `each` gives.
+    /// `each` gives. A node the listener keeps is a plain window's, of
+    /// which no reader tells events, so its follow registers nothing and is
+    /// not sent; its ticket ends with its holder as any
+    /// (`docs/design/live-focus.md`, section 8.5).
     pub(super) fn watch(&mut self, node: &IdRef<Node>, group: FollowGroup, each: Each) -> Ticket {
         let number = self.core.mint();
-        let about = Thing::from(node);
-        let posed = Posed::watch(Follow::of(node, group), about.window, number, each);
-        self.ask((about.reader, Traced::OutOfTurn), posed, None, Owner::Watch);
+        let kept_by = node
+            .object()
+            .and_then(|object| self.core.links.child(object.of()));
+        if !matches!(kept_by, Some((Peer::Listener, _))) {
+            let about = Thing::from(node);
+            let posed = Posed::watch(Follow::of(node, group), about.window, number, each);
+            self.ask((about.reader, Traced::OutOfTurn), posed, None, Owner::Watch);
+        }
         self.ticket(Awaited::Request(number))
     }
 
