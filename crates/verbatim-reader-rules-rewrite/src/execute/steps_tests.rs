@@ -1851,7 +1851,7 @@ fn a_pass_compares_with_the_held_selections_ends() {
         end: SelectionEdge::Start,
     };
     let outcomes = reader.ask(vec![compared(gone, end(SelectionEdge::End))]);
-    assert_eq!(format!("{outcomes:?}"), "[NotThere(Id)]");
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
 }
 
 /// A step that fails partway, its walk finding a node gone, releases what
@@ -2095,9 +2095,9 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
             visible: true,
             disabled: false,
         });
-        script.then(format!("plain({})", window.0), found.clone());
-        place(script, (window, class, NOTEPAD), true);
         script.then(format!("plain({})", window.0), found);
+        // The read takes the facts its reach read: one read of the window.
+        place(script, (window, class, NOTEPAD), true);
         let set = vec![PropertyId::Name, PropertyId::Role, PropertyId::States];
         let steps = vec![
             read(Subject::Plain(window), set),
@@ -2138,4 +2138,102 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
         );
         assert_eq!((walked.ancestors.len(), walked.end), (0, WalkEnd::Top));
     }
+}
+
+/// A plain window's steps end as NVDA's plain `Window` ends them
+/// (`docs/design/live-focus.md`, section 8.5): a handle gone before its
+/// first read is not there; one gone after it reads as NVDA reads a dead
+/// handle; it has no child, descendant or related object it reads, is one
+/// of no node Core names, its walk ends at a parent that is not the
+/// desktop, and a step that needs an object is refused.
+#[test]
+fn a_plain_windows_steps_end_as_nvdas_plain_window() {
+    use crate::platform::{PlainFacts, PlainRead};
+    let window = WindowHandle(50);
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("plain(50)", PlainRead::Gone);
+    let set = vec![PropertyId::Name, PropertyId::States];
+    let outcomes = reader.ask(vec![read(Subject::Plain(window), set.clone())]);
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+
+    let script = reader.script();
+    let found = PlainRead::Found(PlainFacts {
+        text: "Ghost".to_owned(),
+        visible: true,
+        disabled: false,
+    });
+    script.then("plain(50)", found);
+    place(script, (window, "Ghost", NOTEPAD), true);
+    script.then("ancestor(50, Parent)", Some(WindowHandle(60)));
+    script.then("desktop()", Some(DESKTOP));
+    script.then("plain(50)", PlainRead::Gone);
+    let it = || Subject::Result(StepPlace(0));
+    let unknown = IdRef::sent(Id::mint(Keeper::Root, 77), None);
+    let steps = vec![
+        read(Subject::Plain(window), set.clone()),
+        Op::Related(BatchStep::boxed(Related {
+            subject: it(),
+            relation: Relation::FirstChild,
+            set: Vec::new(),
+        })),
+        Op::Descendants(BatchStep::boxed(Descendants {
+            subject: it(),
+            set: Vec::new(),
+            walk: DescendantWalk {
+                depth: 2,
+                view: View::Control,
+                matcher: None,
+                prune: None,
+                include_subject: true,
+                limit: 8,
+                nodes: 8,
+            },
+        })),
+        Op::IsOneOf(BatchStep::boxed(IsOneOf {
+            subject: it(),
+            candidates: Candidates::AtAddress(NonEmpty::one(unknown)),
+        })),
+        Op::Ancestors(BatchStep::boxed(Ancestors {
+            subject: it(),
+            set: Vec::new(),
+            until: Vec::new(),
+            depth: 8,
+            include_subject: false,
+            verdicts: Vec::new(),
+        })),
+        read(it(), set),
+        caret(it()),
+    ];
+    let outcomes = reader.ask(steps);
+    let shown: Vec<String> = outcomes
+        .iter()
+        .map(|outcome| match outcome {
+            StepOutcome::Done(Done::Read(read)) => format!("read {:?}", read.values),
+            StepOutcome::Done(Done::Ancestors(walked)) => {
+                format!("walk {} {:?}", walked.ancestors.len(), walked.end)
+            }
+            other => format!("{other:?}"),
+        })
+        .collect();
+    let read = |name: &str, states: u32| {
+        format!(
+            "read PropertyReads([PropertyRead {{ id: Name, value: Ok({name}) }}, \
+             PropertyRead {{ id: States, value: Ok(Some(States(StateSet({states})))) }}])"
+        )
+    };
+    // A dead handle reads as NVDA's: no text, and invisible.
+    let gone = read("None", 2_097_152);
+    assert_eq!(
+        shown,
+        [
+            read("Some(Text(\"Ghost\"))", 0).as_str(),
+            "Done(Related([]))",
+            "Done(Descendants(Descended { nodes: [], complete: true }))",
+            "Done(IsOneOf(None))",
+            "walk 0 PlainFrom(WindowHandle(60))",
+            gone.as_str(),
+            "Refused(Unsupported)",
+        ]
+    );
 }

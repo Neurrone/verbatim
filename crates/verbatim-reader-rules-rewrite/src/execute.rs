@@ -29,7 +29,7 @@ use verbatim_model::property::PropertyId;
 
 use crate::arena::{Arena, Held, Names, Node, WindowNode};
 use crate::event::named_programs;
-use crate::node::{AnswerPrograms, Crossing, Finder, Reached};
+use crate::node::{AnswerPrograms, Crossing, Finder, PlainNow, Reached};
 use crate::platform::{
     self, Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement,
 };
@@ -107,7 +107,7 @@ fn reach<P: Platform>(finder: &mut Finder<'_, P>, held: Option<Held<P>>) -> Answ
                 .map_err(kept)?;
             Reached::Window(window)
         }
-        Some(Held::Plain(window)) => Reached::Plain(window),
+        Some(Held::Plain(window)) => Reached::Plain(window, PlainNow::Held),
         Some(Held::Point { .. } | Held::Selection(_)) | None => return Err(GONE),
     })
 }
@@ -573,7 +573,7 @@ impl<P: Platform> Segment<'_, P> {
                 // `docs/parity/focus-events.md`, "Reads of the focus NVDA
                 // makes itself".
                 let node = match self.one_reached(platform, &step.subject)? {
-                    Reached::Plain(_) => return Ok(Done::Related(Vec::new())),
+                    Reached::Plain(..) => return Ok(Done::Related(Vec::new())),
                     reached @ (Reached::Node(_) | Reached::Window(_)) => {
                         self.fetch(platform, reached)?
                     }
@@ -591,7 +591,7 @@ impl<P: Platform> Segment<'_, P> {
                 let reached = self.reached(platform, &step.subject)?;
                 let objects = reached.into_iter().filter(|reached| match reached {
                     // A plain window has none it reads, as for `Related`.
-                    Reached::Plain(_) => false,
+                    Reached::Plain(..) => false,
                     Reached::Node(_) | Reached::Window(_) => true,
                 });
                 let objects: Vec<_> = objects.collect();
@@ -621,7 +621,7 @@ impl<P: Platform> Segment<'_, P> {
             }
             Op::IsOneOf(step) => {
                 let which = match self.one_reached(platform, &step.subject)? {
-                    Reached::Plain(window) => self.plain_one_of(window.handle, step),
+                    Reached::Plain(window, _) => self.plain_one_of(window.handle, step),
                     reached @ (Reached::Node(_) | Reached::Window(_)) => {
                         let node = self.fetch(platform, reached)?;
                         self.is_one_of(platform, &node, step)?
@@ -712,7 +712,7 @@ impl<P: Platform> Segment<'_, P> {
         match self.held(id) {
             Some(Held::Node(node)) => Ok(Reached::Node(node)),
             Some(Held::Window(window)) => Ok(Reached::Window(window)),
-            Some(Held::Plain(window)) => Ok(Reached::Plain(window)),
+            Some(Held::Plain(window)) => Ok(Reached::Plain(window, PlainNow::Held)),
             Some(Held::Point { .. } | Held::Selection(_)) | None => {
                 Err(Unanswered::NotThere(Missing::Object))
             }
@@ -747,7 +747,7 @@ impl<P: Platform> Segment<'_, P> {
         match reached {
             Reached::Node(node) => Ok(node),
             Reached::Window(window) => Ok(self.finder(platform).client(&window)?),
-            Reached::Plain(_) => Err(UNSUPPORTED),
+            Reached::Plain(..) => Err(UNSUPPORTED),
         }
     }
 
@@ -778,7 +778,10 @@ impl<P: Platform> Segment<'_, P> {
                 visible,
             } => self.finder(platform).window(*which, *backend, *visible),
             Subject::Focus(_) => self.finder(platform).focus().map(Reached::Node),
-            Subject::Plain(window) => self.finder(platform).plain(*window).map(Reached::Plain),
+            Subject::Plain(window) => self
+                .finder(platform)
+                .plain(*window)
+                .map(|(window, now)| Reached::Plain(window, now)),
         };
         Ok(vec![found?])
     }
@@ -815,11 +818,14 @@ impl<P: Platform> Segment<'_, P> {
         found: &mut Found,
     ) -> Answered<NodeRead> {
         let mut node = match reached {
-            Reached::Plain(window) => {
-                let facts = match platform.plain(window.handle) {
-                    PlainRead::Found(facts) => facts,
-                    // NVDA's answer for a dead handle.
-                    PlainRead::Gone => PlainFacts::GONE,
+            Reached::Plain(window, now) => {
+                let facts = match now {
+                    PlainNow::Read(facts) => facts,
+                    PlainNow::Held => match platform.plain(window.handle) {
+                        PlainRead::Found(facts) => facts,
+                        // NVDA's answer for a dead handle.
+                        PlainRead::Gone => PlainFacts::GONE,
+                    },
                 };
                 let values = values::read_plain(platform, window.handle, &facts, set)?;
                 return Ok(self.read_plain(window, values, found));
@@ -846,7 +852,7 @@ impl<P: Platform> Segment<'_, P> {
         found: &mut Found,
     ) -> Answered<Done> {
         let node = match self.one_reached(platform, &step.subject)? {
-            Reached::Plain(window) => {
+            Reached::Plain(window, _) => {
                 let end = self.finder(platform).plain_end(window.handle);
                 return Ok(Done::Ancestors(Ancestry {
                     ancestors: Vec::new(),

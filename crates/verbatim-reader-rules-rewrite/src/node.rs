@@ -62,7 +62,17 @@ pub(crate) enum Reached<P: Platform> {
     Window(WindowNode),
     /// A window as NVDA's plain `Window`, kept with no check that it still
     /// stands, as NVDA reads a dead handle as a live one.
-    Plain(NodeWindow),
+    Plain(NodeWindow, PlainNow),
+}
+
+/// What a plain window's reach read of it.
+#[derive(Debug)]
+pub(crate) enum PlainNow {
+    /// Its facts, read by the reach that found it, which a read in the same
+    /// step takes rather than reading them again.
+    Read(crate::platform::PlainFacts),
+    /// Nothing: it was held, and a read reads it.
+    Held,
 }
 
 /// One of a walk's `until`, resolved for the walk.
@@ -646,15 +656,16 @@ impl<P: Platform> Finder<'_, P> {
 
     /// `window` as NVDA's plain `Window`: its place, served by no program;
     /// not there when no window has its handle.
-    pub(crate) fn plain(&mut self, window: WindowHandle) -> Call<NodeWindow> {
+    pub(crate) fn plain(&mut self, window: WindowHandle) -> Call<(NodeWindow, PlainNow)> {
         match self.platform.plain(window) {
             PlainRead::Gone => Err(CallError::Gone),
-            PlainRead::Found(_) => {
+            PlainRead::Found(facts) => {
                 let (window, _class) = place(self.platform, self.reads, window)?;
-                Ok(NodeWindow {
+                let window = NodeWindow {
                     process: ServedBy::Plain,
                     ..window
-                })
+                };
+                Ok((window, PlainNow::Read(facts)))
             }
         }
     }

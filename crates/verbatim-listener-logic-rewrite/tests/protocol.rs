@@ -2023,3 +2023,32 @@ fn a_plain_read_runs_on_the_plain_worker() {
     }));
     assert_eq!(listening.did(), [refused]);
 }
+
+/// A plain read made while an application's worker is stuck in a call goes
+/// to the plain worker and is answered, the stuck worker's request still
+/// open (`docs/design/live-focus.md`, section 8.5).
+#[test]
+fn a_plain_read_is_answered_while_an_applications_worker_is_stuck() {
+    let mut listening = focused();
+    listening.steps(2, vec![read(&token(0))]);
+    assert_eq!(listening.did(), [Did::Gave(READING, Given::Steps(2))]);
+    let mut stuck = listening.steps_job(READING, 2, &[root(0)]);
+    let plain = Op::Read(BatchStep::boxed(Read {
+        subject: Subject::Plain(WindowHandle(10)),
+        set: Vec::new(),
+    }));
+    listening.steps(3, vec![plain]);
+    assert_eq!(listening.did(), [Did::Gave(PLAIN, Given::Steps(3))]);
+    let run = listening.steps_job(PLAIN, 3, &[]);
+    listening.ran(PLAIN, run);
+    let refused = Did::Sent(FromListener::Answer(Answer {
+        number: request(3),
+        outcome: Outcome::Refused,
+        spent: Spent::Worker(job_worked()),
+    }));
+    assert_eq!(listening.did(), [refused]);
+    // The stuck call returns at last, and its request is answered.
+    let outcome = read_by(&mut stuck, READING, 0);
+    listening.ran(READING, stuck);
+    assert_eq!(listening.did(), [results(2, vec![outcome])]);
+}

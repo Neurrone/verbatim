@@ -443,3 +443,29 @@ fn a_menu_end_with_no_focus_committed_reads_no_fake_focus() {
     assert_eq!(rig.decided(), ["faked", "not focused Late(FakeFocus)"]);
     rig.pass(Duration::from_secs(1)).nothing();
 }
+
+/// The fake focus finding a ghost in front reads it plain and queues it
+/// with no MSAA test, since NVDA's `processFocusNVDAEvent` tests only an
+/// `IAccessible` (`docs/design/live-focus.md`, section 8.5).
+#[test]
+fn the_fake_focus_on_a_plain_object_runs_no_msaa_test() {
+    let mut rig = menu_ended();
+    assert_eq!(rig.pass(FAKE), [READS]);
+    let ghost = FocusWindowRead::Ghost {
+        window: WindowHandle(2),
+        stands_for: WindowHandle(9),
+    };
+    assert_eq!(answered(&mut rig, ghost), ["ask Listener Read Ancestors"]);
+    let did = rig.answer(
+        Peer::Listener,
+        plain_read(2, "Ghost", "Notepad (Not Responding)"),
+    );
+    let said = [
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say Notepad (Not Responding) Window",
+    ];
+    assert_eq!(did, said);
+    assert_eq!(rig.decided(), [""; 0]);
+}

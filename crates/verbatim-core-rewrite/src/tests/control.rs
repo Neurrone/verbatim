@@ -602,6 +602,14 @@ fn each_ending_of_a_tree_dump_gives_its_answer() {
     let (input, answers) = dump_tree(false);
     assert_eq!(rig.step(input), ["answer Err(NoProgram)"]);
     assert_eq!(dump_answered(&answers), "Given(Err(NoProgram))");
+    // A plain focus, the desktop's or a ghost's, has no program to ask
+    // (`docs/design/live-focus.md`, section 8.5).
+    let mut plain = fixtures::window(1);
+    plain.process = ServedBy::Plain;
+    focus_in(&mut rig, plain);
+    let (input, answers) = dump_tree(false);
+    assert_eq!(rig.step(input), ["answer Err(NoProgram)"]);
+    assert_eq!(dump_answered(&answers), "Given(Err(NoProgram))");
     focus_in(&mut rig, fixtures::window(1));
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
     let endings = [

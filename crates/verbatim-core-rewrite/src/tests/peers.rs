@@ -1258,3 +1258,53 @@ fn a_watch_of_a_plain_windows_node_is_never_sent() {
         .nothing();
     assert_eq!(rig.decided(), [""; 0]);
 }
+
+/// The listener ending under a plain focus detaches it, and nothing re-takes
+/// it: the listener's next start has no reattach, and an outpost starting
+/// later has none either, since its window is served by no program, as
+/// NVDA's plain object has no reader that ended
+/// (`docs/design/live-focus.md`, section 8.5).
+#[test]
+fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let asked = rig.probe(|mut cx| async move {
+        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+        let found = cx
+            .ask(crate::machinery::thing::Thing::plain(), read.with_node())
+            .await?;
+        let Found { node, window, .. } = found;
+        cx.watch(&node, FollowGroup::Base, probe::watched)
+            .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
+        Ok(())
+    });
+    assert_eq!(asked, ["ask Listener Read"]);
+    let read = super::plain(fixtures::node_read(
+        9,
+        1,
+        verbatim_model::peer::PropertyReads::default(),
+    ));
+    let read = super::answered(vec![StepOutcome::Done(
+        verbatim_model::peer::batch::Done::Read(read),
+    )]);
+    rig.answer(Peer::Listener, read).nothing();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(Peer::Listener))),
+        ["close gone"]
+    );
+    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended Listener 2", "exited 2 Deliberate(PipeClosed)"]
+    );
+    assert!(super::focus::held(&mut rig).detached);
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
+    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
+    assert_eq!(rig.ready(APP), ["assign 40"]);
+    let ended = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    assert_eq!(rig.decided(), ended);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+    assert!(super::focus::held(&mut rig).detached);
+}
