@@ -111,18 +111,28 @@ impl Typing {
         )
     }
 
-    /// The active keyboard profile's type and language, or `None` when it
-    /// cannot be read. Windows switches input methods for every application
-    /// together unless the user chose otherwise, so this thread's active
-    /// profile is the foreground application's; [`is_text_service`]
-    /// requires its language to be the foreground layout's as well.
-    fn active_keyboard_profile(&self) -> Option<(u32, u16)> {
-        let profiles = self.profiles.as_ref()?;
+    /// The active keyboard profile's type and language. Windows switches
+    /// input methods for every application together unless the user chose
+    /// otherwise, so this thread's active profile is the foreground
+    /// application's; [`is_text_service`] requires its language to be the
+    /// foreground layout's as well.
+    fn active_keyboard_profile(&self) -> ProfileRead {
+        let Some(profiles) = self.profiles.as_ref() else {
+            return ProfileRead::Unread;
+        };
         let mut profile = TF_INPUTPROCESSORPROFILE::default();
         // SAFETY: the category is a constant and the profile a local the
         // call fills.
-        unsafe { profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &raw mut profile) }.ok()?;
-        Some((profile.dwProfileType, profile.langid))
+        match unsafe { profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &raw mut profile) } {
+            Ok(()) => ProfileRead::Read {
+                kind: profile.dwProfileType,
+                language: profile.langid,
+            },
+            Err(error) => {
+                tracing::debug!(%error, "the active keyboard profile could not be read");
+                ProfileRead::Unread
+            }
+        }
     }
 
     /// What a key-down passed to the application types, or `None`: text,
@@ -393,10 +403,27 @@ fn is_input_method(layout: HKL) -> bool {
 /// keyboard text service for `layout`'s language, which composes text the
 /// hook cannot know: Vietnamese Telex and VNI, or an Indic Phonetic
 /// keyboard, each under its language's ordinary layout.
-fn is_text_service(profile: Option<(u32, u16)>, layout: HKL) -> bool {
+/// A profile that cannot be read is taken as a plain keyboard, so the hook
+/// still translates (Claude, 2026-12-10): a profile manager that cannot be
+/// made would otherwise silence every user's typed echo, where reading it
+/// wrong costs only a text service's users the letters it composes.
+fn is_text_service(profile: ProfileRead, layout: HKL) -> bool {
     let language = u16::try_from(layout.0.addr() & 0xFFFF).unwrap_or(0);
-    profile
-        .is_some_and(|(kind, langid)| kind == TF_PROFILETYPE_INPUTPROCESSOR && langid == language)
+    match profile {
+        ProfileRead::Read { kind, language: of } => {
+            kind == TF_PROFILETYPE_INPUTPROCESSOR && of == language
+        }
+        ProfileRead::Unread => false,
+    }
+}
+
+/// The active keyboard profile, as Text Services answer it.
+#[derive(Clone, Copy, Debug)]
+enum ProfileRead {
+    /// Its type and language id.
+    Read { kind: u32, language: u16 },
+    /// No profile manager was made, or it could not say.
+    Unread,
 }
 
 #[cfg(test)]
@@ -465,18 +492,20 @@ mod tests {
     fn a_text_service_for_the_layouts_language_is_known() {
         let vietnamese = HKL(0x042A_042A as *mut core::ffi::c_void);
         // Vietnamese Telex: a text service under the Vietnamese layout.
+        let read = |kind, language| ProfileRead::Read { kind, language };
         assert!(is_text_service(
-            Some((TF_PROFILETYPE_INPUTPROCESSOR, 0x042A)),
+            read(TF_PROFILETYPE_INPUTPROCESSOR, 0x042A),
             vietnamese
         ));
         // The Vietnamese keyboard layout itself.
-        assert!(!is_text_service(Some((2, 0x042A)), vietnamese));
+        assert!(!is_text_service(read(2, 0x042A), vietnamese));
         // A text service for another language than the foreground's.
         assert!(!is_text_service(
-            Some((TF_PROFILETYPE_INPUTPROCESSOR, 0x0439)),
+            read(TF_PROFILETYPE_INPUTPROCESSOR, 0x0439),
             vietnamese
         ));
-        assert!(!is_text_service(None, vietnamese));
+        // A profile that cannot be read is taken as a plain keyboard.
+        assert!(!is_text_service(ProfileRead::Unread, vietnamese));
     }
 
     #[test]
