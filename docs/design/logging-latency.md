@@ -501,9 +501,9 @@ None. The writer thread keeps blocking I/O off the roots, a rule, not a speed-up
 | The path on `Say` | about 160 bytes moved per utterance, one clock read on Core's shell thread | as above |
 | The ledger | one record per utterance until its line; 256 records and about 1 MiB kept | as today's ledger |
 | Logging at `info` | Core: one line per announcement, one possible wake of `verbatim-log` after the first audio; readers: none per event | wake-ups of `verbatim-log` per announcement, in live focus's measurements |
-| Logging at `debug` in the harness | a format and a send per line on the logging thread, the write moved to the writer; the harness runs the readers at debug (section 3.6) | the outpost's event thread's processor time in `conhost_flood` at the harness's default filter, before and after, in live focus's measurements |
+| Logging at `debug` in the harness | a format and a send per line on the logging thread, the write moved to the writer; the harness runs the readers at debug (section 3.6) | the outpost's event thread's processor time in `conhost_flood` at the harness's default filter, before and after, measured once the rewrite has a terminal feature (`live-focus.md` 8.3) |
 
-The measured figures need the rewrite to run live with the harness on it, which live focus's build brings: `cargo xtask measure`, `conhost_flood` (at `info` and at the harness's debug filter) and `measure_keys_text_box` against the rewrite belong with live focus's measurements (`live-focus.md` 8.4). This design names them there; it does not run them.
+The measured figures need the rewrite to run live with the harness on it, which live focus's build brings: `cargo xtask measure` and `measure_keys_text_box` against the rewrite belong with live focus's measurements (`live-focus.md` 8.4); `conhost_flood` (at `info` and at the harness's debug filter) waits for the rewrite's terminal feature, since it waits for terminal speech (`live-focus.md` 8.3). This design names them there; it does not run them.
 
 ## 12. Tests and evidence
 
@@ -540,7 +540,7 @@ NVDA's lines for this behaviour: `nvda/source/logHandler.py`, 713, its logging; 
 - A due's or late result's speech is measured from the due or the result, not from the key behind it; the last-key sentence gives the key's figure.
 - Lines queued but not written are lost on every end that is not deliberate: a crash, a panic on any thread, a start failure; its panic line, its input ring and its recording are not.
 - A segment request waits for at most one write, 64 KiB or one longer line; a write stalled on the disk delays it until the disk answers.
-- The readers' debug line per event's arrival stays in the harness's default filter beside the input ring and the recording, a second account of the same inputs at debug, until live focus's move of the harness turns recording on for every scenario; that move removes the directives (section 3.6).
+- The readers' debug line per event's arrival stays in the harness's default filter, a second account of the inputs at debug, until live focus's move of the harness onto the rewrite, which is unrecorded and removes the directives ([live focus](live-focus.md), section 8.1; section 3.6).
 - A step's own work shows in the stage after its stamp, never on its own.
 - Trace numbers recur after a Core restart.
 - The pipe alone is not a stage: the crossings include the reader's dispatch and Core's rest of the step; the `crossing` example measures the pipe itself.
