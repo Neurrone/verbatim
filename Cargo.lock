@@ -1943,8 +1943,10 @@ dependencies = [
  "hound",
  "rtrb",
  "rubato",
+ "serde_json",
  "tracing",
  "verbatim-model",
+ "verbatim-recording",
  "verbatim-test-temp",
  "workspace-hack",
 ]

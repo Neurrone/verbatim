@@ -93,6 +93,17 @@ impl DeviceNotices {
     /// flag is set before the wake, and the pass after the wake reads it,
     /// whatever the open's progress.
     pub fn notify(&self, notice: DeviceNotice) {
+        // Written on the system's notification thread, which may take the
+        // recorder's lock (`docs/design/recording.md`, section 3.6).
+        let what = match notice {
+            DeviceNotice::DefaultChanged => "default changed",
+            DeviceNotice::Available => "available",
+            DeviceNotice::PropertyChanged => "property changed",
+        };
+        verbatim_recording::recorder::get().observe_json(|| {
+            verbatim_recording::line::Recorded::of(what, &())
+                .map(verbatim_recording::recorder::Observed::Device)
+        });
         let inner = &*self.inner;
         match notice {
             DeviceNotice::DefaultChanged => inner.default_changed.store(true, Ordering::SeqCst),

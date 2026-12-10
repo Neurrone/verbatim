@@ -10,6 +10,7 @@
 //! sends no notification for ([`DeviceNotices`](crate::DeviceNotices)).
 //! Nothing here keeps a timer of its own.
 
+use crate::mixer::OpenedAs;
 use std::time::Duration;
 
 use tracing::warn;
@@ -42,10 +43,13 @@ impl Fallback {
     /// Opens the real device, or, when it fails or opens in a format that
     /// `fits` refuses, the silent device in its place, and returns the
     /// format to render.
-    pub(crate) fn open_or_silence(&mut self, fits: impl Fn(DeviceFormat) -> bool) -> DeviceFormat {
+    pub(crate) fn open_or_silence(
+        &mut self,
+        fits: impl Fn(DeviceFormat) -> bool,
+    ) -> (DeviceFormat, OpenedAs) {
         self.silent.stop();
         match self.device.open() {
-            Ok(format) if fits(format) => format,
+            Ok(format) if fits(format) => (format, OpenedAs::Device),
             Ok(format) => {
                 warn!(
                     target: "verbatim::audio",
@@ -55,7 +59,7 @@ impl Fallback {
                     "the audio device's format is larger than the mixer reserves for; playing silently in real time until it asks to be reopened"
                 );
                 self.device.refuse();
-                self.silent.open_silent()
+                (self.silent.open_silent(), OpenedAs::TooLarge)
             }
             Err(error) => {
                 warn!(
@@ -63,7 +67,7 @@ impl Fallback {
                     %error,
                     "the audio device could not be opened; playing silently in real time until it asks to be reopened"
                 );
-                self.silent.open_silent()
+                (self.silent.open_silent(), OpenedAs::Failed)
             }
         }
     }
@@ -73,7 +77,7 @@ impl AudioDevice for Fallback {
     /// As [`Fallback::open_or_silence`], with every format accepted; never
     /// fails.
     fn open(&mut self) -> Result<DeviceFormat, AudioError> {
-        Ok(self.open_or_silence(|_| true))
+        Ok(self.open_or_silence(|_| true).0)
     }
 
     /// Refuses the real device's format: silence plays in its place, opened

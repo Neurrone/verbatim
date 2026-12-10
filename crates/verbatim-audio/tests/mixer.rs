@@ -448,8 +448,20 @@ fn opened(published: Published) -> DeviceFormat {
 }
 
 fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -> Harness {
+    harness_recorded(device, tap, None)
+}
+
+/// A harness whose mixer records through `recorder`, when given.
+fn harness_recorded(
+    device: ManualDevice,
+    tap: Option<Box<dyn AudioTap>>,
+    recorder: Option<&'static verbatim_recording::recorder::Recorder>,
+) -> Harness {
     let made = device.clone();
     let mut builder = MixerBuilder::new(Box::new(device.clone()), move || Box::new(made));
+    if let Some(recorder) = recorder {
+        builder.record(recorder, |_| 7);
+    }
     let (speech_listener, events) = listener();
     let speech = builder.source(speech_listener).expect("a source");
     let control = builder.control(speech);
@@ -1196,7 +1208,7 @@ fn an_utterance_whose_frames_were_converted_for_a_format_the_device_left_fails()
         )
     );
     harness.nothing_more();
-    assert_eq!(harness.device.written(), []);
+    assert_eq!(harness.device.written(), [0.0_f32; 0]);
 }
 
 #[test]
@@ -1243,7 +1255,7 @@ fn a_device_that_fails_to_open_is_replaced_by_silence_until_a_notice_and_then_op
             limits,
             [Duration::MAX, Duration::from_millis(10), Duration::MAX]
         );
-        assert_eq!(state.written, []);
+        assert_eq!(state.written, [0.0_f32; 0]);
     }
 
     // A device became available: the mixer opens the device again, in its
@@ -1586,7 +1598,7 @@ fn a_sound_played_to_its_end_for_an_older_format_ends_at_once_with_nothing_writt
         Ok(ended(1, trace, UtteranceEnding::Cancelled))
     );
     harness.nothing_more();
-    assert_eq!(harness.device.written(), []);
+    assert_eq!(harness.device.written(), [0.0_f32; 0]);
 }
 
 #[test]
@@ -1709,4 +1721,45 @@ fn a_sound_played_before_any_device_opens_says_none_has() {
         error.to_string(),
         "audio device error: no audio device has opened yet"
     );
+}
+
+/// While the run is recorded, the device's opening is written as a
+/// `device` line, and each pass that wrote frames as a `pass` line whose
+/// frames add up to what the device was given, numbered in turn
+/// (`docs/design/recording.md`, section 3.6).
+#[test]
+fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
+    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    })
+    .unwrap();
+    let mut harness = harness_recorded(ManualDevice::default(), None, Some(memory.recorder));
+    let trace = harness.speak(1, 20);
+    harness.play(20);
+    assert_eq!(harness.next(), started(1, trace));
+    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
+    let written = harness.device.written().len();
+    drop(harness);
+    let lines = memory.written().unwrap();
+    let (first, passes) = lines.split_first().expect("a line");
+    assert_eq!(
+        first,
+        &(
+            "device",
+            r#"{"what":"open","item":{"buffer":10,"channels":1,"dropped_before":0,"opened":"device","rate":1000}}"#
+                .to_owned()
+        )
+    );
+    let mut frames = 0;
+    for (number, (kind, content)) in passes.iter().enumerate() {
+        assert_eq!(*kind, "pass", "{content}");
+        let pass: serde_json::Value = serde_json::from_str(content).unwrap();
+        assert_eq!(pass["n"], number + 1, "{content}");
+        assert_eq!(pass["at"], 7, "{content}");
+        assert_eq!(pass["inputs"]["dropped_before"], 0, "{content}");
+        assert_ne!(pass["frames"], 0, "{content}");
+        frames += pass["frames"].as_u64().unwrap();
+    }
+    assert_eq!(frames, u64::try_from(written).unwrap());
 }

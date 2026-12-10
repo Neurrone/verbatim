@@ -8,6 +8,7 @@ use tracing::{error, warn};
 
 use verbatim_model::{DEFECT_TARGET, UtteranceEnding};
 
+use super::passes::PassWriter;
 use super::records::Outbound;
 use super::{FORMAT_CHANGED, PlaybackListener};
 use crate::{PlaybackEvent, Signal, Waker};
@@ -25,9 +26,13 @@ pub(crate) fn run(
     listeners: &[PlaybackListener],
     signal: &dyn Signal,
     audio: &Waker,
+    mut passes: Option<PassWriter>,
 ) {
     let capacity = ring.buffer().capacity();
     loop {
+        if let Some(passes) = passes.as_mut() {
+            passes.drain();
+        }
         let mut took: usize = 0;
         while let Ok(record) = ring.pop() {
             deliver(record, listeners);
@@ -37,6 +42,9 @@ pub(crate) fn run(
             audio();
         }
         if ring.is_abandoned() && ring.is_empty() {
+            if let Some(passes) = passes.as_mut() {
+                passes.drain();
+            }
             return;
         }
         if let Err(error) = signal.wait() {
@@ -115,7 +123,7 @@ mod tests {
         let (_audio, ring) = RingBuffer::<Outbound>::new(4);
         let signal = Failing::default();
         let waker: Waker = Arc::new(|| {});
-        run(ring, &[], &signal, &waker);
+        run(ring, &[], &signal, &waker, None);
         assert_eq!(signal.0.load(Ordering::Relaxed), 1);
     }
 }

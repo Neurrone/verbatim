@@ -12,6 +12,8 @@ rtrb.workspace = true
 rubato.workspace = true
 tracing.workspace = true
 verbatim-model.workspace = true
+verbatim-recording.workspace = true
+serde_json.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [features]
@@ -20,6 +22,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 faults = []
 
 [dev-dependencies]
+serde_json.workspace = true
 verbatim-test-temp.workspace = true
 
 [lints]

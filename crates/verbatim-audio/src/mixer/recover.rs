@@ -33,7 +33,10 @@ fn fits(format: DeviceFormat) -> bool {
 /// for its format: the mix and the tap's pending frames get their room,
 /// the tap is told, and the format is published.
 pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Arc<dyn Signal>) {
-    let format = device.open_or_silence(fits);
+    let (format, how) = device.open_or_silence(fits);
+    if let Some(passes) = audio.passes.as_mut() {
+        passes.opened(format, how);
+    }
     let samples = usize::try_from(format.buffer_frames.get())
         .unwrap_or(usize::MAX)
         .saturating_mul(usize::from(format.channels.get()));

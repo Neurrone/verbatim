@@ -191,6 +191,9 @@ impl Speech {
         // (`docs/design/recording.md`, section 7.5), its start read on the
         // run's clock as the device first opens; a file that cannot be made
         // is logged, and the join names the missing sound.
+        mixer.record(verbatim_recording::recorder::get(), |at| {
+            placed(at, "an audio pass").0
+        });
         if let Some(path) = record {
             match WavRecorder::stamped(&path, verbatim_process::clock::now_us) {
                 Ok(recorder) => mixer.tap(Box::new(recorder)),

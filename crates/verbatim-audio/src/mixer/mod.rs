@@ -50,6 +50,8 @@
 mod delivery;
 #[cfg(test)]
 mod measure;
+mod passes;
+pub(crate) use passes::OpenedAs;
 mod records;
 mod recover;
 #[cfg(feature = "faults")]
@@ -66,6 +68,7 @@ use std::time::{Duration, Instant};
 
 use rtrb::{Producer, RingBuffer};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
+use verbatim_recording::recorder::Recorder;
 
 use crate::convert::Converter;
 use crate::fallback::Fallback;
@@ -301,6 +304,8 @@ pub struct MixerBuilder {
     sources: Vec<BuiltSource>,
     tap: Option<Box<dyn AudioTap>>,
     on_delivery_thread: Option<Box<dyn FnOnce() + Send>>,
+    /// The ring of the audio thread's records, while the run is recorded.
+    recording: Option<(passes::Passes, passes::PassWriter)>,
 }
 
 /// Makes the mixer's device, on the audio thread, first.
@@ -341,7 +346,17 @@ impl MixerBuilder {
             sources: Vec::new(),
             tap: None,
             on_delivery_thread: None,
+            recording: None,
         }
+    }
+
+    /// Records each pass that writes frames or finds an underrun, and each
+    /// opening of the device, through `recorder`, placing each pass's time
+    /// on the run's clock with `clock` (`docs/design/recording.md`,
+    /// section 3.6). A recorder that is off records nothing, and no ring
+    /// is made.
+    pub fn record(&mut self, recorder: &'static Recorder, clock: fn(Instant) -> u64) {
+        self.recording = passes::ends(recorder, clock);
     }
 
     /// A mixer that plays real-time silence ([`SilentDevice`]).
@@ -467,7 +482,9 @@ impl MixerBuilder {
             sources,
             tap,
             on_delivery_thread,
+            recording,
         } = self;
+        let (passes, writer) = recording.unzip();
         let (out, ring) = RingBuffer::new(OUTBOUND);
         let delivery = events.signal()?;
         let tap_signal = events.signal()?;
@@ -475,7 +492,8 @@ impl MixerBuilder {
             .iter()
             .map(|source| Arc::clone(&source.listener))
             .collect();
-        let audio = audio_loop(&shared, sources, out, &delivery, tap);
+        let mut audio = audio_loop(&shared, sources, out, &delivery, tap);
+        audio.passes = passes;
         let delivery_thread = {
             let waker = shared.waker.clone();
             let delivery = Arc::clone(&delivery);
@@ -485,7 +503,7 @@ impl MixerBuilder {
                     if let Some(start) = on_delivery_thread {
                         start();
                     }
-                    delivery::run(ring, &listeners, delivery.as_ref(), &waker);
+                    delivery::run(ring, &listeners, delivery.as_ref(), &waker, writer);
                 })
                 .map_err(|error| AudioError::Device(format!("start delivery thread: {error}")))?
         };
@@ -561,6 +579,7 @@ fn audio_loop(
         tapped: 0,
         underruns_sent: 0,
         sent: false,
+        passes: None,
     }
 }
 
