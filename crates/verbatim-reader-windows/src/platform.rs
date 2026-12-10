@@ -1458,7 +1458,13 @@ pub(crate) fn value(read: &VARIANT) -> Call<Value> {
 
 /// The trait's value of a parsed `VARIANT`: an object or another type is
 /// none of the trait's values, so the read fails as one no reader can use.
-fn value_of(read: Variant) -> Call<Value> {
+    value_of(Variant::of(read)).map_err(CallError::Failed)
+}
+
+/// A property's new value as a change event gives it: as [`value`], but
+/// for no call, so only a value of a type no reader reads fails.
+pub(crate) fn new_value(read: &VARIANT) -> Result<Value, AppFailure> {
+fn value_of(read: Variant) -> Result<Value, AppFailure> {
     Ok(match read {
         Variant::Empty | Variant::NotSupported => Value::Absent,
         Variant::Mixed => Value::Mixed,
@@ -1468,10 +1474,10 @@ fn value_of(read: Variant) -> Call<Value> {
         Variant::Text(value) => Value::Text(value),
         Variant::I4s(values) => Value::I4s(values),
         Variant::R8s(values) => Value::R8s(values),
-        Variant::Unknown(_) => return Err(CallError::Failed(AppFailure::Unreadable)),
+        Variant::Unknown(_) => return Err(AppFailure::Unreadable),
         Variant::Other(kind) => {
             tracing::debug!(kind, "a value of a type the readers do not read");
-            return Err(CallError::Failed(AppFailure::Unreadable));
+            return Err(AppFailure::Unreadable);
         }
     })
 }

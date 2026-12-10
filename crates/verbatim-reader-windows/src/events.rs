@@ -27,7 +27,7 @@ use verbatim_ia2::{WinEvent, WinEventKind};
 use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::window::TellWindow;
-use verbatim_model::peer::{FollowGroup, MsaaIds};
+use verbatim_model::peer::{AppFailure, FollowGroup, MsaaIds};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
@@ -153,7 +153,7 @@ trait Of: Copy + Send + Sync + 'static {
         platform: &mut WinPlatform<CallsOnly>,
         kind: EventKind,
         sender: Element,
-        change: Option<(PropertyId, Value)>,
+        change: Option<(PropertyId, Result<Value, AppFailure>)>,
     ) -> Result<Self::Delivered, NotHeard>;
 }
 
@@ -169,7 +169,7 @@ impl Of for Desktop {
         platform: &mut WinPlatform<CallsOnly>,
         kind: EventKind,
         sender: Element,
-        change: Option<(PropertyId, Value)>,
+        change: Option<(PropertyId, Result<Value, AppFailure>)>,
     ) -> Result<Heard<Element>, NotHeard> {
         uia_heard(platform, kind, (sender, None), change)
     }
@@ -188,7 +188,7 @@ impl Of for Follow {
         platform: &mut WinPlatform<CallsOnly>,
         kind: EventKind,
         sender: Element,
-        change: Option<(PropertyId, Value)>,
+        change: Option<(PropertyId, Result<Value, AppFailure>)>,
     ) -> Result<FollowHeard, NotHeard> {
         let Self(number, window) = self;
         let facts = Ok(acceptance(platform, window));
@@ -253,7 +253,7 @@ fn heard_uia<O: Of>(
     of: O,
     (kind, ids): (EventKind, &[i32]),
     raw: &IUIAutomationElement,
-    change: Option<(PropertyId, Value)>,
+    change: Option<(PropertyId, Result<Value, AppFailure>)>,
 ) {
     let mta = match Mta::join() {
         Ok(mta) => mta,
@@ -371,9 +371,9 @@ fn follow_parts(
             let Some((_, property)) = FOLLOWED.iter().find(|(each, _)| *each == id) else {
                 return;
             };
-            // A value of a type the readers do not read tells the change with
-            // none.
-            let value = crate::platform::value(value).unwrap_or(Value::Absent);
+            // A value of a type the readers do not read tells the change
+            // with its value unread.
+            let value = crate::platform::new_value(value);
             let kind = EventKind::UiaPropertyChanged;
             heard_uia(
                 &heard,

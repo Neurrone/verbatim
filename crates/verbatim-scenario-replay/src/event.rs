@@ -123,7 +123,7 @@ pub(crate) fn heard(
             );
             let cache = uia_cache(kind, change.map(|(property, _)| property));
             let sender = platform.event_sender(number, &cache).ok()?;
-            let change = change.map(|(property, value)| (property, changed_value(value)));
+            let change = change.map(|(property, value)| (property, Ok(changed_value(value))));
             let heard = uia_heard(platform, kind, (sender, nearest), change);
             // As the reader's callback: an event whose sender is gone, or
             // has no runtime id or named process, is not heard.

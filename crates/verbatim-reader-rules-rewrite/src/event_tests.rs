@@ -4,8 +4,8 @@
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{
-    AppName, NodeWindow, Payload, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads,
-    ServedBy, ThreadId, Time,
+    AppFailure, AppName, NodeWindow, Payload, ProcessKey, ProcessRun, Program, ProgramOf,
+    PropertyReads, ServedBy, ThreadId, Time,
 };
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
@@ -31,7 +31,7 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
         property_changed(
             script,
             (&Named("e"), crate::values::Nearest::Unread),
-            (property, value),
+            (property, Ok(value)),
         )
     };
     assert_eq!(
@@ -61,6 +61,19 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
             })
         );
     }
+    // A new value of a type no reader reads is told as unread, never as
+    // none.
+    assert_eq!(
+        property_changed(
+            &mut script,
+            (&Named("e"), crate::values::Nearest::Unread),
+            (PropertyId::Name, Err(AppFailure::Unreadable)),
+        ),
+        Ok(Payload::PropertyChanged {
+            property: PropertyId::Name,
+            value: Err(AppFailure::Unreadable),
+        })
+    );
 }
 
 #[test]

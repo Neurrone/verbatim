@@ -1122,9 +1122,10 @@ enum Handler {
 }
 
 impl Handler {
-    /// The handler for `subscription`. The failed cached reads each
-    /// callback makes on UIA's thread are added to `failed_reads`.
-    fn of(subscription: Subscription, failed_reads: &Arc<AtomicU32>) -> Self {
+    /// The handler for `subscription`, made for registration
+    /// `registration`. The failed cached reads each callback makes on UIA's
+    /// thread are added to `failed_reads`.
+    fn of(subscription: Subscription, registration: u64, failed_reads: &Arc<AtomicU32>) -> Self {
         let failed_reads = Arc::clone(failed_reads);
         match subscription {
             Subscription::Properties {
@@ -1132,6 +1133,7 @@ impl Handler {
                 callback,
             } => Self::Properties(
                 handlers::PropertyHandler {
+                    registration,
                     callback: Arc::new(move |element, property| {
                         counted(&failed_reads, || callback(element, property));
                     }),
@@ -1144,6 +1146,7 @@ impl Handler {
                 callback,
             } => Self::Properties(
                 handlers::PropertyValueHandler {
+                    registration,
                     callback: Arc::new(move |element, property, value| {
                         counted(&failed_reads, || callback(element, property, value));
                     }),
@@ -1153,6 +1156,7 @@ impl Handler {
             ),
             Subscription::Structure { callback } => Self::Structure(
                 handlers::StructureHandler {
+                    registration,
                     callback: Arc::new(move |element, change| {
                         counted(&failed_reads, || callback(element, change));
                     }),
@@ -1161,6 +1165,7 @@ impl Handler {
             ),
             Subscription::Event { event, callback } => Self::Event(
                 handlers::EventHandler {
+                    registration,
                     callback: Arc::new(move |element, _| {
                         counted(&failed_reads, || callback(element));
                     }),
@@ -1170,6 +1175,7 @@ impl Handler {
             ),
             Subscription::Events { events, callback } => Self::Events(
                 handlers::EventHandler {
+                    registration,
                     callback: Arc::new(move |element, event| {
                         counted(&failed_reads, || callback(element, event));
                     }),
@@ -1179,6 +1185,7 @@ impl Handler {
             ),
             Subscription::Notifications { callback } => Self::Notifications(
                 handlers::NotificationHandler {
+                    registration,
                     callback: Arc::new(move |element, kind, processing, display, activity| {
                         counted(&failed_reads, || {
                             callback(element, kind, processing, display, activity);
@@ -1189,6 +1196,7 @@ impl Handler {
             ),
             Subscription::ActiveTextPosition { callback } => Self::ActiveTextPosition(
                 handlers::ActiveTextPositionHandler {
+                    registration,
                     callback: Arc::new(move |element, range| {
                         counted(&failed_reads, || callback(element, range));
                     }),
@@ -1197,6 +1205,7 @@ impl Handler {
             ),
             Subscription::Focus { callback } => Self::Focus(
                 FocusHandler {
+                    registration,
                     callback: Arc::new(move |element| {
                         counted(&failed_reads, || callback(element));
                     }),
@@ -1661,7 +1670,7 @@ impl Follower {
                 };
                 Ok(Built {
                     cache,
-                    handler: Handler::of(part.subscription.clone(), failed_reads),
+                    handler: Handler::of(part.subscription.clone(), id, failed_reads),
                     subscription: part.subscription,
                     holders: part.holders,
                 })
@@ -2064,7 +2073,7 @@ impl Follower {
         let handlers = unsafe { client.client.CreateEventHandlerGroup() }?;
         for built in &self.built {
             if group.holds(built.holders) {
-                Handler::of(built.subscription.clone(), &self.failed_reads).add_to(
+                Handler::of(built.subscription.clone(), self.id, &self.failed_reads).add_to(
                     &handlers,
                     tree_scope,
                     &built.cache,
@@ -2152,6 +2161,8 @@ mod handlers {
     )]
     pub struct ActiveTextPositionHandler {
         pub callback: ActiveTextPositionCallback,
+        /// The registration it was made for, which its `callback` line names.
+        pub registration: u64,
     }
 
     impl IUIAutomationActiveTextPositionChangedEventHandler_Impl for ActiveTextPositionHandler_Impl {
@@ -2161,12 +2172,25 @@ mod handlers {
             range: windows_core::Ref<IUIAutomationTextRange>,
         ) -> windows_core::Result<()> {
             if let Some(element) = sender.as_ref() {
-                crate::com::log_arrival("active text position", 0, element);
+                crate::com::log_arrival(
+                    &crate::com::Arrival {
+                        event: "active text position",
+                        registration: self.registration,
+                        id: 0,
+                        value: None,
+                    },
+                    element,
+                );
                 crate::com::guarded("active text position", || {
                     (self.callback)(element, range.as_ref());
                 });
             } else {
-                crate::com::log_no_sender("active text position", 0);
+                crate::com::log_no_sender(&crate::com::Arrival {
+                    event: "active text position",
+                    registration: self.registration,
+                    id: 0,
+                    value: None,
+                });
             }
             Ok(())
         }
@@ -2176,6 +2200,8 @@ mod handlers {
     #[implement(windows::Win32::UI::Accessibility::IUIAutomationPropertyChangedEventHandler)]
     pub struct PropertyHandler {
         pub callback: PropertyCallback,
+        /// The registration it was made for, which its `callback` line names.
+        pub registration: u64,
     }
 
     impl IUIAutomationPropertyChangedEventHandler_Impl for PropertyHandler_Impl {
@@ -2183,13 +2209,26 @@ mod handlers {
             &self,
             sender: windows_core::Ref<IUIAutomationElement>,
             propertyid: UIA_PROPERTY_ID,
-            _newvalue: &VARIANT,
+            newvalue: &VARIANT,
         ) -> windows_core::Result<()> {
             if let Some(element) = sender.as_ref() {
-                crate::com::log_arrival("property", propertyid.0, element);
+                crate::com::log_arrival(
+                    &crate::com::Arrival {
+                        event: "property",
+                        registration: self.registration,
+                        id: propertyid.0,
+                        value: Some(newvalue),
+                    },
+                    element,
+                );
                 crate::com::guarded("property", || (self.callback)(element, propertyid.0));
             } else {
-                crate::com::log_no_sender("property", propertyid.0);
+                crate::com::log_no_sender(&crate::com::Arrival {
+                    event: "property",
+                    registration: self.registration,
+                    id: propertyid.0,
+                    value: Some(newvalue),
+                });
             }
             Ok(())
         }
@@ -2199,6 +2238,8 @@ mod handlers {
     #[implement(windows::Win32::UI::Accessibility::IUIAutomationPropertyChangedEventHandler)]
     pub struct PropertyValueHandler {
         pub callback: PropertyValueCallback,
+        /// The registration it was made for, which its `callback` line names.
+        pub registration: u64,
     }
 
     impl IUIAutomationPropertyChangedEventHandler_Impl for PropertyValueHandler_Impl {
@@ -2209,12 +2250,25 @@ mod handlers {
             newvalue: &VARIANT,
         ) -> windows_core::Result<()> {
             if let Some(element) = sender.as_ref() {
-                crate::com::log_arrival("property", propertyid.0, element);
+                crate::com::log_arrival(
+                    &crate::com::Arrival {
+                        event: "property",
+                        registration: self.registration,
+                        id: propertyid.0,
+                        value: Some(newvalue),
+                    },
+                    element,
+                );
                 crate::com::guarded("property", || {
                     (self.callback)(element, propertyid.0, newvalue);
                 });
             } else {
-                crate::com::log_no_sender("property", propertyid.0);
+                crate::com::log_no_sender(&crate::com::Arrival {
+                    event: "property",
+                    registration: self.registration,
+                    id: propertyid.0,
+                    value: Some(newvalue),
+                });
             }
             Ok(())
         }
@@ -2224,6 +2278,8 @@ mod handlers {
     #[implement(windows::Win32::UI::Accessibility::IUIAutomationStructureChangedEventHandler)]
     pub struct StructureHandler {
         pub callback: StructureCallback,
+        /// The registration it was made for, which its `callback` line names.
+        pub registration: u64,
     }
 
     impl IUIAutomationStructureChangedEventHandler_Impl for StructureHandler_Impl {
@@ -2234,10 +2290,23 @@ mod handlers {
             _runtimeid: *const SAFEARRAY,
         ) -> windows_core::Result<()> {
             if let Some(element) = sender.as_ref() {
-                crate::com::log_arrival("structure", changetype.0, element);
+                crate::com::log_arrival(
+                    &crate::com::Arrival {
+                        event: "structure",
+                        registration: self.registration,
+                        id: changetype.0,
+                        value: None,
+                    },
+                    element,
+                );
                 crate::com::guarded("structure", || (self.callback)(element, changetype));
             } else {
-                crate::com::log_no_sender("structure", changetype.0);
+                crate::com::log_no_sender(&crate::com::Arrival {
+                    event: "structure",
+                    registration: self.registration,
+                    id: changetype.0,
+                    value: None,
+                });
             }
             Ok(())
         }
@@ -2247,6 +2316,8 @@ mod handlers {
     #[implement(windows::Win32::UI::Accessibility::IUIAutomationEventHandler)]
     pub struct EventHandler {
         pub callback: EventCallback,
+        /// The registration it was made for, which its `callback` line names.
+        pub registration: u64,
     }
 
     impl IUIAutomationEventHandler_Impl for EventHandler_Impl {
@@ -2256,10 +2327,23 @@ mod handlers {
             eventid: UIA_EVENT_ID,
         ) -> windows_core::Result<()> {
             if let Some(element) = sender.as_ref() {
-                crate::com::log_arrival("event", eventid.0, element);
+                crate::com::log_arrival(
+                    &crate::com::Arrival {
+                        event: "event",
+                        registration: self.registration,
+                        id: eventid.0,
+                        value: None,
+                    },
+                    element,
+                );
                 crate::com::guarded("event", || (self.callback)(element, eventid.0));
             } else {
-                crate::com::log_no_sender("event", eventid.0);
+                crate::com::log_no_sender(&crate::com::Arrival {
+                    event: "event",
+                    registration: self.registration,
+                    id: eventid.0,
+                    value: None,
+                });
             }
             Ok(())
         }
@@ -2269,6 +2353,8 @@ mod handlers {
     #[implement(windows::Win32::UI::Accessibility::IUIAutomationNotificationEventHandler)]
     pub struct NotificationHandler {
         pub callback: NotificationCallback,
+        /// The registration it was made for, which its `callback` line names.
+        pub registration: u64,
     }
 
     impl IUIAutomationNotificationEventHandler_Impl for NotificationHandler_Impl {
@@ -2281,7 +2367,15 @@ mod handlers {
             activityid: &windows_core::BSTR,
         ) -> windows_core::Result<()> {
             if let Some(element) = sender.as_ref() {
-                crate::com::log_arrival("notification", notificationkind.0, element);
+                crate::com::log_arrival(
+                    &crate::com::Arrival {
+                        event: "notification",
+                        registration: self.registration,
+                        id: notificationkind.0,
+                        value: None,
+                    },
+                    element,
+                );
                 crate::com::guarded("notification", || {
                     let display = (!displaystring.is_empty()).then(|| displaystring.to_string());
                     let activity = (!activityid.is_empty()).then(|| activityid.to_string());
@@ -2294,7 +2388,12 @@ mod handlers {
                     );
                 });
             } else {
-                crate::com::log_no_sender("notification", notificationkind.0);
+                crate::com::log_no_sender(&crate::com::Arrival {
+                    event: "notification",
+                    registration: self.registration,
+                    id: notificationkind.0,
+                    value: None,
+                });
             }
             Ok(())
         }

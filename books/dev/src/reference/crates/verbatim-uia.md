@@ -392,10 +392,12 @@ Each registration the registering thread makes or removes, and its last
 `RemoveAllEventHandlers`, is written, while the process records, as a
 `call` line with the registration's id and the element's runtime id and an
 `answer` line with its raw outcome (`record_registration`). Each handler
-call writes a `callback` line, `uia <event>` with its event or property id
-and its sender's recording id; the callback that wraps the sender takes
-that id with `delivered_sender`, so the calls on it name the object the
-line gave.
+call writes a `callback` line, `uia <event>` with its registration's id,
+its event or property id, its sender's recording id and, for a property
+change, the new value raw (`Arrival`); the callback that wraps the sender
+takes that id with `delivered_sender`, so the calls on it name the object
+the line gave, and a sender the callback did not take is released as the
+handler ends (`guarded`).
 
 - `Registration::with_parts(parts, scope)`, `retarget(scope)`,
   `retarget_to(scope, group)`, and `retarget_with(scope, group, also)`:

@@ -55,7 +55,7 @@ fn a_variant_is_the_traits_value_or_a_failed_read() {
     );
     assert_eq!(value_of(Variant::R8s(vec![1.5])), Ok(Value::R8s(vec![1.5])));
     // VT_DATE.
-    let unreadable = Err(CallError::Failed(AppFailure::Unreadable));
+    let unreadable = Err(AppFailure::Unreadable);
     assert_eq!(value_of(Variant::Other(7)), unreadable);
 }
 

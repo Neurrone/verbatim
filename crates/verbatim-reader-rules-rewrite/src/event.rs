@@ -243,7 +243,8 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<i32> {
 
 /// What a UI Automation callback posts for an event of `kind` whose sender
 /// is `sender`, cached as [`uia_cache`] asks, and which tells `change`, a
-/// changed property with its new value, for a property-change event:
+/// changed property with its new value, or why the value could not be
+/// read, for a property-change event:
 /// its runtime id, its own window, its process from the cache, what its
 /// kind caches, and the stamps every event takes ([`stamped`]). A property
 /// of the sender's nearest window is read from `nearest`, a follow's window
@@ -257,7 +258,7 @@ pub fn uia_heard<P: Platform>(
     platform: &mut P,
     kind: EventKind,
     (sender, nearest): (P::Element, Option<WindowHandle>),
-    change: Option<(PropertyId, Value)>,
+    change: Option<(PropertyId, Result<Value, AppFailure>)>,
 ) -> Result<Heard<P::Element>, NotHeard> {
     let (cached, _) = uia_cached(kind, change.as_ref().map(|(property, _)| *property));
     let runtime_id = platform
@@ -340,7 +341,7 @@ const fn not_heard(unread: Unread) -> NotHeard {
 fn property_changed<P: Platform>(
     platform: &mut P,
     (sender, nearest): (&P::Element, Nearest),
-    (property, value): (PropertyId, Value),
+    (property, value): (PropertyId, Result<Value, AppFailure>),
 ) -> Result<Payload, NotHeard> {
     let value = match value {
         // A failed property keeps its kind, logged as it was read.
@@ -349,15 +350,19 @@ fn property_changed<P: Platform>(
                 values::read_element(platform, sender, nearest, &[property]).map_err(not_heard)?;
             states.0.pop().map_or(Ok(None), |states| states.value)
         }
-        Value::Text(text) if !text.is_empty() => Ok(Some(PropertyValue::Text(text))),
-        Value::R8(number) => Ok(Some(PropertyValue::Number(Number(number)))),
-        Value::Absent
-        | Value::Bool(_)
-        | Value::I4(_)
-        | Value::Text(_)
-        | Value::I4s(_)
-        | Value::R8s(_)
-        | Value::Mixed => Ok(None),
+        // A new value of a type no reader reads is told as unread.
+        Err(failure) => Err(failure),
+        Ok(Value::Text(text)) if !text.is_empty() => Ok(Some(PropertyValue::Text(text))),
+        Ok(Value::R8(number)) => Ok(Some(PropertyValue::Number(Number(number)))),
+        Ok(
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed,
+        ) => Ok(None),
     };
     Ok(Payload::PropertyChanged { property, value })
 }
