@@ -10,7 +10,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use verbatim_process::KillOnClose;
@@ -38,8 +38,12 @@ fn after(wait: Duration) -> Instant {
 
 /// ffmpeg's bound to exit once its input closes, then its bound once
 /// ended (section 7.5).
-const FFMPEG_CLOSE: Duration = Duration::from_secs(15);
-const FFMPEG_KILLED: Duration = Duration::from_secs(10);
+const FFMPEG_CLOSE: Duration = Duration::from_secs(12);
+const FFMPEG_KILLED: Duration = Duration::from_secs(8);
+
+/// The stop's wait for the frame thread's end: ffmpeg's two bounds and
+/// 5 s of margin, the 25 s the recording process's bound allows it.
+const STOP_LIMIT: Duration = Duration::from_secs(25);
 
 /// How the video's start went, told once.
 #[derive(Debug)]
@@ -68,11 +72,7 @@ impl Capture {
         if let Some(alarm) = &self.alarm {
             alarm.wake();
         }
-        match self.ended.recv_timeout(
-            FFMPEG_CLOSE
-                .saturating_add(FFMPEG_KILLED)
-                .saturating_add(Duration::from_secs(5)),
-        ) {
+        match self.ended.recv_timeout(STOP_LIMIT) {
             Ok(end) => Ok(end),
             Err(RecvTimeoutError::Timeout) => {
                 Err("the frame thread did not end in time".to_owned())
@@ -84,9 +84,14 @@ impl Capture {
     }
 }
 
-/// Starts the frame thread over `folder`; it owns `video_running`.
-pub fn start(folder: &Path, video_running: Signal) -> Capture {
-    let (started, started_rx) = mpsc::channel();
+/// Starts the frame thread over `folder`; it owns `video_running`. Its
+/// first frame must be presented by `deadline`. It says it started through
+/// a channel with no room, so that the start is given only to a receiver
+/// still waiting for it: once the recording process has stopped waiting
+/// and set `ready`, a late start is refused, and no video starts after
+/// `ready`.
+pub fn start(folder: &Path, video_running: Signal, deadline: Instant) -> Capture {
+    let (started, started_rx) = mpsc::sync_channel(0);
     let (stop, stop_rx) = mpsc::channel();
     let (ended, ended_rx) = mpsc::channel();
     let folder = folder.to_owned();
@@ -94,10 +99,13 @@ pub fn start(folder: &Path, video_running: Signal) -> Capture {
         Ok(alarm) => Arc::new(alarm),
         Err(error) => {
             let why = format!("the slot timer could not be made: {error}");
-            let _ = started.send(Started::Failed(why.clone()));
+            // Told at once, on this thread, through a channel with room.
+            let (failed, failed_rx) = mpsc::sync_channel(1);
+            let _ = failed.send(Started::Failed(why.clone()));
+            drop(started);
             let _ = ended.send(VideoEnd::NotStarted(why));
             return Capture {
-                started: started_rx,
+                started: failed_rx,
                 stop,
                 alarm: None,
                 ended: ended_rx,
@@ -108,7 +116,13 @@ pub fn start(folder: &Path, video_running: Signal) -> Capture {
     let spawned = std::thread::Builder::new()
         .name("verbatim-frames".to_owned())
         .spawn(move || {
-            let end = frames(&folder, &video_running, &started, (&stop_rx, &slots));
+            let end = frames(
+                &folder,
+                &video_running,
+                &started,
+                (&stop_rx, &slots),
+                deadline,
+            );
             let _ = ended.send(end);
         });
     if let Err(error) = spawned {
@@ -149,8 +163,9 @@ struct Encoder {
 fn frames(
     folder: &Path,
     running: &Signal,
-    started: &Sender<Started>,
+    started: &SyncSender<Started>,
     stop: (&Receiver<()>, &Alarm),
+    deadline: Instant,
 ) -> VideoEnd {
     let lines = OpenOptions::new()
         .create_new(true)
@@ -164,7 +179,7 @@ fn frames(
             return VideoEnd::NotStarted(why);
         }
     };
-    let (end, frames) = match capture(folder, running, started, stop, &mut lines) {
+    let (end, frames) = match capture(folder, running, started, stop, &mut lines, deadline) {
         Ok(ended) => ended,
         Err((end, frames)) => {
             if let VideoEnd::NotStarted(why) = &end {
@@ -187,9 +202,10 @@ fn frames(
 fn capture(
     folder: &Path,
     running: &Signal,
-    started: &Sender<Started>,
+    started: &SyncSender<Started>,
     (stop, alarm): (&Receiver<()>, &Alarm),
     lines: &mut Lines,
+    deadline: Instant,
 ) -> Result<(VideoEnd, u64), (VideoEnd, u64)> {
     let not_started = |why: String| (VideoEnd::NotStarted(why), 0);
     let mut duplication = Duplication::new().map_err(|error| not_started(error.to_string()))?;
@@ -197,7 +213,6 @@ fn capture(
     let mut frame = vec![0_u8; width.saturating_mul(height).saturating_mul(4)];
     let interval = 1_000_000 / RATE_DIVISOR;
     // The first frame with a present time is the video start.
-    let deadline = after(Duration::from_secs(30));
     let present = loop {
         if stop.try_recv().is_ok() {
             return Err(not_started("stopped before its first frame".to_owned()));
@@ -208,7 +223,11 @@ fn capture(
                 alarm.set(after(Duration::from_micros(interval)));
                 alarm.wait();
             }
-            Ok(None) => return Err(not_started("no frame was presented within 30 s".to_owned())),
+            Ok(None) => {
+                return Err(not_started(
+                    "no frame was presented by the start's deadline".to_owned(),
+                ));
+            }
             Err(error) => return Err(not_started(error.to_string())),
         }
     };
@@ -228,6 +247,11 @@ fn capture(
     if let Err(error) = write_frame(&mut encoder, &frame) {
         return Err(not_started(error));
     }
+    if started.send(Started::Running).is_err() {
+        return Err(not_started(
+            "the recording process had stopped waiting for the video's start".to_owned(),
+        ));
+    }
     lines.write(&VideoLine::VideoStart {
         at,
         rate: RATE,
@@ -237,7 +261,6 @@ fn capture(
     if let Err(error) = running.set() {
         tracing::warn!(%error, "video_running could not be set");
     }
-    let _ = started.send(Started::Running);
     let mut written: u64 = 1;
     let mut slot: u64 = 1;
     loop {

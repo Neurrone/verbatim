@@ -11,11 +11,16 @@ use verbatim_process::recording::args::Level;
 use verbatim_process::recording::link::RecorderStart;
 use verbatim_win32::token::Token;
 
-use crate::finish::{GuardianExit, Running, finalize_logs, left, write_account};
+use crate::finish::{Bound, GuardianExit, Running, finalize_logs, left, write_account};
 use crate::video::{self, Started};
 
-/// How long the video has to start before `ready` is set without it.
-const VIDEO_START_LIMIT: Duration = Duration::from_secs(30);
+/// How long the video has to start before `ready` is set without it: with
+/// the encoder's margin, within the guardian's 35 s wait for `ready`.
+const VIDEO_START_LIMIT: Duration = Duration::from_secs(28);
+
+/// The frame thread's start of its encoder and first write, after its
+/// first frame.
+const ENCODER_MARGIN: Duration = Duration::from_secs(5);
 
 /// The processes' end after the guardian's: `TERMINATED_BOUND` (2 s) and
 /// 3 s.
@@ -44,17 +49,26 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         .map_err(|error| format!("the folder's token could not be taken: {error}"))?;
     let capture = match level {
         Level::Detailed => None,
-        Level::Video => Some(video::start(&folder, video_running)),
+        Level::Video => Some(video::start(
+            &folder,
+            video_running,
+            left(Instant::now(), VIDEO_START_LIMIT),
+        )),
     };
+    // The frame thread's own deadline bounds its first frame; the margin
+    // is its encoder's start and first write.
     let capture = match capture {
-        Some(capture) => match capture.started.recv_timeout(VIDEO_START_LIMIT) {
+        Some(capture) => match capture
+            .started
+            .recv_timeout(VIDEO_START_LIMIT.saturating_add(ENCODER_MARGIN))
+        {
             Ok(Started::Running) => Some(capture),
             Ok(Started::Failed(why)) => {
                 tracing::warn!(why, "the video did not start; recording without it");
                 Some(capture)
             }
             Err(RecvTimeoutError::Timeout) => {
-                tracing::warn!("the video did not start within 30 s; recording without it");
+                tracing::warn!("the video did not start within 33 s; recording without it");
                 Some(capture)
             }
             Err(RecvTimeoutError::Disconnected) => {
@@ -89,10 +103,12 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         &folder,
         &GuardianExit::Held(&guardian),
         Running::WaitUntil(left(ended, PROCESSES_LIMIT)),
+        Bound::Until(finish_by),
     )
     .unwrap_or_else(|why| json!({"failed": why}));
+    let time_left = finish_by.saturating_duration_since(Instant::now());
     let join = match level {
-        Level::Video if Instant::now() < finish_by => crate::join::join(&folder),
+        Level::Video if !time_left.is_zero() => crate::join::join(&folder, time_left),
         Level::Video => json!({"failed": "the recording process's bound passed before the join"}),
         Level::Detailed => json!("none at the detailed level"),
     };

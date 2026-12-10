@@ -134,10 +134,14 @@ fn take(folder: &Path) -> Result<NewSegment, String> {
     let path = folder.join(format!("{}-1.jsonl", LogId::Guardian));
     let first = segment::create_new(&path)
         .map_err(|error| format!("{} could not be created new: {error}", path.display()))?;
-    let alone = std::fs::read_dir(folder).map(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .all(|entry| entry.path() == path)
+    // An entry that cannot be read is taken as something else.
+    let alone = std::fs::read_dir(folder).and_then(|entries| {
+        for entry in entries {
+            if entry?.path() != path {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     });
     let why = match alone {
         Ok(true) => return Ok(first),

@@ -14,8 +14,9 @@ use verbatim_process::KillOnClose;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::video::load_video;
 
-/// The join's bound.
-const JOIN_LIMIT: Duration = Duration::from_secs(120);
+/// The join's own bound; the recording process gives it less when its
+/// bound has less left.
+pub const JOIN_LIMIT: Duration = Duration::from_secs(120);
 
 /// The sound file's header: `RIFF`, `WAVE`, `fmt ` of 16 bytes, `vbst` of
 /// 8 and `data`.
@@ -66,7 +67,7 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
 
 /// Joins the folder's video with its sound files, unless `video.mp4`
 /// exists: the outcome, as `recorder.jsonl` holds it.
-pub fn join(folder: &Path) -> Value {
+pub fn join(folder: &Path, limit: Duration) -> Value {
     let done = folder.join("video.mp4");
     if done.exists() {
         return json!("joined before");
@@ -91,7 +92,14 @@ pub fn join(folder: &Path) -> Value {
         Ok(entries) => entries,
         Err(error) => return json!({"failed": format!("the folder could not be read: {error}")}),
     };
-    for entry in entries.filter_map(Result::ok) {
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                skipped.push(json!({"entry": "unread", "skipped": error.to_string()}));
+                continue;
+            }
+        };
         let path = entry.path();
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
@@ -103,13 +111,19 @@ pub fn join(folder: &Path) -> Value {
             .map_err(|error| error.to_string())
             .and_then(|bytes| sound(&path, &bytes))
         {
+            // Core's mixer opens after the video's start, which comes
+            // before `ready`; a sound that starts earlier cannot be placed.
+            Ok(found) if found.start < start => skipped.push(json!({
+                "file": name,
+                "skipped": format!("it starts at {} µs, before the video's {start}", found.start),
+            })),
             Ok(found) => sounds.push(found),
             Err(why) => skipped.push(json!({"file": name, "skipped": why})),
         }
     }
     sounds.sort_by_key(|sound| sound.start);
     let part = folder.join("video.mp4.part");
-    let outcome = run_join(folder, start, &sounds, &part);
+    let outcome = run_join(folder, start, &sounds, &part, limit);
     match outcome {
         Ok(()) => {
             if let Err(error) = std::fs::rename(&part, &done) {
@@ -129,7 +143,13 @@ pub fn join(folder: &Path) -> Value {
 }
 
 /// Runs ffmpeg's join into `part` within its bound.
-fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> Result<(), String> {
+fn run_join(
+    folder: &Path,
+    video_start: u64,
+    sounds: &[Sound],
+    part: &Path,
+    limit: Duration,
+) -> Result<(), String> {
     let log = File::create(folder.join("video-join.log"))
         .map_err(|error| format!("video-join.log: {error}"))?;
     let mut command = Command::new("ffmpeg");
@@ -148,6 +168,7 @@ fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> R
     }
     let mut filters = Vec::new();
     for (index, sound) in sounds.iter().enumerate() {
+        // `join` skips a sound that starts before the video.
         let after = sound.start.saturating_sub(video_start);
         let samples = u128::from(after).saturating_mul(u128::from(sound.rate)) / 1_000_000;
         let input = index.saturating_add(1);
@@ -192,11 +213,14 @@ fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> R
     let process =
         ProcessHandle::open(child.id(), Access::WatchAndEnd).map_err(|error| error.to_string())?;
     if !process
-        .wait_exit(JOIN_LIMIT)
+        .wait_exit(limit.min(JOIN_LIMIT))
         .map_err(|error| error.to_string())?
     {
         let _ = child.kill();
-        return Err("the join passed its bound of 120 s".to_owned());
+        return Err(format!(
+            "the join passed its bound of {:?}",
+            limit.min(JOIN_LIMIT)
+        ));
     }
     match child.wait() {
         Ok(status) if status.success() => Ok(()),

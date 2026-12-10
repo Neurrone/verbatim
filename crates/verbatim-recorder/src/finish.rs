@@ -57,6 +57,16 @@ fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
 /// time, or why it names none.
 type Named = Result<(NonZeroU32, u64), String>;
 
+/// The time by which sealing must start.
+#[derive(Clone, Copy, Debug)]
+pub enum Bound {
+    /// The recording process's bound: once it has passed, the logs are
+    /// left finalized and unsealed, and the account says so.
+    Until(Instant),
+    /// The finalize command's, which has no bound.
+    None,
+}
+
 /// What finalizing does with a log whose process still runs.
 #[derive(Clone, Copy, Debug)]
 pub enum Running {
@@ -154,6 +164,7 @@ pub fn finalize_logs(
     folder: &Path,
     guardian: &GuardianExit<'_>,
     running: Running,
+    bound: Bound,
 ) -> Result<Value, String> {
     let read = read_logs(folder)?;
     let codes = exits(read.iter().filter_map(|(_, read)| match read {
@@ -238,7 +249,13 @@ pub fn finalize_logs(
         };
         logs.push(outcome);
     }
-    let seal = if all {
+    let passed = match bound {
+        Bound::Until(by) => Instant::now() >= by,
+        Bound::None => false,
+    };
+    let seal = if passed {
+        json!({"failed": "the recording process's bound passed before sealing"})
+    } else if all {
         match seal_folder(folder) {
             Ok(path) => json!({"sealed": path.display().to_string()}),
             Err(error) => json!({"failed": error.to_string()}),
@@ -285,8 +302,8 @@ pub fn finalize_command(folder: &Path) -> Result<(), String> {
     if done.exists() {
         return finished();
     }
-    let logs = finalize_logs(folder, &GuardianExit::NotHeld, Running::Refuse)?;
-    let join = crate::join::join(folder);
+    let logs = finalize_logs(folder, &GuardianExit::NotHeld, Running::Refuse, Bound::None)?;
+    let join = crate::join::join(folder, crate::join::JOIN_LIMIT);
     let account = json!({"finalized_by": "the finalize command", "logs": logs, "video": join});
     write_account(token, &account, &done)
 }
