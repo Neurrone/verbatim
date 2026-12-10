@@ -93,7 +93,7 @@ fn outpost_id(pid: u32) -> LogId {
         role: ReaderRole::Outpost,
         pid: NonZeroU32::new(pid).unwrap(),
         generation: NonZeroU32::MIN,
-        peer: NonZeroU32::MIN,
+        peer: std::num::NonZeroU64::MIN,
     }
 }
 
@@ -1068,10 +1068,7 @@ fn folder_of(logs: &[(LogId, &[Line])]) -> Folder {
 
 fn exchange(core_send_t: u64, outpost_receive_t: u64) -> Folder {
     let (core_lines, outpost_lines) = exchange_lines(core_send_t, outpost_receive_t);
-    folder_of(&[
-        (core_id(30), &core_lines),
-        (outpost_id(31), &outpost_lines),
-    ])
+    folder_of(&[(core_id(30), &core_lines), (outpost_id(31), &outpost_lines)])
 }
 
 #[test]
@@ -1117,7 +1114,10 @@ fn sealing_refuses_a_message_received_but_never_sent() {
         .lines
         .retain(|line| !matches!(line.line.kind, Kind::Send(_)));
     assert!(
-        matches!(seal(&folder, VideoStart::None), Err(SealError::Unsent { .. })),
+        matches!(
+            seal(&folder, VideoStart::None),
+            Err(SealError::Unsent { .. })
+        ),
         "{:?}",
         seal(&folder, VideoStart::None)
     );
@@ -1136,10 +1136,7 @@ fn sealing_accepts_a_message_whose_sender_stopped_for_a_failure() {
         }),
     );
     core_lines.truncate(3);
-    let folder = folder_of(&[
-        (core_id(30), &core_lines),
-        (outpost_id(31), &outpost_lines),
-    ]);
+    let folder = folder_of(&[(core_id(30), &core_lines), (outpost_id(31), &outpost_lines)]);
     seal(&folder, VideoStart::None).unwrap();
 
     // A sender that quit sent nothing after its `stopped` line.
@@ -1149,11 +1146,11 @@ fn sealing_accepts_a_message_whose_sender_stopped_for_a_failure() {
         100,
         Kind::Stopped(Stopped { why: StopWhy::Quit }),
     );
-    let folder = folder_of(&[
-        (core_id(30), &core_lines),
-        (outpost_id(31), &outpost_lines),
-    ]);
-    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::Unsent { .. })));
+    let folder = folder_of(&[(core_id(30), &core_lines), (outpost_id(31), &outpost_lines)]);
+    assert!(matches!(
+        seal(&folder, VideoStart::None),
+        Err(SealError::Unsent { .. })
+    ));
 }
 
 #[test]
@@ -1171,7 +1168,10 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         Kind::Send(Sent::Pipe(pipe(outpost, Dir::ToChild, 1))),
     ));
     let folder = folder_of(&[(core, &twice), (outpost, &outpost_lines)]);
-    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::SentTwice(_))));
+    assert!(matches!(
+        seal(&folder, VideoStart::None),
+        Err(SealError::SentTwice(_))
+    ));
 
     // Two receives at one place.
     let mut twice = outpost_lines.clone();
@@ -1185,7 +1185,10 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         }),
     ));
     let folder = folder_of(&[(core, &core_lines), (outpost, &twice)]);
-    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::ReceivedTwice(_))));
+    assert!(matches!(
+        seal(&folder, VideoStart::None),
+        Err(SealError::ReceivedTwice(_))
+    ));
 
     // A send on the outpost's pipe written by another outpost.
     let stranger = outpost_id(32);
@@ -1201,14 +1204,20 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         (outpost, &outpost_lines),
         (stranger, &wrong),
     ]);
-    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::WrongEnd { .. })));
+    assert!(matches!(
+        seal(&folder, VideoStart::None),
+        Err(SealError::WrongEnd { .. })
+    ));
 
     // Core receives the answer before it sends the question.
     let mut early = opening(core);
     early.push(core_lines[3].clone());
     early.push(core_lines[2].clone());
     let folder = folder_of(&[(core, &early), (outpost, &outpost_lines)]);
-    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::Cycle)));
+    assert!(matches!(
+        seal(&folder, VideoStart::None),
+        Err(SealError::Cycle)
+    ));
 
     // A log made under another header.
     let mut other = header();
@@ -1220,7 +1229,9 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
             load_log(outpost, &[(NonZeroU32::MIN, text.as_bytes())]).unwrap(),
         ],
     };
-    assert!(matches!(seal(&folder, VideoStart::None), Err(SealError::Headers(log)) if log == outpost));
+    assert!(
+        matches!(seal(&folder, VideoStart::None), Err(SealError::Headers(log)) if log == outpost)
+    );
 
     assert!(matches!(
         seal(&Folder { logs: Vec::new() }, VideoStart::None),
@@ -1255,7 +1266,9 @@ fn a_finalized_folder_is_sealed_and_its_segments_deleted() {
     assert!(!folder.path().join("recording.jsonl").exists());
 
     finalize(folder.path(), outpost, Exit::Code(0), 300).unwrap();
-    let expected = seal(&load_folder(folder.path()).unwrap(), VideoStart::None).unwrap().text;
+    let expected = seal(&load_folder(folder.path()).unwrap(), VideoStart::None)
+        .unwrap()
+        .text;
     let sealed = seal_folder(folder.path()).unwrap();
     assert_eq!(std::fs::read_to_string(&sealed).unwrap(), expected);
     assert!(!folder.path().join("core-30-1-1.jsonl").exists());

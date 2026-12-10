@@ -1,0 +1,214 @@
+//! What joins the guardian to the recording process
+//! (`docs/design/recording.md`, section 7.3): the recording process's
+//! internal command line, `--folder <path> --level <level> --handles
+//! <guardian>,<ready>,<video_running>`, with the three handles it
+//! inherits, made by the guardian ([`RecorderLink`]) and taken once by the
+//! recording process ([`RecorderStart`]). No pipe joins them, and no
+//! message of Core's protocol.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::os::windows::io::AsRawHandle as _;
+use std::path::{Path, PathBuf};
+
+use super::args::Level;
+use crate::arguments::quote;
+use crate::guardian::job::{ProcessHandle, start_outside_jobs};
+use crate::guardian::page::Signal;
+
+/// The recording process's flag of its folder.
+const FOLDER: &str = "--folder";
+/// Its flag of the level.
+const LEVEL: &str = "--level";
+/// Its flag of the handles it inherits.
+const HANDLES: &str = "--handles";
+/// The finalize command's flag.
+pub const FINALIZE: &str = "--finalize";
+
+/// The guardian's side: the recording process's events, and its own
+/// process handle, which the recording process inherits.
+#[derive(Debug)]
+pub struct RecorderLink {
+    /// The guardian's own process, to be waited on.
+    guardian: ProcessHandle,
+    /// Set by the recording process once it holds its token, and its video
+    /// runs or failed (section 7.3); manual-reset, never consumed by a
+    /// read.
+    pub ready: Signal,
+    /// Set by the recording process while its video runs; manual-reset.
+    pub video_running: Signal,
+}
+
+impl RecorderLink {
+    /// New events, and this process's handle.
+    ///
+    /// # Errors
+    ///
+    /// An event or the handle could not be made.
+    pub fn new() -> std::io::Result<Self> {
+        Ok(Self {
+            guardian: ProcessHandle::own()?,
+            ready: Signal::new()?,
+            video_running: Signal::new()?,
+        })
+    }
+
+    /// Starts the recording process `exe` over `folder` at `level`, in no
+    /// job of its own, inheriting the three handles and this process's
+    /// standard handles: its handle and process id.
+    ///
+    /// # Errors
+    ///
+    /// The process could not be created.
+    pub fn start(
+        &self,
+        exe: &Path,
+        folder: &Path,
+        level: Level,
+    ) -> std::io::Result<(ProcessHandle, u32)> {
+        let inherited = [
+            self.guardian.handle(),
+            self.ready.handle(),
+            self.video_running.handle(),
+        ];
+        let values: Vec<String> = inherited
+            .iter()
+            .map(|handle| handle.as_raw_handle().expose_provenance().to_string())
+            .collect();
+        let mut line = OsString::from(FOLDER);
+        line.push(" ");
+        line.push(quote(folder.as_os_str()));
+        line.push(format!(
+            " {LEVEL} {} {HANDLES} {}",
+            level.name(),
+            values.join(",")
+        ));
+        start_outside_jobs(exe, &line, &inherited)
+    }
+}
+
+/// What the recording process starts with, parsed once.
+#[derive(Debug)]
+pub struct RecorderStart {
+    /// The recording's folder.
+    pub folder: PathBuf,
+    /// Its level.
+    pub level: Level,
+    /// The guardian's process, opened to be waited on.
+    pub guardian: ProcessHandle,
+    /// Set once the token is held and the video runs or failed.
+    pub ready: Signal,
+    /// Set while the video runs.
+    pub video_running: Signal,
+}
+
+/// What the recording process was asked to do.
+#[derive(Debug)]
+pub enum RecorderCommand {
+    /// Record a run under its guardian.
+    Record(RecorderStart),
+    /// `--finalize <folder>`: finalize a folder left unfinalized.
+    Finalize(PathBuf),
+}
+
+/// Why the recording process's command line was refused.
+#[derive(Debug)]
+pub struct RecorderRefused(pub String);
+
+impl fmt::Display for RecorderRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl RecorderCommand {
+    /// Parses `args`, the command line after the program's name, as
+    /// `args_os` gives it, taking the handles it names.
+    ///
+    /// # Safety
+    ///
+    /// Called once, before any thread starts: the handles named are those
+    /// this process inherited for the link, owned by nothing else.
+    ///
+    /// # Errors
+    ///
+    /// The line is neither form, or a handle is not open.
+    pub unsafe fn parse(args: Vec<OsString>) -> Result<Self, RecorderRefused> {
+        let refused = |why: &str| RecorderRefused(why.to_owned());
+        match args.as_slice() {
+            [flag, folder] if flag == FINALIZE => {
+                let folder = std::path::absolute(folder).map_err(|error| {
+                    RecorderRefused(format!("{FINALIZE} {}: {error}", folder.display()))
+                })?;
+                Ok(Self::Finalize(folder))
+            }
+            [
+                folder_flag,
+                folder,
+                level_flag,
+                level,
+                handles_flag,
+                handles,
+            ] if folder_flag == FOLDER && level_flag == LEVEL && handles_flag == HANDLES => {
+                let level = Level::parse(level).ok_or_else(|| refused("an unknown level"))?;
+                let values: Vec<usize> = handles
+                    .to_str()
+                    .ok_or_else(|| refused("handles that are not Unicode"))?
+                    .split(',')
+                    .map(str::parse)
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| refused("handles that are not numbers"))?;
+                let [guardian, ready, video_running] = values[..] else {
+                    return Err(refused("not three handles"));
+                };
+                if guardian == ready || ready == video_running || guardian == video_running {
+                    return Err(refused("a handle named twice"));
+                }
+                let open = |error: std::io::Error| {
+                    RecorderRefused(format!("a handle is not open: {error}"))
+                };
+                // SAFETY: the caller's promise; each value is distinct.
+                let guardian = unsafe { ProcessHandle::inherited(guardian) }.map_err(open)?;
+                // SAFETY: as above.
+                let ready = unsafe { Signal::inherited(ready) }.map_err(open)?;
+                // SAFETY: as above.
+                let video_running = unsafe { Signal::inherited(video_running) }.map_err(open)?;
+                Ok(Self::Record(RecorderStart {
+                    folder: PathBuf::from(folder),
+                    level,
+                    guardian,
+                    ready,
+                    video_running,
+                }))
+            }
+            _ => Err(refused(
+                "it is started by Verbatim's guardian, or as --finalize <folder>",
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The finalize command's folder is made absolute; anything else that
+    /// is not the guardian's line is refused.
+    #[test]
+    fn the_finalize_command_and_a_stranger_line() {
+        // SAFETY: no handle is named.
+        let parsed = unsafe { RecorderCommand::parse(vec![FINALIZE.into(), "rel".into()]) };
+        let Ok(RecorderCommand::Finalize(folder)) = parsed else {
+            panic!("{parsed:?}");
+        };
+        assert!(folder.is_absolute());
+        for line in [
+            vec![],
+            vec![OsString::from("--folder")],
+            vec![FINALIZE.into()],
+        ] {
+            // SAFETY: no handle is named.
+            assert!(unsafe { RecorderCommand::parse(line) }.is_err());
+        }
+    }
+}

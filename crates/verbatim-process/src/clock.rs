@@ -192,6 +192,13 @@ pub fn offset() -> u64 {
     clock().offset
 }
 
+/// The performance counter's frequency, in counts a second, which a
+/// recording's header holds.
+#[must_use]
+pub fn frequency() -> NonZeroU64 {
+    clock().frequency
+}
+
 /// Now, in microseconds since the Unix epoch on this run's clock.
 #[must_use]
 pub fn now_us() -> u64 {

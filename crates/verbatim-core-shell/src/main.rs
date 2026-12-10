@@ -34,6 +34,7 @@
     )
 )]
 
+use std::ffi::OsString;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -56,6 +57,7 @@ use verbatim_process::guardian::page::crash::{self, park_forever};
 use verbatim_process::guardian::page::{GuardianLink, LinkMiss};
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::log::{self, LogFolder};
+use verbatim_process::recording::args::{CoreRecording, Malformed};
 use verbatim_process::report_error;
 use verbatim_win32::process::{ProcessRead, read_process};
 
@@ -66,7 +68,13 @@ const GUARDIAN: &str = "verbatim-guardian";
 
 fn main() -> ExitCode {
     verbatim_core_shell::core_exit::install_panic_hook();
-    let arguments = Arguments::parse(std::env::args().skip(1));
+    let arguments = match Arguments::parse(std::env::args_os().skip(1).collect()) {
+        Ok(arguments) => arguments,
+        Err(malformed) => {
+            report_error!("Verbatim's Core was given a malformed recording: {malformed}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    };
     let given = match &arguments.guardian {
         GuardianArgument::Absent => None,
         GuardianArgument::Given(value) => Some(value.as_str()),
@@ -173,7 +181,12 @@ fn main() -> ExitCode {
     let options = OutpostOptions {
         remote_operations: settings.uia.remote_operations,
     };
-    let launcher = Launcher::beside(&folder, options, ignored.pids());
+    let launcher = Launcher::beside(
+        &folder,
+        options,
+        ignored.pids(),
+        arguments.recording.clone(),
+    );
     let keys = match KeysStart::new(&settings) {
         Ok(keys) => keys,
         Err(error) => {
@@ -312,26 +325,44 @@ struct Arguments {
     guardian: GuardianArgument,
     /// `--extensions-off`.
     extensions_off: bool,
+    /// Whether this generation records, from `--recording`,
+    /// `--recording-folder` and `--recording-generation`.
+    recording: CoreRecording,
 }
 
 impl Arguments {
-    /// Parses the arguments; one Core does not know is logged once logging
-    /// is up and passed over.
-    fn parse(mut arguments: impl Iterator<Item = String>) -> Self {
-        let mut parsed = Self::default();
+    /// Parses the arguments, as `args_os` gives them; one Core does not
+    /// know, or one that is not Unicode, is reported and passed over.
+    ///
+    /// # Errors
+    ///
+    /// The recording's arguments are partial or malformed.
+    fn parse(arguments: Vec<OsString>) -> Result<Self, Malformed> {
+        let (recording, rest) = CoreRecording::take(arguments)?;
+        let mut parsed = Self {
+            recording,
+            ..Self::default()
+        };
+        let mut arguments = rest.into_iter();
         while let Some(argument) = arguments.next() {
-            match argument.as_str() {
-                "--guardian" => {
+            match argument.to_str() {
+                Some("--guardian") => {
+                    // A value that is not Unicode is no link's, and the
+                    // link's parse refuses it, naming it.
                     parsed.guardian = match arguments.next() {
-                        Some(value) => GuardianArgument::Given(value),
+                        Some(value) => {
+                            GuardianArgument::Given(value.to_string_lossy().into_owned())
+                        }
                         None => GuardianArgument::NoValue,
                     };
                 }
-                "--extensions-off" => parsed.extensions_off = true,
-                other => report_error!("Verbatim's Core passes over the argument {other:?}"),
+                Some("--extensions-off") => parsed.extensions_off = true,
+                Some(_) | None => {
+                    report_error!("Verbatim's Core passes over the argument {argument:?}");
+                }
             }
         }
-        parsed
+        Ok(parsed)
     }
 }
 

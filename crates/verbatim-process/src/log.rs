@@ -35,8 +35,7 @@ pub const CAP: usize = 64 << 20;
 /// written.
 pub const BOUND: usize = 64 << 20;
 
-/// The most one write takes, unless one line is longer: a segment request
-/// waits for at most one write.
+/// The most one write takes, unless one line is longer.
 pub const BATCH: usize = 64 << 10;
 
 /// The environment variable the guardian hands Core the launch's log
@@ -55,14 +54,9 @@ pub enum Judged {
     No,
 }
 
-/// Work the recording's writers give the writer (`recording.md` 8.2):
-/// none until they are built, so no value of it exists.
-#[derive(Debug)]
-pub enum SegmentWork {}
-
 /// The writer's one input.
 #[derive(Debug)]
-pub enum ToWriter<S = SegmentWork> {
+pub enum ToWriter {
     /// A formatted line, with whether the harness judges it.
     Line {
         /// The line, its newline included.
@@ -72,8 +66,6 @@ pub enum ToWriter<S = SegmentWork> {
     },
     /// Write what is queued, answer, and take nothing more.
     Finish(Sender<Finished>),
-    /// Work served before any line waiting, and between writes.
-    Segment(S),
 }
 
 /// The writer's answer to [`ToWriter::Finish`].
@@ -342,12 +334,7 @@ fn start_writing(
     std::thread::Builder::new()
         .name(WRITER_THREAD.to_owned())
         .spawn(move || {
-            write(
-                &inbox,
-                sink,
-                |work: SegmentWork| match work {},
-                (&written, CAP),
-            );
+            write(&inbox, sink, (&written, CAP));
         })
         .map_err(Unstarted)?;
     let Chosen {
@@ -406,15 +393,17 @@ pub fn launch_folder(exe_dir: &Path) -> Option<PathBuf> {
 /// Writes what is queued and waits for the writer's answer, on a
 /// deliberate end alone, on the thread that decides it: never in a panic
 /// hook or on the writer. A writer that has ended answers nothing, and
-/// this returns.
-pub fn finish() {
+/// this returns. It takes the token `recorder::quit` gives once the
+/// process's recording has written its `stopped` line, so that the line
+/// comes before the log's end (`docs/design/recording.md`, section 8.2).
+pub fn finish(_quit: verbatim_recording::recorder::Quit) {
     if let Some((sender, _)) = WRITER.get() {
         finish_on(sender);
     }
 }
 
 /// [`finish`] through `sender`; the writer's answer, if it gave one.
-fn finish_on<S>(sender: &Sender<ToWriter<S>>) -> Option<Finished> {
+fn finish_on(sender: &Sender<ToWriter>) -> Option<Finished> {
     let (answer, answered) = channel();
     sender.send(ToWriter::Finish(answer)).ok()?;
     answered.recv().ok()
@@ -479,7 +468,7 @@ impl Drop for LineBuffer {
 /// Queues `bytes` for the writer, unless it is ordinary and the queue is
 /// past [`BOUND`]: a guess from the count, which can only cost a line near
 /// the bound.
-fn send<S>(sender: &Sender<ToWriter<S>>, counts: &Counts, bytes: Vec<u8>, judged: Judged) {
+fn send(sender: &Sender<ToWriter>, counts: &Counts, bytes: Vec<u8>, judged: Judged) {
     let length = bytes.len();
     // A sum past the largest count is past the bound too.
     if judged == Judged::No && counts.queued.load(Ordering::Relaxed).saturating_add(length) > BOUND
@@ -507,18 +496,12 @@ impl<S: Subscriber> tracing_subscriber::Layer<S> for ErrorHook {
     }
 }
 
-/// The writer: takes what is queued, serves every segment request in it
-/// first, and writes the lines in batches of at most [`BATCH`], taking
+/// The writer: takes what is queued and writes the lines in batches of at most [`BATCH`], taking
 /// what has arrived again between writes. Past `cap` bytes written, an
 /// ordinary line is dropped, and one warning says so. It ends at
 /// `Finish`, once what was queued before it is written, or when every
 /// sender has gone.
-fn write<S, W: Write>(
-    inbox: &Receiver<ToWriter<S>>,
-    mut sink: W,
-    mut serve: impl FnMut(S),
-    (counts, cap): (&Counts, usize),
-) {
+fn write<W: Write>(inbox: &Receiver<ToWriter>, mut sink: W, (counts, cap): (&Counts, usize)) {
     let mut lines: Lines = VecDeque::new();
     let mut finish = None;
     let mut written: usize = 0;
@@ -526,11 +509,11 @@ fn write<S, W: Write>(
     loop {
         if lines.is_empty() && finish.is_none() {
             let Ok(first) = inbox.recv() else { return };
-            take(first, (&mut lines, &mut finish), &mut serve);
+            take(first, (&mut lines, &mut finish));
         }
         while finish.is_none() {
             let Ok(next) = inbox.try_recv() else { break };
-            take(next, (&mut lines, &mut finish), &mut serve);
+            take(next, (&mut lines, &mut finish));
         }
         let mut batch = Vec::new();
         let mut taken: usize = 0;
@@ -581,17 +564,12 @@ fn write<S, W: Write>(
 /// The lines waiting to be written, each with whether it is judged.
 type Lines = VecDeque<(Vec<u8>, Judged)>;
 
-/// Takes one input: a line is queued, a segment request served at once,
-/// and `Finish` kept until the lines before it are written.
-fn take<S>(
-    input: ToWriter<S>,
-    (lines, finish): (&mut Lines, &mut Option<Sender<Finished>>),
-    serve: &mut impl FnMut(S),
-) {
+/// Takes one input: a line is queued, and `Finish` kept until the lines
+/// before it are written.
+fn take(input: ToWriter, (lines, finish): (&mut Lines, &mut Option<Sender<Finished>>)) {
     match input {
         ToWriter::Line { bytes, judged } => lines.push_back((bytes, judged)),
         ToWriter::Finish(answer) => *finish = Some(answer),
-        ToWriter::Segment(work) => serve(work),
     }
 }
 

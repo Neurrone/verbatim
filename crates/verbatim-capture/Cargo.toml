@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "verbatim-recorder"
+name = "verbatim-capture"
 path = "src/main.rs"
 
 [dependencies]

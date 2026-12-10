@@ -4,7 +4,9 @@
 //! job, judges Core's exits and hangs, restarts it under the restart
 //! breaker, writes Core's dumps from outside, and follows the end of the
 //! session. It takes `--judge-steps`, which turns on the step-limit
-//! judgement of Core's thread.
+//! judgement of Core's thread, and `--record <detailed|video>
+//! --record-folder <folder>`, which records the run
+//! (`docs/design/recording.md`, section 3.10).
 //!
 //! It is `verbatim-guardian.exe` while `verbatim-app` builds
 //! `verbatim.exe` (Claude, 2026-12-09); its image check compares the
@@ -14,6 +16,7 @@
 
 mod launch;
 mod logic;
+mod recording;
 mod run;
 
 use std::path::PathBuf;
@@ -22,8 +25,10 @@ use std::process::ExitCode;
 use verbatim_process::guardian::pipe::instance_name;
 use verbatim_process::guardian::window::{keep_error_reporting_away, on_console_close};
 use verbatim_process::log::{self, LogFolder};
+use verbatim_process::recording::args::{Record, check_folder};
 use verbatim_process::report_error;
 use verbatim_process::session::Station;
+use verbatim_recording::recorder;
 
 use crate::launch::{Launch, LaunchEnd};
 use crate::run::{Flag, Options, clear_flag, raise_flag};
@@ -67,6 +72,21 @@ fn main() -> ExitCode {
         report_error!("Verbatim cannot start: {error}");
         return ExitCode::FAILURE;
     }
+    // The recording's flags are parsed first: a refused launch touches
+    // nothing, neither a folder nor the running Verbatim.
+    let (record, rest) = match Record::take(std::env::args_os().skip(1).collect()) {
+        Ok(taken) => taken,
+        Err(refused) => {
+            report_error!("Verbatim cannot start: {refused}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Record::On { folder, .. } = &record
+        && let Err(refused) = check_folder(folder)
+    {
+        report_error!("Verbatim cannot start: {refused}");
+        return ExitCode::FAILURE;
+    }
     let Ok(own) = std::env::current_exe() else {
         report_error!("Verbatim cannot find its own executable");
         return ExitCode::FAILURE;
@@ -98,11 +118,11 @@ fn main() -> ExitCode {
         tracing::warn!(%error, "the launch's log folder could not be made; no child has a log file");
     }
     let mut judge_steps = false;
-    for argument in std::env::args().skip(1) {
-        match argument.as_str() {
-            "--judge-steps" => judge_steps = true,
-            other => tracing::warn!(
-                argument = other,
+    for argument in rest {
+        match argument.to_str() {
+            Some("--judge-steps") => judge_steps = true,
+            Some(_) | None => tracing::warn!(
+                ?argument,
                 "an argument the guardian does not know is passed over"
             ),
         }
@@ -110,7 +130,7 @@ fn main() -> ExitCode {
     if let Err(refusal) = check_interactive_session() {
         tracing::error!(refusal, "Verbatim cannot start");
         report_error!("Verbatim cannot start: {refusal}");
-        log::finish();
+        log::finish(recorder::quit());
         return ExitCode::FAILURE;
     }
     let name = match instance_name() {
@@ -120,18 +140,18 @@ fn main() -> ExitCode {
         },
         Err(error) => {
             tracing::error!(%error, "the instance pipe's name could not be read");
-            log::finish();
+            log::finish(recorder::quit());
             return ExitCode::FAILURE;
         }
     };
     let pipe = match launch::launch(&name, &own) {
         Launch::Guardian(pipe) => pipe,
         Launch::Exit(LaunchEnd::Declined) => {
-            log::finish();
+            log::finish(recorder::quit());
             return ExitCode::SUCCESS;
         }
         Launch::Exit(LaunchEnd::Failed) => {
-            log::finish();
+            log::finish(recorder::quit());
             return ExitCode::FAILURE;
         }
     };
@@ -140,6 +160,7 @@ fn main() -> ExitCode {
         judge_steps,
         "Verbatim's guardian starting"
     );
+    let recording = recording::start(record, &folder);
     keep_error_reporting_away();
     let flag = if std::env::var_os(LEAVE_FLAG).is_some() {
         Flag::Leave
@@ -154,6 +175,7 @@ fn main() -> ExitCode {
         core: folder.join(CORE),
         dumps: test_setting(TEST_DUMPS).map_or_else(|| folder.join("dumps"), PathBuf::from),
         judge_steps,
+        recording,
     };
     let ended = run::run(pipe, options);
     clear_flag();
@@ -164,7 +186,7 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     };
-    log::finish();
+    log::finish(recorder::quit());
     code
 }
 

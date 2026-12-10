@@ -3,6 +3,7 @@
 //! handles and its hidden window's messages.
 
 use std::io;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
@@ -23,7 +24,11 @@ use verbatim_process::guardian::window::{
     GuardianWindow, SessionMessage, Waitable, Woken, set_screen_reader_flag, unbiased_now,
 };
 use verbatim_process::scheduling::ThreadPriority;
+use verbatim_recording::line::{Apartment, GenerationLine};
+use verbatim_recording::recorder::{self, Observed};
 use verbatim_win32::threads::MayBlock;
+
+use crate::recording::{GuardianRecording, write_exit};
 
 use crate::launch::{DECLINED, REPLACE, REPLACING};
 use crate::logic::{
@@ -77,6 +82,8 @@ pub struct Options {
     pub dumps: PathBuf,
     /// Whether the step-limit judgement is on: `--judge-steps`.
     pub judge_steps: bool,
+    /// The run's recording.
+    pub recording: GuardianRecording,
 }
 
 /// Raises the screen reader flag, if the options say to, holding the
@@ -155,6 +162,8 @@ enum Crash {
 struct CoreRun {
     process: ProcessHandle,
     pid: u32,
+    /// Its generation, the guardian's count of the Cores it started.
+    generation: NonZeroU32,
     link: CoreLink,
     job: GenerationJob,
     judging: Judging,
@@ -179,6 +188,12 @@ struct Process {
 /// The guardian's phase (section 8).
 #[derive(Debug)]
 enum Phase {
+    /// Before Core's first generation, the recording process is waited
+    /// for: its `ready`, its exit or the deadline (`recording.md` 7.3).
+    AwaitingRecorder {
+        deadline: Duration,
+        gone: GenerationGone,
+    },
     /// Core has not set `started`.
     Starting { core: CoreRun, deadline: Duration },
     /// Core runs.
@@ -206,7 +221,9 @@ impl Phase {
             Self::Starting { core, .. } | Self::Running { core } | Self::Stopping { core, .. } => {
                 Some(core)
             }
-            Self::Ending { .. } | Self::AwaitingSession { .. } => None,
+            Self::Ending { .. } | Self::AwaitingSession { .. } | Self::AwaitingRecorder { .. } => {
+                None
+            }
         }
     }
 }
@@ -244,6 +261,8 @@ enum Next {
 /// What one of the wait's handles is.
 #[derive(Clone, Copy, Debug)]
 enum Wake {
+    /// The recording process exited or set `ready`.
+    Recorder,
     Pipe,
     Launch,
     Core,
@@ -297,6 +316,9 @@ impl Generation for JobView<'_> {
         match process.handle.exit() {
             ExitRead::Exited(code) => {
                 tracing::info!(pid, image = ?process.handle.image().ok(), code, "a process of the old generation exited");
+                if let Some(pid) = NonZeroU32::new(pid) {
+                    write_exit(pid, &process.handle, code);
+                }
             }
             ExitRead::Running => {
                 tracing::error!(target: DEFECT_TARGET, pid, "a process woke the wait but runs");
@@ -321,6 +343,8 @@ struct Guardian<'a> {
     session: Session,
     breaker: Breaker,
     dumps: DumpWorker,
+    /// The Core generations started, the last one's number.
+    generations: u32,
 }
 
 /// The one thread that writes Core's dumps, one at a time and in order,
@@ -400,6 +424,7 @@ fn send_dump(sender: &Sender<Dump>, dump: Dump) {
 /// or an event that failed, or a thread that could not start.
 pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
     let guardian = MayBlock::spawn("verbatim-guardian", move |_| {
+        let _ = recorder::get().thread("verbatim-guardian", "guardian", Apartment::None);
         let window = GuardianWindow::create(session_ended)?;
         let mut guardian = Guardian {
             pipe: &pipe,
@@ -408,8 +433,10 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
             session: Session::Going,
             breaker: Breaker::default(),
             dumps: DumpWorker::Unstarted,
+            generations: 0,
         };
         let ended = guardian.serve();
+        guardian.options.recording.read_exit();
         guardian.dumps.finish();
         ended
     })?;
@@ -422,9 +449,15 @@ impl Guardian<'_> {
     /// The guardian's loop, until it exits.
     fn serve(&mut self) -> io::Result<()> {
         let now = unbiased_now()?;
-        let mut phase = match self.start_core(GenerationGone::at_start(), now) {
-            Next::Go(phase) => phase,
-            Next::Exit(_gone) => return Ok(()),
+        let mut phase = match self.options.recording.awaits() {
+            Some(limit) => Phase::AwaitingRecorder {
+                deadline: now.saturating_add(limit),
+                gone: GenerationGone::at_start(),
+            },
+            None => match self.start_core(GenerationGone::at_start(), now) {
+                Next::Go(phase) => phase,
+                Next::Exit(_gone) => return Ok(()),
+            },
         };
         let (mut instance, listening) = self.listen(phase, now)?;
         phase = listening;
@@ -522,6 +555,13 @@ impl Guardian<'_> {
                 }
                 at(generation.wait.due());
             }
+            Phase::AwaitingRecorder { deadline, .. } => {
+                if let Some((process, ready)) = self.options.recording.awaited() {
+                    waited.push((Wake::Recorder, Waitable::process(process)));
+                    waited.push((Wake::Recorder, Waitable::signal(ready)));
+                }
+                at(*deadline);
+            }
             Phase::AwaitingSession { .. } => {}
         }
         let (wakes, waitables) = waited.into_iter().unzip();
@@ -537,6 +577,20 @@ impl Guardian<'_> {
         now: Duration,
     ) -> io::Result<(Instance, Next)> {
         let next = match phase {
+            // A launch that replaces Verbatim while no Core has started:
+            // the guardian exits, as it hands over at a generation's end.
+            Phase::AwaitingRecorder { gone, .. }
+                if matches!(instance, Instance::HandingOver { .. }) =>
+            {
+                tracing::info!(
+                    "a launch replaces Verbatim before its first Core; the guardian exits"
+                );
+                return Ok((instance, Next::Exit(gone)));
+            }
+            Phase::AwaitingRecorder { deadline, gone } if now >= deadline => {
+                tracing::warn!("the recording process set no ready within its limit; Core starts");
+                self.start_core(gone, now)
+            }
             Phase::Starting { core, deadline } if now >= deadline => {
                 if debugged(&core) {
                     Next::Go(Phase::Starting {
@@ -580,7 +634,8 @@ impl Guardian<'_> {
             phase @ (Phase::Starting { .. }
             | Phase::Stopping { .. }
             | Phase::Ending { .. }
-            | Phase::AwaitingSession { .. }) => Next::Go(phase),
+            | Phase::AwaitingSession { .. }
+            | Phase::AwaitingRecorder { .. }) => Next::Go(phase),
         };
         let phase = match next {
             Next::Go(phase) => self.check_crash_bound(phase, now),
@@ -624,7 +679,9 @@ impl Guardian<'_> {
             Phase::Starting { core, .. } | Phase::Running { core } => {
                 Next::Go(self.end_core(core, Asked::Unasked, End::Hung("crash"), now))
             }
-            phase @ (Phase::Ending { .. } | Phase::AwaitingSession { .. }) => Next::Go(phase),
+            phase @ (Phase::Ending { .. }
+            | Phase::AwaitingSession { .. }
+            | Phase::AwaitingRecorder { .. }) => Next::Go(phase),
         }
     }
 
@@ -637,6 +694,18 @@ impl Guardian<'_> {
         now: Duration,
     ) -> io::Result<(Instance, Next)> {
         Ok(match wake {
+            Wake::Recorder => match phase {
+                Phase::AwaitingRecorder { gone, .. } => {
+                    tracing::info!("the recording process is ready or has exited; Core starts");
+                    let next = self.start_core(gone, now);
+                    (instance, next)
+                }
+                phase @ (Phase::Starting { .. }
+                | Phase::Running { .. }
+                | Phase::Stopping { .. }
+                | Phase::Ending { .. }
+                | Phase::AwaitingSession { .. }) => (instance, Next::Go(phase)),
+            },
             Wake::Pipe => {
                 let (instance, phase) = self.pipe_event(instance, phase, now)?;
                 (instance, Next::Go(phase))
@@ -658,7 +727,8 @@ impl Guardian<'_> {
                 phase @ (Phase::Running { .. }
                 | Phase::Stopping { .. }
                 | Phase::Ending { .. }
-                | Phase::AwaitingSession { .. }) => (instance, Next::Go(phase)),
+                | Phase::AwaitingSession { .. }
+                | Phase::AwaitingRecorder { .. }) => (instance, Next::Go(phase)),
             },
             Wake::Exiting => match phase {
                 Phase::Starting { core, .. } | Phase::Running { core } => {
@@ -675,7 +745,8 @@ impl Guardian<'_> {
                 }
                 phase @ (Phase::Stopping { .. }
                 | Phase::Ending { .. }
-                | Phase::AwaitingSession { .. }) => (instance, Next::Go(phase)),
+                | Phase::AwaitingSession { .. }
+                | Phase::AwaitingRecorder { .. }) => (instance, Next::Go(phase)),
             },
             Wake::SnapshotWanted => (instance, Next::Go(Self::snapshot_wanted(phase, now)?)),
             Wake::Core => {
@@ -696,7 +767,8 @@ impl Guardian<'_> {
                 phase @ (Phase::Starting { .. }
                 | Phase::Running { .. }
                 | Phase::Stopping { .. }
-                | Phase::AwaitingSession { .. }) => (instance, Next::Go(phase)),
+                | Phase::AwaitingSession { .. }
+                | Phase::AwaitingRecorder { .. }) => (instance, Next::Go(phase)),
             },
         })
     }
@@ -719,12 +791,19 @@ impl Guardian<'_> {
                 };
                 (core, asked)
             }
-            phase @ (Phase::Ending { .. } | Phase::AwaitingSession { .. }) => {
+            phase @ (Phase::Ending { .. }
+            | Phase::AwaitingSession { .. }
+            | Phase::AwaitingRecorder { .. }) => {
                 return Next::Go(phase);
             }
         };
         let exit = match core.process.exit() {
-            ExitRead::Exited(exit_code) => CoreExit::parse(exit_code),
+            ExitRead::Exited(exit_code) => {
+                if let Some(pid) = NonZeroU32::new(core.pid) {
+                    write_exit(pid, &core.process, exit_code);
+                }
+                CoreExit::parse(exit_code)
+            }
             ExitRead::Unread(error) => {
                 tracing::error!(target: DEFECT_TARGET, %error, "Core's exit code could not be read");
                 CoreExit::Unread
@@ -744,6 +823,13 @@ impl Guardian<'_> {
             tracing::error!(target: DEFECT_TARGET, pid = core.pid, ?exit, ?then, "Core exited abnormally");
         }
         self.tripped(counted, then);
+        let why = format!("{exit:?}, then {then:?}");
+        recorder::get().observe(|| {
+            Observed::Generation(GenerationLine::End {
+                n: core.generation,
+                why,
+            })
+        });
         let CoreRun {
             job, crash, link, ..
         } = core;
@@ -776,7 +862,11 @@ impl Guardian<'_> {
             Phase::Starting { core, .. }
             | Phase::Running { core }
             | Phase::Stopping { core, .. } => core,
-            Phase::Ending { .. } | Phase::AwaitingSession { .. } => return Ok(phase),
+            Phase::Ending { .. }
+            | Phase::AwaitingSession { .. }
+            | Phase::AwaitingRecorder { .. } => {
+                return Ok(phase);
+            }
         };
         let record = core.link.crash();
         tracing::error!(target: DEFECT_TARGET, pid = core.pid, ?record, "Core crashed; it is snapshotted");
@@ -798,6 +888,7 @@ impl Guardian<'_> {
         let CoreRun {
             process,
             pid,
+            generation,
             link,
             job,
             crash,
@@ -834,6 +925,16 @@ impl Guardian<'_> {
             }
         }
         self.tripped(counted, then);
+        let ended = match why {
+            End::Hung(reason) => format!("hung at {reason}, then {then:?}"),
+            End::Replaced => format!("replaced as it started, then {then:?}"),
+        };
+        recorder::get().observe(|| {
+            Observed::Generation(GenerationLine::End {
+                n: generation,
+                why: ended,
+            })
+        });
         let wait = GenerationWait::after_ending(Process { handle: process }, pid, now);
         Phase::Ending {
             generation: DeadGeneration { job, wait, dump },
@@ -910,17 +1011,25 @@ impl Guardian<'_> {
     /// Starts a Core in a new generation job.
     fn start_core(&mut self, gone: GenerationGone, now: Duration) -> Next {
         let extensions = self.breaker.extensions(now);
+        let Some(generation) = self.generations.checked_add(1).and_then(NonZeroU32::new) else {
+            tracing::error!(target: DEFECT_TARGET, "the guardian's count of generations ran out; Verbatim exits");
+            return Next::Exit(gone);
+        };
+        self.generations = generation.get();
+        let recording = self.options.recording.for_generation(generation);
         let started = (|| {
             let link = CoreLink::new()?;
             let job = GenerationJob::create(None)?;
-            let mut arguments = format!("--guardian {}", link.argument());
+            let mut arguments = std::ffi::OsString::from(format!("--guardian {}", link.argument()));
             if extensions == Extensions::Off {
-                arguments.push_str(" --extensions-off");
+                arguments.push(" --extensions-off");
             }
+            arguments.push(recording.arguments());
             let (process, pid) = job.start(&self.options.core, &arguments, &link.inherited())?;
             Ok::<_, io::Error>(CoreRun {
                 process,
                 pid,
+                generation,
                 link,
                 job,
                 judging: Judging::Off,
@@ -929,7 +1038,29 @@ impl Guardian<'_> {
         })();
         match started {
             Ok(core) => {
-                tracing::info!(pid = core.pid, ?extensions, "Core is starting");
+                tracing::info!(
+                    pid = core.pid,
+                    generation,
+                    ?extensions,
+                    ?recording,
+                    "Core is starting"
+                );
+                match (NonZeroU32::new(core.pid), core.process.created()) {
+                    (Some(pid), Ok(created)) => recorder::get().observe(|| {
+                        Observed::Generation(GenerationLine::Start {
+                            n: generation,
+                            pid,
+                            created,
+                        })
+                    }),
+                    (pid, created) => {
+                        tracing::warn!(
+                            ?pid,
+                            ?created,
+                            "Core's id or creation time is unread; its generation's start is not recorded"
+                        );
+                    }
+                }
                 let GenerationGone { .. } = gone;
                 Next::Go(Phase::Starting {
                     core,
@@ -969,7 +1100,8 @@ impl Guardian<'_> {
                     phase @ (Phase::Starting { .. }
                     | Phase::Running { .. }
                     | Phase::Stopping { .. }
-                    | Phase::Ending { .. }) => Next::Go(phase),
+                    | Phase::Ending { .. }
+                    | Phase::AwaitingRecorder { .. }) => Next::Go(phase),
                 }
             }
             SessionMessage::CloseApp => {
@@ -990,7 +1122,9 @@ impl Guardian<'_> {
                         generation,
                         then: Then::Exit,
                     }),
-                    Phase::AwaitingSession { gone } => Next::Exit(gone),
+                    Phase::AwaitingSession { gone } | Phase::AwaitingRecorder { gone, .. } => {
+                        Next::Exit(gone)
+                    }
                 }
             }
             SessionMessage::Resumed => match phase {
@@ -1001,7 +1135,8 @@ impl Guardian<'_> {
                 phase @ (Phase::Starting { .. }
                 | Phase::Stopping { .. }
                 | Phase::Ending { .. }
-                | Phase::AwaitingSession { .. }) => Next::Go(phase),
+                | Phase::AwaitingSession { .. }
+                | Phase::AwaitingRecorder { .. }) => Next::Go(phase),
             },
         })
     }
@@ -1156,6 +1291,15 @@ impl Guardian<'_> {
             | Phase::Ending { .. }
             | Phase::AwaitingSession { .. }) => {
                 tracing::info!(phase = "ending", "a launch replaces Verbatim");
+                phase
+            }
+            // The guardian exits at its next pass, once the launch is
+            // answered (`recording.md` 7.3).
+            phase @ Phase::AwaitingRecorder { .. } => {
+                tracing::info!(
+                    phase = "awaiting the recording process",
+                    "a launch replaces Verbatim"
+                );
                 phase
             }
         };

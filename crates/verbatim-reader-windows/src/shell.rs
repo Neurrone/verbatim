@@ -355,7 +355,7 @@ fn defect_holding<T>(held: T, what: &str) -> ! {
 /// the root holds on the main thread.
 fn defect(what: &str) -> ! {
     tracing::error!(target: DEFECT_TARGET, what, "the reader ends at a defect");
-    log::finish();
+    log::finish(verbatim_recording::recorder::quit());
     end_without_detach(ReaderEnd::Defect.code())
 }
 
@@ -729,7 +729,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         Registration::close_every_key();
         drop(hooks);
         drop(std::mem::take(&mut self.process.waits));
-        log::finish();
+        log::finish(verbatim_recording::recorder::quit());
         end_without_detach(code)
     }
 }

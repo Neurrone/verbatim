@@ -286,7 +286,9 @@ impl Host {
             pipe(Flow::Inbound, PIPE_BUFFER, End::Overlapped).map_err(unavailable)?;
         let synth_name = synth.0.clone();
         let arguments = move |pipe_in: usize, pipe_out: usize| {
-            format!("--pipe-in {pipe_in} --pipe-out {pipe_out} --synth {synth_name}")
+            std::ffi::OsString::from(format!(
+                "--pipe-in {pipe_in} --pipe-out {pipe_out} --synth {synth_name}"
+            ))
         };
         let contained = verbatim_process::launch_with_ends(
             &ChildSpec {

@@ -14,6 +14,7 @@ verbatim-listener-logic-rewrite.workspace = true
 verbatim-model.workspace = true
 verbatim-outpost-logic-rewrite.workspace = true
 verbatim-process.workspace = true
+verbatim-recording.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
 verbatim-uia.workspace = true
 verbatim-uia-rops.workspace = true

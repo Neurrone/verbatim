@@ -61,14 +61,14 @@ fn main() -> ExitCode {
     }
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
-        log::finish();
+        log::finish(verbatim_recording::recorder::quit());
         return ExitCode::FAILURE;
     }
     let Some((pipe_in, pipe_out, synth)) = parse_args(&std::env::args().collect::<Vec<_>>()) else {
         report_error!(
             "usage: verbatim-synth-host --pipe-in <handle> --pipe-out <handle> --synth <id>"
         );
-        log::finish();
+        log::finish(verbatim_recording::recorder::quit());
         return ExitCode::from(2);
     };
     // SAFETY: Core passes the values of the pipe ends it created for this
@@ -77,7 +77,7 @@ fn main() -> ExitCode {
     // a malformed command line fails here.
     let pipes = unsafe { verbatim_process::inherited_pipe_handles(pipe_in, pipe_out) };
     let Ok((commands, replies)) = pipes.inspect_err(|error| report_error!("{error}")) else {
-        log::finish();
+        log::finish(verbatim_recording::recorder::quit());
         return ExitCode::from(2);
     };
 
@@ -90,7 +90,7 @@ fn main() -> ExitCode {
         tracing::info!(%synth, elapsed_ms = building.elapsed().as_millis(), "synthesizer host ready");
         Ok(driver)
     });
-    log::finish();
+    log::finish(verbatim_recording::recorder::quit());
     code
 }
 

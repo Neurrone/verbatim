@@ -68,7 +68,9 @@ fn launch(
 ) {
     let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_verbatim-outpost"));
     let arguments = move |pipe_in: usize, pipe_out: usize| {
-        format!("--pipe-in {pipe_in} --pipe-out {pipe_out} {arguments}")
+        std::ffi::OsString::from(format!(
+            "--pipe-in {pipe_in} --pipe-out {pipe_out} {arguments}"
+        ))
     };
     // Overlapped ends on both sides, as the supervisor makes them.
     let (to_child, commands) =

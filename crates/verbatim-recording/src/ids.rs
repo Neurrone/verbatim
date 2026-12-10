@@ -3,7 +3,7 @@
 //! once from its text into a type that holds only a valid name.
 
 use std::fmt;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::str::FromStr;
 
 use serde::de::{self, Deserializer};
@@ -58,7 +58,7 @@ pub enum LogId {
         /// The Core generation that launched it.
         generation: NonZeroU32,
         /// Its launch's peer generation, minted by Core's reducer.
-        peer: NonZeroU32,
+        peer: NonZeroU64,
     },
 }
 
@@ -284,7 +284,7 @@ mod tests {
                     role: ReaderRole::Outpost,
                     pid: n(812),
                     generation: n(1),
-                    peer: n(3),
+                    peer: NonZeroU64::new(3).unwrap(),
                 },
                 "outpost-812-1-3",
             ),
@@ -303,7 +303,7 @@ mod tests {
             role: ReaderRole::Outpost,
             pid: n(812),
             generation: n(1),
-            peer: n(peer),
+            peer: NonZeroU64::new(peer).unwrap(),
         };
         assert_ne!(reader(1).to_string(), reader(2).to_string());
     }

@@ -6,6 +6,7 @@
 //! hands it its resources, and as `LaunchFailed` when it is dropped
 //! unanswered, by a failed launch, a panic or a thread that never started.
 
+use std::ffi::OsString;
 use std::os::windows::io::OwnedHandle;
 use std::path::PathBuf;
 
@@ -15,6 +16,7 @@ use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::arguments::{OutpostOptions, Pipes};
 use verbatim_process::link::Inbox;
 use verbatim_process::overlapped::{End, Flow, pipe};
+use verbatim_process::recording::args::{ChildRecording, CoreRecording};
 use verbatim_process::transport::EVENT_PIPE_BUFFER;
 use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
 
@@ -58,17 +60,40 @@ pub struct Launcher {
     options: OutpostOptions,
     /// The processes Verbatim ignores, given to every listener.
     ignored: Vec<Pid>,
+    /// Whether this generation records, from which each reader's own
+    /// recording is made.
+    recording: CoreRecording,
 }
 
 impl Launcher {
     /// The readers beside `folder`, named as their crate builds them.
     #[must_use]
-    pub fn beside(folder: &std::path::Path, options: OutpostOptions, ignored: Vec<Pid>) -> Self {
+    pub fn beside(
+        folder: &std::path::Path,
+        options: OutpostOptions,
+        ignored: Vec<Pid>,
+        recording: CoreRecording,
+    ) -> Self {
         Self {
             listener: folder.join("verbatim-listener-rewrite.exe"),
             outpost: folder.join("verbatim-outpost-rewrite.exe"),
             options,
             ignored,
+            recording,
+        }
+    }
+
+    /// The recording a reader of the launch of `peer` is handed.
+    fn child_recording(&self, peer: std::num::NonZeroU64) -> ChildRecording {
+        match &self.recording {
+            CoreRecording::Off => ChildRecording::Off,
+            CoreRecording::On {
+                folder, generation, ..
+            } => ChildRecording::On {
+                folder: folder.clone(),
+                generation: *generation,
+                peer,
+            },
         }
     }
 
@@ -79,20 +104,23 @@ impl Launcher {
         let reply = Reply {
             answer: Some((inbox, ticket)),
         };
+        let recording = self.child_recording(generation.0.0);
         let (exe, line, log_stem) = match kind {
             ChildKind::Listener => {
                 let line = ListenerLine {
                     ignored: self.ignored.clone(),
+                    recording,
                 };
-                let line: Box<dyn Fn(Pipes) -> String + Send> =
+                let line: Box<dyn Fn(Pipes) -> OsString + Send> =
                     Box::new(move |pipes| line.command_line(pipes));
                 (self.listener.clone(), line, "listener".to_owned())
             }
             ChildKind::Outpost => {
                 let line = OutpostLine {
                     options: self.options,
+                    recording,
                 };
-                let line: Box<dyn Fn(Pipes) -> String + Send> =
+                let line: Box<dyn Fn(Pipes) -> OsString + Send> =
                     Box::new(move |pipes| line.command_line(pipes));
                 let stem = format!("outpost-{}", generation.0.0);
                 (self.outpost.clone(), line, stem)
@@ -118,7 +146,7 @@ impl Launcher {
 /// Makes the child's pipes and starts it in a job of its own.
 fn start(
     exe: &std::path::Path,
-    line: &dyn Fn(Pipes) -> String,
+    line: &dyn Fn(Pipes) -> OsString,
     log_stem: &str,
     kind: ChildKind,
 ) -> std::io::Result<Resources> {

@@ -729,7 +729,7 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
             tracing::error!(target: DEFECT_TARGET, "the GUI's loop ended without being asked; the process ends");
             // Unlike a panic's end, the log's writer is healthy here, so
             // the line is written before the process ends.
-            verbatim_process::log::finish();
+            verbatim_process::log::finish(verbatim_recording::recorder::quit());
             CoreEnd::Panicked
         }
         // The panic hook logged it.
@@ -831,7 +831,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
             Finished::Gone => tracing::warn!("the control plane had already ended"),
         }
         tracing::info!("Core has quit; the process ends");
-        verbatim_process::log::finish();
+        verbatim_process::log::finish(verbatim_recording::recorder::quit());
         end_without_detach(CoreEnd::Stopped.code())
     }
 
@@ -1430,8 +1430,12 @@ mod tests {
     /// A detached shell on a pipe of the test's own, which sets `ready` at
     /// readiness.
     fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached> {
-        let launcher =
-            Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
+        let launcher = Launcher::beside(
+            &std::env::temp_dir(),
+            OutpostOptions::default(),
+            Vec::new(),
+            verbatim_process::recording::args::CoreRecording::Off,
+        );
         let pipe = super::test_pipe();
         CoreShell::start(
             launcher,
@@ -1493,8 +1497,12 @@ mod tests {
     /// What the shell's `Open` of this test's own process steps, with it
     /// ignored or not.
     fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
-        let launcher =
-            Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
+        let launcher = Launcher::beside(
+            &std::env::temp_dir(),
+            OutpostOptions::default(),
+            Vec::new(),
+            verbatim_process::recording::args::CoreRecording::Off,
+        );
         let pipe = super::test_pipe();
         let control = (pipe.as_str(), crate::harness::ReadyEvent::Unnamed);
         let watched = (super::Watched::unwatched().0, crate::harness::Fault::None);

@@ -850,7 +850,7 @@ mod tests {
                     role: ReaderRole::Outpost,
                     pid: NonZeroU32::new(7).unwrap(),
                     generation: NonZeroU32::new(1).unwrap(),
-                    peer: NonZeroU32::new(2).unwrap(),
+                    peer: std::num::NonZeroU64::new(2).unwrap(),
                 },
                 dir: Dir::ToChild,
             },

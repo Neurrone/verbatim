@@ -72,28 +72,33 @@ pub(super) fn launch(
     listener: ListenerArguments,
 ) -> io::Result<(Launched, ChildPipes)> {
     let outpost = |target| OutpostArguments { target, options };
-    let (log_stem, arguments): (String, Box<dyn Fn(usize, usize) -> String>) = match role {
-        Role::Outpost(pid) => (
-            match image_stem(pid) {
-                Some(image) => format!("outpost-{image}-{}", pid.0),
-                None => format!("outpost-{}", pid.0),
-            },
-            {
-                let arguments = outpost(OutpostTarget::Application(pid));
+    let (log_stem, arguments): (String, Box<dyn Fn(usize, usize) -> std::ffi::OsString>) =
+        match role {
+            Role::Outpost(pid) => (
+                match image_stem(pid) {
+                    Some(image) => format!("outpost-{image}-{}", pid.0),
+                    None => format!("outpost-{}", pid.0),
+                },
+                {
+                    let arguments = outpost(OutpostTarget::Application(pid));
+                    Box::new(move |pipe_in, pipe_out| {
+                        arguments.command_line(Pipes { pipe_in, pipe_out }).into()
+                    })
+                },
+            ),
+            Role::Spare(spare) => (format!("outpost-spare-{}", spare.0), {
+                let arguments = outpost(OutpostTarget::Spare(spare));
                 Box::new(move |pipe_in, pipe_out| {
-                    arguments.command_line(Pipes { pipe_in, pipe_out })
+                    arguments.command_line(Pipes { pipe_in, pipe_out }).into()
                 })
-            },
-        ),
-        Role::Spare(spare) => (format!("outpost-spare-{}", spare.0), {
-            let arguments = outpost(OutpostTarget::Spare(spare));
-            Box::new(move |pipe_in, pipe_out| arguments.command_line(Pipes { pipe_in, pipe_out }))
-        }),
-        Role::Listener => (
-            "listener".to_owned(),
-            Box::new(move |pipe_in, pipe_out| listener.command_line(Pipes { pipe_in, pipe_out })),
-        ),
-    };
+            }),
+            Role::Listener => (
+                "listener".to_owned(),
+                Box::new(move |pipe_in, pipe_out| {
+                    listener.command_line(Pipes { pipe_in, pipe_out }).into()
+                }),
+            ),
+        };
     let (to_child, commands) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (from_child, messages) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let contained = launch_with_ends(

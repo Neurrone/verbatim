@@ -26,7 +26,7 @@ use windows::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_ALL_ACCESS, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
     PAGE_READWRITE, UnmapViewOfFile,
 };
-use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForSingleObject};
 
 use super::raw;
 use crate::overlapped::win32_error;
@@ -102,6 +102,21 @@ impl Signal {
         Ok(Self(unsafe { OwnedHandle::from_raw_handle(event.0) }))
     }
 
+    /// Takes an event this process inherited, as its value.
+    ///
+    /// # Safety
+    ///
+    /// `value` must be an event this process inherited and that nothing
+    /// else owns, taken once.
+    ///
+    /// # Errors
+    ///
+    /// The value names no open handle.
+    pub unsafe fn inherited(value: usize) -> io::Result<Self> {
+        // SAFETY: the caller's promise.
+        Ok(Self(unsafe { super::job::take_inherited(value) }?))
+    }
+
     /// Sets it.
     ///
     /// # Errors
@@ -110,6 +125,16 @@ impl Signal {
     pub fn set(&self) -> io::Result<()> {
         // SAFETY: the event this value owns.
         unsafe { SetEvent(raw(&self.0)) }.map_err(win32_error)
+    }
+
+    /// Resets it.
+    ///
+    /// # Errors
+    ///
+    /// The error of a reset that failed.
+    pub fn reset(&self) -> io::Result<()> {
+        // SAFETY: the event this value owns.
+        unsafe { ResetEvent(raw(&self.0)) }.map_err(win32_error)
     }
 
     /// Whether it is set, read with a zero wait.

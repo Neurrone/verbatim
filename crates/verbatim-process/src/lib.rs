@@ -69,11 +69,12 @@ pub mod log;
 pub mod message;
 pub mod overlapped;
 pub mod port_queue;
+pub mod recording;
 pub mod scheduling;
 pub mod session;
 pub mod transport;
 
-use std::ffi::c_void;
+use std::ffi::{OsStr, OsString, c_void};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
@@ -122,7 +123,7 @@ pub struct ChildSpec<'a> {
     /// The command-line arguments, given the raw values of the child's two
     /// inherited pipe handles: the one it reads commands from, then the one
     /// it writes messages to.
-    pub arguments: &'a dyn Fn(usize, usize) -> String,
+    pub arguments: &'a dyn Fn(usize, usize) -> OsString,
     /// Names the child's log file, `<log_stem>.log`, in
     /// [`launch_log_dir`].
     pub log_stem: &'a str,
@@ -422,7 +423,7 @@ fn spawn_contained(
         child_in.0.expose_provenance(),
         child_out.0.expose_provenance(),
     );
-    let command_line = format!("\"{}\" {arguments}", spec.exe.display());
+    let command_line = command_line(spec.exe, &arguments);
     // Best-effort: a failed log open leaves the child unredirected, never
     // unspawned.
     let log = child_log_handle(spec.exe, spec.log_stem);
@@ -504,6 +505,17 @@ fn create_job(memory_cap: Option<usize>, end: JobEnd) -> io::Result<OwnedHandle>
     Ok(job)
 }
 
+/// The command line that starts `exe` with `arguments`: the executable
+/// quoted, then the arguments as given, each already quoted
+/// ([`arguments::quote`]).
+#[must_use]
+pub fn command_line(exe: &Path, arguments: &OsStr) -> OsString {
+    let mut line = arguments::quote(exe.as_os_str());
+    line.push(" ");
+    line.push(arguments);
+    line
+}
+
 /// The handle and id a spawned process yields.
 struct Spawned {
     process: HANDLE,
@@ -517,7 +529,7 @@ struct Spawned {
 /// redirected to (its standard input too, harmlessly — a child reads its
 /// command pipe, never stdin).
 fn spawn_in_job(
-    command_line: &str,
+    command_line: &OsStr,
     job: &OwnedHandle,
     pipe_ends: [HANDLE; 2],
     log: Option<HANDLE>,
@@ -526,30 +538,34 @@ fn spawn_in_job(
     inherited.extend(log);
     spawn_listed(
         command_line,
-        job,
+        Some(job),
         &inherited,
         log.map(|log| [log; 3]),
         CREATE_NO_WINDOW,
     )
 }
 
-/// Creates a process from `command_line` inside `job`, inheriting exactly
-/// `inherited`, which are made inheritable for the `CreateProcessW` call
-/// alone, with `standard` as its standard input, output and error when
-/// given (each of them among `inherited`), and `flags`.
+/// Creates a process from `command_line` inside `job`, or, given none, in
+/// the jobs this process is in alone, inheriting exactly `inherited`,
+/// which are made inheritable for the `CreateProcessW` call alone, with
+/// `standard` as its standard input, output and error when given (each of
+/// them among `inherited`), and `flags`.
 fn spawn_listed(
-    command_line: &str,
-    job: &OwnedHandle,
+    command_line: &OsStr,
+    job: Option<&OwnedHandle>,
     inherited: &[HANDLE],
     standard: Option<[HANDLE; 3]>,
     flags: PROCESS_CREATION_FLAGS,
 ) -> io::Result<Spawned> {
     let mut command: Vec<u16> = command_line
-        .encode_utf16()
+        .encode_wide()
         .chain(std::iter::once(0))
         .collect();
     let inherited = inherited.to_vec();
-    let jobs = [HANDLE(job.as_raw_handle().cast::<c_void>())];
+    let jobs: Vec<HANDLE> = job
+        .map(|job| HANDLE(job.as_raw_handle().cast::<c_void>()))
+        .into_iter()
+        .collect();
 
     // Size, allocate, and fill the attribute list naming the inherited
     // handles.
@@ -585,19 +601,21 @@ fn spawn_listed(
             )
         }
         .map_err(to_io)?;
-        // SAFETY: as above, for `jobs`, one handle.
-        unsafe {
-            UpdateProcThreadAttribute(
-                attributes,
-                0,
-                usize_from(PROC_THREAD_ATTRIBUTE_JOB_LIST),
-                Some(jobs.as_ptr().cast()),
-                size_of::<HANDLE>(),
-                None,
-                None,
-            )
+        if !jobs.is_empty() {
+            // SAFETY: as above, for `jobs`, one handle.
+            unsafe {
+                UpdateProcThreadAttribute(
+                    attributes,
+                    0,
+                    usize_from(PROC_THREAD_ATTRIBUTE_JOB_LIST),
+                    Some(jobs.as_ptr().cast()),
+                    size_of_val(jobs.as_slice()),
+                    None,
+                    None,
+                )
+            }
+            .map_err(to_io)?;
         }
-        .map_err(to_io)?;
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = u32::try_from(size_of::<STARTUPINFOEXW>()).unwrap_or(0);
         startup.lpAttributeList = attributes;

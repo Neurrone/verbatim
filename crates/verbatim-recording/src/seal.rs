@@ -99,8 +99,10 @@ pub struct Sealed {
 fn is_end(log: LogId, at: PipePlace, sending: bool) -> bool {
     let child = at.pipe.child;
     let from_child = matches!(at.pipe.dir, Dir::ToCore);
-    let core_side =
-        matches!(log, LogId::Core { .. }) && log.generation().is_some_and(|generation| child.generation() == Some(generation));
+    let core_side = matches!(log, LogId::Core { .. })
+        && log
+            .generation()
+            .is_some_and(|generation| child.generation() == Some(generation));
     if sending == from_child {
         log == child
     } else {

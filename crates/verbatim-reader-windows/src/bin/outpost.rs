@@ -145,13 +145,16 @@ fn main() {
         report_error!("the run's clock cannot be read: {error}");
         shell::start_failed();
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some((pipes, line)) = OutpostLine::parse(&args) else {
-        report_error!(
-            "verbatim-outpost-rewrite is started by Verbatim. Usage:\n  \
-             verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> [--classic-uia]"
-        );
-        shell::start_failed();
+    let (pipes, line) = match OutpostLine::parse(std::env::args_os().skip(1).collect()) {
+        Ok(parsed) => parsed,
+        Err(refused) => {
+            report_error!(
+                "verbatim-outpost-rewrite is started by Verbatim ({refused}). Usage:\n  \
+                 verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> [--classic-uia] \
+                 [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]"
+            );
+            shell::start_failed();
+        }
     };
     #[expect(
         unsafe_code,
@@ -208,12 +211,12 @@ mod tests {
     fn classic_uia_makes_the_workers_read_by_calls() {
         let mode = |classic: &[&str]| {
             let args = ["--pipe-in", "1", "--pipe-out", "2"];
-            let args: Vec<String> = args
+            let args: Vec<std::ffi::OsString> = args
                 .iter()
                 .chain(classic)
-                .map(|arg| (*arg).to_owned())
+                .map(std::ffi::OsString::from)
                 .collect();
-            let (_, line) = OutpostLine::parse(&args).expect("a command line");
+            let (_, line) = OutpostLine::parse(args).expect("a command line");
             Mode::of(line.options)
         };
         assert_eq!(mode(&[]), Mode::Remote);

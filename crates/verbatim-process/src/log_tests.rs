@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,28 +18,14 @@ use super::{
 /// The variable naming the case a child runs.
 const CHILD: &str = "VERBATIM_LOG_TEST_CHILD";
 
-/// What a test's writer did, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Did {
-    Wrote(Vec<u8>),
-    Served(u32),
-}
-
-/// A sink that records each write, and when `gate` is given, tells it of
-/// each write and waits for its release before going on.
+/// A sink that records each write, in order.
 struct Recorder {
-    did: Arc<Mutex<Vec<Did>>>,
-    gate: Option<(Sender<()>, Receiver<()>)>,
+    did: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
 impl Write for Recorder {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.did.lock().unwrap().push(Did::Wrote(bytes.to_vec()));
-        if let Some((writing, released)) = &self.gate {
-            // A test that has failed has stopped releasing.
-            let _ = writing.send(());
-            let _ = released.recv_timeout(Duration::from_secs(30));
-        }
+        self.did.lock().unwrap().push(bytes.to_vec());
         Ok(bytes.len())
     }
 
@@ -48,14 +34,14 @@ impl Write for Recorder {
     }
 }
 
-fn line(text: &str) -> ToWriter<u32> {
+fn line(text: &str) -> ToWriter {
     ToWriter::Line {
         bytes: text.as_bytes().to_vec(),
         judged: Judged::No,
     }
 }
 
-fn judged(text: &str) -> ToWriter<u32> {
+fn judged(text: &str) -> ToWriter {
     ToWriter::Line {
         bytes: text.as_bytes().to_vec(),
         judged: Judged::Yes,
@@ -64,7 +50,7 @@ fn judged(text: &str) -> ToWriter<u32> {
 
 /// Runs a writer over what `inputs` queue before it starts, with a cap of
 /// `cap`, until it finishes; what it did, as text, and its answer.
-fn written(inputs: Vec<ToWriter<u32>>, cap: usize) -> (Vec<String>, u64) {
+fn written(inputs: Vec<ToWriter>, cap: usize) -> (Vec<String>, u64) {
     let (sender, inbox) = channel();
     for input in inputs {
         sender.send(input).unwrap();
@@ -72,22 +58,18 @@ fn written(inputs: Vec<ToWriter<u32>>, cap: usize) -> (Vec<String>, u64) {
     let did = Arc::new(Mutex::new(Vec::new()));
     let sink = Recorder {
         did: Arc::clone(&did),
-        gate: None,
     };
     let counts = Arc::new(Counts::default());
-    let served = Arc::clone(&did);
     let writer_counts = Arc::clone(&counts);
     let writer = std::thread::spawn(move || {
-        let serve = |work| served.lock().unwrap().push(Did::Served(work));
-        write(&inbox, sink, serve, (&writer_counts, cap));
+        write(&inbox, sink, (&writer_counts, cap));
     });
     let finished = finish_on(&sender).expect("the writer answers");
     writer.join().unwrap();
     let did = did.lock().unwrap().clone();
-    let text = did.into_iter().map(|each| match each {
-        Did::Wrote(bytes) => String::from_utf8(bytes).unwrap(),
-        Did::Served(work) => format!("served {work}"),
-    });
+    let text = did
+        .into_iter()
+        .map(|bytes| String::from_utf8(bytes).unwrap());
     (text.collect(), finished.dropped)
 }
 
@@ -128,16 +110,6 @@ fn past_the_cap_ordinary_lines_go_and_judged_lines_stay() {
     );
 }
 
-/// A segment request queued behind lines is served before any is written.
-#[test]
-fn a_segment_request_is_served_before_the_lines_ahead_of_it() {
-    let inputs = vec![line("one\n"), line("two\n"), ToWriter::Segment(7)];
-    let (did, dropped) = written(inputs, usize::MAX);
-    assert_eq!(dropped, 0);
-    assert_eq!(did[0], "served 7");
-    assert_eq!(did[1], "one\ntwo\n");
-}
-
 /// `Finish` writes what was queued before it, then the end's line.
 #[test]
 fn finish_writes_what_was_queued() {
@@ -160,50 +132,11 @@ fn a_line_over_a_batch_is_written_whole_and_alone() {
     assert_eq!(did[1], "after\n");
 }
 
-/// A segment request that arrives while a batch is written is served
-/// before the next batch.
-#[test]
-fn a_segment_request_during_a_write_is_served_before_the_next() {
-    let (sender, inbox) = channel();
-    let half = format!("{}\n", "y".repeat(BATCH / 2 + 10));
-    sender.send(line(&half)).unwrap();
-    sender.send(line(&half)).unwrap();
-    let did = Arc::new(Mutex::new(Vec::new()));
-    let (writing, written_one) = channel();
-    let (release, released) = channel();
-    let sink = Recorder {
-        did: Arc::clone(&did),
-        gate: Some((writing, released)),
-    };
-    let served = Arc::clone(&did);
-    let writer = std::thread::spawn(move || {
-        let counts = Counts::default();
-        let serve = |work| served.lock().unwrap().push(Did::Served(work));
-        write(&inbox, sink, serve, (&counts, usize::MAX));
-    });
-    let wait = Duration::from_secs(30);
-    written_one
-        .recv_timeout(wait)
-        .expect("the first batch is written");
-    sender.send(ToWriter::Segment(9)).unwrap();
-    release.send(()).unwrap();
-    written_one
-        .recv_timeout(wait)
-        .expect("the second batch is written apart");
-    release.send(()).unwrap();
-    drop(sender);
-    writer.join().unwrap();
-    let did = did.lock().unwrap().clone();
-    let half = half.into_bytes();
-    let expected = [Did::Wrote(half.clone()), Did::Served(9), Did::Wrote(half)];
-    assert_eq!(did, expected);
-}
-
 /// Past the bound, an ordinary line is dropped as it is sent, and a
 /// judged one still queued.
 #[test]
 fn past_the_bound_ordinary_lines_are_dropped_as_sent() {
-    let (sender, inbox) = channel::<ToWriter<u32>>();
+    let (sender, inbox) = channel::<ToWriter>();
     let counts = Counts::default();
     counts
         .queued
@@ -245,7 +178,7 @@ fn a_finish_after_the_writer_panicked_does_not_wait() {
     sender.send(line("one\n")).unwrap();
     let writer = std::thread::spawn(move || {
         let counts = Counts::default();
-        write(&inbox, Panics, |_: u32| {}, (&counts, usize::MAX));
+        write(&inbox, Panics, (&counts, usize::MAX));
     });
     assert!(writer.join().is_err());
     let (answered, answer) = channel();
@@ -276,7 +209,7 @@ fn a_failed_write_drops_every_line_of_its_batch() {
     }
     let writer = std::thread::spawn(move || {
         let counts = Counts::default();
-        write(&inbox, Fails, |_: u32| {}, (&counts, usize::MAX));
+        write(&inbox, Fails, (&counts, usize::MAX));
     });
     let finished = finish_on(&sender).expect("the writer answers");
     writer.join().unwrap();
@@ -425,13 +358,13 @@ fn run_child() {
             start_writing(None, Chosen::of([]), Panics).unwrap();
             tracing::info!("a line the writer panics on");
             // Were the hook not to end the process, the end would not wait.
-            finish();
+            finish(verbatim_recording::recorder::quit());
             crate::child::end_without_detach(0);
         }
         "defect" => {
             start(None, Chosen::of([])).unwrap();
             tracing::error!(target: verbatim_model::DEFECT_TARGET, "a defect on purpose");
-            finish();
+            finish(verbatim_recording::recorder::quit());
             crate::child::end_without_detach(4);
         }
         "error" | "off" => {
@@ -445,7 +378,7 @@ fn run_child() {
             .unwrap();
             super::on_error(|| HOOKED.store(true, std::sync::atomic::Ordering::Relaxed));
             tracing::error!("an error on purpose");
-            finish();
+            finish(verbatim_recording::recorder::quit());
             let hooked = HOOKED.load(std::sync::atomic::Ordering::Relaxed);
             crate::child::end_without_detach(if hooked { 5 } else { 6 });
         }

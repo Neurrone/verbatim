@@ -71,7 +71,12 @@ fn start_with<D: Devices>(
         ),
     ) -> std::io::Result<D>,
 ) -> Result<CoreShell<NoWindows, D>, Unstarted> {
-    let launcher = Launcher::beside(&std::env::temp_dir(), OutpostOptions::default(), Vec::new());
+    let launcher = Launcher::beside(
+        &std::env::temp_dir(),
+        OutpostOptions::default(),
+        Vec::new(),
+        verbatim_process::recording::args::CoreRecording::Off,
+    );
     let control = (pipe, ReadyEvent::Unnamed);
     CoreShell::start(
         launcher,

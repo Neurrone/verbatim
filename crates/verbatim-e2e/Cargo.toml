@@ -10,7 +10,7 @@ license.workspace = true
 # edge records: a change to one reaches this package in `cargo xtask
 # check` (`xtask/src/reach.rs`).
 [package.metadata.verbatim]
-runs = ["mockapp", "verbatim", "verbatim-agent", "verbatim-core-rewrite", "verbatim-event-record", "verbatim-guardian", "verbatim-listener", "verbatim-listener-rewrite", "verbatim-outpost", "verbatim-outpost-rewrite", "verbatim-recorder", "verbatim-synth-host"]
+runs = ["mockapp", "verbatim", "verbatim-agent", "verbatim-core-rewrite", "verbatim-event-record", "verbatim-guardian", "verbatim-listener", "verbatim-listener-rewrite", "verbatim-outpost", "verbatim-outpost-rewrite", "verbatim-capture", "verbatim-recorder", "verbatim-synth-host"]
 
 [dependencies]
 verbatim-test-temp.workspace = true

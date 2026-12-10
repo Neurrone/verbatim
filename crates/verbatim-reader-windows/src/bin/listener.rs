@@ -100,13 +100,16 @@ fn main() {
         report_error!("the run's clock cannot be read: {error}");
         shell::start_failed();
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some((pipes, line)) = ListenerLine::parse(&args) else {
-        report_error!(
-            "verbatim-listener-rewrite is started by Verbatim. Usage:\n  \
-             verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> [--ignore-pids <pid,pid>]"
-        );
-        shell::start_failed();
+    let (pipes, line) = match ListenerLine::parse(std::env::args_os().skip(1).collect()) {
+        Ok(parsed) => parsed,
+        Err(refused) => {
+            report_error!(
+                "verbatim-listener-rewrite is started by Verbatim ({refused}). Usage:\n  \
+                 verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> [--ignore-pids <pid,pid>] \
+                 [--recording-folder <folder> --recording-generation <n> --recording-peer <n>]"
+            );
+            shell::start_failed();
+        }
     };
     #[expect(
         unsafe_code,

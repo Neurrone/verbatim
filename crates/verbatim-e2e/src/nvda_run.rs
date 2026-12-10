@@ -390,7 +390,7 @@ fn recorded(
 fn recorder() -> Command {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map_or_else(|| workspace_root().join("target"), PathBuf::from);
-    Command::new(target.join(r"debug\verbatim-recorder.exe"))
+    Command::new(target.join(r"debug\verbatim-capture.exe"))
 }
 
 /// Takes both recorded runs' worlds and speech into the scenario's folder.

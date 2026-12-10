@@ -40,9 +40,9 @@ use serde::Serialize;
 
 use crate::ids::{LogId, ObjectId, PipePlace, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Call, Callback, Clock, Gap, Header, Json, Kind, Origin, Panic,
-    ProcessStart, Receive, Release, Sent, StopWhy, Stopped, Take, ThreadRole, ThreadStart,
-    assemble, header_text,
+    Answer, Apartment, Backtrace, Call, Callback, Clock, ExitLine, Gap, GenerationLine, Header,
+    Json, KeyRecord, Kind, Origin, Panic, Pass, ProcessStart, Receive, Recorded, Release, Sent,
+    StopWhy, Stopped, Synth, Take, ThreadRole, ThreadStart, assemble, header_text,
 };
 use crate::raw::Raw;
 
@@ -463,6 +463,16 @@ impl Recorder {
         }
     }
 
+    /// Writes an observation, built only when the process records: a
+    /// key, a speech, synthesizer link, device or pass line, or the
+    /// guardian's `generation` and `exit` lines (sections 3.4, 3.6 and
+    /// 6.2).
+    pub fn observe(&self, line: impl FnOnce() -> Observed) {
+        if let Self::On(log) = self {
+            log.write(&line().into_kind());
+        }
+    }
+
     /// Writes a clock read `us` given to a reducer.
     pub fn clock(&self, us: u64) {
         if let Self::On(log) = self {
@@ -595,6 +605,41 @@ impl Recorder {
                 State::Recording(_) => None,
                 State::Stopped(why) => Some(why.clone()),
             },
+        }
+    }
+}
+
+/// A line that records what a process observed, written by
+/// [`Recorder::observe`]: the kinds no reducer takes back.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Observed {
+    /// A key the keyboard hook received.
+    Key(KeyRecord),
+    /// An utterance's start, mark, end or cut.
+    Speech(Recorded),
+    /// The synthesizer link.
+    Synth(Synth),
+    /// The audio device.
+    Device(Recorded),
+    /// An audio pass.
+    Pass(Pass),
+    /// The guardian's: a Core generation's start or end.
+    Generation(GenerationLine),
+    /// The guardian's: a process's exit code.
+    Exit(ExitLine),
+}
+
+impl Observed {
+    /// The line's kind.
+    fn into_kind(self) -> Kind {
+        match self {
+            Self::Key(key) => Kind::Key(key),
+            Self::Speech(speech) => Kind::Speech(speech),
+            Self::Synth(synth) => Kind::Synth(synth),
+            Self::Device(device) => Kind::Device(device),
+            Self::Pass(pass) => Kind::Pass(pass),
+            Self::Generation(generation) => Kind::Generation(generation),
+            Self::Exit(exit) => Kind::Exit(exit),
         }
     }
 }

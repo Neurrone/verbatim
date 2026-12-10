@@ -243,7 +243,9 @@ mod tests {
         let job = GenerationJob::create(None).expect("a job");
         let system = std::env::var_os("SystemRoot").expect("SystemRoot");
         let exe = Path::new(&system).join("System32").join("PING.EXE");
-        let (process, pid) = job.start(&exe, "-n 30 127.0.0.1", &[]).expect("started");
+        let (process, pid) = job
+            .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
+            .expect("started");
         let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
         let clone = snapshot.clone_pid().expect("the clone's pid");
         let JobList::Read(pids) = job.processes() else {
@@ -280,7 +282,9 @@ mod tests {
             let job = GenerationJob::create(None).expect("a job");
             let system = std::env::var_os("SystemRoot").expect("SystemRoot");
             let exe = Path::new(&system).join("System32").join("PING.EXE");
-            let (process, pid) = job.start(&exe, "-n 30 127.0.0.1", &[]).expect("started");
+            let (process, pid) = job
+                .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
+                .expect("started");
             let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
             println!("clone={}", snapshot.clone_pid().expect("the clone's pid"));
             std::mem::forget(snapshot);

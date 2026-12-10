@@ -14,8 +14,8 @@ use std::time::Duration;
 use crate::ExitRead;
 
 use windows::Win32::Foundation::{
-    DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, FILETIME, HANDLE, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    DUPLICATE_HANDLE_OPTIONS, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, FILETIME,
+    HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
@@ -81,6 +81,50 @@ impl Access {
 pub struct ProcessHandle(OwnedHandle);
 
 impl ProcessHandle {
+    /// This process, opened to be watched by a process it starts, which
+    /// inherits the handle (`docs/design/recording.md`, section 7.3).
+    ///
+    /// # Errors
+    ///
+    /// The duplication's error.
+    pub fn own() -> io::Result<Self> {
+        // SAFETY: this process's pseudo-handle; no precondition.
+        let current = unsafe { GetCurrentProcess() };
+        let mut copy = HANDLE::default();
+        // SAFETY: duplicates this process's pseudo-handle for this process
+        // with the watching rights alone; the copy is owned below.
+        unsafe {
+            DuplicateHandle(
+                current,
+                current,
+                current,
+                &raw mut copy,
+                Access::Watch.rights().0,
+                false,
+                DUPLICATE_HANDLE_OPTIONS(0),
+            )
+        }
+        .map_err(win32_error)?;
+        // SAFETY: a valid handle just made, owned by nothing else.
+        Ok(Self(unsafe { OwnedHandle::from_raw_handle(copy.0) }))
+    }
+
+    /// Takes a process handle this process inherited, as its value.
+    ///
+    /// # Safety
+    ///
+    /// `value` must be a process handle this process inherited and that
+    /// nothing else owns, taken once.
+    ///
+    /// # Errors
+    ///
+    /// The value names no open handle.
+    pub unsafe fn inherited(value: usize) -> io::Result<Self> {
+        // SAFETY: the caller's promise.
+        let owned = unsafe { take_inherited(value) }?;
+        Ok(Self(owned))
+    }
+
     /// Opens process `pid` with `access`.
     ///
     /// # Errors
@@ -330,35 +374,62 @@ impl GenerationJob {
     pub fn start(
         &self,
         exe: &Path,
-        arguments: &str,
+        arguments: &std::ffi::OsStr,
         inherited: &[&OwnedHandle],
     ) -> io::Result<(ProcessHandle, u32)> {
-        let standard = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(copy_standard);
-        let mut listed: Vec<HANDLE> = inherited.iter().map(|handle| raw(handle)).collect();
-        let mut given = [HANDLE::default(); 3];
-        for (slot, copy) in given.iter_mut().zip(&standard) {
-            if let Some(copy) = copy {
-                let handle = raw(copy);
-                if !listed.contains(&handle) {
-                    listed.push(handle);
-                }
-                *slot = handle;
-            }
-        }
-        let command = format!("\"{}\" {arguments}", exe.display());
-        let spawned = spawn_listed(
-            &command,
-            &self.0,
-            &listed,
-            Some(given),
-            PROCESS_CREATION_FLAGS(0),
-        )?;
-        // SAFETY: the process handle the creation returned, owned by
-        // nothing else.
-        let process = unsafe { OwnedHandle::from_raw_handle(spawned.process.0) };
-        drop(standard);
-        Ok((ProcessHandle(process), spawned.pid))
+        start_listed(Some(&self.0), exe, arguments, inherited)
     }
+}
+
+/// Starts `exe` with `arguments` in no job of its own, only those this
+/// process is in, inheriting exactly `inherited` and this process's
+/// standard handles, as [`GenerationJob::start`] does: the recording
+/// process, which must outlive the guardian (`docs/design/recording.md`,
+/// section 7.3).
+///
+/// # Errors
+///
+/// As [`GenerationJob::start`].
+pub fn start_outside_jobs(
+    exe: &Path,
+    arguments: &std::ffi::OsStr,
+    inherited: &[&OwnedHandle],
+) -> io::Result<(ProcessHandle, u32)> {
+    start_listed(None, exe, arguments, inherited)
+}
+
+/// [`GenerationJob::start`] in `job`, or in none of its own.
+fn start_listed(
+    job: Option<&OwnedHandle>,
+    exe: &Path,
+    arguments: &std::ffi::OsStr,
+    inherited: &[&OwnedHandle],
+) -> io::Result<(ProcessHandle, u32)> {
+    let standard = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(copy_standard);
+    let mut listed: Vec<HANDLE> = inherited.iter().map(|handle| raw(handle)).collect();
+    let mut given = [HANDLE::default(); 3];
+    for (slot, copy) in given.iter_mut().zip(&standard) {
+        if let Some(copy) = copy {
+            let handle = raw(copy);
+            if !listed.contains(&handle) {
+                listed.push(handle);
+            }
+            *slot = handle;
+        }
+    }
+    let command = crate::command_line(exe, arguments);
+    let spawned = spawn_listed(
+        &command,
+        job,
+        &listed,
+        Some(given),
+        PROCESS_CREATION_FLAGS(0),
+    )?;
+    // SAFETY: the process handle the creation returned, owned by
+    // nothing else.
+    let process = unsafe { OwnedHandle::from_raw_handle(spawned.process.0) };
+    drop(standard);
+    Ok((ProcessHandle(process), spawned.pid))
 }
 
 /// Where a job's list of ids starts, counted in `usize`s.
@@ -411,7 +482,9 @@ mod tests {
         let job = GenerationJob::create(None).expect("a job");
         let system = std::env::var_os("SystemRoot").expect("SystemRoot");
         let exe = Path::new(&system).join("System32").join("PING.EXE");
-        let (process, pid) = job.start(&exe, "-n 30 127.0.0.1", &[]).expect("started");
+        let (process, pid) = job
+            .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
+            .expect("started");
         assert!(matches!(job.holds(&process), InJob::Yes));
         let JobList::Read(pids) = job.processes() else {
             panic!("the list could not be read");
@@ -425,4 +498,28 @@ mod tests {
         let other = GenerationJob::create(None).expect("a second job");
         assert!(matches!(other.holds(&process), InJob::No));
     }
+}
+
+/// Takes a handle this process inherited, as its value, making it no
+/// longer inheritable.
+///
+/// # Safety
+///
+/// `value` must be a handle this process inherited and that nothing else
+/// owns, taken once.
+///
+/// # Errors
+///
+/// The value names no open handle.
+pub unsafe fn take_inherited(value: usize) -> io::Result<OwnedHandle> {
+    let handle = HANDLE(std::ptr::with_exposed_provenance_mut(value));
+    let mut flags = 0_u32;
+    // SAFETY: only reads the handle table, failing for a value that names
+    // no open handle.
+    unsafe { windows::Win32::Foundation::GetHandleInformation(handle, &raw mut flags) }
+        .map_err(win32_error)?;
+    // SAFETY: an open handle, which the caller promises nothing else owns.
+    let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
+    crate::set_inheritable(&[handle], false)?;
+    Ok(owned)
 }

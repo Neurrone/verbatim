@@ -134,7 +134,8 @@ pub fn load_video(bytes: &[u8]) -> Result<Video, VideoError> {
     {
         let place = index.saturating_add(1);
         let bad = |why: String| VideoError { place, why };
-        let line: VideoLine = serde_json::from_slice(text).map_err(|error| bad(error.to_string()))?;
+        let line: VideoLine =
+            serde_json::from_slice(text).map_err(|error| bad(error.to_string()))?;
         let started = matches!(lines.first(), Some(VideoLine::VideoStart { .. }));
         let ended = lines
             .iter()
@@ -195,14 +196,20 @@ mod tests {
     fn a_video_reads_back_with_its_start_and_a_torn_last_line() {
         let lines = vec![
             start(),
-            VideoLine::VideoLate { slot: 3, late: 90_000 },
+            VideoLine::VideoLate {
+                slot: 3,
+                late: 90_000,
+            },
             VideoLine::VideoEnd {
                 frames: 40,
                 how: VideoEnd::Closed,
             },
         ];
         let written = text(&lines);
-        assert!(written.starts_with("{\"video_start\":{\"at\":1000,"), "{written}");
+        assert!(
+            written.starts_with("{\"video_start\":{\"at\":1000,"),
+            "{written}"
+        );
         let video = load_video(written.as_bytes()).unwrap();
         assert_eq!(video.lines, lines);
         assert_eq!(video.start(), Some(1_000));

@@ -748,6 +748,7 @@ fn parent(settings: &Settings) {
             handed.interval_us,
             handed.bytes,
         )
+        .into()
     };
     let child = launch_with_ends(
         &ChildSpec {

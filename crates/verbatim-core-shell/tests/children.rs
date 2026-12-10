@@ -144,7 +144,12 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
 }
 
 fn launcher(folder: &Path) -> Launcher {
-    Launcher::beside(folder, OutpostOptions::default(), Vec::new())
+    Launcher::beside(
+        folder,
+        OutpostOptions::default(),
+        Vec::new(),
+        verbatim_process::recording::args::CoreRecording::Off,
+    )
 }
 
 /// Applies `effect`, and returns what it gave at once.

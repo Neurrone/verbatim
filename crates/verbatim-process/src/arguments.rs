@@ -8,7 +8,54 @@
 
 #![forbid(unsafe_code)]
 
+use std::ffi::{OsStr, OsString};
+use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+
 use verbatim_model::{OutpostId, Pid};
+
+/// `argument` quoted by Windows' command-line rules, the inverse of
+/// `CommandLineToArgvW` (`docs/design/recording.md`, section 3.10): one
+/// that is empty or holds a space, a tab, a newline or a quote is enclosed
+/// in quotes; a quote inside it is preceded by a backslash; backslashes
+/// before a quote, or before the closing quote, are doubled. Any other is
+/// given as it is.
+#[must_use]
+pub fn quote(argument: &OsStr) -> OsString {
+    /// `"`.
+    const QUOTE: u16 = 0x22;
+    /// `\`.
+    const BACKSLASH: u16 = 0x5C;
+    let wide: Vec<u16> = argument.encode_wide().collect();
+    let plain = !wide.is_empty()
+        && !wide.iter().any(|&unit| {
+            [u16::from(b' '), u16::from(b'\t'), u16::from(b'\n'), QUOTE].contains(&unit)
+        });
+    if plain {
+        return argument.to_owned();
+    }
+    let mut quoted = vec![QUOTE];
+    let mut backslashes = 0_usize;
+    for unit in wide {
+        if unit == BACKSLASH {
+            backslashes = backslashes.saturating_add(1);
+            continue;
+        }
+        let doubled = if unit == QUOTE {
+            backslashes.saturating_mul(2).saturating_add(1)
+        } else {
+            backslashes
+        };
+        quoted.extend(std::iter::repeat_n(BACKSLASH, doubled));
+        quoted.push(unit);
+        backslashes = 0;
+    }
+    quoted.extend(std::iter::repeat_n(
+        BACKSLASH,
+        backslashes.saturating_mul(2),
+    ));
+    quoted.push(QUOTE);
+    OsString::from_wide(&quoted)
+}
 
 /// How an outpost reads its application, fixed for its whole life. The
 /// supervisor passes it on each outpost's command line, from
@@ -212,102 +259,144 @@ impl ListenerArguments {
 /// starts with no program, so its line names none
 /// (`docs/design/protocol.md`, section 1, "Launch lines and environment").
 pub mod rewrite {
+    use std::ffi::{OsStr, OsString};
+
     use super::{IGNORE_PIDS_ARG, OutpostOptions, Pipes};
+    use crate::recording::args::ChildRecording;
     use verbatim_model::Pid;
 
     /// The flag of an outpost whose workers read by plain calls.
     const CLASSIC_UIA_ARG: &str = "--classic-uia";
 
     /// The focus listener's line: `--pipe-in <handle> --pipe-out <handle>`,
-    /// then `--ignore-pids <pids>` when any process is ignored.
+    /// then `--ignore-pids <pids>` when any process is ignored, then its
+    /// recording's arguments when it records.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct ListenerLine {
         /// The processes Verbatim ignores entirely, whose facts the
         /// listener drops.
         pub ignored: Vec<Pid>,
+        /// Whether it records, and where.
+        pub recording: ChildRecording,
     }
 
     /// An outpost's line: `--pipe-in <handle> --pipe-out <handle>`, then
-    /// `--classic-uia` when remote operations are off.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    /// `--classic-uia` when remote operations are off, then its
+    /// recording's arguments when it records.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct OutpostLine {
         /// How it reads its application.
         pub options: OutpostOptions,
+        /// Whether it records, and where.
+        pub recording: ChildRecording,
+    }
+
+    /// Why a reader's line was refused.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LineRefused(pub String);
+
+    impl std::fmt::Display for LineRefused {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(&self.0)
+        }
     }
 
     impl ListenerLine {
         /// The command line, given the child's pipe ends.
         #[must_use]
-        pub fn command_line(&self, pipes: Pipes) -> String {
+        pub fn command_line(&self, pipes: Pipes) -> OsString {
             let Pipes { pipe_in, pipe_out } = pipes;
-            let line = format!("--pipe-in {pipe_in} --pipe-out {pipe_out}");
-            if self.ignored.is_empty() {
-                return line;
+            let mut line = OsString::from(format!("--pipe-in {pipe_in} --pipe-out {pipe_out}"));
+            if !self.ignored.is_empty() {
+                let pids: Vec<String> = self.ignored.iter().map(|pid| pid.0.to_string()).collect();
+                line.push(format!(" {IGNORE_PIDS_ARG} {}", pids.join(",")));
             }
-            let pids: Vec<String> = self.ignored.iter().map(|pid| pid.0.to_string()).collect();
-            format!("{line} {IGNORE_PIDS_ARG} {}", pids.join(","))
+            line.push(self.recording.arguments());
+            line
         }
 
-        /// The line in `args`, the command line after the program's name;
-        /// `None` when a pipe is missing or an argument is not the
-        /// listener's.
-        #[must_use]
-        pub fn parse(args: &[String]) -> Option<(Pipes, Self)> {
-            let mut line = Self::default();
-            let pipes = parse(args, |argument, value| match argument {
+        /// The line in `args`, the command line after the program's name,
+        /// as `args_os` reads it.
+        ///
+        /// # Errors
+        ///
+        /// A pipe is missing, an argument is not the listener's, or its
+        /// recording's arguments are malformed.
+        pub fn parse(args: Vec<OsString>) -> Result<(Pipes, Self), LineRefused> {
+            let (recording, args) =
+                ChildRecording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
+            let mut line = Self {
+                recording,
+                ..Self::default()
+            };
+            let pipes = parse(&args, |argument, value| match argument {
                 IGNORE_PIDS_ARG => {
                     line.ignored = super::ignored(value?)?;
                     Some(true)
                 }
                 _ => None,
-            })?;
-            Some((pipes, line))
+            })
+            .ok_or_else(|| LineRefused("not a listener's command line".to_owned()))?;
+            Ok((pipes, line))
         }
     }
 
     impl OutpostLine {
         /// The command line, given the child's pipe ends.
         #[must_use]
-        pub fn command_line(&self, pipes: Pipes) -> String {
+        pub fn command_line(&self, pipes: Pipes) -> OsString {
             let Pipes { pipe_in, pipe_out } = pipes;
-            let classic = if self.options.remote_operations {
-                String::new()
-            } else {
-                format!(" {CLASSIC_UIA_ARG}")
-            };
-            format!("--pipe-in {pipe_in} --pipe-out {pipe_out}{classic}")
+            let mut line = OsString::from(format!("--pipe-in {pipe_in} --pipe-out {pipe_out}"));
+            if !self.options.remote_operations {
+                line.push(format!(" {CLASSIC_UIA_ARG}"));
+            }
+            line.push(self.recording.arguments());
+            line
         }
 
-        /// The line in `args`, the command line after the program's name;
-        /// `None` when a pipe is missing or an argument is not an
-        /// outpost's.
-        #[must_use]
-        pub fn parse(args: &[String]) -> Option<(Pipes, Self)> {
-            let mut line = Self::default();
-            let pipes = parse(args, |argument, _| match argument {
+        /// The line in `args`, the command line after the program's name,
+        /// as `args_os` reads it.
+        ///
+        /// # Errors
+        ///
+        /// A pipe is missing, an argument is not an outpost's, or its
+        /// recording's arguments are malformed.
+        pub fn parse(args: Vec<OsString>) -> Result<(Pipes, Self), LineRefused> {
+            let (recording, args) =
+                ChildRecording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
+            let mut line = Self {
+                recording,
+                ..Self::default()
+            };
+            let pipes = parse(&args, |argument, _| match argument {
                 CLASSIC_UIA_ARG => {
                     line.options.remote_operations = false;
                     Some(false)
                 }
                 _ => None,
-            })?;
-            Some((pipes, line))
+            })
+            .ok_or_else(|| LineRefused("not an outpost's command line".to_owned()))?;
+            Ok((pipes, line))
         }
     }
 
     /// The pipes in `args`, each other argument given to `other` with the
     /// one after it: `other` answers whether it took that value, or `None`
-    /// for an argument the line does not have, which refuses the line.
+    /// for an argument the line does not have, which refuses the line. An
+    /// argument that is not valid Unicode is none of a line's.
     fn parse(
-        args: &[String],
+        args: &[OsString],
         mut other: impl FnMut(&str, Option<&str>) -> Option<bool>,
     ) -> Option<Pipes> {
         let mut pipe_in = None;
         let mut pipe_out = None;
         let mut index = 0;
         while let Some(argument) = args.get(index) {
-            let value = args.get(index.saturating_add(1)).map(String::as_str);
-            let took = match argument.as_str() {
+            let value = args
+                .get(index.saturating_add(1))
+                .map(OsString::as_os_str)
+                .and_then(OsStr::to_str);
+            let took = match argument.to_str()? {
                 "--pipe-in" => {
                     pipe_in = Some(value?.parse().ok()?);
                     true
@@ -329,8 +418,12 @@ pub mod rewrite {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
+    use std::path::PathBuf;
+
     use super::rewrite::{ListenerLine, OutpostLine};
     use super::*;
+    use crate::recording::args::ChildRecording;
 
     const PIPES: Pipes = Pipes {
         pipe_in: 412,
@@ -431,12 +524,24 @@ mod tests {
             (
                 ListenerLine {
                     ignored: vec![Pid(30), Pid(31)],
+                    recording: ChildRecording::Off,
                 },
                 "--pipe-in 412 --pipe-out 416 --ignore-pids 30,31".to_owned(),
             ),
+            (
+                ListenerLine {
+                    ignored: Vec::new(),
+                    recording: ChildRecording::On {
+                        folder: PathBuf::from(r"C:\rec"),
+                        generation: NonZeroU32::MIN,
+                        peer: std::num::NonZeroU64::new(4).unwrap(),
+                    },
+                },
+                r"--pipe-in 412 --pipe-out 416 --recording-folder C:\rec --recording-generation 1 --recording-peer 4".to_owned(),
+            ),
         ] {
-            assert_eq!(line.command_line(PIPES), text);
-            assert_eq!(ListenerLine::parse(&split(&text)), Some((PIPES, line)));
+            assert_eq!(line.command_line(PIPES), OsString::from(&text));
+            assert_eq!(ListenerLine::parse(os_split(&text)), Ok((PIPES, line)));
         }
         for (line, text) in [
             (OutpostLine::default(), "--pipe-in 412 --pipe-out 416"),
@@ -445,12 +550,13 @@ mod tests {
                     options: OutpostOptions {
                         remote_operations: false,
                     },
+                    recording: ChildRecording::Off,
                 },
                 "--pipe-in 412 --pipe-out 416 --classic-uia",
             ),
         ] {
-            assert_eq!(line.command_line(PIPES), text);
-            assert_eq!(OutpostLine::parse(&split(text)), Some((PIPES, line)));
+            assert_eq!(line.command_line(PIPES), OsString::from(text));
+            assert_eq!(OutpostLine::parse(os_split(text)), Ok((PIPES, line)));
         }
         for refused in [
             "--pipe-in 412 --pipe-out 416 --classic-uia",
@@ -459,15 +565,77 @@ mod tests {
             "--pipe-in 412",
             "--pipe-in 412 --pipe-out",
         ] {
-            assert_eq!(ListenerLine::parse(&split(refused)), None, "{refused}");
+            assert!(ListenerLine::parse(os_split(refused)).is_err(), "{refused}");
         }
         for refused in [
             "--pipe-in 412 --pipe-out 416 --ignore-pids 30",
             "--pipe-in 412 --pipe-out 416 --target-pid 7",
             "--pipe-in 412 --pipe-out 416 --spare 7",
             "--pipe-out 416",
+            "--pipe-in 412 --pipe-out 416 --recording-folder x",
         ] {
-            assert_eq!(OutpostLine::parse(&split(refused)), None, "{refused}");
+            assert!(OutpostLine::parse(os_split(refused)).is_err(), "{refused}");
         }
+    }
+
+    /// `line` split as `args_os` gives it.
+    fn os_split(line: &str) -> Vec<OsString> {
+        line.split(' ').map(OsString::from).collect()
+    }
+
+    /// Each argument quoted by `quote` reaches a real child's `args_os`
+    /// whole: a space, a trailing backslash, a quote, backslashes before a
+    /// quote, and an empty one. (The test harness reads its arguments as
+    /// Unicode, so a name that is not is checked by the next test.)
+    #[test]
+    fn quoted_arguments_reach_a_real_child_whole() {
+        use std::os::windows::process::CommandExt as _;
+        if std::env::var_os(QUOTE_CHILD).is_some() {
+            let given: Vec<OsString> = std::env::args_os().skip(4).collect();
+            let expected: Vec<OsString> = expected_arguments();
+            assert_eq!(given, expected, "{expected:?}");
+            return;
+        }
+        let mut line = OsString::new();
+        for argument in expected_arguments() {
+            line.push(" ");
+            line.push(quote(&argument));
+        }
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "arguments::tests::quoted_arguments_reach_a_real_child_whole",
+                "--",
+            ])
+            .raw_arg(&line)
+            .env(QUOTE_CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{line:?}");
+    }
+
+    /// The variable that makes the test above its own child.
+    const QUOTE_CHILD: &str = "VERBATIM_QUOTE_CHILD";
+
+    fn expected_arguments() -> Vec<OsString> {
+        vec![
+            OsString::from(r"C:\my rec"),
+            OsString::from(r"C:\my rec\"),
+            OsString::from(r#"say "hi""#),
+            OsString::from(r#"a\\"b"#),
+            OsString::new(),
+            OsString::from("plain"),
+        ]
+    }
+
+    /// A name that is not valid Unicode keeps its code units through
+    /// `quote`, and a trailing backslash is doubled before the closing
+    /// quote.
+    #[test]
+    fn quote_keeps_code_units_and_doubles_a_closing_backslash() {
+        use std::os::windows::ffi::OsStringExt as _;
+        let name = OsString::from_wide(&[0x43, 0xD800, 0x20, 0x5C]);
+        let quoted: Vec<u16> = quote(&name).encode_wide().collect();
+        assert_eq!(quoted, [0x22, 0x43, 0xD800, 0x20, 0x5C, 0x5C, 0x22]);
     }
 }

@@ -1,6 +1,6 @@
 # verbatim-capture
 
-The separate recorder's capture: it reads, at each event, everything a world needs, and writes it as `verbatim-world`'s lines ([its guide](verbatim-world.md)). What is read is the design's snapshot policy ([Run recording](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#run-recording)). The library is for every process that captures. Its executable, `verbatim-recorder`, is the recording-only process that runs beside another screen reader, with no speech, no Core and no keyboard hook. It is Windows-only.
+The separate recorder's capture: it reads, at each event, everything a world needs, and writes it as `verbatim-world`'s lines ([its guide](verbatim-world.md)). What is read is the design's snapshot policy ([Run recording](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#run-recording)). The library is for every process that captures. Its executable, `verbatim-capture`, is the recording-only process that runs beside another screen reader, with no speech, no Core and no keyboard hook. It is Windows-only.
 
 [ADR 0008](../adr/0008-verification-without-recordings-of-nvda.md) drops recording NVDA (Dickson, 2026-12-09). Whether this crate is deleted or reused for Verbatim's recording of its own live runs is decided when that recording is built.
 
@@ -8,7 +8,7 @@ It makes raw calls of its own, never through `verbatim-uia` or `verbatim-ia2`, a
 
 ## The recorder
 
-`verbatim-recorder --output <file> --commit <commit>` records every application until its standard input ends. With `--nothing` it prints its ready line and reads nothing, for a run of NVDA alone. Once it records, it prints `{"ready":{"origin":<count>,"frequency":<hertz>}}`: a time in the world is the microseconds since that count of the high-resolution clock, which every process reads alike. Whatever drives the run then writes it a line of JSON for each marker:
+`verbatim-capture --output <file> --commit <commit>` records every application until its standard input ends. With `--nothing` it prints its ready line and reads nothing, for a run of NVDA alone. Once it records, it prints `{"ready":{"origin":<count>,"frequency":<hertz>}}`: a time in the world is the microseconds since that count of the high-resolution clock, which every process reads alike. Whatever drives the run then writes it a line of JSON for each marker:
 
 - The world's own `step` lines before it does what they say, `act` lines as the reader does what they say, and its `key`, `end`, `reader` and `speech` lines once that has happened. After the `end` of a step that holds a key it writes a `resumed` line as its read of what the step named begins. The recorder fills in an `act` line's `event` from the events written since the step began, so an act told after its target answered still has the answer, and gives its element the recorder's name for that runtime id, which a later element can have taken. A click is refused, since its target is not recorded. In NVDA's recording runs, NVDA's capture tells each of NVDA's own acts before NVDA does it, and a run fails when one could not be named (`crates/verbatim-e2e/nvda/verbatimCapture.py`).
 - `{"helper":<pid>}`, when the reader's in-process helper registered in a process. A process that has already exited has no line in the world.

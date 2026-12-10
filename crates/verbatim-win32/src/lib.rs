@@ -15,6 +15,8 @@
 //! - [`calls`]: the call gate an outpost's worker installs, which refuses
 //!   every counted call once the worker is abandoned and tests a window
 //!   message's window with the outpost's reader.
+//! - [`machine`]: the Windows a recording is made on.
+//! - [`segment`]: a recording's memory-mapped segment files.
 //! - [`threads`]: proofs of what a thread is: that work that may block is
 //!   allowed on it, or that it is in COM's multithreaded apartment.
 
@@ -44,8 +46,10 @@
 pub mod calls;
 pub mod held_locks;
 pub mod integrity;
+pub mod machine;
 pub mod process;
 pub mod provider;
+pub mod segment;
 pub mod system_windows;
 pub mod threads;
 pub mod window;
