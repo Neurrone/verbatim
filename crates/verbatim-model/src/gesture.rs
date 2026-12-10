@@ -45,6 +45,17 @@ impl GestureId {
         })
     }
 
+    /// The keyboard gesture of `parts`, in any order, normalized as
+    /// [`parse`](Self::parse) normalizes the identifier it names.
+    #[must_use]
+    pub fn keyboard(parts: impl IntoIterator<Item = KeyPart>) -> Self {
+        let mut parts: Vec<&str> = parts.into_iter().map(KeyPart::as_str).collect();
+        parts.sort_unstable();
+        Self {
+            normalized: format!("kb:{}", parts.join("+")),
+        }
+    }
+
     /// The input source prefix, such as `kb`.
     #[must_use]
     pub fn source(&self) -> &str {
@@ -66,6 +77,42 @@ impl GestureId {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.normalized
+    }
+}
+
+/// One key's part of a keyboard gesture's identifier, such as `control`
+/// or `v`: lower case, not empty, with no `+` or `:`, checked as each
+/// constant is made, so that [`GestureId::keyboard`] cannot fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyPart(&'static str);
+
+impl KeyPart {
+    /// The part named `name`.
+    ///
+    /// # Panics
+    ///
+    /// When `name` is empty or holds a capital, `+` or `:`, which in the
+    /// constants that make every part fails the build.
+    #[must_use]
+    pub const fn new(name: &'static str) -> Self {
+        let bytes = name.as_bytes();
+        assert!(!bytes.is_empty(), "a key part is not empty");
+        let mut at = 0;
+        while at < bytes.len() {
+            let byte = bytes[at];
+            assert!(
+                byte != b'+' && byte != b':' && !byte.is_ascii_uppercase(),
+                "a key part is lower case, with no + or :"
+            );
+            at += 1;
+        }
+        Self(name)
+    }
+
+    /// The part's name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        self.0
     }
 }
 

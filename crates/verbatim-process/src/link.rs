@@ -567,6 +567,17 @@ pub enum WriterState {
     Failed,
 }
 
+impl WriterState {
+    /// Whether the writer will write nothing more: closed, or failed.
+    #[must_use]
+    pub const fn ended(self) -> bool {
+        match self {
+            Self::Closed | Self::Failed => true,
+            Self::Idle | Self::InFlight | Self::Closing => false,
+        }
+    }
+}
+
 /// Why a frame was not written.
 #[derive(Debug)]
 pub enum Unsent {

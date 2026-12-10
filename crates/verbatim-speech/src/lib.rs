@@ -42,8 +42,8 @@ mod theme;
 mod trim;
 
 pub use driver::{
-    CancelToken, CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence, SynthDriver,
-    SynthError, SynthSink, SynthTiming,
+    Boundary, CancelToken, CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence,
+    SynthDriver, SynthError, SynthSink, SynthTiming,
 };
 pub use events::SpeechEvents;
 pub use host::{SettingsHost, SpeechSettingsStore};

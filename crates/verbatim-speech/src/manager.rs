@@ -65,8 +65,8 @@ use verbatim_model::{
 };
 
 use crate::driver::{
-    CancelToken, CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence, SynthDriver,
-    SynthError, SynthSink, SynthTiming,
+    Boundary, CancelToken, CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence,
+    SynthDriver, SynthError, SynthSink, SynthTiming,
 };
 use crate::events::SpeechEvents;
 use crate::host::{Description, Mirror, SpeechSettingsStore};
@@ -1522,13 +1522,13 @@ fn run_job(
             }
         }
         match mark {
-            Some(SpeechItem::Mark(mark)) => sink.index_reached(mark),
-            Some(SpeechItem::Pitch(offset)) => {
+            Some(Boundary::Mark(mark)) => sink.index_reached(mark),
+            Some(Boundary::Pitch(offset)) => {
                 if let Some(base) = base_pitch {
                     set_pitch(driver, base.saturating_add(offset));
                 }
             }
-            _ => {}
+            None => {}
         }
     }
     if let Some(base) = base_pitch {

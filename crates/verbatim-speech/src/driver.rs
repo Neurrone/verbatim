@@ -169,21 +169,21 @@ impl SpeechSequence {
     /// ended it, and the last piece by none. Items not split at stay in
     /// their pieces.
     #[must_use]
-    pub fn split(&self, at_marks: bool, at_pitch: bool) -> Vec<(Self, Option<SpeechItem>)> {
+    pub fn split(&self, at_marks: bool, at_pitch: bool) -> Vec<(Self, Option<Boundary>)> {
         let mut pieces = Vec::new();
         let mut items = Vec::new();
         for item in &self.items {
             match item {
-                SpeechItem::Mark(_) if at_marks => {
+                SpeechItem::Mark(mark) if at_marks => {
                     pieces.push((
                         self.with_items(std::mem::take(&mut items)),
-                        Some(item.clone()),
+                        Some(Boundary::Mark(*mark)),
                     ));
                 }
-                SpeechItem::Pitch(_) if at_pitch => {
+                SpeechItem::Pitch(offset) if at_pitch => {
                     pieces.push((
                         self.with_items(std::mem::take(&mut items)),
-                        Some(item.clone()),
+                        Some(Boundary::Pitch(*offset)),
                     ));
                 }
                 other @ (SpeechItem::Text(_)
@@ -204,6 +204,15 @@ impl SpeechSequence {
             items,
         }
     }
+}
+
+/// The item a piece of a split sequence ends at ([`SpeechSequence::split`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Boundary {
+    /// An index mark.
+    Mark(IndexMark),
+    /// A pitch change, as [`SpeechItem::Pitch`] holds it.
+    Pitch(i32),
 }
 
 /// Error from a synth driver.
@@ -429,7 +438,7 @@ mod tests {
                 SpeechItem::Mark(IndexMark(2)),
             ],
         };
-        let pieces: Vec<(String, Option<SpeechItem>)> = sequence
+        let pieces: Vec<(String, Option<Boundary>)> = sequence
             .split(true, false)
             .into_iter()
             .map(|(piece, mark)| (piece.text(), mark))
@@ -437,8 +446,8 @@ mod tests {
         assert_eq!(
             pieces,
             vec![
-                ("one".to_owned(), Some(SpeechItem::Mark(IndexMark(1)))),
-                ("two".to_owned(), Some(SpeechItem::Mark(IndexMark(2)))),
+                ("one".to_owned(), Some(Boundary::Mark(IndexMark(1)))),
+                ("two".to_owned(), Some(Boundary::Mark(IndexMark(2)))),
                 (String::new(), None),
             ]
         );

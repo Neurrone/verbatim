@@ -356,18 +356,24 @@ pub const fn resumes(
     at_press: SayAllAtPress,
     skim: SkimReading,
 ) -> Option<SayAllMode> {
-    match (skim, after, at_press) {
-        (SkimReading::On, AfterSayAll::Resumes(mode), SayAllAtPress::Running(read)) => {
-            if matches!(
-                (mode, read),
-                (SayAllMode::Caret, SayAllMode::Caret) | (SayAllMode::Review, SayAllMode::Review)
-            ) {
-                Some(mode)
-            } else {
-                None
+    let mode = match after {
+        AfterSayAll::Stays => return None,
+        AfterSayAll::Resumes(mode) => mode,
+    };
+    let read = match at_press {
+        SayAllAtPress::NotRunning => return None,
+        SayAllAtPress::Running(read) => read,
+    };
+    match skim {
+        SkimReading::Off => None,
+        SkimReading::On => {
+            match (mode, read) {
+                (SayAllMode::Caret, SayAllMode::Caret)
+                | (SayAllMode::Review, SayAllMode::Review) => Some(mode),
+                (SayAllMode::Caret, SayAllMode::Review)
+                | (SayAllMode::Review, SayAllMode::Caret) => None,
             }
         }
-        _ => None,
     }
 }
 
@@ -850,26 +856,36 @@ fn all(commands: &'static [&'static [Command]]) -> impl Iterator<Item = &'static
 /// `command`'s job at `at`, `None` when it does not apply there.
 fn bind(at: At<'_>, command: &'static Command, say_all: SayAllAtPress) -> Option<Found> {
     let press = Pressed { command, say_all };
-    let job = match (&command.scope, at) {
-        (Scope::Global(make), At::Global) | (Scope::Profiles(make), At::Profiles) => make(press),
-        (Scope::Focus(is, make), At::Focus(focus, composed)) if composed.has(*is) => {
-            let on = OnFocus {
-                focus: focus.clone(),
-                composed,
-            };
-            make(&on, press)?
-        }
-        (Scope::FocusOrAncestor(is, make), At::Focus(focus, composed)) if composed.has(*is) => {
-            let at = LineNode::Focus(focus.clone());
-            make(&OnLine { at, composed }, press)?
-        }
-        (Scope::FocusOrAncestor(is, make), At::Ancestor(ancestor, composed))
-            if composed.has(*is) =>
-        {
-            let at = LineNode::Ancestor(ancestor.clone());
-            make(&OnLine { at, composed }, press)?
-        }
-        _ => return None,
+    let job = match &command.scope {
+        Scope::Global(make) => match at {
+            At::Global => make(press),
+            At::Focus(..) | At::Ancestor(..) | At::Profiles => return None,
+        },
+        Scope::Profiles(make) => match at {
+            At::Profiles => make(press),
+            At::Focus(..) | At::Ancestor(..) | At::Global => return None,
+        },
+        Scope::Focus(is, make) => match at {
+            At::Focus(focus, composed) if composed.has(*is) => {
+                let on = OnFocus {
+                    focus: focus.clone(),
+                    composed,
+                };
+                make(&on, press)?
+            }
+            At::Focus(..) | At::Ancestor(..) | At::Profiles | At::Global => return None,
+        },
+        Scope::FocusOrAncestor(is, make) => match at {
+            At::Focus(focus, composed) if composed.has(*is) => {
+                let at = LineNode::Focus(focus.clone());
+                make(&OnLine { at, composed }, press)?
+            }
+            At::Ancestor(ancestor, composed) if composed.has(*is) => {
+                let at = LineNode::Ancestor(ancestor.clone());
+                make(&OnLine { at, composed }, press)?
+            }
+            At::Focus(..) | At::Ancestor(..) | At::Profiles | At::Global => return None,
+        },
     };
     Some(Found::Command(command.flags, job))
 }
@@ -878,25 +894,38 @@ impl At<'_> {
     /// Whether the control or table here holds `command`, as NVDA's object
     /// has the script, whether or not it propagates.
     const fn holds(self, command: &Command) -> bool {
-        match (&command.scope, self) {
-            (Scope::Global(_), Self::Global) | (Scope::Profiles(_), Self::Profiles) => true,
-            (
-                Scope::Focus(is, _) | Scope::FocusOrAncestor(is, _),
-                Self::Focus(_, composed) | Self::Ancestor(_, composed),
-            ) => composed.has(*is),
-            _ => false,
+        match &command.scope {
+            Scope::Global(_) => match self {
+                Self::Global => true,
+                Self::Focus(..) | Self::Ancestor(..) | Self::Profiles => false,
+            },
+            Scope::Profiles(_) => match self {
+                Self::Profiles => true,
+                Self::Focus(..) | Self::Ancestor(..) | Self::Global => false,
+            },
+            Scope::Focus(is, _) | Scope::FocusOrAncestor(is, _) => match self {
+                Self::Focus(_, composed) | Self::Ancestor(_, composed) => composed.has(*is),
+                Self::Profiles | Self::Global => false,
+            },
         }
     }
 
     /// Whether a user's map entry for `layer` applies here, as NVDA's entry
     /// applies to an object that is an instance of its class.
     const fn is(self, layer: Layer) -> bool {
-        match (self, layer) {
-            (Self::Focus(_, composed) | Self::Ancestor(_, composed), Layer::Behaviour(is)) => {
-                composed.has(is)
-            }
-            (Self::Profiles, Layer::Profiles) | (Self::Global, Layer::Global) => true,
-            _ => false,
+        match layer {
+            Layer::Behaviour(is) => match self {
+                Self::Focus(_, composed) | Self::Ancestor(_, composed) => composed.has(is),
+                Self::Profiles | Self::Global => false,
+            },
+            Layer::Profiles => match self {
+                Self::Profiles => true,
+                Self::Focus(..) | Self::Ancestor(..) | Self::Global => false,
+            },
+            Layer::Global => match self {
+                Self::Global => true,
+                Self::Focus(..) | Self::Ancestor(..) | Self::Profiles => false,
+            },
         }
     }
 }

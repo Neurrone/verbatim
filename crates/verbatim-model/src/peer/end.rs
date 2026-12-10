@@ -95,6 +95,41 @@ pub enum ChildEnd {
 }
 
 impl ChildEnd {
+    /// Whether the end shows a defect, Verbatim's own or a native crash:
+    /// one that ended deliberately on a broken rule or a panic, or with a
+    /// code no deliberate end has.
+    #[must_use]
+    pub const fn is_defect(self) -> bool {
+        match self {
+            Self::Deliberate(end) => match end {
+                ReaderEnd::Malformed | ReaderEnd::Defect | ReaderEnd::Panicked => true,
+                ReaderEnd::PipeClosed
+                | ReaderEnd::PipeBroke
+                | ReaderEnd::StartFailed
+                | ReaderEnd::ProgramGone => false,
+            },
+            Self::Crashed(_) | Self::Unknown(_) => true,
+            Self::EndedByCore | Self::Unread => false,
+        }
+    }
+
+    /// Whether the child ended because the program it served had gone.
+    #[must_use]
+    pub const fn program_gone(self) -> bool {
+        match self {
+            Self::Deliberate(end) => match end {
+                ReaderEnd::ProgramGone => true,
+                ReaderEnd::PipeClosed
+                | ReaderEnd::PipeBroke
+                | ReaderEnd::Malformed
+                | ReaderEnd::StartFailed
+                | ReaderEnd::Panicked
+                | ReaderEnd::Defect => false,
+            },
+            Self::EndedByCore | Self::Crashed(_) | Self::Unknown(_) | Self::Unread => false,
+        }
+    }
+
     /// The end an exit code says.
     #[must_use]
     pub const fn parse(code: u32) -> Self {

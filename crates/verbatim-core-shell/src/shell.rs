@@ -46,7 +46,7 @@ use verbatim_process::child::end_without_detach;
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::link::{
     Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingTaker, RootPort, SleepTimer,
-    Slept, Unsent, Woke, WriterState, decode, encode,
+    Slept, Unsent, Woke, decode, encode,
 };
 use verbatim_process::overlapped::Completion;
 use verbatim_process::port_queue::port_queue;
@@ -209,16 +209,15 @@ enum Writer {
 
 impl Settles for Writer {
     fn close(&mut self) {
-        if let Self::Pipe(writer) = self {
-            writer.close();
+        match self {
+            Self::Pipe(writer) => writer.close(),
+            Self::Broken => {}
         }
     }
 
     fn settled(&self) -> bool {
         match self {
-            Self::Pipe(writer) => {
-                matches!(writer.state(), WriterState::Closed | WriterState::Failed)
-            }
+            Self::Pipe(writer) => writer.state().ended(),
             Self::Broken => true,
         }
     }

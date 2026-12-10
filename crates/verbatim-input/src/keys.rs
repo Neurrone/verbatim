@@ -6,11 +6,13 @@
 //! injection parses the same names. All names are lowercase, matching
 //! gesture-identifier normalization.
 
+use verbatim_model::KeyPart;
+
 /// The gesture-identifier name of the Verbatim modifier, NVDA's `nvda`. It
 /// names no single virtual key: which physical keys act as the modifier is a
 /// configuration choice (caps lock, insert, numpad insert), so this name
 /// stands in for whichever one is held.
-pub const VERBATIM_MODIFIER_NAME: &str = "verbatim";
+pub const VERBATIM_MODIFIER_NAME: KeyPart = KeyPart::new("verbatim");
 
 /// A named key: virtual-key code plus how the extended-key flag must match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,71 +38,71 @@ pub struct KeyName {
 /// (`numpadminus`, `numpadplus`, `numpaddivide`, `numpadmultiply`) and
 /// `period` are ordinary single-vk keys with no twin, following the same
 /// `None` convention as `escape` or `tab` above.
-const NAMED_KEYS: &[(&str, u16, Option<bool>)] = &[
-    ("break", 0x03, None),
-    ("backspace", 0x08, None),
-    ("tab", 0x09, None),
-    ("enter", 0x0D, Some(false)),
-    ("numpadenter", 0x0D, Some(true)),
-    ("shift", 0x10, None),
-    ("control", 0x11, None),
-    ("alt", 0x12, None),
-    ("pause", 0x13, None),
-    ("capslock", 0x14, None),
-    ("escape", 0x1B, None),
-    ("space", 0x20, None),
-    ("pageup", 0x21, Some(true)),
-    ("numpad9", 0x21, Some(false)),
-    ("pagedown", 0x22, Some(true)),
-    ("numpad3", 0x22, Some(false)),
-    ("end", 0x23, Some(true)),
-    ("numpad1", 0x23, Some(false)),
-    ("home", 0x24, Some(true)),
-    ("numpad7", 0x24, Some(false)),
-    ("leftarrow", 0x25, Some(true)),
-    ("numpad4", 0x25, Some(false)),
-    ("uparrow", 0x26, Some(true)),
-    ("numpad8", 0x26, Some(false)),
-    ("rightarrow", 0x27, Some(true)),
-    ("numpad6", 0x27, Some(false)),
-    ("downarrow", 0x28, Some(true)),
-    ("numpad2", 0x28, Some(false)),
-    ("numpad5", 0x0C, None),
-    ("printscreen", 0x2C, None),
-    ("insert", 0x2D, Some(true)),
-    ("numpadinsert", 0x2D, Some(false)),
-    ("numpad0", 0x2D, Some(false)),
-    ("delete", 0x2E, Some(true)),
-    ("numpaddelete", 0x2E, Some(false)),
-    ("leftwindows", 0x5B, None),
-    ("rightwindows", 0x5C, None),
-    ("applications", 0x5D, None),
-    ("numpadmultiply", 0x6A, None),
-    ("numpadplus", 0x6B, None),
-    ("numpadminus", 0x6D, None),
-    ("numpaddivide", 0x6F, None),
-    ("period", 0xBE, None),
-    ("f1", 0x70, None),
-    ("f2", 0x71, None),
-    ("f3", 0x72, None),
-    ("f4", 0x73, None),
-    ("f5", 0x74, None),
-    ("f6", 0x75, None),
-    ("f7", 0x76, None),
-    ("f8", 0x77, None),
-    ("f9", 0x78, None),
-    ("f10", 0x79, None),
-    ("f11", 0x7A, None),
-    ("f12", 0x7B, None),
-    ("numlock", 0x90, None),
-    ("scrolllock", 0x91, None),
-    ("leftshift", 0xA0, None),
-    ("rightshift", 0xA1, None),
-    ("leftcontrol", 0xA2, None),
-    ("rightcontrol", 0xA3, None),
-    ("leftalt", 0xA4, None),
-    ("rightalt", 0xA5, None),
-    ("plus", 0xBB, None),
+const NAMED_KEYS: &[(KeyPart, u16, Option<bool>)] = &[
+    (KeyPart::new("break"), 0x03, None),
+    (KeyPart::new("backspace"), 0x08, None),
+    (KeyPart::new("tab"), 0x09, None),
+    (KeyPart::new("enter"), 0x0D, Some(false)),
+    (KeyPart::new("numpadenter"), 0x0D, Some(true)),
+    (KeyPart::new("shift"), 0x10, None),
+    (KeyPart::new("control"), 0x11, None),
+    (KeyPart::new("alt"), 0x12, None),
+    (KeyPart::new("pause"), 0x13, None),
+    (KeyPart::new("capslock"), 0x14, None),
+    (KeyPart::new("escape"), 0x1B, None),
+    (KeyPart::new("space"), 0x20, None),
+    (KeyPart::new("pageup"), 0x21, Some(true)),
+    (KeyPart::new("numpad9"), 0x21, Some(false)),
+    (KeyPart::new("pagedown"), 0x22, Some(true)),
+    (KeyPart::new("numpad3"), 0x22, Some(false)),
+    (KeyPart::new("end"), 0x23, Some(true)),
+    (KeyPart::new("numpad1"), 0x23, Some(false)),
+    (KeyPart::new("home"), 0x24, Some(true)),
+    (KeyPart::new("numpad7"), 0x24, Some(false)),
+    (KeyPart::new("leftarrow"), 0x25, Some(true)),
+    (KeyPart::new("numpad4"), 0x25, Some(false)),
+    (KeyPart::new("uparrow"), 0x26, Some(true)),
+    (KeyPart::new("numpad8"), 0x26, Some(false)),
+    (KeyPart::new("rightarrow"), 0x27, Some(true)),
+    (KeyPart::new("numpad6"), 0x27, Some(false)),
+    (KeyPart::new("downarrow"), 0x28, Some(true)),
+    (KeyPart::new("numpad2"), 0x28, Some(false)),
+    (KeyPart::new("numpad5"), 0x0C, None),
+    (KeyPart::new("printscreen"), 0x2C, None),
+    (KeyPart::new("insert"), 0x2D, Some(true)),
+    (KeyPart::new("numpadinsert"), 0x2D, Some(false)),
+    (KeyPart::new("numpad0"), 0x2D, Some(false)),
+    (KeyPart::new("delete"), 0x2E, Some(true)),
+    (KeyPart::new("numpaddelete"), 0x2E, Some(false)),
+    (KeyPart::new("leftwindows"), 0x5B, None),
+    (KeyPart::new("rightwindows"), 0x5C, None),
+    (KeyPart::new("applications"), 0x5D, None),
+    (KeyPart::new("numpadmultiply"), 0x6A, None),
+    (KeyPart::new("numpadplus"), 0x6B, None),
+    (KeyPart::new("numpadminus"), 0x6D, None),
+    (KeyPart::new("numpaddivide"), 0x6F, None),
+    (KeyPart::new("period"), 0xBE, None),
+    (KeyPart::new("f1"), 0x70, None),
+    (KeyPart::new("f2"), 0x71, None),
+    (KeyPart::new("f3"), 0x72, None),
+    (KeyPart::new("f4"), 0x73, None),
+    (KeyPart::new("f5"), 0x74, None),
+    (KeyPart::new("f6"), 0x75, None),
+    (KeyPart::new("f7"), 0x76, None),
+    (KeyPart::new("f8"), 0x77, None),
+    (KeyPart::new("f9"), 0x78, None),
+    (KeyPart::new("f10"), 0x79, None),
+    (KeyPart::new("f11"), 0x7A, None),
+    (KeyPart::new("f12"), 0x7B, None),
+    (KeyPart::new("numlock"), 0x90, None),
+    (KeyPart::new("scrolllock"), 0x91, None),
+    (KeyPart::new("leftshift"), 0xA0, None),
+    (KeyPart::new("rightshift"), 0xA1, None),
+    (KeyPart::new("leftcontrol"), 0xA2, None),
+    (KeyPart::new("rightcontrol"), 0xA3, None),
+    (KeyPart::new("leftalt"), 0xA4, None),
+    (KeyPart::new("rightalt"), 0xA5, None),
+    (KeyPart::new("plus"), 0xBB, None),
 ];
 
 /// Resolves a lowercase key name to its virtual key.
@@ -127,19 +129,54 @@ pub fn vk_from_name(name: &str) -> Option<KeyName> {
     }
     NAMED_KEYS
         .iter()
-        .find(|(key_name, _, _)| *key_name == name)
+        .find(|(key_name, _, _)| key_name.as_str() == name)
         .map(|&(_, vk, extended)| KeyName { vk, extended })
 }
 
 /// Names a virtual key with its extended flag, the reverse of
 /// [`vk_from_name`]. Returns `None` for keys outside the vocabulary.
 #[must_use]
-pub fn name_from_vk(vk: u16, extended: bool) -> Option<&'static str> {
-    const LETTERS: [&str; 26] = [
-        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r",
-        "s", "t", "u", "v", "w", "x", "y", "z",
+pub fn name_from_vk(vk: u16, extended: bool) -> Option<KeyPart> {
+    const LETTERS: [KeyPart; 26] = [
+        KeyPart::new("a"),
+        KeyPart::new("b"),
+        KeyPart::new("c"),
+        KeyPart::new("d"),
+        KeyPart::new("e"),
+        KeyPart::new("f"),
+        KeyPart::new("g"),
+        KeyPart::new("h"),
+        KeyPart::new("i"),
+        KeyPart::new("j"),
+        KeyPart::new("k"),
+        KeyPart::new("l"),
+        KeyPart::new("m"),
+        KeyPart::new("n"),
+        KeyPart::new("o"),
+        KeyPart::new("p"),
+        KeyPart::new("q"),
+        KeyPart::new("r"),
+        KeyPart::new("s"),
+        KeyPart::new("t"),
+        KeyPart::new("u"),
+        KeyPart::new("v"),
+        KeyPart::new("w"),
+        KeyPart::new("x"),
+        KeyPart::new("y"),
+        KeyPart::new("z"),
     ];
-    const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    const DIGITS: [KeyPart; 10] = [
+        KeyPart::new("0"),
+        KeyPart::new("1"),
+        KeyPart::new("2"),
+        KeyPart::new("3"),
+        KeyPart::new("4"),
+        KeyPart::new("5"),
+        KeyPart::new("6"),
+        KeyPart::new("7"),
+        KeyPart::new("8"),
+        KeyPart::new("9"),
+    ];
     if let Some(&(name, _, _)) = NAMED_KEYS.iter().find(|&&(_, key_vk, key_extended)| {
         key_vk == vk && key_extended.unwrap_or(extended) == extended
     }) {
@@ -153,7 +190,7 @@ pub fn name_from_vk(vk: u16, extended: bool) -> Option<&'static str> {
 }
 
 /// The name `vk` takes in `names`, the run of names that starts at `first`.
-fn offset_into(names: &[&'static str], vk: u16, first: u16) -> Option<&'static str> {
+fn offset_into(names: &[KeyPart], vk: u16, first: u16) -> Option<KeyPart> {
     let index = vk.checked_sub(first)?;
     names.get(usize::from(index)).copied()
 }
@@ -178,8 +215,8 @@ mod tests {
                 extended: None
             })
         );
-        assert_eq!(name_from_vk(0x56, false), Some("v"));
-        assert_eq!(name_from_vk(0x37, false), Some("7"));
+        assert_eq!(name_from_vk(0x56, false).map(KeyPart::as_str), Some("v"));
+        assert_eq!(name_from_vk(0x37, false).map(KeyPart::as_str), Some("7"));
     }
 
     #[test]
@@ -198,15 +235,22 @@ mod tests {
                 extended: Some(false)
             })
         );
-        assert_eq!(name_from_vk(0x2D, true), Some("insert"));
-        assert_eq!(name_from_vk(0x2D, false), Some("numpadinsert"));
+        assert_eq!(
+            name_from_vk(0x2D, true).map(KeyPart::as_str),
+            Some("insert")
+        );
+        assert_eq!(
+            name_from_vk(0x2D, false).map(KeyPart::as_str),
+            Some("numpadinsert")
+        );
     }
 
     #[test]
     fn every_named_key_round_trips() {
         // Every named key is named back as itself, except numpad 0, which
         // is the same key as numpad Insert and is named that way.
-        for &(name, vk, extended) in NAMED_KEYS {
+        for &(part, vk, extended) in NAMED_KEYS {
+            let name = part.as_str();
             assert_eq!(vk_from_name(name), Some(KeyName { vk, extended }));
             let expected = if name == "numpad0" {
                 "numpadinsert"
@@ -214,7 +258,7 @@ mod tests {
                 name
             };
             assert_eq!(
-                name_from_vk(vk, extended.unwrap_or(false)),
+                name_from_vk(vk, extended.unwrap_or(false)).map(KeyPart::as_str),
                 Some(expected),
                 "{name}"
             );
@@ -268,7 +312,10 @@ mod tests {
                 extended: None
             })
         );
-        assert_eq!(name_from_vk(0x0C, false), Some("numpad5"));
+        assert_eq!(
+            name_from_vk(0x0C, false).map(KeyPart::as_str),
+            Some("numpad5")
+        );
     }
 
     #[test]
@@ -312,7 +359,10 @@ mod tests {
                 extended: None
             })
         );
-        assert_eq!(name_from_vk(0xBE, false), Some("period"));
+        assert_eq!(
+            name_from_vk(0xBE, false).map(KeyPart::as_str),
+            Some("period")
+        );
     }
 
     #[test]

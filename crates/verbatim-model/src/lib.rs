@@ -64,7 +64,7 @@ pub use event::{
     Input, LockKey, NormalizedEvent, NotificationKind, NotificationProcessing, Observed, Percent,
     Pid, PropertyChange, QueryKind, ReviewCommand, Script, ToastId, WindowFacts, WindowHandle,
 };
-pub use gesture::{GestureId, GestureParseError};
+pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;
 pub use limits::{FOCUS_READ_DEADLINE, HANDLING_DEADLINE, UIA_TRANSACTION_TIMEOUT};
 pub use settings::{

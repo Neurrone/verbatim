@@ -2508,11 +2508,13 @@ impl Shared {
         if let (Peer::Outpost(run), Some(end)) = (peer, end) {
             self.effects.push(Effect::OutpostEnded(run, end));
         }
-        match (peer, end) {
-            (Peer::Outpost(run), Some(ChildEnd::Deliberate(ReaderEnd::ProgramGone))) => {
+        match peer {
+            Peer::Outpost(run) if end.is_some_and(ChildEnd::program_gone) => {
                 self.queue(peers::Job(Became::Gone(run)).into());
             }
-            _ => self.exited_at(peer, ended),
+            Peer::Outpost(_) | Peer::Listener | Peer::UnassignedOutpost => {
+                self.exited_at(peer, ended);
+            }
         }
     }
 

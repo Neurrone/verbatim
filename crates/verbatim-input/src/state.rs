@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
-use verbatim_model::{CaretKey, FocusTextKind, GestureId, TraceId, VerbatimKeys};
+use verbatim_model::{CaretKey, FocusTextKind, GestureId, KeyPart, TraceId, VerbatimKeys};
 
 use crate::keys;
 use crate::map::GestureMap;
@@ -478,7 +478,7 @@ enum KeyRole {
     /// `verbatim` in a chord, and Verbatim owns its transitions.
     Modifier,
     /// An ordinary key Verbatim can name, and so can place in a chord.
-    Named(&'static str),
+    Named(KeyPart),
     /// A key Verbatim has no name for. It can take no part in a gesture, so
     /// it is the application's business alone.
     Unnamed,
@@ -770,13 +770,13 @@ impl DecisionMachine {
     /// together. Only modifiers whose press reached the application, or
     /// is deferred to, count.
     fn modifiers_may_act_alone(&self) -> bool {
-        let reached = |name: &str| {
+        let reached = |name: KeyPart| {
             self.held_modifiers.iter().any(|key| {
                 generic_modifier_name(key.0) == Some(name)
                     && self.keys_down.get(key).is_some_and(|down| down.reached)
             })
         };
-        reached("alt") || reached("leftwindows") || (reached("control") && reached("shift"))
+        reached(ALT) || reached(WINDOWS) || (reached(CONTROL) && reached(SHIFT))
     }
 
     /// Whether either Alt key is down, as the transitions the machine
@@ -785,7 +785,7 @@ impl DecisionMachine {
     pub fn alt_down(&self) -> bool {
         self.held_modifiers
             .iter()
-            .any(|key| generic_modifier_name(key.0) == Some("alt"))
+            .any(|key| generic_modifier_name(key.0) == Some(ALT))
     }
 
     /// Notes that the key Core passed on with place `place` reached the
@@ -1007,14 +1007,9 @@ impl DecisionMachine {
         }
 
         let gesture = self.build_gesture(key, main_name);
-        if let Some(gesture) = &gesture
-            && self.map.contains(gesture)
-        {
-            let repeat = self.count_press(gesture, now);
-            return Pressed::Emit(RaisedGesture {
-                gesture: gesture.clone(),
-                repeat,
-            });
+        if self.map.contains(&gesture) {
+            let repeat = self.count_press(&gesture, now);
+            return Pressed::Emit(RaisedGesture { gesture, repeat });
         }
 
         // Nothing bound. A key other than a modifier ends the multi-press
@@ -1043,9 +1038,7 @@ impl DecisionMachine {
         if hands_to_os && self.config.keys.share_modifier {
             return Pressed::Shared;
         }
-        if let Some(gesture) = gesture
-            && (self.map.observes(&gesture) || self.map.holds_only(&gesture))
-        {
+        if self.map.observes(&gesture) || self.map.holds_only(&gesture) {
             return Pressed::Observed(gesture);
         }
         Pressed::Pass
@@ -1099,10 +1092,10 @@ impl DecisionMachine {
 
     /// Builds the normalized gesture identifier for the key going down, from
     /// the held modifiers (generalized to their generic names) plus the main
-    /// key name. Returns `None` only if the identifier fails to parse, which
-    /// the well-formed names here never do.
-    fn build_gesture(&self, current_key: KeyCode, main_name: &str) -> Option<GestureId> {
-        let mut parts: Vec<&str> = Vec::with_capacity(self.held_modifiers.len().saturating_add(1));
+    /// key name.
+    fn build_gesture(&self, current_key: KeyCode, main: KeyPart) -> GestureId {
+        let mut parts: Vec<KeyPart> =
+            Vec::with_capacity(self.held_modifiers.len().saturating_add(1));
         for &(vk, extended) in &self.held_modifiers {
             // The key going down is the main key, not one of its own
             // modifiers, even when it is a modifier held across an auto-repeat.
@@ -1115,10 +1108,10 @@ impl DecisionMachine {
                 parts.push(name);
             }
         }
-        parts.push(main_name);
-        // `GestureId::parse` lowercases and sorts the parts, so order here is
-        // irrelevant and chords normalize regardless of press order.
-        GestureId::parse(&format!("kb:{}", parts.join("+"))).ok()
+        parts.push(main);
+        // `GestureId::keyboard` sorts the parts, so order here is irrelevant
+        // and chords normalize regardless of press order.
+        GestureId::keyboard(parts)
     }
 }
 
@@ -1152,15 +1145,21 @@ fn may_edit(vk: u16) -> bool {
 /// Maps a left/right modifier variant to its generic name, or `None` if the
 /// key is not a normal modifier. Windows keys generalize to `leftwindows`,
 /// matching the key-name table.
-fn generic_modifier_name(vk: u16) -> Option<&'static str> {
+fn generic_modifier_name(vk: u16) -> Option<KeyPart> {
     match vk {
-        0x11 | 0xA2 | 0xA3 => Some("control"),
-        0x10 | 0xA0 | 0xA1 => Some("shift"),
-        0x12 | 0xA4 | 0xA5 => Some("alt"),
-        0x5B | 0x5C => Some("leftwindows"),
+        0x11 | 0xA2 | 0xA3 => Some(CONTROL),
+        0x10 | 0xA0 | 0xA1 => Some(SHIFT),
+        0x12 | 0xA4 | 0xA5 => Some(ALT),
+        0x5B | 0x5C => Some(WINDOWS),
         _ => None,
     }
 }
+
+/// The generic modifiers' names.
+const CONTROL: KeyPart = KeyPart::new("control");
+const SHIFT: KeyPart = KeyPart::new("shift");
+const ALT: KeyPart = KeyPart::new("alt");
+const WINDOWS: KeyPart = KeyPart::new("leftwindows");
 
 /// How long before `now` the time `then` was, both in microseconds on the
 /// run's shared clock: none when `then` is not earlier.

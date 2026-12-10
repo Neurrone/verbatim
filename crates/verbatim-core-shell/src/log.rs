@@ -7,7 +7,7 @@
 use verbatim_core_rewrite::{Decision, Traced};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::PeerGeneration;
-use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_model::peer::end::ChildEnd;
 
 /// How loud a decision is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,12 +81,7 @@ pub fn decision(traced: Traced, decision: &Decision) {
 /// leaves no line in its own log.
 #[must_use]
 pub const fn end_is_defect(end: ChildEnd) -> bool {
-    matches!(
-        end,
-        ChildEnd::Deliberate(ReaderEnd::Malformed | ReaderEnd::Defect | ReaderEnd::Panicked)
-            | ChildEnd::Crashed(_)
-            | ChildEnd::Unknown(_)
-    )
+    end.is_defect()
 }
 
 /// Writes a child's end on the defect target when it is a defect; the
