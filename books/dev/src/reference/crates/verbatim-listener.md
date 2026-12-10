@@ -224,7 +224,7 @@ threads.
   taskbar's included, the listener sends `Foreground` (window, its root
   owner by `GetAncestor` with `GA_ROOTOWNER`, the process holding
   attention, the window's serving process
-  (`verbatim_win32::provider::serving_process`, the console host for a
+  (`verbatim_win32::provider::serving`, the console host for a
   console window) as an `Option<Pid>`, `None` when none can be read
   (Claude, 2026-11-27), when the callback observed the event, the
   event's thread, whether a console host window, that process's

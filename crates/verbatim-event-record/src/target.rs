@@ -3,7 +3,7 @@
 use std::os::windows::io::{FromRawHandle as _, OwnedHandle, RawHandle};
 
 use serde_json::{Value, json};
-use verbatim_win32::provider::{is_top_level_window, serving_process};
+use verbatim_win32::provider::{is_top_level_window, serving};
 use verbatim_win32::window::{
     related, top_level_of, top_level_windows, window_class_name, window_is_visible, window_text,
 };
@@ -40,7 +40,7 @@ pub(crate) enum Target {
     Window {
         /// The window.
         hwnd: isize,
-        /// `serving_process` of the window.
+        /// `serving` process of the window.
         pid: u32,
     },
 }
@@ -90,7 +90,8 @@ pub(crate) fn resolve(selector: &Selector) -> Result<Target, String> {
                     window_field(*hwnd)
                 ));
             }
-            let pid = serving_process(&SystemReads, *hwnd, None)
+            let pid = serving(&SystemReads, *hwnd, None)
+                .old_process()
                 .map(|pid| pid.0)
                 .ok_or_else(|| {
                     format!(
@@ -202,7 +203,9 @@ fn root_facts(window: isize) -> RootFacts {
         root,
         owners,
         class: window_class_name(root),
-        process: serving_process(&SystemReads, root, None).map(|pid| pid.0),
+        process: serving(&SystemReads, root, None)
+            .old_process()
+            .map(|pid| pid.0),
     }
 }
 

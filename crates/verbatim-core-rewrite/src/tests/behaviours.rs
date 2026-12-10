@@ -254,7 +254,7 @@ fn window(class: &str) -> Box<WindowFacts> {
     facts.window = Facet {
         handle: WindowHandle(9),
         class: Class::of(class),
-        process: Some(Pid(40)),
+        process: verbatim_model::peer::window::ServingProcess::Process(Pid(40)),
         thread: 41,
     };
     facts

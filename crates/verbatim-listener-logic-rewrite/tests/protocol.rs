@@ -119,7 +119,7 @@ fn front_of(window: WindowHandle) -> Front {
         foreground: Some(Foreground {
             handle: window,
             class: Class::of("Window"),
-            process: Some(PROCESS),
+            process: verbatim_model::peer::window::ServingProcess::Process(PROCESS),
             root_owner: Some(window),
         }),
         active: Some(window),
@@ -529,7 +529,7 @@ fn facts(
     let facet = |handle: WindowHandle, process| Facet {
         handle,
         class: Class::of("Window"),
-        process: Some(process),
+        process: verbatim_model::peer::window::ServingProcess::Process(process),
         thread: 8124,
     };
     let [to_front, owner_to_front, to_active] = stands;

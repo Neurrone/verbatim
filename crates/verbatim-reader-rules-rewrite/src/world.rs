@@ -1,6 +1,7 @@
 //! The platform over the world server: every call answered from a recorded
 //! world, as Windows answers the ones it stands for.
 
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::request::ProviderAnswer;
 
 use std::cell::{Cell, RefCell};
@@ -629,10 +630,10 @@ impl crate::platform::Windows for WorldPlatform {
             .ok()?;
         Some(WindowFacts {
             class: facts.class,
-            process: Some(Pid(facts.pid)),
+            process: ServingProcess::Process(Pid(facts.pid)),
             // A recorded window's process is its owner's, as
             // `GetWindowThreadProcessId` answers.
-            program: Some(Pid(facts.pid)),
+            program: Pid(facts.pid),
             thread: ThreadId::new(facts.tid)?,
             visible: facts.visible,
             topmost: facts.exstyle & TOPMOST != 0,

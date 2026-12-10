@@ -302,7 +302,7 @@ fn sent(sent: &Result<(), SendError<Infallible>>) {
 
 /// The report to Core of the window that came to the foreground, `front`,
 /// with its root owner, the process holding attention, the one serving the
-/// window ([`verbatim_win32::provider::serving_process`]), and that
+/// window ([`verbatim_win32::provider::serving`]), and that
 /// process's integrity level, read here with local calls (`GetAncestor`,
 /// the serving process's reads, and the token's integrity). Sent for every
 /// process, ignored ones included, since Core takes from it the keyboard
@@ -314,7 +314,8 @@ fn foreground_report(front: Front) -> ListenerToCore {
     // 0 until an event names it; any other window's is not read.
     let raised_by =
         (front.thread != 0).then_some(verbatim_win32::window_facts::Raised::Thread(front.thread));
-    let process = verbatim_win32::provider::serving_process(&SystemReads, front.window, raised_by);
+    let process =
+        verbatim_win32::provider::serving(&SystemReads, front.window, raised_by).old_process();
     ListenerToCore::Foreground {
         window: front.window,
         root_owner: verbatim_win32::window::root_owner_of(front.window),
@@ -771,7 +772,7 @@ fn ask((readers, kept): (&Readers<UiaReading>, &Kept), ask: Box<Ask>) {
             kept.is_own(listener).then(|| kept.owner(token)).flatten()
         }
         asked::Routed::Msaa(window) => {
-            verbatim_win32::provider::serving_process(&SystemReads, isize::from(window), None)
+            verbatim_win32::provider::serving(&SystemReads, isize::from(window), None).old_process()
         }
     };
     let Some(pid) = pid else {
@@ -1987,7 +1988,7 @@ mod tests {
         };
         let thread = verbatim_win32::window::window_thread(desktop_window());
         let process =
-            verbatim_win32::provider::serving_process(&SystemReads, desktop_window(), None);
+            verbatim_win32::provider::serving(&SystemReads, desktop_window(), None).old_process();
         let none = verbatim_model::tell::WindowFacet {
             handle: WindowHandle(0),
             class: String::new(),

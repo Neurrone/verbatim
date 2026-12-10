@@ -9,6 +9,7 @@ use verbatim_model::peer::batch::{
     Relation, Sealed, StepOutcome, StepPlace, Subject, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{
     AppFailure, AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program,
     ThreadId, Time,
@@ -41,8 +42,8 @@ pub(super) const REUSER: Pid = Pid(8121);
 pub(super) fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
     Some(WindowFacts {
         class: class.to_owned(),
-        process: Some(process),
-        program: Some(process),
+        process: ServingProcess::Process(process),
+        program: process,
         thread: ThreadId::new(8124).expect("a thread"),
         visible: true,
         topmost: false,
@@ -492,8 +493,8 @@ fn first_field(read: Option<MsaaRead>) -> Field {
         Some(MsaaRead::Description) => Field::Description,
         Some(MsaaRead::KeyboardShortcut) => Field::Shortcut,
         Some(MsaaRead::Location) => Field::Location,
-        Some(MsaaRead::Role | MsaaRead::State) => Field::Role,
-        Some(MsaaRead::FocusedWithin) => Field::State,
+        Some(MsaaRead::Role) => Field::Role,
+        Some(MsaaRead::State | MsaaRead::FocusedWithin) => Field::State,
         other @ (None
         | Some(
             MsaaRead::OfWindow(_)

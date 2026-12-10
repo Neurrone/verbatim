@@ -358,7 +358,7 @@ pub enum ListenerToCore {
         /// The top of its owner chain (`GetAncestor` with `GA_ROOTOWNER`).
         root_owner: isize,
         /// The process serving it, its owner or for a console window its
-        /// console host (`verbatim_win32::provider::serving_process`);
+        /// console host (`verbatim_win32::provider::serving`);
         /// `None` when none can be read, as for a window gone or a console
         /// whose client runs as another user (Claude, 2026-11-27).
         process: Option<crate::Pid>,

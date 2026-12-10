@@ -5,14 +5,14 @@
 //! (`docs/design/live-focus.md`, section 6.1). Here, apart from any reader,
 //! so that Core's shell uses them without the readers' logic.
 
-use verbatim_model::WindowHandle;
 use verbatim_model::peer::ThreadId;
-use verbatim_model::request::ProgramOf;
+use verbatim_model::peer::window::ServingProcess;
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{
     Ancestor, PlainFacts, PlainRead, ThreadWindows, WindowFacts, Windows,
 };
 
-use crate::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
+use crate::window_facts::{ReadOnce, Serving, SystemReads, WindowReads as _};
 
 /// The reads of windows alone, made on any thread: Core's shell's for
 /// acceptance, and every platform's.
@@ -38,16 +38,17 @@ impl Windows for SystemWindows {
         // `getClassName` gives an empty name; one with no owner thread is
         // none.
         let class = crate::window::class_name(handle).unwrap_or_default();
-        let node = node_window(&reads, handle);
-        let thread = ThreadId::new(node.thread)?;
-        let program = match node.program {
-            ProgramOf::Owner(pid) => Some(pid),
-            ProgramOf::Unreadable | ProgramOf::NotRead => None,
+        let owner = reads.owner(handle);
+        let thread = ThreadId::new(owner.thread())?;
+        let process = match owner.serving(&class, &reads, None) {
+            Serving::Process(pid) => ServingProcess::Process(pid),
+            Serving::UnreadConsole => ServingProcess::UnreadConsole,
+            Serving::NoWindow => return None,
         };
         Some(WindowFacts {
             class,
-            process: node.process,
-            program,
+            process,
+            program: Pid(owner.process()),
             thread,
             visible: crate::window::window_is_visible(handle),
             topmost: reads.topmost(handle),

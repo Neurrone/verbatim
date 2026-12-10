@@ -5,6 +5,7 @@
 
 use std::fmt::Debug;
 
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, NoAnswer, ThreadId, Time};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
@@ -224,12 +225,11 @@ pub struct WindowFacts {
     /// Its class's name, empty when Windows gives none.
     pub class: String,
     /// The process that serves it, a console window's being its console
-    /// host; `None` when it cannot be read.
-    pub process: Option<Pid>,
+    /// host.
+    pub process: ServingProcess,
     /// The process Windows names as its owner, a console window's being
-    /// its client (`verbatim_model::peer::NodeWindow::program`); `None`
-    /// when it cannot be read.
-    pub program: Option<Pid>,
+    /// its client (`verbatim_model::peer::NodeWindow::program`).
+    pub program: Pid,
     /// The thread that owns it.
     pub thread: ThreadId,
     /// Whether it is visible.

@@ -1341,9 +1341,10 @@ struct TestReads {
 
 impl TestReads {
     /// The process serving `window` by the one rule
-    /// (`verbatim_win32::provider::serving_process`) over these reads.
+    /// (`verbatim_win32::provider::serving`) over these reads, in the
+    /// old protocol's form.
     fn serving_process(&self, window: isize) -> Option<Pid> {
-        verbatim_win32::provider::serving_process(self, window, None)
+        verbatim_win32::provider::serving(self, window, None).old_process()
     }
 }
 

@@ -70,7 +70,7 @@ trait FrontReads {
     /// The process whose outpost reads `window`: its owner, or a console
     /// window's console host; `None` for a window that is gone and for a
     /// console window whose host cannot be read
-    /// (`verbatim_win32::provider::serving_process`).
+    /// (`verbatim_win32::provider::serving`).
     fn provider(&self, window: isize) -> Option<u32>;
     /// The top of `window`'s owner chain (`GetAncestor`, `GA_ROOTOWNER`).
     fn root_owner(&self, window: isize) -> isize;
@@ -121,12 +121,9 @@ impl FrontReads for Windows {
     }
 
     fn provider(&self, window: isize) -> Option<u32> {
-        verbatim_win32::provider::serving_process(
-            &verbatim_win32::window_facts::SystemReads,
-            window,
-            None,
-        )
-        .map(|process| process.0)
+        verbatim_win32::provider::serving(&verbatim_win32::window_facts::SystemReads, window, None)
+            .old_process()
+            .map(|process| process.0)
     }
 
     fn root_owner(&self, window: isize) -> isize {

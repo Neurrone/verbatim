@@ -66,7 +66,7 @@ pub struct WindowFacet {
     /// Its class name.
     pub class: String,
     /// The process that serves it: its owner, or for a console window the
-    /// console host (`verbatim_win32::provider::serving_process`); `None`
+    /// console host (`verbatim_win32::provider::serving`); `None`
     /// for no window, and when that cannot be read, as for a console whose
     /// client runs as another user (Claude, 2026-11-27).
     pub process: Option<Pid>,

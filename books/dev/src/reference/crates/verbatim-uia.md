@@ -570,7 +570,7 @@ shapes, are described in `books/dev/src/reference/crates/verbatim-outpost.md`.
   message), or `Unprobed` for a probe that told nothing of the window. The probe's memory cost in the application is
   risk 7 of `books/dev/src/explanation/design/listener-without-connections.md`.
 - The process-boundary and provider-process functions
-  (`serving_process`, `served_by`, `is_top_level_window`,
+  (`serving`, `served_by`, `is_top_level_window`,
   `parent_across_process_boundary`, `raw_view_parent_window`) are
   `verbatim_win32::provider`'s ([verbatim-win32](verbatim-win32.md)).
 - `console_reports_formatting(hwnd)`: the check NVDA makes on a console

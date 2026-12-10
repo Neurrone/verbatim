@@ -7,7 +7,7 @@
 use verbatim_model::Pid;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Payload;
-use verbatim_model::peer::window::{Class, Topmost, WindowFacts};
+use verbatim_model::peer::window::{Class, ServingProcess, Topmost, WindowFacts};
 use verbatim_model::property::PropertyId;
 use verbatim_model::tell::Relation;
 
@@ -214,10 +214,12 @@ impl Requested {
     /// names it.
     fn has(&self, event: Named, window: &WindowFacts) -> bool {
         let facet = &window.window;
+        let process = match facet.process {
+            ServingProcess::Process(pid) => pid,
+            ServingProcess::UnreadConsole => return false,
+        };
         let asked = |request: &Request| {
-            request.event == event
-                && Some(request.process) == facet.process
-                && request.class == facet.class
+            request.event == event && request.process == process && request.class == facet.class
         };
         self.0.iter().any(asked)
     }
@@ -344,7 +346,9 @@ pub(crate) fn accept_read(
 mod tests {
     use verbatim_model::event_kind::EventKind;
     use verbatim_model::peer::Payload;
-    use verbatim_model::peer::window::{Active, Class, Facet, InFront, Topmost, WindowFacts};
+    use verbatim_model::peer::window::{
+        Active, Class, Facet, InFront, ServingProcess, Topmost, WindowFacts,
+    };
     use verbatim_model::property::PropertyId;
     use verbatim_model::tell::Relation;
     use verbatim_model::{Pid, WindowHandle};
@@ -361,7 +365,7 @@ mod tests {
         Facet {
             handle: WindowHandle(handle),
             class: Class::of(class),
-            process: Some(PROCESS),
+            process: ServingProcess::Process(PROCESS),
             thread: 41,
         }
     }
@@ -379,7 +383,7 @@ mod tests {
             foreground: Some(InFront {
                 window: WindowHandle(30),
                 class: Class::of("Notepad"),
-                process: Some(Pid(50)),
+                process: ServingProcess::Process(Pid(50)),
                 window_is: Relation::Outside,
                 root_owner_is: Relation::Outside,
                 same_root_owner: false,
@@ -470,7 +474,7 @@ mod tests {
     #[test]
     fn a_window_whose_process_is_unread_matches_no_request() {
         let mut facts = background("ComboLBox");
-        facts.window.process = None;
+        facts.window.process = ServingProcess::UnreadConsole;
         let asked = request(Named::ElementSelected, PROCESS, "ComboLBox");
         assert_eq!(
             accepts(vec![asked], Named::ElementSelected, &facts),

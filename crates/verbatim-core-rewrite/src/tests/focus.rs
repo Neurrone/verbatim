@@ -705,7 +705,7 @@ fn focuses_the_other(rig: &mut Rig) -> Did {
     tell.window = Ok(Some(fixtures::window_of_class(5, "RAIL_WINDOW")));
     if let Ok(Some(facts)) = &mut tell.window {
         for facet in [&mut facts.window, &mut facts.root, &mut facts.root_owner] {
-            facet.process = Some(OTHER.run().pid);
+            facet.process = verbatim_model::peer::window::ServingProcess::Process(OTHER.run().pid);
         }
     }
     rig.heard(tell).nothing();

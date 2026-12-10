@@ -6,6 +6,7 @@ use verbatim_model::request::ProviderAnswer;
 use std::collections::BTreeMap;
 use verbatim_model::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, WindowOf};
 
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, NoAnswer, NodeWindow, Program, ProgramOf, ServedBy};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, Probe};
@@ -384,7 +385,7 @@ pub fn place<P: Platform>(
     let mut above = |which| top(platform, handle, which).ok_or(CallError::Gone);
     let top_level = above(Ancestor::Root)?;
     let root_owner = above(Ancestor::RootOwner)?;
-    let program = facts.program.and_then(|pid| reads.program(platform, pid));
+    let program = reads.program(platform, facts.program);
     // The desktop window is always NVDA's plain `Window`
     // (`NVDAObjects/window/__init__.py` 409 to 413).
     let process = served(platform, reads, facts.process);
@@ -409,9 +410,12 @@ pub fn place<P: Platform>(
 pub(crate) fn served<P: Platform>(
     platform: &mut P,
     reads: &mut AnswerPrograms,
-    process: Option<Pid>,
+    process: ServingProcess,
 ) -> ServedBy {
-    let program = process.and_then(|pid| reads.program(platform, pid));
+    let program = match process {
+        ServingProcess::Process(pid) => reads.program(platform, pid),
+        ServingProcess::UnreadConsole => None,
+    };
     program.map_or(ServedBy::Unreadable, |program| {
         ServedBy::Process(program.key)
     })
@@ -974,8 +978,11 @@ impl<P: Platform> Finder<'_, P> {
 
     /// The process that serves a window, as a message names it.
     fn served_at(&mut self, window: WindowHandle) -> ServedBy {
-        let process = self.platform.window(window).and_then(|facts| facts.process);
-        served(self.platform, self.reads, process)
+        match self.platform.window(window) {
+            Some(facts) => served(self.platform, self.reads, facts.process),
+            // A window gone names no process.
+            None => ServedBy::Unreadable,
+        }
     }
 
     /// A walk's `until`, each kept node taken from the arena once before

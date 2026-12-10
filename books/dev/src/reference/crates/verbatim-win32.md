@@ -124,7 +124,7 @@ Public API:
   local reads the window facts take for Core's acceptance.
 - `provider` — the process that serves a window's UI Automation
   (`books/dev/src/explanation/design/listener-without-connections.md`, section 4.3):
-  `serving_process(reads, hwnd, raised_by)`, `served_by`,
+  `serving(reads, hwnd, raised_by)`, `served_by`,
   `is_top_level_window`, `parent_across_process_boundary`,
   `raw_view_parent_window`, `parent_window`, `outermost_nearest_window`
   and `plain_windows_start`, used by callers in both backends.
@@ -141,8 +141,8 @@ Public API:
   `raw_view_parent_window(hwnd)` is that window whatever process serves
   it. All are local calls.
 - The process serving a window is decided by one rule,
-  `window_facts::Owner::serving_process(class, reads, raised_by)`, which
-  `provider::serving_process(reads, hwnd, raised_by)` reads the window's class and
+  `window_facts::Owner::serving(class, reads, raised_by)`, which
+  `provider::serving(reads, hwnd, raised_by)` reads the window's class and
   owner for: the owner by `GetWindowThreadProcessId`, except a console
   window, whose owner is its client and whose provider is its console
   host: given an event raised on the window (`Raised`), a `WinEvent`'s
@@ -152,9 +152,14 @@ Public API:
   event, the host read from the client with `NtQueryInformationProcess`'s
   `ProcessConsoleHostProcess` (`console_host_of`, private). The
   listener's `WinEvent` tells and foreground report give a thread, its
-  UIA focus checks the provider; every other caller gives none. `None` for no
-  window and for a console whose host cannot be read, as for a client
-  that runs as another user, never the client nor 0. Every reader, the
+  UIA focus checks the provider; every other caller gives none. It answers
+  `window_facts::Serving`: `Process(pid)`, `UnreadConsole` for a console
+  whose host cannot be read, as for a client that runs as another user,
+  never the client nor 0, and `NoWindow`. `Serving::same_process` answers
+  `Same::{Yes, No, Unknown}`, so that two misses never compare equal, and
+  `Serving::old_process` flattens it to `Option<Pid>` for the old crates'
+  facts alone. The rewrite's window facts carry it as
+  `verbatim_model::peer::window::ServingProcess`. Every reader, the
   shell and the tools call it: the listener's tells and its route of
   Core's MSAA reads, its foreground report, the facets and `node_window`,
   the outposts' node reads, the shell's ghost and desktop fronts, the

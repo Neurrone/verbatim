@@ -17,36 +17,29 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use verbatim_model::Pid;
-
 use crate::window::handle_value;
 use crate::window_facts::{Raised, Serving, SystemReads, WindowReads};
+use verbatim_model::peer::window::Same;
 
 /// The process that serves UIA for the window `hwnd`, read through `reads`
 /// (`SystemReads` for the running system): the one rule every reader, the
-/// shell and the tools decide it by ([`Owner::serving_process`]), so a
-/// console window is its console host's, never its client's. `raised_by`
-/// is the event on the window the caller has, if any ([`Raised`]): a
-/// `WinEvent`'s thread, which for a console window is its console host's
-/// own, or a UI Automation event's provider process, either naming the
-/// host directly. `None` for a window that no longer
-/// exists, and for a console window whose host cannot be read. Local
-/// calls only: the window's class and owner, and for a console window the
-/// thread's `OpenThread` and `GetProcessIdOfThread`, or with no thread
+/// shell and the tools decide it by ([`Owner::serving`]), so a console
+/// window is its console host's, never its client's. `raised_by` is the
+/// event on the window the caller has, if any ([`Raised`]): a `WinEvent`'s
+/// thread, which for a console window is its console host's own, or a UI
+/// Automation event's provider process, either naming the host directly.
+/// Local calls only: the window's class and owner, and for a console window
+/// the thread's `OpenThread` and `GetProcessIdOfThread`, or with no thread
 /// given its client's `OpenProcess` and `NtQueryInformationProcess`.
 #[must_use]
-pub fn serving_process(
-    reads: &impl WindowReads,
-    hwnd: isize,
-    raised_by: Option<Raised>,
-) -> Option<Pid> {
+pub fn serving(reads: &impl WindowReads, hwnd: isize, raised_by: Option<Raised>) -> Serving {
     reads
         .owner(hwnd)
-        .serving_process(&reads.class(hwnd), reads, raised_by)
+        .serving(&reads.class(hwnd), reads, raised_by)
 }
 
 /// Whether the process `pid` serves UIA for the window `hwnd`: whether it is
-/// the window's [`serving_process`], or, for a console window whose host
+/// the window's [`serving`] process, or, for a console window whose host
 /// cannot be read, whether the window is one of `pid`'s threads' own, which
 /// `EnumThreadWindows` answers by the thread that created the window where
 /// `GetWindowThreadProcessId` names the client's. So a console host
@@ -55,20 +48,11 @@ pub fn serving_process(
 /// system's threads.
 #[must_use]
 pub fn served_by(hwnd: isize, pid: u32) -> bool {
-    match serving(hwnd) {
-        Some(Serving::Process(process)) => process == pid,
-        Some(Serving::UnreadConsole) => threads_own_window(pid, hwnd),
-        None => false,
+    match serving(&SystemReads, hwnd, None) {
+        Serving::Process(process) => process.0 == pid,
+        Serving::UnreadConsole => threads_own_window(pid, hwnd),
+        Serving::NoWindow => false,
     }
-}
-
-/// `hwnd`'s serving process on the running system, a console window whose
-/// host cannot be read told apart; `None` for a window that no longer
-/// exists.
-fn serving(hwnd: isize) -> Option<Serving> {
-    SystemReads
-        .owner(hwnd)
-        .serving(&SystemReads.class(hwnd), &SystemReads, None)
 }
 
 /// Whether the top-level window `hwnd` belongs to one of `pid`'s threads by
@@ -131,7 +115,7 @@ fn threads_own_window(pid: u32, hwnd: isize) -> bool {
 /// (`GetWindow` with `GW_OWNER`) while the owner is visible, as a dialog
 /// is owned by the window that opened it; UIA's raw view puts an owned
 /// window under a visible owner and under the desktop when the owner is
-/// hidden. That window is answered when its [`serving_process`] is not
+/// hidden. That window is answered when its [`serving`] is not
 /// `hwnd`'s, so a console window above counts as its console host's
 /// (`books/dev/src/explanation/design/listener-without-connections.md`, "The process boundary").
 /// `None` for a top-level window with no visible owner, for a window above
@@ -141,7 +125,10 @@ fn threads_own_window(pid: u32, hwnd: isize) -> bool {
 #[must_use]
 pub fn parent_across_process_boundary(hwnd: isize) -> Option<isize> {
     let above = raw_view_parent_window(hwnd)?;
-    (serving(hwnd)? != serving(above)?).then_some(above)
+    match serving(&SystemReads, hwnd, None).same_process(serving(&SystemReads, above, None)) {
+        Same::No => Some(above),
+        Same::Yes | Same::Unknown => None,
+    }
 }
 
 /// The window UIA's raw view goes up to from `hwnd`'s element, as
@@ -280,7 +267,7 @@ pub(crate) fn process_of_thread(thread: u32) -> Option<u32> {
 /// serves its console window, or `None` when the client cannot be opened or
 /// has no console: `NtQueryInformationProcess`'s `ProcessConsoleHostProcess`,
 /// whose answer carries flags in its two low bits. A local call: it sends
-/// the console nothing. Read only by [`serving_process`]'s rule.
+/// the console nothing. Read only by [`serving`]'s rule.
 pub(crate) fn console_host_of(client: u32) -> Option<u32> {
     // SAFETY: OpenProcess with a query-only right fails safely; the handle
     // is closed below.
@@ -305,6 +292,7 @@ pub(crate) fn console_host_of(client: u32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_model::Pid;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_CHILD, WS_OVERLAPPED,
     };
@@ -327,8 +315,8 @@ mod tests {
             assert_ne!(owner, console.host, "the console's client owns its window");
             assert_eq!(console_host_of(owner), Some(console.host));
             assert_eq!(
-                serving_process(&SystemReads, console.window, None),
-                Some(Pid(console.host))
+                serving(&SystemReads, console.window, None),
+                Serving::Process(Pid(console.host))
             );
         });
     }
@@ -380,10 +368,10 @@ mod tests {
             )
         }
         .expect("a window of the test's own");
-        let served_by = serving_process(&SystemReads, window.0 as isize, None);
+        let served_by = serving(&SystemReads, window.0 as isize, None);
         // SAFETY: the window this thread created.
         let _ = unsafe { DestroyWindow(window) };
-        assert_eq!(served_by, Some(Pid(std::process::id())));
+        assert_eq!(served_by, Serving::Process(Pid(std::process::id())));
     }
 
     /// A walk cut short whose outermost element is its window's own has

@@ -3,6 +3,7 @@
 //! platform: each conversion as the table describes it
 //! (`verbatim_model::property::UiaConversion`), each answer asserted whole.
 
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, PropertyRead, PropertyReads, ThreadId};
 use verbatim_model::property::{Number, PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{HeldIds, MsaaIds};
@@ -107,8 +108,8 @@ fn states(states: &[State]) -> PropertyValue {
 fn facts(class: &str, visible: bool) -> WindowFacts {
     WindowFacts {
         class: class.to_owned(),
-        process: Some(Pid(9000)),
-        program: Some(Pid(9000)),
+        process: ServingProcess::Process(Pid(9000)),
+        program: Pid(9000),
         thread: ThreadId::new(9004).expect("a thread"),
         visible,
         topmost: false,

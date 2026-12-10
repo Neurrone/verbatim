@@ -38,6 +38,7 @@ use verbatim_core_rewrite::{
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{
     Follow, FromListener, FromOutpost, Id, ListenerAsk, OutpostAsk, PeerGeneration, ProcessRun,
     Time, ToAssignedOutpost, ToListener,
@@ -827,8 +828,9 @@ impl Replay {
         let Some(facts) = acceptance(&mut platform, window) else {
             return FocusWindowRead::Gone;
         };
-        let Some(pid) = facts.window.process else {
-            return FocusWindowRead::ConsoleHostUnread(window);
+        let pid = match facts.window.process {
+            ServingProcess::Process(pid) => pid,
+            ServingProcess::UnreadConsole => return FocusWindowRead::ConsoleHostUnread(window),
         };
         match platform.program(pid) {
             Some(program) => FocusWindowRead::Program {

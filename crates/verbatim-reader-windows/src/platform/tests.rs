@@ -314,7 +314,9 @@ fn measure_a_followed_events_local_calls() {
             .unwrap_or_else(verbatim_win32::window::foreground_window_handle);
         let window = WindowHandle::from(front);
         let facts = platform.window(window).expect("a window in front");
-        let process = facts.process.expect("its process");
+        let verbatim_model::peer::window::ServingProcess::Process(process) = facts.process else {
+            panic!("its process is read: {:?}", facts.process);
+        };
         assert_ne!(
             process,
             Pid(std::process::id()),

@@ -28,7 +28,7 @@ use std::fmt::Debug;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::batch::Filters;
-use verbatim_model::peer::window::{Class, TellWindow};
+use verbatim_model::peer::window::{Class, ServingProcess, TellWindow};
 use verbatim_model::peer::{
     Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
     Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Spent, Tell, Time, ToListener, Told,
@@ -676,10 +676,10 @@ impl<E: Clone + Debug> Listener<E> {
     /// Whether an event's window's top-level window is an ignored process's.
     fn root_ignored(&self, window: &TellWindow) -> bool {
         match window {
-            Ok(Some(facts)) => facts
-                .root
-                .process
-                .is_some_and(|root| self.ignored.contains(&root)),
+            Ok(Some(facts)) => match facts.root.process {
+                ServingProcess::Process(root) => self.ignored.contains(&root),
+                ServingProcess::UnreadConsole => false,
+            },
             Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => false,
         }
     }

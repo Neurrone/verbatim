@@ -62,7 +62,7 @@ A console window is one application in its console host's outpost, as
 NVDA gives it and its text area the client's app module. The listener sends each
 `WinEvent` for a `ConsoleWindowClass` window to the process of the event's
 window's serving process, the console host
-(`verbatim_win32::provider::serving_process`, by which Core's reads of a
+(`verbatim_win32::provider::serving`, by which Core's reads of a
 window's MSAA object are routed too), dropping one whose host cannot be
 read, so Core asks the console host's outpost of the
 window, which answers a current-focus request for it. A focus answer

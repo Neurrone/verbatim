@@ -1245,11 +1245,12 @@ impl ReducerThread<'_> {
         let stood_for = (judged != in_front)
             .then(|| {
                 let handle = window_handle(judged);
-                verbatim_win32::provider::serving_process(
+                verbatim_win32::provider::serving(
                     &verbatim_win32::window_facts::SystemReads,
                     handle,
                     None,
                 )
+                .old_process()
                 .map(|process| (handle, process))
             })
             .flatten();

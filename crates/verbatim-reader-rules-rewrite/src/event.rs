@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::window::{
-    Active, Class, Facet, InFront, TellWindow, Topmost, WindowFacts,
+    Active, Class, Facet, InFront, ServingProcess, TellWindow, Topmost, WindowFacts,
 };
 use verbatim_model::peer::{
     AppFailure, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey, Program,
@@ -154,7 +154,7 @@ pub struct Foreground {
     /// Its class.
     pub class: Class,
     /// The process that serves it.
-    pub process: Option<Pid>,
+    pub process: ServingProcess,
     /// Its root owner.
     pub root_owner: Option<WindowHandle>,
 }
@@ -395,7 +395,15 @@ fn stamped<P: Platform>(
     cached: PropertyReads,
     payload: Option<Payload>,
 ) -> Option<About> {
-    let process = process.or_else(|| platform.window(window?)?.process)?;
+    // UI Automation's own process for the element first, and with none the
+    // window's serving process; a console whose host is unread names none.
+    let process = match process {
+        Some(pid) => pid,
+        None => match platform.window(window?)?.process {
+            ServingProcess::Process(pid) => pid,
+            ServingProcess::UnreadConsole => return None,
+        },
+    };
     let program = platform.program(process);
     let hung = window.filter(|window| platform.hung(*window));
     let hung = hung.and_then(|window| acceptance(platform, window));

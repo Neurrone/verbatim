@@ -34,8 +34,9 @@ use windows::core::{BOOL, HSTRING, s, w};
 use verbatim_model::HIDDEN_FRAME_WINDOW_PROP;
 use verbatim_reader_rules::class::WindowClasses;
 
-use crate::provider::{served_by, serving_process};
+use crate::provider::{served_by, serving};
 use crate::window_facts::{Owner, SystemReads};
+use verbatim_model::peer::window::Same;
 
 /// The `HWND` for a handle value, the form this crate's callers pass
 /// windows in.
@@ -551,10 +552,10 @@ pub fn thread_focus_window(thread: u32) -> Option<isize> {
 /// waiting on (`_shouldRecoverAfterMinTimeout`), because its one core thread
 /// serves every application; an outpost, or a reading thread, serves one,
 /// so only that application's other threads are held up. The application
-/// is the window's provider process ([`serving_process`]), so a console
+/// is the window's provider process ([`serving`]), so a console
 /// window is its console host's, never its client's. `false` when either
 /// window's owner or provider cannot be told, so a console window whose
-/// host cannot be read (`serving_process` answers `None`) is never moved
+/// host cannot be read ([`serving`] answers `UnreadConsole`) is never moved
 /// on from, nor moved on to. Console
 /// host's Find, Properties and Defaults windows are on the console
 /// window's real thread, which `GetWindowThreadProcessId` reports as the
@@ -567,7 +568,7 @@ pub fn front_is_another_thread_of_its_application(handle: isize) -> bool {
 }
 
 /// Whether `other` is served by the same process as `handle`, by
-/// [`serving_process`], on another UI thread than `handle`'s: with `other`
+/// [`serving`], on another UI thread than `handle`'s: with `other`
 /// the window in front, as [`front_is_another_thread_of_its_application`]
 /// reads it or a caller's own reader of it gives it, whether the user has
 /// moved on from `handle`. `false` when either window's owner or provider
@@ -582,13 +583,13 @@ pub fn is_another_thread_of_its_application(handle: isize, other: isize) -> bool
     thread != 0
         && other_thread != 0
         && other_thread != thread
-        && serving_process(&SystemReads, handle, None)
-            .is_some_and(|provider| serving_process(&SystemReads, other, None) == Some(provider))
+        && serving(&SystemReads, handle, None).same_process(serving(&SystemReads, other, None))
+            == Same::Yes
 }
 
 /// The thread and process that own `handle`, zeros for an invalid window:
 /// crate-private, so that the process serving a window is read only by
-/// its one rule ([`serving_process`]) and a window's thread by
+/// its one rule ([`serving`]) and a window's thread by
 /// [`window_thread`].
 pub(crate) fn window_owner(handle: isize) -> Owner {
     let mut pid = 0u32;

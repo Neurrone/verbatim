@@ -43,10 +43,32 @@ pub struct Facet {
     /// Its class.
     pub class: Class,
     /// The process that serves it, a console window's being its console
-    /// host; `None` when it cannot be read.
-    pub process: Option<Pid>,
+    /// host.
+    pub process: ServingProcess,
     /// The thread that owns it.
     pub thread: u32,
+}
+
+/// The process that serves a window that is there, as Windows' reads
+/// name it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ServingProcess {
+    /// This process serves it.
+    Process(Pid),
+    /// A console window whose console host could not be read from its
+    /// client: never the client, which would then connect into the host.
+    UnreadConsole,
+}
+
+/// Whether two reads name the same thing, when either may be a miss.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Same {
+    /// Both were read, and they name the same.
+    Yes,
+    /// Both were read, and they differ.
+    No,
+    /// One or both could not be read, so it is not known.
+    Unknown,
 }
 
 /// A window's class, parsed at the reader: Windows' empty name, or a read
@@ -149,8 +171,8 @@ pub struct InFront {
     pub window: WindowHandle,
     /// Its class.
     pub class: Class,
-    /// The process that serves it; `None` when it cannot be read.
-    pub process: Option<Pid>,
+    /// The process that serves it.
+    pub process: ServingProcess,
     /// How the window stands to it.
     pub window_is: Relation,
     /// How the window's root owner stands to it.

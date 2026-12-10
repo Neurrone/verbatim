@@ -16,7 +16,7 @@ use super::program::{
     AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, ThreadId,
 };
 use super::read::{PropertyRead, PropertyReads};
-use super::window::{Active, Class, Facet, InFront, Topmost, WindowFacts};
+use super::window::{Active, Class, Facet, InFront, ServingProcess, Topmost, WindowFacts};
 use super::{Payload, Tell, Told};
 use crate::event_kind::EventKind;
 use crate::tell::Relation;
@@ -226,7 +226,7 @@ pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
     let facet = || Facet {
         handle: WindowHandle(handle),
         class: Class::of(class),
-        process: Some(Pid(40)),
+        process: ServingProcess::Process(Pid(40)),
         thread: 41,
     };
     let handle = WindowHandle(handle);
@@ -239,7 +239,7 @@ pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
         foreground: Some(InFront {
             window: handle,
             class: Class::of(class),
-            process: Some(Pid(40)),
+            process: ServingProcess::Process(Pid(40)),
             window_is: Relation::Equal,
             root_owner_is: Relation::Equal,
             same_root_owner: true,

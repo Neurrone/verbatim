@@ -12,6 +12,7 @@
 
 use verbatim_core_rewrite::{FocusWindowRead, InUse, Relation, WindowRead};
 use verbatim_model::WindowHandle;
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{ProcessKey, ProcessRun, ThreadId};
 use verbatim_win32::process::ProcessRead;
 use verbatim_win32::window::{self, Readability};
@@ -116,12 +117,9 @@ impl Windows for System {
         let WindowRead::Found(facts) = self.acceptance(of(focus)) else {
             return FocusWindowRead::Gone;
         };
-        // A window with no owner thread has no facts, so the one window
-        // whose facts name no serving process is a console window whose
-        // host could not be read (`verbatim_win32::window_facts`,
-        // `Owner::serving_process`).
-        let Some(pid) = facts.window.process else {
-            return FocusWindowRead::ConsoleHostUnread(of(focus));
+        let pid = match facts.window.process {
+            ServingProcess::Process(pid) => pid,
+            ServingProcess::UnreadConsole => return FocusWindowRead::ConsoleHostUnread(of(focus)),
         };
         let program = match verbatim_win32::process::read_process(pid.0) {
             ProcessRead::Running { created, .. } => ProcessKey::Run(ProcessRun { pid, created }),
@@ -167,7 +165,10 @@ mod tests {
         };
         assert_eq!(facts.window.handle, window);
         assert_eq!(facts.window.class, Class::of("ConsoleWindowClass"));
-        assert_eq!(facts.window.process, Some(Pid(host)));
+        assert_eq!(
+            facts.window.process,
+            verbatim_model::peer::window::ServingProcess::Process(Pid(host))
+        );
         // A top-level window's parent, as `GA_PARENT` gives it, is the desktop.
         assert_eq!(facts.parent_class, Some(Class::of("#32769")));
         assert_eq!(facts.root.handle, window);

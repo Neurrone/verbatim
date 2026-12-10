@@ -230,7 +230,7 @@ pub struct NodeWindow {
     pub root_owner: WindowHandle,
     /// The process that serves it, whose outpost a request on the node is
     /// asked of: its owner, or for a console window its console host
-    /// (`verbatim_win32::provider::serving_process`). `None` when that
+    /// (`verbatim_win32::provider::serving`). `None` when that
     /// cannot be read, as for a console whose client runs as another user:
     /// no reader serves a request on the node (Claude, 2026-11-27).
     pub process: Option<Pid>,

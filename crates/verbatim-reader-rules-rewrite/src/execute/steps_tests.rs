@@ -10,6 +10,7 @@ use verbatim_model::peer::batch::{
     Sealed, Select, StepHolds, StepOutcome, StepPlace, Subject, TextCondition, Verdict, Visible,
     WalkEnd, WindowOf,
 };
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId};
 use verbatim_model::peer::{Id, IdRef, Keeper, NonEmpty, Time};
 use verbatim_model::property::PropertyId;
@@ -1365,8 +1366,8 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let facts = Some(WindowFacts {
         class: "CASCADIA_HOSTING_WINDOW_CLASS".to_owned(),
-        process: Some(Pid(9000)),
-        program: Some(Pid(9000)),
+        process: ServingProcess::Process(Pid(9000)),
+        program: Pid(9000),
         thread: ThreadId::new(9004).expect("a thread"),
         visible: true,
         topmost: false,

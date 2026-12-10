@@ -10,6 +10,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
+use verbatim_model::peer::window::Same;
 use verbatim_model::request::{NodeWindow, ProgramOf};
 use verbatim_model::tell::{AcceptanceFacts, Hung, Relation, WindowFacet};
 use verbatim_model::{Pid, WindowHandle};
@@ -25,7 +26,7 @@ pub trait WindowReads {
     fn class(&self, window: isize) -> String;
     /// The thread and process that own the window by
     /// `GetWindowThreadProcessId`, zeros for no window: the process only
-    /// [`Owner::serving_process`] reads.
+    /// [`Owner::serving`] reads.
     fn owner(&self, window: isize) -> Owner;
     /// The console host of the console client `client`, the process that
     /// serves its console window, `None` when it cannot be read, as for a
@@ -57,7 +58,7 @@ pub trait WindowReads {
 /// A window's owner by `GetWindowThreadProcessId`: its thread, and its
 /// process, which for a console window is the console's client and not the
 /// process that serves the window, so it is read only by the one rule of
-/// the process that serves a window ([`Owner::serving_process`]), and
+/// the process that serves a window ([`Owner::serving`]), and
 /// nothing outside this crate can take it for that process.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Owner {
@@ -86,45 +87,30 @@ impl Owner {
     /// has one ([`Raised`]); and only with none, the host read from the
     /// client through `reads`
     /// (`books/dev/src/explanation/design/listener-without-connections.md`,
-    /// section 4.3). `None` for no window, and for a console window whose
-    /// host cannot be read, so that no outpost takes the window as its
-    /// application's: never the client's, which would then connect into the
-    /// console host. The one rule of the process serving a window, which
-    /// every reader and the shell decide it by
-    /// ([`crate::provider::serving_process`]).
+    /// section 4.3). A console window whose host cannot be read is
+    /// [`Serving::UnreadConsole`], never the client, which would then
+    /// connect into the console host. The one rule of the process serving
+    /// a window, which every reader and the shell decide it by
+    /// ([`crate::provider::serving`]).
     #[must_use]
-    pub fn serving_process(
+    pub fn serving(
         self,
         class: &str,
         reads: &impl WindowReads,
         raised_by: Option<Raised>,
-    ) -> Option<Pid> {
-        match self.serving(class, reads, raised_by)? {
-            Serving::Process(process) => Some(Pid(process)),
-            Serving::UnreadConsole => None,
-        }
-    }
-
-    /// [`Owner::serving_process`], with a console window whose host cannot
-    /// be read told apart from no window.
-    pub(crate) fn serving(
-        self,
-        class: &str,
-        reads: &impl WindowReads,
-        raised_by: Option<Raised>,
-    ) -> Option<Serving> {
+    ) -> Serving {
         if self.thread == 0 {
-            return None;
+            return Serving::NoWindow;
         }
         if class != CONSOLE_WINDOW_CLASS {
-            return Some(Serving::Process(self.process));
+            return Serving::Process(Pid(self.process));
         }
         let host = match raised_by {
             Some(Raised::Thread(thread)) => reads.process_of_thread(thread),
             Some(Raised::Provider(process)) => Some(process.0),
             None => reads.console_host(self.process),
         };
-        Some(host.map_or(Serving::UnreadConsole, Serving::Process))
+        host.map_or(Serving::UnreadConsole, |host| Serving::Process(Pid(host)))
     }
 
     /// The process that owns the window, for this crate's questions that
@@ -136,7 +122,7 @@ impl Owner {
 }
 
 /// An event raised on a window, the most direct evidence of the process
-/// serving it that a caller can give [`Owner::serving_process`].
+/// serving it that a caller can give [`Owner::serving`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Raised {
     /// The thread that raised a `WinEvent` on it, which for a console
@@ -165,12 +151,43 @@ pub enum Served {
 }
 
 /// The process serving a window, as far as it can be read.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Serving {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Serving {
     /// The process that serves the window's UIA.
-    Process(u32),
+    Process(Pid),
     /// A console window whose console host cannot be read from its client.
     UnreadConsole,
+    /// No window: Windows names no thread for the handle, so it has gone.
+    NoWindow,
+}
+
+impl Serving {
+    /// Whether `self` and `other` name the same process: unknown when
+    /// either is not a process.
+    #[must_use]
+    pub const fn same_process(self, other: Self) -> Same {
+        let one = match self {
+            Self::Process(one) => one,
+            Self::UnreadConsole | Self::NoWindow => return Same::Unknown,
+        };
+        match other {
+            Self::Process(another) if one.0 == another.0 => Same::Yes,
+            Self::Process(_) => Same::No,
+            Self::UnreadConsole | Self::NoWindow => Same::Unknown,
+        }
+    }
+
+    /// The form the old protocol's facts hold, which names no reason for a
+    /// miss: `None` for a console window whose host could not be read and
+    /// for no window. Only the old crates' facts take it, and it goes with
+    /// them.
+    #[must_use]
+    pub const fn old_process(self) -> Option<Pid> {
+        match self {
+            Self::Process(pid) => Some(pid),
+            Self::UnreadConsole | Self::NoWindow => None,
+        }
+    }
 }
 
 /// The class of a popup menu's window.
@@ -226,9 +243,12 @@ fn facet(reads: &impl WindowReads, window: isize, served: Option<Served>) -> Win
         Some(Served::Decided { process, .. }) => (owner.thread(), Some(process)),
         Some(Served::Raised(raised)) => (
             owner.thread(),
-            owner.serving_process(&class, reads, Some(raised)),
+            owner.serving(&class, reads, Some(raised)).old_process(),
         ),
-        None => (owner.thread(), owner.serving_process(&class, reads, None)),
+        None => (
+            owner.thread(),
+            owner.serving(&class, reads, None).old_process(),
+        ),
     };
     WindowFacet {
         handle: WindowHandle::from(window),
@@ -241,7 +261,7 @@ fn facet(reads: &impl WindowReads, window: isize, served: Option<Served>) -> Win
 /// The facts of `window` that a node read in it carries, by which a
 /// request on the node names it (`verbatim_model::request::NodeWindow`):
 /// read now, with calls to Windows only, its process the one that serves
-/// it ([`Owner::serving_process`]).
+/// it ([`Owner::serving`]).
 #[must_use]
 pub fn node_window(reads: &impl WindowReads, window: isize) -> NodeWindow {
     let owner = reads.owner(window);
@@ -249,7 +269,9 @@ pub fn node_window(reads: &impl WindowReads, window: isize) -> NodeWindow {
         handle: WindowHandle::from(window),
         top_level: WindowHandle::from(reads.root(window)),
         root_owner: WindowHandle::from(reads.root_owner(window)),
-        process: owner.serving_process(&reads.class(window), reads, None),
+        process: owner
+            .serving(&reads.class(window), reads, None)
+            .old_process(),
         program: if owner.thread() == 0 {
             ProgramOf::Unreadable
         } else {
@@ -286,7 +308,7 @@ impl WindowPart {
 
     /// The facts of `window` that depend on it alone, read now. `served`
     /// is the thread that raised the event and the process its tell
-    /// decided serves `window` ([`Owner::serving_process`]), so that it is
+    /// decided serves `window` ([`Owner::serving`]), so that it is
     /// not read twice; for a console window that thread is its console
     /// host's.
     #[must_use]
@@ -803,23 +825,26 @@ mod tests {
         desk.add(9, CONSOLE_WINDOW_CLASS, DESKTOP, 0);
         desk.add(1, "Notepad", DESKTOP, 0);
         assert_eq!(
-            crate::provider::serving_process(&desk, 9, None),
-            Some(Pid(300))
+            crate::provider::serving(&desk, 9, None),
+            Serving::Process(Pid(300))
         );
         assert_eq!(
-            crate::provider::serving_process(&desk, 1, None),
-            Some(Pid(200))
+            crate::provider::serving(&desk, 1, None),
+            Serving::Process(Pid(200))
         );
-        assert_eq!(crate::provider::serving_process(&desk, 4, None), None);
+        assert_eq!(crate::provider::serving(&desk, 4, None), Serving::NoWindow);
         desk.hosts_unread = true;
-        assert_eq!(crate::provider::serving_process(&desk, 9, None), None);
+        assert_eq!(
+            crate::provider::serving(&desk, 9, None),
+            Serving::UnreadConsole
+        );
         assert_eq!(
             Owner::new(100, 200).serving(CONSOLE_WINDOW_CLASS, &desk, None),
-            Some(Serving::UnreadConsole)
+            Serving::UnreadConsole
         );
         assert_eq!(
-            crate::provider::serving_process(&desk, 1, None),
-            Some(Pid(200))
+            crate::provider::serving(&desk, 1, None),
+            Serving::Process(Pid(200))
         );
     }
 
@@ -837,26 +862,32 @@ mod tests {
         desk.hosts_unread = true;
         let thread = |thread| Some(Raised::Thread(thread));
         assert_eq!(
-            crate::provider::serving_process(&desk, 9, thread(77)),
-            Some(Pid(400))
+            crate::provider::serving(&desk, 9, thread(77)),
+            Serving::Process(Pid(400))
         );
-        assert_eq!(crate::provider::serving_process(&desk, 9, None), None);
-        assert_eq!(crate::provider::serving_process(&desk, 9, thread(78)), None);
         assert_eq!(
-            crate::provider::serving_process(&desk, 1, thread(77)),
-            Some(Pid(200))
+            crate::provider::serving(&desk, 9, None),
+            Serving::UnreadConsole
+        );
+        assert_eq!(
+            crate::provider::serving(&desk, 9, thread(78)),
+            Serving::UnreadConsole
+        );
+        assert_eq!(
+            crate::provider::serving(&desk, 1, thread(77)),
+            Serving::Process(Pid(200))
         );
         // A UI Automation event's sender names its provider, the console
         // host, for its console window, so the tell's facets name the
         // process the tell does.
         let provider = Some(Raised::Provider(Pid(500)));
         assert_eq!(
-            crate::provider::serving_process(&desk, 9, provider),
-            Some(Pid(500))
+            crate::provider::serving(&desk, 9, provider),
+            Serving::Process(Pid(500))
         );
         assert_eq!(
-            crate::provider::serving_process(&desk, 1, provider),
-            Some(Pid(200))
+            crate::provider::serving(&desk, 1, provider),
+            Serving::Process(Pid(200))
         );
         let facts = WindowPart::read(&desk, 9, Some(Served::Raised(Raised::Provider(Pid(500)))))
             .with_foreground(&desk);

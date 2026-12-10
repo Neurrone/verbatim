@@ -3,6 +3,7 @@
 //! roles and states.
 
 use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{PropertyRead, PropertyReads};
 use verbatim_model::property::{
     MsaaRead, Number, PropertyId, PropertyValue, RuntimeId, UiaConversion, WindowRead,
@@ -795,9 +796,12 @@ fn read_window<P: Platform>(
         WindowRead::Handle => Some(PropertyValue::Window(window)),
         WindowRead::Process => {
             let facts = platform.window(window);
-            facts
-                .and_then(|facts| facts.process)
-                .map(PropertyValue::Process)
+            // A window gone, or a console whose host cannot be read, has
+            // no process to give.
+            facts.and_then(|facts| match facts.process {
+                ServingProcess::Process(pid) => Some(PropertyValue::Process(pid)),
+                ServingProcess::UnreadConsole => None,
+            })
         }
         WindowRead::Class => {
             let facts = platform.window(window);

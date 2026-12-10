@@ -202,7 +202,7 @@ a token (a terminal's output reads and baseline).
   facts changed outside it, which `entries::unsettled` asks too.
 - A request goes to the outpost of the process serving the window it
   names, which the reader that read the window decided
-  (`verbatim_win32::provider::serving_process`): a node read's window
+  (`verbatim_win32::provider::serving`): a node read's window
   (`NodeWindow`) and a tell's facets carry it as an `Option<Pid>`, `None`
   when none could be read (Claude, 2026-11-27). Core takes it once, at
   `RequestWindow::of_node` and `entries::request_window`: with none, a

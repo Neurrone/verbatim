@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use verbatim_model::peer::window::ServingProcess;
 
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId, Time};
 use verbatim_model::property::RuntimeId;
@@ -186,8 +187,8 @@ fn a_windows_facts_are_its_record_and_a_window_not_recorded_has_none() {
         platform.window(WindowHandle(30)),
         Some(WindowFacts {
             class: "Notepad".to_owned(),
-            process: Some(Pid(8120)),
-            program: Some(Pid(8120)),
+            process: ServingProcess::Process(Pid(8120)),
+            program: Pid(8120),
             thread: ThreadId::new(8124).expect("a thread"),
             visible: true,
             topmost: false,

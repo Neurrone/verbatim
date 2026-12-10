@@ -28,7 +28,7 @@ use verbatim_process::held::Target;
 use verbatim_reader_rules::CONSOLE_WINDOW_CLASS;
 use verbatim_win32::window::Readability;
 pub(super) use verbatim_win32::window_facts::SystemReads;
-use verbatim_win32::window_facts::{Raised, Served};
+use verbatim_win32::window_facts::{Raised, Served, Serving};
 use verbatim_win32::window_facts::{WindowPart, WindowReads, hung};
 
 use super::{Sent, Waiting, foreground_report, sent};
@@ -574,8 +574,12 @@ fn tell_msaa(
         seen(None)
     };
     let owner = reads.owner(window);
-    let Some(process) = owner.serving_process(&class, reads, Some(Raised::Thread(thread))) else {
-        return dropped("the process serving the window cannot be read");
+    let process = match owner.serving(&class, reads, Some(Raised::Thread(thread))) {
+        Serving::Process(process) => process,
+        Serving::UnreadConsole => {
+            return dropped("the console host serving the window cannot be read");
+        }
+        Serving::NoWindow => return dropped("the window has gone"),
     };
     if let Some(reason) = dropped_by_class(kind, &class, id_object) {
         return dropped(reason);
@@ -681,7 +685,7 @@ mod tests {
     use super::*;
     use verbatim_ia2::WinEventKind;
     use verbatim_model::tell::WindowFacet;
-    use verbatim_win32::provider::serving_process;
+    use verbatim_win32::provider::serving;
 
     /// A message-only window of this thread's, of class `Static`, which no
     /// desktop shows and which is never in front: destroyed when dropped.
@@ -1237,13 +1241,14 @@ mod tests {
                 root: WindowFacet {
                     handle: message_only,
                     class: SystemReads.class(SystemReads.root(window.0)),
-                    process: serving_process(&SystemReads, SystemReads.root(window.0), None),
+                    process: serving(&SystemReads, SystemReads.root(window.0), None).old_process(),
                     thread: SystemReads.owner(SystemReads.root(window.0)).thread(),
                 },
                 root_owner: WindowFacet {
                     handle: WindowHandle::from(SystemReads.root_owner(window.0)),
                     class: SystemReads.class(SystemReads.root_owner(window.0)),
-                    process: serving_process(&SystemReads, SystemReads.root_owner(window.0), None),
+                    process: serving(&SystemReads, SystemReads.root_owner(window.0), None)
+                        .old_process(),
                     thread: SystemReads.owner(SystemReads.root_owner(window.0)).thread(),
                 },
                 at_us: 2,

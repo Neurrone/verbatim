@@ -113,7 +113,7 @@ mod over_the_world {
         Facet {
             handle: WindowHandle(handle),
             class: Class::of(class),
-            process: Some(Pid(pid)),
+            process: verbatim_model::peer::window::ServingProcess::Process(Pid(pid)),
             thread,
         }
     }
@@ -130,7 +130,7 @@ mod over_the_world {
             foreground: Some(InFront {
                 window: WindowHandle(30),
                 class: Class::of("Notepad"),
-                process: Some(Pid(8120)),
+                process: verbatim_model::peer::window::ServingProcess::Process(Pid(8120)),
                 window_is: Relation::Under,
                 root_owner_is: Relation::Equal,
                 same_root_owner: true,
@@ -157,7 +157,7 @@ mod over_the_world {
                 foreground: Some(Foreground {
                     handle: WindowHandle(30),
                     class: Class::of("Notepad"),
-                    process: Some(Pid(8120)),
+                    process: verbatim_model::peer::window::ServingProcess::Process(Pid(8120)),
                     root_owner: Some(WindowHandle(30)),
                 }),
                 active: Some(WindowHandle(30)),
