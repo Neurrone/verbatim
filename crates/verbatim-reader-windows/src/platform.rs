@@ -18,7 +18,7 @@ use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
 use verbatim_model::peer::{AppFailure, ElementKey, Program, Time};
-use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{

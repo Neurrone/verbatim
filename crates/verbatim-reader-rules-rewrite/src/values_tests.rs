@@ -3,10 +3,11 @@
 //! platform: each conversion as the table describes it
 //! (`verbatim_model::property::UiaConversion`), each answer asserted whole.
 
+use verbatim_model::peer::RuntimeId;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, PropertyRead, PropertyReads, ThreadId};
-use verbatim_model::property::{Number, PropertyId, PropertyValue, RuntimeId};
-use verbatim_model::request::{HeldIds, MsaaIds};
+use verbatim_model::peer::{HeldIds, MsaaIds};
+use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
 use super::{

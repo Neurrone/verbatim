@@ -5,6 +5,7 @@
 
 use std::marker::PhantomData;
 
+use super::Probe;
 use super::batch::{
     self, Ancestry, BatchStep, CaretAt, Chunks, Conditioned, Descended, Done, Guard, Malformed,
     Moved, NodeRead, Op, Order, SentenceMoved, Tested, VisibleText, Walk, WalkEnd,
@@ -16,7 +17,6 @@ use super::program::NodeWindow;
 use super::set::PropertySet;
 use crate::ActionName;
 use crate::property::PropertyId;
-use crate::request::Probe;
 
 pub use super::batch::{
     Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,

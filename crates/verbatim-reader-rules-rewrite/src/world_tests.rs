@@ -7,7 +7,7 @@ use std::rc::Rc;
 use verbatim_model::peer::window::ServingProcess;
 
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId, Time};
-use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_world::format::Span;
 use verbatim_world::{Server, SimTime, World};

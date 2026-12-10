@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
+use super::Relation;
 use super::batch::{NodeRead, Results, StepOutcome};
 use super::identity::Identity;
 use super::ids::{Id, IdRef, Keeper, NamesIds};
@@ -19,7 +20,6 @@ use super::read::{PropertyRead, PropertyReads};
 use super::window::{Active, Class, Facet, InFront, ServingProcess, Topmost, WindowFacts};
 use super::{Payload, Tell, Told};
 use crate::event_kind::EventKind;
-use crate::tell::Relation;
 use crate::{Pid, WindowHandle};
 
 /// A message as text, which tests compare: references cannot be compared.
@@ -77,7 +77,7 @@ pub fn thread(id: u64) -> ThreadId {
 #[must_use]
 #[expect(clippy::expect_used, reason = "a test names a non-empty runtime id")]
 pub fn element_key(ids: &[i32]) -> super::ElementKey {
-    super::ElementKey::of(crate::property::RuntimeId(ids.to_vec())).expect("a runtime id")
+    super::ElementKey::of(super::RuntimeId(ids.to_vec())).expect("a runtime id")
 }
 
 /// A reference a reader sends, to its object `number` in window `handle`.

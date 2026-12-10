@@ -14,8 +14,8 @@ use verbatim_model::peer::{
     AppFailure, AppName, FromOutpost, IdRef, Node as NodeKind, ProcessKey, ProcessRun, Program,
     ThreadId, Time,
 };
+use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId};
-use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
 
 use crate::arena::Names;

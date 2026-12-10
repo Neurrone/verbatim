@@ -3,9 +3,9 @@
 //! by, and the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422
 //! to 435; `docs/design/live-focus.md`, section 6.9).
 
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::batch::{MAX_DEPTH, Redirect};
 use verbatim_model::peer::plan::{of_focus, of_msaa_event, of_plain};
-use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, WindowHandle};
 
 use super::{ControlRead, Drawn, Job, Thing, Unforced, unforced, window_api};

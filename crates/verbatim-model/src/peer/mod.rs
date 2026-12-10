@@ -11,6 +11,7 @@ pub mod fixtures;
 mod identity;
 pub mod ids;
 pub mod message;
+pub mod objects;
 pub mod plan;
 pub mod position;
 mod program;
@@ -36,6 +37,10 @@ pub use message::{
     Handled, HeldView, ListenerAsk, ListenerResult, Outcome, OutpostAsk, OutpostResult,
     RequestNumber, Spent, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, Worked,
     WorkedOverflows,
+};
+pub use objects::{
+    FollowGroup, HeldIds, MsaaIds, PROBE_LIFE_US, Probe, ProviderAnswer, Relation, RuntimeId,
+    probe_stands,
 };
 pub use plan::{Answers, Asks, Handle, Misread, NoPlace, Plan};
 pub use position::{Counted, Position, WINDOW};

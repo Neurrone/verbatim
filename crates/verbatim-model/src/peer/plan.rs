@@ -7,6 +7,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use super::MsaaIds;
 use super::batch::{
     Batch, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed, StepOutcome,
     StepPlace, Subject, Verdict, WindowOf,
@@ -16,7 +17,6 @@ use super::ids::{IdRef, Token};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
 use super::step::{Ancestors, Found, Heard, If, Line, Read, Step};
-use crate::request::MsaaIds;
 use crate::{Backend, WindowHandle};
 
 /// A step's answer, of its own type, or why it has none.

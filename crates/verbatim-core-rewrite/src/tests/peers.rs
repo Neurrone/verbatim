@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::batch::{
     Filters, MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
 };
@@ -14,7 +15,6 @@ use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
     FromListener, Id, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, fixtures, step,
 };
-use verbatim_model::request::FollowGroup;
 
 use super::Did;
 use super::requests::watch_node;
@@ -991,7 +991,7 @@ fn an_event_whose_payload_disagrees_with_its_kind_is_refused() {
 /// an MSAA focus naming an element.
 #[test]
 fn a_focus_naming_an_object_of_another_api_is_refused() {
-    let msaa = verbatim_model::request::MsaaIds {
+    let msaa = verbatim_model::peer::MsaaIds {
         window: verbatim_model::WindowHandle(9),
         object: -4,
         child: 0,

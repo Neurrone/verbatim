@@ -35,7 +35,7 @@ use verbatim_model::peer::{
     Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Spent, Tell, Time, ToListener, Told,
     Worked,
 };
-use verbatim_model::request::{Probe, probe_stands};
+use verbatim_model::peer::{Probe, probe_stands};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{

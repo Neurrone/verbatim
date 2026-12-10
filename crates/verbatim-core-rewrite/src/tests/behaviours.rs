@@ -4,6 +4,7 @@
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Behaviours").
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::fixtures;
@@ -11,7 +12,6 @@ use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::window::{Class, Facet};
 use verbatim_model::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::request::MsaaIds;
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 
 use super::Did;

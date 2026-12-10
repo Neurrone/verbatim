@@ -1,7 +1,7 @@
 //! NVDA's presentability of an entered ancestor, each rule at its
 //! boundary (`NVDAObjects/__init__.py` 909 to 979 and 1164 to 1178).
 
-use verbatim_model::request::MsaaIds;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 
 use super::{Presentation, Shape, presentable, presentation};

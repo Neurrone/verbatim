@@ -8,10 +8,10 @@ use std::rc::Rc;
 
 use verbatim_model::cause::Cause;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::batch::Redirect;
 use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{NotRead, Payload, Time, Unanswered};
-use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, HANDLING_DEADLINE, WindowHandle};
 
 use super::acceptance::{Acceptance, Background, Named, Requested, WhyNot, accept_read};

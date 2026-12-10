@@ -22,8 +22,8 @@ use verbatim_model::peer::{
     ProcessRun, RequestNumber, Tell, Time, ToListener, Unanswered, WINDOW,
 };
 use verbatim_model::peer::{Backwards, NotRead, Object, Payload, ServedBy, Spent};
+use verbatim_model::peer::{FollowGroup, Probe};
 use verbatim_model::property::PropertyId;
-use verbatim_model::request::{FollowGroup, Probe};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{
     CallerUtteranceId, HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle,

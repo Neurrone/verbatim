@@ -1,11 +1,11 @@
 use std::sync::mpsc;
 
 use verbatim_model::WindowHandle;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::batch::{Batch, Op, Read, Redirect, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{FromListener, Worked};
 use verbatim_model::property::PropertyId;
-use verbatim_model::request::MsaaIds;
 use verbatim_process::clock;
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;

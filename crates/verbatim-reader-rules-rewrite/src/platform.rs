@@ -8,7 +8,7 @@ use std::fmt::Debug;
 use verbatim_model::peer::ElementKey;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppFailure, NoAnswer, ThreadId, Time};
-use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 
 use crate::execute::Segment;
@@ -94,7 +94,7 @@ pub(crate) fn or_none<T>(call: Call<T>, taken: &'static str) -> Option<T> {
 ///
 /// [`AppFailure::Unreadable`] for an empty id.
 pub fn element_key(answered: Vec<i32>) -> Call<ElementKey> {
-    ElementKey::of(verbatim_model::property::RuntimeId(answered))
+    ElementKey::of(verbatim_model::peer::RuntimeId(answered))
         .ok_or(CallError::Failed(AppFailure::Unreadable))
 }
 

@@ -26,13 +26,13 @@ use served::{
 };
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_model::peer::fixtures::{request, text, window_of_class};
 use verbatim_model::peer::{
     Answer, AppFailure, CancelReason, Failure, FromOutpost, IdRef, Node, Outcome, OutpostAsk,
     OutpostResult,
 };
-use verbatim_model::request::FollowGroup;
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::execute::Unanswered;
 use verbatim_reader_rules_rewrite::platform::CallError;

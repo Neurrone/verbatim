@@ -1156,10 +1156,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     UIA_PROVIDER,
 ];
 
-/// A UI Automation runtime id.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct RuntimeId(pub Vec<i32>);
+pub use crate::peer::objects::RuntimeId;
 
 /// A number a property reads as a double, such as a range value. Two
 /// numbers are equal when their bits are, so that a value compares with

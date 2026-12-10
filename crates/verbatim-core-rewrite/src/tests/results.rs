@@ -6,9 +6,9 @@ use crate::commands::{Pressed, Refused, Resolved};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::{Outcome, RequestNumber, fixtures, step};
-use verbatim_model::request::FollowGroup;
 use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State, UtteranceId};
 
 use super::Did;

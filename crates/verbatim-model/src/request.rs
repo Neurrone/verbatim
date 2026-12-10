@@ -13,6 +13,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::batch::{Batch, Malformed, Placement, StepOutcome};
+pub use crate::peer::objects::{
+    FollowGroup, HeldIds, MsaaIds, PROBE_LIFE_US, Probe, ProviderAnswer, probe_stands,
+};
 use crate::property::{PropertyId, PropertyValue, PropertyValues, RuntimeId};
 use crate::{CaretReport, NodeId, Pid, TextAnchor, WindowHandle};
 
@@ -110,70 +113,6 @@ pub enum WindowVerdict {
     Msaa,
 }
 
-/// A probe of a window for a UI Automation provider: one raw
-/// `WM_GETOBJECT` for the UI Automation root object, waiting at most 3
-/// seconds (`docs/parity/backends.md`, "The UIA provider probe").
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Probe {
-    /// The window.
-    pub window: WindowHandle,
-    /// The thread that owns it, which keys the verdict with the window.
-    pub thread: crate::peer::ThreadId,
-    /// What the window answered.
-    pub answer: ProviderAnswer,
-    /// When the probe began, in microseconds on the run's shared clock.
-    pub began_us: u64,
-}
-
-/// What a window answered a [`Probe`], parsed where the probe is made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ProviderAnswer {
-    /// It has a UI Automation provider NVDA uses.
-    Provider,
-    /// It answered with no provider, or with one NVDA does not use.
-    NoProvider,
-    /// It did not answer within the probe's wait, or Windows judged its
-    /// thread hung and did not wait.
-    TimedOut,
-    /// Windows refused or failed the message.
-    Failed,
-}
-
-impl ProviderAnswer {
-    /// The API a window that answered so is read through
-    /// (`docs/parity/backends.md`, "The UIA provider probe").
-    #[must_use]
-    #[expect(
-        clippy::match_same_arms,
-        reason = "each answer says what it decides, so that a new answer is decided too"
-    )]
-    pub const fn backend(self) -> crate::Backend {
-        match self {
-            Self::Provider => crate::Backend::Uia,
-            Self::NoProvider => crate::Backend::Msaa,
-            // A window too busy to answer is read through MSAA, as NVDA's
-            // cancelled check answers "no provider".
-            Self::TimedOut => crate::Backend::Msaa,
-            // As NVDA's helper answers "no provider" on an error.
-            Self::Failed => crate::Backend::Msaa,
-        }
-    }
-}
-
-/// How long a probe's answer stands from the probe's start, in
-/// microseconds: NVDA's half-second cache period
-/// (`docs/nvda/uia.md`, "The per-window UIA decision"). Core's backend
-/// cache keeps a verdict this long, and a listener's check thread makes
-/// no second probe of a window within it.
-pub const PROBE_LIFE_US: u64 = 500_000;
-
-/// Whether the answer of a probe begun at `began_us` stands at `at_us`:
-/// it began no earlier than [`PROBE_LIFE_US`] before.
-#[must_use]
-pub fn probe_stands(began_us: u64, at_us: u64) -> bool {
-    began_us.saturating_add(PROBE_LIFE_US) >= at_us
-}
-
 /// An ancestor Core already knows, at which a walk up the ancestor chain
 /// stops: one of the committed focus's ancestors.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,24 +123,6 @@ pub enum KnownAncestor {
     Window(WindowHandle),
     /// A node of the answering outpost generation.
     Node(NodeId),
-}
-
-/// The events a followed node's registration takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum FollowGroup {
-    /// The base group: property changes and the caret event, for every
-    /// focus but those below, text fields included.
-    Base,
-    /// The extended group, adding text changes, for Word's document alone
-    /// (`docs/nvda/uia.md`, "Event registration: global plus focus-local").
-    Extended,
-    /// A terminal: the extended group, but a console host's terminal
-    /// without its text and caret events, which its console's own events
-    /// tell.
-    Terminal {
-        /// Whether its window is a console host's.
-        console: bool,
-    },
 }
 
 /// The node `Follow` names: the outpost keeps its registration, adding it
@@ -411,36 +332,6 @@ pub struct Route {
     /// first: the properties of Core's set, the description whatever the
     /// settings, which the outpost's layout judgment reads.
     pub read: Vec<PropertyValues>,
-}
-
-/// An MSAA object's ids, ordered by window, object and child.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct MsaaIds {
-    /// The window.
-    pub window: WindowHandle,
-    /// The object id.
-    pub object: i32,
-    /// The child id.
-    pub child: i32,
-}
-
-/// The MSAA ids a focus was read by, with the child id the outpost holds
-/// the object by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct HeldIds {
-    /// The ids the event named; for a focus a redirect took to its
-    /// focused child, that child's ids, as NVDA builds the redirected
-    /// object with the child's id as its event's; for an object reached
-    /// from another, by `accFocus`, `accParent` or a child, the address its
-    /// identity string names; and `None` for one with no identity string,
-    /// which has no address of its own, so that no event is its duplicate,
-    /// as NVDA's object built with no event takes its ids from
-    /// `IAccIdentity` or has none
-    /// (`NVDAObjects/IAccessible/__init__.py` 799 to 808; Dickson,
-    /// 2026-11-27).
-    pub event: Option<MsaaIds>,
-    /// The child id the outpost holds the object by.
-    pub held_child: i32,
 }
 
 /// The classes whose rules change how Core judges an object, such as the

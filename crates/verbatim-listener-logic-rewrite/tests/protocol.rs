@@ -27,6 +27,7 @@ use std::num::NonZeroU64;
 use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::ElementKey;
+use verbatim_model::peer::Relation;
 use verbatim_model::peer::batch::{
     Batch, BatchStep, Done, Filters, ListenerBatch, Missing, NodeRead, Op, Read, Results, Sealed,
     StepOutcome, Subject, Vitals,
@@ -41,8 +42,7 @@ use verbatim_model::peer::{
     Outcome, Payload, Position, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads,
     ServedBy, Spent, Tell, Time, ToListener, Token, Told, Worked, WorkerId,
 };
-use verbatim_model::request::{MsaaIds, Probe, ProviderAnswer};
-use verbatim_model::tell::Relation;
+use verbatim_model::peer::{MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{

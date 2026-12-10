@@ -37,13 +37,13 @@ use verbatim_core_rewrite::{
 };
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{
     Follow, FromListener, FromOutpost, Id, ListenerAsk, OutpostAsk, PeerGeneration, ProcessRun,
     Time, ToAssignedOutpost, ToListener,
 };
-use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::event::acceptance;
 use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform as _, Windows};

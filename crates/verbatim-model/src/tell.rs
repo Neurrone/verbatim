@@ -74,16 +74,7 @@ pub struct WindowFacet {
     pub thread: u32,
 }
 
-/// How a window stands to another, by `IsChild`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Relation {
-    /// The same window.
-    Equal,
-    /// A descendant of it.
-    Under,
-    /// Neither.
-    Outside,
-}
+pub use crate::peer::objects::Relation;
 
 /// The facts about the window a tell is judged by, which the acceptance
 /// test reads, gathered by the listener with calls that cannot hang as it

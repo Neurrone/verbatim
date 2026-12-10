@@ -97,9 +97,9 @@ mod over_the_world {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use verbatim_model::peer::MsaaIds;
+    use verbatim_model::peer::Relation;
     use verbatim_model::peer::window::{Active, Class, Facet, InFront, Topmost, WindowFacts};
-    use verbatim_model::request::MsaaIds;
-    use verbatim_model::tell::Relation;
     use verbatim_world::{Server, World};
 
     use super::super::{Foreground, Front, Object, acceptance, named_window, win_heard};

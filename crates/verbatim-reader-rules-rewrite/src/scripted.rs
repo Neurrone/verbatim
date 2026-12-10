@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 
 use verbatim_model::peer::ElementKey;
+use verbatim_model::peer::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::peer::{Program, Time};
-use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::platform::{

@@ -44,6 +44,8 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::FollowGroup;
+use verbatim_model::peer::RuntimeId;
 use verbatim_model::peer::batch::{
     Activate, Ancestry, CaretAt, Done, NodeRead, Op, Results, Sealed, StepOutcome, Subject, Vitals,
     WalkEnd,
@@ -59,10 +61,9 @@ use verbatim_model::peer::{
     Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, fixtures, step,
 };
 use verbatim_model::peer::{Checked, PropertyRead, PropertyReads, PropertySet, Told};
-use verbatim_model::property::{PropertyId, PropertyValue, RuntimeId};
-use verbatim_model::request::FollowGroup;
-use verbatim_model::request::{HeldIds, MsaaIds};
-use verbatim_model::request::{Probe, ProviderAnswer};
+use verbatim_model::peer::{HeldIds, MsaaIds};
+use verbatim_model::peer::{Probe, ProviderAnswer};
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
 

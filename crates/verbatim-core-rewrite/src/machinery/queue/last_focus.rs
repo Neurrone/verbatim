@@ -5,8 +5,8 @@
 //! reader judges it through a method here, made at the moment of deciding,
 //! and none hands the value out, so none can keep it across a wait.
 
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{IdRef, Identity, Kept, PeerGeneration, Token};
-use verbatim_model::request::MsaaIds;
 use verbatim_model::{Role, WindowHandle};
 
 use crate::features::CaretRead;

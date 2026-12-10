@@ -25,8 +25,9 @@ pub use crate::batch::{
 };
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
-use crate::property::{PropertyId, PropertyValue, RuntimeId};
-use crate::request::{MsaaIds, Probe};
+use crate::peer::RuntimeId;
+use crate::peer::{MsaaIds, Probe};
+use crate::property::{PropertyId, PropertyValue};
 use crate::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES,
     SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,

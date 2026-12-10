@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use verbatim_model::peer::Time;
 use verbatim_model::peer::batch::Verdict as Standing;
-use verbatim_model::request::{Probe, probe_stands};
+use verbatim_model::peer::{Probe, probe_stands};
 use verbatim_model::{Backend, WindowHandle};
 
 use crate::core::NotSend;
@@ -23,7 +23,7 @@ pub(crate) struct Verdicts {
 
 /// A window's API verdict, from a probe begun at `at`: it stands for half a
 /// second from then ([`probe_stands`]); each answer's API is
-/// [`ProviderAnswer::backend`](verbatim_model::request::ProviderAnswer::backend)'s.
+/// [`ProviderAnswer::backend`](verbatim_model::peer::ProviderAnswer::backend)'s.
 #[derive(Clone, Copy, Debug)]
 struct Verdict {
     by: Backend,

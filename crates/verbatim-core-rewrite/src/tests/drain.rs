@@ -6,11 +6,11 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::MsaaIds;
+use verbatim_model::peer::Relation;
 use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{Payload, Tell, Told, fixtures};
-use verbatim_model::request::MsaaIds;
-use verbatim_model::tell::Relation;
 use verbatim_model::{Role, WindowHandle};
 
 use super::msaa::{answers, client, committed, object, replacing};

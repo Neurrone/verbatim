@@ -15,6 +15,7 @@ use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_model::WindowHandle;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::batch::Results;
 use verbatim_model::peer::batch::{Batch, Done, ListenerBatch, Op, StepOutcome};
 use verbatim_model::peer::fixtures::request;
@@ -23,7 +24,6 @@ use verbatim_model::peer::{
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
     RequestNumber, Spent, ToAssignedOutpost, ToListener,
 };
-use verbatim_model::request::FollowGroup;
 use verbatim_world::format::ElementId;
 use verbatim_world::{LoadError, Server, SimTime, World};
 

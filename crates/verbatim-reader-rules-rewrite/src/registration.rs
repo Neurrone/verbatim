@@ -7,8 +7,8 @@
 //! desktop's events ([`crate::role::ListenerAsks::RegisterDesktop`]), an
 //! outpost for a follow's ([`Following`]).
 
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::RequestNumber;
-use verbatim_model::request::FollowGroup;
 
 use crate::run::FollowedElement;
 

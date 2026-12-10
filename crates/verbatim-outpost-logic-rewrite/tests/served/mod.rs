@@ -14,6 +14,7 @@ use std::num::NonZeroU64;
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::ElementKey;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::batch::{
     Batch, BatchStep, Chunk, Chunks, Done, NodeRead, Op, Read, Results, Sealed, StepOutcome,
     Subject, Vitals,
@@ -25,7 +26,6 @@ use verbatim_model::peer::{
     IdRef, Keeper, Node, NonEmpty, Outcome as Ending, OutpostAsk, OutpostResult, Payload, Position,
     PropertyReads, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, Told, Worked, WorkerId,
 };
-use verbatim_model::request::FollowGroup;
 
 use verbatim_model::{Pid, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost, hold_nothing};
@@ -260,7 +260,7 @@ pub fn element(number: u64) -> Told {
 pub fn hang(follow: u64, at: u64, facts: &WindowFacts) -> Did<FromOutpost> {
     let tell = verbatim_model::peer::Tell {
         at: Time(at),
-        object: Told::Msaa(verbatim_model::request::MsaaIds {
+        object: Told::Msaa(verbatim_model::peer::MsaaIds {
             window: facts.window.handle,
             object: 0,
             child: 0,

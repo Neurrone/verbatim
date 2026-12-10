@@ -8,8 +8,8 @@ use verbatim_model::event_kind::EventKind;
 
 use verbatim_model::peer::batch::{Done, Missing, Order, Results, StepOutcome, StepRefusal};
 
+use verbatim_model::peer::ProviderAnswer;
 use verbatim_model::peer::{AppFailure, Failure, NoAnswer, Outcome, Tell, fixtures};
-use verbatim_model::request::ProviderAnswer;
 
 use super::settings::{caret, line};
 use super::{APP, Rig, says, unheld};

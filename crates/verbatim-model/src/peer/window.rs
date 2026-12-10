@@ -5,9 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::Relation;
 use super::failure::NoAnswer;
 use super::program::ThreadId;
-use crate::tell::Relation;
 use crate::{Pid, WindowHandle};
 
 /// The facts about the window a tell is judged by, gathered by the reader

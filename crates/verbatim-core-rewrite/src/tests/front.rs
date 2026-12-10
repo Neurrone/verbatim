@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::PropertyReads;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
@@ -14,7 +15,6 @@ use verbatim_model::peer::{
     FromListener, NotRead, Outcome, Plan, ProcessKey, RequestNumber, Tell, Told, Unanswered,
     fixtures, step,
 };
-use verbatim_model::request::FollowGroup;
 
 use super::Did;
 use super::{

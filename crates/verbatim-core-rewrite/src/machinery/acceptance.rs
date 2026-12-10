@@ -7,9 +7,9 @@
 use verbatim_model::Pid;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Payload;
+use verbatim_model::peer::Relation;
 use verbatim_model::peer::window::{Class, ServingProcess, Topmost, WindowFacts};
 use verbatim_model::property::PropertyId;
-use verbatim_model::tell::Relation;
 
 use super::work::WindowRead;
 
@@ -346,11 +346,11 @@ pub(crate) fn accept_read(
 mod tests {
     use verbatim_model::event_kind::EventKind;
     use verbatim_model::peer::Payload;
+    use verbatim_model::peer::Relation;
     use verbatim_model::peer::window::{
         Active, Class, Facet, InFront, ServingProcess, Topmost, WindowFacts,
     };
     use verbatim_model::property::PropertyId;
-    use verbatim_model::tell::Relation;
     use verbatim_model::{Pid, WindowHandle};
 
     use super::super::work::WindowRead;

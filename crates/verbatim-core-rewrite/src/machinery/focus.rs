@@ -31,11 +31,11 @@ use verbatim_model::peer::{
     Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Plan, Unanswered,
 };
 use verbatim_model::peer::{Failure, StepFailed};
+use verbatim_model::peer::{FollowGroup, MsaaIds};
 use verbatim_model::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
 use verbatim_model::peer::{PropertyRead, PropertyReads, SetMismatch};
 use verbatim_model::peer::{property_set, props};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, UtteranceId};
 
 #[cfg(test)]

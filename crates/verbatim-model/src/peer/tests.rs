@@ -2,6 +2,7 @@
 
 mod steps;
 
+use super::ProviderAnswer;
 use super::batch::{
     self, Ancestry, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, Redirect, Sealed,
     StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
@@ -13,9 +14,9 @@ use super::step::NodePlace;
 use super::*;
 use crate::batch::Relation;
 use crate::event_kind::EventKind;
-use crate::property::{PropertyId, PropertyValue, RuntimeId};
-use crate::request::ProviderAnswer;
-use crate::request::{FollowGroup, HeldIds, MsaaIds};
+use crate::peer::RuntimeId;
+use crate::peer::{FollowGroup, HeldIds, MsaaIds};
+use crate::property::{PropertyId, PropertyValue};
 use crate::{Pid, WindowHandle};
 use std::collections::BTreeSet;
 
@@ -254,7 +255,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         assert_eq!(encoded(&back), text);
     }
 
-    let probe = crate::request::Probe {
+    let probe = super::Probe {
         window: WindowHandle(9),
         thread: crate::peer::ThreadId::new(2).unwrap(),
         answer: ProviderAnswer::NoProvider,

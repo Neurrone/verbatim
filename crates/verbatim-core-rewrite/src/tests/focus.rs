@@ -4,12 +4,13 @@
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::PropertyReads;
+use verbatim_model::peer::RuntimeId;
 use verbatim_model::peer::batch::{Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::{Checked, NoAnswer, Tell};
 use verbatim_model::peer::{
     Id, IdRef, Keeper, NodeWindow, Outcome, ProcessKey, ProgramOf, ServedBy, Told, fixtures, step,
 };
-use verbatim_model::property::{PropertyId, RuntimeId};
+use verbatim_model::property::PropertyId;
 
 use super::things::asks;
 use super::{
@@ -1269,7 +1270,7 @@ fn checked_with(
 
 /// The tell's window, with another top-level window in front and active.
 fn behind(mut tell: Tell) -> Tell {
-    use verbatim_model::tell::Relation;
+    use verbatim_model::peer::Relation;
     if let Ok(Some(facts)) = &mut tell.window {
         if let Some(front) = facts.foreground.as_mut() {
             front.window_is = Relation::Outside;

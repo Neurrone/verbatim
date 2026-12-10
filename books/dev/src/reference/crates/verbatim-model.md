@@ -407,6 +407,12 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   examples on `BatchStep`, `IsOneOf`'s `Candidates` (at least one node) and
   the peer's own `WindowOf` (no class path) pin these.
 - `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
+- The facts about objects that both the rewrite and today's messages carry
+  live in `peer/objects.rs`: `MsaaIds`, `HeldIds`, `RuntimeId`, `Probe` and
+  its `ProviderAnswer`, `FollowGroup` and `Relation`. Today's `request`,
+  `property` and `tell` modules re-export them, so they go with those
+  modules' deletion untouched. An element's identity is an `ElementKey`, a
+  runtime id never empty, parsed where it is read and where a tell is read.
 - A failed call into an application is decoded once, where the reader made
   it, into `AppFailure` (`failure.rs`):
   `TimedOut`, `Unreadable` (an answer of the wrong shape) or

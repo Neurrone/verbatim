@@ -4,17 +4,17 @@
 //! the MSAA focus (`docs/parity/backends.md`, "When a focus's window is
 //! judged", and ADR 0003, "A UI Automation focus read").
 
-use verbatim_model::request::ProviderAnswer;
+use verbatim_model::peer::ProviderAnswer;
 
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::window::{TellWindow, WindowFacts};
 use verbatim_model::peer::{AppFailure, NoAnswer, PropertyRead, PropertyReads};
 use verbatim_model::peer::{FromListener, ProcessKey, Tell, Told, fixtures};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::request::MsaaIds;
 use verbatim_model::{State, StateSet, WindowHandle};
 
 use super::Did;

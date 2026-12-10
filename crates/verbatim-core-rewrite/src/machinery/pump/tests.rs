@@ -6,8 +6,8 @@ use std::rc::Rc;
 use verbatim_model::WindowHandle;
 use verbatim_model::cause::{Began, Cause, TraceNumber};
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{Tell, Time, Told, fixtures};
-use verbatim_model::request::MsaaIds;
 
 use super::{Heard, Limiter, MAX_FOCUS_ITEMS, MAX_PER_THREAD};
 

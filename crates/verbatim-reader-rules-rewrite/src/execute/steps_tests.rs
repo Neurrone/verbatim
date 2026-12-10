@@ -12,9 +12,9 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, ThreadId};
+use verbatim_model::peer::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::peer::{Id, IdRef, Keeper, NonEmpty, Time};
 use verbatim_model::property::PropertyId;
-use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::{Backend, Pid, TextMovement, TextUnit, WindowHandle};
 
 use super::calls_tests::{
@@ -154,7 +154,7 @@ fn a_focus_is_read_with_its_ancestors() {
     script.then("ancestor(30, Root)", Some(NOTEPAD_TOP));
     script.then("window(30)", facts("Notepad", NOTEPAD));
     script.then("now()", Time(0));
-    let provider = verbatim_model::request::ProviderAnswer::Provider;
+    let provider = verbatim_model::peer::ProviderAnswer::Provider;
     script.then("provider(30)", Ok::<_, CallError>(provider));
     script.then("window(30)", facts("Notepad", NOTEPAD));
     script.then("window(30)", facts("Notepad", NOTEPAD));
@@ -779,7 +779,7 @@ fn walks_from_box(script: &mut Scripted, probes: bool) {
     script.then("window(50)", facts(FORM.1, NOTEPAD));
     if probes {
         script.then("now()", Time(0));
-        let none = verbatim_model::request::ProviderAnswer::NoProvider;
+        let none = verbatim_model::peer::ProviderAnswer::NoProvider;
         script.then("provider(50)", Ok::<_, CallError>(none));
         script.then("window(50)", facts(FORM.1, NOTEPAD));
     }

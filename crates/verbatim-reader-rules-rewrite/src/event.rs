@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::Relation;
 use verbatim_model::peer::window::{
     Active, Class, Facet, InFront, ServingProcess, TellWindow, Topmost, WindowFacts,
 };
@@ -13,9 +14,8 @@ use verbatim_model::peer::{
     AppFailure, ElementKey, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey,
     Program, ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
 };
+use verbatim_model::peer::{MsaaIds, Probe, probe_stands};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
-use verbatim_model::request::{MsaaIds, Probe, probe_stands};
-use verbatim_model::tell::Relation;
 use verbatim_model::{Pid, Role, WindowHandle};
 
 use crate::arena::{Lent, Names};

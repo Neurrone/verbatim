@@ -5,13 +5,13 @@
 //! [`Cx::read_event`]: crate::Cx::read_event
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::batch::Malformed;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
     IdRef, Identity, Payload, ProcessKey, PropertyReads, Tell, Token, Told,
 };
-use verbatim_model::request::MsaaIds;
 
 /// An event as told, about its object `O`.
 #[derive(Debug)]

@@ -12,8 +12,9 @@ use super::program::ProcessKey;
 use super::read::{PropertyReads, Reading};
 use super::window::TellWindow;
 use crate::event_kind::{EventKind, Merge};
-use crate::property::{PropertyId, RuntimeId};
-use crate::request::{MsaaIds, Probe};
+use crate::peer::RuntimeId;
+use crate::peer::{MsaaIds, Probe};
+use crate::property::PropertyId;
 use crate::{NotificationKind, NotificationProcessing, Percent, WindowHandle};
 
 /// An event a reader heard.

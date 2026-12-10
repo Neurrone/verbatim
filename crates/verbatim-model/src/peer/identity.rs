@@ -4,8 +4,8 @@ use super::batch::{Known, Malformed};
 use super::failure::AppFailure;
 use super::read::PropertyReads;
 use super::tell::ElementKey;
+use crate::peer::{HeldIds, MsaaIds};
 use crate::property::{PropertyId, PropertyValue};
-use crate::request::{HeldIds, MsaaIds};
 
 /// Which object an event or a read is about. An object that nothing tells
 /// from another has none, and two identities are compared only with

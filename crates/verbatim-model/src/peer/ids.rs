@@ -386,9 +386,9 @@ names_no_ids!(
     super::read::PropertyReads,
     super::failure::NoAnswer,
     super::failure::Failure,
-    crate::property::RuntimeId,
-    crate::request::FollowGroup,
-    crate::request::MsaaIds,
-    crate::request::Probe,
+    super::RuntimeId,
+    super::FollowGroup,
+    super::MsaaIds,
+    super::Probe,
     super::window::WindowFacts,
 );

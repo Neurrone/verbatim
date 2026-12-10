@@ -7,6 +7,7 @@ use std::marker::PhantomData;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::PropertyReads;
 use verbatim_model::peer::batch::{
     Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
@@ -15,7 +16,6 @@ use verbatim_model::peer::{
     Checked, Id, IdRef, Keeper, NoPlace, NotRead, Outcome, Plan, RequestNumber, ToAssignedOutpost,
     Unanswered, WINDOW, fixtures, step,
 };
-use verbatim_model::request::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 
 use super::Did;

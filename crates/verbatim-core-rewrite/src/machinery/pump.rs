@@ -11,8 +11,8 @@ use std::time::Duration;
 use verbatim_model::WindowHandle;
 use verbatim_model::cause::Cause;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{PeerGeneration, Tell};
-use verbatim_model::request::MsaaIds;
 
 use super::failure::WorkFailed;
 use super::tickets::Due;

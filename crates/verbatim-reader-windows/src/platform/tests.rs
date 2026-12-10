@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::peer::{AppFailure, FailureCode, NAMED};
-use verbatim_model::request::MsaaIds;
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Platform, Value, Windows};
 use verbatim_uia::Variant;

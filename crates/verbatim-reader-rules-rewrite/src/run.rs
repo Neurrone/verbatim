@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
+use verbatim_model::peer::FollowGroup;
 use verbatim_model::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace, Subject};
 use verbatim_model::peer::{Failure, Id, NamesIds, RequestNumber, Time};
-use verbatim_model::request::FollowGroup;
 
 use crate::event::Programs;
 use crate::node::AnswerPrograms;

@@ -1,15 +1,15 @@
 //! The platform over the world server: every call answered from a recorded
 //! world, as Windows answers the ones it stands for.
 
+use verbatim_model::peer::ProviderAnswer;
 use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::request::ProviderAnswer;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use verbatim_model::peer::{AppFailure, ElementKey, ThreadId, Time};
-use verbatim_model::request::{HeldIds, MsaaIds};
+use verbatim_model::peer::{HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_world::format::{
     Action, ElementId, Hwnd, ObjectId, ProcessEvent, Subject, Unit, Value as Recorded,

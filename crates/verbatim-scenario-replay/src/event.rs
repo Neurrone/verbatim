@@ -9,8 +9,8 @@ use std::rc::Rc;
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::{EVENT_KINDS, EventKind, EventKindEntry, Source, Teller};
 use verbatim_model::peer::window::TellWindow;
+use verbatim_model::peer::{FollowGroup, MsaaIds};
 use verbatim_model::property::PropertyId;
-use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_reader_rules_rewrite::event::{
     Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
 };

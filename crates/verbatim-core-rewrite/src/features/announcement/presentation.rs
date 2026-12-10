@@ -16,7 +16,7 @@
 // (`NVDAObjects/behaviors.py` 189 to 194; `NVDAObjects/IAccessible/__init__.py`
 // 2389 to 2398).
 
-use verbatim_model::request::MsaaIds;
+use verbatim_model::peer::MsaaIds;
 use verbatim_model::{Role, State};
 
 use super::{Name, Presented};
