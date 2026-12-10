@@ -17,7 +17,8 @@ use verbatim_model::{Backend, Pid, WindowHandle};
 
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Field, PlainRead, Platform, Value, Walk, Windows, or_none,
+    Ancestor, Call, CallError, Condition, Direction, Field, PlainRead, Platform, Step, Stepped,
+    Value, Walk, Windows, or_none,
 };
 use crate::values::{Object, own_window, uia};
 
@@ -770,7 +771,9 @@ impl<P: Platform> Finder<'_, P> {
                 }
                 to.map(Object::Uia)
             }
-            Object::Msaa(object) => self.msaa_related(object, relation)?.map(Object::Msaa),
+            Object::Msaa(object) => {
+                return self.msaa_related(node, object, relation, crossing, cache);
+            }
         };
         found
             .map(|object| self.node(object))
@@ -778,36 +781,95 @@ impl<P: Platform> Finder<'_, P> {
             .map(|node| node.into_iter().collect())
     }
 
-    fn msaa_related(&mut self, object: &P::Object, relation: Relation) -> Call<Option<P::Object>> {
-        Ok(match relation {
-            Relation::FirstChild => self.platform.object_children(object)?.into_iter().next(),
-            Relation::LastChild => self.platform.object_children(object)?.pop(),
-            Relation::NextSibling | Relation::PreviousSibling => {
-                let Some(parent) = self.platform.object_parent(object)? else {
-                    return Ok(None);
-                };
-                let all = self.platform.object_children(&parent)?;
-                let mut at = None;
-                for (place, child) in all.iter().enumerate() {
-                    if self.equal(object, child)? {
-                        at = Some(place);
-                    }
-                }
-                // A sibling missing from its parent's children is unreadable.
-                let at = at.ok_or(CallError::Failed(AppFailure::Unreadable))?;
-                let to = match relation {
-                    Relation::NextSibling => at.checked_add(1),
-                    Relation::Parent
-                    | Relation::FirstChild
-                    | Relation::LastChild
-                    | Relation::PreviousSibling
-                    | Relation::ControllerFor
-                    | Relation::FirstSelectedItem => at.checked_sub(1),
-                };
-                to.and_then(|to| all.into_iter().nth(to))
+    /// The MSAA object one step from `object`, `node`'s: NVDA's
+    /// `IAccessible` `next`, `previous`, `firstChild` and `lastChild`
+    /// (`NVDAObjects/IAccessible/__init__.py` 1263 to 1369), one
+    /// `accNavigate` from its child id, then for a child at child 0 alone
+    /// `AccessibleChildren`'s first or last, each child id checked as
+    /// NVDA's, and an object of another window in that window's API, as
+    /// `correctAPIForRelation` gives it (`NVDAObjects/window/__init__.py`
+    /// 319 to 330).
+    // TODO(port): a window's own object steps by NVDA's usable windows
+    // (`NVDAObjects/IAccessible/__init__.py` 2330 to 2335,
+    // `NVDAObjects/window/__init__.py` 255 to 285), and its children by
+    // `_get_children`'s window rule (1394 to 1419).
+    fn msaa_related(
+        &mut self,
+        node: &Node<P>,
+        object: &P::Object,
+        relation: Relation,
+        crossing: &mut Crossing<'_>,
+        cache: &[i32],
+    ) -> Call<Vec<Node<P>>> {
+        let direction = match relation {
+            Relation::NextSibling => Direction::Next,
+            Relation::PreviousSibling => Direction::Previous,
+            Relation::FirstChild => Direction::FirstChild,
+            Relation::LastChild => Direction::LastChild,
+            Relation::Parent | Relation::ControllerFor | Relation::FirstSelectedItem => {
+                return Ok(Vec::new());
             }
-            Relation::Parent | Relation::ControllerFor | Relation::FirstSelectedItem => None,
-        })
+        };
+        let child = self.platform.object_ids(object).held_child;
+        let mut stepped = self.platform.object_step(object, Step::Navigate(direction))?;
+        if matches!(stepped, Stepped::Nothing) && child == 0 {
+            stepped = match direction {
+                Direction::FirstChild => self.platform.object_step(object, Step::FirstOfChildren)?,
+                Direction::LastChild => self.platform.object_step(object, Step::LastOfChildren)?,
+                Direction::Next | Direction::Previous => Stepped::Nothing,
+            };
+        }
+        let reached = match stepped {
+            Stepped::Nothing => return Ok(Vec::new()),
+            Stepped::Child(to) => {
+                // NVDA's sanity check of the child id (1273 to 1283, 1295
+                // to 1305, 1320 to 1328, 1348 to 1356).
+                let kept = match direction {
+                    Direction::Next => child > 0 && to > child,
+                    Direction::Previous => child > 1 && to < child,
+                    Direction::FirstChild | Direction::LastChild => child == 0 && to > 0,
+                };
+                if !kept {
+                    return Ok(Vec::new());
+                }
+                let to = self.platform.object_child(object, to);
+                return Ok(vec![self.node_in(Object::Msaa(to), node.window.handle)?]);
+            }
+            Stepped::Object(reached) => reached,
+        };
+        let window = self.platform.object_window(&reached)?;
+        // A child is kept only in a window at or below the object's, or
+        // when the object is the desktop window's (1329 to 1333).
+        if matches!(direction, Direction::FirstChild | Direction::LastChild)
+            && self.platform.desktop() != Some(node.window.handle)
+            && !self.descends(window, node.window.handle)
+        {
+            return Ok(Vec::new());
+        }
+        if window == node.window.handle {
+            return Ok(vec![self.node_in(Object::Msaa(reached), window)?]);
+        }
+        Ok(
+            match self.in_window(window, Some(Object::Msaa(reached)), crossing, cache)? {
+                Parent::Node(node) => vec![node],
+                // TODO(port): a plain or MSAA window reached by a relation,
+                // as the element's arm notes; none is read here.
+                Parent::Top | Parent::Msaa(_) | Parent::Plain(_) => Vec::new(),
+            },
+        )
+    }
+
+    /// Whether `window` is `above` or a window below it: NVDA's
+    /// `isDescendantWindow`, by `GA_PARENT` up from `window`.
+    fn descends(&mut self, window: WindowHandle, above: WindowHandle) -> bool {
+        let mut at = Some(window);
+        while let Some(current) = at {
+            if current == above {
+                return true;
+            }
+            at = self.platform.ancestor(current, Ancestor::Parent);
+        }
+        false
     }
 
     /// The object above `node`, in the API of its window: NVDA's `parent`

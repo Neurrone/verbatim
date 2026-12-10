@@ -24,7 +24,8 @@ use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
     Abandoned, Access, Ancestor, Call, CallError, Condition, End, Field, Opens, PlainRead,
-    Platform, RangeUnit, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows, element_key,
+    Platform, RangeUnit, Step as ObjectStep, Stepped, TextLength, ThreadWindows, Value, Walk,
+    WindowFacts, Windows, element_key,
 };
 use verbatim_recording::raw::Raw;
 use verbatim_recording::recorder::ObjectRef;
@@ -1254,6 +1255,43 @@ impl<M: Programs> Platform for WinPlatform<M> {
             |focus| focus.as_ref().map_or(Raw::Null, |focus| focus.id.raw()),
         );
         focus.map_err(|error| failure(MSAA, &error))
+    }
+
+    fn object_step(&mut self, object: &Object, step: ObjectStep) -> Call<Stepped<Object>> {
+        let kind = match step {
+            ObjectStep::Navigate(_) => "msaa navigate",
+            ObjectStep::FirstOfChildren => "msaa first of children",
+            ObjectStep::LastOfChildren => "msaa last of children",
+        };
+        let stepped = record(
+            kind,
+            || match step {
+                ObjectStep::Navigate(direction) => {
+                    vec![object.id.raw(), Raw::Int(i64::from(direction.navdir()))]
+                }
+                ObjectStep::FirstOfChildren | ObjectStep::LastOfChildren => vec![object.id.raw()],
+            },
+            || {
+                let reached = match step {
+                    ObjectStep::Navigate(direction) => {
+                        object.accessible.navigate_reached(direction.navdir())
+                    }
+                    ObjectStep::FirstOfChildren => object.accessible.first_child_reached(),
+                    ObjectStep::LastOfChildren => object.accessible.last_child_reached(),
+                };
+                reached.map(|reached| match reached {
+                    Reached::Nothing | Reached::Other => Stepped::Nothing,
+                    Reached::Child(child) => Stepped::Child(child),
+                    Reached::Object(accessible) => Stepped::Object(Object::reached(accessible)),
+                })
+            },
+            |stepped| match stepped {
+                Stepped::Nothing => Raw::Null,
+                Stepped::Child(child) => Raw::Int(i64::from(*child)),
+                Stepped::Object(reached) => reached.id.raw(),
+            },
+        );
+        stepped.map_err(|error| failure(MSAA, &error))
     }
 
     fn object_child(&mut self, object: &Object, child: i32) -> Object {

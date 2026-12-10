@@ -253,6 +253,13 @@ impl Platform for Scripted {
     fn object_child(&mut self, object: &Named, child: i32) -> Named {
         self.answer(&format!("object_child({object:?}, {child})"))
     }
+    fn object_step(
+        &mut self,
+        object: &Named,
+        step: crate::platform::Step,
+    ) -> Call<crate::platform::Stepped<Named>> {
+        self.answer(&format!("object_step({object:?}, {step:?})"))
+    }
 }
 
 impl crate::platform::Windows for Scripted {

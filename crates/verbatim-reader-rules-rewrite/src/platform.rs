@@ -332,6 +332,57 @@ pub struct ThreadWindows {
     pub focus: Option<WindowHandle>,
 }
 
+/// A step from an MSAA object to another
+/// ([`Platform::object_step`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// `accNavigate` in this direction from the object's child id.
+    Navigate(Direction),
+    /// `AccessibleChildren`'s first child of the object.
+    FirstOfChildren,
+    /// `accChildCount`, then `AccessibleChildren`'s last child.
+    LastOfChildren,
+}
+
+/// An `accNavigate` direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// `NAVDIR_NEXT`.
+    Next,
+    /// `NAVDIR_PREVIOUS`.
+    Previous,
+    /// `NAVDIR_FIRSTCHILD`.
+    FirstChild,
+    /// `NAVDIR_LASTCHILD`.
+    LastChild,
+}
+
+impl Direction {
+    /// Its `NAVDIR_` number.
+    #[must_use]
+    pub const fn navdir(self) -> i32 {
+        match self {
+            Self::Next => 5,
+            Self::Previous => 6,
+            Self::FirstChild => 7,
+            Self::LastChild => 8,
+        }
+    }
+}
+
+/// What a step from an MSAA object reached, as NVDA's
+/// `IAccessibleHandler.accNavigate` and `accessibleChildren` give it: the
+/// same object at a child id, or an object of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stepped<O> {
+    /// Nothing, or an answer that names no `IAccessible`.
+    Nothing,
+    /// The object stepped from, at this child id.
+    Child(i32),
+    /// An object of its own, at its own child 0.
+    Object(O),
+}
+
 /// An MSAA object's fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -515,6 +566,9 @@ pub trait Platform: Windows + Sized {
     fn object_children(&mut self, object: &Self::Object) -> Call<Vec<Self::Object>>;
     /// An object's focused object, itself when it has the focus.
     fn object_focus(&mut self, object: &Self::Object) -> Call<Option<Self::Object>>;
+    /// What a step from an object reaches: `accNavigate` from its child id,
+    /// or `AccessibleChildren`'s first or last child.
+    fn object_step(&mut self, object: &Self::Object, step: Step) -> Call<Stepped<Self::Object>>;
     /// The same COM object as its child `child`, with the event ids it was
     /// made by but that child, as NVDA makes an object of another's
     /// `IAccessible` and a child id: no call.

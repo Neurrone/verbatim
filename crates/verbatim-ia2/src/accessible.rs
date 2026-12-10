@@ -285,6 +285,17 @@ impl Accessible {
     /// than [`MAX_CHILDREN`], through `AccessibleChildren`, or the call's
     /// error when it fails.
     pub(crate) fn children(&self, max: usize) -> windows::core::Result<Vec<Related>> {
+        self.children_from(0, max)
+    }
+
+    /// Up to `max` of the object's children from place `start`, never more
+    /// than [`MAX_CHILDREN`], through `AccessibleChildren`, or the call's
+    /// error when it fails.
+    pub(crate) fn children_from(
+        &self,
+        start: i32,
+        max: usize,
+    ) -> windows::core::Result<Vec<Related>> {
         // `max` usually comes from the application's own `accChildCount`;
         // an absurd count must not size an allocation that aborts.
         let max = max.min(MAX_CHILDREN);
@@ -294,7 +305,7 @@ impl Accessible {
         // SAFETY: a live interface; `buffer` is a local slice of `max` empty
         // `VARIANT`s, which the call fills no further than its length, and
         // `obtained` a local it writes the count to.
-        unsafe { AccessibleChildren(&self.object, 0, &mut buffer, &raw mut obtained) }?;
+        unsafe { AccessibleChildren(&self.object, start, &mut buffer, &raw mut obtained) }?;
         let obtained = usize::try_from(obtained).unwrap_or(0);
         buffer.truncate(obtained);
         Ok(buffer.iter().map(related).collect())
@@ -503,6 +514,43 @@ impl Accessible {
     /// The call's error.
     pub fn focus_reached(&self) -> windows::core::Result<Reached> {
         self.focus()?.reached()
+    }
+
+    /// `accNavigate` in the MSAA direction `navdir` from this child id:
+    /// what it names. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn navigate_reached(&self, navdir: i32) -> windows::core::Result<Reached> {
+        self.navigate(navdir)?.reached()
+    }
+
+    /// The first child `AccessibleChildren` gives from the first, NVDA's
+    /// `accessibleChildren(obj, 0, 1)`, or nothing. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn first_child_reached(&self) -> windows::core::Result<Reached> {
+        let children = self.children_from(0, 1)?;
+        children.first().map_or(Ok(Reached::Nothing), Related::reached)
+    }
+
+    /// The last child, NVDA's `accChildCount` then `accessibleChildren`
+    /// from the last place for one, or nothing; a failed count is none, as
+    /// NVDA's. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The error of `AccessibleChildren`.
+    pub fn last_child_reached(&self) -> windows::core::Result<Reached> {
+        let count = self.child_count().unwrap_or(0);
+        if count <= 0 {
+            return Ok(Reached::Nothing);
+        }
+        let children = self.children_from(count - 1, 1)?;
+        children.last().map_or(Ok(Reached::Nothing), Related::reached)
     }
 
     /// The window that owns the object (`WindowFromAccessibleObject`),
