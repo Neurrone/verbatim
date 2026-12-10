@@ -95,16 +95,14 @@ impl KeyPart {
     /// constants that make every part fails the build.
     #[must_use]
     pub const fn new(name: &'static str) -> Self {
-        let bytes = name.as_bytes();
+        let mut bytes = name.as_bytes();
         assert!(!bytes.is_empty(), "a key part is not empty");
-        let mut at = 0;
-        while at < bytes.len() {
-            let byte = bytes[at];
+        while let [byte, rest @ ..] = bytes {
             assert!(
-                byte != b'+' && byte != b':' && !byte.is_ascii_uppercase(),
+                *byte != b'+' && *byte != b':' && !byte.is_ascii_uppercase(),
                 "a key part is lower case, with no + or :"
             );
-            at += 1;
+            bytes = rest;
         }
         Self(name)
     }

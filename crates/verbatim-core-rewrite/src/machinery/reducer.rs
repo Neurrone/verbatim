@@ -449,17 +449,28 @@ pub struct PlanFault(Fault);
 /// The rule a plan broke.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fault {
-    /// Its batch was refused, so this request was never sent.
-    Unsent(RequestNumber),
+    /// Its batch was refused, for this reason, so this request was never
+    /// sent.
+    Unsent(RequestNumber, Unsendable),
     /// A step named a handle that names none of its steps, so its job gave
     /// up before it asked (`docs/design/protocol.md`, change 16).
     NoPlace(NoPlace),
 }
 
+/// Why a batch was refused before it was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unsendable {
+    /// It breaks this rule of the protocol.
+    Malformed(Malformed),
+    /// Its kind is not the one its reader's pair takes.
+    Unpaired,
+}
+
 impl PlanFault {
-    /// Its batch was refused, so the request `number` was never sent.
-    pub(crate) fn unsent(number: RequestNumber) -> Self {
-        Self(Fault::Unsent(number))
+    /// Its batch was refused, as `why` says, so the request `number` was
+    /// never sent.
+    const fn unsent(number: RequestNumber, why: Unsendable) -> Self {
+        Self(Fault::Unsent(number, why))
     }
 
     /// A step named a handle that names none of its steps, for this reason.
@@ -1875,8 +1886,9 @@ impl Shared {
         owner: impl FnOnce(T) -> Owner,
     ) {
         let run = self.run_of(reader);
-        let asked = run.and_then(|(to, pair)| {
-            let asking = links::batch(posed.asked, &posed.names, to)?;
+        let asked = run.map_err(NotAsked::Unanswered).and_then(|(to, pair)| {
+            let asking =
+                links::batch(posed.asked, &posed.names, to).map_err(NotAsked::Malformed)?;
             Ok((to, pair.ask(asking)))
         });
         let run = run.ok().map(|(run, _)| run);
@@ -1914,15 +1926,18 @@ impl Shared {
             // As the reader would refuse it (`docs/design/protocol.md`,
             // change 3).
             Ok((_, Err(Asking::Steps(_) | Asking::Follow(_)))) => {
-                let unsent = PlanFault::unsent(posed.number);
+                let unsent = PlanFault::unsent(posed.number, Unsendable::Unpaired);
                 self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
                 self.deliver(out, posed.number, (None, None), Err(Halt::Refused));
             }
-            Err(why) => {
-                if why == Unanswered::Malformed {
-                    let unsent = PlanFault::unsent(posed.number);
-                    self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
-                }
+            Err(NotAsked::Malformed(malformed)) => {
+                let why = Unsendable::Malformed(malformed);
+                let unsent = PlanFault::unsent(posed.number, why);
+                self.log_traced(traced, Decision::Defect(Defect::Plan(unsent)));
+                let why = Unanswered::Malformed;
+                self.deliver(out, posed.number, (None, None), Err(why.into()));
+            }
+            Err(NotAsked::Unanswered(why)) => {
                 self.deliver(out, posed.number, (None, None), Err(why.into()));
             }
         }
@@ -2811,6 +2826,14 @@ fn unsent(requests: Vec<Unsent>) -> impl Iterator<Item = (RequestNumber, Out)> {
 
 /// A child's message Core does not take.
 struct NotTaken;
+
+/// Why a posed plan was not asked of its reader.
+enum NotAsked {
+    /// No reader serves it, for this reason.
+    Unanswered(Unanswered),
+    /// It breaks this rule of the protocol.
+    Malformed(Malformed),
+}
 
 /// What ended a request.
 #[derive(Clone, Copy)]

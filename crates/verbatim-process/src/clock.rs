@@ -47,6 +47,9 @@ pub enum OffsetError {
     NotUnicode,
     /// The variable is not a count of microseconds.
     NotACount(String, ParseIntError),
+    /// No offset was handed on, and the system's clock reads before 1970,
+    /// so none can be taken from it.
+    BeforeEpoch,
 }
 
 impl fmt::Display for OffsetError {
@@ -59,6 +62,7 @@ impl fmt::Display for OffsetError {
                     "{OFFSET_VARIABLE} is {value:?}, not a count of microseconds: {why}"
                 )
             }
+            Self::BeforeEpoch => write!(f, "the system's clock reads before 1970"),
         }
     }
 }
@@ -80,17 +84,23 @@ fn handed_on(variable: Result<String, VarError>) -> Result<Option<u64>, OffsetEr
 
 /// The clock with the `handed` offset, or else one taken now from the
 /// system's clock.
-fn read(handed: Option<u64>) -> Clock {
+///
+/// # Errors
+///
+/// [`OffsetError::BeforeEpoch`] when none was handed on and the system's
+/// clock reads before 1970.
+fn read(handed: Option<u64>) -> Result<Clock, OffsetError> {
     let frequency = read_frequency();
-    let offset = handed.unwrap_or_else(|| {
-        let wall = SystemTime::now()
+    let offset = if let Some(offset) = handed {
+        offset
+    } else {
+        let since = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
-                u64::try_from(since.as_micros()).unwrap_or(u64::MAX)
-            });
+            .map_err(|_before| OffsetError::BeforeEpoch)?;
+        let wall = u64::try_from(since.as_micros()).unwrap_or(u64::MAX);
         wall.saturating_sub(counter_us(frequency))
-    });
-    Clock { frequency, offset }
+    };
+    Ok(Clock { frequency, offset })
 }
 
 /// Reads the run's clock, so that a process Verbatim launches fails its
@@ -102,7 +112,8 @@ fn read(handed: Option<u64>) -> Clock {
 /// The handed-on offset is set but is not a count of microseconds.
 pub fn start() -> Result<(), OffsetError> {
     let handed = handed_on(std::env::var(OFFSET_VARIABLE))?;
-    CLOCK.get_or_init(|| read(handed));
+    let clock = read(handed)?;
+    CLOCK.get_or_init(|| clock);
     Ok(())
 }
 
@@ -120,7 +131,18 @@ fn clock() -> &'static Clock {
             );
             None
         });
-        read(handed)
+        read(handed).unwrap_or_else(|error| {
+            // A process that read the clock at its start was refused this.
+            tracing::error!(
+                target: verbatim_model::DEFECT_TARGET,
+                %error,
+                "the run's clock was not read at the process's start; it counts from 1970"
+            );
+            Clock {
+                frequency: read_frequency(),
+                offset: 0,
+            }
+        })
     })
 }
 

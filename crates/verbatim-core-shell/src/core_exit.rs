@@ -25,8 +25,8 @@ use verbatim_process::guardian::page::crash::{self, Claim, Snapshot};
 use verbatim_process::link::Inbox;
 use verbatim_process::report_error;
 
-use crate::Lost;
 use crate::shell::{Item, ToCore};
+use crate::{Lost, ThreadName};
 
 /// The name of Core's thread, the one that runs the reducer.
 pub const CORE_THREAD: &str = "verbatim-core";
@@ -59,13 +59,17 @@ pub fn install_panic_hook() {
         // panic on the log's writer is still told
         // (`docs/design/logging-latency.md`, section 3.1).
         verbatim_process::log::write_panic_line(info);
-        let name = std::thread::current().name().unwrap_or("").to_owned();
-        if name == HOOK_THREAD {
+        let current = std::thread::current();
+        let thread = match current.name() {
+            Some(name) => ThreadName::Named(name.to_owned()),
+            None => ThreadName::Unnamed(current.id()),
+        };
+        if thread.is(HOOK_THREAD) {
             end_without_detach(CoreEnd::Panicked.code());
         }
         handshake(CrashReason::Panicked, 0);
-        if name != CORE_THREAD {
-            restart(Lost::Panicked { thread: name });
+        if !thread.is(CORE_THREAD) {
+            restart(Lost::Panicked { thread });
         }
     }));
 }

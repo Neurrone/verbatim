@@ -214,14 +214,16 @@ impl IgnoredProcesses {
 
     /// The processes [`IGNORE_PIDS_ENV`] names in this process's
     /// environment, held; none when it is unset.
-    #[must_use]
-    pub fn from_env() -> Self {
+    ///
+    /// # Errors
+    ///
+    /// A value that is not a list of pids, a harness's mistake.
+    pub fn from_env() -> Result<Self, BadPids> {
         match std::env::var(IGNORE_PIDS_ENV) {
-            Ok(list) => Self::hold(parse_pids(&list)),
-            // A value that is no Unicode names no process the list's
-            // syntax allows, as an unset one names none.
-            Err(std::env::VarError::NotPresent | std::env::VarError::NotUnicode(_)) => {
-                Self::default()
+            Ok(list) => Ok(Self::hold(parse_pids(&list)?)),
+            Err(std::env::VarError::NotPresent) => Ok(Self::default()),
+            Err(std::env::VarError::NotUnicode(value)) => {
+                Err(BadPids(value.to_string_lossy().into_owned()))
             }
         }
     }
@@ -246,16 +248,38 @@ impl IgnoredProcesses {
     }
 }
 
-/// The pids in `list`, separated by commas; anything that is not a pid is
-/// skipped.
-#[must_use]
-pub fn parse_pids(list: &str) -> Vec<Pid> {
+/// The pids in `list`, separated by commas.
+///
+/// # Errors
+///
+/// The first entry that is not a process id other than 0.
+pub fn parse_pids(list: &str) -> Result<Vec<Pid>, BadPids> {
+    if list.trim().is_empty() {
+        return Ok(Vec::new());
+    }
     list.split(',')
-        .filter_map(|pid| pid.trim().parse().ok())
-        .filter(|&pid| pid != 0)
-        .map(Pid)
+        .map(|entry| match entry.trim().parse::<u32>() {
+            Ok(0) | Err(_) => Err(BadPids(entry.to_owned())),
+            Ok(pid) => Ok(Pid(pid)),
+        })
         .collect()
 }
+
+/// An entry of a list of pids to ignore that names no process.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BadPids(pub String);
+
+impl std::fmt::Display for BadPids {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:?} in a list of pids to ignore names no process",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for BadPids {}
 
 #[cfg(test)]
 mod tests {
@@ -263,7 +287,11 @@ mod tests {
 
     #[test]
     fn a_list_of_pids_parses_and_skips_what_is_not_one() {
-        assert_eq!(parse_pids(" 12,x,,0, 345 "), vec![Pid(12), Pid(345)]);
+        assert_eq!(parse_pids(" 12, 345 "), Ok(vec![Pid(12), Pid(345)]));
+        assert_eq!(parse_pids(""), Ok(Vec::new()));
+        assert_eq!(parse_pids("12,x"), Err(BadPids("x".to_owned())));
+        assert_eq!(parse_pids("12,,345"), Err(BadPids(String::new())));
+        assert_eq!(parse_pids("0"), Err(BadPids("0".to_owned())));
     }
 
     #[test]

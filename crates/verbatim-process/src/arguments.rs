@@ -182,7 +182,7 @@ impl ListenerArguments {
                 "--pipe-in" => pipe_in = value.parse().ok(),
                 "--pipe-out" => pipe_out = value.parse().ok(),
                 GENERATION_ARG => generation = value.parse().ok(),
-                IGNORE_PIDS_ARG => arguments.ignored = crate::held::parse_pids(value),
+                IGNORE_PIDS_ARG => arguments.ignored = crate::held::parse_pids(value).ok()?,
                 "--target-pid" | "--spare" | "--classic-uia" | "--attach" => return None,
                 _ => {}
             }
@@ -247,7 +247,7 @@ pub mod rewrite {
             let mut line = Self::default();
             let pipes = parse(args, |argument, value| match argument {
                 IGNORE_PIDS_ARG => {
-                    line.ignored = crate::held::parse_pids(value?);
+                    line.ignored = crate::held::parse_pids(value?).ok()?;
                     Some(true)
                 }
                 _ => None,

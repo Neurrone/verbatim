@@ -620,24 +620,33 @@ impl std::fmt::Debug for Outcome {
 impl Outcome {
     /// Whether the run produced a value for `reg` (it was requested, and
     /// the run reached the instruction that set it).
-    #[must_use]
-    pub fn has<K>(&self, reg: Reg<K>) -> bool {
-        self.result
-            .HasOperand(operand_id(reg.id()))
-            .unwrap_or(false)
+    ///
+    /// # Errors
+    ///
+    /// The query's own failure.
+    pub fn has<K>(&self, reg: Reg<K>) -> windows::core::Result<bool> {
+        self.result.HasOperand(operand_id(reg.id()))
+    }
+
+    /// `Ok` when the run produced a value for `reg`.
+    fn produced<K>(&self, reg: Reg<K>) -> Result<(), Error> {
+        match self.has(reg) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::MissingResult(reg.id())),
+            Err(error) => Err(Error::Uia(error)),
+        }
     }
 
     /// `reg`'s value, converted to its Rust type.
     ///
     /// # Errors
     ///
-    /// [`Error::MissingResult`] when the run produced no value for it, and
-    /// [`Error::ResultType`] when the value is not of `K`'s type.
+    /// [`Error::MissingResult`] when the run produced no value for it,
+    /// [`Error::Uia`] when that cannot be asked, and [`Error::ResultType`]
+    /// when the value is not of `K`'s type.
     pub fn get<K: Read>(&self, reg: Reg<K>) -> Result<K::Value, Error> {
         let operand = reg.id();
-        if !self.has(reg) {
-            return Err(Error::MissingResult(operand));
-        }
+        self.produced(reg)?;
         let raw = match self.result.GetOperand(operand_id(operand)) {
             Ok(raw) => Some(raw),
             // A null value comes back as a null pointer, which `windows`
@@ -653,13 +662,12 @@ impl Outcome {
     ///
     /// # Errors
     ///
-    /// [`Error::MissingResult`] when the run produced no value for it, and
-    /// [`Error::ResultType`] when the value is neither null nor a string.
+    /// [`Error::MissingResult`] when the run produced no value for it,
+    /// [`Error::Uia`] when that cannot be asked, and [`Error::ResultType`]
+    /// when the value is neither null nor a string.
     pub fn get_utf16(&self, reg: Reg<kind::Str>) -> Result<StrRead, Error> {
         let operand = reg.id();
-        if !self.has(reg) {
-            return Err(Error::MissingResult(operand));
-        }
+        self.produced(reg)?;
         let raw = match self.result.GetOperand(operand_id(operand)) {
             Ok(raw) => Some(raw),
             // A null value comes back as a null pointer, which `windows`

@@ -67,6 +67,14 @@ const GUARDIAN: &str = "verbatim-guardian";
 fn main() -> ExitCode {
     verbatim_core_shell::core_exit::install_panic_hook();
     let arguments = Arguments::parse(std::env::args().skip(1));
+    let given = match &arguments.guardian {
+        GuardianArgument::Absent => None,
+        GuardianArgument::Given(value) => Some(value.as_str()),
+        GuardianArgument::NoValue => {
+            report_error!("Verbatim's Core was given --guardian with no value");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    };
     #[expect(
         unsafe_code,
         reason = "the link's handles are taken once, before any thread starts"
@@ -74,7 +82,7 @@ fn main() -> ExitCode {
     // SAFETY: the values are the handles the guardian made inheritable for
     // this process alone; nothing else in it owns them, and this is the
     // one take.
-    let link = unsafe { GuardianLink::take(arguments.guardian.as_deref()) };
+    let link = unsafe { GuardianLink::take(given) };
     let link = match link {
         Ok(link) => link,
         Err(LinkMiss::Missing) => {
@@ -98,9 +106,12 @@ fn main() -> ExitCode {
         report_error!("Verbatim's Core cannot start: {error}");
         end_without_detach(CoreEnd::StartFailed.code());
     }
-    let Some(folder) = own_folder() else {
-        report_error!("Verbatim's Core cannot find its own folder");
-        end_without_detach(CoreEnd::StartFailed.code());
+    let folder = match own_folder() {
+        Ok(folder) => folder,
+        Err(error) => {
+            report_error!("Verbatim's Core cannot find its own folder: {error}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
     };
     let (settings, unread) = read_settings(&folder);
     let chosen = log::Chosen::from_env(settings.log_filter.as_deref());
@@ -151,7 +162,14 @@ fn main() -> ExitCode {
         pid: Pid(std::process::id()),
         created,
     };
-    let ignored = IgnoredProcesses::from_env();
+    let ignored = match IgnoredProcesses::from_env() {
+        Ok(ignored) => ignored,
+        Err(error) => {
+            tracing::error!(%error, "Core cannot start");
+            report_error!("Verbatim's Core cannot start: {error}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    };
     let options = OutpostOptions {
         remote_operations: settings.uia.remote_operations,
     };
@@ -185,7 +203,14 @@ fn main() -> ExitCode {
         // leave off.
         tracing::warn!("started without extensions, the restart breaker's last restart");
     }
-    let pipe = harness::control_pipe(std::env::var_os(harness::CONTROL_PIPE));
+    let pipe = match harness::control_pipe(std::env::var_os(harness::CONTROL_PIPE)) {
+        Ok(pipe) => pipe,
+        Err(error) => {
+            tracing::error!(%error, "Core cannot start");
+            report_error!("Verbatim's Core cannot start: {error}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    };
     let record = harness::record_audio(std::env::var_os(harness::RECORD_AUDIO));
     let ready = ReadyEvent::parse(std::env::var_os(harness::READY_EVENT));
     verbatim_core_shell::locale::load(verbatim_i18n::loader(), &folder, settings.locale.as_deref());
@@ -268,11 +293,23 @@ fn core_unstarted(
     }
 }
 
+/// `--guardian` on Core's command line.
+#[derive(Debug, Default)]
+enum GuardianArgument {
+    /// It was not given.
+    #[default]
+    Absent,
+    /// It was the last argument, with no value after it.
+    NoValue,
+    /// It was given this value.
+    Given(String),
+}
+
 /// Core's command line.
 #[derive(Debug, Default)]
 struct Arguments {
-    /// `--guardian`'s value.
-    guardian: Option<String>,
+    /// `--guardian`, and its value.
+    guardian: GuardianArgument,
     /// `--extensions-off`.
     extensions_off: bool,
 }
@@ -284,7 +321,12 @@ impl Arguments {
         let mut parsed = Self::default();
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
-                "--guardian" => parsed.guardian = arguments.next(),
+                "--guardian" => {
+                    parsed.guardian = match arguments.next() {
+                        Some(value) => GuardianArgument::Given(value),
+                        None => GuardianArgument::NoValue,
+                    };
+                }
                 "--extensions-off" => parsed.extensions_off = true,
                 other => report_error!("Verbatim's Core passes over the argument {other:?}"),
             }
@@ -295,11 +337,11 @@ impl Arguments {
 
 /// The folder Core's executable is in, beside which the readers are, and
 /// `settings.toml`.
-fn own_folder() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()?
-        .parent()
+fn own_folder() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    exe.parent()
         .map(Path::to_path_buf)
+        .ok_or_else(|| std::io::Error::other(format!("{} has no folder", exe.display())))
 }
 
 /// `settings.toml`, read once and never written: a file that cannot be read

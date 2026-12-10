@@ -126,15 +126,44 @@ pub enum Taken {
     Release(Lost),
 }
 
+/// A thread, as a panic names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThreadName {
+    /// A thread given this name.
+    Named(String),
+    /// A thread given no name, such as one a dependency started.
+    Unnamed(std::thread::ThreadId),
+}
+
+impl ThreadName {
+    /// Whether this is the thread named `name`.
+    #[must_use]
+    pub fn is(&self, name: &str) -> bool {
+        match self {
+            Self::Named(own) => own == name,
+            Self::Unnamed(_) => false,
+        }
+    }
+}
+
+impl std::fmt::Display for ThreadName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Named(name) => f.write_str(name),
+            Self::Unnamed(id) => write!(f, "an unnamed thread, {id:?}"),
+        }
+    }
+}
+
 /// A thread of Core's that Core cannot trust any more, as its
 /// `ReleaseHeldKeys` carries it: Core ends on the restart path
 /// (`docs/design/containment.md`, section 1.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lost {
-    /// The thread of this name panicked.
+    /// This thread panicked.
     Panicked {
-        /// Its name.
-        thread: String,
+        /// The thread.
+        thread: ThreadName,
     },
     /// The GUI's loop, on the process's main thread, ended without being
     /// asked, as on a `WM_QUIT` another program posted

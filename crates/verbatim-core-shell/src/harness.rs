@@ -103,18 +103,19 @@ pub const CONTROL_PIPE: &str = "VERBATIM_CONTROL_PIPE";
 
 /// The pipe to serve: [`CONTROL_PIPE`]'s value when it names one, else the
 /// well-known pipe.
-#[must_use]
-pub fn control_pipe(value: Option<OsString>) -> String {
+///
+/// # Errors
+///
+/// A value that is not Unicode, a harness's mistake that ends the start,
+/// as [`Audio::parse`]'s does, rather than serve the user's pipe.
+pub fn control_pipe(value: Option<OsString>) -> Result<String, String> {
     match value.map(OsString::into_string) {
-        Some(Ok(name)) if !name.is_empty() => name,
-        Some(Ok(_)) | None => verbatim_control::protocol::PIPE_NAME.to_owned(),
-        Some(Err(value)) => {
-            tracing::warn!(
-                ?value,
-                "{CONTROL_PIPE} is not Unicode; the well-known pipe is served"
-            );
-            verbatim_control::protocol::PIPE_NAME.to_owned()
-        }
+        Some(Ok(name)) if !name.is_empty() => Ok(name),
+        Some(Ok(_)) | None => Ok(verbatim_control::protocol::PIPE_NAME.to_owned()),
+        Some(Err(value)) => Err(format!(
+            "{CONTROL_PIPE} is not Unicode: {}",
+            value.display()
+        )),
     }
 }
 

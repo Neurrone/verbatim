@@ -782,13 +782,13 @@ fn released(asked: &mut impl NamesIds) -> Names {
 ///
 /// # Errors
 ///
-/// Malformed for a batch that breaks a rule of the protocol.
+/// The rule a batch that breaks a rule of the protocol breaks.
 pub(super) fn batch(
     asked: Result<Asking, Malformed>,
     names: &Names,
     generation: PeerGeneration,
-) -> Result<Asking, Unanswered> {
-    let mut batch = asked.map_err(|_malformed| Unanswered::Malformed)?;
+) -> Result<Asking, Malformed> {
+    let mut batch = asked?;
     // The batch gives its references in the order their objects were taken.
     let mut objects = names.iter();
     batch.names_ids(&mut |named| {

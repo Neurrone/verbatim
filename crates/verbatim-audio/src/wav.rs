@@ -157,7 +157,7 @@ impl Writer {
         let started = Instant::now();
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
+            .map_err(|_before| io::Error::other("the system's clock reads before 1970"))?
             .as_millis();
         let mut start = path.as_os_str().to_owned();
         start.push(".start");

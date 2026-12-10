@@ -355,7 +355,9 @@ fn run(
     // The processes the end-to-end harness names in `VERBATIM_IGNORE_PIDS`
     // (the owner's own Windows Terminal), ignored entirely: nothing is ever
     // read from them. Unset for real users, so nothing is ignored.
-    let ignored = Arc::new(verbatim_process::held::IgnoredProcesses::from_env());
+    let ignored = Arc::new(
+        verbatim_process::held::IgnoredProcesses::from_env().map_err(|error| error.to_string())?,
+    );
     let ignored_pids = ignored.pids();
     let supervisor = Arc::new(Supervisor::new(
         outpost_sink(command_tx.clone()),

@@ -720,7 +720,7 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
             CoreEnd::Defect
         }
         Ended::Released(Lost::Panicked { thread }) => {
-            tracing::error!(target: DEFECT_TARGET, thread, "another thread of Core's panicked; the process ends");
+            tracing::error!(target: DEFECT_TARGET, %thread, "another thread of Core's panicked; the process ends");
             CoreEnd::Panicked
         }
         // Core's restart path: a Core without its GUI cannot open its menu.
