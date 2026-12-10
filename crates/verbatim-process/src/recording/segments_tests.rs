@@ -144,9 +144,9 @@ fn a_stop_retires_the_current_segment_and_the_request() {
 }
 
 /// A `Recorder::start` that fails over a made sink, here at a header no
-/// segment can hold, retires the sink's segment on the thread.
+/// segment can hold, abandons the sink, whose segment the thread deletes.
 #[test]
-fn a_failed_recorder_start_retires_its_segment() {
+fn a_failed_recorder_start_abandons_its_segment() {
     let folder = TempFolder::new("segments-start");
     let (sink, work) = new_sink(&folder);
     let header = Header {
@@ -182,7 +182,7 @@ fn a_failed_recorder_start_retires_its_segment() {
     assert!(started.is_err());
     assert!(matches!(
         work.try_recv(),
-        Ok(SegmentWork::Retire(Retired::Mapped(_)))
+        Ok(SegmentWork::Retire(Retired::Abandoned(_)))
     ));
 }
 
