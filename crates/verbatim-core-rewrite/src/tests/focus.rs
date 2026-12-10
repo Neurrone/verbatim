@@ -380,6 +380,27 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
     }
 }
 
+/// A tell whose cached caret value has the wrong kind broke the
+/// listener's rule: the focus is dropped as uncached, not judged as if the
+/// value were absent.
+#[test]
+fn a_focus_whose_cached_class_name_has_the_wrong_kind_is_dropped() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let before = held(&mut rig);
+    let mut tell = focus_tell(4, 1, None);
+    let class = tell
+        .cached
+        .0
+        .iter_mut()
+        .find(|read| read.id == PropertyId::ClassName);
+    class.expect("a focus's tell caches its class name").value =
+        Ok(Some(verbatim_model::property::PropertyValue::Flag(true)));
+    assert_eq!(rig.heard(tell), [""; 0]);
+    assert_eq!(held(&mut rig), before);
+    assert_eq!(rig.decided(), ["refused Uncached"]);
+}
+
 /// Tab, then a quick Shift+Tab: the focus returns to the last focus accepted
 /// while the newer one is still read. NVDA judges the repeat against the
 /// last focus queued, the newer one (`UIAHandler/__init__.py` 902 to 917), so

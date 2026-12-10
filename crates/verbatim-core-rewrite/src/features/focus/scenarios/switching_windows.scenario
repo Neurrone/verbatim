@@ -1,6 +1,7 @@
 # A text box closed while its line is being said, so that File Explorer comes
 # forward, a key held there, and Notepad brought forward.
 parity docs/parity/focus-context.md#window-announcement-on-switching-applications
+reader rewrite
 local-only its snapshot awaits its first NVDA runs and live run
 fixture notepad text="alpha beta"
 fixture explorer-folder files=items

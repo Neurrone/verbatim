@@ -86,6 +86,10 @@ const OPEN: &[(&str, &[&str])] = &[
     // and its shell (Claude, 2026-12-10).
     ("work.rs", &["WindowRead", "FocusWindowRead"]),
     ("tickets.rs", &["Wake"]),
+    // What the rules read of an ancestor beyond what it presents passes
+    // from the focus's record to the announcement's presentation rules
+    // (Claude, 2026-12-10).
+    ("presentation.rs", &["Shape"]),
     // The review position passes between the focus's record and the review
     // keys, which make and read it (Claude, 2026-12-06).
     ("record.rs", &["Review"]),

@@ -118,11 +118,23 @@ impl Element {
     }
 }
 
-/// An MSAA object, with the event ids it was made by, if any.
+/// An MSAA object, with how it was acquired.
 #[derive(Clone, Debug)]
 pub struct Object {
     accessible: Accessible,
-    event: Option<MsaaIds>,
+    acquired: Acquired,
+}
+
+/// How an MSAA object was acquired, which gives its event ids.
+#[derive(Clone, Copy, Debug)]
+enum Acquired {
+    /// By an event's ids, which are its own.
+    ByEvent(MsaaIds),
+    /// From another object, by `accFocus`, `accParent`, or a child: its
+    /// event ids are those its identity string names, read when asked, as
+    /// NVDA's object built with no event takes them from `IAccIdentity`
+    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 799 to 808).
+    Reached,
 }
 
 /// The calls a reader makes on Windows. One is made on the thread that
@@ -299,11 +311,11 @@ impl<M: Programs> WinPlatform<M> {
             Reached::Nothing | Reached::Other => None,
             Reached::Child(child) => Some(Object {
                 accessible: object.accessible.with_child(child),
-                event: None,
+                acquired: Acquired::Reached,
             }),
             Reached::Object(accessible) => Some(Object {
                 accessible,
-                event: None,
+                acquired: Acquired::Reached,
             }),
         }
     }
@@ -634,7 +646,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
         let made = Accessible::of_event(isize::from(ids.window), ids.object, ids.child);
         Ok(Object {
             accessible: made.map_err(|error| failure(MSAA, &error))?,
-            event: Some(ids),
+            acquired: Acquired::ByEvent(ids),
         })
     }
 
@@ -648,8 +660,12 @@ impl<M: Programs> Platform for WinPlatform<M> {
     }
 
     fn object_ids(&mut self, object: &Object) -> HeldIds {
+        let event = match object.acquired {
+            Acquired::ByEvent(ids) => Some(ids),
+            Acquired::Reached => self.object_address(object),
+        };
         HeldIds {
-            event: object.event,
+            event,
             held_child: object.accessible.child(),
         }
     }
@@ -717,7 +733,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
             .map_err(|error| failure(MSAA, &error))?;
         Ok(parent.map(|accessible| Object {
             accessible,
-            event: None,
+            acquired: Acquired::Reached,
         }))
     }
 
@@ -745,7 +761,10 @@ impl<M: Programs> Platform for WinPlatform<M> {
     fn object_child(&mut self, object: &Object, child: i32) -> Object {
         Object {
             accessible: object.accessible.with_child(child),
-            event: object.event.map(|ids| MsaaIds { child, ..ids }),
+            acquired: match object.acquired {
+                Acquired::ByEvent(ids) => Acquired::ByEvent(MsaaIds { child, ..ids }),
+                Acquired::Reached => Acquired::Reached,
+            },
         }
     }
 }

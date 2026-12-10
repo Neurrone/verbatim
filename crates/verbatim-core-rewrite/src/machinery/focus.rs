@@ -238,7 +238,12 @@ pub(in crate::machinery) fn judge_arrival(
             root,
             caret,
         }),
-        Err(_) => Arrival::Dropped(Refusal::Uncached),
+        Err(
+            SetMismatch::Missing(_)
+            | SetMismatch::Repeated(_)
+            | SetMismatch::Unasked(_)
+            | SetMismatch::WrongKind { .. },
+        ) => Arrival::Dropped(Refusal::Uncached),
     }
 }
 
@@ -246,8 +251,10 @@ pub(in crate::machinery) fn judge_arrival(
 /// cached and its window's class; a tell that lacks a value its kind
 /// caches broke the listener's rule.
 fn caret_target(tell: &Tell, facts: Option<&WindowFacts>) -> Result<CaretTarget, SetMismatch> {
-    let cached = <CaretRead as PropertySet>::PROPERTIES[..4]
+    // All but the window's class, the last, which the window's facts give.
+    let cached = <CaretRead as PropertySet>::PROPERTIES
         .iter()
+        .filter(|id| **id != PropertyId::WindowClass)
         .map(|id| {
             let answer = tell.cached.answer(*id);
             answer.cloned().ok_or(SetMismatch::Missing(*id))
@@ -906,7 +913,12 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
                 return Err(why.into());
             }
             Err(NotRead::Unanswered(Unanswered::ReaderEnded)) => NodeFound::ReaderEnded,
-            Err(NotRead::Unanswered(_) | NotRead::Step(_)) => NodeFound::Unfound,
+            Err(
+                NotRead::Unanswered(Unanswered::NotThere | Unanswered::Malformed)
+                | NotRead::Step(
+                    StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_),
+                ),
+            ) => NodeFound::Unfound,
         };
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").
@@ -1249,7 +1261,7 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
                 }
                 Err(why) => {
                     cx.with(false, |shared| {
-                        shared.log(Decision::NoForeground(NoObject::Unread(why)))
+                        shared.log(Decision::NoForeground(NoObject::Unread(why)));
                     });
                     return None;
                 }
@@ -1265,19 +1277,19 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
         ) => (Thing::plain(), Subject::Plain(window)),
         Ok(FocusWindowRead::Gone) => {
             cx.with(false, |shared| {
-                shared.log(Decision::NoForeground(NoObject::Gone))
+                shared.log(Decision::NoForeground(NoObject::Gone));
             });
             return None;
         }
-        Ok(FocusWindowRead::Unserved(_)) => {
+        Ok(FocusWindowRead::ConsoleHostUnread(_)) => {
             cx.with(false, |shared| {
-                shared.log(Decision::NoForeground(NoObject::Unserved))
+                shared.log(Decision::NoForeground(NoObject::ConsoleHostUnread));
             });
             return None;
         }
         Err(failed) => {
             cx.with(false, |shared| {
-                shared.log(Decision::NoForeground(NoObject::Failed(failed)))
+                shared.log(Decision::NoForeground(NoObject::Failed(failed)));
             });
             return None;
         }
@@ -1286,7 +1298,7 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
         Ok(found) => Some(found),
         Err(why) => {
             cx.with(false, |shared| {
-                shared.log(Decision::NoForeground(NoObject::Unread(why)))
+                shared.log(Decision::NoForeground(NoObject::Unread(why)));
             });
             None
         }

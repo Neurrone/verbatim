@@ -101,17 +101,18 @@ pub struct Element {
     _reference: Reference,
 }
 
-/// An MSAA object as a reader holds it.
+/// An MSAA object as a reader holds it: by the ids its identity string
+/// names, which a capture records each object by, so that one reached from
+/// another has them as its event ids, as NVDA's object built with no event
+/// takes them from `IAccIdentity`
+/// (`NVDAObjects/IAccessible/__init__.py` 799 to 808).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Object {
     id: ObjectId,
-    /// Whether it was acquired by an event's ids. One reached from another
-    /// has none.
-    event: bool,
 }
 
 const fn reached(id: ObjectId) -> Object {
-    Object { id, event: false }
+    Object { id }
 }
 
 /// One worker's platform.
@@ -549,8 +550,7 @@ impl Platform for WorldPlatform {
     fn object(&mut self, ids: MsaaIds) -> Call<Object> {
         let id = object(ids);
         self.read(|server, now| server.object(now, id))?;
-        let event = true;
-        Ok(Object { id, event })
+        Ok(Object { id })
     }
 
     fn object_window(&mut self, object: &Object) -> Call<WindowHandle> {
@@ -560,7 +560,7 @@ impl Platform for WorldPlatform {
     fn object_ids(&mut self, object: &Object) -> HeldIds {
         let ids = ids(object.id);
         HeldIds {
-            event: object.event.then_some(ids),
+            event: Some(ids),
             held_child: ids.child,
         }
     }
@@ -616,7 +616,6 @@ impl Platform for WorldPlatform {
     fn object_child(&mut self, object: &Object, child: i32) -> Object {
         Object {
             id: ObjectId { child, ..object.id },
-            event: object.event,
         }
     }
 }
@@ -644,13 +643,16 @@ impl crate::platform::Windows for WorldPlatform {
     fn plain(&mut self, window: WindowHandle) -> crate::platform::PlainRead {
         const VISIBLE: u32 = 0x1000_0000;
         const DISABLED: u32 = 0x0800_0000;
-        match self.read(|server, now| server.window(now, Hwnd(window.0))) {
+        let read = self.server.borrow_mut().window(self.now, Hwnd(window.0));
+        match read {
             Ok(facts) => crate::platform::PlainRead::Found(crate::platform::PlainFacts {
                 text: facts.text,
                 visible: facts.style & VISIBLE != 0,
                 disabled: facts.style & DISABLED != 0,
             }),
-            Err(_) => crate::platform::PlainRead::Gone,
+            // The server logs a miss, which fails the replay: a read the
+            // recording lacks is a defect of the replay.
+            Err(Refusal::Gone | Refusal::Miss(_)) => crate::platform::PlainRead::Gone,
         }
     }
 

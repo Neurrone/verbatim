@@ -1,6 +1,7 @@
 # mockapp's dialog over UI Automation: the focus moved between its two
 # buttons by Tab and Shift+Tab.
 parity docs/parity/focus-announcement.md#focus-announcement-content-and-property-order
+reader rewrite
 local-only its snapshot awaits its first NVDA runs and live run
 fixture mockapp mode=owned_dialog
 

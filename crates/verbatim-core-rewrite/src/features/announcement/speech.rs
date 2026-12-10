@@ -13,26 +13,8 @@ use std::num::NonZeroU32;
 
 use verbatim_model::{Role, State, StateSet};
 
-use super::{Presented, Reason, Said, TextContent};
+use super::{Allowed, Fetched, Presented, Reason, Said, TextContent, Values};
 use crate::machinery::speech::Span;
-
-/// The properties an announcement fetches, each an independent permission
-/// as NVDA's dict of allowed properties is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "NVDA's allowed properties are independent flags"
-)]
-pub(super) struct Allowed {
-    pub(super) name: bool,
-    pub(super) role: bool,
-    pub(super) value: bool,
-    pub(super) states: bool,
-    pub(super) description: bool,
-    pub(super) shortcut: bool,
-    pub(super) position: bool,
-    pub(super) level: bool,
-}
 
 impl Allowed {
     /// Only the one property a change says, as NVDA's change handlers call
@@ -121,15 +103,6 @@ impl Position {
     }
 }
 
-/// A property fetched for an announcement, or not.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Fetched<T> {
-    /// Not allowed, or dropped as unchanged.
-    Not,
-    /// Fetched, with this value.
-    Got(T),
-}
-
 impl<T> Fetched<T> {
     fn when(allowed: bool, value: impl FnOnce() -> T) -> Self {
         if allowed {
@@ -145,26 +118,6 @@ impl<T> Fetched<T> {
             Self::Not => None,
         }
     }
-}
-
-/// The values an announcement fetched, NVDA's `newPropertyValues`, with the
-/// role and states the speech needs whatever was fetched (`_role`,
-/// `_states`) and, for a change, the states lost.
-#[derive(Clone, Debug)]
-pub(super) struct Values {
-    pub(super) name: Fetched<Option<String>>,
-    pub(super) role: Fetched<Option<Role>>,
-    pub(super) value: Fetched<Option<String>>,
-    pub(super) states: Fetched<StateSet>,
-    pub(super) lost: StateSet,
-    pub(super) description: Fetched<Option<String>>,
-    pub(super) shortcut: Fetched<Option<String>>,
-    pub(super) position: Fetched<Option<Position>>,
-    pub(super) level: Fetched<Option<NonZeroU32>>,
-    /// The role the speech judges by, `_role`.
-    pub(super) real_role: Option<Role>,
-    /// The states the control has, `_states`.
-    pub(super) real_states: StateSet,
 }
 
 impl Values {
@@ -414,25 +367,22 @@ fn negative_states(
     if role == Role::ToggleButton {
         said.insert(State::Pressed);
     }
-    match lost {
-        Some(lost) => {
-            let mut kept = StateSet::new();
-            for state in said.iter() {
-                if lost.contains(state) {
-                    kept.insert(state);
-                }
+    if let Some(lost) = lost {
+        let mut kept = StateSet::new();
+        for state in said.iter() {
+            if lost.contains(state) {
+                kept.insert(state);
             }
-            if lost.contains(State::Mixed) && !states.contains(State::Checked) {
-                kept.insert(State::Checked);
-            }
-            kept
         }
-        None => {
-            for state in states.iter() {
-                said.remove(state);
-            }
-            said
+        if lost.contains(State::Mixed) && !states.contains(State::Checked) {
+            kept.insert(State::Checked);
         }
+        kept
+    } else {
+        for state in states.iter() {
+            said.remove(state);
+        }
+        said
     }
 }
 

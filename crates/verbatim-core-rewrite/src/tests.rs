@@ -1332,7 +1332,7 @@ fn text(speech: &Speech) -> String {
     let mut said = String::new();
     let mut last_text = true;
     for (is_text, piece) in pieces.filter(|(_, piece)| !piece.is_empty()) {
-        if !said.is_empty() && !(is_text && last_text) {
+        if !(said.is_empty() || is_text && last_text) {
             said.push(' ');
         }
         said.push_str(&piece);

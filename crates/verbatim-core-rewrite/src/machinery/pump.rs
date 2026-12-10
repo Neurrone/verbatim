@@ -14,6 +14,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{PeerGeneration, Tell};
 use verbatim_model::request::MsaaIds;
 
+use super::failure::WorkFailed;
 use super::tickets::Due;
 
 /// `PUMP_MAX_DELAY` (`core.py` 55): a delayed pump runs at most this long
@@ -131,8 +132,8 @@ impl DeferTries {
 pub(crate) enum InFront {
     /// This window, or none.
     Read(Option<WindowHandle>),
-    /// The read failed, which only a fault of the shell gives.
-    Failed,
+    /// The read failed, for this reason.
+    Failed(WorkFailed),
 }
 
 /// What a drain does about the deferral.
@@ -162,9 +163,17 @@ impl Defer {
         let Self::Until { window, tries } = *self else {
             return Deferral::Take;
         };
-        let InFront::Read(front) = front else {
-            *self = Self::None;
-            return Deferral::Take;
+        let front = match front {
+            InFront::Read(front) => front,
+            InFront::Failed(
+                WorkFailed::Failed
+                | WorkFailed::NotStarted
+                | WorkFailed::Left
+                | WorkFailed::Malformed,
+            ) => {
+                *self = Self::None;
+                return Deferral::Take;
+            }
         };
         if front != Some(window)
             && tries < MAX_DEFERS

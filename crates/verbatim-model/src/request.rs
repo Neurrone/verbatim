@@ -430,13 +430,12 @@ pub struct MsaaIds {
 pub struct HeldIds {
     /// The ids the event named; for a focus a redirect took to its
     /// focused child, that child's ids, as NVDA builds the redirected
-    /// object with the child's id as its event's; for a focus read through
-    /// `accFocus`, the address it was acquired at, for an object of its
-    /// own the address its identity string names; and `None` for an object
-    /// `accFocus` or `accChild` gave with no identity string, which has no
-    /// address of its own, so that no event is its duplicate, as NVDA's
-    /// object built with no event takes its ids from `IAccIdentity` or has
-    /// none
+    /// object with the child's id as its event's; for an object reached
+    /// from another, by `accFocus`, `accParent` or a child, the address its
+    /// identity string names; and `None` for one with no identity string,
+    /// which has no address of its own, so that no event is its duplicate,
+    /// as NVDA's object built with no event takes its ids from
+    /// `IAccIdentity` or has none
     /// (`NVDAObjects/IAccessible/__init__.py` 799 to 808; Dickson,
     /// 2026-11-27).
     pub event: Option<MsaaIds>,

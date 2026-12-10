@@ -345,8 +345,9 @@ pub enum NoObject {
     Hung,
     /// The window went before Core's shell read it.
     Gone,
-    /// Windows named no process for the window, so no reader serves it.
-    Unserved,
+    /// A console window whose console host could not be read, so no
+    /// reader serves it.
+    ConsoleHostUnread,
     /// Core's shell's read of the window failed.
     Failed(crate::machinery::failure::WorkFailed),
     /// The program's read had no answer, so.
@@ -1831,7 +1832,10 @@ impl Shared {
     /// a program's that is not run.
     fn run_of(&mut self, reader: Reader) -> Result<(PeerGeneration, Pair), Unanswered> {
         let peer = match reader {
-            Reader::None => return Err(Unanswered::NotThere),
+            // No outpost can be opened in a process no one can open.
+            Reader::None | Reader::Program(ProcessKey::Unopenable(_)) => {
+                return Err(Unanswered::NotThere);
+            }
             // A generation whose pipe is closed keeps nothing, whether or
             // not its child has exited yet.
             Reader::Run(run) => {
@@ -1842,8 +1846,6 @@ impl Shared {
                     .ok_or(Unanswered::NotThere);
             }
             Reader::Program(ProcessKey::Run(run)) => Peer::Outpost(run),
-            // No outpost can be opened in a process no one can open.
-            Reader::Program(ProcessKey::Unopenable(_)) => return Err(Unanswered::NotThere),
             Reader::Plain => Peer::Listener,
         };
         // Its ending child is no one's to wait for: the address's next run

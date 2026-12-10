@@ -1320,7 +1320,7 @@ impl LineEntry {
     /// its window's system menu, a failed read of either taken as absent.
     fn shape(&self) -> Shape {
         let flag = |read: Result<Option<&bool>, _>| read.or_empty() == Some(&true);
-        match self.identity.as_ref().map(|identity| identity.msaa_ids()) {
+        match self.identity.as_ref().map(Identity::msaa_ids) {
             Some(Some(at)) => Shape::Object {
                 at,
                 system_menu: flag(self.read.system_menu()),

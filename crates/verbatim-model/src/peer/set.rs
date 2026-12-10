@@ -99,6 +99,7 @@ macro_rules! peer_property_set {
 
             /// Its fields, to make another set from.
             #[must_use]
+            #[allow(dead_code, reason = "a set no caller remakes leaves it unused")]
             $vis fn into_fields(self) -> $fields {
                 self.fields
             }

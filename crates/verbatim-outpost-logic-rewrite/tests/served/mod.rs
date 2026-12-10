@@ -230,6 +230,8 @@ pub fn told(follow: u64, kind: EventKind, at: u64, object: Told) -> Did<FromOutp
     let tell = verbatim_model::peer::Tell {
         at: Time(at),
         object,
+        // The events these tests hear carry no cached value.
+        cached: verbatim_model::peer::PropertyReads::default(),
         ..tell(kind, 0)
     };
     Did::Sent(FromOutpost::Event {

@@ -179,7 +179,10 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     // A selectable list item drops "selected" on a focus, and an unselected
     // one says "not selected".
     let item = set(&[State::Selectable, State::Focusable, State::Selected]);
-    assert!(label_states(Role::ListItem, item, focus, item, None).is_empty());
+    assert_eq!(
+        label_states(Role::ListItem, item, focus, item, None),
+        [] as [crate::machinery::speech::Span; 0]
+    );
     let unselected = set(&[State::Selectable, State::Focusable]);
     let said = label_states(Role::ListItem, unselected, focus, unselected, None);
     assert_eq!(said, [Span::lacks(State::Selected)]);
@@ -199,7 +202,10 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     );
     // A combo box's popup, read-only off an edit, a link's visit elsewhere.
     let combo = set(&[State::HasPopup, State::ReadOnly, State::Visited]);
-    assert!(label_states(Role::ComboBox, combo, focus, combo, None).is_empty());
+    assert_eq!(
+        label_states(Role::ComboBox, combo, focus, combo, None),
+        [] as [crate::machinery::speech::Span; 0]
+    );
     let field = set(&[State::ReadOnly]);
     assert_eq!(
         label_states(Role::EditableText, field, focus, field, None),
@@ -222,7 +228,10 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     assert_eq!(said, [Span::lacks(State::Pressed)]);
     // Linked is said only for a change.
     let linked = set(&[State::Linked]);
-    assert!(label_states(Role::Button, linked, focus, linked, None).is_empty());
+    assert_eq!(
+        label_states(Role::Button, linked, focus, linked, None),
+        [] as [crate::machinery::speech::Span; 0]
+    );
     let said = label_states(
         Role::Button,
         linked,
@@ -255,7 +264,7 @@ fn a_change_says_the_states_gained_and_the_negatives_lost() {
         StateSet::new(),
         Some(lost),
     );
-    assert!(said.is_empty());
+    assert_eq!(said, [] as [crate::machinery::speech::Span; 0]);
 }
 
 /// Labels are sorted by NVDA's order of states, not Verbatim's.

@@ -828,7 +828,7 @@ impl Replay {
             return FocusWindowRead::Gone;
         };
         let Some(pid) = facts.window.process else {
-            return FocusWindowRead::Unserved(window);
+            return FocusWindowRead::ConsoleHostUnread(window);
         };
         match platform.program(pid) {
             Some(program) => FocusWindowRead::Program {

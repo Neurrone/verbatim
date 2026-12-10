@@ -217,13 +217,11 @@ impl LastQueuedFocus {
     /// Where an MSAA caret event goes, with the commit held as it was
     /// queued, `None` when none is queued.
     pub(crate) fn caret_target(&self) -> Option<(CaretTarget, FocusCommit)> {
-        match &self.0 {
-            Some((
-                QueuedFocus::Element { caret, .. } | QueuedFocus::Object { caret, .. },
-                after,
-            )) => Some((*caret, after.clone())),
-            None => None,
-        }
+        self.0.as_ref().map(|(focus, after)| match focus {
+            QueuedFocus::Element { caret, .. } | QueuedFocus::Object { caret, .. } => {
+                (*caret, after.clone())
+            }
+        })
     }
 
     /// The listener's token it holds, which joins the held view, for the

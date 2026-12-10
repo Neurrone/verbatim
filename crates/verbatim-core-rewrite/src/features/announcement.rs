@@ -13,13 +13,64 @@ pub use presentation::Shape;
 pub use speech::Position;
 use verbatim_model::{Role, StateSet};
 
+use crate::core::NotSend;
 use crate::features::FocusRead;
 use crate::features::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::On;
-use speech::{Allowed, Fetched, Values};
+
+// The records an announcement fetches with, defined here so that their
+// fields are private to the announcement, and made and read by
+// [`speech`].
+
+/// The properties an announcement fetches, each an independent permission
+/// as NVDA's dict of allowed properties is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "NVDA's allowed properties are independent flags"
+)]
+struct Allowed {
+    name: bool,
+    role: bool,
+    value: bool,
+    states: bool,
+    description: bool,
+    shortcut: bool,
+    position: bool,
+    level: bool,
+}
+
+/// A property fetched for an announcement, or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Fetched<T> {
+    /// Not allowed, or dropped as unchanged.
+    Not,
+    /// Fetched, with this value.
+    Got(T),
+}
+
+/// The values an announcement fetched, NVDA's `newPropertyValues`, with the
+/// role and states the speech needs whatever was fetched (`_role`,
+/// `_states`) and, for a change, the states lost.
+#[derive(Clone, Debug)]
+struct Values {
+    name: Fetched<Option<String>>,
+    role: Fetched<Option<Role>>,
+    value: Fetched<Option<String>>,
+    states: Fetched<StateSet>,
+    lost: StateSet,
+    description: Fetched<Option<String>>,
+    shortcut: Fetched<Option<String>>,
+    position: Fetched<Option<Position>>,
+    level: Fetched<Option<NonZeroU32>>,
+    /// The role the speech judges by, `_role`.
+    real_role: Option<Role>,
+    /// The states the control has, `_states`.
+    real_states: StateSet,
+}
 
 /// Why an object is spoken, which picks the properties said and cached
 /// (NVDA's `OutputReason`, `controlTypes/outputReason.py` 9 to 31). A reason
@@ -372,6 +423,7 @@ fn object_speech(
 #[derive(Debug, Default)]
 pub struct Announcement {
     level_first: LastReported<NonZeroU32>,
+    _not_send: NotSend,
 }
 
 impl Announcement {
@@ -465,13 +517,14 @@ impl Reported {
 mod tests {
     use verbatim_model::{State, StateSet};
 
-    use super::speech::{Values, allowed};
+    use super::Values;
+    use super::speech::allowed;
     use super::{
         Heard, LastReported, Presented, Reason, Reported, TextContent, description_heard,
         name_heard, states_changed, value_heard,
     };
+    use crate::features::announcement::Allowed;
     use crate::features::announcement::Said;
-    use crate::features::announcement::speech::Allowed;
 
     fn set(states: &[State]) -> StateSet {
         states.iter().copied().collect()

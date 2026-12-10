@@ -503,6 +503,21 @@ fn a_failed_read_of_the_window_in_front_is_a_defect_and_ends_the_deferral() {
     assert_eq!(rig.decided(), ["skipped"]);
 }
 
+/// A read of the window in front that did not start in time is no fault
+/// of the shell: it ends the deferral, and logs no defect.
+#[test]
+fn a_read_of_the_window_in_front_not_started_is_no_defect() {
+    let mut rig = Rig::listening_with(&[APP]);
+    told(&mut rig, EventKind::Foreground, FRONT).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    let work = rig.work.expect("a work was begun");
+    let did = rig.step(Input::Worked(work, None));
+    assert_eq!(did, [reads(&[TOP])]);
+    assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
+    assert_eq!(reads_object(&mut rig, 30, FRONT), committed("c30"));
+    assert_eq!(rig.decided(), ["skipped"]);
+}
+
 /// The drain's failures, each a fate logged on the event's trace
 /// (`docs/design/jobs-and-pump.md`, "The drain's failures"): a window gone
 /// by its read drops its event.

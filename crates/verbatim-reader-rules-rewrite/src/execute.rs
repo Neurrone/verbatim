@@ -572,10 +572,12 @@ impl<P: Platform> Segment<'_, P> {
                 // A plain window has none it reads, the approved difference of
                 // `docs/parity/focus-events.md`, "Reads of the focus NVDA
                 // makes itself".
-                if self.plain_subject(platform, &step.subject)?.is_some() {
-                    return Ok(Done::Related(Vec::new()));
-                }
-                let node = self.one(platform, &step.subject)?;
+                let node = match self.one_reached(platform, &step.subject)? {
+                    Reached::Plain(_) => return Ok(Done::Related(Vec::new())),
+                    reached @ (Reached::Node(_) | Reached::Window(_)) => {
+                        self.fetch(platform, reached)?
+                    }
+                };
                 let cache = cache_for(&step.set);
                 // A parent it reads takes no verdict, and keeps no probe.
                 let mut crossing = self.crossing(&[]);
@@ -618,10 +620,12 @@ impl<P: Platform> Segment<'_, P> {
                 })
             }
             Op::IsOneOf(step) => {
-                let which = if let Some(window) = self.plain_subject(platform, &step.subject)? {
-                    self.plain_one_of(window, step)
-                } else {
-                    self.is_one_of(platform, step)?
+                let which = match self.one_reached(platform, &step.subject)? {
+                    Reached::Plain(window) => self.plain_one_of(window.handle, step),
+                    reached @ (Reached::Node(_) | Reached::Window(_)) => {
+                        let node = self.fetch(platform, reached)?;
+                        self.is_one_of(platform, &node, step)?
+                    }
                 };
                 found.holds = which.is_some();
                 Done::IsOneOf(which)
@@ -647,9 +651,9 @@ impl<P: Platform> Segment<'_, P> {
     fn is_one_of(
         &mut self,
         platform: &mut P,
+        node: &Node<P>,
         step: &verbatim_model::peer::batch::IsOneOf,
     ) -> Answered<Option<u32>> {
-        let node = self.one(platform, &step.subject)?;
         for (place, (name, at_address)) in (0..).zip(step.candidates.iter()) {
             // A node no longer kept, or a window's object gone, is none the
             // subject is; a fetch not made fails the step, which compared
@@ -665,28 +669,15 @@ impl<P: Platform> Segment<'_, P> {
             };
             let mut finder = self.finder(platform);
             let is = if at_address {
-                finder.at_address(&node, &known)?
+                finder.at_address(node, &known)?
             } else {
-                finder.same(&node, &known)?
+                finder.same(node, &known)?
             };
             if is {
                 return Ok(Some(place));
             }
         }
         Ok(None)
-    }
-
-    /// The window a subject names when it is a plain one, `None` when it
-    /// names an object.
-    fn plain_subject(
-        &mut self,
-        platform: &mut P,
-        subject: &Subject,
-    ) -> Answered<Option<WindowHandle>> {
-        Ok(match self.one_reached(platform, subject)? {
-            Reached::Plain(window) => Some(window.handle),
-            Reached::Node(_) | Reached::Window(_) => None,
-        })
     }
 
     /// A plain window's place among the nodes Core names: its own, none

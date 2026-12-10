@@ -341,3 +341,24 @@ fn measure_a_followed_events_local_calls() {
     .join()
     .expect("the measuring thread");
 }
+
+/// An object reached from another, with no event, is named by the address
+/// its identity string gives, as NVDA's object built with no event takes
+/// its ids from `IAccIdentity` (`NVDAObjects/IAccessible/__init__.py` 799
+/// to 808), so that a later event at that address is its duplicate: the
+/// desktop's children, the window objects of the top-level windows, each
+/// named at its window's object.
+#[test]
+fn a_reached_object_is_named_by_its_identitys_address() {
+    const OBJID_WINDOW: i32 = 0;
+    on_a_platform(|platform| {
+        let desktop = platform.object(desktop_client()).expect("the desktop");
+        let children = platform.object_children(&desktop).expect("its children");
+        let child = children.first().expect("a top-level window");
+        let address = platform
+            .object_address(child)
+            .expect("a window object's identity");
+        assert_eq!(address.object, OBJID_WINDOW);
+        assert_eq!(platform.object_ids(child).event, Some(address));
+    });
+}

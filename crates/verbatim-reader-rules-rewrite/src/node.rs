@@ -262,15 +262,16 @@ pub(crate) fn walk_step<N>(
     above: Above<N>,
 ) -> WalkStep<N> {
     let process = match &above {
-        // The desktop's own node: no program serves its window.
+        // The top, or the desktop's own node, whose window no program
+        // serves.
         Above::Node {
             process: ServedBy::Plain,
             ..
-        } => return WalkStep::End(WalkEnd::Top),
+        }
+        | Above::Top => return WalkStep::End(WalkEnd::Top),
         Above::Node { process, .. }
         | Above::Msaa { process, .. }
         | Above::Plain { process, .. } => *process,
-        Above::Top => return WalkStep::End(WalkEnd::Top),
     };
     if process != from {
         let end = if window == top {

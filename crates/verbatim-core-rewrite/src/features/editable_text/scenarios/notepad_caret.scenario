@@ -1,4 +1,5 @@
 # A caret key of each unit in Notepad, and one that changes the line.
+reader rewrite
 local-only its snapshot awaits its first NVDA runs and live run
 fixture notepad text=two-lines.txt
 

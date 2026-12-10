@@ -51,14 +51,15 @@ pub(super) fn finds_none(rig: &mut Rig) {
     assert_eq!(rig.decided(), ["no object Gone"]);
 }
 
-/// A window Windows names no process for gives no object, logged as
-/// such, not as a window gone.
+/// A console window whose host cannot be read gives no object, logged as
+/// such, not as a window gone or one no program serves.
 #[test]
-fn a_window_no_process_serves_gives_no_object() {
+fn a_console_whose_host_is_unread_gives_no_object() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
-    answered(&mut rig, FocusWindowRead::Unserved(WindowHandle(9))).nothing();
-    assert_eq!(rig.decided(), ["no object Unserved"]);
+    let unread = FocusWindowRead::ConsoleHostUnread(WindowHandle(9));
+    answered(&mut rig, unread).nothing();
+    assert_eq!(rig.decided(), ["no object ConsoleHostUnread"]);
 }
 
 /// The application's window 9, of class `class`, served by the
@@ -139,6 +140,48 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
         ]
     );
     assert!(rig.read(|core| core.queue.last_focus().is_set()));
+}
+
+/// A Word document with the focus at startup is judged a Word document by
+/// its own class name, read with it, as NVDA chooses `WordDocument` for
+/// the element (`NVDAObjects/UIA/__init__.py` 1264 to 1273): an input
+/// method's MSAA caret events on it are then dropped (#12855).
+#[test]
+fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
+    use crate::machinery::queue::last_focus::CaretTarget;
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    rig.read.take().expect("a read was asked");
+    let given = [
+        (PropertyId::Role, PropertyValue::Role(Role::Document)),
+        (PropertyId::HasTextPattern, PropertyValue::Flag(true)),
+        (
+            PropertyId::ClassName,
+            PropertyValue::Text("_WwG".to_owned()),
+        ),
+    ];
+    let given = given.map(|(id, value)| super::has(id, value));
+    let read = super::identified(20, 9, super::control_of(20, given));
+    let walk = super::walk(Vec::new(), WalkEnd::Top);
+    let did = super::msaa::answers(&mut rig, vec![Done::Read(read), walk]);
+    assert_eq!(
+        did,
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say c20 Document"
+        ]
+    );
+    let caret = rig.read(|core| {
+        core.queue
+            .last_focus()
+            .caret_target()
+            .map(|(caret, _)| caret)
+    });
+    assert_eq!(caret, Some(CaretTarget::IgnoresWordDocument));
 }
 
 /// A program's MSAA window: its client object is read with its `accFocus`

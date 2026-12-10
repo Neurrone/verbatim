@@ -934,7 +934,7 @@ The skeleton with the focus slice, all estimates:
 | Part | Lines |
 |---|---|
 | Model: messages, steps, tells, held views | 900 |
-| Core: peer and application records, queue, async reducer and the two monitors' dispatch, kinds, tickets, the plain answerer | 2,900 |
+| Core: peer and application records, queue, async reducer and the two monitors' dispatch, kinds, tickets | 2,900 |
 | Core: the focus slice (judging, line, announcement, foreground) | 2,300 |
 | Outpost: reducer, workers, executor generic over `Platform`, `Withdrawn` | 2,350 |
 | Listener: reducer, `ListenedApp`, pending foreground, executor | 1,800 |

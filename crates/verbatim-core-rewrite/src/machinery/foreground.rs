@@ -6,10 +6,13 @@
 
 use verbatim_model::peer::{Identity, NodeWindow};
 
+use crate::core::NotSend;
+
 /// The foreground object.
 #[derive(Debug, Default)]
 pub struct Foreground {
     object: ForegroundObject,
+    _not_send: NotSend,
 }
 
 /// The foreground object, as the last foreground steps wrote it.

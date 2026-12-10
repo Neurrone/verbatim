@@ -1721,7 +1721,7 @@ mod tests {
                 1
             );
         }
-        assert_eq!(PROPERTIES.len(), 33);
+        assert_eq!(PROPERTIES.len(), 34);
     }
 
     #[test]

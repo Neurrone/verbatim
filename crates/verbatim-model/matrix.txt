@@ -491,6 +491,15 @@ read IsContent
   java: not applicable, a UI Automation property
   office: not applicable, not an object model property
 
+read SystemMenu
+  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
+  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
+  msaa: planned product
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, read from the object's window, not through IAccessible2
+  java: not applicable, read from the object's window, not through the Java bridge
+  office: not applicable, not an object model property
+
 read UiaProvider
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it

@@ -116,8 +116,12 @@ impl Windows for System {
         let WindowRead::Found(facts) = self.acceptance(of(focus)) else {
             return FocusWindowRead::Gone;
         };
+        // A window with no owner thread has no facts, so the one window
+        // whose facts name no serving process is a console window whose
+        // host could not be read (`verbatim_win32::window_facts`,
+        // `Owner::serving_process`).
         let Some(pid) = facts.window.process else {
-            return FocusWindowRead::Unserved(of(focus));
+            return FocusWindowRead::ConsoleHostUnread(of(focus));
         };
         let program = match verbatim_win32::process::read_process(pid.0) {
             ProcessRead::Running { created, .. } => ProcessKey::Run(ProcessRun { pid, created }),

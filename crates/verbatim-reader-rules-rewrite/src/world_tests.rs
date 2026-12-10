@@ -191,7 +191,7 @@ fn a_windows_facts_are_its_record_and_a_window_not_recorded_has_none() {
             thread: ThreadId::new(8124).expect("a thread"),
             visible: true,
             topmost: false,
-            system_menu: false,
+            system_menu: true,
         })
     );
     assert_eq!(platform.window(WindowHandle(99)), None);
@@ -291,11 +291,12 @@ fn an_msaa_objects_fields_and_relatives_are_its_record() {
         .expect("a read")
         .expect("a parent");
     assert_eq!(platform.field(&parent, Field::Role), Ok(Value::I4(9)));
-    // An object reached from another has no event's ids.
+    // An object reached from another is named by its identity's address,
+    // which a capture records it by.
     assert_eq!(
         platform.object_ids(&parent),
         HeldIds {
-            event: None,
+            event: platform.object_address(&parent),
             held_child: 0
         }
     );

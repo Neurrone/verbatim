@@ -83,9 +83,11 @@ pub enum FocusWindowRead {
     },
     /// The window found went before its facts were read.
     Gone,
-    /// Windows named no process for the window found, so no reader can be
-    /// asked about it.
-    Unserved(WindowHandle),
+    /// A console window whose console host, the process serving its UI
+    /// Automation, could not be read from its client, so no outpost takes
+    /// it as its application's: the one window whose facts name no serving
+    /// process, as a window with no owner thread has no facts at all.
+    ConsoleHostUnread(WindowHandle),
 }
 
 /// A window's acceptance facts as Core's shell read them: its facts, with

@@ -1434,7 +1434,8 @@ mod tests {
             launched("quit_with_the_verbatim_menu_open"),
             "verbatim-guardian.exe"
         );
-        assert_eq!(launched("notepad_caret"), "verbatim.exe");
+        assert_eq!(launched("say_all_in_notepad"), "verbatim.exe");
+        assert_eq!(launched("notepad_caret"), "verbatim-guardian.exe");
         assert_eq!(launched("quit_inside_the_verbatim_menu"), "verbatim.exe");
     }
 

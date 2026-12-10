@@ -183,15 +183,18 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     if let Deferral::Read(_) = cx.with(false, |shared| shared.core.queue.deferral()) {
         let front = cx.blocking(Shell::foreground_window()).await;
         cx.chain_from(start);
-        let front = front.map_or_else(
-            |_| {
+        let front = match front {
+            Ok(front) => InFront::Read(front),
+            // Only a fault of the shell is a defect; the user leaving, or
+            // the work not started in time, is a reason of its own.
+            Err(why @ (WorkFailed::Failed | WorkFailed::Malformed)) => {
                 cx.with(false, |shared| {
                     shared.log(Decision::Defect(Defect::ForegroundFailed));
                 });
-                InFront::Failed
-            },
-            InFront::Read,
-        );
+                InFront::Failed(why)
+            }
+            Err(why @ (WorkFailed::NotStarted | WorkFailed::Left)) => InFront::Failed(why),
+        };
         let judged = cx.with(false, |shared| shared.core.queue.judge_defer(front));
         if let Deferral::Read(_) = judged {
             cx.with(false, |shared| shared.ask_pump(Urgency::Delayed));
@@ -313,8 +316,8 @@ async fn read_windows(
     cx.chain_from(start);
     let failed = match read {
         Ok(read) => return Some(read.into_iter().collect()),
-        Err(WorkFailed::NotStarted) => Decision::Dropped(Dropped::Unread),
-        Err(WorkFailed::Failed | WorkFailed::Left | WorkFailed::Malformed) => {
+        Err(WorkFailed::NotStarted | WorkFailed::Left) => Decision::Dropped(Dropped::Unread),
+        Err(WorkFailed::Failed | WorkFailed::Malformed) => {
             cx.with(false, |shared| {
                 shared.log(Decision::Defect(Defect::AcceptanceFailed));
             });
