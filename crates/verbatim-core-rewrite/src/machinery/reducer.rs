@@ -362,8 +362,21 @@ pub enum Decision {
     /// with the focus is read 50 ms later unless another control is
     /// committed first, NVDA's fake focus.
     Faked,
+    /// A dialog the commit enters is said without its text, so
+    /// (`docs/design/live-focus.md`, section 13.5).
+    NoDialogText(NoDialogText),
     /// A defect of Core's own.
     Defect(Defect),
+}
+
+/// Why a dialog is said without its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoDialogText {
+    /// The walk of its descendants had no answer.
+    Unread(NotRead),
+    /// The element of its window, which a dialog the listener read is
+    /// walked from, is not the dialog.
+    NotTheWindows,
 }
 
 /// Why NVDA's `objectWithFocus` gave no object to queue

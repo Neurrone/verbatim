@@ -697,7 +697,8 @@ impl Replay {
                 | Decision::Capped
                 | Decision::Repeat
                 | Decision::Skipped
-                | Decision::Faked => return,
+                | Decision::Faked
+                | Decision::NoDialogText(_) => return,
             },
         };
         self.send(self.now, Coming::Core(answer));

@@ -6,7 +6,7 @@ Deliberate differences in the ancestry spoken with a focus: entered containers, 
 
 NVDA never waits for a dialog to be shown: it reads a dialog focused while hidden when its pass reaches the events, and its text depends on whether that read comes after the show. For Verbatim's Import a Theme dialog, NVDA's busy pass read it about 1 s after Enter and said "Import a Theme  dialog  File name:", "File name:  combo box  collapsed" (5 of 5 captures at the pin).
 
-Verbatim, in the rewrite's Core, does as NVDA: a dialog focused while hidden is read at its focus job's turn, so its text depends on whether that read comes after the show, and nothing waits for the show (Dickson, 2026-12-09). The dialog's text itself is the product phase's `Dialog` item's ([focus announcement](focus-announcement.md), "Entered containers").
+Verbatim, in the rewrite's Core, does as NVDA: a dialog focused while hidden is read at its focus job's turn, so its text depends on whether that read comes after the show, and nothing waits for the show (Dickson, 2026-12-09). The dialog's text itself is read as NVDA's ([focus announcement](focus-announcement.md), "Dialog text, which NVDA reads on entering a dialog").
 
 ### Top-level windows in the ancestry
 

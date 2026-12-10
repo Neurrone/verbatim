@@ -112,6 +112,7 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
         | Decision::Repeat
         | Decision::Skipped
         | Decision::Faked
+        | Decision::NoDialogText(_)
         | Decision::Defect(_)) => panic!("only entries: {other:?}"),
     })
     .collect()
@@ -373,6 +374,7 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
             | Decision::Repeat
             | Decision::Skipped
             | Decision::Faked
+            | Decision::NoDialogText(_)
             | Decision::Defect(_)) => panic!("only entries: {other:?}"),
         })
         .collect();
@@ -442,4 +444,80 @@ fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
             "Focus { keyboard_shortcut: Ok(None), level: Ok(None) }",
         ]
     );
+}
+
+/// A dialog the focus enters, with no description of its own, is walked
+/// for its text in the focus's job, from its window's element, which is
+/// checked to be the dialog; the text is its description in the line
+/// (`docs/design/live-focus.md`, section 13.5, after NVDA's
+/// `Dialog._get_description` in `NVDAObjects/behaviors.py`). A window's
+/// element that is not the dialog gives it no text.
+#[test]
+fn an_entered_dialogs_text_is_read_in_the_focus_job_as_its_description() {
+    let (did, read, decisions) = dialog_walked(4);
+    let asked = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Descendants",
+        "ask 40 Follow",
+        "say c5 Button",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(did, asked);
+    assert!(
+        read.contains(r#"description: Ok(Some("Pick a file"))"#),
+        "{read}"
+    );
+    assert_eq!(decisions, Vec::<String>::new());
+    let (did, read, decisions) = dialog_walked(8);
+    assert_eq!(did, asked);
+    assert!(read.contains("description: Ok(None)"), "{read}");
+    assert_eq!(decisions, ["no dialog text NotTheWindows"]);
+}
+
+/// A focus on button 5 entering dialog 4, whose window's walk is answered
+/// from element `root`: what Core did, the dialog's read in the line, and
+/// the decisions logged.
+fn dialog_walked(root: u64) -> (Did, String, Vec<String>) {
+    use verbatim_model::peer::batch::{Descendant, Descended};
+    let text = |text: &str| PropertyValue::Text(text.to_owned());
+    let (mut rig, _) = commits(control(1, Role::Pane, "Pane", None), "c1");
+    let focus = control_of(
+        5,
+        [has(PropertyId::Role, PropertyValue::Role(Role::Button))],
+    );
+    let dialog = super::answers::<crate::features::EnteredRead>([
+        has(PropertyId::Name, text("Open")),
+        has(PropertyId::Role, PropertyValue::Role(Role::Dialog)),
+    ]);
+    let mut did = focuses(&mut rig, 5, 1);
+    let steps = vec![
+        StepOutcome::Done(Done::Read(identified(5, 1, focus))),
+        StepOutcome::Done(super::walk(vec![identified(4, 1, dialog)], WalkEnd::Met(0))),
+    ];
+    did.push(rig.answer(Peer::Listener, super::answered(steps)));
+    did.push(finds(&mut rig, 5, 1));
+    let child = |number: u64, role: Role, name: &str, parent: Option<u32>| {
+        let values = super::answers::<crate::features::announcement::dialog::ChildRead>([
+            has(PropertyId::Name, text(name)),
+            has(PropertyId::Role, PropertyValue::Role(role)),
+        ]);
+        Descendant {
+            node: identified(number, 1, values),
+            parent,
+            root: 0,
+        }
+    };
+    let nodes = vec![
+        child(root, Role::Dialog, "Open", None),
+        child(6, Role::StaticText, "Pick a file", Some(0)),
+        child(7, Role::Button, "OK", Some(0)),
+    ];
+    let walked = StepOutcome::Done(Done::Descendants(Descended {
+        nodes,
+        complete: true,
+    }));
+    did.push(rig.answer(APP, super::answered([walked])));
+    let read = super::focus::held(&mut rig).line[1].read.clone();
+    (did, read, rig.decided())
 }

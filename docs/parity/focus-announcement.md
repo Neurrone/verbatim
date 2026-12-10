@@ -36,11 +36,14 @@ Verbatim:
 
 ### Dialog text, which NVDA reads on entering a dialog
 
-NVDA reads a dialog's text from each child window's client area through whichever API it uses for that window ("A dialog's own text" in [Object model](../nvda/object-model.md)).
+NVDA's `Dialog` class, chosen for an MSAA dialog, alert or property page, an `MsiDialogCloseClass` client and a UI Automation dialog, gives a dialog with no description of its own its text as its description, read when its speech asks for it: `getDialogText` over its children, descending into containers, keeping static text, links and read-only single-line edits, and skipping hidden and unavailable children, a grouping's description and a label for the next control (`NVDAObjects/behaviors.py` 89 to 194).
 
-Verbatim: reads a dialog's children in the dialog's own API, so a child window NVDA reads through the other API can give other text.
+Verbatim, in the rewrite's Core, does as NVDA, reading the text in the focus's job before its commit, for the focus and each entered dialog, by the same rules (`features/announcement/dialog.rs`). Two differences:
 
-**Pending**: built with no recorded decision.
+- The children are those of the dialog's own API, so a child window NVDA reads through the other API can give other text.
+- The text of an edit field is its value, not its window's text through NVDA's text info, until the text build reads one there (a `TODO(port)`).
+
+**Pending** (Claude, 2026-12-11).
 
 ### Entered containers
 
@@ -48,7 +51,7 @@ NVDA speaks a dialog or group box entered on the way to the focus with its name,
 
 Verbatim, in the rewrite's Core:
 
-- An entered dialog or group box says its name, its role and its own description; the dialog's text waits for the product phase's `Dialog` item, which takes the old Core's dialog text as its cases.
+- An entered dialog says its name, its role and its text, as NVDA ("Dialog text, which NVDA reads on entering a dialog" above); an entered group box says its name, its role and its own description.
 - An MSAA object of the pane role at a window's client place, in a window with a system menu, says its name, taken for the top-level client, as the role map merges client and pane.
 - A static text entered as an ancestor whose name is blank says nothing; no capture shows a static text holding the focus.
 

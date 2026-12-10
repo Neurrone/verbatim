@@ -469,7 +469,16 @@ reads a list's shortcut alone of the shortcuts and no level, since an entered
 ancestor's speech says no other (`docs/design/live-focus.md`, section 13.6).
 It keeps the `FocusRead` part of either, with a `Placed` that holds the
 focus's shortcut and level or the ancestor's list shortcut, and chooses the
-entry's behaviours once from the rest, so they end when it leaves the line. An event's
+entry's behaviours once from the rest, so they end when it leaves the line.
+Before it commits, the job reads the text of each dialog it brings into the
+line with no description of its own, the focus or an ancestor with
+`Is::Dialog`, in one ask while it holds the line's nodes
+(`machinery/focus.rs`, `read_dialogs`): one `Op::Descendants` per dialog, from
+its node, its MSAA ids, or, for an element the listener read, its window's
+element, which must be the dialog. `features::announcement::dialog` gathers
+the text from the answered tree by NVDA's `getDialogText`, and the text is the
+dialog's description. A walk with no answer leaves the dialog without its
+text, logged as `Decision::NoDialogText`. An event's
 behaviours are a value made as its data is, `Judged`: a line entry's kept ones;
 for another control, those chosen from the role and text pattern its tell
 caches, which every UI Automation kind outside the focus caches as NVDA's base

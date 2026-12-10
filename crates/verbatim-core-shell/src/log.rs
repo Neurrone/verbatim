@@ -54,6 +54,7 @@ pub const fn level(decision: &Decision) -> Level {
         | Decision::Faked
         // NVDA's `debugWarning` (`eventHandler.py` 405 to 406).
         | Decision::NoForeground(_)
+        | Decision::NoDialogText(_)
         // NVDA's limiter logs its cap at debug
         // (`IAccessibleHandler/orderedWinEventLimiter.py` 104 to 105).
         | Decision::Capped => Level::Debug,

@@ -648,6 +648,11 @@ pub struct Walk {
     pub matcher: Option<Matcher>,
     /// What a node must match for its subtree to be left out.
     pub prune: Option<Matcher>,
+    /// What a node below the start must match for its children to be
+    /// walked, as NVDA's dialog text descends only into containers
+    /// (`docs/design/live-focus.md`, section 13.5); `None` walks every
+    /// node's children. The start's are always walked.
+    pub descend: Option<Matcher>,
     /// Whether the start is tested and answered too.
     pub include_subject: bool,
     /// The most nodes answered.

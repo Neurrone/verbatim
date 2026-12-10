@@ -56,14 +56,15 @@ use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Each;
 use super::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedFocus, RootWindow};
 use super::queue::{Entry, Running};
-use super::reducer::{Decision, NoObject, NotKept, Refusal, Shared};
+use super::reducer::{Decision, NoDialogText, NoObject, NotKept, Refusal, Shared};
 use super::settings::AppName;
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
 use super::work::{FocusWindowRead, Relation, Shell};
 use crate::core::Core;
-use crate::features::behaviours::{Behaviours, ClassRead, Judged};
+use crate::features::announcement::dialog;
+use crate::features::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
 use crate::features::{
     self, CandidateRead, CaretRead, ControlRead, EnteredRead, FocusRead, FocusSlot, LineRead,
     Placed, own_program,
@@ -935,13 +936,18 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         };
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").
-        let commit = Commit {
+        let mut commit = Commit {
             focus: Unnamed::of(heard.element),
             walked,
             met,
             end,
             held: held.held,
         };
+        let focus_node = match &node {
+            NodeFound::Node(node) => Some(node.clone()),
+            NodeFound::Unfound | NodeFound::ReaderEnded => None,
+        };
+        read_dialogs(&mut cx, &mut commit, focus_node.as_ref()).await?;
         if commit_and_run(&mut cx, node, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
@@ -1366,13 +1372,14 @@ async fn read_and_commit(cx: &mut Cx, node: IdRef<Node>, narrow: NarrowRule) -> 
             let node = Kept::Node(found.node.clone());
             (Unnamed::of(found), node)
         });
-        let commit = Commit {
+        let mut commit = Commit {
             focus: Unnamed::of(found),
             walked: walked.collect(),
             met,
             end,
             held: held.held,
         };
+        read_dialogs(cx, &mut commit, Some(&node)).await?;
         if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
@@ -1380,6 +1387,117 @@ async fn read_and_commit(cx: &mut Cx, node: IdRef<Node>, narrow: NarrowRule) -> 
         }
         return Ok(());
     }
+}
+
+/// Reads the text of each dialog `commit` brings into the line with no
+/// description of its own, the focus or a walked ancestor, NVDA's
+/// `Dialog._get_description` (`NVDAObjects/behaviors.py` 184 to 189), in one
+/// ask while the job holds the line's nodes, and writes it as its
+/// description (`docs/design/live-focus.md`, section 13.5). The focus's
+/// node is `focus`, when found. A dialog whose walk fails, or whose reader
+/// ended, is said without its text.
+async fn read_dialogs(
+    cx: &mut Cx,
+    commit: &mut Commit<Unnamed>,
+    focus: Option<&IdRef<Node>>,
+) -> Result<(), GaveUp> {
+    let rules = Rules::loaded();
+    let wants = |unnamed: &Unnamed| {
+        let own = unnamed.read.description().or_empty().cloned();
+        behaviours::of(&unnamed.class, &rules).has(Is::Dialog)
+            && own.is_none_or(|own| own.trim().is_empty())
+    };
+    let mut entries: Vec<(&mut Unnamed, Option<&IdRef<Node>>)> = Vec::new();
+    if wants(&commit.focus) {
+        entries.push((&mut commit.focus, focus));
+    }
+    for (unnamed, kept) in &mut commit.walked {
+        if wants(unnamed) {
+            let node = match kept {
+                Kept::Node(node) => Some(&*node),
+                Kept::Unkept => None,
+            };
+            entries.push((unnamed, node));
+        }
+    }
+    let Some((first, _)) = entries.first() else {
+        return Ok(());
+    };
+    // A line's walk ends at a process boundary, so every entry is served
+    // by the focus's program.
+    let about = Thing::from(&first.window);
+    let mut plan = Plan::new();
+    let mut steps = Vec::new();
+    for (unnamed, node) in &entries {
+        // A node of the outpost, else the MSAA object by its ids, else a
+        // UI Automation element the listener read, by its window, which is
+        // the dialog only when the window's element is: its identity is
+        // checked below.
+        let (subject, include_subject) =
+            match (node, unnamed.identity.as_ref().and_then(Identity::msaa_ids)) {
+                (Some(node), _) => (Subject::from(*node), false),
+                (None, Some(ids)) => (
+                    Subject::Msaa {
+                        ids,
+                        redirect: Redirect::No,
+                    },
+                    false,
+                ),
+                (None, None) => (
+                    Subject::Window {
+                        which: WindowOf::Handle(unnamed.window.handle),
+                        backend: Backend::Uia,
+                        visible: false,
+                    },
+                    true,
+                ),
+            };
+        steps.push((
+            plan.add(dialog::walk(subject, include_subject)),
+            include_subject,
+        ));
+    }
+    let mut got = match cx.ask(about, plan).await {
+        Ok(got) => got,
+        Err(why @ (Unanswered::NotResponding | Unanswered::Left)) => return Err(why.into()),
+        Err(why @ (Unanswered::NotThere | Unanswered::ReaderEnded | Unanswered::Malformed)) => {
+            cx.log(Decision::NoDialogText(NoDialogText::Unread(
+                NotRead::Unanswered(why),
+            )));
+            return Ok(());
+        }
+    };
+    for ((unnamed, _), (step, include_subject)) in entries.into_iter().zip(steps) {
+        let tree = match got.get(step) {
+            Ok(tree) => tree,
+            Err(failed) => {
+                cx.log(Decision::NoDialogText(NoDialogText::Unread(NotRead::Step(
+                    failed,
+                ))));
+                continue;
+            }
+        };
+        if include_subject {
+            let walked = tree
+                .nodes
+                .first()
+                .and_then(|root| root.node.identity.as_ref());
+            let same = match (walked, unnamed.identity.as_ref()) {
+                (Some(walked), Some(dialog)) => walked.is(dialog),
+                (None | Some(_), None) | (None, Some(_)) => false,
+            };
+            if !same {
+                cx.log(Decision::NoDialogText(NoDialogText::NotTheWindows));
+                continue;
+            }
+        }
+        let Some(text) = dialog::text(&tree, include_subject).filter(|text| !text.is_empty())
+        else {
+            continue;
+        };
+        unnamed.read = unnamed.read.described(text);
+    }
+    Ok(())
 }
 
 // So a waiting focus job, and what a reaction is lent, hold no `Cx`.

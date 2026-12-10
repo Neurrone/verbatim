@@ -2019,6 +2019,7 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
                 view: View::Control,
                 matcher: None,
                 prune: None,
+                descend: None,
                 include_subject: true,
                 limit: 8,
                 nodes: 8,
@@ -2142,6 +2143,76 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
     let outcome = reader.outcome(vec![options()], None);
     assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
     assert_eq!(reader.worker.kept(), 0);
+}
+
+/// A walk whose descend matcher holds of no node walks the start's children
+/// and none of theirs: the dialog text's walk, which goes only into
+/// containers (`getDialogText` in NVDA's `NVDAObjects/behaviors.py`).
+#[test]
+fn a_walk_descends_only_below_the_nodes_its_matcher_holds_of() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then(
+        "window_element(34, [30020])",
+        Ok::<_, CallError>(Named("pane")),
+    );
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
+    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
+    script.then("program(8120)", notepad());
+    script.then("desktop()", Some(WindowHandle(10)));
+    script.then("refresh(pane, [30020])", Ok::<_, CallError>(Named("pane")));
+    script.then(
+        "walk(pane, FirstChild, Control, [30020])",
+        Ok::<_, CallError>(Some(Named("save"))),
+    );
+    script.then(
+        "walk(save, Next, Control, [30020])",
+        Ok::<Option<Named>, CallError>(None),
+    );
+    script.caches("save", 30020, Value::I4(0));
+    script.then(
+        "walk(save, Normalize, Not(Property(30020, I4(0))), [30020])",
+        Ok::<_, CallError>(Some(Named("pane"))),
+    );
+    script.caches("pane", 30020, Value::I4(34));
+    script.then("window(34)", facts("Fruit", Pid(8120)));
+    script.then("ancestor(34, Root)", Some(WindowHandle(30)));
+    script.then("ancestor(34, RootOwner)", Some(WindowHandle(30)));
+    script.then("desktop()", Some(WindowHandle(10)));
+    let walk = Op::Descendants(BatchStep::boxed(Descendants {
+        subject: Subject::Window {
+            which: WindowOf::Handle(WindowHandle(34)),
+            backend: Backend::Uia,
+            visible: false,
+        },
+        set: Vec::new(),
+        walk: DescendantWalk {
+            depth: 2,
+            view: View::Control,
+            matcher: None,
+            prune: None,
+            descend: Some(verbatim_model::matcher::Matcher::Any(Vec::new())),
+            include_subject: true,
+            limit: 8,
+            nodes: 8,
+        },
+    }));
+    let outcomes = reader.ask(vec![walk]);
+    let descendant = |number, parent: &str| {
+        format!(
+            "Descendant {{ node: {}, parent: {parent}, root: 0 }}",
+            read_of(number, 34)
+        )
+    };
+    let descended = format!(
+        "[Done(Descendants(Descended {{ nodes: [{}, {}], complete: true }}))]",
+        descendant(0, "None"),
+        descendant(1, "Some(0)"),
+    );
+    assert_eq!(format!("{outcomes:?}"), descended);
+    assert!(reader.worker.platform.done());
 }
 
 fn read_text(subject: Subject, at: Point) -> Op {
@@ -2343,6 +2414,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
                 view: View::Control,
                 matcher: None,
                 prune: None,
+                descend: None,
                 include_subject: true,
                 limit: 8,
                 nodes: 8,
