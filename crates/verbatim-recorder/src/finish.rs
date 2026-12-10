@@ -79,13 +79,13 @@ fn processes(folder: &Folder) -> Vec<(LogId, Named)> {
         .collect()
 }
 
-/// The exit codes the guardian's log holds, by process id and creation
-/// time.
+/// The exit codes the guardian's log and Core's hold, by process id and
+/// creation time: the guardian writes Core's, and Core its readers'.
 fn exits(folder: &Folder) -> BTreeMap<(NonZeroU32, u64), u32> {
     folder
         .logs
         .iter()
-        .filter(|log| log.id == LogId::Guardian)
+        .filter(|log| matches!(log.id, LogId::Guardian | LogId::Core { .. }))
         .flat_map(|log| &log.lines)
         .filter_map(|numbered| match &numbered.line.kind {
             Kind::Exit(ExitLine { pid, created, code }) => Some(((*pid, *created), *code)),

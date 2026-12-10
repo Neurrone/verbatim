@@ -21,6 +21,7 @@
 //! token, which posts to the plane, and posts it the frames it broadcasts.
 
 use std::convert::Infallible;
+use std::num::NonZeroU32;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1015,9 +1016,13 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// parsed once.
     fn exited(&mut self, exit: &Exit) -> Vec<Input> {
         let Exit(generation) = *exit;
-        let read = self
-            .table
-            .exited(generation, verbatim_process::Kept::exit_code);
+        let read = self.table.exited(generation, |child| {
+            let code = child.exit_code();
+            if let Ok(code) = &code {
+                record_exit(child, *code);
+            }
+            code
+        });
         exit_input(generation, read)
     }
 
@@ -1044,6 +1049,28 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
 
 /// The input of a closing child's exit, given what was read of its code:
 /// `None` when no child of the generation awaited its exit.
+/// Writes a reader's exit code to Core's log, keyed by its id and creation
+/// time, since Core holds the readers' handles as the guardian holds
+/// Core's (`docs/design/recording.md`, section 7.3; Claude, 2026-12-11).
+fn record_exit(child: &verbatim_process::Kept, code: u32) {
+    let Some(pid) = NonZeroU32::new(child.pid) else {
+        tracing::error!(target: DEFECT_TARGET, "a launched child has process id 0");
+        return;
+    };
+    match child.created() {
+        Ok(created) => verbatim_recording::recorder::get().observe(|| {
+            verbatim_recording::recorder::Observed::Exit(verbatim_recording::line::ExitLine {
+                pid,
+                created,
+                code,
+            })
+        }),
+        Err(error) => {
+            tracing::warn!(pid, %error, "an exited reader's creation time is unread; its exit is not recorded");
+        }
+    }
+}
+
 fn exit_input(generation: PeerGeneration, read: Option<std::io::Result<u32>>) -> Vec<Input> {
     match read {
         Some(Ok(code)) => {

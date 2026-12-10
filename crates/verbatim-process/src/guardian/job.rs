@@ -143,25 +143,7 @@ impl ProcessHandle {
     ///
     /// The read's error.
     pub fn created(&self) -> io::Result<u64> {
-        let mut created = FILETIME::default();
-        let (mut exited, mut kernel, mut user) = (
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-        );
-        // SAFETY: the process this value holds, opened with the right to
-        // query; each out pointer is a local.
-        unsafe {
-            GetProcessTimes(
-                raw(&self.0),
-                &raw mut created,
-                &raw mut exited,
-                &raw mut kernel,
-                &raw mut user,
-            )
-        }
-        .map_err(win32_error)?;
-        Ok(filetime(created))
+        created_of(&self.0)
     }
 
     /// The full path of the process's executable.
@@ -493,6 +475,34 @@ pub unsafe fn take_inherited(value: usize) -> io::Result<OwnedHandle> {
     let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
     crate::set_inheritable(&[handle], false)?;
     Ok(owned)
+}
+
+/// The creation time of the process `process` holds, as [`system_time`]
+/// counts, the key a recording's `exit` line names it by.
+///
+/// # Errors
+///
+/// The read's error.
+pub fn created_of(process: &OwnedHandle) -> io::Result<u64> {
+    let mut created = FILETIME::default();
+    let (mut exited, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    // SAFETY: a process handle its owner keeps open for the call, with
+    // the right to query; each out pointer is a local.
+    unsafe {
+        GetProcessTimes(
+            raw(process),
+            &raw mut created,
+            &raw mut exited,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    }
+    .map_err(win32_error)?;
+    Ok(filetime(created))
 }
 
 #[cfg(test)]

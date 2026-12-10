@@ -361,6 +361,16 @@ impl Kept {
             .map_err(io::Error::other)?;
         Ok(code)
     }
+
+    /// The process's creation time, which with its id keys it in a
+    /// recording (`docs/design/recording.md`, section 7.3).
+    ///
+    /// # Errors
+    ///
+    /// The read's error.
+    pub fn created(&self) -> io::Result<u64> {
+        guardian::job::created_of(&self.process)
+    }
 }
 
 /// Launches a child as [`launch_with_ends`] does, but in a job that does
