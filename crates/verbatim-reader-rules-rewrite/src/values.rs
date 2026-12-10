@@ -62,7 +62,7 @@ impl<P: Platform> Clone for Object<P> {
     }
 }
 
-/// What NVDA's rules read of a role beyond its control type.
+/// What the role rule (`Uia::role`) reads.
 const ROLE: &[i32] = &[
     uia::CONTROL_TYPE,
     uia::TOGGLE_STATE,
@@ -71,54 +71,59 @@ const ROLE: &[i32] = &[
     uia::NATIVE_WINDOW,
 ];
 
+/// What the states rule (`Uia::states`) reads beyond its entry's ids:
+/// the role rule's, which it asks, and whether it is off screen.
+const STATES: &[i32] = &[
+    uia::CONTROL_TYPE,
+    uia::TOGGLE_STATE,
+    uia::CLASS_NAME,
+    uia::IS_DIALOG,
+    uia::NATIVE_WINDOW,
+    uia::IS_OFFSCREEN,
+];
+
+/// What the value rule (`Uia::value`) reads beyond its entry's id.
+const VALUE: &[i32] = &[uia::RANGE_VALUE, uia::CLASS_NAME];
+
+/// What the code of property `id`'s conversion reads beyond its entry's
+/// own cached ids: the one list the cache is made from and the rule reads,
+/// so that no property's cache can miss what its rule asks.
+const fn rule_reads(id: PropertyId, conversion: UiaConversion) -> &'static [i32] {
+    match conversion {
+        UiaConversion::ControlTypeToRole | UiaConversion::ValueFromSelection => ROLE,
+        UiaConversion::States => STATES,
+        UiaConversion::Text if matches!(id, PropertyId::Value) => VALUE,
+        UiaConversion::Text
+        | UiaConversion::FirstText
+        | UiaConversion::Shortcut
+        | UiaConversion::Count
+        | UiaConversion::Flag
+        | UiaConversion::Rect
+        | UiaConversion::Window
+        | UiaConversion::Process
+        | UiaConversion::RuntimeId
+        | UiaConversion::Number
+        | UiaConversion::Cell
+        | UiaConversion::TableCounts
+        | UiaConversion::TextSummary
+        | UiaConversion::Suggestions
+        | UiaConversion::NearestWindowClass
+        | UiaConversion::WinFormsComboBoxList
+        | UiaConversion::ParentAutomationId
+        | UiaConversion::NearestWindowShown
+        | UiaConversion::ControlAndContent => &[],
+    }
+}
+
 /// The UI Automation properties cached to answer `set`.
 #[must_use]
 pub fn cache_for(set: &[PropertyId]) -> Vec<i32> {
     let mut cache = vec![uia::NATIVE_WINDOW];
     for id in set {
-        cache.extend(id.entry().uia.map_or(&[][..], |read| read.cached));
-        cache.extend_from_slice(match id {
-            PropertyId::Role => ROLE,
-            PropertyId::States => &[
-                uia::CONTROL_TYPE,
-                uia::TOGGLE_STATE,
-                uia::CLASS_NAME,
-                uia::IS_DIALOG,
-                uia::IS_OFFSCREEN,
-            ],
-            PropertyId::Value => &[uia::RANGE_VALUE, uia::CLASS_NAME],
-            PropertyId::Name
-            | PropertyId::Description
-            | PropertyId::KeyboardShortcut
-            | PropertyId::PositionInSet
-            | PropertyId::SetSize
-            | PropertyId::Level
-            | PropertyId::Rect
-            | PropertyId::ClassName
-            | PropertyId::AutomationId
-            | PropertyId::NativeWindow
-            | PropertyId::Process
-            | PropertyId::RuntimeId
-            | PropertyId::HasKeyboardFocus
-            | PropertyId::HasTextPattern
-            | PropertyId::RangeValue
-            | PropertyId::Cell
-            | PropertyId::TableCounts
-            | PropertyId::TextSummary
-            | PropertyId::ValueFromSelection
-            | PropertyId::Suggestions
-            | PropertyId::HasValuePattern
-            | PropertyId::WindowClass
-            | PropertyId::ComboBoxList
-            | PropertyId::ParentAutomationId
-            | PropertyId::ChildCount
-            | PropertyId::FocusedWithin
-            | PropertyId::MsaaAddress
-            | PropertyId::WindowShown
-            | PropertyId::IsContent
-            | PropertyId::SystemMenu
-            | PropertyId::UiaProvider => &[],
-        });
+        if let Some(read) = id.entry().uia {
+            cache.extend_from_slice(read.cached);
+            cache.extend_from_slice(rule_reads(*id, read.conversion));
+        }
     }
     cache.sort_unstable();
     cache.dedup();

@@ -1010,3 +1010,15 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
         ]
     );
 }
+
+/// A property's cache holds what its rule reads: a value from a selection,
+/// which asks the role rule, caches the role rule's reads, and the states
+/// rule, which asks it too, holds them all.
+#[test]
+fn a_propertys_cache_holds_what_its_rule_reads() {
+    let cache = super::cache_for(&[PropertyId::ValueFromSelection]);
+    for read in super::ROLE {
+        assert!(cache.contains(read), "{read} in {cache:?}");
+        assert!(super::STATES.contains(read), "{read} in the states rule's");
+    }
+}
