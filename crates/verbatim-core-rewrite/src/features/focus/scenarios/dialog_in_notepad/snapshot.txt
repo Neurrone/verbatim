@@ -1,6 +1,7 @@
 # Verbatim's expected speech for dialog_in_notepad.
 
 step 1: press control+o
+differs docs/parity/focus-context.md#a-dialogs-text
 say Open dialog
 say File name: combo box collapsed
 say edit Alt+ n
@@ -12,12 +13,15 @@ cut Open button Alt+ o
 say Cancel button
 
 step 3: press alt+n
+differs docs/parity/focus-announcement.md#text-on-focus
 say File name: combo box collapsed
 say edit Alt+ n
 
 step 4: press leftarrow
+differs docs/parity/text.md#a-caret-key-that-moves-nothing
 nothing
 
 step 5: press escape
+differs docs/parity/focus-announcement.md#text-on-focus
 say verbatim-e2e-dialog_in_notepad-{run}.txt - Notepad
 say Text editor document
