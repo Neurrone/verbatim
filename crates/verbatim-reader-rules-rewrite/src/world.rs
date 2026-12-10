@@ -744,3 +744,7 @@ mod tests {
         let _ = program(&process(None, None));
     }
 }
+
+#[cfg(test)]
+#[path = "world_tests.rs"]
+mod world_tests;

@@ -1051,3 +1051,7 @@ fn states_of_msaa(bits: i32) -> StateSet {
     }
     states
 }
+
+#[cfg(test)]
+#[path = "values_tests.rs"]
+mod tests;

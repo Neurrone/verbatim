@@ -1876,3 +1876,6 @@ mod tests {
         assert_eq!(level(3), "level 3");
     }
 }
+
+#[cfg(test)]
+mod wording_tests;
