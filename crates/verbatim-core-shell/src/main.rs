@@ -57,7 +57,7 @@ use verbatim_process::guardian::page::crash::{self, park_forever};
 use verbatim_process::guardian::page::{GuardianLink, LinkMiss};
 use verbatim_process::held::IgnoredProcesses;
 use verbatim_process::log::{self, LogFolder};
-use verbatim_process::recording::args::{CoreRecording, Malformed};
+use verbatim_process::recording::args::{CoreRecording, Refused};
 use verbatim_process::report_error;
 use verbatim_win32::process::{ProcessRead, read_process};
 
@@ -327,7 +327,7 @@ impl Arguments {
     /// # Errors
     ///
     /// The recording's arguments are partial or malformed.
-    fn parse(arguments: Vec<OsString>) -> Result<Self, Malformed> {
+    fn parse(arguments: Vec<OsString>) -> Result<Self, Refused> {
         let (recording, rest) = CoreRecording::take(arguments)?;
         let mut parsed = Self {
             recording,

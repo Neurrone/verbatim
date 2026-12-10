@@ -710,7 +710,8 @@ recording (`docs/design/recording.md`, section 7.5): `level` reads
 any other value fails), and a `RunFolder` gives the launch's `--record`
 and `--record-folder`, empties the folder first, waits for its
 `recorder.jsonl` within `FINISH_TIMEOUT` (255 s), and at the end copies
-the folder into the artifacts and checks the account, the sealed
+the folder into the artifacts and checks the account (read as
+`verbatim_recording::account::Account`, with its `problems`), the sealed
 recording and the joined video. `Scenario` waits for it before it judges
 the launch's job, ends a recorded guardian alone before its job, gives a
 second start its own folder, and expects the level's announcement after

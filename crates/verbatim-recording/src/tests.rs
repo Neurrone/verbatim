@@ -1427,3 +1427,21 @@ fn an_exit_line_loads_in_cores_log_and_is_refused_in_a_readers() {
     reader.recorder.observe(exit);
     assert!(reader.log().is_err());
 }
+
+/// A folder holds segments, Core's sound files and its named files; a
+/// reader's or the guardian's sound file, or any other name, is no entry.
+#[test]
+fn a_folders_entries_are_segments_sounds_and_named_files() {
+    use crate::load::Entry;
+    assert!(matches!(
+        Entry::parse("core-7-2-3.jsonl"),
+        Some(Entry::Segment(_))
+    ));
+    assert!(matches!(
+        Entry::parse("speech-core-7-2.wav"),
+        Some(Entry::Sound(LogId::Core { .. }))
+    ));
+    assert_eq!(Entry::parse("video-join.log"), Some(Entry::Named));
+    assert_eq!(Entry::parse("speech-guardian.wav"), None);
+    assert_eq!(Entry::parse("notes.txt"), None);
+}

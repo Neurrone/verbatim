@@ -17,7 +17,7 @@ Not yet written: the `call`, `answer` and `release` lines of each call into Wind
 
 ## The format
 
-A recording is a folder holding one log per process, each a sequence of segment files named `<role>-<pid>-<generation>-<segment>.jsonl` (`SegmentName`), beside the files that are no process's log (`load::is_other_entry`). A log, and a sealed recording, begins with one header line, `{"header":{...}}`. The header holds:
+A recording is a folder holding one log per process, each a sequence of segment files named `<role>-<pid>-<generation>-<segment>.jsonl` (`SegmentName`), beside the files that are no process's log (`load::Entry`, the one rule for what a folder may hold). A log, and a sealed recording, begins with one header line, `{"header":{...}}`. The header holds:
 
 - the format's version (`line::VERSION`);
 - the commit and the build's profile (`line::Profile`);
@@ -122,3 +122,9 @@ A `receive` whose `send` is in no log is refused, unless its sender's log lost l
 - edges that contradict the logs' own orders.
 
 `seal::seal_folder` is finalizing's last step: once every log of a folder is finalized, it writes the folder's `recording.jsonl` under a `.part` name, renames it, and deletes every log's segments. A folder with a log not finalized, or one that cannot be sealed, keeps its logs. A run that finds `recording.jsonl` already written deletes the segments left.
+
+## The account
+
+`account::Account` is `recorder.jsonl`, the recording process's account of a folder, written by the recorder and read by the end-to-end harness through the same type: who finished the folder (`By`, the recording process at its level with the capture's end, or the finalize command), each log's outcome (`Outcome`: finalized with its exit, left or refused with why), the seal's (`Seal`), and the join's (`Join`: joined with the skipped entries, failed, no video, joined before, or none at `detailed`). `Account::problems` names what went wrong in it, for a checker.
+
+`load::Entry::parse` is the one rule for what a folder may hold: a segment, a Core generation's sound file, or one of its named files. The loader refuses any other entry, and the join reads only the sound files it names.

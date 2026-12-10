@@ -9,9 +9,9 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_recording::account::{Account, By, LogOutcome, Logs, Outcome, Seal};
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, ExitLine, Kind};
@@ -166,7 +166,7 @@ pub fn finalize_logs(
     guardian: &GuardianExit<'_>,
     running: Running,
     bound: Bound,
-) -> Result<Value, String> {
+) -> Result<Logs, String> {
     let read = read_logs(folder)?;
     let codes = exits(read.iter().filter_map(|(_, read)| match read {
         Read::Loaded(log) => Some(log),
@@ -193,7 +193,10 @@ pub fn finalize_logs(
             )),
             Read::Refused(why) => {
                 all = false;
-                logs.push(json!({"log": id.to_string(), "refused": why}));
+                logs.push(LogOutcome {
+                    log: id.to_string(),
+                    outcome: Outcome::Refused(why),
+                });
             }
         }
     }
@@ -230,41 +233,45 @@ pub fn finalize_logs(
             ProcessState::Ended => {
                 let exit = exit_of(id, process.as_ref().ok(), &codes, guardian);
                 match finalize(folder, id, exit, verbatim_process::clock::now_us()) {
-                    Ok(done) => {
-                        json!({"log": id.to_string(), "finalized": format!("{done:?}"), "exit": format!("{exit:?}")})
-                    }
+                    Ok(done) => Outcome::Finalized {
+                        how: format!("{done:?}"),
+                        exit: format!("{exit:?}"),
+                    },
                     Err(error) => {
                         all = false;
-                        json!({"log": id.to_string(), "left": error.to_string()})
+                        Outcome::Left(error.to_string())
                     }
                 }
             }
             ProcessState::Running(_) => {
                 all = false;
-                json!({"log": id.to_string(), "left": "its process still ran at the deadline"})
+                Outcome::Left("its process still ran at the deadline".to_owned())
             }
             ProcessState::Unknown(why) => {
                 all = false;
-                json!({"log": id.to_string(), "left": why})
+                Outcome::Left(why)
             }
         };
-        logs.push(outcome);
+        logs.push(LogOutcome {
+            log: id.to_string(),
+            outcome,
+        });
     }
     let passed = match bound {
         Bound::Until(by) => Instant::now() >= by,
         Bound::None => false,
     };
     let seal = if passed {
-        json!({"failed": "the recording process's bound passed before sealing"})
+        Seal::Failed("the recording process's bound passed before sealing".to_owned())
     } else if all {
         match seal_folder(folder) {
-            Ok(path) => json!({"sealed": path.display().to_string()}),
-            Err(error) => json!({"failed": error.to_string()}),
+            Ok(path) => Seal::Sealed(path.display().to_string()),
+            Err(error) => Seal::Failed(error.to_string()),
         }
     } else {
-        json!({"failed": "a log was left unfinalized"})
+        Seal::Failed("a log was left unfinalized".to_owned())
     };
-    Ok(json!({"logs": logs, "seal": seal}))
+    Ok(Logs::Finished { logs, seal })
 }
 
 /// A log's exit code: the guardian's from its handle, any other's from the
@@ -305,13 +312,18 @@ pub fn finalize_command(folder: &Path) -> Result<(), String> {
     }
     let logs = finalize_logs(folder, &GuardianExit::NotHeld, Running::Refuse, Bound::None)?;
     let join = crate::join::join(folder, crate::join::JOIN_LIMIT);
-    let account = json!({"finalized_by": "the finalize command", "logs": logs, "video": join});
+    let account = Account {
+        by: By::FinalizeCommand,
+        logs,
+        video: join,
+    };
     write_account(token, &account, &done)
 }
 
 /// Writes `account` into the token and renames it `recorder.jsonl`.
-pub fn write_account(token: Token, account: &Value, done: &Path) -> Result<(), String> {
-    let mut text = account.to_string();
+pub fn write_account(token: Token, account: &Account, done: &Path) -> Result<(), String> {
+    let mut text = serde_json::to_string(account)
+        .map_err(|error| format!("the account could not be written as JSON: {error}"))?;
     text.push('\n');
     token
         .finish(text.as_bytes(), done)

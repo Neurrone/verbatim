@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use serde_json::Value;
+use verbatim_recording::account::Account;
 use verbatim_recording::load::load_sealed;
 use verbatim_recording::video::{VideoEnd, load_video};
 
@@ -191,9 +191,11 @@ impl RunFolder {
     fn check(&self, to: &Path, body_end: Option<i64>) -> Vec<String> {
         let mut problems = Vec::new();
         match fs::read(to.join("recorder.jsonl")) {
-            Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                Ok(account) => problems.extend(account_problems(&account, self.level)),
-                Err(error) => problems.push(format!("recorder.jsonl is not JSON: {error}")),
+            Ok(bytes) => match serde_json::from_slice::<Account>(&bytes) {
+                Ok(account) => {
+                    problems.extend(account.problems(matches!(self.level, Recorded::Video)));
+                }
+                Err(error) => problems.push(format!("recorder.jsonl is not an account: {error}")),
             },
             Err(error) => problems.push(format!("recorder.jsonl could not be read: {error}")),
         }
@@ -291,40 +293,6 @@ fn guardian_last(logs: &[verbatim_recording::load::Log]) -> Option<u64> {
         })
 }
 
-/// What the recording process's account says went wrong: a log left
-/// unfinalized, a seal that failed, and at `video` a join that failed or
-/// joined no sound.
-fn account_problems(account: &Value, level: Recorded) -> Vec<String> {
-    let mut problems = Vec::new();
-    let logs = &account["logs"];
-    if let Some(failed) = logs.get("failed") {
-        problems.push(format!("the recording's logs were not finalized: {failed}"));
-    }
-    for log in logs["logs"].as_array().into_iter().flatten() {
-        if let Some(left) = log.get("left") {
-            problems.push(format!(
-                "the recording left {} unfinalized: {left}",
-                log["log"]
-            ));
-        }
-    }
-    if let Some(failed) = logs["seal"].get("failed") {
-        problems.push(format!("the recording was not sealed: {failed}"));
-    }
-    match level {
-        Recorded::Video => match account["video"].get("joined").and_then(Value::as_u64) {
-            Some(0) => problems.push("the recording's video joined no speech".to_owned()),
-            Some(_) => {}
-            None => problems.push(format!(
-                "the recording's video was not joined: {}",
-                account["video"]
-            )),
-        },
-        Recorded::Detailed => {}
-    }
-    problems
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -349,32 +317,5 @@ mod tests {
                 r"C:\run\recording".to_owned(),
             ])
         );
-    }
-
-    /// A clean account has no problem; a log left, a failed seal, a failed
-    /// join and a join of no speech each are one.
-    #[test]
-    fn the_account_names_what_went_wrong() {
-        let clean = json!({"logs": {"logs": [{"log": "core-1-1", "finalized": "Finalized"}], "seal": {"sealed": "x"}}, "video": {"joined": 1, "skipped": []}});
-        assert_eq!(
-            account_problems(&clean, Recorded::Video),
-            Vec::<String>::new()
-        );
-        let broken = json!({"logs": {"logs": [{"log": "core-1-1", "left": "still ran"}], "seal": {"failed": "a log was left unfinalized"}}, "video": {"joined": 0}});
-        assert_eq!(account_problems(&broken, Recorded::Video).len(), 3);
-        assert_eq!(account_problems(&broken, Recorded::Detailed).len(), 2);
-        let unjoined =
-            json!({"logs": {"logs": [], "seal": {"sealed": "x"}}, "video": {"failed": "ffmpeg"}});
-        assert_eq!(account_problems(&unjoined, Recorded::Video).len(), 1);
-    }
-
-    #[test]
-    fn a_counter_reading_is_placed_on_the_run_clock() {
-        let ten = std::num::NonZeroU64::new(10).unwrap();
-        assert_eq!(
-            verbatim_process::clock::placed(30, ten, 1_000),
-            Some(3_001_000)
-        );
-        assert_eq!(verbatim_process::clock::placed(-1, ten, 1_000), None);
     }
 }

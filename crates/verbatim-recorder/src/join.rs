@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use verbatim_recording::account::{Join, Skipped};
+use verbatim_recording::load::Entry;
 use verbatim_recording::video::load_video;
 
 use crate::ffmpeg::{Ffmpeg, Waited};
@@ -67,45 +68,56 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
 
 /// Joins the folder's video with its sound files, unless `video.mp4`
 /// exists: the outcome, as `recorder.jsonl` holds it.
-pub fn join(folder: &Path, limit: Duration) -> Value {
+pub fn join(folder: &Path, limit: Duration) -> Join {
     let done = folder.join("video.mp4");
     if done.exists() {
-        return json!("joined before");
+        return Join::JoinedBefore;
     }
     let start = match std::fs::read(folder.join("video.jsonl")) {
         Ok(bytes) => match load_video(&bytes) {
             Ok(video) => match video.start() {
                 Some(at) => at,
                 None => {
-                    return json!({"none": format!("the video never started: {:?}", video.end())});
+                    return Join::NoVideo(format!("the video never started: {:?}", video.end()));
                 }
             },
             Err(error) => {
-                return json!({"failed": format!("video.jsonl: {} at line {}", error.why, error.place)});
+                return Join::Failed {
+                    why: format!("video.jsonl: {} at line {}", error.why, error.place),
+                    skipped: Vec::new(),
+                };
             }
         },
-        Err(error) => return json!({"none": format!("no video.jsonl: {error}")}),
+        Err(error) => return Join::NoVideo(format!("no video.jsonl: {error}")),
     };
     let mut sounds = Vec::new();
     let mut skipped = Vec::new();
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
-        Err(error) => return json!({"failed": format!("the folder could not be read: {error}")}),
+        Err(error) => {
+            return Join::Failed {
+                why: format!("the folder could not be read: {error}"),
+                skipped: Vec::new(),
+            };
+        }
     };
     for entry in entries {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                skipped.push(json!({"entry": "unread", "skipped": error.to_string()}));
+                skipped.push(Skipped {
+                    entry: "unread".to_owned(),
+                    why: error.to_string(),
+                });
                 continue;
             }
         };
         let path = entry.path();
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        // Core names its sound files in lower case (`speech-core-<pid>-<generation>.wav`).
-        if !(name.starts_with("speech-core-") && path.extension().is_some_and(|ext| ext == "wav")) {
-            continue;
+        match Entry::parse(name) {
+            Some(Entry::Sound(_)) => {}
+            Some(Entry::Segment(_) | Entry::Named) | None => continue,
         }
         match std::fs::read(&path)
             .map_err(|error| error.to_string())
@@ -113,12 +125,18 @@ pub fn join(folder: &Path, limit: Duration) -> Value {
         {
             // Core's mixer opens after the video's start, which comes
             // before `ready`; a sound that starts earlier cannot be placed.
-            Ok(found) if found.start < start => skipped.push(json!({
-                "file": name,
-                "skipped": format!("it starts at {} µs, before the video's {start}", found.start),
-            })),
+            Ok(found) if found.start < start => skipped.push(Skipped {
+                entry: name.to_owned(),
+                why: format!(
+                    "it starts at {} µs, before the video's {start}",
+                    found.start
+                ),
+            }),
             Ok(found) => sounds.push(found),
-            Err(why) => skipped.push(json!({"file": name, "skipped": why})),
+            Err(why) => skipped.push(Skipped {
+                entry: name.to_owned(),
+                why,
+            }),
         }
     }
     sounds.sort_by_key(|sound| sound.start);
@@ -127,17 +145,23 @@ pub fn join(folder: &Path, limit: Duration) -> Value {
     match outcome {
         Ok(()) => {
             if let Err(error) = std::fs::rename(&part, &done) {
-                return json!({"failed": format!("video.mp4 could not be named: {error}"), "skipped": skipped});
+                return Join::Failed {
+                    why: format!("video.mp4 could not be named: {error}"),
+                    skipped,
+                };
             }
             let _ = std::fs::remove_file(folder.join("video-capture.mp4"));
             for sound in &sounds {
                 let _ = std::fs::remove_file(&sound.path);
             }
-            json!({"joined": sounds.len(), "skipped": skipped})
+            Join::Joined {
+                joined: sounds.len(),
+                skipped,
+            }
         }
         Err(why) => {
             let _ = std::fs::remove_file(&part);
-            json!({"failed": why, "skipped": skipped})
+            Join::Failed { why, skipped }
         }
     }
 }

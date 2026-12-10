@@ -41,23 +41,27 @@ the start of `main`.
   done or still written, and finishes it without waiting.
 - `video`: the frame thread. It duplicates the screen
   (`verbatim_win32::duplication`), takes the first frame with a present
-  time as the video start, placed on the run's clock, starts ffmpeg in a
-  kill-on-close job of its own (`verbatim_process::KillOnClose`) with the
-  harness's encoder arguments, writes one frame a slot at 15 a second on
+  time as the video start, placed on the run's clock
+  (`verbatim_process::clock::placed`), starts ffmpeg with the harness's
+  encoder arguments, writes one frame a slot at 15 a second on
   a high-resolution waitable timer (`verbatim_win32::timer`), the newest
   presented or the last again, and writes `video.jsonl`: `video_start`,
   each slot written more than an interval late, and `video_end`. It sets
   `video_running` once the first frame is in ffmpeg and resets it first
   whenever the video stops. Stopping closes ffmpeg's input and waits 15 s
-  for its exit, then ends it with 10 s more.
+  for its exit, then ends it with 10 s more. Each slot is due at its
+  number's time from the start, so a late frame delays no later one.
 - `join`: reads each `speech-core-<pid>-<generation>.wav`'s start from
   its `vbst` chunk, skipping a file whose header is not valid or that
   holds no audio, and runs ffmpeg once within 120 s: each sound delayed by
   its start less the video start, mixed without scaling, AAC at 128 kb/s,
   the video copied, into `video.mp4.part`, renamed `video.mp4`; the
-  capture and the sound files are then deleted.
+  capture and the sound files are then deleted. Its arguments are a
+  function of the sounds alone (`join_arguments`).
+- `ffmpeg`: ffmpeg as both the encoder and the join run it, started in a
+  kill-on-close job of its own (`verbatim_process::KillOnClose`) with its
+  standard error in its log, and waited for within a bound, then ended.
 
-`recorder.jsonl` is one JSON object: the level, each log's outcome
-(finalized with its exit, or left with why), the seal's outcome, the
-capture's end and the join's outcome. The end-to-end harness reads it
+`recorder.jsonl` is one `verbatim_recording::account::Account`, which
+the end-to-end harness reads through the same type
 (`crates/verbatim-e2e/src/run_recording.rs`).

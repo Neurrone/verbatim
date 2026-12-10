@@ -31,6 +31,7 @@
 )]
 #![forbid(unsafe_code)]
 
+pub mod account;
 pub mod finalize;
 pub mod hash;
 pub mod ids;

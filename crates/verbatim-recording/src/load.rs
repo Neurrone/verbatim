@@ -112,9 +112,8 @@ impl SegmentName {
 /// The files of a recording's folder that are not segments, by name: the
 /// runner's markers, the recording process's record, the sealed recording
 /// and the file it is written under until it is whole, and the video
-/// level's files (section 6.1). The sound files are named by
-/// [`is_other_entry`].
-pub const OTHER_ENTRIES: [&str; 11] = [
+/// level's files (section 6.1).
+const NAMED_ENTRIES: [&str; 11] = [
     "markers.jsonl",
     "recorder.jsonl",
     "recorder.jsonl.part",
@@ -128,21 +127,37 @@ pub const OTHER_ENTRIES: [&str; 11] = [
     "video-join.log",
 ];
 
-/// Whether `name` is a file of a recording's folder that is not a segment:
-/// one of [`OTHER_ENTRIES`], or a Core generation's sound file,
-/// `speech-core-<pid>-<generation>.wav`.
-#[must_use]
-pub fn is_other_entry(name: &str) -> bool {
-    if OTHER_ENTRIES.contains(&name) {
-        return true;
+/// What an entry of a recording's folder is: the one rule for what a
+/// folder may hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// A segment of a log.
+    Segment(SegmentName),
+    /// A Core generation's sound file, `speech-core-<pid>-<generation>.wav`.
+    Sound(LogId),
+    /// One of the folder's named files.
+    Named,
+}
+
+impl Entry {
+    /// What the entry named `name` is; none for a name no recording's
+    /// folder holds.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        if NAMED_ENTRIES.contains(&name) {
+            return Some(Self::Named);
+        }
+        if let Some(log) = name
+            .strip_prefix("speech-")
+            .and_then(|rest| rest.strip_suffix(".wav"))
+        {
+            return match log.parse::<LogId>().ok()? {
+                core @ LogId::Core { .. } => Some(Self::Sound(core)),
+                LogId::Guardian | LogId::Reader { .. } => None,
+            };
+        }
+        SegmentName::parse(name).map(Self::Segment)
     }
-    name.strip_prefix("speech-")
-        .and_then(|rest| rest.strip_suffix(".wav"))
-        .and_then(|log| log.parse::<LogId>().ok())
-        .is_some_and(|log| match log {
-            LogId::Core { .. } => true,
-            LogId::Guardian | LogId::Reader { .. } => false,
-        })
 }
 
 /// Why a recording could not be loaded.
@@ -344,8 +359,8 @@ pub struct Folder {
 ///
 /// # Errors
 ///
-/// An entry is neither a segment nor another file of a recording's folder
-/// ([`is_other_entry`]), or a file cannot be read.
+/// An entry is no file of a recording's folder ([`Entry`]), or a file
+/// cannot be read.
 pub fn segment_files(
     folder: &Path,
 ) -> Result<BTreeMap<LogId, Vec<(NonZeroU32, PathBuf)>>, LoadError> {
@@ -361,10 +376,11 @@ pub fn segment_files(
         let name = name
             .to_str()
             .ok_or_else(|| LoadError::Stray(path.clone()))?;
-        if is_other_entry(name) {
-            continue;
-        }
-        let segment = SegmentName::parse(name).ok_or_else(|| LoadError::Stray(path.clone()))?;
+        let segment = match Entry::parse(name) {
+            Some(Entry::Segment(segment)) => segment,
+            Some(Entry::Sound(_) | Entry::Named) => continue,
+            None => return Err(LoadError::Stray(path)),
+        };
         logs.entry(segment.log)
             .or_default()
             .push((segment.segment, path));

@@ -6,9 +6,9 @@
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
 use verbatim_process::recording::args::Level;
 use verbatim_process::recording::link::RecorderStart;
+use verbatim_recording::account::{Account, By, Join, Logs};
 use verbatim_win32::token::Token;
 
 use crate::finish::{Bound, GuardianExit, Running, finalize_logs, left, write_account};
@@ -104,18 +104,23 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         Running::WaitUntil(left(ended, PROCESSES_LIMIT)),
         Bound::Until(finish_by),
     )
-    .unwrap_or_else(|why| json!({"failed": why}));
+    .unwrap_or_else(Logs::Failed);
     let time_left = finish_by.saturating_duration_since(Instant::now());
     let join = match level {
         Level::Video if !time_left.is_zero() => crate::join::join(&folder, time_left),
-        Level::Video => json!({"failed": "the recording process's bound passed before the join"}),
-        Level::Detailed => json!("none at the detailed level"),
+        Level::Video => Join::Failed {
+            why: "the recording process's bound passed before the join".to_owned(),
+            skipped: Vec::new(),
+        },
+        Level::Detailed => Join::NotAtThisLevel,
     };
-    let account = json!({
-        "level": level.name(),
-        "logs": logs,
-        "capture": video_end.map(|end| format!("{end:?}")),
-        "video": join,
-    });
+    let account = Account {
+        by: By::Recorder {
+            level: level.name().to_owned(),
+            capture: video_end.map(|end| format!("{end:?}")),
+        },
+        logs,
+        video: join,
+    };
     write_account(token, &account, &folder.join("recorder.jsonl"))
 }

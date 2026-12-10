@@ -62,16 +62,6 @@ pub const RECORD: &str = "--record";
 /// The launch's recording folder's flag.
 pub const RECORD_FOLDER: &str = "--record-folder";
 
-/// Why a launch's recording flags were refused, naming the flag.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecordRefused(pub String);
-
-impl fmt::Display for RecordRefused {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
 impl Record {
     /// Takes `--record` and `--record-folder` out of `args`, the command
     /// line after the program's name, giving the recording and the
@@ -83,38 +73,38 @@ impl Record {
     /// A flag given twice; `--record` with no value or an unknown level;
     /// `--record-folder` with no value, or without `--record`; `--record`
     /// without `--record-folder`; a folder that cannot be made absolute.
-    pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), RecordRefused> {
+    pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Refused> {
         let mut level = None;
         let mut folder: Option<PathBuf> = None;
         let mut rest = Vec::new();
         let mut args = args.into_iter();
         while let Some(argument) = args.next() {
             if argument == RECORD {
-                let value = args.next().ok_or_else(|| {
-                    RecordRefused(format!("{RECORD} needs a level: detailed or video"))
-                })?;
+                let value = args
+                    .next()
+                    .ok_or_else(|| Refused(format!("{RECORD} needs a level: detailed or video")))?;
                 let parsed = Level::parse(&value).ok_or_else(|| {
-                    RecordRefused(format!(
+                    Refused(format!(
                         "{RECORD} {} is no level: detailed or video",
                         value.display()
                     ))
                 })?;
                 if level.replace(parsed).is_some() {
-                    return Err(RecordRefused(format!("{RECORD} is given twice")));
+                    return Err(Refused(format!("{RECORD} is given twice")));
                 }
             } else if argument == RECORD_FOLDER {
                 let value = args
                     .next()
                     .filter(|value| !value.is_empty())
-                    .ok_or_else(|| RecordRefused(format!("{RECORD_FOLDER} needs a folder")))?;
+                    .ok_or_else(|| Refused(format!("{RECORD_FOLDER} needs a folder")))?;
                 let absolute = std::path::absolute(&value).map_err(|error| {
-                    RecordRefused(format!(
+                    Refused(format!(
                         "{RECORD_FOLDER} {} cannot be made absolute: {error}",
                         value.display()
                     ))
                 })?;
                 if folder.replace(absolute).is_some() {
-                    return Err(RecordRefused(format!("{RECORD_FOLDER} is given twice")));
+                    return Err(Refused(format!("{RECORD_FOLDER} is given twice")));
                 }
             } else {
                 rest.push(argument);
@@ -124,12 +114,12 @@ impl Record {
             (None, None) => Self::Off,
             (Some(level), Some(folder)) => Self::On { level, folder },
             (Some(_), None) => {
-                return Err(RecordRefused(format!(
+                return Err(Refused(format!(
                     "{RECORD} needs {RECORD_FOLDER}: there is no default folder"
                 )));
             }
             (None, Some(_)) => {
-                return Err(RecordRefused(format!("{RECORD_FOLDER} needs {RECORD}")));
+                return Err(Refused(format!("{RECORD_FOLDER} needs {RECORD}")));
             }
         };
         Ok((record, rest))
@@ -270,11 +260,12 @@ pub const RECORDING_GENERATION: &str = "--recording-generation";
 /// A reader's flag of its launch's peer generation.
 pub const RECORDING_PEER: &str = "--recording-peer";
 
-/// Why a recording's arguments handed by another process were refused.
+/// Why recording arguments were refused, naming the flag: a launch's,
+/// given by a user, or those another process handed on.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Malformed(pub String);
+pub struct Refused(pub String);
 
-impl fmt::Display for Malformed {
+impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
@@ -293,21 +284,21 @@ fn set_once(
     slot: &mut Option<OsString>,
     flag: &str,
     value: Option<OsString>,
-) -> Result<(), Malformed> {
-    let value = value.ok_or_else(|| Malformed(format!("{flag} has no value")))?;
+) -> Result<(), Refused> {
+    let value = value.ok_or_else(|| Refused(format!("{flag} has no value")))?;
     if slot.replace(value).is_some() {
-        return Err(Malformed(format!("{flag} is given twice")));
+        return Err(Refused(format!("{flag} is given twice")));
     }
     Ok(())
 }
 
 /// A positive number's value.
-fn count<T: std::str::FromStr>(flag: &str, value: &OsStr) -> Result<T, Malformed> {
+fn count<T: std::str::FromStr>(flag: &str, value: &OsStr) -> Result<T, Refused> {
     value
         .to_str()
         .filter(|text| text.bytes().all(|byte| byte.is_ascii_digit()))
         .and_then(|text| text.parse().ok())
-        .ok_or_else(|| Malformed(format!("{flag} {} is no count from 1", value.display())))
+        .ok_or_else(|| Refused(format!("{flag} {} is no count from 1", value.display())))
 }
 
 /// The recording's values a child's command line holds.
@@ -321,7 +312,7 @@ struct Values {
 
 impl Values {
     /// Takes the recording's flags out of `args`, giving the rest in order.
-    fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Malformed> {
+    fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Refused> {
         let mut values = Self::default();
         let mut rest = Vec::new();
         let mut args = args.into_iter();
@@ -374,7 +365,7 @@ impl CoreRecording {
     /// # Errors
     ///
     /// A partial or malformed set, which Core refuses as a start failure.
-    pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Malformed> {
+    pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Refused> {
         let (values, rest) = Values::take(args)?;
         let recording = match values {
             Values {
@@ -390,13 +381,13 @@ impl CoreRecording {
                 peer: None,
             } => Self::On {
                 recorded: Recorded::parse(&recorded).ok_or_else(|| {
-                    Malformed(format!("{RECORDING} {} is not known", recorded.display()))
+                    Refused(format!("{RECORDING} {} is not known", recorded.display()))
                 })?,
                 folder: PathBuf::from(folder),
                 generation: count(RECORDING_GENERATION, &generation)?,
             },
             Values { .. } => {
-                return Err(Malformed(format!(
+                return Err(Refused(format!(
                     "Core takes {RECORDING}, {RECORDING_FOLDER} and {RECORDING_GENERATION} together, and no {RECORDING_PEER}"
                 )));
             }
@@ -452,7 +443,7 @@ impl ChildRecording {
     ///
     /// A partial or malformed set, which ends the reader as a start
     /// failure.
-    pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Malformed> {
+    pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Refused> {
         let (values, rest) = Values::take(args)?;
         let recording = match values {
             Values {
@@ -472,7 +463,7 @@ impl ChildRecording {
                 peer: count(RECORDING_PEER, &peer)?,
             },
             Values { .. } => {
-                return Err(Malformed(format!(
+                return Err(Refused(format!(
                     "a reader takes {RECORDING_FOLDER}, {RECORDING_GENERATION} and {RECORDING_PEER} together, and no {RECORDING}"
                 )));
             }
