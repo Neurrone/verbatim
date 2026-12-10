@@ -13,6 +13,7 @@
 //! which can be switched while speech runs; with the built-in default theme
 //! and no sounds it speaks as NVDA does.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -159,25 +160,24 @@ impl ActiveTheme {
         let sound = (sounds && setting.report.sounds())
             .then_some(setting.sound.as_ref())
             .flatten()
-            .and_then(|source| Some((source, self.sounds.get(source)?)));
-        let speak = match setting.report {
-            Presentation::Off => false,
-            Presentation::Speech | Presentation::SpeechAndSound => true,
-            Presentation::Sound => sound.is_none() || self.options.speak_sounded_indications,
-        };
+            .and_then(|source| self.sounds.get_key_value(source));
+        let gain = sound_gain(&self.theme, &setting, self.options);
         Decision {
             setting,
             sound,
-            gain: sound_gain(&self.theme, setting, self.options),
-            speak,
+            gain,
+            speak_sounded: self.options.speak_sounded_indications,
         }
     }
 
-    /// The resolved setting of `indication`.
-    fn setting(&self, indication: Indication) -> &IndicationSetting {
-        static SPEECH: std::sync::LazyLock<IndicationSetting> =
-            std::sync::LazyLock::new(IndicationSetting::default);
-        self.settings.get(&indication).unwrap_or(&SPEECH)
+    /// The resolved setting of `indication`: one the theme resolved when it
+    /// was loaded, or for an indication outside the catalogue, the same
+    /// default [`Theme::setting`] gives.
+    fn setting(&self, indication: Indication) -> Cow<'_, IndicationSetting> {
+        self.settings.get(&indication).map_or_else(
+            || Cow::Owned(indication.default_setting()),
+            Cow::Borrowed,
+        )
     }
 
     /// The pitch change of the voice style `setting` names, 0 for none.
@@ -199,15 +199,31 @@ impl ActiveTheme {
         let sound = decision
             .sound
             .and_then(|(source, sound)| match (earcon, source) {
-                (Earcon::Progress(percent), SoundSource::Tone(tone)) => Sound::tone(
-                    progress_frequency(tone.frequency_hz, percent),
-                    tone.duration_ms,
-                )
-                .ok()
-                .map(Arc::new),
-                _ => Some(Arc::clone(sound)),
+                (Earcon::Progress(percent), SoundSource::Tone(tone)) => {
+                    let frequency = progress_frequency(tone.frequency_hz, percent);
+                    match Sound::tone(frequency, tone.duration_ms) {
+                        Ok(tone) => Some(Arc::new(tone)),
+                        Err(error) => {
+                            tracing::warn!(%error, frequency, percent,
+                                "the theme's progress tone cannot sound here, so it is spoken");
+                            None
+                        }
+                    }
+                }
+                (Earcon::Progress(_), SoundSource::File(_))
+                | (
+                    Earcon::AppNotResponding
+                    | Earcon::Start
+                    | Earcon::Exit
+                    | Earcon::Error
+                    | Earcon::BrowseMode
+                    | Earcon::FocusMode
+                    | Earcon::SuggestionsOpened
+                    | Earcon::SuggestionsClosed,
+                    SoundSource::Tone(_) | SoundSource::File(_),
+                ) => Some(Arc::clone(sound)),
             });
-        let words = decision.speak.then(|| {
+        let words = decision.speaks(sound.is_some()).then(|| {
             words_with(
                 decision.setting.words.as_deref(),
                 Some(verbatim_i18n::earcon_text(earcon)),
@@ -220,10 +236,24 @@ impl ActiveTheme {
 
 /// How one indication is reported now.
 struct Decision<'a> {
-    setting: &'a IndicationSetting,
+    setting: Cow<'a, IndicationSetting>,
     sound: Option<(&'a SoundSource, &'a Arc<Sound>)>,
     gain: f32,
-    speak: bool,
+    /// Whether the settings ask for sounded indications to be spoken too.
+    speak_sounded: bool,
+}
+
+impl Decision<'_> {
+    /// Whether the indication is spoken, given whether its sound is played:
+    /// judged on the sound actually built, so one that cannot sound is
+    /// spoken instead.
+    fn speaks(&self, sounded: bool) -> bool {
+        match self.setting.report {
+            Presentation::Off => false,
+            Presentation::Speech | Presentation::SpeechAndSound => true,
+            Presentation::Sound => !sounded || self.speak_sounded,
+        }
+    }
 }
 
 /// A shared, switchable handle on the active theme: the presenter reads it
@@ -407,14 +437,14 @@ impl Output {
         {
             self.sound(indication, sound, decision.gain);
         }
-        if decision.speak
+        if decision.speaks(decision.sound.is_some())
             && let Some(words) = words_with(
                 decision.setting.words.as_deref(),
                 Some(own),
                 carries_content(indication),
             )
         {
-            self.pitched(active.voice_pitch(decision.setting), words);
+            self.pitched(active.voice_pitch(&decision.setting), words);
         }
     }
 
@@ -427,7 +457,7 @@ impl Output {
         if let Some((_, sound)) = decision.sound {
             self.sound(Indication::Capital, sound, decision.gain);
         }
-        if decision.speak {
+        if decision.speaks(decision.sound.is_some()) {
             if let Some(words) = &decision.setting.words {
                 self.parts.push(words.clone());
             }
@@ -589,8 +619,8 @@ const PROGRESS_OCTAVES: f64 = 3.0;
 fn progress_frequency(base_hz: u32, percent: u8) -> u32 {
     let percent = f64::from(percent.min(100));
     let frequency = f64::from(base_hz) * (PROGRESS_OCTAVES * percent / 100.0).exp2();
-    // Within u32: at most eight times a u32 frequency, and frequencies are
-    // validated to at most 20 kHz.
+    // Saturating: a theme's tone above 2.5 kHz rises past what a tone may
+    // be, which `Sound::tone` refuses and `earcon` speaks instead.
     saturating_u32(frequency.round())
 }
 
@@ -1185,6 +1215,31 @@ mod tests {
         let (sound, words) = spoken.earcon(Earcon::Progress(40));
         assert!(sound.is_none());
         assert_eq!(words.as_deref(), Some("40 percent"));
+    }
+
+    /// A theme's progress tone that rises past what a tone may be is
+    /// spoken, judged on the tone actually built.
+    #[test]
+    fn a_progress_tone_too_high_to_sound_is_spoken() {
+        let mut high = Theme::new("high", "High");
+        high.indications.insert(
+            Indication::Progress,
+            IndicationSetting {
+                report: Presentation::Sound,
+                sound: Some(SoundSource::Tone(Tone {
+                    frequency_hz: 3_000,
+                    duration_ms: 40,
+                })),
+                ..IndicationSetting::default()
+            },
+        );
+        let high = ActiveTheme::new(high, |_| None, ThemeOptions::default());
+        let (sound, words) = high.earcon(Earcon::Progress(0));
+        assert!(sound.is_some());
+        assert_eq!(words, None);
+        let (sound, words) = high.earcon(Earcon::Progress(100));
+        assert!(sound.is_none());
+        assert_eq!(words.as_deref(), Some("100 percent"));
     }
 
     #[test]
