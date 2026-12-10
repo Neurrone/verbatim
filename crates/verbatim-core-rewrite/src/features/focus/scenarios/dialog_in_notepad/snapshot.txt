@@ -1,0 +1,27 @@
+# Verbatim's expected speech for dialog_in_notepad.
+
+step 1: press control+o
+say Open dialog
+say File name: combo box collapsed
+say edit Alt+ n
+
+step 2: hold tab 8
+cut Files of type: combo box Text documents (*.txt) collapsed Alt+ t
+cut Encoding: combo box Auto-Detect collapsed
+cut Open button Alt+ o
+cut Cancel button
+cut Address: Desktop tool bar
+cut All locations split button
+say Command Module tool bar
+say Organize button Organize this folder's contents.
+
+step 3: press alt+n
+say File name: combo box collapsed
+say edit Alt+ n
+
+step 4: press leftarrow
+nothing
+
+step 5: press escape
+say verbatim-e2e-dialog_in_notepad-{run}.txt - Notepad
+say Text editor document
