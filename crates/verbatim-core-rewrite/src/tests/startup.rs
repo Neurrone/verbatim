@@ -101,6 +101,7 @@ fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
                 identity: None,
                 root: crate::machinery::queue::last_focus::RootWindow::Unknown,
                 role: None,
+                caret: crate::machinery::queue::last_focus::CaretTarget::Takes,
             },
         );
     })

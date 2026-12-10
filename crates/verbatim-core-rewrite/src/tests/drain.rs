@@ -5,18 +5,19 @@
 
 use std::time::Duration;
 
-use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, StepOutcome, WalkEnd};
 use verbatim_model::peer::window::WindowFacts;
 use verbatim_model::peer::{Payload, Tell, Told, fixtures};
 use verbatim_model::request::MsaaIds;
 use verbatim_model::tell::Relation;
+use verbatim_model::{Role, WindowHandle};
 
 use super::msaa::{COMMITTED, answers, client, object};
 use super::{APP, Did, Rig, activated, ask, says};
 use crate::commands::Pressed;
 use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus, RootWindow};
 use crate::probe::Job;
 use crate::{Cx, Defect, Drain, Input};
 
@@ -825,4 +826,111 @@ fn a_foreground_is_deferred_while_no_window_is_in_front() {
     assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
     assert_eq!(reads_object(&mut rig, 30, FRONT), COMMITTED);
     assert_eq!(rig.decided(), ["skipped"]);
+}
+
+/// `OBJID_CARET`.
+const CARET: i32 = -8;
+
+/// The focus committed from the application's client object, by an MSAA
+/// focus drained.
+fn msaa_focus_committed(rig: &mut Rig) {
+    assert_eq!(told(rig, EventKind::MsaaFocus, client(0)), [reads(&[9])]);
+    assert_eq!(accepts(rig, &[9]), [READ]);
+    assert_eq!(reads_object(rig, 20, client(0)), COMMITTED);
+}
+
+/// The MSAA caret's location change, drained: what Core did at the drain.
+fn caret_drained(rig: &mut Rig) -> Did {
+    told(rig, EventKind::SystemCaret, ids(9, CARET, 0)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    accepts(rig, &[9])
+}
+
+/// An MSAA caret's location change goes to the last queued focus, as
+/// NVDA's `processGenericWinEvent` queues `caret` on it: it runs on the
+/// focus committed at its turn.
+#[test]
+fn an_msaa_caret_event_goes_to_the_focus() {
+    let mut rig = Rig::listening_with(&[APP]);
+    msaa_focus_committed(&mut rig);
+    caret_drained(&mut rig).nothing();
+    assert_eq!(super::pump::watched(&mut rig), [EventKind::SystemCaret]);
+}
+
+/// With no last queued focus, an MSAA caret event has nowhere to go.
+#[test]
+fn an_msaa_caret_event_with_no_queued_focus_is_refused() {
+    let mut rig = Rig::listening_with(&[APP]);
+    caret_drained(&mut rig).nothing();
+    assert_eq!(rig.decided(), ["refused NoQueuedFocus"]);
+}
+
+/// A UI Automation Word document, queued as the focus, ignores MSAA caret
+/// events, as NVDA's #12855 does for an input method's.
+#[test]
+fn a_word_document_focus_ignores_msaa_caret_events() {
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.change(|core| {
+        let word = CaretTarget::of_element(true, Some(Role::Document), [Some("_WwG"), None, None]);
+        core.queue.last_focus_mut().queue(QueuedFocus::Object {
+            identity: None,
+            root: RootWindow::Unknown,
+            role: Some(Role::Document),
+            caret: word,
+        });
+    })
+    .nothing();
+    caret_drained(&mut rig).nothing();
+    assert_eq!(rig.decided(), ["refused WordDocument"]);
+}
+
+/// NVDA's choice of a Word document: the text pattern, the document role,
+/// and Word's class on the element or its window or Word's automation id.
+#[test]
+fn a_word_document_is_chosen_as_nvda_chooses_it() {
+    let doc = Some(Role::Document);
+    let ignores = CaretTarget::IgnoresWordDocument;
+    let word = Some("_WwG");
+    let content = Some("UIA_AutomationId_Word_Content_1");
+    assert_eq!(
+        CaretTarget::of_element(true, doc, [word, None, None]),
+        ignores
+    );
+    assert_eq!(
+        CaretTarget::of_element(true, doc, [None, word, None]),
+        ignores
+    );
+    assert_eq!(
+        CaretTarget::of_element(true, doc, [None, None, content]),
+        ignores
+    );
+    for (text, role, names) in [
+        (false, doc, [word, None, None]),
+        (true, Some(Role::EditableText), [word, None, None]),
+        (true, doc, [Some("Edit"), Some("Edit"), Some("Word")]),
+    ] {
+        assert_eq!(
+            CaretTarget::of_element(text, role, names),
+            CaretTarget::Takes
+        );
+    }
+}
+
+/// A generic MSAA event in a window neither its class nor a verdict
+/// standing decides has the window's provider probed, as the focus's
+/// candidate does.
+#[test]
+fn a_generic_event_in_an_undecided_window_probes_it() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let tell = Tell {
+        object: Told::Msaa(client(0)),
+        window: Ok(Some(under_top(9))),
+        ..fixtures::tell(EventKind::NameChange, 1)
+    };
+    rig.heard(tell).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    let mut unknown = under_top(9);
+    unknown.window.class = verbatim_model::peer::window::Class::of("Unknown");
+    unknown.root.class = verbatim_model::peer::window::Class::of("Unknown");
+    assert_eq!(rig.accepts([unknown]), ["ask 40 Read"]);
 }

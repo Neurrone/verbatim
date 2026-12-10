@@ -385,6 +385,11 @@ pub enum Refusal {
     NotMenu,
     /// A show of an object NVDA takes no show of.
     ShowObject,
+    /// An MSAA caret event while the last queued focus is a UI Automation
+    /// Word document, which ignores it.
+    WordDocument,
+    /// An MSAA caret event with no last queued focus to go to.
+    NoQueuedFocus,
     /// A candidate after the drain's due passed.
     Due,
 }
@@ -400,6 +405,9 @@ pub enum Dropped {
     ReaderBroke,
     /// Its listener ended before a drain took it.
     ReaderEnded,
+    /// An MSAA caret event sent to the focus found none committed whose
+    /// node is found at its turn.
+    NoFocus,
 }
 
 /// What was to be kept for a focus no longer committed.

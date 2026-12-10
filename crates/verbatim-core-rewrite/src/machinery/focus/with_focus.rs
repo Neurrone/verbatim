@@ -11,7 +11,7 @@ use verbatim_model::request::MsaaIds;
 use super::{ControlRead, Drawn, Job, Thing, Unforced, unforced, window_api};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::queue::last_focus::{QueuedFocus, RootWindow};
+use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus, RootWindow};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell};
 
@@ -109,10 +109,23 @@ async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus, Backend),
         .ask_prepared(about, asked)
         .await
         .map_err(NoObject::Unread)?;
+    let role = reached.object.read.role().or_empty().copied();
+    let caret = match api {
+        // The read holds no UI Automation class name or automation id, so
+        // only the window's class names Word.
+        Backend::Uia => {
+            let read = &reached.object.read;
+            let text_pattern = read.text_pattern().or_empty().copied() == Some(true);
+            let class = read.window_class().or_empty().map(String::as_str);
+            CaretTarget::of_element(text_pattern, role, [None, class, None])
+        }
+        Backend::Msaa => CaretTarget::Takes,
+    };
     let queued = QueuedFocus::Object {
         identity: reached.object.identity.clone(),
         root,
-        role: reached.object.read.role().or_empty().copied(),
+        role,
+        caret,
     };
     let drawn = Drawn {
         object: reached.object,

@@ -13,7 +13,7 @@ use super::cx::Cx;
 use super::event::Event;
 use super::failure::GaveUp;
 use super::queue::{Entry as Queued, Running};
-use super::reducer::{Decision, Defect, PlanFault};
+use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::what::{
     self, Carried, DescriptionChange, NameChange, On, Runnable, StateChange, ValueChange, What,
 };
@@ -725,13 +725,29 @@ async fn run_as<E: Runnable>(cx: &mut Cx, on: &On, start: Start) -> Result<(), E
     }
 }
 
-/// The job of an event a reader told, about the control `on` names.
+/// The job of an event a reader told, about the control `on` names, or
+/// about the committed focus at its turn.
 #[derive(Debug)]
-pub struct Job(Box<Event<On>>);
+pub struct Job(About);
+
+#[derive(Debug)]
+enum About {
+    On(Box<Event<On>>),
+    Focus(Box<Event<()>>),
+}
 
 impl Job {
     pub(in crate::machinery) fn new(event: Event<On>) -> Self {
-        Self(Box::new(event))
+        Self(About::On(Box::new(event)))
+    }
+
+    /// An MSAA caret event the drain sends to the last queued focus, as
+    /// NVDA's `processGenericWinEvent` queues `caret` on it
+    /// (`IAccessibleHandler/__init__.py` 634 to 667): at its turn every
+    /// focus queued before it has been committed or refused, so it runs on
+    /// the committed focus, which is that focus unless its commit failed.
+    pub(in crate::machinery) fn on_focus(event: Event<()>) -> Self {
+        Self(About::Focus(Box::new(event)))
     }
 }
 
@@ -743,11 +759,25 @@ impl From<Job> for features::Job {
 
 impl Queued for Job {
     fn name(&self) -> &'static str {
-        self.0.kind().entry().name
+        match &self.0 {
+            About::On(event) => event.kind().entry().name,
+            About::Focus(event) => event.kind().entry().name,
+        }
     }
 
     fn run(self, cx: Cx) -> Running {
-        Box::pin(told(cx, *self.0))
+        match self.0 {
+            About::On(event) => Box::pin(told(cx, *event)),
+            About::Focus(event) => {
+                let Some(focus) = cx.with(false, |shared| shared.core.focus.handle()) else {
+                    cx.with(false, |shared| {
+                        shared.log(Decision::Dropped(Dropped::NoFocus));
+                    });
+                    return Box::pin(async { Ok(()) });
+                };
+                Box::pin(told(cx, event.map(|()| On::Focus(focus))))
+            }
+        }
     }
 }
 

@@ -23,7 +23,7 @@ use super::failure::{GaveUp, WorkFailed};
 use super::focus::{self, Candidate, Tests};
 use super::kinds::{Kind, Teller};
 use super::pump::{Deferral, Flushed, Heard, InFront, Unsorted, Urgency};
-use super::queue::last_focus::{Drops, QueuedFocus};
+use super::queue::last_focus::{CaretTarget, Drops, QueuedFocus};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
@@ -236,7 +236,7 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
         }
         let tried = !runs.run.is_empty();
         try_run(cx, &mut runs, &reads, start).await;
-        other(cx, heard, teller, &reads, &mut fake);
+        other(cx, heard, teller, &reads, &mut fake).await;
         if tried {
             // The events after a run are judged by facts read after its calls.
             let Some(again) = read_windows(cx, &events, start).await else {
@@ -476,7 +476,7 @@ async fn foreground(
 /// NVDA's handling of an accepted event that closes a run
 /// (`IAccessibleHandler/__init__.py` 1077 to 1087): a desktop switch in
 /// its place, a show, a menu event kept for the end, or a generic event.
-fn other(
+async fn other(
     cx: &mut Cx,
     heard: Rc<Heard>,
     teller: Teller,
@@ -520,18 +520,28 @@ fn other(
         });
         return;
     }
-    // `winEventToNVDAEvent` makes no object in a UI Automation window
-    // (576 to 582), judged by its class or the verdict standing.
-    // TODO(port): the probe where neither decides, as the focus's
-    // candidate makes it.
-    // TODO(port): the caret redirect to the last queued focus, with its
-    // exclusions (`processGenericWinEvent`, 634 to 667;
-    // `docs/design/jobs-and-pump.md`, "The caret redirect's exclusions").
-    let api = focus::class_backend(facts_of(reads, ids))
-        .or_else(|| cx.with(false, |shared| shared.core.verdict_on(ids.window)));
-    if api == Some(Backend::Uia) {
+    // `processGenericWinEvent` (634 to 667): an MSAA caret's location
+    // change or show goes to the last queued focus, unless that ignores it.
+    let caret = ids.object == CARET && matches!(kind, EventKind::SystemCaret | EventKind::Show);
+    // `winEventToNVDAEvent` makes no other object in a UI Automation window
+    // (576 to 582), judged as the focus's candidate judges it.
+    let refused = if caret {
+        match cx.with(false, |shared| shared.core.queue.last_focus.caret_target()) {
+            Some(CaretTarget::Takes) => None,
+            Some(CaretTarget::IgnoresWordDocument) => Some(Refusal::WordDocument),
+            None => Some(Refusal::NoQueuedFocus),
+        }
+    } else {
+        let about = Thing::told(&heard.tell);
+        match focus::window_api(cx, &about, (ids.window, facts_of(reads, ids))).await {
+            Ok(Backend::Msaa) => None,
+            Ok(Backend::Uia) => Some(Refusal::UiaWindow),
+            Err(why) => Some(Refusal::Unread(why)),
+        }
+    };
+    if let Some(why) = refused {
         cx.with(false, |shared| {
-            shared.fate(heard.cause, Decision::Refused(Refusal::UiaWindow));
+            shared.fate(heard.cause, Decision::Refused(why));
         });
         return;
     }
@@ -543,8 +553,12 @@ fn other(
         });
         return;
     };
-    let event = Event::about(*heard.tell, EventObject::Msaa(ids));
-    let job = lists::Job::new(event.map(On::Element)).into();
+    let job = if caret {
+        lists::Job::on_focus(Event::about(*heard.tell, ())).into()
+    } else {
+        let event = Event::about(*heard.tell, EventObject::Msaa(ids));
+        lists::Job::new(event.map(On::Element)).into()
+    };
     cx.queued_event(Drained::Event {
         job,
         teller,

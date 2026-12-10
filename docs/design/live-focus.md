@@ -466,18 +466,18 @@ The listener tells only the kinds Core's filters name (`crates/verbatim-listener
 
 ```rust
 // in `Queue`, beside the line: the reducer's bookkeeping, written as a focus joins
-pub(crate) enum LastQueuedFocus {
-    None,                                                     // at start, and after the listener whose token it held ended
+pub(crate) struct LastQueuedFocus(Option<QueuedFocus>);       // None at start, after D2's emptying, and after the listener whose token it held ended
+pub(crate) enum QueuedFocus {                                 // what a focus that joins writes
     Element { token: IdRef<Token>, root: RootWindow, caret: CaretTarget },   // a UI Automation focus, by the listener's token
-    Object { identity: Identity, root: RootWindow, caret: CaretTarget },      // an MSAA focus or a foreground the drain queued: its event ids and the object's own child id, as the drain's read gave them
+    Object { identity: Option<Identity>, root: RootWindow, role: Option<Role>, caret: CaretTarget },  // an MSAA focus or a foreground the drain queued, or the object with the focus: its event ids and the object's own child id, as its read gave them
 }
 pub(crate) enum RootWindow { Known(WindowHandle), Unknown }    // Unknown: the tell had no found window
 ```
 
 - `Object` holds the object's `Identity`, whose MSAA arm carries the event ids and `held_child`, the object's own child id after the drain's read and list redirect, which NVDA's repeat test judges (`isDuplicateIAccessibleEvent`, `NVDAObjects/IAccessible/__init__.py` 863 to 872: never a repeat when the queued object's own child id is above 0). The built `Identity::repeats` judges exactly that (`crates/verbatim-model/src/peer/identity.rs` 137). A foreground the drain queues holds its window object's identity, child 0.
-- `CaretTarget` (`Takes`, `Ignores(UiaWordDocument)`, `Ignores(IAccessible2)`) is the fact NVDA's caret redirect judges of its last queued focus, recorded at the join ([jobs and pump](jobs-and-pump.md), "The caret redirect's exclusions, judged where NVDA judges them").
+- `CaretTarget` (`Takes`, `IgnoresWordDocument`) is the fact NVDA's caret redirect judges of its last queued focus, recorded at the join; NVDA's IAccessible2 exclusion waits for a reader that reads whether an object answers for `IAccessible2`, a port marker on the type ([jobs and pump](jobs-and-pump.md), "The caret redirect's exclusions, judged where NVDA judges them").
 - The reducer is the one writer: as a UI Automation focus joins at its arrival; as a `Drained::Focus` joins at the drain's hand-over; as the desktop return's focus and the startup focus join (sections 6.6 and 6.9), since NVDA's `_handleUserDesktop` and `_setInitialFocus` each queue `gainFocus` (`IAccessibleHandler/__init__.py` 809 to 813; `core.py` 422 to 435); at D2's emptying; and at the listener's end, which sets a value of that generation to `None`, so no record names an ended generation's id (the state plan, "Invariants no type holds").
-- It and its methods live in `machinery/queue/last_focus.rs`, the one module that reaches its fields; the drain, `machinery/drain.rs`, is not that module. Its readers judge it only through its methods, each made at the moment of deciding: `uia_repeat(&Kept)` at the arrival, `repeated_by(&Identity)`, `drops_foreground(window, ids)`, `always_allowed(..)`, `caret_target()` and `redirect(caret)` at the drain, `is_set()` at the startup job's turn, and the held view's token. No method returns the value or a copy of it, so no reader can keep it across a wait (section 6.10).
+- It and its methods live in `machinery/queue/last_focus.rs`, the one module that reaches its fields; the drain, `machinery/drain.rs`, is not that module. Its readers judge it only through its methods, each made at the moment of deciding: `uia_repeat(&Kept)` at the arrival, `repeated_by(&Identity)`, `drops_foreground(window, ids)`, `always_allowed(..)`, `caret_target()` at the drain, `is_set()` at the startup job's turn, and the held view's token. No method returns the value or a copy of it, so no reader can keep it across a wait (section 6.10).
 - No `Told` version is built: with the limiter ported, an MSAA event waiting in the unsorted events is outside the record, as in NVDA's limiter, so one value is NVDA's record.
 - The state plan's planned `Told { token, place, role, since: Fence }` carried the old Core's identity check and menu rule. Neither has a reader, so they are dropped from the plan.
 - A focus refused at the arrival or at the drain never counts as waiting: it makes no entry, so `Queue::focus_waits` never sees it. This is NVDA's `isPendingEvents("gainFocus")`, which counts only queued events (`eventHandler.py` 90 to 106).

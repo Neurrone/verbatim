@@ -36,6 +36,7 @@ use verbatim_model::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::{PropertyRead, PropertyReads};
 use verbatim_model::peer::{property_set, props};
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, UtteranceId};
 
@@ -55,7 +56,7 @@ use super::event::{self, Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Each;
-use super::queue::last_focus::{LastQueuedFocus, QueuedFocus, RootWindow};
+use super::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedFocus, RootWindow};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Refusal, Shared};
 use super::settings::AppName;
@@ -235,7 +236,36 @@ pub(in crate::machinery) fn judge_arrival(
     Arrival::Focus(QueuedFocus::Element {
         token: token.clone(),
         root,
+        caret: caret_target(tell, facts),
     })
+}
+
+/// The caret target of a UI Automation focus, judged from what its tell
+/// cached and its window's facts.
+fn caret_target(tell: &Tell, facts: Option<&WindowFacts>) -> CaretTarget {
+    let value = |id| match tell.cached.answer(id).map(|read| &read.value) {
+        Some(Ok(Some(value))) => Some(value),
+        Some(Ok(None) | Err(_)) | None => None,
+    };
+    let text = |id| match value(id) {
+        Some(PropertyValue::Text(text)) => Some(text.as_str()),
+        _ => None,
+    };
+    let text_pattern = matches!(
+        value(PropertyId::HasTextPattern),
+        Some(PropertyValue::Flag(true))
+    );
+    let role = match value(PropertyId::Role) {
+        Some(PropertyValue::Role(role)) => Some(*role),
+        _ => None,
+    };
+    let window_class = facts.and_then(|facts| facts.window.class.name());
+    let names = [
+        text(PropertyId::ClassName),
+        window_class,
+        text(PropertyId::AutomationId),
+    ];
+    CaretTarget::of_element(text_pattern, role, names)
 }
 
 /// Whether the element of a UI Automation focus told as `tell` is native,
@@ -938,6 +968,7 @@ pub(in crate::machinery) async fn candidate(
         identity: reached.object.identity.clone(),
         root,
         role,
+        caret: CaretTarget::Takes,
     };
     let drawn = Box::new(Drawn {
         object: reached.object,
@@ -996,7 +1027,7 @@ pub(in crate::machinery) async fn unforced(
 /// `isUIAWindow` judges it (`IAccessibleHandler/__init__.py` 577): by its
 /// class, else by the verdict standing, else by its probe, asked of the
 /// program `about` names.
-async fn window_api(
+pub(in crate::machinery) async fn window_api(
     cx: &mut Cx,
     about: &Thing,
     (handle, window): (verbatim_model::WindowHandle, Option<&WindowFacts>),
