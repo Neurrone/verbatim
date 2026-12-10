@@ -38,7 +38,9 @@ executable's start, which changes the environment before any thread runs.
   `VERBATIM_IGNORE_PIDS` names (`IgnoredProcesses`); reads what the keyboard hook starts with
   (`keys::KeysStart`: the Verbatim keys, NVDA's two speech interrupt
   settings and the keyboard layout's gesture table) and what speech starts
-  with (`speech::SpeechStart`: the speech section, read only, and the
+  with, after loading the strings of the settings' `locale` into the
+  interface's language loader (`locale::load`), so that speech and the menu
+  are made in the user's language (`speech::SpeechStart`: the speech section, read only, and the
   configured theme, its sounds loaded, or the built-in one when it cannot
   load); parses what the end-to-end harness sets (`harness`: the ready
   event, the test audio, which a value other than `null` refuses, ending
@@ -186,6 +188,12 @@ step's, as a `Say` after a `StopAllSpeech` meant to stop it would. These are
 - `Check(windows)`: inline: the hung ones, and what is in use (the root
   owner of the window in front, a ghost taken as its hung window, and the
   thread with the keyboard focus), `None` with no window in front.
+- `Shell::focus_window()`'s work: inline, NVDA's `objectWithFocus` window:
+  the foreground window, or the desktop window with none, then its
+  thread's focus window, or that window when the thread names none;
+  answered `FocusWindowRead`: the desktop window, a ghost with the hung
+  window it stands for, a hung window, a program's window with its facts
+  and its process, or `Gone`.
 - `Log(traced, decision)`: at the levels of
   [logging and latency](https://github.com/Neurrone/verbatim/blob/main/docs/design/logging-latency.md),
   section 3.4 (`log::level`), with the trace it is about as `trace=`, or

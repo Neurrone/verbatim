@@ -242,7 +242,7 @@ async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, G
             }
         }
         // A line that cannot be read shows no change of its own.
-        Err(_) => Compared {
+        Err(StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_)) => Compared {
             caret_moved,
             selection_moved,
             beside_changed: false,

@@ -934,10 +934,8 @@ pub(in crate::machinery) async fn candidate(
         if let Ok(line) = &reached.line {
             allowed = allowed || line.ancestors.iter().any(|found| focused(&found.read));
             if !allowed && matches!(line.end, WalkEnd::Met(_)) {
-                match focused_above(cx, &reached.object.node).await {
-                    Ok(above) => allowed = above,
-                    Err(_) => allowed = false,
-                }
+                // A read that gave up shows no focused ancestor.
+                allowed = matches!(focused_above(cx, &reached.object.node).await, Ok(true));
             }
         }
         if !allowed {
@@ -950,7 +948,9 @@ pub(in crate::machinery) async fn candidate(
     }
     let root = match window {
         Ok(Some(facts)) => RootWindow::Known(facts.root.handle),
-        Ok(None) | Err(_) => RootWindow::Known(reached.object.window.top_level),
+        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
+            RootWindow::Known(reached.object.window.top_level)
+        }
     };
     let queued = QueuedFocus::Object {
         identity: reached.object.identity.clone(),

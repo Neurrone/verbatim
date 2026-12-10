@@ -18,7 +18,7 @@ shares, such as a VM's private virtual switch, an accepted risk (Dickson,
 Public API:
 
 - `protocol` — the agent's own wire vocabulary, versioned separately from
-  the control plane's (`AGENT_PROTOCOL_VERSION`, currently 39) and framed
+  the control plane's (`AGENT_PROTOCOL_VERSION`, currently 42) and framed
   with the same newline-JSON helpers the control plane uses
   (`verbatim_control::protocol::write_message`/`read_message`). Its pids
   are raw OS process ids naming a process a test is driving, not
@@ -99,7 +99,7 @@ Public API:
     before it is brought forward; the result, a provider's `0x10000`, holds
     no reference),
     `WaitForWindow` with a `WindowCondition` (`Foreground`, optionally
-    requiring the title to mark unsaved changes or not; `Present`; `Absent`; `AllMinimized`), where a cloaked window, kept but
+    requiring the title to mark unsaved changes or not; `Present`; `TitledExactly`; `Absent`; `AllMinimized`; `ForegroundImage`, the foreground window's executable), where a cloaked window, kept but
     not shown, counts as not shown in every condition, as it does for
     `CloseWindows`, which neither closes nor waits for one, `MinimizeAll` (the taskbar's Minimize All command,
     waited for up to `TASKBAR_LIMIT_MS`, then a minimize sent directly to

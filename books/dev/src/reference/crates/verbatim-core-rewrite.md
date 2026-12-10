@@ -593,7 +593,30 @@ says `Effect::Ready` once (the effect and `Input::Hooked` are Claude's names
 for the design's readiness and hook fact, 2026-12-08), checked at the end of every step, when its
 keyboard hook is installed (`Input::Hooked`), a listener has set its first
 filters, a focus has been committed, and its own outpost and two of the pool
-are up.
+are up. Its readiness is one value, `Readiness`: once every fact but the
+committed focus holds, as the step that takes the last of them begins, it
+becomes `Focusing` and queues the startup focus job, `focus::Job::initial`,
+in that step, and `Focusing` becomes `Said` once a focus is committed.
+
+The startup focus job (`machinery/focus/with_focus.rs`) is NVDA's
+`_setInitialFocus`: it does nothing when a focus has been queued since the
+start (`LastQueuedFocus`), and otherwise reads the focus as NVDA's
+`objectWithFocus`. Core's shell reads the foreground's thread's focus window
+(`Shell::focus_window`, answered `FocusWindowRead`); in a program's window
+the window's API is chosen as for a focus event, and its outpost reads the
+focused object with its ancestors, through UI Automation's focused element
+(`plan::of_focus`) or by following the client object's `accFocus` chain
+(`Redirect::FocusChain`). The object joins as the last queued focus
+(`QueuedFocus::Object`, for either API) and runs as a drained focus. The
+desktop window and a ghost would be answered by the plain answerer, which
+is not built, so they log `Decision::NoObject(NoObject::Plain)`; a hung
+window is not asked.
+
+A desktop switch (`machinery/desktop.rs`) is drained before any read and
+becomes its own job: away from the user's desktop it cuts speech and says
+"Secure Desktop"; back on it, it queues the return 200 ms later, its ticket
+held in `core.desktop` (`DesktopReturn`), so that a second return replaces
+the first's due. The return reads the focus as the startup job does.
 
 `Reducer::status` reads, between two steps, what the control plane's
 `Status` reports (`machinery/status.rs`, `docs/design/protocol.md` change 9):

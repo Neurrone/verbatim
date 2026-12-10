@@ -1900,7 +1900,11 @@ impl SpeechCollector {
                 Ok(Ok(frame)) => {
                     let _ = self.take(Ok(frame));
                 }
-                Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => break,
+                // The connection's end, as the agent shuts it once the
+                // reader's pipe closes.
+                Ok(Err(end)) if end.kind() == io::ErrorKind::UnexpectedEof => break,
+                Ok(Err(error)) => return Err(format!("the speech connection failed: {error}")),
+                Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {
                     return Err(format!(
                         "the speech connection did not end within {:?} after the reader exited",

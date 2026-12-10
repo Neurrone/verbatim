@@ -194,7 +194,12 @@ impl Key {
         let ids = heard.ids;
         let thread = match &heard.tell.window {
             Ok(Some(facts)) => facts.window.thread,
-            Ok(None) | Err(_) => 0,
+            Ok(None)
+            | Err(
+                verbatim_model::peer::NoAnswer::Gone
+                | verbatim_model::peer::NoAnswer::Failed(_)
+                | verbatim_model::peer::NoAnswer::Defect,
+            ) => 0,
         };
         Self {
             event,

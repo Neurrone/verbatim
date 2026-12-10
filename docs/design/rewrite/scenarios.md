@@ -22,12 +22,13 @@ Reason for this form over TOML or Rust: a step reads as what a person would do, 
 
 ### Header fields
 
-- `reference nvda`, the default, or `reference none <reason>` (planned): whether NVDA runs the scenario for its reference speech. `none` is for what NVDA has no counterpart of, such as Verbatim's own menu and settings dialog, or a setting NVDA lacks, and for every terminal flood scenario (the design's "Scenarios and recordings"). A `none` scenario's snapshot is compared with no NVDA speech.
+- `reference nvda`, the default, or `reference none <reason>`: whether NVDA runs the scenario for its reference speech. `none` is for what NVDA has no counterpart of, such as Verbatim's own menu and settings dialog, or a setting NVDA lacks, and for every terminal flood scenario (the design's "Scenarios and recordings"). A `none` scenario's snapshot is compared with no NVDA speech.
 - `parity <link>`: the parity ledger entry the scenario exercises, as a path with its anchor; optional, and repeated for several.
 - `local-only <reason>`: as today's registry, the one record that a scenario is off GitHub's runs, with what would let it back.
 - `group suite`, the default, `group demo` or `group measure` (planned): as today's groups. A measure scenario has no snapshot and no NVDA run; a demonstration has both.
 - `setting <key> <value>` (planned): a Verbatim setting changed from the fixed end-to-end settings. The runner's one table maps each setting to NVDA's configuration key; a setting with no entry there needs `reference none`.
-- `start body` (planned): only in the startup and exit scenario, where the reader's start is the body's first step and its exit the last.
+- `reader rewrite`: the scenario launches the rewrite, its guardian, in place of the old app, which a scenario without the field launches, until the old app is deleted. The harness takes each reader's executables from one table (`crates/verbatim-e2e/src/scenario.rs`, `Images`), so no scenario runs on both.
+- `start body`: only in the startup and exit scenarios, where the reader's start is the body's first step, `start-reader`, and its exit the last. Such a scenario says `reference none`, since NVDA's run starts NVDA before the body, and opens no fixture, since the run opens fixtures once the reader has started: its start comes just before its first step, with nothing between, and is that step's speech.
 - `fixture <name> [<key>=<value>]...`: a named setup ("Fixtures"), in the order they run.
 
 ### Steps
@@ -43,8 +44,11 @@ Each verb maps to one request the end-to-end agent already serves, so every run 
 - `front <fixture>`: bring a fixture's window forward by minimizing and restoring it. None of a File Explorer folder's items then has the focus, so the checker refuses one brought forward `until focus`; a folder comes forward with its focus when the window in front of it closes (Claude, 2026-12-05).
 - `close`: close the application in front, as the harness's cleanup closes it, which waits for it to exit. The checker refuses it of Notepad, whose other tabs would change what is said (Claude, 2026-12-04). Other endings, and hangs, are faults scenario replay adds when the recording is replayed.
 - `write <path> <file>` (planned): write a file in the harness folder from a file beside the scenario.
-- `start-reader` and `quit-reader` (planned): only in the startup and exit scenario.
-- `check <fact> <value>` (planned): a fact of Verbatim's own run that is not speech, such as `check exit-code 0` or `check toggled capslock on`. Checked in Verbatim's runs only, from a fixed list in the runner.
+- `start-reader`: the first step of a `start body` scenario, and only there. It sends no input, so it ends `until handled` alone, held at the reader's readiness and its idle report.
+- `quit-reader`: the control plane's `Quit`, only in a `start body` scenario.
+- `check <fact> <value>`: a fact of Verbatim's own run that is not speech, after the body's last step with no `until`, checked in Verbatim's runs only, from a fixed list in the runner: `check exit-code <code>`, which waits for the reader's exit up to the quit timeout and compares its code. `check toggled capslock on` is planned.
+
+In a scenario that opens no fixture, of the reader's own windows, a reader gesture (`press verbatim+v`) is sent whatever is in front, since the reader's hook takes it so that no application receives it, and other input once a window of the reader's own process is in front, waited for up to the window bound and refused if none comes.
 
 A step can do more while the reader speaks: an indented line `then <verb> ...` below it does the next thing once the reader has begun to speak of what came before it. The whole is one step, with one evidence, since speech that is cut off cannot be told apart by what caused it (Claude, 2026-12-04):
 
@@ -68,7 +72,7 @@ The application's evidence is read by the agent, independently of either screen 
 - `until gone <title>` (planned): a window the scenario opened has closed.
 - `until last-line <text>`: the focused terminal's last shown line (`WaitForLastShownLine`).
 - `until file <path>` (planned): a file exists, such as the one a terminal's shell writes at its first prompt (`WaitForFile`).
-- `until exit` (planned): the reader's process has exited (`quit-reader` and a quit through Verbatim's menu).
+- `until exit`: the reader's process has exited (`quit-reader` and a quit through Verbatim's menu), only on the last step. The step's speech is taken to the speech connection's end, and nothing is checked after it.
 - `until handled`: the step changes nothing the agent can read, as a reader gesture, a lock key or a value changing in place, so its evidence is the reader's report that it handled the step's input (below).
 - `until next` (planned): only on a step that says nothing, in NVDA's speech and in the snapshot, as a key an application ignores. It has no end of its own: it and the following step are one unit, compared together, as today's rule that a key saying nothing is followed by one whose words show nothing came between. The checker refuses it on a step whose speech is not `nothing`, since a step that speaks always ends on its own (Claude, 2026-12-04).
 
@@ -188,7 +192,7 @@ The replay never reads `live.txt`.
 
 - Each scenario parses, names a unique stem, and has an `until` on each body step.
 - Each scenario's world loads in the current format, and its `step` lines match the scenario's steps.
-- (planned) A `reference none` scenario has no `nvda.txt`.
+- A `reference none` scenario has no `nvda.txt` and no world, and its snapshot stands alone; `cargo xtask scenario nvda` refuses it.
 - `snapshot.txt` and `nvda.txt` have the scenario's body steps as headings, in order, the snapshot's after its `opening` when it has one.
 - Each step where the snapshot differs from NVDA's reference speech cites a parity entry that exists, and no step equal to it does.
 - (planned) Each span in `live.txt` names a span in the snapshot and has its `allowed-by`.

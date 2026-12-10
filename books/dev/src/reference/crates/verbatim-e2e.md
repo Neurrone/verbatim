@@ -64,15 +64,20 @@ this guide describes the code.
 `Scenario::launch_with` brings the desktop to the same state for every
 scenario, recorded or not, and recording changes nothing else:
 
-1. In a local run, builds `verbatim-app`, `verbatim-outpost`, `verbatim-listener`,
-   `verbatim-synth-host`, `verbatim-event-record` and `mockapp` (unless `VERBATIM_E2E_VERBATIM_EXE`
-   names a build to stage), copies them, eSpeak NG's data, and the default
+1. In a local run, builds the scenario's reader's packages, from one table
+   (`scenario::Images`, `OLD_APP` or `REWRITE`, chosen by the scenario's
+   `ReaderChoice` and by nothing else), with `verbatim-synth-host`,
+   `verbatim-event-record` and `mockapp` (unless `VERBATIM_E2E_VERBATIM_EXE`
+   names a build to stage, whose folder holds either reader), copies them, eSpeak NG's data, and the default
    theme's sounds into `target/e2e-stage`, and writes
    `Settings::for_e2e`'s fixed settings, with the scenario's own change
    applied. In a remote run (`REMOTE_ENV`), nothing is staged: the
    developer copied the stage to the agent's machine (architecture
    section 14), and the settings are written through the agent beside the
-   `verbatim.exe` that `VERBATIM_EXE_ENV` names there.
+   reader in the folder that `VERBATIM_EXE_ENV` names there. The rewrite is
+   launched as its guardian, `verbatim-guardian.exe`; its Core counts as one
+   of the children that must exit with code 0 before it does, and its
+   readers log at info.
 2. Sweeps what an earlier run left: Windows 11 Notepad's harness tabs are
    closed as tabs first (a Notepad ended by its handle keeps its tabs for
    its next session, without their documents), then every process the
@@ -719,7 +724,7 @@ Verbatim's run.
 
 `registry::every` gives the registered scenarios and then those of the scenario files ([verbatim-scenario](verbatim-scenario.md)), each a `ScenarioDef` whose `steps` is its file, so a file's live run is an ordinary run. Three modules run them:
 
-- `scenario_file`: the fixtures, the steps and their evidence, the same for both readers, and the live run. `Windows::act` alone sends input, after checking that a window the fixtures opened, or a dialog of one, is in front. In a live run everything said as the fixtures open is held whole to the snapshot's `opening`, and each step takes speech until some world's snapshot is met or none can be (`more_to_come`), then until Verbatim is idle, and keeps the worlds whose snapshot it said whole (`kept_worlds`). The worlds that a step does not meet are out for the steps after it. What Verbatim said is kept as `said.txt`, and a scenario with no snapshot fails at its end.
+- `scenario_file`: the fixtures, the steps and their evidence, the same for both readers, and the live run. `Windows::act` alone sends input, after checking that a window the fixtures opened, or a dialog of one, is in front; in a scenario with no fixture, a reader gesture is sent whatever is in front and other input once a window of the reader's own process is (`Scenario::await_own_window`, on the agent's `WindowCondition::ForegroundImage`). `start-reader` is the run's start, which comes just before it; `quit-reader` sends `Quit` (`Scenario::send_quit`); `until exit` waits for the reader's process (`Scenario::reader_exit`), and that step's speech is taken to the connection's end (`Scenario::take_to_the_end`); `check exit-code` compares the code. In a live run everything said as the fixtures open is held whole to the snapshot's `opening`, and each step takes speech until some world's snapshot is met or none can be (`more_to_come`), then until Verbatim is idle, and keeps the worlds whose snapshot it said whole (`kept_worlds`). The worlds that a step does not meet are out for the steps after it. What Verbatim said is kept as `said.txt`, and a scenario with no snapshot fails at its end.
 - `nvda_run`: one of NVDA's runs, two with the recorder and two without, chosen by `VERBATIM_E2E_NVDA_RUN`. A step has ended when its evidence holds, NVDA has been given its keys and its event, NVDA has done everything then queued and has no speech left, and it has said nothing for the step's settle time (`SETTLE`). Speech after that end fails the run. `Run` owns NVDA and the recorder, so dropping it, on any path, asks NVDA to exit and ends the recorder within a bound; the run's cleanup ends NVDA if it has not exited.
 - `nvda_capture`: `Nvda` is NVDA on a new configuration folder, with the plugin `nvda/verbatimCapture.py` in its scratchpad, which sends what NVDA does as JSON Lines. Each utterance NVDA's synthesizer is given is told to the recorder as a `speech` line once it ends: heard to its end when the synthesizer reaches its last index, or cut off when the synthesizer is cancelled first (`Utterances`). NVDA is started through the scenario's agent (`Scenario::launch_unwindowed`): its slave is a launch of the run's, and the shell starts NVDA as the slave's child, in the slave's job, which the run checks as it starts NVDA (`nvda.exe` must join it), so the run's cleanup ends NVDA with that job whether it started, exited or not, and never finds it by its window. NVDA exits when the runner closes its half of the connection; one that does not, as with a message box open, is an error, and is ended with the job at cleanup.
 

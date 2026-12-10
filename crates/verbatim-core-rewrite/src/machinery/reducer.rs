@@ -337,8 +337,10 @@ pub enum NoObject {
     Plain,
     /// A hung window, which is not asked (ADR 0003, "A frozen window").
     Hung,
-    /// The window went, or Core's shell could not read it.
+    /// The window went before Core's shell read it.
     Gone,
+    /// Core's shell's read of the window failed.
+    Failed(crate::machinery::failure::WorkFailed),
     /// The program's read had no answer, so.
     Unread(NotRead),
 }

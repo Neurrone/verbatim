@@ -54,7 +54,8 @@ async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus), NoObject
         }
         // ADR 0003's ruling: a hung window is not asked.
         Ok(FocusWindowRead::Hung(_)) => return Err(NoObject::Hung),
-        Ok(FocusWindowRead::Gone) | Err(_) => return Err(NoObject::Gone),
+        Ok(FocusWindowRead::Gone) => return Err(NoObject::Gone),
+        Err(failed) => return Err(NoObject::Failed(failed)),
     };
     let handle = facts.window.handle;
     let root = RootWindow::Known(facts.root.handle);
