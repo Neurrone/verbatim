@@ -12,7 +12,7 @@ use verbatim_model::peer::{Id, IdRef, Time};
 use verbatim_model::peer::{NodeWindow, NonEmpty};
 use verbatim_model::{TerminalText, TextUnit};
 
-use super::{Answered, GONE, Segment, UNSUPPORTED, Unanswered};
+use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
 use crate::platform::{CallError, End, Platform};
 use crate::run::Found;
@@ -502,10 +502,7 @@ impl<P: Platform> Segment<'_, P> {
                 (anchor.id(), usize::try_from(*offset).unwrap_or(usize::MAX))
             }
             Point::Baseline { baseline, end } => {
-                let Some(Held::Selection(range)) = self.held(baseline.id()) else {
-                    return Err(GONE);
-                };
-                let range = range.clone();
+                let range = self.arena.selection(baseline.id()).map_err(missed)?;
                 let end = match end {
                     SelectionEdge::Start => End::Start,
                     SelectionEdge::End => End::Finish,
@@ -525,13 +522,7 @@ impl<P: Platform> Segment<'_, P> {
                 (id, 0)
             }
         };
-        let Some(Held::Point {
-            at,
-            text: following,
-        }) = self.held(id)
-        else {
-            return Err(GONE);
-        };
+        let (at, following) = self.arena.point(id).map_err(missed)?;
         let mut text = text_of(platform, node)?;
         let outside = Unanswered::Refused(StepRefusal::OutsideText);
         let passed = following.get(..offset).ok_or(outside)?;

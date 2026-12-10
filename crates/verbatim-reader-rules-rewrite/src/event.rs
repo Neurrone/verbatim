@@ -277,8 +277,10 @@ pub fn uia_heard<P: Platform>(
             | Value::R8s(_)
             | Value::Mixed,
         ) => None,
+        // The event's cache request always holds the process, so a failed
+        // read is a defect, logged as one; its window's process stands in.
         Err(error) => {
-            error.log_taken("an event's process read is no process");
+            values::cache_failed(PROCESS_ID, error);
             None
         }
     };
@@ -612,7 +614,15 @@ fn standing_probe<P: Platform>(
     if let Some(standing) = standing {
         return Some(*standing);
     }
-    probe(platform, window).ok()
+    match probe(platform, window) {
+        Ok(probe) => Some(probe),
+        // A window gone has no probe: its facts, read next, say it is gone.
+        Err(CallError::Gone) => None,
+        Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
+            let _ = error.into_message("a checked event's probe");
+            None
+        }
+    }
 }
 
 /// The parent's automation id as the tell carries it: a failed read keeps

@@ -93,7 +93,10 @@ so untested.
 Each of the seven text steps (`Caret`, `ReadText`, `ReadRange`, `Select`,
 `Visible`, `Move`, `ComparePoints`) reads what it needs into a `Raw`, the
 platform's ranges and the values read of them, and one assembly makes its
-answer from it, keeping its points in the arena. Calls fill the `Raw` on the
+answer from it, keeping its points in the arena. The arena holds objects
+(`HeldObject`) apart from text points and selections, and each of its reads
+asks one kind: an id it holds as another kind is `NotHeld::WrongKind`, a
+defect answered as one, apart from an id released. Calls fill the `Raw` on the
 call path; a remote program fills the same `Raw` through the segment's seam:
 `import` finds by calls a subject the program names from outside, and
 `import_point` a point in its text; `run_calls` answers by calls the steps up
@@ -162,7 +165,8 @@ local calls, so the executor stays a loop of calls and decisions:
 - `api_of` chooses a window's API in NVDA's order: a hung window is plain;
   then its class (`backend_by_class`); then a verdict the step carries; and
   with neither, a probe, which the finder makes and the walk returns in its
-  `Ancestry` for Core to write. `probed` reads the probe's answer, and
+  `Ancestry` for Core to write; a probe refused or of a window gone fails
+  the step. `probed` reads the probe's answer, and
   `provider_used` says which classes' providers NVDA uses.
 - `into_window` says what a step into a window reaches: the object it reached
   when that is in the window's API, else the window's own element or its

@@ -259,7 +259,8 @@ pub trait TextRangeExt {
     /// # Errors
     ///
     /// The COM error when the range's provider is gone
-    /// ([`element_is_gone`](crate::element_is_gone)).
+    /// ([`element_is_gone`](crate::element_is_gone)), or the call gate
+    /// refused a read.
     fn attributes(
         &self,
         attributes: &[UIA_TEXTATTRIBUTE_ID],
@@ -389,8 +390,15 @@ impl TextRangeExt for IUIAutomationTextRange {
         attributes
             .iter()
             .map(|&attribute| match self.attribute(attribute) {
-                Err(error) if crate::element_is_gone(&error) => Err(error),
-                read => Ok(read.unwrap_or_default()),
+                Ok(value) => Ok(value),
+                // The gate's refusal is Verbatim's own, and stops the run.
+                Err(error)
+                    if crate::element_is_gone(&error)
+                        || verbatim_win32::calls::is_abandoned(&error) =>
+                {
+                    Err(error)
+                }
+                Err(_) => Ok(VARIANT::default()),
             })
             .collect()
     }

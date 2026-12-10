@@ -326,7 +326,8 @@ safe to call.
   `ById`, as does `ById::delivered(element, ids)` for an event's element
   that a handler's cache request of `ids` filled, and whose `cached(id)`
   reads only an id its request held and
-  refuses any other with no read made, the guarantee a shape gives, for ids
+  refuses any other with no read made, as `CachedRead::NotRequested`, a
+  defect apart from a failed read, the guarantee a shape gives, for ids
   the reader logic chooses per step. `Variant::of` parses
   a `VARIANT` once into what it holds, UI Automation's "not supported"
   and "mixed" sentinels included.

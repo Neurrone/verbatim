@@ -57,7 +57,7 @@ mod shapes;
 #[cfg(test)]
 mod tests;
 
-pub use by_id::{ById, IdRequest, Step};
+pub use by_id::{ById, CachedRead, IdRequest, Step};
 
 pub use shapes::{
     Ancestor, AncestorGates, Cell, ComboBoxRefresh, Description, DialogText, FocusInput,

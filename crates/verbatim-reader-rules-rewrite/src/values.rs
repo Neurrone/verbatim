@@ -783,11 +783,15 @@ fn own_window_read<P: Platform>(
 fn cached<P: Platform>(platform: &mut P, element: &P::Element, property: i32) -> Call<Value> {
     platform
         .cached(element, property, Access::IgnoreDefault)
-        .map_err(|error| {
-            tracing::error!(target: DEFECT_TARGET, property, ?error,
-                "a read of an element's cache failed");
-            CallError::Defect
-        })
+        .map_err(|error| cache_failed(property, error))
+}
+
+/// A failed read of a property an element's cache request held, which only
+/// a defect can cause: logged on the defect target.
+pub(crate) fn cache_failed(property: i32, error: CallError) -> CallError {
+    tracing::error!(target: DEFECT_TARGET, property, ?error,
+        "a read of an element's cache failed");
+    CallError::Defect
 }
 
 /// The automation id of an element's raw-view parent.

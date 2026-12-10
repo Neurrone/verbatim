@@ -257,9 +257,27 @@ impl<P: Platform> Text<'_, P> {
         let units = self
             .platform
             .text(&range, TextLength::most(MAX_CHUNK_BYTES + 1)?)?;
+        // A failed read names no language, as NVDA takes a failed attribute
+        // read as unsupported; a range gone, a refusal or a defect fails the
+        // unit.
         let culture = match self.platform.attribute(&range, uia::CULTURE) {
             Ok(Value::I4(id)) => self.platform.locale(id),
-            _ => None,
+            Ok(
+                Value::Absent
+                | Value::Bool(_)
+                | Value::R8(_)
+                | Value::Text(_)
+                | Value::I4s(_)
+                | Value::R8s(_)
+                | Value::Mixed,
+            ) => None,
+            Err(error @ CallError::Failed(_)) => {
+                error.log_taken("a text unit's failed language read is no language");
+                None
+            }
+            Err(error @ (CallError::Gone | CallError::Refused | CallError::Defect)) => {
+                return Err(error);
+            }
         };
         Ok(Unit::read(start, range, &units, culture))
     }

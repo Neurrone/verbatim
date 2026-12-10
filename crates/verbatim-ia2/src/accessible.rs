@@ -256,20 +256,21 @@ impl Accessible {
         })
     }
 
-    /// `accParent` as an `IAccessible` at `CHILDID_SELF`: the error when
-    /// `accParent` fails, and `None` when the parent it answers is not an
-    /// `IAccessible`. Two calls when `accParent` succeeds, since asking the
-    /// parent for `IAccessible` is a counted `QueryInterface`.
+    /// `accParent` as an `IAccessible` at `CHILDID_SELF`: `None` when the
+    /// parent it answers is not an `IAccessible`. Two calls when `accParent`
+    /// succeeds, since asking the parent for `IAccessible` is a counted
+    /// `QueryInterface`.
     ///
     /// # Errors
     ///
-    /// The error of `accParent`.
+    /// The error of `accParent`, or of the query for another reason than
+    /// the parent's not being an `IAccessible`, the gate's refusal included.
     pub fn parent(&self) -> windows::core::Result<Option<Self>> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface; the method takes no other arguments.
         let parent = unsafe { self.object.accParent() }?;
         Ok(cast_remote::<IAccessible>(&parent)
-            .ok()
+            .answer()?
             .map(|parent| Self::new(parent, CHILDID_SELF)))
     }
 
@@ -349,10 +350,8 @@ impl Accessible {
     /// The error of a call that failed: the interface's query for another
     /// reason than its absence, the gate's count, or `GetIdentityString`.
     pub fn identity_string(&self) -> windows::core::Result<Option<Vec<u8>>> {
-        let identity = match cast_remote::<IAccIdentity>(&self.object) {
-            Ok(identity) => identity,
-            Err(error) if error.code() == E_NOINTERFACE => return Ok(None),
-            Err(error) => return Err(error),
+        let Some(identity) = cast_remote::<IAccIdentity>(&self.object).answer()? else {
+            return Ok(None);
         };
         let mut data: *mut u8 = std::ptr::null_mut();
         let mut length = 0u32;
@@ -491,8 +490,10 @@ impl Accessible {
         if count == 0 {
             return Ok(Vec::new());
         }
+        // A child whose query fails fails the list, as NVDA's
+        // `accessibleChildren` does: it is never left out.
         let children = self.children(count)?;
-        Ok(children.iter().map(Related::reached).collect())
+        children.iter().map(Related::reached).collect()
     }
 
     /// `accFocus`: what within the object has the focus. Cross-process.
@@ -501,7 +502,7 @@ impl Accessible {
     ///
     /// The call's error.
     pub fn focus_reached(&self) -> windows::core::Result<Reached> {
-        Ok(self.focus()?.reached())
+        self.focus()?.reached()
     }
 
     /// The window that owns the object (`WindowFromAccessibleObject`),
@@ -542,40 +543,45 @@ pub fn is_gone(error: &windows::core::Error) -> bool {
 }
 
 /// The window, object id and child id `identity`, an identity string,
-/// names, for one of oleacc's standard objects of a window. In-process.
-#[must_use]
-pub fn address_of(identity: &[u8]) -> Option<(isize, i32, i32)> {
-    decompose(identity)
-}
-
-/// The address `identity`, an identity string, names, when it is one of the
-/// standard objects oleacc makes for a window: its window, object id, and
-/// child id (`IAccPropServices::DecomposeHwndIdentityString`). An
-/// in-process call.
-pub(crate) fn decompose(identity: &[u8]) -> Option<(isize, i32, i32)> {
+/// names, for one of oleacc's standard objects of a window, `None` for an
+/// identity of no such object. In-process.
+///
+/// # Errors
+///
+/// The error of making oleacc's `IAccPropServices`, which only a thread
+/// with no COM could meet: a defect of the caller's.
+pub fn address_of(identity: &[u8]) -> windows::core::Result<Option<(isize, i32, i32)>> {
     // SAFETY: creates an in-process COM object on this thread, which the
     // worker initialized COM on.
     let services: IAccPropServices =
-        unsafe { CoCreateInstance(&CLSID_AccPropServices, None, CLSCTX_INPROC_SERVER) }.ok()?;
+        unsafe { CoCreateInstance(&CLSID_AccPropServices, None, CLSCTX_INPROC_SERVER) }?;
     let mut hwnd = HWND::default();
     let mut object = 0u32;
     let mut child = 0u32;
     // SAFETY: the identity string outlives the call, and the three
     // out-parameters are locals, read only on success.
-    unsafe {
+    let decomposed = unsafe {
         services.DecomposeHwndIdentityString(
             identity,
             &raw mut hwnd,
             &raw mut object,
             &raw mut child,
         )
-    }
-    .ok()?;
-    Some((
-        handle_value(hwnd),
-        object.cast_signed(),
-        child.cast_signed(),
-    ))
+    };
+    // An identity oleacc did not make for a window is no standard object's.
+    Ok(decomposed.is_ok().then(|| {
+        (
+            handle_value(hwnd),
+            object.cast_signed(),
+            child.cast_signed(),
+        )
+    }))
+}
+
+/// [`address_of`] in the old acquire's form, `None` also when oleacc's
+/// services could not be made: it goes with the old crates.
+pub(crate) fn decompose(identity: &[u8]) -> Option<(isize, i32, i32)> {
+    address_of(identity).ok().flatten()
 }
 
 /// What an MSAA method that names another object answered (`accNavigate`,
@@ -595,35 +601,76 @@ pub(crate) enum Related {
 
 impl Related {
     /// What this names, its object asked for `IAccessible`.
-    fn reached(&self) -> Reached {
-        match self {
+    ///
+    /// # Errors
+    ///
+    /// The query's error for another reason than the object's not being an
+    /// `IAccessible`, the gate's refusal included.
+    fn reached(&self) -> windows::core::Result<Reached> {
+        Ok(match self {
             Self::Nothing | Self::Object(None) => Reached::Nothing,
             Self::Child(child) => Reached::Child(*child),
-            Self::Object(Some(_)) => self.object().map_or(Reached::Other, Reached::Object),
+            Self::Object(Some(dispatch)) => match cast_remote::<IAccessible>(dispatch).answer()? {
+                Some(object) => Reached::Object(Accessible::new(object, CHILDID_SELF)),
+                None => Reached::Other,
+            },
             Self::Other => Reached::Other,
-        }
+        })
     }
 
     /// The object this names as an `IAccessible` at `CHILDID_SELF`, or
     /// `None` when it names no object, a null one, or one that is not an
-    /// `IAccessible`. Asking for `IAccessible` is a counted
+    /// `IAccessible`, or the query failed: the old acquire's form, which
+    /// goes with the old crates. Asking for `IAccessible` is a counted
     /// `QueryInterface`, made only for a non-null object.
     pub(crate) fn object(&self) -> Option<Accessible> {
         let Self::Object(Some(dispatch)) = self else {
             return None;
         };
-        cast_remote::<IAccessible>(dispatch)
-            .ok()
-            .map(|object| Accessible::new(object, CHILDID_SELF))
+        match cast_remote::<IAccessible>(dispatch) {
+            Cast::Is(object) => Some(Accessible::new(object, CHILDID_SELF)),
+            Cast::IsNot | Cast::Failed(_) => None,
+        }
+    }
+}
+
+/// What a `QueryInterface` for `T` answered.
+enum Cast<T> {
+    /// The object is a `T`.
+    Is(T),
+    /// The object is no `T` (`E_NOINTERFACE`).
+    IsNot,
+    /// The query failed for another reason, or the gate refused it.
+    Failed(windows::core::Error),
+}
+
+impl<T> Cast<T> {
+    /// The object as a `T`, `None` when it is none.
+    ///
+    /// # Errors
+    ///
+    /// The query's failure.
+    fn answer(self) -> windows::core::Result<Option<T>> {
+        match self {
+            Self::Is(object) => Ok(Some(object)),
+            Self::IsNot => Ok(None),
+            Self::Failed(error) => Err(error),
+        }
     }
 }
 
 /// `object` as interface `T`, by a `QueryInterface` counted as a
 /// cross-process call: on an object from another process, COM answers it
 /// locally only when its proxy already holds `T` (see [`crate::calls`]).
-fn cast_remote<T: Interface>(object: &impl Interface) -> windows::core::Result<T> {
-    count(CallKind::Msaa)?;
-    object.cast::<T>()
+fn cast_remote<T: Interface>(object: &impl Interface) -> Cast<T> {
+    if let Err(refused) = count(CallKind::Msaa) {
+        return Cast::Failed(refused.into());
+    }
+    match object.cast::<T>() {
+        Ok(object) => Cast::Is(object),
+        Err(error) if error.code() == E_NOINTERFACE => Cast::IsNot,
+        Err(error) => Cast::Failed(error),
+    }
 }
 
 /// Reads a `VARIANT` that `oleacc` or an `IAccessible` method filled in as a

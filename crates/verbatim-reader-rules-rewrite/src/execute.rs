@@ -27,7 +27,7 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::{Failure, Follow, Id, IdRef, NamesIds, PropertyReads};
 use verbatim_model::property::PropertyId;
 
-use crate::arena::{Arena, Held, Names, Node, WindowNode};
+use crate::arena::{Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
 use crate::event::named_programs;
 use crate::node::{AnswerPrograms, Crossing, Finder, PlainNow, Reached};
 use crate::platform::{
@@ -64,7 +64,7 @@ pub fn open<P: Platform>(
             arena,
             names,
         };
-        let held = finder.arena.get(followed.id(), names);
+        let held = finder.arena.object(followed.id(), names);
         if let Reached::Node(node) = reach(&mut finder, held)?
             && let (Object::Uia(element), window) = node.into_object()
         {
@@ -89,26 +89,28 @@ pub fn open<P: Platform>(
 /// window's own object is not fetched. A check that found it gone names
 /// nothing now; one that failed or was refused learnt nothing, so the step
 /// fails.
-fn reach<P: Platform>(finder: &mut Finder<'_, P>, held: Option<Held<P>>) -> Answered<Reached<P>> {
+fn reach<P: Platform>(
+    finder: &mut Finder<'_, P>,
+    held: Result<HeldObject<P>, NotHeld>,
+) -> Answered<Reached<P>> {
     let kept = |error| match error {
         CallError::Gone => GONE,
         error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect) => {
             Unanswered::from(error)
         }
     };
-    Ok(match held {
-        Some(Held::Node(node)) => {
+    Ok(match held.map_err(missed)? {
+        HeldObject::Node(node) => {
             finder.still(&node).map_err(kept)?;
             Reached::Node(node)
         }
-        Some(Held::Window(window)) => {
+        HeldObject::Window(window) => {
             finder
                 .still_at(&window.window, &window.class)
                 .map_err(kept)?;
             Reached::Window(window)
         }
-        Some(Held::Plain(window)) => Reached::Plain(window, PlainNow::Held),
-        Some(Held::Point { .. } | Held::Selection(_)) | None => return Err(GONE),
+        HeldObject::Plain(window) => Reached::Plain(window, PlainNow::Held),
     })
 }
 
@@ -330,6 +332,16 @@ type Answered<T> = Result<T, Unanswered>;
 /// Of a reference to an object no longer there, of the wrong sort, or of
 /// another reader.
 const GONE: Unanswered = Unanswered::NotThere(Missing::Id);
+
+/// What a step that named a held id answers when the id names nothing of
+/// the kind it asked: gone once released, and a defect, logged where it
+/// was found, when it names another kind.
+const fn missed(miss: NotHeld) -> Unanswered {
+    match miss {
+        NotHeld::Released => GONE,
+        NotHeld::WrongKind => Unanswered::Failed(Failure::Defect),
+    }
+}
 
 const UNSUPPORTED: Unanswered = Unanswered::Refused(StepRefusal::Unsupported);
 
@@ -621,7 +633,7 @@ impl<P: Platform> Segment<'_, P> {
             }
             Op::IsOneOf(step) => {
                 let which = match self.one_reached(platform, &step.subject)? {
-                    Reached::Plain(window, _) => self.plain_one_of(window.handle, step),
+                    Reached::Plain(window, _) => self.plain_one_of(window.handle, step)?,
                     reached @ (Reached::Node(_) | Reached::Window(_)) => {
                         let node = self.fetch(platform, reached)?;
                         self.is_one_of(platform, &node, step)?
@@ -658,14 +670,15 @@ impl<P: Platform> Segment<'_, P> {
             // A node no longer kept, or a window's object gone, is none the
             // subject is; a fetch not made fails the step, which compared
             // nothing.
-            let known = match self.held(name.id()) {
-                Some(Held::Node(known)) => known,
-                Some(Held::Window(known)) => match self.finder(platform).client(&known) {
+            let known = match self.arena.object(name.id(), self.names) {
+                Ok(HeldObject::Node(known)) => known,
+                Ok(HeldObject::Window(known)) => match self.finder(platform).client(&known) {
                     Ok(known) => known,
                     Err(CallError::Gone) => continue,
                     Err(error) => return Err(error.into()),
                 },
-                Some(Held::Plain(_) | Held::Point { .. } | Held::Selection(_)) | None => continue,
+                Ok(HeldObject::Plain(_)) | Err(NotHeld::Released) => continue,
+                Err(miss @ NotHeld::WrongKind) => return Err(missed(miss)),
             };
             let mut finder = self.finder(platform);
             let is = if at_address {
@@ -686,18 +699,16 @@ impl<P: Platform> Segment<'_, P> {
         &self,
         window: WindowHandle,
         step: &verbatim_model::peer::batch::IsOneOf,
-    ) -> Option<u32> {
-        let mut places = (0..).zip(step.candidates.iter());
-        let found = places.find(|(_, (name, _))| match self.held(name.id()) {
-            Some(Held::Plain(known)) => known.handle == window,
-            Some(Held::Node(_) | Held::Window(_) | Held::Point { .. } | Held::Selection(_))
-            | None => false,
-        });
-        found.map(|(place, _)| place)
-    }
-
-    fn held(&self, id: Id) -> Option<Held<P>> {
-        self.arena.get(id, self.names)
+    ) -> Answered<Option<u32>> {
+        for (place, (name, _)) in (0..).zip(step.candidates.iter()) {
+            match self.arena.object(name.id(), self.names) {
+                Ok(HeldObject::Plain(known)) if known.handle == window => return Ok(Some(place)),
+                Ok(HeldObject::Plain(_) | HeldObject::Node(_) | HeldObject::Window(_))
+                | Err(NotHeld::Released) => {}
+                Err(miss @ NotHeld::WrongKind) => return Err(missed(miss)),
+            }
+        }
+        Ok(None)
     }
 
     /// Keeps an object for its batch.
@@ -709,13 +720,12 @@ impl<P: Platform> Segment<'_, P> {
 
     /// The node an earlier step found.
     fn kept(&self, id: Id) -> Answered<Reached<P>> {
-        match self.held(id) {
-            Some(Held::Node(node)) => Ok(Reached::Node(node)),
-            Some(Held::Window(window)) => Ok(Reached::Window(window)),
-            Some(Held::Plain(window)) => Ok(Reached::Plain(window, PlainNow::Held)),
-            Some(Held::Point { .. } | Held::Selection(_)) | None => {
-                Err(Unanswered::NotThere(Missing::Object))
-            }
+        match self.arena.object(id, self.names) {
+            Ok(HeldObject::Node(node)) => Ok(Reached::Node(node)),
+            Ok(HeldObject::Window(window)) => Ok(Reached::Window(window)),
+            Ok(HeldObject::Plain(window)) => Ok(Reached::Plain(window, PlainNow::Held)),
+            Err(NotHeld::Released) => Err(Unanswered::NotThere(Missing::Object)),
+            Err(miss @ NotHeld::WrongKind) => Err(missed(miss)),
         }
     }
 
@@ -790,7 +800,7 @@ impl<P: Platform> Segment<'_, P> {
     /// object is not fetched. A check that found it gone names nothing now;
     /// one that failed or was refused learnt nothing, so the step fails.
     fn by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Reached<P>> {
-        let held = self.held(name.id());
+        let held = self.arena.object(name.id(), self.names);
         reach(&mut self.finder(platform), held)
     }
 
@@ -901,7 +911,7 @@ impl<P: Platform> Segment<'_, P> {
         let source = Source::Object(node.object(), set);
         let values = values::read(platform, node.window.handle, source)?;
         let window = node.window.clone();
-        let id = self.keep(Held::Node(node));
+        let id = self.keep(Held::Object(HeldObject::Node(node)));
         found.nodes.push(id);
         found.holds = true;
         Ok(NodeRead {
@@ -918,7 +928,7 @@ impl<P: Platform> Segment<'_, P> {
         values: PropertyReads,
         found: &mut Found,
     ) -> NodeRead {
-        let id = self.keep(Held::Plain(window.clone()));
+        let id = self.keep(Held::Object(HeldObject::Plain(window.clone())));
         found.nodes.push(id);
         found.holds = true;
         NodeRead {
@@ -936,7 +946,7 @@ impl<P: Platform> Segment<'_, P> {
         found: &mut Found,
     ) -> NodeRead {
         let place = window.window.clone();
-        let id = self.keep(Held::Window(window));
+        let id = self.keep(Held::Object(HeldObject::Window(window)));
         found.nodes.push(id);
         found.holds = true;
         NodeRead {

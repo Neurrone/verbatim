@@ -111,10 +111,10 @@ pub use nearest::{nearest_window_handle, nearest_window_lookup};
 pub use probe::{RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, Unprobed, raw_probe, raw_probe_verdict};
 pub use registry::{Interning, NodeIdRegistry, Released};
 pub use shape::{
-    Absent, Agile, Ancestor, AncestorGates, ById, Cached, Cell, ComboBoxRefresh, Covers,
-    Description, DialogText, Direction, ElementValue, Fill, FocusInput, GridCounts, IdRequest,
-    Kept, LEFT_OUT_WHEN_UNSUPPORTED, ListenerEvent, ListenerProgress, ListenerSelection, Live,
-    Node, NodeGates, Place, Position, PropertyEvent, RecordedEvent, Request, RoleCore,
+    Absent, Agile, Ancestor, AncestorGates, ById, Cached, CachedRead, Cell, ComboBoxRefresh,
+    Covers, Description, DialogText, Direction, ElementValue, Fill, FocusInput, GridCounts,
+    IdRequest, Kept, LEFT_OUT_WHEN_UNSUPPORTED, ListenerEvent, ListenerProgress, ListenerSelection,
+    Live, Node, NodeGates, Place, Position, PropertyEvent, RecordedEvent, Request, RoleCore,
     SelectedItem, SelectionContainer, Shape, ShellButton, Shortcut, States, Step,
     SuggestionsRefresh, TextAreaPattern, TextEvent, Ungated, ValueSet, WindowLookup,
 };

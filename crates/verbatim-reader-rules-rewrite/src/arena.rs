@@ -155,9 +155,20 @@ pub(crate) struct WindowNode {
     pub(crate) class: String,
 }
 
-/// An object a worker keeps.
+/// What a worker keeps.
 #[derive(Debug)]
 pub(crate) enum Held<P: Platform> {
+    /// An object a step may stand on.
+    Object(HeldObject<P>),
+    /// The start of a text that was read.
+    Point { at: P::Range, text: String },
+    /// A selection.
+    Selection(P::Range),
+}
+
+/// An object a worker keeps.
+#[derive(Debug)]
+pub(crate) enum HeldObject<P: Platform> {
     Node(Node<P>),
     /// A window's own MSAA object, not fetched.
     Window(WindowNode),
@@ -165,13 +176,17 @@ pub(crate) enum Held<P: Platform> {
     /// calls an application through it (`docs/design/live-focus.md`,
     /// section 8.5).
     Plain(NodeWindow),
-    /// The start of a text that was read.
-    Point {
-        at: P::Range,
-        text: String,
-    },
-    /// A selection.
-    Selection(P::Range),
+}
+
+/// Why an id names nothing of the kind asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NotHeld {
+    /// It was released, or never kept: a fact about the run, since Core
+    /// may name an object its worker has let go.
+    Released,
+    /// It names something of another kind, which only a defect of Core's
+    /// or the reader's can ask; logged on the defect target where found.
+    WrongKind,
 }
 
 // Derived, these would ask a platform to be cloned.
@@ -185,17 +200,12 @@ impl<P: Platform> Clone for Node<P> {
     }
 }
 
-impl<P: Platform> Clone for Held<P> {
+impl<P: Platform> Clone for HeldObject<P> {
     fn clone(&self) -> Self {
         match self {
             Self::Node(node) => Self::Node(node.clone()),
             Self::Window(window) => Self::Window(window.clone()),
             Self::Plain(window) => Self::Plain(window.clone()),
-            Self::Point { at, text } => Self::Point {
-                at: at.clone(),
-                text: text.clone(),
-            },
-            Self::Selection(range) => Self::Selection(range.clone()),
         }
     }
 }
@@ -238,14 +248,39 @@ impl<P: Platform> Arena<P> {
         &self.may_block
     }
 
-    /// What an id names: an object it keeps, or one of `names`.
-    pub(crate) fn get(&self, id: Id, names: &Names<P::Element>) -> Option<Held<P>> {
-        if let Some(held) = self.held.get(&id) {
-            return Some(held.clone());
+    /// The object an id names: one it keeps, or one of `names`.
+    pub(crate) fn object(
+        &self,
+        id: Id,
+        names: &Names<P::Element>,
+    ) -> Result<HeldObject<P>, NotHeld> {
+        match self.held.get(&id) {
+            Some(Held::Object(object)) => Ok(object.clone()),
+            Some(Held::Point { .. } | Held::Selection(_)) => Err(wrong_kind(id, "an object")),
+            None => {
+                let lent = names.get(&id).ok_or(NotHeld::Released)?;
+                let element = lent.element.clone().open(&self.may_block);
+                Ok(HeldObject::Node(Node::lent(element, lent.window.clone())))
+            }
         }
-        let lent = names.get(&id)?;
-        let element = lent.element.clone().open(&self.may_block);
-        Some(Held::Node(Node::lent(element, lent.window.clone())))
+    }
+
+    /// The selection an id names.
+    pub(crate) fn selection(&self, id: Id) -> Result<P::Range, NotHeld> {
+        match self.held.get(&id) {
+            Some(Held::Selection(range)) => Ok(range.clone()),
+            Some(Held::Object(_) | Held::Point { .. }) => Err(wrong_kind(id, "a selection")),
+            None => Err(NotHeld::Released),
+        }
+    }
+
+    /// The text point an id names, with the text read from it.
+    pub(crate) fn point(&self, id: Id) -> Result<(P::Range, String), NotHeld> {
+        match self.held.get(&id) {
+            Some(Held::Point { at, text }) => Ok((at.clone(), text.clone())),
+            Some(Held::Object(_) | Held::Selection(_)) => Err(wrong_kind(id, "a text point")),
+            None => Err(NotHeld::Released),
+        }
     }
 
     /// Releases the objects `ids` name.
@@ -266,4 +301,12 @@ impl<P: Platform> Arena<P> {
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
     }
+}
+
+/// Logs an id named as a kind it does not hold, a defect of Core's or the
+/// reader's.
+fn wrong_kind(id: Id, wanted: &'static str) -> NotHeld {
+    tracing::error!(target: verbatim_model::DEFECT_TARGET, ?id, wanted,
+        "a step named a held id as a kind it does not hold");
+    NotHeld::WrongKind
 }

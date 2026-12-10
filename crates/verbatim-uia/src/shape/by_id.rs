@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use windows::Win32::Foundation::{E_INVALIDARG, HWND};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTreeWalker, UIA_PROPERTY_ID,
@@ -183,23 +183,35 @@ impl ById {
     ///
     /// # Errors
     ///
-    /// `E_INVALIDARG`, with no read made, for an id its request did not
-    /// hold; else the COM error of the read.
-    pub fn cached(&self, id: i32, ignore_default: bool) -> windows::core::Result<VARIANT> {
+    /// [`CachedRead::NotRequested`], with no read made, for an id its
+    /// request did not hold; else the COM error of the read.
+    pub fn cached(&self, id: i32, ignore_default: bool) -> Result<VARIANT, CachedRead> {
         if !self.ids.contains(&id) {
-            return Err(E_INVALIDARG.into());
+            return Err(CachedRead::NotRequested);
         }
         // SAFETY: a live element; the id is a plain value.
         unsafe {
             self.element
                 .GetCachedPropertyValueEx(UIA_PROPERTY_ID(id), ignore_default)
         }
+        .map_err(CachedRead::Failed)
     }
+}
+
+/// Why a cached read gave no value.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CachedRead {
+    /// Its request did not hold the id: the caller's defect, which UI
+    /// Automation's own answer for an id not cached, `E_INVALIDARG`, would
+    /// pass off as the application's failure.
+    NotRequested,
+    /// The read failed.
+    Failed(windows::core::Error),
 }
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::Foundation::E_INVALIDARG;
+    use super::CachedRead;
     use windows::Win32::System::Variant::VT_BSTR;
 
     use crate::Uia;
@@ -221,7 +233,7 @@ mod tests {
             let name = filled.cached(NAME, false).expect("its name");
             assert_eq!(name.vt(), VT_BSTR);
             let refused = filled.cached(NATIVE_WINDOW, false).map(drop);
-            assert_eq!(refused, Err(E_INVALIDARG.into()));
+            assert_eq!(refused, Err(CachedRead::NotRequested));
             drop((filled, root, uia));
             mta.leave();
         })

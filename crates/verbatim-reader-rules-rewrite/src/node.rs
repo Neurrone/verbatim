@@ -12,7 +12,7 @@ use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, Probe};
 use verbatim_model::{Backend, Pid, WindowHandle};
 
-use crate::arena::{Arena, Held, Names, Node, Still, WindowNode};
+use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Field, PlainRead, Platform, Value, Walk, Windows, or_none,
 };
@@ -144,10 +144,9 @@ pub(crate) fn api_of(
     verdict.map_or(ApiChoice::Probe, |verdict| ApiChoice::Of(verdict.backend))
 }
 
-/// The API a probe decides, `None` for one that told nothing, which reads
-/// the window through MSAA, as one that found no provider does.
-pub(crate) fn probed(answer: Option<ProviderAnswer>) -> Backend {
-    answer.map_or(Backend::Msaa, ProviderAnswer::backend)
+/// The API a probe decides.
+pub(crate) fn probed(answer: ProviderAnswer) -> Backend {
+    answer.backend()
 }
 
 /// Whether NVDA uses the provider of a window of `class`
@@ -866,7 +865,7 @@ impl<P: Platform> Finder<'_, P> {
         if self.platform.desktop() == Some(window) {
             return Ok(Parent::Top);
         }
-        let api = self.api(window, crossing);
+        let api = self.api(window, crossing)?;
         let reached = reached.map(|object| match &object {
             Object::Uia(_) => (Backend::Uia, object),
             Object::Msaa(_) => (Backend::Msaa, object),
@@ -884,7 +883,12 @@ impl<P: Platform> Finder<'_, P> {
     /// The API of `window` ([`api_of`]), from its hung state and class,
     /// read by local calls, and Core's verdicts; a probe it makes is kept
     /// for Core to write.
-    fn api(&mut self, window: WindowHandle, crossing: &mut Crossing<'_>) -> Api {
+    ///
+    /// # Errors
+    ///
+    /// A probe's refusal or defect, and [`CallError::Gone`] for a window
+    /// gone as it was probed.
+    fn api(&mut self, window: WindowHandle, crossing: &mut Crossing<'_>) -> Call<Api> {
         let hung = self.platform.hung(window);
         // A hung window's API is plain whatever its class, so its class is
         // not read.
@@ -893,16 +897,15 @@ impl<P: Platform> Finder<'_, P> {
         } else {
             backend_by_class(self.platform, window)
         };
-        match api_of(window, hung, by_class, crossing.verdicts) {
+        Ok(match api_of(window, hung, by_class, crossing.verdicts) {
             ApiChoice::Plain => Api::Plain,
             ApiChoice::Of(backend) => Api::Of(backend),
             ApiChoice::Probe => {
-                let probe = probe(self.platform, window).ok();
-                let backend = probed(probe.map(|probe| probe.answer));
-                crossing.probes.extend(probe);
-                Api::Of(backend)
+                let probe = probe(self.platform, window)?;
+                crossing.probes.push(probe);
+                Api::Of(probed(probe.answer))
             }
-        }
+        })
     }
 
     /// A node's ancestors, nearest first, and where the walk ended: the
@@ -916,7 +919,7 @@ impl<P: Platform> Finder<'_, P> {
         crossing: &mut Crossing<'_>,
         cache: &[i32],
     ) -> Call<(Vec<Node<P>>, WalkEnd)> {
-        let mut until = self.until(until);
+        let mut until = self.until(until)?;
         let mut above: Vec<Node<P>> = Vec::new();
         if include_subject {
             if let Some(met) = self.met(from, &mut until)? {
@@ -989,20 +992,24 @@ impl<P: Platform> Finder<'_, P> {
     /// the walk. A kept window's object is fetched only when a comparison
     /// first needs it ([`Self::met`]), so a walk that ends earlier fetches
     /// none.
-    fn until<'k>(&mut self, until: &'k [Known]) -> Vec<Until<'k, P>> {
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Defect`] for a node Core names that the worker holds as
+    /// another kind.
+    fn until<'k>(&mut self, until: &'k [Known]) -> Call<Vec<Until<'k, P>>> {
         until
             .iter()
             .map(|known| match known {
-                Known::Runtime(id) => Until::Runtime(id),
-                Known::Window(window) => Until::Window(*window),
-                Known::Node(known) => match self.arena.get(known.id(), self.names) {
-                    Some(Held::Node(known)) => Until::Node(known),
-                    Some(Held::Window(known)) => Until::Kept(known),
+                Known::Runtime(id) => Ok(Until::Runtime(id)),
+                Known::Window(window) => Ok(Until::Window(*window)),
+                Known::Node(known) => match self.arena.object(known.id(), self.names) {
+                    Ok(HeldObject::Node(known)) => Ok(Until::Node(known)),
+                    Ok(HeldObject::Window(known)) => Ok(Until::Kept(known)),
                     // A plain node is the end of a walk's chain by windows,
                     // which no node of an application meets.
-                    Some(Held::Plain(_) | Held::Point { .. } | Held::Selection(_)) | None => {
-                        Until::Nothing
-                    }
+                    Ok(HeldObject::Plain(_)) | Err(NotHeld::Released) => Ok(Until::Nothing),
+                    Err(NotHeld::WrongKind) => Err(CallError::Defect),
                 },
             })
             .collect()
@@ -1196,18 +1203,17 @@ mod decision_tests {
     }
 
     /// A probe that found a provider reads the window through UI
-    /// Automation; one that found none, timed out, failed or told nothing
-    /// reads it through MSAA, as NVDA's helper answers "no provider" on a
-    /// cancelled or failed call (`docs/parity/backends.md`, "The UIA
-    /// provider probe").
+    /// Automation; one that found none, timed out or failed reads it
+    /// through MSAA, as NVDA's helper answers "no provider" on a cancelled
+    /// or failed call (`docs/parity/backends.md`, "The UIA provider
+    /// probe").
     #[test]
     fn a_probe_decides_ui_automation_only_for_a_provider() {
-        assert_eq!(probed(Some(ProviderAnswer::Provider)), Backend::Uia);
+        assert_eq!(probed(ProviderAnswer::Provider), Backend::Uia);
         for answer in [
-            Some(ProviderAnswer::NoProvider),
-            Some(ProviderAnswer::TimedOut),
-            Some(ProviderAnswer::Failed),
-            None,
+            ProviderAnswer::NoProvider,
+            ProviderAnswer::TimedOut,
+            ProviderAnswer::Failed,
         ] {
             assert_eq!(probed(answer), Backend::Msaa, "{answer:?}");
         }

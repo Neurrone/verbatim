@@ -416,11 +416,12 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
 }
 
 /// A reference to what another reader keeps, or to what this one released,
-/// or to a kept thing of the wrong sort, a place in a text named as a node
-/// or a node named as a place, is not there, with no call: an id names
-/// only what its keeper holds, of the sort it was given as.
+/// is not there, with no call. A kept thing named as the wrong sort, a
+/// place in a text named as a node or a node named as a place, is a defect
+/// of Core's or the reader's, never an object gone: an id names only what
+/// its keeper holds, of the sort it was given as.
 #[test]
-fn a_reference_to_what_is_not_kept_here_as_that_sort_is_not_there() {
+fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defect() {
     let mut reader = Reader::new();
     let elsewhere: IdRef = IdRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
     let place = Point::Held {
@@ -491,7 +492,7 @@ fn a_reference_to_what_is_not_kept_here_as_that_sort_is_not_there() {
         read(Subject::from(&place_as_node), Vec::new()),
         read_text(Subject::from(&document), node_as_place),
     ]);
-    assert_eq!(format!("{wrong:?}"), "[NotThere(Id), NotThere(Id)]");
+    assert_eq!(format!("{wrong:?}"), "[Failed(Defect), Failed(Defect)]");
     let release = Job::<_, FromOutpost>::Release(vec![document.id()], Vec::new());
     let Outcome::Done = reader.worker.run(release, Names::new()) else {
         panic!("a release tells nothing");

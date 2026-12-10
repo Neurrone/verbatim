@@ -549,9 +549,12 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
   its call's error so that a gone object is told from a failed read
   (`is_gone`): `Accessible::of_event`, `text_field`, `role_value`,
   `state_value`, `location_read`, `parent`, `children_reached` and
-  `focus_reached` (each answering a `Reached`), `window_read`,
+  `focus_reached` (each answering a `Reached`, a query for `IAccessible`
+  that failed for another reason than the object's being none failing the
+  read), `window_read`,
   `identity_string`, `canonical`, `with_child` and `take_focus`;
-  `address_of`, an identity string's window, object and child ids; and
+  `address_of`, an identity string's window, object and child ids, failing
+  only when oleacc's services cannot be made; and
   `send_integers`, which sends only an `IntegerMessage`, a message whose
   parameters are integers.
 - `accessible` and `window` (private) — the safe wrappers `acquire` is

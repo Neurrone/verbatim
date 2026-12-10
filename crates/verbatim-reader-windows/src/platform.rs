@@ -27,7 +27,7 @@ use verbatim_reader_rules_rewrite::platform::{
     Platform, RangeUnit, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
-use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Step, Uia, Variant};
+use verbatim_uia::{ById, ByIdExt, CachedRead, CallFailure, IdRequest, InMta, Step, Uia, Variant};
 use verbatim_win32::process::ProcessRead;
 use verbatim_win32::threads::{MayBlock, Mta};
 
@@ -369,8 +369,15 @@ impl<M: Programs> Platform for WinPlatform<M> {
 
     fn cached(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
         let ignore = access == Access::IgnoreDefault;
-        let read = self.open(element).cached(property, ignore);
-        value(&read.map_err(|error| failure(UIA, &error))?)
+        match self.open(element).cached(property, ignore) {
+            Ok(read) => value(&read),
+            Err(CachedRead::Failed(error)) => Err(failure(UIA, &error)),
+            Err(CachedRead::NotRequested) => {
+                tracing::error!(target: DEFECT_TARGET, property,
+                    "a cached read of a property its request did not hold");
+                Err(CallError::Defect)
+            }
+        }
     }
 
     fn current(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
@@ -672,7 +679,15 @@ impl<M: Programs> Platform for WinPlatform<M> {
 
     fn object_address(&mut self, object: &Object) -> Option<MsaaIds> {
         let identity = identity(object)?;
-        let (window, object, child) = verbatim_ia2::address_of(&identity)?;
+        let (window, object, child) = match verbatim_ia2::address_of(&identity) {
+            Ok(address) => address?,
+            // Taken as no address, as NVDA takes any failure of its read.
+            Err(error) => {
+                tracing::error!(target: DEFECT_TARGET, %error,
+                    "oleacc's services could not be made on a reader's thread");
+                return None;
+            }
+        };
         Some(MsaaIds {
             window: WindowHandle::from(window),
             object,
