@@ -266,7 +266,7 @@ A panic on the GUI thread is already Core's restart path: Core's panic hook runs
 
 - `tests/guardian.rs`: the process tests of section 10.
 
-Scenario files (new), under `crates/verbatim-core-rewrite/src/features/gui/scenarios/` (planned): `verbatim_menu_exit.scenario` and `quit_inside_the_verbatim_menu.scenario` (section 10).
+Scenario files (new), under `crates/verbatim-core-rewrite/src/features/gui/scenarios/` (planned): `verbatim_menu_exit.scenario` and `quit_with_the_verbatim_menu_open.scenario` (section 10).
 
 Documents:
 
@@ -437,7 +437,7 @@ wxWidgets starts on GitHub's Windows runners already: the end-to-end job runs on
 Scenario files, `crates/verbatim-core-rewrite/src/features/gui/scenarios/` (planned), with `reference none`, since the menu is Verbatim's own: they use the planned verbs `start body`, `start-reader`, `quit-reader`, `until exit` and `check exit-code` (scenarios.md), added with their agent requests when these files first run, which is when scenario files run against the rewrite with live focus's build (`skeleton.md` 74). The scenario parser refuses a verb it does not know and every file it parses runs as an end-to-end test against the old app, so the files are added by live focus's build with their verbs ([live focus](live-focus.md), section 8.3), not by this one.
 
 - `verbatim_menu_exit.scenario`: the reader starts, and its start sound comes first; Verbatim+V opens the menu, `until focus Exit`, after Down Arrow; Enter, `until exit`; `check exit-code 0`; the snapshot's last speech is `sound: exit`.
-- `quit_inside_the_verbatim_menu.scenario`: Verbatim+V opens the menu; `quit-reader`, `until exit`; `check exit-code 0`. This is where a quit with the menu open is tested.
+- `quit_with_the_verbatim_menu_open.scenario`: Verbatim+V opens the menu; `quit-reader`, `until exit`; `check exit-code 0`. This is where a quit with the menu open is tested.
 
 ## 11. Limits
 

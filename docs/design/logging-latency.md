@@ -162,7 +162,7 @@ The harness launches the old `verbatim.exe` (`scenario.rs` 186, 655, 4367) until
 
 - It collects the guardian's `stderr.log` and every file of `logs\<guardian pid>\`, and checks each for defects and fallbacks.
 - An outpost's log is found by its assignment line, not its file name: the first info line naming the run's pid.
-- `DEFAULT_RUST_LOG`'s directives: `verbatim_outpost`, `verbatim_listener` and `verbatim_ia2::hook` debug become `verbatim_reader_windows=debug`; `verbatim_supervisor` and `request_hop` go with their crates; `verbatim_uia::subscribe` and `verbatim_uia::com` stay.
+- `DEFAULT_RUST_LOG`'s directives, for a scenario on the rewrite: the readers' debug directives, `verbatim_outpost`, `verbatim_listener` and `verbatim_ia2::hook`, are removed with no replacement, so the rewrite's readers log at the harness's `info` (the readers' debug line, 543); `verbatim_supervisor` and `request_hop` go with their crates; `verbatim_uia::subscribe` and `verbatim_uia::com` stay. A scenario still on the old app keeps today's filter ([live focus](live-focus.md), section 8.2, step 7).
 - A trace's lines across logs: Core's lines carry `trace=` (section 7), which `carries_trace` matches; a reader's lines name the request number, and the recording joins them.
 
 ## 4. Latency
