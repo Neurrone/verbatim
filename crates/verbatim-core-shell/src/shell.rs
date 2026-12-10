@@ -34,7 +34,7 @@ use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, Finished, Plane
 use verbatim_control::protocol::Program;
 use verbatim_core_rewrite::{
     ChildKind, ControlInput, Effect, HarnessNumber, IdleAnswer, Input, Integrity, LaunchTicket,
-    Leaving, Reducer, SpeechProgress, ToChild, Wake, WorkDone,
+    Leaving, Reducer, ShellWork, SpeechProgress, ToChild, Wake, WorkDone,
 };
 use verbatim_gui::{Ended as GuiEnded, Ending, MenuHandle, Placement, Posted};
 use verbatim_input::FromHook;
@@ -1122,6 +1122,13 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
                 tracing::error!(target: DEFECT_TARGET, ?effect,
                     "Core sent keys, which no key held or command makes yet");
             }
+            // Read inline, as a check's reads are: calls to Windows on
+            // window handles alone, which send no application a message.
+            Effect::Work(number, ShellWork::Acceptance(windows), _) => {
+                let read = |window| (window, self.windows.acceptance(window));
+                let read = windows.into_iter().map(read).collect();
+                inline.push(Input::Worked(number, Some(WorkDone::Acceptance(read))));
+            }
             Effect::Work(number, work, _) => {
                 tracing::error!(target: DEFECT_TARGET, ?number, ?work,
                     "Core's shell does no blocking work yet");
@@ -1383,6 +1390,10 @@ mod tests {
 
         fn in_use(&self) -> Option<InUse> {
             None
+        }
+
+        fn acceptance(&self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
+            verbatim_core_rewrite::WindowRead::Gone
         }
     }
 

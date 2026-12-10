@@ -13,7 +13,7 @@ use verbatim_model::{Backend, Pid, WindowHandle};
 
 use crate::arena::{Arena, Held, Names, Node, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk, or_none,
+    Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk, Windows, or_none,
 };
 use crate::values::{Object, own_window, uia};
 
@@ -320,7 +320,7 @@ fn windows() -> Condition {
 
 /// The window at the top above another. The desktop has none above it, and is
 /// its own top.
-pub(crate) fn top<P: Platform>(
+pub(crate) fn top<P: Windows>(
     platform: &mut P,
     window: WindowHandle,
     which: Ancestor,

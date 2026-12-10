@@ -33,7 +33,7 @@ use std::fmt::{Debug, Display};
 use std::rc::Rc;
 use verbatim_core_rewrite::{
     ChildKind, Decision, Effect, InUse, Input, Integrity, LaunchTicket, Reducer, ShellWork, Speech,
-    SpeechProgress, ToChild, Wake, WorkDone, probe,
+    SpeechProgress, ToChild, Wake, WindowRead, WorkDone, probe,
 };
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
@@ -44,7 +44,8 @@ use verbatim_model::peer::{
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform};
+use verbatim_reader_rules_rewrite::event::acceptance;
+use verbatim_reader_rules_rewrite::platform::{Ancestor, Windows};
 use verbatim_reader_rules_rewrite::world::WorldPlatform;
 use verbatim_world::format::{EventKind as Recorded, ReaderEvent};
 use verbatim_world::{Due, LoadError, Miss, Server, SimTime, What, World};
@@ -645,6 +646,14 @@ impl Replay {
                     ShellWork::Hung(mut windows) => {
                         windows.retain(|window| self.is_hung(*window));
                         WorkDone::Hung(windows)
+                    }
+                    ShellWork::Acceptance(windows) => {
+                        let mut platform = self.platform();
+                        let read = |window| match acceptance(&mut platform, window) {
+                            Some(facts) => (window, WindowRead::Found(facts)),
+                            None => (window, WindowRead::Gone),
+                        };
+                        WorkDone::Acceptance(windows.into_iter().map(read).collect())
                     }
                     ShellWork::ReadClipboard
                     | ShellWork::WriteClipboard(_)

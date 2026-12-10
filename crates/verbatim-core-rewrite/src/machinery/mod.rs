@@ -1,6 +1,7 @@
 //! What every feature stands on: the queue, the reducer that runs it, the
 //! requests and timers records hold, the peers' links and the key line.
 
+pub(crate) mod acceptance;
 #[cfg(test)]
 mod acts;
 pub(crate) mod applications;

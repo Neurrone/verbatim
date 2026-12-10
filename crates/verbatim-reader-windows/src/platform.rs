@@ -24,7 +24,7 @@ use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
     Abandoned, Access, Ancestor, Call, CallError, Condition, End, Field, Opens, Platform,
-    RangeUnit, TextLength, ThreadWindows, Value, Walk, WindowFacts,
+    RangeUnit, TextLength, ThreadWindows, Value, Walk, WindowFacts, Windows,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Step, Uia, Variant};
@@ -559,32 +559,6 @@ impl<M: Programs> Platform for WinPlatform<M> {
             .map_err(|error| failure(MSAA, &error))
     }
 
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        let handle = isize::from(window);
-        if !verbatim_win32::window::window_exists(handle) {
-            return None;
-        }
-        let reads = ReadOnce::new(&SystemReads);
-        // A window whose class Windows does not give is none, as is one
-        // with no owner thread.
-        let class = verbatim_win32::window::class_name(handle)?;
-        let node = node_window(&reads, handle);
-        let thread = ThreadId::new(node.thread)?;
-        let program = match node.program {
-            ProgramOf::Owner(pid) => Some(pid),
-            ProgramOf::Unreadable | ProgramOf::NotRead => None,
-        };
-        Some(WindowFacts {
-            class,
-            process: node.process,
-            program,
-            thread,
-            visible: verbatim_win32::window::window_is_visible(handle),
-            topmost: reads.topmost(handle),
-            hidden_frame: reads.hidden_frame(handle),
-        })
-    }
-
     fn program(&mut self, process: Pid) -> Option<Program> {
         let unopenable = Program {
             key: ProcessKey::Unopenable(process),
@@ -607,31 +581,6 @@ impl<M: Programs> Platform for WinPlatform<M> {
             }
             ProcessRead::Ended => None,
         }
-    }
-
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        let found = match which {
-            Ancestor::Parent => verbatim_win32::window::parent(isize::from(window)),
-            Ancestor::Root => verbatim_win32::window::top_level_of(isize::from(window)),
-            Ancestor::RootOwner => verbatim_win32::window::root_owner_of(isize::from(window)),
-        };
-        handle(found)
-    }
-
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        handle(verbatim_win32::window::desktop_window())
-    }
-
-    fn foreground(&mut self) -> Option<WindowHandle> {
-        handle(verbatim_win32::window::foreground_window_handle())
-    }
-
-    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        let thread = verbatim_win32::window::gui_thread(0)?;
-        Some(ThreadWindows {
-            active: thread.active.map(WindowHandle::from),
-            focus: thread.focus.map(WindowHandle::from),
-        })
     }
 
     fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
@@ -799,6 +748,85 @@ impl<M: Programs> Platform for WinPlatform<M> {
             accessible: object.accessible.with_child(child),
             event: object.event.map(|ids| MsaaIds { child, ..ids }),
         }
+    }
+}
+
+/// The reads of windows alone, made on any thread: Core's shell's for
+/// acceptance, and every platform's.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SystemWindows;
+
+impl<M: Programs> Windows for WinPlatform<M> {
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
+        SystemWindows.window(window)
+    }
+
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
+        SystemWindows.ancestor(window, which)
+    }
+
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        SystemWindows.desktop()
+    }
+
+    fn foreground(&mut self) -> Option<WindowHandle> {
+        SystemWindows.foreground()
+    }
+
+    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
+        SystemWindows.foreground_thread()
+    }
+}
+
+impl Windows for SystemWindows {
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
+        let handle = isize::from(window);
+        if !verbatim_win32::window::window_exists(handle) {
+            return None;
+        }
+        let reads = ReadOnce::new(&SystemReads);
+        // A window whose class Windows does not give is none, as is one
+        // with no owner thread.
+        let class = verbatim_win32::window::class_name(handle)?;
+        let node = node_window(&reads, handle);
+        let thread = ThreadId::new(node.thread)?;
+        let program = match node.program {
+            ProgramOf::Owner(pid) => Some(pid),
+            ProgramOf::Unreadable | ProgramOf::NotRead => None,
+        };
+        Some(WindowFacts {
+            class,
+            process: node.process,
+            program,
+            thread,
+            visible: verbatim_win32::window::window_is_visible(handle),
+            topmost: reads.topmost(handle),
+        })
+    }
+
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
+        let found = match which {
+            Ancestor::Parent => verbatim_win32::window::parent(isize::from(window)),
+            Ancestor::Root => verbatim_win32::window::top_level_of(isize::from(window)),
+            Ancestor::RootOwner => verbatim_win32::window::root_owner_of(isize::from(window)),
+        };
+        handle(found)
+    }
+
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        handle(verbatim_win32::window::desktop_window())
+    }
+
+    fn foreground(&mut self) -> Option<WindowHandle> {
+        handle(verbatim_win32::window::foreground_window_handle())
+    }
+
+    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
+        let thread = verbatim_win32::window::gui_thread(0)?;
+        Some(ThreadWindows {
+            active: thread.active.map(WindowHandle::from),
+            focus: thread.focus.map(WindowHandle::from),
+        })
     }
 }
 

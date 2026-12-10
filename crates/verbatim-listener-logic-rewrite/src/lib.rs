@@ -30,7 +30,7 @@ use std::fmt::Debug;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::batch::Filters;
-use verbatim_model::peer::window::TellWindow;
+use verbatim_model::peer::window::{Class, TellWindow};
 use verbatim_model::peer::{
     Answer, Ask, CancelReason, Checked, FromListener, ListenerAsk, ListenerResult,
     Outcome as Ending, ProcessKey, ProcessRun, RequestNumber, Spent, Tell, Time, ToListener, Told,
@@ -174,7 +174,7 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
         EventKind::NameChange => ids.object != CURSOR,
         // A window's is taken of the one in front alone (ADR 0003), so of
         // none with nothing in front.
-        EventKind::Show if of_window => msaa.front.window == Some(ids.window),
+        EventKind::Show if of_window => msaa.front.window() == Some(ids.window),
         EventKind::Show => ids.object == CLIENT || ids.object > 0,
         EventKind::MsaaFocus
         | EventKind::Foreground
@@ -222,21 +222,22 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
 /// Whether NVDA takes an event of `kind` about `object` in a window of
 /// `class`, by the drops it makes by its window's class
 /// (`IAccessibleHandler/internalWinEventHandler.py` 137 to 170).
-fn takes_of_class(kind: EventKind, object: i32, class: &str) -> bool {
+fn takes_of_class(kind: EventKind, object: i32, class: &Class) -> bool {
     let menu = matches!(
         kind,
         EventKind::MenuStart | EventKind::MenuEnd | EventKind::PopupStart | EventKind::PopupEnd
     );
     let foreground = matches!(kind, EventKind::Foreground | EventKind::ShellForeground);
-    match class {
-        "MSNHiddenWindowClass" => false,
+    match class.name() {
+        Some("MSNHiddenWindowClass") => false,
         // Excel's UI Automation events, proxied into `WinEvent`s, 145 to 150.
-        "EXCEL7" => object <= 0,
+        Some("EXCEL7") => object <= 0,
         // The IME candidate window's menu events, 156 to 162.
-        "Microsoft.IME.UIManager.CandidateWindow.Host" => !menu,
+        Some("Microsoft.IME.UIManager.CandidateWindow.Host") => !menu,
         // Program Manager's and the taskbar's foreground, 163 to 170.
-        "Progman" | "Shell_TrayWnd" => !foreground,
-        _ => true,
+        Some("Progman" | "Shell_TrayWnd") => !foreground,
+        // NVDA drops no other class, and an unnamed one is none of these.
+        Some(_) | None => true,
     }
 }
 
@@ -311,7 +312,7 @@ impl<E: Clone + Debug> Listener<E> {
             Input::Stalled(stalled) => self.reader.stalled = stalled,
             Input::Due(front) => {
                 let due = self.pending.due(now);
-                self.tell_held(due, front);
+                self.tell_held(due, &front);
             }
         }
         self.go_on();
@@ -566,8 +567,8 @@ impl<E: Clone + Debug> Listener<E> {
                 let event = (about.kind, msaa.ids.window);
                 let front = msaa.front;
                 let held = (about, key, msaa.ids, msaa.window);
-                let told = self.pending.place(event, front.window, now, held);
-                self.tell_held(told, front);
+                let told = self.pending.place(event, front.window(), now, held);
+                self.tell_held(told, &front);
             }
             (object, hang, _) => {
                 if let Some(hang) = hang {
@@ -696,7 +697,7 @@ impl<E: Clone + Debug> Listener<E> {
 
     /// Tells Core the MSAA events whose foreground has come, or whose wait
     /// is over, judged by what is in front now.
-    fn tell_held(&mut self, held: Vec<HeldEvent>, front: Front) {
+    fn tell_held(&mut self, held: Vec<HeldEvent>, front: &Front) {
         for (about, key, ids, mut window) in held {
             if let Ok(Some(facts)) = &mut window {
                 front.judge(facts);
@@ -740,7 +741,7 @@ impl<E: Clone + Debug> Listener<E> {
 mod tests {
     use verbatim_model::event_kind::EventKind;
 
-    use super::takes_of_class;
+    use super::{Class, takes_of_class};
 
     /// NVDA's drops by the window's class
     /// (`IAccessibleHandler/internalWinEventHandler.py` 145 to 170), each
@@ -776,7 +777,7 @@ mod tests {
         ];
         for (class, kind, object, taken) in cases {
             assert_eq!(
-                takes_of_class(kind, object, class),
+                takes_of_class(kind, object, &Class::of(class)),
                 taken,
                 "{class} {kind:?} {object}"
             );

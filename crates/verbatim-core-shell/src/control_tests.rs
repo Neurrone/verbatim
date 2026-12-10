@@ -39,6 +39,10 @@ impl Windows for NoWindows {
     fn in_use(&self) -> Option<verbatim_core_rewrite::InUse> {
         None
     }
+
+    fn acceptance(&self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
+        verbatim_core_rewrite::WindowRead::Gone
+    }
 }
 
 fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {

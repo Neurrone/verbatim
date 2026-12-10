@@ -1,14 +1,15 @@
 //! What Core's thread reads of Windows' windows for the reducer, inline, at
 //! the moment the reducer asks (`docs/design/rewrite/design.md`, "The front
-//! window"): whether a request's window is hung, before it is sent, and
-//! what is in use, at a check. Every read is a local call that sends no
+//! window"): whether a request's window is hung, before it is sent, what
+//! is in use, at a check, and the facts acceptance judges a window by
+//! (`docs/design/live-focus.md`, section 6.1). Every read is a local call that sends no
 //! application a message, so a hung application cannot hold Core's thread.
 //! A ghost window, which Windows shows in place of a hung one and which
 //! belongs to another process, is judged as the hung window it stands for.
 //! Tests replace the reads, as a reader's tests replace its judge of a hung
 //! window.
 
-use verbatim_core_rewrite::InUse;
+use verbatim_core_rewrite::{InUse, WindowRead};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::ThreadId;
 use verbatim_win32::window;
@@ -24,6 +25,10 @@ pub trait Windows {
     /// focus, or that window's own when no window has it; `None` with no
     /// window in front.
     fn in_use(&self) -> Option<InUse>;
+
+    /// The facts acceptance judges `window` by, with how it stands to the
+    /// window in front and the active window, or that it has gone.
+    fn acceptance(&self, window: WindowHandle) -> WindowRead;
 }
 
 /// Windows' own answers.
@@ -53,6 +58,14 @@ impl Windows for System {
         let thread = focus.and_then(ThreadId::new).unwrap_or(own);
         Some(InUse::new(window_handle(root_owner), thread))
     }
+
+    fn acceptance(&self, window: WindowHandle) -> WindowRead {
+        let mut reads = verbatim_reader_windows::platform::SystemWindows;
+        match verbatim_reader_rules_rewrite::event::acceptance(&mut reads, window) {
+            Some(facts) => WindowRead::Found(facts),
+            None => WindowRead::Gone,
+        }
+    }
 }
 
 /// `window` as Windows' handle.
@@ -63,4 +76,47 @@ fn handle(window: WindowHandle) -> isize {
 /// Windows' `handle` as a window.
 fn window_handle(handle: isize) -> WindowHandle {
     WindowHandle(u64::from_ne_bytes(handle.to_ne_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_core_rewrite::WindowRead;
+    use verbatim_model::peer::window::{Class, Topmost};
+    use verbatim_model::{Pid, WindowHandle};
+    use verbatim_test_console::Console;
+
+    use super::{System, Windows, window_handle};
+
+    /// The facts acceptance judges a window by are read from Windows alone:
+    /// a console's window is read with its class, the console host that
+    /// serves it, itself as its root and root owner, and no topmost style;
+    /// a window that does not exist is gone (`docs/design/live-focus.md`,
+    /// section 6.1).
+    #[test]
+    fn a_windows_acceptance_facts_are_read_and_a_missing_one_is_gone() {
+        let (window, host, read) = Console::with(|console| {
+            let window = window_handle(console.window);
+            (window, console.host, System.acceptance(window))
+        });
+        let WindowRead::Found(facts) = read else {
+            panic!("the console's window is gone: {read:?}");
+        };
+        assert_eq!(facts.window.handle, window);
+        assert_eq!(facts.window.class, Class::of("ConsoleWindowClass"));
+        assert_eq!(facts.window.process, Some(Pid(host)));
+        // A top-level window's parent, as `GA_PARENT` gives it, is the desktop.
+        assert_eq!(facts.parent_class, Some(Class::of("#32769")));
+        assert_eq!(facts.root.handle, window);
+        assert_eq!(facts.root_owner.handle, window);
+        assert_eq!(facts.topmost, Topmost::Neither);
+        assert!(!facts.desktop);
+        assert_eq!(System.acceptance(WindowHandle(0)), WindowRead::Gone);
+
+        let desktop = window_handle(verbatim_win32::window::desktop_window());
+        let WindowRead::Found(facts) = System.acceptance(desktop) else {
+            panic!("the desktop is gone");
+        };
+        assert!(facts.desktop);
+        assert_eq!(facts.root.handle, desktop);
+    }
 }

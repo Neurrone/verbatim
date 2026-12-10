@@ -26,6 +26,8 @@ verbatim-input.workspace = true
 verbatim-input-windows.workspace = true
 verbatim-model.workspace = true
 verbatim-process.workspace = true
+verbatim-reader-rules-rewrite.workspace = true
+verbatim-reader-windows.workspace = true
 verbatim-speech.workspace = true
 verbatim-synth-capture.workspace = true
 verbatim-synth-hosted.workspace = true
@@ -34,6 +36,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 tracing-subscriber.workspace = true
+verbatim-test-console.workspace = true
 verbatim-model = { workspace = true, features = ["fixtures"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
 # A test of the shell launches by itself, with a ticket only the `sim`

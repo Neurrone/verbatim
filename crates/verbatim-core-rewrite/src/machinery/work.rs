@@ -3,6 +3,7 @@
 //! Core's shell runs it on a worker.
 
 use verbatim_model::WindowHandle;
+use verbatim_model::peer::window::WindowFacts;
 
 /// Work a job waits for with [`Cx::blocking`](crate::Cx::blocking).
 pub trait Blocking: Send + 'static {
@@ -33,6 +34,20 @@ pub enum ShellWork {
     Hung(Vec<WindowHandle>),
     /// Move the mouse pointer.
     MovePointer(PointerMove),
+    /// Read the acceptance facts of these windows
+    /// (`docs/design/live-focus.md`, section 6.1).
+    Acceptance(Vec<WindowHandle>),
+}
+
+/// A window's acceptance facts as Core's shell read them: its facts, with
+/// how it stands to the foreground window and the foreground thread's
+/// active window, or that it had gone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WindowRead {
+    /// Its facts.
+    Found(Box<WindowFacts>),
+    /// It no longer exists.
+    Gone,
 }
 
 /// A move of the mouse pointer, as NVDA's Explorer module moves it off the
@@ -161,6 +176,8 @@ pub enum WorkDone {
     Hung(Vec<WindowHandle>),
     /// What became of a move of the pointer.
     Pointer(PointerMoved),
+    /// Each window's acceptance facts, in the order asked.
+    Acceptance(Vec<(WindowHandle, WindowRead)>),
 }
 
 /// The clipboard's work.
@@ -238,6 +255,8 @@ works! {
     Shell hung(Vec<WindowHandle>) => Hung, Hung, Vec<WindowHandle>;
     /// Moves the mouse pointer (Dickson, 2026-12-05).
     Shell move_pointer(PointerMove) => MovePointer, Pointer, PointerMoved;
+    /// Reads the acceptance facts of these windows, each found or gone.
+    Shell acceptance(Vec<WindowHandle>) => Acceptance, Acceptance, Vec<(WindowHandle, WindowRead)>;
 }
 
 #[cfg(test)]

@@ -829,7 +829,7 @@ pub(crate) fn chosen_told(window: &TellWindow, told: &PropertyReads, rules: &Rul
 /// What [`chosen_told`] chooses from, `None` when it is unread.
 fn class_told(window: &TellWindow, told: &PropertyReads) -> Option<ClassRead> {
     let window_class = match window {
-        Ok(Some(facts)) => Some(facts.window.class.clone()),
+        Ok(Some(facts)) => facts.window.class.name().map(str::to_owned),
         Ok(None) => None,
         Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => return None,
     };

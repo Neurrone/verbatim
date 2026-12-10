@@ -6,20 +6,23 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::window::{TellWindow, WindowFacts};
+use verbatim_model::peer::window::{
+    Active, Class, Facet, InFront, TellWindow, Topmost, WindowFacts,
+};
 use verbatim_model::peer::{
     AppFailure, Id, MergeKey, Merged, NoAnswer, NodeWindow, Payload, ProcessKey, Program,
     ProgramOf, PropertyRead, PropertyReads, Reading, ServedBy, Tell, Time, Told,
 };
 use verbatim_model::property::{Number, PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
-use verbatim_model::tell::{Relation, WindowFacet};
+use verbatim_model::tell::Relation;
 use verbatim_model::{Pid, Role, WindowHandle};
 
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe, top};
 use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, Opens, Platform, UnopenedElement, Value, Walk,
+    Windows,
 };
 use crate::values::{self, Unread, uia};
 
@@ -134,48 +137,81 @@ pub struct Msaa {
 }
 
 /// What Windows says is in front, each `None` where Windows names none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Front {
-    /// The foreground window.
-    pub window: Option<WindowHandle>,
-    /// Its root owner.
-    pub root_owner: Option<WindowHandle>,
+    /// The foreground window, with its facts; `None` when Windows names
+    /// none, or it has gone by the time its facts are read.
+    pub foreground: Option<Foreground>,
     /// The active window of the foreground thread.
     pub active: Option<WindowHandle>,
 }
 
+/// The foreground window, with the facts a window is judged against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Foreground {
+    /// The window.
+    pub handle: WindowHandle,
+    /// Its class.
+    pub class: Class,
+    /// The process that serves it.
+    pub process: Option<Pid>,
+    /// Its root owner.
+    pub root_owner: Option<WindowHandle>,
+}
+
 impl Front {
     /// What is in front now.
-    pub fn read<P: Platform>(platform: &mut P) -> Self {
-        let window = platform.foreground();
-        let root_owner = window.and_then(|window| platform.ancestor(window, Ancestor::RootOwner));
+    pub fn read<P: Windows>(platform: &mut P) -> Self {
+        let foreground = platform.foreground().and_then(|handle| {
+            let facts = platform.window(handle)?;
+            Some(Foreground {
+                handle,
+                class: Class::of(facts.class),
+                process: facts.process,
+                root_owner: platform.ancestor(handle, Ancestor::RootOwner),
+            })
+        });
         let thread = platform.foreground_thread();
         Self {
-            window,
-            root_owner,
+            foreground,
             active: thread.and_then(|thread| thread.active),
         }
+    }
+
+    /// The foreground window.
+    #[must_use]
+    pub fn window(&self) -> Option<WindowHandle> {
+        self.foreground.as_ref().map(|foreground| foreground.handle)
     }
 
     /// Has a window's facts say how it stands to what is in front. No window
     /// stands to a missing one, as none does to NVDA's 0 for it
     /// (`eventHandler.py` 537 and 544 to 553).
-    pub fn judge(self, facts: &mut WindowFacts) {
+    pub fn judge(&self, facts: &mut WindowFacts) {
         // What is in front is top-level, so it is over what has it as root.
-        let relation = |window, root, to: Option<WindowHandle>| match to {
-            Some(to) if to == window => Relation::Equal,
-            Some(to) if to == root => Relation::Under,
-            Some(_) | None => Relation::Outside,
+        let relation = |window, root, to: WindowHandle| {
+            if to == window {
+                Relation::Equal
+            } else if to == root {
+                Relation::Under
+            } else {
+                Relation::Outside
+            }
         };
         let (window, root) = (facts.window.handle, facts.root.handle);
         let root_owner = facts.root_owner.handle;
-        facts.foreground = self.window;
-        facts.foreground_root_owner = self.root_owner;
-        facts.window_to_foreground = relation(window, root, self.window);
-        facts.root_owner_to_foreground = relation(root_owner, root_owner, self.window);
-        facts.root_owner_is_foregrounds = self.root_owner == Some(root_owner);
-        facts.active_window = self.active;
-        facts.window_to_active = relation(window, root, self.active);
+        facts.foreground = self.foreground.as_ref().map(|front| InFront {
+            window: front.handle,
+            class: front.class.clone(),
+            process: front.process,
+            window_is: relation(window, root, front.handle),
+            root_owner_is: relation(root_owner, root_owner, front.handle),
+            same_root_owner: front.root_owner == Some(root_owner),
+        });
+        facts.active = self.active.map(|active| Active {
+            window: active,
+            window_is: relation(window, root, active),
+        });
     }
 }
 
@@ -599,11 +635,11 @@ fn has_focus<P: Platform>(platform: &mut P, element: &P::Element) -> Result<bool
     }
 }
 
-fn facet<P: Platform>(platform: &mut P, handle: WindowHandle) -> Option<WindowFacet> {
+fn facet<P: Windows>(platform: &mut P, handle: WindowHandle) -> Option<Facet> {
     let facts = platform.window(handle)?;
-    Some(WindowFacet {
+    Some(Facet {
         handle,
-        class: facts.class,
+        class: Class::of(facts.class),
         process: facts.process,
         thread: facts.thread.get(),
     })
@@ -630,33 +666,24 @@ pub fn named_window<P: Platform>(
 
 /// The facts Core's acceptance test judges a window by, from calls to
 /// Windows alone. A window that does not exist is none.
-pub fn acceptance<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<Box<WindowFacts>> {
+pub fn acceptance<P: Windows>(platform: &mut P, window: WindowHandle) -> Option<Box<WindowFacts>> {
     facts(platform, window).map(Box::new)
 }
 
-fn facts<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<WindowFacts> {
+fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Option<WindowFacts> {
     let own = platform.window(window)?;
     let root = top(platform, window, Ancestor::Root)?;
     let root_owner = top(platform, window, Ancestor::RootOwner)?;
     let parent = platform.ancestor(window, Ancestor::Parent);
-    let owner_hidden = platform.window(root_owner)?.hidden_frame;
     let front = Front::read(platform);
     let mut facts = WindowFacts {
         parent_class: parent
             .and_then(|parent| platform.window(parent))
-            .map(|parent| parent.class),
-        window_topmost: own.topmost,
-        root_topmost: platform.window(root)?.topmost,
-        foreground: front.window,
-        foreground_root_owner: front.root_owner,
-        window_to_foreground: Relation::Outside,
-        root_owner_to_foreground: Relation::Outside,
-        root_owner_is_foregrounds: false,
-        active_window: front.active,
-        window_to_active: Relation::Outside,
+            .map(|parent| Class::of(parent.class)),
+        topmost: Topmost::of(own.topmost, platform.window(root)?.topmost),
+        foreground: None,
+        active: None,
         desktop: platform.desktop() == Some(window),
-        hidden_frame: own.hidden_frame,
-        hidden_frame_owned: owner_hidden && !own.hidden_frame,
         window: facet(platform, window)?,
         root: facet(platform, root)?,
         root_owner: facet(platform, root_owner)?,

@@ -2044,9 +2044,12 @@ dependencies = [
  "verbatim-input-windows",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-reader-windows",
  "verbatim-speech",
  "verbatim-synth-capture",
  "verbatim-synth-hosted",
+ "verbatim-test-console",
  "verbatim-win32",
  "workspace-hack",
 ]

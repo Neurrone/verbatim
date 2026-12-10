@@ -1374,7 +1374,6 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
         thread: ThreadId::new(9004).expect("a thread"),
         visible: true,
         topmost: false,
-        hidden_frame: false,
     });
     let program = Some(Program {
         key: ProcessKey::Run(ProcessRun {

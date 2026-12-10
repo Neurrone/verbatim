@@ -516,55 +516,10 @@ impl Platform for WorldPlatform {
         deed_answer(done)
     }
 
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        const TOPMOST: u32 = 0x8;
-        let facts = self
-            .read(|server, now| server.window(now, Hwnd(window.0)))
-            .ok()?;
-        Some(WindowFacts {
-            class: facts.class,
-            process: Some(Pid(facts.pid)),
-            // A recorded window's process is its owner's, as
-            // `GetWindowThreadProcessId` answers.
-            program: Some(Pid(facts.pid)),
-            thread: ThreadId::new(facts.tid)?,
-            visible: facts.visible,
-            topmost: facts.exstyle & TOPMOST != 0,
-            // Verbatim does not run as a world is recorded.
-            hidden_frame: false,
-        })
-    }
-
     fn program(&mut self, process: Pid) -> Option<Program> {
         let Pid(pid) = process;
         let process = self.read(|server, now| server.process(now, pid)).ok()?;
         (process.event == ProcessEvent::Start).then(|| program(&process))
-    }
-
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        let which = match which {
-            Ancestor::Parent => Above::Parent,
-            Ancestor::Root => Above::Root,
-            Ancestor::RootOwner => Above::RootOwner,
-        };
-        let found = self.read(|server, now| server.window_ancestor(now, Hwnd(window.0), which));
-        handle(found.ok()?)
-    }
-
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        handle(self.read(Server::desktop_window).ok())
-    }
-
-    fn foreground(&mut self) -> Option<WindowHandle> {
-        handle(self.read(Server::foreground_window).ok()?)
-    }
-
-    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        let thread = self.read(|server, now| server.gui_thread(now, 0)).ok()?;
-        Some(ThreadWindows {
-            active: handle(thread.active),
-            focus: handle(thread.focus),
-        })
     }
 
     fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
@@ -663,6 +618,51 @@ impl Platform for WorldPlatform {
             id: ObjectId { child, ..object.id },
             event: object.event,
         }
+    }
+}
+
+impl crate::platform::Windows for WorldPlatform {
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
+        const TOPMOST: u32 = 0x8;
+        let facts = self
+            .read(|server, now| server.window(now, Hwnd(window.0)))
+            .ok()?;
+        Some(WindowFacts {
+            class: facts.class,
+            process: Some(Pid(facts.pid)),
+            // A recorded window's process is its owner's, as
+            // `GetWindowThreadProcessId` answers.
+            program: Some(Pid(facts.pid)),
+            thread: ThreadId::new(facts.tid)?,
+            visible: facts.visible,
+            topmost: facts.exstyle & TOPMOST != 0,
+        })
+    }
+
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
+        let which = match which {
+            Ancestor::Parent => Above::Parent,
+            Ancestor::Root => Above::Root,
+            Ancestor::RootOwner => Above::RootOwner,
+        };
+        let found = self.read(|server, now| server.window_ancestor(now, Hwnd(window.0), which));
+        handle(found.ok()?)
+    }
+
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        handle(self.read(Server::desktop_window).ok())
+    }
+
+    fn foreground(&mut self) -> Option<WindowHandle> {
+        handle(self.read(Server::foreground_window).ok()?)
+    }
+
+    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
+        let thread = self.read(|server, now| server.gui_thread(now, 0)).ok()?;
+        Some(ThreadWindows {
+            active: handle(thread.active),
+            focus: handle(thread.focus),
+        })
     }
 }
 

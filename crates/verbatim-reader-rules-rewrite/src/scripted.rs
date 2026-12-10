@@ -203,23 +203,8 @@ impl Platform for Scripted {
     fn take_focus(&mut self, object: &Named) -> Call<()> {
         self.answer(&format!("take_focus({object:?})"))
     }
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
-        self.answer(&format!("window({})", window.0))
-    }
     fn program(&mut self, process: Pid) -> Option<Program> {
         self.answer(&format!("program({})", process.0))
-    }
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
-        self.answer(&format!("ancestor({}, {which:?})", window.0))
-    }
-    fn desktop(&mut self) -> Option<WindowHandle> {
-        self.answer("desktop()")
-    }
-    fn foreground(&mut self) -> Option<WindowHandle> {
-        self.answer("foreground()")
-    }
-    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
-        self.answer("foreground_thread()")
     }
     fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
         self.answer(&format!("provider({})", window.0))
@@ -267,6 +252,28 @@ impl Platform for Scripted {
     }
     fn object_child(&mut self, object: &Named, child: i32) -> Named {
         self.answer(&format!("object_child({object:?}, {child})"))
+    }
+}
+
+impl crate::platform::Windows for Scripted {
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
+        self.answer(&format!("window({})", window.0))
+    }
+
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
+        self.answer(&format!("ancestor({}, {which:?})", window.0))
+    }
+
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        self.answer("desktop()")
+    }
+
+    fn foreground(&mut self) -> Option<WindowHandle> {
+        self.answer("foreground()")
+    }
+
+    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
+        self.answer("foreground_thread()")
     }
 }
 

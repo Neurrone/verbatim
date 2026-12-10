@@ -236,8 +236,6 @@ pub struct WindowFacts {
     pub visible: bool,
     /// Whether it is topmost.
     pub topmost: bool,
-    /// Whether it is Verbatim's hidden frame.
-    pub hidden_frame: bool,
 }
 
 /// Which ancestor of a window.
@@ -279,6 +277,22 @@ pub enum Field {
     Location,
 }
 
+/// The reads of windows alone: calls to Windows on window handles, which
+/// never wait on an application, so a process that may not block on one
+/// can make them (Core's shell, for acceptance).
+pub trait Windows {
+    /// A window's facts, `None` for one that does not exist.
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts>;
+    /// A window's ancestor.
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle>;
+    /// The desktop window.
+    fn desktop(&mut self) -> Option<WindowHandle>;
+    /// The foreground window.
+    fn foreground(&mut self) -> Option<WindowHandle>;
+    /// The windows of the foreground's thread.
+    fn foreground_thread(&mut self) -> Option<ThreadWindows>;
+}
+
 /// The calls a reader makes. A worker owns one; every answer is read when
 /// its call is made.
 // TODO(port): Uniscribe's `ScriptBreak`, the window messages with buffers
@@ -288,7 +302,7 @@ pub enum Field {
     clippy::missing_errors_doc,
     reason = "every call fails alike, as `CallError` says"
 )]
-pub trait Platform: Sized {
+pub trait Platform: Windows + Sized {
     /// A UI Automation element, with what is cached of it.
     type Element: Clone + Debug;
     /// A UI Automation text range, which no call changes.
@@ -390,20 +404,10 @@ pub trait Platform: Sized {
     /// `SELFLAG_TAKEFOCUS`.
     fn take_focus(&mut self, object: &Self::Object) -> Call<()>;
 
-    /// A window's facts, `None` for one that does not exist.
-    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts>;
     /// A process as a message names it, its key and name read together;
     /// `None` once it has ended. One Windows lets no one open, or whose read
     /// failed while it may run, is `Unopenable`, never ended.
     fn program(&mut self, process: Pid) -> Option<Program>;
-    /// A window's ancestor.
-    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle>;
-    /// The desktop window.
-    fn desktop(&mut self) -> Option<WindowHandle>;
-    /// The foreground window.
-    fn foreground(&mut self) -> Option<WindowHandle>;
-    /// The windows of the foreground's thread.
-    fn foreground_thread(&mut self) -> Option<ThreadWindows>;
     /// What a window answers a probe for a UI Automation provider.
     fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer>;
     /// Whether Windows calls a window's application hung (`IsHungAppWindow`),

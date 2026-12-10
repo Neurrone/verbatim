@@ -6,57 +6,166 @@
 use serde::{Deserialize, Serialize};
 
 use super::failure::NoAnswer;
-use crate::WindowHandle;
-use crate::tell::{Relation, WindowFacet};
+use crate::tell::Relation;
+use crate::{Pid, WindowHandle};
 
 /// The facts about the window a tell is judged by, gathered by the reader
-/// with calls that cannot hang as it places the tell.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts of one read, each a yes or no on the wire"
-)]
+/// with calls that cannot hang as it places the tell. No relation is held
+/// without the window it relates to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowFacts {
     /// The window itself.
-    pub window: WindowFacet,
-    /// Its parent's class name, `None` when it has no parent, or its parent
-    /// has gone.
-    pub parent_class: Option<String>,
+    pub window: Facet,
+    /// Its parent's class, `None` when it has no parent, or its parent has
+    /// gone.
+    pub parent_class: Option<Class>,
     /// Its top-level window.
-    pub root: WindowFacet,
+    pub root: Facet,
     /// The top of its owner chain.
-    pub root_owner: WindowFacet,
-    /// Whether the window is topmost.
-    pub window_topmost: bool,
-    /// Whether its top-level window is topmost.
-    pub root_topmost: bool,
-    /// The system's foreground window, live; `None` when no window is.
-    pub foreground: Option<WindowHandle>,
-    /// The top of the foreground window's owner chain; `None` with no
-    /// foreground window, or when Windows names none.
-    pub foreground_root_owner: Option<WindowHandle>,
-    /// How the window stands to the foreground window: `Outside` with none.
-    pub window_to_foreground: Relation,
-    /// How its root owner stands to the foreground window: `Outside` with
-    /// none.
-    pub root_owner_to_foreground: Relation,
-    /// Whether its root owner is the foreground's root owner: false with
-    /// none.
-    pub root_owner_is_foregrounds: bool,
-    /// The foreground thread's active window; `None` when it has none.
-    pub active_window: Option<WindowHandle>,
-    /// How the window stands to the foreground thread's active window:
-    /// `Outside` with none.
-    pub window_to_active: Relation,
+    pub root_owner: Facet,
+    /// Which of it and its top-level window are topmost.
+    pub topmost: Topmost,
+    /// The system's foreground window, live, and how the window stands to
+    /// it; `None` when Windows names no foreground window.
+    pub foreground: Option<InFront>,
+    /// The foreground thread's active window, and how the window stands to
+    /// it; `None` when it has none.
+    pub active: Option<Active>,
     /// Whether the window is the desktop window.
     pub desktop: bool,
-    /// Whether the window is Verbatim's hidden frame.
-    pub hidden_frame: bool,
-    /// Whether the window is owned by Verbatim's hidden frame through its
-    /// owner chain, as Verbatim's own menu is, so that a focus in it takes
-    /// the frame as its foreground: read by the reader from Windows with no
-    /// call into the application. False for the frame itself.
-    pub hidden_frame_owned: bool,
+}
+
+/// One window of the facts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Facet {
+    /// The window.
+    pub handle: WindowHandle,
+    /// Its class.
+    pub class: Class,
+    /// The process that serves it, a console window's being its console
+    /// host; `None` when it cannot be read.
+    pub process: Option<Pid>,
+    /// The thread that owns it.
+    pub thread: u32,
+}
+
+/// A window's class, parsed at the reader: Windows' empty name, or a read
+/// that failed, is `Unnamed`, never an empty string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Class {
+    /// The class of this name.
+    Named(NonEmptyString),
+    /// Windows gave no name.
+    Unnamed,
+}
+
+impl Class {
+    /// The class Windows names `name`, `Unnamed` when it is empty.
+    #[must_use]
+    pub fn of(name: impl Into<String>) -> Self {
+        NonEmptyString::new(name.into()).map_or(Self::Unnamed, Self::Named)
+    }
+
+    /// Its name, `None` when it has none.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Self::Named(name) => Some(name.as_str()),
+            Self::Unnamed => None,
+        }
+    }
+
+    /// Whether its name is `name`.
+    #[must_use]
+    pub fn is(&self, name: &str) -> bool {
+        self.name() == Some(name)
+    }
+}
+
+/// A string that is never empty; on the wire a string, whose empty form
+/// does not decode.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct NonEmptyString(String);
+
+impl NonEmptyString {
+    /// `text`, `None` when it is empty.
+    #[must_use]
+    pub fn new(text: String) -> Option<Self> {
+        (!text.is_empty()).then_some(Self(text))
+    }
+
+    /// The text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for NonEmptyString {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::new(text).ok_or("an empty string where one is required")
+    }
+}
+
+impl From<NonEmptyString> for String {
+    fn from(text: NonEmptyString) -> Self {
+        text.0
+    }
+}
+
+/// Which of a window and its top-level window are topmost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Topmost {
+    /// Neither.
+    Neither,
+    /// The window, and not its top-level window.
+    Window,
+    /// Its top-level window, and not the window.
+    Root,
+    /// Both.
+    Both,
+}
+
+impl Topmost {
+    /// From whether the window and its top-level window are each topmost.
+    #[must_use]
+    pub const fn of(window: bool, root: bool) -> Self {
+        match (window, root) {
+            (false, false) => Self::Neither,
+            (true, false) => Self::Window,
+            (false, true) => Self::Root,
+            (true, true) => Self::Both,
+        }
+    }
+}
+
+/// The foreground window, and how a window stands to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InFront {
+    /// The foreground window.
+    pub window: WindowHandle,
+    /// Its class.
+    pub class: Class,
+    /// The process that serves it; `None` when it cannot be read.
+    pub process: Option<Pid>,
+    /// How the window stands to it.
+    pub window_is: Relation,
+    /// How the window's root owner stands to it.
+    pub root_owner_is: Relation,
+    /// Whether the window's root owner is the foreground window's.
+    pub same_root_owner: bool,
+}
+
+/// The foreground thread's active window, and how a window stands to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Active {
+    /// The active window.
+    pub window: WindowHandle,
+    /// How the window stands to it.
+    pub window_is: Relation,
 }
 
 /// The window a tell is judged by, parsed at the boundary: found with its

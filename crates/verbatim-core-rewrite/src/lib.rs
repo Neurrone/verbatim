@@ -868,5 +868,5 @@ pub use machinery::what::{
 };
 pub use machinery::work::{
     Blocking, Clipboard, PointerMove, PointerMoved, ScreenPoint, ScreenRect, Shell, ShellWork,
-    WorkDone,
+    WindowRead, WorkDone,
 };

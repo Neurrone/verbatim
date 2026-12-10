@@ -16,10 +16,10 @@ use super::program::{
     AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, ThreadId,
 };
 use super::read::{PropertyRead, PropertyReads};
-use super::window::WindowFacts;
+use super::window::{Active, Class, Facet, InFront, Topmost, WindowFacts};
 use super::{Payload, Tell, Told};
 use crate::event_kind::EventKind;
-use crate::tell::{Relation, WindowFacet};
+use crate::tell::Relation;
 use crate::{Pid, WindowHandle};
 
 /// A message as text, which tests compare: references cannot be compared.
@@ -216,9 +216,9 @@ pub fn foreground(handle: u64) -> Tell {
 /// foreground, in process 40.
 #[must_use]
 pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
-    let facet = || WindowFacet {
+    let facet = || Facet {
         handle: WindowHandle(handle),
-        class: class.to_owned(),
+        class: Class::of(class),
         process: Some(Pid(40)),
         thread: 41,
     };
@@ -228,18 +228,20 @@ pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
         parent_class: None,
         root: facet(),
         root_owner: facet(),
-        window_topmost: false,
-        root_topmost: false,
-        foreground: Some(handle),
-        foreground_root_owner: Some(handle),
-        window_to_foreground: Relation::Equal,
-        root_owner_to_foreground: Relation::Equal,
-        root_owner_is_foregrounds: true,
-        active_window: Some(handle),
-        window_to_active: Relation::Equal,
+        topmost: Topmost::Neither,
+        foreground: Some(InFront {
+            window: handle,
+            class: Class::of(class),
+            process: Some(Pid(40)),
+            window_is: Relation::Equal,
+            root_owner_is: Relation::Equal,
+            same_root_owner: true,
+        }),
+        active: Some(Active {
+            window: handle,
+            window_is: Relation::Equal,
+        }),
         desktop: false,
-        hidden_frame: false,
-        hidden_frame_owned: false,
     };
     Box::new(facts)
 }

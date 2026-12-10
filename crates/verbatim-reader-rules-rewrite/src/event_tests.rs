@@ -94,12 +94,12 @@ mod over_the_world {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use verbatim_model::peer::window::WindowFacts;
+    use verbatim_model::peer::window::{Active, Class, Facet, InFront, Topmost, WindowFacts};
     use verbatim_model::request::MsaaIds;
-    use verbatim_model::tell::{Relation, WindowFacet};
+    use verbatim_model::tell::Relation;
     use verbatim_world::{Server, World};
 
-    use super::super::{Front, Object, acceptance, named_window, win_heard};
+    use super::super::{Foreground, Front, Object, acceptance, named_window, win_heard};
     use super::{EventKind, Payload, Pid, PropertyReads, Time, WindowHandle, notepad_program};
     use crate::world::WorldPlatform;
 
@@ -110,10 +110,10 @@ mod over_the_world {
         WorldPlatform::new(Rc::new(RefCell::new(Server::new(world))))
     }
 
-    fn facet(handle: u64, class: &str, pid: u32, thread: u32) -> WindowFacet {
-        WindowFacet {
+    fn facet(handle: u64, class: &str, pid: u32, thread: u32) -> Facet {
+        Facet {
             handle: WindowHandle(handle),
-            class: class.to_owned(),
+            class: Class::of(class),
             process: Some(Pid(pid)),
             thread,
         }
@@ -124,21 +124,23 @@ mod over_the_world {
     fn document_window() -> WindowFacts {
         WindowFacts {
             window: facet(31, "RichEditD2DPT", 8120, 8124),
-            parent_class: Some("Notepad".to_owned()),
+            parent_class: Some(Class::of("Notepad")),
             root: facet(30, "Notepad", 8120, 8124),
             root_owner: facet(30, "Notepad", 8120, 8124),
-            window_topmost: false,
-            root_topmost: false,
-            foreground: Some(WindowHandle(30)),
-            foreground_root_owner: Some(WindowHandle(30)),
-            window_to_foreground: Relation::Under,
-            root_owner_to_foreground: Relation::Equal,
-            root_owner_is_foregrounds: true,
-            active_window: Some(WindowHandle(30)),
-            window_to_active: Relation::Under,
+            topmost: Topmost::Neither,
+            foreground: Some(InFront {
+                window: WindowHandle(30),
+                class: Class::of("Notepad"),
+                process: Some(Pid(8120)),
+                window_is: Relation::Under,
+                root_owner_is: Relation::Equal,
+                same_root_owner: true,
+            }),
+            active: Some(Active {
+                window: WindowHandle(30),
+                window_is: Relation::Under,
+            }),
             desktop: false,
-            hidden_frame: false,
-            hidden_frame_owned: false,
         }
     }
 
@@ -153,8 +155,12 @@ mod over_the_world {
         assert_eq!(
             Front::read(&mut platform),
             Front {
-                window: Some(WindowHandle(30)),
-                root_owner: Some(WindowHandle(30)),
+                foreground: Some(Foreground {
+                    handle: WindowHandle(30),
+                    class: Class::of("Notepad"),
+                    process: Some(Pid(8120)),
+                    root_owner: Some(WindowHandle(30)),
+                }),
                 active: Some(WindowHandle(30)),
             }
         );

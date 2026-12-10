@@ -112,7 +112,6 @@ fn facts(class: &str, visible: bool) -> WindowFacts {
         thread: ThreadId::new(9004).expect("a thread"),
         visible,
         topmost: false,
-        hidden_frame: false,
     }
 }
 

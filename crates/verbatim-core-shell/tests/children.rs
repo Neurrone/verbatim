@@ -59,6 +59,10 @@ impl Windows for Hung {
     fn in_use(&self) -> Option<InUse> {
         None
     }
+
+    fn acceptance(&self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
+        verbatim_core_rewrite::WindowRead::Gone
+    }
 }
 
 /// The folder above this test that holds the readers' executables.

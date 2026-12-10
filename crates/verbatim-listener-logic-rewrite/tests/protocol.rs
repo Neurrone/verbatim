@@ -31,7 +31,9 @@ use verbatim_model::peer::batch::{
     StepOutcome, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{self, request, text};
-use verbatim_model::peer::window::{TellWindow, WindowFacts};
+use verbatim_model::peer::window::{
+    Active, Class, Facet, InFront, TellWindow, Topmost, WindowFacts,
+};
 use verbatim_model::peer::{
     Answer, AppFailure, AppName, Ask, Cancel, CancelReason, Checked, FromListener, Handled,
     HeldView, Id, IdRef, Keeper, Kept, ListenerAsk, ListenerResult, NoAnswer, NodeWindow, NonEmpty,
@@ -40,11 +42,11 @@ use verbatim_model::peer::{
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, ProviderAnswer};
-use verbatim_model::tell::{Relation, WindowFacet};
+use verbatim_model::tell::Relation;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::event::{
-    About, CheckedElement, CheckedEvent, EventCheck, Front, Heard, Msaa, Object,
+    About, CheckedElement, CheckedEvent, EventCheck, Foreground, Front, Heard, Msaa, Object,
 };
 use verbatim_reader_rules_rewrite::platform::{Call, CallError};
 use verbatim_reader_rules_rewrite::reader::Dump;
@@ -107,16 +109,19 @@ const FILTERS: u64 = 10;
 /// `getForegroundWindow` and `getAncestor` (`winUser.py` 560 to 562 and 626
 /// to 628).
 const NOTHING_IN_FRONT: Front = Front {
-    window: None,
-    root_owner: None,
+    foreground: None,
     active: None,
 };
 
 /// A top-level window in front, with no owner.
-const fn front_of(window: WindowHandle) -> Front {
+fn front_of(window: WindowHandle) -> Front {
     Front {
-        window: Some(window),
-        root_owner: Some(window),
+        foreground: Some(Foreground {
+            handle: window,
+            class: Class::of("Window"),
+            process: Some(PROCESS),
+            root_owner: Some(window),
+        }),
         active: Some(window),
     }
 }
@@ -523,9 +528,9 @@ fn facts(
     stands: [Relation; 3],
     owner_is_fronts: bool,
 ) -> Box<WindowFacts> {
-    let facet = |handle: WindowHandle, process| WindowFacet {
+    let facet = |handle: WindowHandle, process| Facet {
         handle,
-        class: "Window".to_owned(),
+        class: Class::of("Window"),
         process: Some(process),
         thread: 8124,
     };
@@ -535,18 +540,20 @@ fn facts(
         parent_class: None,
         root: facet(root, root_process),
         root_owner: facet(root, root_process),
-        window_topmost: false,
-        root_topmost: false,
-        foreground: front.window,
-        foreground_root_owner: front.root_owner,
-        window_to_foreground: to_front,
-        root_owner_to_foreground: owner_to_front,
-        root_owner_is_foregrounds: owner_is_fronts,
-        active_window: front.active,
-        window_to_active: to_active,
+        topmost: Topmost::Neither,
+        foreground: front.foreground.map(|front| InFront {
+            window: front.handle,
+            class: front.class,
+            process: front.process,
+            window_is: to_front,
+            root_owner_is: owner_to_front,
+            same_root_owner: owner_is_fronts,
+        }),
+        active: front.active.map(|active| Active {
+            window: active,
+            window_is: to_active,
+        }),
         desktop: false,
-        hidden_frame: false,
-        hidden_frame_owned: false,
     })
 }
 
@@ -810,7 +817,7 @@ fn filters_are_set_once_the_desktop_is_registered() {
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        front,
+        front.clone(),
     );
     assert_eq!(listening.did(), []);
     let caret = listening.msaa(
@@ -886,7 +893,7 @@ fn only_destruction_and_programs_are_told_before_any_filters() {
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        front,
+        front.clone(),
     );
     assert_eq!(listening.did(), []);
     // A window's own destruction keeps its object, as NVDA's does.
@@ -912,7 +919,7 @@ fn an_ignored_process_is_never_told() {
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        front,
+        front.clone(),
     );
     assert_eq!(listening.did(), []);
     listening.msaa(
@@ -1388,15 +1395,15 @@ fn msaa_events_wait_for_their_foreground() {
     let foreground = listening.msaa(
         EventKind::Foreground,
         (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad))),
-        notepad,
+        Ok(Some(behind(TERMINAL, notepad.clone()))),
+        notepad.clone(),
     );
     assert_eq!(listening.did(), [process(KEY)]);
     let outside = [Relation::Outside; 3];
     let child = Ok(Some(facts(
         (TERMINAL_CHILD, TERMINAL),
         PROCESS,
-        notepad,
+        notepad.clone(),
         outside,
         false,
     )));
@@ -1414,7 +1421,7 @@ fn msaa_events_wait_for_their_foreground() {
         EventKind::Alert,
         (TERMINAL, -4),
         Ok(Some(in_front(TERMINAL))),
-        terminal,
+        terminal.clone(),
     );
     let under = [Relation::Under, Relation::Equal, Relation::Under];
     let child = Ok(Some(facts(
@@ -1509,19 +1516,19 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
 fn a_foreground_that_never_comes_is_told_after_its_wait() {
     let mut listening = Listening::started(&[]);
     let notepad = front_of(NOTEPAD);
-    let behind_notepad = Ok(Some(behind(TERMINAL, notepad)));
+    let behind_notepad = Ok(Some(behind(TERMINAL, notepad.clone())));
     let foreground = listening.msaa(
         EventKind::Foreground,
         (TERMINAL, -4),
         behind_notepad,
-        notepad,
+        notepad.clone(),
     );
     assert_eq!(listening.did(), [process(KEY)]);
     listening.now = FOREGROUND_HOLD_US - 1;
-    listening.due(notepad);
+    listening.due(notepad.clone());
     assert_eq!(listening.did(), []);
     listening.now = FOREGROUND_HOLD_US;
-    listening.due(notepad);
+    listening.due(notepad.clone());
     let told = msaa_told(
         &foreground,
         KEY,
@@ -1542,13 +1549,13 @@ fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
     let foreground = listening.msaa(
         EventKind::Foreground,
         (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad))),
-        notepad,
+        Ok(Some(behind(TERMINAL, notepad.clone()))),
+        notepad.clone(),
     );
     let focus = listening.msaa(
         EventKind::MsaaFocus,
         (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad))),
+        Ok(Some(behind(TERMINAL, notepad.clone()))),
         notepad,
     );
     assert_eq!(listening.did(), [process(KEY)]);
@@ -1578,17 +1585,17 @@ fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
 fn no_other_input_ends_a_hold_by_time() {
     let mut listening = Listening::started(&[]);
     let notepad = front_of(NOTEPAD);
-    let behind_notepad = Ok(Some(behind(TERMINAL, notepad)));
+    let behind_notepad = Ok(Some(behind(TERMINAL, notepad.clone())));
     let foreground = listening.msaa(
         EventKind::Foreground,
         (TERMINAL, -4),
         behind_notepad,
-        notepad,
+        notepad.clone(),
     );
     listening.now = FOREGROUND_HOLD_US;
     listening.ping(2);
     assert_eq!(listening.did(), [process(KEY), pong(2, 0)]);
-    listening.due(notepad);
+    listening.due(notepad.clone());
     let told = msaa_told(
         &foreground,
         KEY,
@@ -1642,22 +1649,22 @@ fn a_windows_own_show_is_told_of_the_one_in_front() {
     listening.msaa(
         EventKind::Show,
         (TERMINAL, 0),
-        Ok(Some(behind(TERMINAL, notepad))),
-        notepad,
+        Ok(Some(behind(TERMINAL, notepad.clone()))),
+        notepad.clone(),
     );
     assert_eq!(listening.did(), []);
     let show = listening.msaa(
         EventKind::Show,
         (NOTEPAD, 0),
         Ok(Some(in_front(NOTEPAD))),
-        notepad,
+        notepad.clone(),
     );
     let told = msaa_told(&show, KEY, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
     assert_eq!(listening.did(), [process(KEY), event(told)]);
     listening.msaa(
         EventKind::Show,
         (TERMINAL, -2),
-        Ok(Some(behind(TERMINAL, notepad))),
+        Ok(Some(behind(TERMINAL, notepad.clone()))),
         notepad,
     );
     assert_eq!(listening.did(), []);
@@ -1669,7 +1676,7 @@ fn a_windows_own_show_is_told_of_the_one_in_front() {
 fn only_a_destruction_is_told_of_a_window_that_has_gone() {
     let mut listening = Listening::started(&[]);
     let notepad = front_of(NOTEPAD);
-    listening.msaa(EventKind::Alert, (NOTEPAD, -4), Ok(None), notepad);
+    listening.msaa(EventKind::Alert, (NOTEPAD, -4), Ok(None), notepad.clone());
     assert_eq!(listening.did(), []);
     let destroyed = listening.msaa(EventKind::Destroy, (NOTEPAD, 0), Ok(None), notepad);
     let told = msaa_told(&destroyed, KEY, (NOTEPAD, 0), Ok(None));
@@ -1684,7 +1691,7 @@ fn a_destruction_is_told_with_why_its_window_was_not_read() {
     let mut listening = Listening::started(&[]);
     let notepad = front_of(NOTEPAD);
     let failed = || Err(NoAnswer::Failed(AppFailure::TimedOut));
-    listening.msaa(EventKind::Alert, (NOTEPAD, -4), failed(), notepad);
+    listening.msaa(EventKind::Alert, (NOTEPAD, -4), failed(), notepad.clone());
     assert_eq!(listening.did(), []);
     let destroyed = listening.msaa(EventKind::Destroy, (NOTEPAD, 0), failed(), notepad);
     let told = msaa_told(&destroyed, KEY, (NOTEPAD, 0), failed());
@@ -1733,14 +1740,14 @@ fn nothing_of_a_process_is_told_after_its_exit() {
     listening.msaa(
         EventKind::Foreground,
         (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad))),
-        notepad,
+        Ok(Some(behind(TERMINAL, notepad.clone()))),
+        notepad.clone(),
     );
     listening.msaa(
         EventKind::MsaaFocus,
         (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad))),
-        notepad,
+        Ok(Some(behind(TERMINAL, notepad.clone()))),
+        notepad.clone(),
     );
     assert_eq!(listening.did(), first_event(KEY));
     listening.watch(&[RUN]);
@@ -1748,7 +1755,7 @@ fn nothing_of_a_process_is_told_after_its_exit() {
     listening.exited(RUN);
     assert_eq!(listening.did(), [exit(RUN), Did::Ended(READING)]);
     listening.now = FOREGROUND_HOLD_US;
-    listening.due(notepad);
+    listening.due(notepad.clone());
     assert_eq!(listening.did(), []);
     listening.check(CHECK, (&about, "focus"), &[], &[]);
     listening.checked(CHECK, focus_found(&about, "focus"));
@@ -1847,7 +1854,7 @@ fn a_watch_of_a_run_whose_id_is_reused_tells_its_exit_and_keeps_the_new_run() {
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        notepad,
+        notepad.clone(),
     );
     let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
     assert_eq!(listening.did(), [process(later), event(told)]);
@@ -1877,7 +1884,7 @@ fn a_process_with_a_reused_id_replaces_the_one_before_whose_wait_tells_its_exit(
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        notepad,
+        notepad.clone(),
     );
     listening.watch(&[RUN]);
     let told = msaa_told(&alert, KEY, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
@@ -1891,7 +1898,7 @@ fn a_process_with_a_reused_id_replaces_the_one_before_whose_wait_tells_its_exit(
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        notepad,
+        notepad.clone(),
     );
     let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
     assert_eq!(listening.did(), [process(later), event(told)]);
@@ -1901,7 +1908,7 @@ fn a_process_with_a_reused_id_replaces_the_one_before_whose_wait_tells_its_exit(
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        notepad,
+        notepad.clone(),
     );
     assert_eq!(listening.did(), []);
     // The old one's exit, told by its wait, is not the new one's.
@@ -1934,7 +1941,7 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        notepad,
+        notepad.clone(),
     );
     let told = msaa_told(
         &alert,
@@ -1949,7 +1956,7 @@ fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
         EventKind::Alert,
         (NOTEPAD, -4),
         Ok(Some(in_front(NOTEPAD))),
-        notepad,
+        notepad.clone(),
     );
     let told = msaa_told(&alert, later, (NOTEPAD, -4), Ok(Some(in_front(NOTEPAD))));
     assert_eq!(listening.did(), [process(later), event(told)]);

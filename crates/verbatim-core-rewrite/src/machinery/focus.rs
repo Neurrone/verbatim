@@ -14,7 +14,7 @@ mod record;
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
-use verbatim_model::class::by_class;
+use verbatim_model::class::by_classes;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::NoAnswer;
 #[cfg(any(test, feature = "sim"))]
@@ -192,7 +192,7 @@ fn native(tell: &Tell) -> bool {
     let Ok(Some(facts)) = &tell.window else {
         return false;
     };
-    let api = by_class(&facts.window.class, &facts.root.class).or_else(|| {
+    let api = by_classes(&facts.window.class, &facts.root.class).or_else(|| {
         let probe = tell.checked.as_ref()?.probe?;
         let probe = Some(probe).filter(|probe| probe.window == facts.window.handle)?;
         Some(probe.answer.backend())
@@ -224,7 +224,7 @@ fn standing_on(core: &Core, &window: &WindowHandle) -> Option<Backend> {
 /// the tell has no window.
 fn class_backend(window: &TellWindow) -> Option<Backend> {
     match window {
-        Ok(Some(facts)) => by_class(&facts.window.class, &facts.root.class),
+        Ok(Some(facts)) => by_classes(&facts.window.class, &facts.root.class),
         Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
     }
 }

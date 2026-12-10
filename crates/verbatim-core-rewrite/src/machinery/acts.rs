@@ -50,7 +50,8 @@ pub(crate) const fn of_work(work: &ShellWork) -> Option<Act> {
         ShellWork::ReadClipboard
         | ShellWork::ForegroundWindow
         | ShellWork::KeyState(_)
-        | ShellWork::Hung(_) => None,
+        | ShellWork::Hung(_)
+        | ShellWork::Acceptance(_) => None,
     }
 }
 

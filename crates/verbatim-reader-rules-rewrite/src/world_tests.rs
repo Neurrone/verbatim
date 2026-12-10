@@ -15,7 +15,7 @@ use verbatim_world::{Server, SimTime, World};
 use super::{Element, Object, WorldPlatform};
 use crate::platform::{
     Access, Ancestor, CallError, Condition, End, Field, Platform, RangeUnit, TextLength,
-    ThreadWindows, Value, Walk, WindowFacts,
+    ThreadWindows, Value, Walk, WindowFacts, Windows,
 };
 use crate::values::uia;
 
@@ -191,7 +191,6 @@ fn a_windows_facts_are_its_record_and_a_window_not_recorded_has_none() {
             thread: ThreadId::new(8124).expect("a thread"),
             visible: true,
             topmost: false,
-            hidden_frame: false,
         })
     );
     assert_eq!(platform.window(WindowHandle(99)), None);

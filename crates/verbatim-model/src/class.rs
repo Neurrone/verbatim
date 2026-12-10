@@ -3,6 +3,7 @@
 //! probe, written once from NVDA's lists (`docs/nvda/uia.md`, "The per-window UIA decision") for Core and both readers.
 
 use crate::Backend;
+use crate::peer::window::Class;
 
 /// NVDA's class map, each name with the name it is normalized to.
 pub const CLASS_MAP: &[(&str, &str)] = &[
@@ -135,14 +136,26 @@ pub fn normalize(class: &str) -> &str {
 /// none, and the window is probed.
 #[must_use]
 pub fn by_class(class: &str, root_class: &str) -> Option<Backend> {
-    let class = normalize(class);
-    if GOOD.contains(&class) {
+    by_classes(&Class::of(class), &Class::of(root_class))
+}
+
+/// [`by_class`] for classes parsed at the reader: an unnamed class is on
+/// no list and is no shell root.
+#[must_use]
+pub fn by_classes(class: &Class, root_class: &Class) -> Option<Backend> {
+    let class = class.name().map(normalize);
+    if class.is_some_and(|class| GOOD.contains(&class)) {
         return Some(Backend::Uia);
     }
-    if SHELL_ROOTS.contains(&root_class) && class != "Start" {
+    let shell_root = root_class
+        .name()
+        .is_some_and(|root| SHELL_ROOTS.contains(&root));
+    if shell_root && class != Some("Start") {
         return Some(Backend::Uia);
     }
-    BAD.contains(&class).then_some(Backend::Msaa)
+    class
+        .is_some_and(|class| BAD.contains(&class))
+        .then_some(Backend::Msaa)
 }
 
 #[cfg(test)]
