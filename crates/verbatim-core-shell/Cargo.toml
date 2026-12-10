@@ -27,7 +27,6 @@ verbatim-input-windows.workspace = true
 verbatim-model.workspace = true
 verbatim-process.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
-verbatim-reader-windows.workspace = true
 verbatim-speech.workspace = true
 verbatim-synth-capture.workspace = true
 verbatim-synth-hosted.workspace = true

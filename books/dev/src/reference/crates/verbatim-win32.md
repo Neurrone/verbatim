@@ -162,6 +162,7 @@ Public API:
   process is private to this crate and `window_owner` is crate-private,
   so no other crate can take a window's owning process for the one that
   serves it; a window's thread is `window::window_thread`.
+- `system_windows` — `SystemWindows`, the rewrite's reads of windows alone, `verbatim_reader_rules_rewrite::platform::Windows` made by Windows' own calls on window handles: a window's facts, its parent, root and root owner, the desktop, the foreground and the foreground thread's active and focus windows. The rewrite's platform delegates to it, and Core's shell reads a window's acceptance facts through it, so that Core's shell needs no reader's logic.
 - `window_facts` — the window facts a reader's tell carries for Core's
   acceptance, and a node's window, gathered with calls to Windows only:
   `WindowReads`, the reads (class, owner as an `Owner`, a console
