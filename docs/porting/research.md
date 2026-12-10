@@ -15,6 +15,7 @@ Start from the NVDA functions that produce the behaviour in its pinned source un
 - the focus, navigator, foreground or document state affected;
 - handler dispatch and overrides, and the downstream consumers;
 - speech, braille, sound or other output;
+- the value of every property and relation the output reads, from the NVDAObject class that serves the object and its overlay classes (`IAccessible._get_name`, `_get_parent`, `positionInfo`, `UIA`'s counterparts, a behaviour's `getDialogText`), never from the speech function or the API alone, because a speech port read only the speech functions and missed `_get_parent`'s simple-child rule and `_get_name`'s combo box rule (2026-12-10);
 - cancellation, supersession and stale events;
 - failure and timeout behaviour;
 - application-specific exceptions and the configuration that changes the path;
