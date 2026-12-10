@@ -99,7 +99,7 @@ pub(crate) enum Opener {
 }
 
 /// The rewrite's speech of Notepad's text editor until the text build says
-/// its caret line.
+/// its caret line, as it says a text box's name and role alone.
 const NOTEPAD_FOCUS: &str = "Text editor document";
 
 /// The line the caret starts on, as a reader says it.
@@ -162,7 +162,14 @@ fn open_one(
             let text = text_of(found, text)?.replace('\n', "\r\n");
             text_box::open(scenario, name, text_box::BOX_NAME, &text)?;
             // As Notepad's.
-            hear(scenario, first_line(&text))
+            match opener {
+                Opener::Nvda | Opener::Verbatim(ReaderChoice::OldApp) => {
+                    hear(scenario, first_line(&text))
+                }
+                Opener::Verbatim(ReaderChoice::Rewrite) => {
+                    hear(scenario, &format!("{} edit", text_box::BOX_NAME))
+                }
+            }
         }
         Fixture::WindowsTerminal => {
             let state = terminal::open_windows_terminal(scenario, name, &[])?;

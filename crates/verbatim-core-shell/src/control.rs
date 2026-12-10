@@ -243,21 +243,7 @@ fn line_reply(line: &ReportedLine) -> FocusLine {
 
 fn entry_reply(entry: &ReportedEntry) -> FocusEntry {
     let window = entry.window();
-    let served_by = match window.process {
-        verbatim_model::peer::ServedBy::Process(ProcessKey::Run(run)) => {
-            let Program { pid, created_ms } = Program::of(run);
-            ServedBy::Process { pid, created_ms }
-        }
-        verbatim_model::peer::ServedBy::Process(ProcessKey::Unopenable(pid)) => {
-            ServedBy::Unopenable(pid)
-        }
-        // The control protocol has no plain window, and it is a public
-        // contract, Dickson's to change: a plain window is reported as
-        // unreadable until it has one.
-        verbatim_model::peer::ServedBy::Unreadable | verbatim_model::peer::ServedBy::Plain => {
-            ServedBy::Unreadable
-        }
-    };
+    let served_by = served_by(window.process);
     FocusEntry {
         role: entry.role(),
         name: entry.name().map(str::to_owned),
@@ -272,6 +258,21 @@ fn entry_reply(entry: &ReportedEntry) -> FocusEntry {
     }
 }
 
+/// The program serving a window, as the control protocol reports it.
+fn served_by(process: verbatim_model::peer::ServedBy) -> ServedBy {
+    match process {
+        verbatim_model::peer::ServedBy::Process(ProcessKey::Run(run)) => {
+            let Program { pid, created_ms } = Program::of(run);
+            ServedBy::Process { pid, created_ms }
+        }
+        verbatim_model::peer::ServedBy::Process(ProcessKey::Unopenable(pid)) => {
+            ServedBy::Unopenable(pid)
+        }
+        verbatim_model::peer::ServedBy::Unreadable => ServedBy::Unreadable,
+        verbatim_model::peer::ServedBy::Plain => ServedBy::Plain,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use verbatim_control::plane::Forwarded;
@@ -279,7 +280,7 @@ mod tests {
     use verbatim_core_rewrite::Outstanding;
     use verbatim_model::Pid;
 
-    use super::{Control, outstanding_reply};
+    use super::{Control, outstanding_reply, served_by};
 
     /// The plane's failure is the one forwarded item that ends Core; each
     /// request keeps what it carries.
@@ -289,6 +290,21 @@ mod tests {
         assert_eq!(failed.expect_err("it ends Core").to_string(), "gone");
         let quit = Control::of(Forwarded::Quit).expect("a request");
         assert!(matches!(quit, Control::Quit), "{quit:?}");
+    }
+
+    /// A window no program serves is reported plain, one unread as
+    /// unreadable (Dickson, 2026-12-10).
+    #[test]
+    fn a_plain_window_is_reported_plain() {
+        use verbatim_model::peer::ServedBy as Core;
+        assert_eq!(served_by(Core::Plain), protocol::ServedBy::Plain);
+        assert_eq!(served_by(Core::Unreadable), protocol::ServedBy::Unreadable);
+        assert_eq!(
+            served_by(Core::Process(verbatim_model::peer::ProcessKey::Unopenable(
+                Pid(5)
+            ))),
+            protocol::ServedBy::Unopenable(Pid(5))
+        );
     }
 
     /// Every field of Core's outstanding work reaches its own field of the

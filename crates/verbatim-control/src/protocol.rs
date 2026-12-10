@@ -33,7 +33,8 @@ use verbatim_model::{
 /// [`Request::Quit`] by the connection's end, names an outpost's program by
 /// its run and gives its status and end typed by state, carries no reader
 /// id in a tree dump's nodes, reports Core's focus with its queue, its
-/// front's request and its held ids, and removes the handled-input frame.
+/// front's request and its held ids, a window no program serves reported
+/// [`ServedBy::Plain`], and removes the handled-input frame.
 pub const PROTOCOL_VERSION: u32 = 6;
 
 /// The pipe name clients connect to.
@@ -367,6 +368,9 @@ pub enum ServedBy {
     Unopenable(Pid),
     /// It cannot be read.
     Unreadable,
+    /// No program serves it: it is read as NVDA's plain `Window`, as the
+    /// desktop window and a ghost are (Dickson, 2026-12-10).
+    Plain,
 }
 
 /// A program's name.

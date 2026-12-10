@@ -114,13 +114,14 @@ Public API:
   ancestors nearest first, each a `FocusEntry` with its role and states,
   each `None` when unread, name, value, window, the program serving it,
   `ServedBy::Process { pid, created_ms }`, `Unopenable(pid)` for a
-  program Core could not open, or `Unreadable`, and its application's
+  program Core could not open, `Unreadable`, or `Plain` for a window no
+  program serves, read as NVDA's plain `Window` (Dickson, 2026-12-10), and its application's
   executable), the queue's entries front first with where each waits
   (`PendingEntry.waits`, an `Option<WaitsAt { file, line, column }>` in
   Verbatim's source, `None` for an entry not yet run), the front's
   request with its program and due time, and the ids Core holds of each
   reader (`held`, a `Vec<HeldIds { reader, ids }>`). These shapes are
-  Dickson's (2026-12-09): `ServedBy`'s three variants, the optional role
+  Dickson's (2026-12-09): `ServedBy`'s variants, the optional role
   and states of `FocusEntry` and `DumpedNode`, `WaitsAt`, `HeldIds` and
   `created_ms` counted from 1601. The old app
   keeps none of these facts, and answers with its own focus report in
