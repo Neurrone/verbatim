@@ -342,7 +342,7 @@ fn a_uia_focus_in_a_window_read_through_msaa_is_refused_by_the_verdict() {
     let mut cache = BackendCache::default();
     cache.record(&Probe {
         window: WindowHandle(5),
-        thread: 41,
+        thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
         answer: ProviderAnswer::NoProvider,
         began_us: 900,
     });

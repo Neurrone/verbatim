@@ -256,7 +256,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
 
     let probe = crate::request::Probe {
         window: WindowHandle(9),
-        thread: 2,
+        thread: crate::peer::ThreadId::new(2).unwrap(),
         answer: ProviderAnswer::NoProvider,
         began_us: 4,
     };

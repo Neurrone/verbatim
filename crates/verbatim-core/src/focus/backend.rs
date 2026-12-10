@@ -78,7 +78,7 @@ impl BackendCache {
     pub(crate) fn record(&mut self, probe: &Probe) {
         let key = WindowKey {
             handle: probe.window.0,
-            thread: probe.thread,
+            thread: probe.thread.get(),
         };
         let probed = Probed {
             backend: probe.answer.backend(),
@@ -98,9 +98,14 @@ impl BackendCache {
     /// reader): counted as a probe that timed out, begun when the request
     /// was sent.
     pub(crate) fn unanswered(&mut self, key: WindowKey, sent_us: u64) {
+        // The old pipeline's key holds a bare thread; one of 0 names no
+        // window a request was sent for, so has no verdict to count.
+        let Some(thread) = verbatim_model::peer::ThreadId::new(key.thread) else {
+            return;
+        };
         self.record(&Probe {
             window: WindowHandle(key.handle),
-            thread: key.thread,
+            thread,
             answer: ProviderAnswer::NoProvider,
             began_us: sent_us,
         });
@@ -173,7 +178,7 @@ mod tests {
     fn probe(provider: bool, began_us: u64) -> Probe {
         Probe {
             window: WindowHandle(KEY.handle),
-            thread: KEY.thread,
+            thread: verbatim_model::peer::ThreadId::new(KEY.thread).unwrap(),
             answer: if provider {
                 ProviderAnswer::Provider
             } else {

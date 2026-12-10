@@ -9,7 +9,7 @@ use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::batch::Malformed;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    IdRef, Identity, Payload, ProcessKey, PropertyReads, Tell, ThreadId, Token, Told,
+    IdRef, Identity, Payload, ProcessKey, PropertyReads, Tell, Token, Told,
 };
 use verbatim_model::request::MsaaIds;
 
@@ -137,23 +137,12 @@ impl<O> Event<O> {
 
 impl Event {
     /// Why `tell` is a broken message, refused as it arrives: its payload
-    /// is not the one its kind brings ([`Event::agrees`]), or its found
-    /// window names thread 0. A reader reads the thread with the window
-    /// (`ThreadId`), so a 0 is a reader's defect, not a window it did not
-    /// find; the tell's facts, shared with the old crates, hold it as a
-    /// bare number.
+    /// is not the one its kind brings ([`Event::agrees`]).
     pub(crate) fn well_formed(tell: &Tell) -> Result<(), Malformed> {
         if !Self::agrees(tell) || !Self::names_its_api(tell) {
             return Err(Malformed::Kind);
         }
-        match &tell.window {
-            Ok(Some(facts)) if ThreadId::new(facts.window.thread).is_none() => {
-                Err(Malformed::Window)
-            }
-            Ok(Some(_) | None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
-                Ok(())
-            }
-        }
+        Ok(())
     }
 
     /// Whether a focus `tell` names an object of its own API, whatever

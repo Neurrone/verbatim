@@ -167,7 +167,7 @@ fn uia_bar(percent: &str, relation: Relation, (process, provider): (Pid, bool)) 
         checked: Some(Checked {
             probe: Some(Probe {
                 window: WindowHandle(5),
-                thread: 41,
+                thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
                 answer: if provider {
                     verbatim_model::request::ProviderAnswer::Provider
                 } else {

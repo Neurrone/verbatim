@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::failure::NoAnswer;
+use super::program::ThreadId;
 use crate::tell::Relation;
 use crate::{Pid, WindowHandle};
 
@@ -46,7 +47,7 @@ pub struct Facet {
     /// host.
     pub process: ServingProcess,
     /// The thread that owns it.
-    pub thread: u32,
+    pub thread: ThreadId,
 }
 
 /// The process that serves a window that is there, as Windows' reads

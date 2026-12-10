@@ -227,7 +227,7 @@ pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
         handle: WindowHandle(handle),
         class: Class::of(class),
         process: ServingProcess::Process(Pid(40)),
-        thread: 41,
+        thread: thread(41),
     };
     let handle = WindowHandle(handle);
     let facts = WindowFacts {

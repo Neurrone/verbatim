@@ -350,7 +350,7 @@ mod tests {
             checked: Some(Checked {
                 probe: Some(Probe {
                     window: WindowHandle(5),
-                    thread: 41,
+                    thread: crate::peer::ThreadId::new(41).unwrap(),
                     answer: ProviderAnswer::Provider,
                     began_us: 900,
                 }),

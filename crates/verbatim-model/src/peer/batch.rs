@@ -1118,9 +1118,6 @@ pub enum Malformed {
     /// A walk down the tree names a parent that is not an earlier node
     /// under the same start, or its starts go back.
     Tree,
-    /// A tell's found window names no thread, which a reader reads with
-    /// the window (Claude, 2026-12-08).
-    Window,
 }
 
 impl std::fmt::Display for Malformed {
@@ -1132,7 +1129,6 @@ impl std::fmt::Display for Malformed {
             Self::Kind => "an answer is not of its request's kind",
             Self::Properties => "an answer's properties are not its step's",
             Self::Tree => "a walk down the tree names a parent out of its place",
-            Self::Window => "a tell's found window names no thread",
         })
     }
 }

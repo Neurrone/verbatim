@@ -200,7 +200,7 @@ fn a_focus_is_read_with_its_ancestors() {
                         Ok(Some(Text(\"fruit - Notepad\"))) }, PropertyRead { id: Role, value: \
                         Ok(Some(Role(Window))) }])";
     assert_eq!(shown(notepad), notepad_read);
-    let probe = "[Probe { window: WindowHandle(30), thread: 8124, answer: Provider, began_us: 0 }]";
+    let probe = "[Probe { window: WindowHandle(30), thread: ThreadId(8124), answer: Provider, began_us: 0 }]";
     assert_eq!(above.end, WalkEnd::Top);
     assert_eq!(format!("{:?}", above.probes), probe);
 }
@@ -912,7 +912,7 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
     };
     let (probed, decided) = (walked(&probed), walked(&decided));
     let probe =
-        "[Probe { window: WindowHandle(50), thread: 8124, answer: NoProvider, began_us: 0 }]";
+        "[Probe { window: WindowHandle(50), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }]";
     assert_eq!(format!("{:?}", probed.probes), probe);
     assert_eq!(decided.probes, []);
     for walked in [probed, decided] {

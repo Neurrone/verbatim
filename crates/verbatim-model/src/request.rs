@@ -118,7 +118,7 @@ pub struct Probe {
     /// The window.
     pub window: WindowHandle,
     /// The thread that owns it, which keys the verdict with the window.
-    pub thread: u32,
+    pub thread: crate::peer::ThreadId,
     /// What the window answered.
     pub answer: ProviderAnswer,
     /// When the probe began, in microseconds on the run's shared clock.

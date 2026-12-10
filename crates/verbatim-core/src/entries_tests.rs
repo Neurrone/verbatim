@@ -88,7 +88,7 @@ pub(crate) fn uia_tell(runtime: i32, kept: Vec<(ElementToken, Read<bool>)>) -> E
             // The check thread's probe found a provider.
             probe: Some(Probe {
                 window: WindowHandle(5),
-                thread: 41,
+                thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
                 answer: ProviderAnswer::Provider,
                 began_us: 900,
             }),

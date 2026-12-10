@@ -256,7 +256,7 @@ fn window(class: &str) -> Box<WindowFacts> {
         handle: WindowHandle(9),
         class: Class::of(class),
         process: verbatim_model::peer::window::ServingProcess::Process(Pid(40)),
-        thread: 41,
+        thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
     };
     facts
 }

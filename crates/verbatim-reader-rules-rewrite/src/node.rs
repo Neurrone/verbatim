@@ -479,7 +479,7 @@ pub fn probe<P: Platform>(platform: &mut P, window: WindowHandle) -> Call<Probe>
     };
     Ok(Probe {
         window,
-        thread: platform.window(window).ok_or(CallError::Gone)?.thread.get(),
+        thread: platform.window(window).ok_or(CallError::Gone)?.thread,
         answer,
         began_us,
     })

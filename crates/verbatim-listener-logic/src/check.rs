@@ -262,8 +262,9 @@ pub trait CheckCalls {
     /// The classes of `window`.
     fn classes(&mut self, window: isize) -> WindowClasses;
     /// The raw probe of `window`, made now: whether a provider answered,
-    /// with the window's thread and when the probe began.
-    fn probe(&mut self, window: isize) -> Probe;
+    /// with the window's thread and when the probe began; `None` for a
+    /// window gone, whose thread Windows no longer names.
+    fn probe(&mut self, window: isize) -> Option<Probe>;
     /// The acceptance facts of `window`, read now and kept by the caller
     /// for the tell.
     fn acceptance(&mut self, window: isize);
@@ -341,25 +342,26 @@ pub fn check(
     if class_verdict(&classes) == ClassVerdict::Unknown {
         // The tell carries the probe that stands, kept or made now: Core
         // takes the newest by its start, so a probe told twice is one.
-        found.checked.probe = Some(if let Some(standing) = record.standing(window, now_us) {
-            standing
+        found.checked.probe = if let Some(standing) = record.standing(window, now_us) {
+            Some(standing)
         } else {
             calls.calling(Call::Probe(window));
-            let raw = calls.probe(window);
-            // A provider NVDA does not use is none.
-            let answer = match raw.answer {
-                ProviderAnswer::Provider if !listener_provider(&classes, true) => {
-                    ProviderAnswer::NoProvider
-                }
-                answer @ (ProviderAnswer::Provider
-                | ProviderAnswer::NoProvider
-                | ProviderAnswer::TimedOut
-                | ProviderAnswer::Failed) => answer,
-            };
-            let probe = Probe { answer, ..raw };
-            record.record(window, probe);
-            probe
-        });
+            calls.probe(window).map(|raw| {
+                // A provider NVDA does not use is none.
+                let answer = match raw.answer {
+                    ProviderAnswer::Provider if !listener_provider(&classes, true) => {
+                        ProviderAnswer::NoProvider
+                    }
+                    answer @ (ProviderAnswer::Provider
+                    | ProviderAnswer::NoProvider
+                    | ProviderAnswer::TimedOut
+                    | ProviderAnswer::Failed) => answer,
+                };
+                let probe = Probe { answer, ..raw };
+                record.record(window, probe);
+                probe
+            })
+        };
     }
     // Whatever the verdict found, the check goes on: Core judges the
     // native-element test. The automation-event handler judges acceptance
@@ -442,18 +444,18 @@ mod tests {
                 | Answer::Parent(_)) => panic!("the classes answered {answer:?}"),
             }
         }
-        fn probe(&mut self, window: isize) -> Probe {
+        fn probe(&mut self, window: isize) -> Option<Probe> {
             match self.answer(Call::Probe(window)) {
-                Answer::Provider(provider) => Probe {
+                Answer::Provider(provider) => Some(Probe {
                     window: WindowHandle::from(window),
-                    thread: 7,
+                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
                     answer: if provider {
                         ProviderAnswer::Provider
                     } else {
                         ProviderAnswer::NoProvider
                     },
                     began_us: self.now_us,
-                },
+                }),
                 answer @ (Answer::Nearest(_)
                 | Answer::Class(_)
                 | Answer::Focus(_)
@@ -583,7 +585,7 @@ mod tests {
             Checked {
                 probe: Some(Probe {
                     window: WindowHandle(5),
-                    thread: 7,
+                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
                     answer: ProviderAnswer::Provider,
                     began_us: 1_000,
                 }),
@@ -762,7 +764,7 @@ mod tests {
             Checked {
                 probe: Some(Probe {
                     window: WindowHandle(5),
-                    thread: 7,
+                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
                     answer: ProviderAnswer::NoProvider,
                     began_us: 1_000,
                 }),
@@ -787,7 +789,7 @@ mod tests {
             Checked {
                 probe: Some(Probe {
                     window: WindowHandle(5),
-                    thread: 7,
+                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
                     answer: ProviderAnswer::NoProvider,
                     began_us: 1_000,
                 }),
@@ -805,7 +807,7 @@ mod tests {
         let mut record = ProbeRecord::default();
         let recorded = Probe {
             window: WindowHandle(5),
-            thread: 7,
+            thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
             answer: ProviderAnswer::Provider,
             began_us: 1_000,
         };
@@ -872,7 +874,7 @@ mod tests {
                 checked.probe,
                 Some(Probe {
                     window: WindowHandle(5),
-                    thread: 7,
+                    thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
                     answer: if counted {
                         ProviderAnswer::Provider
                     } else {

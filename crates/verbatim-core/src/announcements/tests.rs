@@ -403,7 +403,7 @@ fn probed(mut tell: Event, provider: bool, began_us: u64) -> Event {
     let checked = tell.checked.as_mut().expect("a UI Automation tell's check");
     checked.probe = Some(verbatim_model::request::Probe {
         window: WindowHandle(5),
-        thread: 41,
+        thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
         answer: if provider {
             verbatim_model::request::ProviderAnswer::Provider
         } else {

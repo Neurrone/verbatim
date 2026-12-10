@@ -2137,7 +2137,7 @@ mod tests {
         let checked = first.checked.as_ref().expect("checked");
         let probe = checked.probe.expect("the desktop window probed");
         assert_eq!(
-            (probe.window, probe.thread, probe.answer),
+            (probe.window, probe.thread.get(), probe.answer),
             (
                 desktop,
                 desktop_thread,

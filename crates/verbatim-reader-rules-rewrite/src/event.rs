@@ -660,7 +660,7 @@ fn facet<P: Windows>(platform: &mut P, handle: WindowHandle) -> Option<Facet> {
         handle,
         class: Class::of(facts.class),
         process: facts.process,
-        thread: facts.thread.get(),
+        thread: facts.thread,
     })
 }
 

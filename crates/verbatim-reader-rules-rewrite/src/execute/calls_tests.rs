@@ -366,7 +366,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
                    event: Some(MsaaIds { window: WindowHandle(33), object: -4, child: 0 }), \
                    held_child: 0 }))) }";
     let probe = "PropertyRead { id: UiaProvider, value: Ok(Some(Probe(Probe { \
-                 window: WindowHandle(33), thread: 8124, answer: NoProvider, began_us: 0 }))) }";
+                 window: WindowHandle(33), thread: ThreadId(8124), answer: NoProvider, began_us: 0 }))) }";
     let unfetched_values = format!(
         "PropertyReads([{probe}, PropertyRead {{ id: RuntimeId, value: Ok(None) }}, {address}])"
     );

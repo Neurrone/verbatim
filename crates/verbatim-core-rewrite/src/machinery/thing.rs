@@ -4,7 +4,7 @@
 use verbatim_model::peer::NoAnswer;
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
-use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy, ThreadId};
+use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
 
 use super::event::{Event, EventElement, EventObject};
 
@@ -171,7 +171,7 @@ fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
             // A tell's window facts name no program; this window only
             // routes a request, by its serving process.
             program: ProgramOf::NotRead,
-            thread: ThreadId::new(facts.window.thread)?,
+            thread: facts.window.thread,
         }),
         Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
     }

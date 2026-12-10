@@ -1624,7 +1624,7 @@ fn element(number: u64, window: u64) -> Told {
 fn probe(window: u64, answer: ProviderAnswer, began_us: u64) -> Probe {
     Probe {
         window: WindowHandle(window),
-        thread: 41,
+        thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
         answer,
         began_us,
     }

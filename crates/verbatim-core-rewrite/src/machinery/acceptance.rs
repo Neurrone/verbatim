@@ -366,7 +366,7 @@ mod tests {
             handle: WindowHandle(handle),
             class: Class::of(class),
             process: ServingProcess::Process(PROCESS),
-            thread: 41,
+            thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
         }
     }
 

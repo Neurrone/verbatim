@@ -118,7 +118,7 @@ mod over_the_world {
             handle: WindowHandle(handle),
             class: Class::of(class),
             process: verbatim_model::peer::window::ServingProcess::Process(Pid(pid)),
-            thread,
+            thread: verbatim_model::peer::ThreadId::new(thread).unwrap(),
         }
     }
 

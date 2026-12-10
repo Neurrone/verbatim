@@ -219,7 +219,7 @@ struct Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Owner {
     /// The owner thread of its window, this one.
-    Thread(u32),
+    Thread(verbatim_model::peer::ThreadId),
     /// Its window was not read, so its thread is not known.
     Unread,
 }

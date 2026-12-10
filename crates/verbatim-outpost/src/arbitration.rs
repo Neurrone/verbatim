@@ -67,7 +67,7 @@ pub(crate) struct Probed {
     /// The thread that owned the window as the probe began, which keys
     /// the verdict with the window in Core; `None` when the window was
     /// already gone.
-    pub(crate) thread: Option<u32>,
+    pub(crate) thread: Option<verbatim_model::peer::ThreadId>,
 }
 
 /// What one request's probes found, by window: kept for that request
@@ -250,8 +250,7 @@ fn decide(
             (Lists::First, None) | (Lists::Skipped, _) => Arc::clone(&arbitrator.probe),
         }
     };
-    let thread =
-        Some(verbatim_win32::window::old::window_thread(hwnd)).filter(|&thread| thread != 0);
+    let thread = verbatim_win32::window::window_thread(hwnd);
     let started = Instant::now();
     let probed = probe(hwnd);
     tracing::debug!(
@@ -389,7 +388,7 @@ mod tests {
             Some(Probed {
                 verdict: Verdict::NotUia,
                 began_us: 1_000,
-                thread: Some(verbatim_win32::window::old::window_thread(desktop)),
+                thread: verbatim_win32::window::window_thread(desktop),
             })
         );
         assert!(
@@ -432,7 +431,7 @@ mod tests {
             request.told(),
             [verbatim_model::request::Probe {
                 window: verbatim_model::WindowHandle(u64::from_ne_bytes(desktop.to_ne_bytes())),
-                thread: verbatim_win32::window::old::window_thread(desktop),
+                thread: verbatim_win32::window::window_thread(desktop).unwrap(),
                 answer: ProviderAnswer::NoProvider,
                 began_us: 1_000,
             }]

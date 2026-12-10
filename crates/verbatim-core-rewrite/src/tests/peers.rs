@@ -969,27 +969,6 @@ fn a_starting_listeners_process_is_taken_and_counted() {
     assert_eq!(held.handled, verbatim_model::peer::Handled::Through(second));
 }
 
-/// A found window names the thread that owns it, which a reader reads with
-/// the window: a tell whose found window names thread 0 is a broken
-/// message, refused as it arrives, not a tell with no window.
-#[test]
-fn an_event_whose_found_window_names_no_thread_is_refused() {
-    let mut rig = Rig::listening_with(&[APP]);
-    super::first(&mut rig);
-    assert_eq!(rig.decided(), [""; 0]);
-    let listener = rig.generation(Peer::Listener);
-    let mut threadless = fixtures::tell(EventKind::UiaFocus, 9);
-    let Ok(Some(facts)) = &mut threadless.window else {
-        unreachable!("a UI Automation focus's fixture names its window");
-    };
-    facts.window.thread = 0;
-    rig.heard(threadless).nothing();
-    assert_eq!(
-        rig.decided(),
-        super::lines(&[Decision::Malformed(listener, Some(Malformed::Window))])
-    );
-}
-
 /// An event whose payload is not the one its kind brings is a broken
 /// message, refused as it arrives, whichever follow carries it.
 #[test]

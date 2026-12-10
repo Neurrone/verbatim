@@ -750,10 +750,10 @@ impl<R: WindowReads> CheckCalls for SenderCalls<'_, R> {
         verbatim_win32::window::window_classes(window)
     }
 
-    fn probe(&mut self, window: isize) -> Probe {
+    fn probe(&mut self, window: isize) -> Option<Probe> {
         let began_us = (self.now)();
-        let thread = verbatim_win32::window::old::window_thread(window);
-        Probe {
+        let thread = verbatim_win32::window::window_thread(window)?;
+        Some(Probe {
             window: WindowHandle::from(window),
             thread,
             // A window gone, or a probe the gate refused, counts as one with
@@ -765,7 +765,7 @@ impl<R: WindowReads> CheckCalls for SenderCalls<'_, R> {
                 }
             },
             began_us,
-        }
+        })
     }
 
     fn acceptance(&mut self, window: isize) {

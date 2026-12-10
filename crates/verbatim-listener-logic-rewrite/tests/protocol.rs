@@ -530,7 +530,7 @@ fn facts(
         handle,
         class: Class::of("Window"),
         process: verbatim_model::peer::window::ServingProcess::Process(process),
-        thread: 8124,
+        thread: verbatim_model::peer::ThreadId::new(8124).unwrap(),
     };
     let [to_front, owner_to_front, to_active] = stands;
     Box::new(WindowFacts {
@@ -592,7 +592,7 @@ fn node_window(handle: WindowHandle) -> NodeWindow {
 const fn probe(window: WindowHandle, began_us: u64) -> Probe {
     Probe {
         window,
-        thread: 8124,
+        thread: verbatim_model::peer::ThreadId::new(8124).unwrap(),
         answer: ProviderAnswer::Provider,
         began_us,
     }

@@ -199,7 +199,7 @@ fn a_batchs_answers_round_trip_through_the_raw_section() {
             outcome: Outcome::Result(Reply::Steps(vec![visible("screen")])),
             probes: vec![Probe {
                 window: WindowHandle(0x10),
-                thread: 7,
+                thread: verbatim_model::peer::ThreadId::new(7).unwrap(),
                 answer: ProviderAnswer::Provider,
                 began_us: 8,
             }],

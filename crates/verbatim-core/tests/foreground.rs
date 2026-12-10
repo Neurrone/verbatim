@@ -262,7 +262,7 @@ fn focus_tell(app: App, win: Win, via: Via, number: u64, at_us: u64) -> Event {
             Some(Checked {
                 probe: Some(verbatim_model::request::Probe {
                     window: WindowHandle(win.top + 1),
-                    thread: 41,
+                    thread: verbatim_model::peer::ThreadId::new(41).unwrap(),
                     answer: ProviderAnswer::Provider,
                     began_us: at_us,
                 }),
