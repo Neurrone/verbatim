@@ -258,8 +258,14 @@ async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, G
             moved: false,
         });
     };
-    // A comparison the provider refused is of two texts, so a move.
-    let moved = |order: Result<_, StepFailed>| !matches!(order, Ok(Order::Same));
+    // A bookmark that differs is a move (127 to 137): a comparison the
+    // provider refused is of two texts, so the bookmarks differ; one that
+    // could not be read, gone or failed, is NVDA's bookmark that raised, no
+    // move.
+    let moved = |order: Result<Order, StepFailed>| match order {
+        Ok(Order::Before | Order::After) | Err(StepFailed::Refused(_)) => true,
+        Ok(Order::Same) | Err(StepFailed::NotThere | StepFailed::Failed(_)) => false,
+    };
     let caret_moved = moved(got.get(first));
     let selection_moved = caret_moved || moved(got.get(last));
     let compared = match got.get(line) {

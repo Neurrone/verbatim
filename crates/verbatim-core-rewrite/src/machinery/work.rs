@@ -71,6 +71,9 @@ pub enum FocusWindowRead {
     },
     /// The window found went before its facts were read.
     Gone,
+    /// Windows named no process for the window found, so no reader can be
+    /// asked about it.
+    Unserved(WindowHandle),
 }
 
 /// A window's acceptance facts as Core's shell read them: its facts, with

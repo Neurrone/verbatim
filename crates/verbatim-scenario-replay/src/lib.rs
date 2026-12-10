@@ -818,12 +818,15 @@ impl Replay {
         let Some(facts) = acceptance(&mut platform, window) else {
             return FocusWindowRead::Gone;
         };
-        let program = facts.window.process.and_then(|pid| platform.program(pid));
-        match program {
+        let Some(pid) = facts.window.process else {
+            return FocusWindowRead::Unserved(window);
+        };
+        match platform.program(pid) {
             Some(program) => FocusWindowRead::Program {
                 facts,
                 program: program.key,
             },
+            // Its process ended since the window was read.
             None => FocusWindowRead::Gone,
         }
     }

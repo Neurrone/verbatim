@@ -47,6 +47,16 @@ pub(super) fn finds_none(rig: &mut Rig) {
     assert_eq!(rig.decided(), ["no object Gone"]);
 }
 
+/// A window Windows names no process for gives no object, logged as
+/// such, not as a window gone.
+#[test]
+fn a_window_no_process_serves_gives_no_object() {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    answered(&mut rig, FocusWindowRead::Unserved(WindowHandle(9))).nothing();
+    assert_eq!(rig.decided(), ["no object Unserved"]);
+}
+
 /// The application's window 9, of class `class`, served by the
 /// application's run.
 fn program(class: &str) -> FocusWindowRead {

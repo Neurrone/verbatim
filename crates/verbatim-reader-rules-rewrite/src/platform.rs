@@ -221,7 +221,7 @@ pub enum RangeUnit {
 /// What Windows says of a window, with no call into its application.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowFacts {
-    /// Its class.
+    /// Its class's name, empty when Windows gives none.
     pub class: String,
     /// The process that serves it, a console window's being its console
     /// host; `None` when it cannot be read.

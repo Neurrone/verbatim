@@ -24,9 +24,11 @@ impl Windows for SystemWindows {
             return None;
         }
         let reads = ReadOnce::new(&SystemReads);
-        // A window whose class Windows does not give is none, as is one
-        // with no owner thread.
-        let class = crate::window::class_name(handle)?;
+        // A window whose class Windows does not give has an unnamed class,
+        // the empty name `Class::of` reads as `Class::Unnamed`, as NVDA's
+        // `getClassName` gives an empty name; one with no owner thread is
+        // none.
+        let class = crate::window::class_name(handle).unwrap_or_default();
         let node = node_window(&reads, handle);
         let thread = ThreadId::new(node.thread)?;
         let program = match node.program {

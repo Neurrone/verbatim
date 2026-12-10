@@ -6,8 +6,9 @@ use std::time::Duration;
 use verbatim_model::TextUnit;
 use verbatim_model::event_kind::EventKind;
 
-use verbatim_model::peer::batch::{Done, Missing, Order, Results, StepOutcome};
-use verbatim_model::peer::{AppFailure, NoAnswer, Outcome, Tell, fixtures};
+use verbatim_model::peer::batch::{Done, Missing, Order, Results, StepOutcome, StepRefusal};
+
+use verbatim_model::peer::{AppFailure, Failure, NoAnswer, Outcome, Tell, fixtures};
 use verbatim_model::request::ProviderAnswer;
 
 use super::settings::{caret, line};
@@ -99,6 +100,33 @@ fn each_kind_of_evidence_ends_the_wait() {
         let name = format!("{answer:?}");
         let then: &[&str] = if ends { &["ask 40 ReadText"] } else { &[PASS] };
         assert_eq!(rig.answer(APP, answer), then, "{name}");
+    }
+}
+
+/// A comparison that failed is no move, as NVDA's bookmark that raised
+/// (`editableText.py` 127 to 137); one the provider refused, of two texts,
+/// is.
+#[test]
+fn a_failed_comparison_is_no_move_and_a_refused_one_is() {
+    let compared = |outcome| {
+        super::answered(vec![
+            caret(),
+            outcome,
+            StepOutcome::Done(Done::ComparePoints(Order::Same)),
+            line("alpha"),
+        ])
+    };
+    for (outcome, ends) in [
+        (
+            StepOutcome::Failed(Failure::Call(AppFailure::TimedOut)),
+            false,
+        ),
+        (StepOutcome::Refused(StepRefusal::OutsideText), true),
+    ] {
+        let mut rig = waiting();
+        let name = format!("{outcome:?}");
+        let then: &[&str] = if ends { &["ask 40 ReadText"] } else { &[PASS] };
+        assert_eq!(rig.answer(APP, compared(outcome)), then, "{name}");
     }
 }
 

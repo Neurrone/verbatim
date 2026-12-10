@@ -112,7 +112,7 @@ impl Windows for System {
             return FocusWindowRead::Gone;
         };
         let Some(pid) = facts.window.process else {
-            return FocusWindowRead::Gone;
+            return FocusWindowRead::Unserved(of(focus));
         };
         let program = match verbatim_win32::process::read_process(pid.0) {
             ProcessRead::Running { created, .. } => ProcessKey::Run(ProcessRun { pid, created }),

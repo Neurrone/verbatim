@@ -339,6 +339,8 @@ pub enum NoObject {
     Hung,
     /// The window went before Core's shell read it.
     Gone,
+    /// Windows named no process for the window, so no reader serves it.
+    Unserved,
     /// Core's shell's read of the window failed.
     Failed(crate::machinery::failure::WorkFailed),
     /// The program's read had no answer, so.

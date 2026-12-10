@@ -192,27 +192,39 @@ pub(crate) struct Heard {
 struct Counter(u64);
 
 /// What the limiter keys an event by: its kind, window, object, child and
-/// thread (`orderedWinEventLimiter.py` 63 to 79).
+/// thread (`orderedWinEventLimiter.py` 63 to 79). The thread is its
+/// window's owner as the listener read it, `Unread` when the window was
+/// not read; NVDA's is the event's own `idEventThread`, which a tell does
+/// not carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
     event: EventKind,
     window: u64,
     object: i32,
     child: i32,
-    thread: u32,
+    thread: Owner,
+}
+
+/// The thread an event is counted under at a flush.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Owner {
+    /// The owner thread of its window, this one.
+    Thread(u32),
+    /// Its window was not read, so its thread is not known.
+    Unread,
 }
 
 impl Key {
     fn of(event: EventKind, heard: &Heard) -> Self {
         let ids = heard.ids;
         let thread = match &heard.tell.window {
-            Ok(Some(facts)) => facts.window.thread,
+            Ok(Some(facts)) => Owner::Thread(facts.window.thread),
             Ok(None)
             | Err(
                 verbatim_model::peer::NoAnswer::Gone
                 | verbatim_model::peer::NoAnswer::Failed(_)
                 | verbatim_model::peer::NoAnswer::Defect,
-            ) => 0,
+            ) => Owner::Unread,
         };
         Self {
             event,
@@ -327,7 +339,7 @@ impl Limiter {
         let mut capped = Vec::new();
         let mut generic: Vec<_> = self.generic.into_iter().collect();
         generic.sort_by(|(_, (one, _)), (_, (other, _))| other.cmp(one));
-        let mut per_thread = BTreeMap::<u32, usize>::new();
+        let mut per_thread = BTreeMap::<Owner, usize>::new();
         for (key, entry) in generic {
             let count = per_thread.entry(key.thread).or_default();
             let before = *count;
