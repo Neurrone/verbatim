@@ -980,7 +980,7 @@ impl<P: Platform> Segment<'_, P> {
         }
         down.visited = down.visited.saturating_add(1);
         let mut wanted = down.set.to_vec();
-        for matcher in walk.matcher.iter().chain(&walk.prune) {
+        for matcher in walk.matcher.iter().chain(&walk.prune).chain(&walk.descend) {
             wanted.extend(matcher.properties());
         }
         let cache = cache_for(&wanted);
@@ -1016,7 +1016,11 @@ impl<P: Platform> Segment<'_, P> {
             });
             under.parent = Some(place);
         }
-        if at.depth < walk.depth {
+        let descends = match (&walk.descend, at.depth) {
+            (None, _) | (Some(_), 0) => true,
+            (Some(descend), _) => matches(descend, &values)?,
+        };
+        if at.depth < walk.depth && descends {
             for child in self.children(platform, &node, walk.view, &cache)? {
                 self.descend(platform, down, child, under, found)?;
             }

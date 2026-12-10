@@ -273,6 +273,7 @@ impl Shared {
                 view: View::Raw,
                 matcher: None,
                 prune: None,
+                descend: None,
                 include_subject: true,
                 limit: MAX_NODES,
                 nodes: MAX_NODES,

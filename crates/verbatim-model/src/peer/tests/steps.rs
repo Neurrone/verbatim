@@ -73,6 +73,7 @@ const fn walk(depth: u32, limit: u32, nodes: u32) -> Walk {
         view: View::Control,
         matcher: None,
         prune: None,
+        descend: None,
         include_subject: false,
         limit,
         nodes,

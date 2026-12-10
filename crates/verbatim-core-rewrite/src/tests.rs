@@ -484,7 +484,8 @@ impl Rig {
                     | Decision::Capped
                     | Decision::Repeat
                     | Decision::Skipped
-                    | Decision::Faked => self.decisions.push(decision),
+                    | Decision::Faked
+                    | Decision::NoDialogText(_) => self.decisions.push(decision),
                     Decision::NoForeground(why) => self.no_foreground.push(why),
                 }
                 return None;
@@ -1271,6 +1272,7 @@ fn decision(decision: &Decision) -> String {
         Decision::Repeat => "repeat".to_owned(),
         Decision::Skipped => "skipped".to_owned(),
         Decision::Faked => "faked".to_owned(),
+        Decision::NoDialogText(why) => format!("no dialog text {why:?}"),
         Decision::Entry { .. }
         | Decision::Runs { .. }
         | Decision::Unmade { .. }

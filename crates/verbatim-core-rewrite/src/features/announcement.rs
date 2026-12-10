@@ -4,6 +4,7 @@
 //! handlers are in [`default`].
 
 pub mod default;
+pub mod dialog;
 mod presentation;
 mod speech;
 
@@ -213,7 +214,6 @@ impl Presented {
     }
 
     /// Overrides its value.
-    #[cfg(test)]
     pub(crate) fn set_value(&mut self, value: Option<String>) {
         self.value = value;
     }

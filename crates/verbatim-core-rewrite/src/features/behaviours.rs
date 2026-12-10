@@ -27,17 +27,27 @@ pub enum Is {
     /// The desktop window, NVDA's `Desktop` (`NVDAObjects/window/__init__.py`
     /// 409 to 413).
     Desktop,
+    /// A dialog, NVDA's `Dialog` (`NVDAObjects/behaviors.py` 89 to 202):
+    /// its description is its text when it has none of its own, read as the
+    /// commit enters it (`features::announcement::dialog`), and it has no
+    /// value.
+    Dialog,
 }
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 3] = [Self::EditableText, Self::TreeViewItem, Self::Desktop];
+    pub const ALL: [Self; 4] = [
+        Self::EditableText,
+        Self::TreeViewItem,
+        Self::Desktop,
+        Self::Dialog,
+    ];
 
     /// The behaviours this one brings, as an NVDA class brings its bases.
     #[must_use]
     pub const fn needs(self) -> &'static [Self] {
         match self {
-            Self::EditableText | Self::TreeViewItem | Self::Desktop => &[],
+            Self::EditableText | Self::TreeViewItem | Self::Desktop | Self::Dialog => &[],
         }
     }
 
@@ -47,6 +57,7 @@ impl Is {
             Self::EditableText => 1,
             Self::TreeViewItem => 1 << 1,
             Self::Desktop => 1 << 2,
+            Self::Dialog => 1 << 3,
         }
     }
 }
@@ -123,7 +134,7 @@ impl Composed {
     pub const fn has(&self, is: Is) -> bool {
         match is {
             Is::EditableText => self.edit.is_some(),
-            Is::TreeViewItem | Is::Desktop => self.plain.has(is),
+            Is::TreeViewItem | Is::Desktop | Is::Dialog => self.plain.has(is),
         }
     }
 
@@ -233,7 +244,7 @@ pub fn choose(read: &ClassRead) -> Behaviours {
     // TODO(port): every predicate before editable text: placeholder menu
     // items, WPF rows, Excel, Word, toasts, tool tips, Edge, Chromium, PDFs,
     // DevExpress, progress bars, Control Panel links, column headers, menu
-    // items, combo boxes, list items, dialogs, search fields, suggestions,
+    // items, combo boxes, list items, search fields, suggestions,
     // Visual Studio, consoles, terminals and list views.
     // 1481 to 1491: a text pattern, and text that is navigable or can be
     // selected. Only UI Automation answers whether a control has a text
@@ -257,6 +268,9 @@ pub fn choose(read: &ClassRead) -> Behaviours {
         && matches!(read.role, Some(Role::TreeItem | Role::MenuItem))
     {
         chosen.add(Is::TreeViewItem);
+    }
+    if is_dialog(read, window_class) {
+        chosen.add(Is::Dialog);
     }
     // The window's, `window/__init__.py` 123 to 151, which MSAA reaches only
     // for its window's client object (`IAccessible/__init__.py` 761 to 771):
@@ -287,6 +301,21 @@ pub fn choose(read: &ClassRead) -> Behaviours {
         chosen.add(Is::EditableText);
     }
     chosen
+}
+
+/// Whether NVDA makes the control a `Dialog`: by its role, a dialog, an
+/// alert or a property page (`_staticMap`, `IAccessible/__init__.py` 2847
+/// to 2849), which for UI Automation is the dialog role its reader gives an
+/// element whose `IsDialog` holds or a window of a dialog class
+/// (`UIA/__init__.py` 1407 to 1417), and an MSAA client object of an
+/// `MsiDialogCloseClass` window (2884).
+// TODO(port): `NUIDialog`'s client (2914), Office's, which is a dialog with
+// the dialog role.
+fn is_dialog(read: &ClassRead, window_class: Option<&str>) -> bool {
+    matches!(
+        read.role,
+        Some(Role::Dialog | Role::Alert | Role::PropertyPage)
+    ) || (is_client(read.msaa) && window_class == Some("MsiDialogCloseClass"))
 }
 
 /// Whether the MSAA object at `msaa` is its window's client object, as
@@ -402,7 +431,12 @@ pub type Override = fn(&mut Presented);
 /// that has the behaviour, so a later entry wins: the more specific class is
 /// written lower, as it shadows the general one in NVDA's order
 /// (`NVDAObjects/__init__.py` 180 to 185).
-pub const PRESENT: &[(Is, Override)] = &[(Is::Desktop, desktop)];
+pub const PRESENT: &[(Is, Override)] = &[(Is::Desktop, desktop), (Is::Dialog, dialog)];
+
+/// NVDA's `Dialog.value = None` (`NVDAObjects/behaviors.py` 193).
+fn dialog(presented: &mut Presented) {
+    presented.set_value(None);
+}
 
 /// NVDA's `Desktop._get_name` (`NVDAObjects/window/__init__.py` 412 to
 /// 413), its translated "Desktop".
@@ -506,7 +540,7 @@ mod tests {
             match is {
                 Is::EditableText => &[Is::TreeViewItem],
                 Is::TreeViewItem => &[Is::EditableText],
-                Is::Desktop => &[],
+                Is::Desktop | Is::Dialog => &[],
             }
         }
         let rule = [BehaviourRule::new(

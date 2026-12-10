@@ -1021,6 +1021,7 @@ fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
             view: batch::View::Raw,
             matcher: None,
             prune: None,
+            descend: None,
             include_subject: false,
             limit: 10,
             nodes: 10,

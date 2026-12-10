@@ -44,6 +44,25 @@ property_set! {
     }
 }
 
+impl FocusRead {
+    /// The same read, described as `description`: a dialog's text, which
+    /// is its description (`features::announcement::dialog`).
+    #[must_use]
+    pub fn described(&self, description: String) -> Self {
+        Self::new(FocusReadFields {
+            name: self.name().map(<Option<&_>>::cloned),
+            role: self.role().map(<Option<&_>>::copied),
+            value: self.value().map(<Option<&_>>::cloned),
+            states: self.states().map(<Option<&_>>::copied),
+            description: Ok(Some(description)),
+            position_in_set: self.position_in_set().map(<Option<&_>>::copied),
+            set_size: self.set_size().map(<Option<&_>>::copied),
+            is_content: self.is_content().map(<Option<&_>>::copied),
+            system_menu: self.system_menu().map(<Option<&_>>::copied),
+        })
+    }
+}
+
 /// What the focus line keeps of a control beside its [`FocusRead`], by its
 /// place: what that place's speech alone says.
 #[derive(Clone, Debug, PartialEq, Eq)]
