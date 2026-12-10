@@ -43,6 +43,10 @@ impl Windows for NoWindows {
     fn acceptance(&self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
         verbatim_core_rewrite::WindowRead::Gone
     }
+
+    fn focus_window(&self) -> verbatim_core_rewrite::FocusWindowRead {
+        verbatim_core_rewrite::FocusWindowRead::Gone
+    }
 }
 
 fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {

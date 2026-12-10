@@ -11,6 +11,7 @@ use verbatim_model::{Backend, ReaderSettings, WindowHandle};
 use crate::features::Features;
 use crate::machinery::applications::Applications;
 use crate::machinery::commands::Presses;
+use crate::machinery::desktop::DesktopReturn;
 use crate::machinery::focus::Focus;
 use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
@@ -32,6 +33,8 @@ pub struct Core {
     pub features: Features,
     /// The focus's record, the machinery's own.
     pub(crate) focus: Focus,
+    /// The input desktop's record: the return to the user's desktop.
+    pub(crate) desktop: DesktopReturn,
     /// The applications' records, the machinery's own.
     pub(crate) applications: Applications,
     /// The press count, the machinery's own.
@@ -57,6 +60,7 @@ impl Core {
             peers: Peers::default(),
             features: Features::default(),
             focus: Focus::default(),
+            desktop: DesktopReturn::default(),
             applications: Applications::default(),
             presses: Presses::default(),
             settings: Settings::new(file),

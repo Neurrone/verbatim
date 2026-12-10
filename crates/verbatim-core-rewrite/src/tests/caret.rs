@@ -220,17 +220,16 @@ fn a_focus_during_the_wait_is_seen_at_the_next_pass_and_the_line_said() {
 }
 
 /// A desktop switch drained in a pass ends the wait, and nothing is said of
-/// the key (Dickson, 2026-12-09).
+/// the key (Dickson, 2026-12-09): only the switch's own job speaks, next.
 #[test]
 fn a_desktop_switch_drained_in_a_pass_ends_the_wait_silently() {
     let mut rig = waiting();
     rig.heard(super::drain::switch()).nothing();
     let read = super::drain::reads(&[9]);
     assert_eq!(rig.answer(APP, unmoved()), [read]);
-    super::drain::accepts(&mut rig, &[9]).nothing();
+    let switched = super::drain::accepts(&mut rig, &[9]);
+    assert_eq!(switched, ["stop all speech", "say SecureDesktop"]);
     assert_eq!(rig.decided(), [""; 0]);
-    let told = rig.read(|core| core.features.probe.told().len());
-    assert_eq!(told, 1);
     assert!(rig.idle());
 }
 
@@ -296,4 +295,25 @@ fn a_caret_wait_keeps_idle_back_through_its_sleeps_and_passes() {
     let round = ["say beta", "ask Listener Barrier", "ask 40 Barrier"];
     assert_eq!(said, round);
     assert_eq!(super::control::answered(&answers), None);
+}
+
+/// Control pressed during the caret key's wait queues its cut, which is no
+/// command, so the pass goes on and the key's line is said after it
+/// (`docs/design/live-focus.md`, section 6.6; NVDA's `isScriptWaiting` counts
+/// scripts only).
+#[test]
+fn control_pressed_during_the_wait_queues_a_cut_and_ends_nothing() {
+    let mut rig = waiting();
+    let control = crate::Press::new(
+        verbatim_model::KeySeq::new(2),
+        None,
+        rig.now,
+        crate::KeySpeech::Cancels,
+        true,
+    );
+    let passes = Resolved::Refused(crate::commands::Refused::Passes);
+    rig.step(Input::Pressed(control, passes)).nothing();
+    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadText"]);
+    let said = rig.answer(APP, super::answered(vec![line("beta")]));
+    assert_eq!(said, ["say beta"]);
 }

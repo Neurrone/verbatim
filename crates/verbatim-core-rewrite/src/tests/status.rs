@@ -94,7 +94,8 @@ fn an_outpost_exited_behind_a_waiting_job_is_listed_restarting() {
 fn the_status_is_ready_once_core_says_it_is() {
     let mut rig = Rig::pooled();
     rig.listening();
-    rig.step(Input::Hooked).nothing();
+    assert_eq!(rig.step(Input::Hooked), ["work FocusWindow"]);
+    super::startup::finds_none(&mut rig);
     let own = [(OWN, Ready(CHILD))];
     assert_eq!(outposts(&rig), own);
     assert!(!rig.reducer.status().ready());

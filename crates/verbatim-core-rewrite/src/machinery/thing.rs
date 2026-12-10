@@ -136,6 +136,16 @@ impl Thing {
     }
 }
 
+impl Thing {
+    /// A program's window whose facts are `window`, asked of the program.
+    pub(super) fn in_window(window: &TellWindow, program: ProcessKey) -> Self {
+        Self {
+            reader: Reader::Program(program),
+            window: window_of(window, program),
+        }
+    }
+}
+
 /// An event's window, served by the event's process: the tell names the
 /// process that serves its object. The reducer refuses a tell whose found
 /// window names thread 0 as it arrives (`Event::well_formed`), so the

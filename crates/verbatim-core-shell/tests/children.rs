@@ -63,6 +63,10 @@ impl Windows for Hung {
     fn acceptance(&self, _: WindowHandle) -> verbatim_core_rewrite::WindowRead {
         verbatim_core_rewrite::WindowRead::Gone
     }
+
+    fn focus_window(&self) -> verbatim_core_rewrite::FocusWindowRead {
+        verbatim_core_rewrite::FocusWindowRead::Gone
+    }
 }
 
 /// The folder above this test that holds the readers' executables.

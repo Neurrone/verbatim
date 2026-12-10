@@ -454,8 +454,26 @@ pub fn of_msaa_event<S: PropertySet>(
     until: Vec<Known>,
     depth: u32,
 ) -> Prepared<Reached<S>, NotRead> {
+    reached(Subject::Msaa { ids, redirect }, until, depth)
+}
+
+/// The read of the program's focused element, by UI Automation, with its
+/// node, and of its ancestors up to one of `until`, at most `depth` of
+/// them, as NVDA's `objectWithFocus` reads it in a UI Automation window
+/// (`NVDAObjects/UIA/__init__.py` 1531 to 1545). It fails as the element's
+/// read does: the walk's failure is its own.
+#[must_use]
+pub fn of_focus<S: PropertySet>(until: Vec<Known>, depth: u32) -> Prepared<Reached<S>, NotRead> {
+    reached(Subject::Focus(Sealed::new()), until, depth)
+}
+
+/// The read of `subject`, with its node, and of its ancestors.
+fn reached<S: PropertySet>(
+    subject: Subject,
+    until: Vec<Known>,
+    depth: u32,
+) -> Prepared<Reached<S>, NotRead> {
     let mut plan = Plan::new();
-    let subject = Subject::Msaa { ids, redirect };
     let object = plan.add(Read::<S>::of(subject).with_node());
     // The object's read is the plan's first step.
     let line = plan.add(Ancestors::<S> {

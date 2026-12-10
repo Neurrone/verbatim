@@ -29,6 +29,7 @@ use super::focus::{FocusHandle, FocusNode, FocusPlan};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
+use super::queue::last_focus::QueuedFocus;
 use super::queue::{Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Effect, Shared, Traced};
@@ -639,6 +640,15 @@ impl Cx {
         self.pose(Location::caller(), Thing::element(token), asked)
     }
 
+    /// Queues `job` as a focus, making `queued` the last queued focus, as
+    /// NVDA's `queueEvent("gainFocus", ...)` outside a drain.
+    pub(super) fn queue_focus(&mut self, job: super::focus::Job, queued: QueuedFocus) {
+        self.with_turn(true, |shared, turn| {
+            let cause = turn.borrow().cause;
+            shared.drained(super::drain::Drained::Focus { job, queued, cause });
+        });
+    }
+
     /// Hands the reducer what a drain chose, which it joins with its kind.
     pub(super) fn queued_event(&mut self, drained: super::drain::Drained) {
         self.with(true, |shared| shared.drained(drained));
@@ -693,7 +703,8 @@ impl Cx {
                     | WorkDone::KeyState(_)
                     | WorkDone::Hung(_)
                     | WorkDone::Pointer(_)
-                    | WorkDone::Acceptance(_)) => W::done(done).ok_or(WorkFailed::Malformed),
+                    | WorkDone::Acceptance(_)
+                    | WorkDone::FocusWindow(_)) => W::done(done).ok_or(WorkFailed::Malformed),
                 });
                 let _ = answer.send(outcome);
             });

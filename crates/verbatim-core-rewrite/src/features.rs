@@ -23,7 +23,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::{applications, drain, events as handling, peers};
+use crate::machinery::{applications, desktop, drain, events as handling, peers};
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
@@ -110,6 +110,8 @@ pub enum Job {
     Gui(gui::Job),
     /// The pump job.
     Pump(drain::Job),
+    /// A desktop switch's, and the return's.
+    Desktop(desktop::Job),
 }
 
 impl Job {
@@ -124,7 +126,8 @@ impl Job {
             | Self::Commands(_)
             | Self::EditableText(_)
             | Self::Gui(_)
-            | Self::Pump(_) => false,
+            | Self::Pump(_)
+            | Self::Desktop(_) => false,
         }
     }
 
@@ -144,6 +147,7 @@ impl Job {
             | Self::Focus(_)
             | Self::Event(_)
             | Self::Pump(_)
+            | Self::Desktop(_)
             | Self::Commands(_) => None,
         }
     }
@@ -236,5 +240,6 @@ entries!(
     Commands,
     EditableText,
     Gui,
-    Pump
+    Pump,
+    Desktop
 );

@@ -530,8 +530,37 @@ impl<P: Platform> Finder<'_, P> {
                     object = self.platform.object_child(&object, child);
                 }
             }
+            Redirect::FocusChain => object = self.focus_chain(object),
         }
         self.node(Object::Msaa(object))
+    }
+
+    /// NVDA's `accFocus` loop of `objectWithFocus`
+    /// (`NVDAObjects/IAccessible/__init__.py` 549 to 557): each object's
+    /// focused object is taken until one names nothing, itself or one
+    /// already taken, which NVDA's loop compares by its COM object and this
+    /// one by the ids and identity string the object is held by. A failed
+    /// read ends the chain, as NVDA's `accFocus` answers nothing.
+    fn focus_chain(&mut self, mut object: P::Object) -> P::Object {
+        let key = |platform: &mut P, object: &P::Object| {
+            (
+                platform.object_ids(object),
+                platform.object_identity(object),
+            )
+        };
+        let mut taken = vec![key(self.platform, &object)];
+        loop {
+            let focus = or_none(self.platform.object_focus(&object), "an accFocus read").flatten();
+            let Some(focus) = focus else {
+                return object;
+            };
+            let focused = key(self.platform, &focus);
+            if taken.contains(&focused) {
+                return object;
+            }
+            taken.push(focused);
+            object = focus;
+        }
     }
 
     /// The focused child a focus event on a list is taken to be about

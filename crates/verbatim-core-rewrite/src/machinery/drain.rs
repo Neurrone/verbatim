@@ -9,12 +9,13 @@ use std::rc::Rc;
 use verbatim_model::cause::Cause;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Redirect;
-use verbatim_model::peer::{NotRead, Time, Unanswered};
+use verbatim_model::peer::{NotRead, Payload, Time, Unanswered};
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, HANDLING_DEADLINE, WindowHandle};
 
 use super::acceptance::{Acceptance, Background, Named, Requested, WhyNot, accept_read};
 use super::cx::Cx;
+use super::desktop;
 use super::event::{Event, EventObject};
 use super::events as lists;
 use super::failure::{GaveUp, WorkFailed};
@@ -72,7 +73,7 @@ pub(in crate::machinery) enum Drained {
         queued: QueuedFocus,
         cause: Cause,
     },
-    /// A desktop switch, joined at the front.
+    /// A desktop switch's job, joined at the front.
     DesktopSwitch { job: features::Job, cause: Cause },
     /// Another event, with no merge key, as NVDA replaces nothing queued.
     Event {
@@ -452,6 +453,16 @@ async fn foreground(
 /// (`IAccessibleHandler/__init__.py` 1077 to 1087): a desktop switch in
 /// its place, a show, a menu event kept for the end, or a generic event.
 fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Heard>>) {
+    // `processDesktopSwitchWinEvent` (786 to 806), with no read; the
+    // arrival's check pairs the kind with its payload.
+    if let Payload::DesktopSwitch { input_desktop_open } = heard.tell.payload {
+        let job = desktop::Job::switched(input_desktop_open).into();
+        cx.queued_event(Drained::DesktopSwitch {
+            job,
+            cause: heard.cause,
+        });
+        return;
+    }
     let kind = heard.tell.kind;
     let ids = heard.ids;
     if matches!(
@@ -500,17 +511,12 @@ fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Hea
     };
     let event = Event::about(*heard.tell, EventObject::Msaa(ids));
     let job = lists::Job::new(event.map(On::Element)).into();
-    let drained = if kind == EventKind::DesktopSwitch {
-        Drained::DesktopSwitch { job, cause }
-    } else {
-        Drained::Event {
-            job,
-            teller,
-            kind,
-            cause,
-        }
-    };
-    cx.queued_event(drained);
+    cx.queued_event(Drained::Event {
+        job,
+        teller,
+        kind,
+        cause,
+    });
 }
 
 /// NVDA's `processMenuStartWinEvent` (`IAccessibleHandler/__init__.py` 940

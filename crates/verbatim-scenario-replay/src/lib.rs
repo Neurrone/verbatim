@@ -32,8 +32,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
 use verbatim_core_rewrite::{
-    ChildKind, Decision, Effect, InUse, Input, Integrity, LaunchTicket, Reducer, ShellWork, Speech,
-    SpeechProgress, ToChild, Wake, WindowRead, WorkDone, probe,
+    ChildKind, Decision, Effect, FocusWindowRead, InUse, Input, Integrity, LaunchTicket, Reducer,
+    ShellWork, Speech, SpeechProgress, ToChild, Wake, WindowRead, WorkDone, probe,
 };
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
@@ -45,7 +45,7 @@ use verbatim_model::peer::{
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{GestureParseError, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::event::acceptance;
-use verbatim_reader_rules_rewrite::platform::{Ancestor, Windows};
+use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform as _, Windows};
 use verbatim_reader_rules_rewrite::world::WorldPlatform;
 use verbatim_world::format::{EventKind as Recorded, ReaderEvent};
 use verbatim_world::{Due, LoadError, Miss, Server, SimTime, What, World};
@@ -636,6 +636,7 @@ impl Replay {
                         };
                         WorkDone::Acceptance(windows.into_iter().map(read).collect())
                     }
+                    ShellWork::FocusWindow => WorkDone::FocusWindow(self.focus_window()),
                     ShellWork::ReadClipboard
                     | ShellWork::WriteClipboard(_)
                     | ShellWork::Open(_)
@@ -693,6 +694,7 @@ impl Replay {
                 | Decision::NotFocused(_)
                 | Decision::ManyHeld(..)
                 | Decision::Refused(_)
+                | Decision::NoObject(_)
                 | Decision::Dropped(_)
                 | Decision::Capped
                 | Decision::Repeat
@@ -788,6 +790,42 @@ impl Replay {
         let focus = focus.and_then(|focus| platform.window(focus));
         let root_owner = platform.ancestor(front, Ancestor::RootOwner)?;
         Some(InUse::new(root_owner, focus.unwrap_or(facts).thread))
+    }
+
+    /// The window NVDA's `objectWithFocus` starts from, as Core's shell
+    /// reads it: the foreground, else the desktop window, then the
+    /// foreground thread's focus window.
+    fn focus_window(&self) -> FocusWindowRead {
+        let mut platform = self.platform();
+        let desktop = platform.desktop();
+        let Some(front) = platform.foreground().or(desktop) else {
+            return FocusWindowRead::Gone;
+        };
+        let focus = platform.foreground_thread().and_then(|thread| thread.focus);
+        let window = focus.unwrap_or(front);
+        if Some(window) == desktop {
+            return FocusWindowRead::Desktop(window);
+        }
+        if platform
+            .window(window)
+            .is_some_and(|facts| facts.class == "Ghost")
+        {
+            self.stop("a hung window's ghost in front");
+        }
+        if self.is_hung(window) {
+            return FocusWindowRead::Hung(window);
+        }
+        let Some(facts) = acceptance(&mut platform, window) else {
+            return FocusWindowRead::Gone;
+        };
+        let program = facts.window.process.and_then(|pid| platform.program(pid));
+        match program {
+            Some(program) => FocusWindowRead::Program {
+                facts,
+                program: program.key,
+            },
+            None => FocusWindowRead::Gone,
+        }
     }
 }
 

@@ -1,0 +1,220 @@
+//! The startup focus job and the return to the user's desktop, each reading
+//! the focus as NVDA's `objectWithFocus` (`docs/design/live-focus.md`,
+//! sections 6.6 and 6.9).
+
+use std::time::Duration;
+
+use verbatim_model::WindowHandle;
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::{Payload, ProcessKey, Tell, Told, fixtures};
+
+use super::drain::{SWITCHED, answers_object, under_top};
+use super::{APP, Did, Rig};
+use crate::Input;
+use crate::machinery::work::{FocusWindowRead, WorkDone};
+
+/// The work that reads the window NVDA's `objectWithFocus` starts from.
+const READS: &str = "work FocusWindow";
+
+/// The application's outpost taken from the pool, asked for the focus
+/// with its ancestors, and the pool filled again.
+const FOCUS_READ: [&str; 4] = [
+    "open 40",
+    "assign 40",
+    "ask 40 Read Ancestors",
+    "launch Outpost",
+];
+
+/// How long after a return to the user's desktop its job runs: NVDA's 200
+/// ms, then the delayed pump that `callLater`'s queued function asks for.
+const RETURN: Duration = Duration::from_millis(210);
+
+/// A millisecond short of [`RETURN`].
+const SHORT: Duration = Duration::from_millis(209);
+
+/// The shell answers the focus window's work with `read`: what Core did.
+#[track_caller]
+fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
+    let number = rig.work.take().expect("the work was begun");
+    rig.step(Input::Worked(number, Some(WorkDone::FocusWindow(read))))
+}
+
+/// The startup job's read of the window, begun, finds it gone: it ends
+/// with nothing queued, and the queue is free.
+#[track_caller]
+pub(super) fn finds_none(rig: &mut Rig) {
+    answered(rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), ["no object Gone"]);
+}
+
+/// The application's window 9, of class `class`, served by the
+/// application's run.
+fn program(class: &str) -> FocusWindowRead {
+    let mut facts = under_top(9);
+    facts.window.class = verbatim_model::peer::window::Class::of(class);
+    FocusWindowRead::Program {
+        facts,
+        program: ProcessKey::Run(fixtures::RUN),
+    }
+}
+
+/// Core with its children up, its listener's filters set and its hook
+/// installed, the startup focus job begun: what Core did.
+fn started() -> (Rig, Did) {
+    let mut rig = Rig::pooled();
+    rig.listening();
+    let did = rig.step(Input::Hooked);
+    (rig, did)
+}
+
+/// The startup job reads the window, and a window gone gives no object,
+/// logged: Core stays unready until a focus is committed.
+#[test]
+fn the_startup_reads_the_focus_window_once_readiness_but_the_focus_holds() {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    answered(&mut rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), ["no object Gone"]);
+    assert!(!rig.reducer.status().ready());
+    rig.step(Input::Hooked).nothing();
+}
+
+/// A focus queued before the startup job's turn leaves it nothing to do, as
+/// `_setInitialFocus` returns when `lastQueuedFocusObject` is set.
+#[test]
+fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
+    let mut rig = Rig::pooled();
+    rig.listening();
+    rig.change(|core| {
+        core.queue
+            .last_focus
+            .queue(crate::machinery::queue::last_focus::QueuedFocus::Object {
+                identity: None,
+                root: crate::machinery::queue::last_focus::RootWindow::Unknown,
+                role: None,
+            });
+    })
+    .nothing();
+    rig.step(Input::Hooked).nothing();
+}
+
+/// A program's UI Automation window: its outpost is asked for its focused
+/// element with the ancestors, which joins as the last queued focus and is
+/// committed, after which Core says it is ready.
+#[test]
+fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    let did = answered(&mut rig, program("RAIL_WINDOW"));
+    assert_eq!(did, FOCUS_READ);
+    let asked = rig.read.take().expect("a read was asked");
+    assert!(asked.contains("Focus"), "{asked}");
+    let ids = super::drain::ids(9, -4, 0);
+    let did = answers_object(&mut rig, 20, ids);
+    assert_eq!(did, ["ask 40 Follow", "stop all speech", "ready"]);
+    assert!(rig.read(|core| core.queue.last_focus.is_set()));
+}
+
+/// A program's MSAA window: its client object is read with its `accFocus`
+/// chain followed, by its event ids.
+#[test]
+fn an_msaa_window_has_its_client_objects_focus_chain_read() {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
+    let asked = rig.read.take().expect("a read was asked");
+    let ids = super::drain::ids(9, -4, 0);
+    assert!(asked.contains(&format!("{ids:?}")), "{asked}");
+    assert!(asked.contains("FocusChain"), "{asked}");
+}
+
+/// The desktop window and a ghost are plain windows, which no reader reads;
+/// a hung window is not asked (ADR 0003, "A frozen window").
+#[test]
+fn a_plain_or_hung_window_gives_no_object() {
+    for (read, why) in [
+        (FocusWindowRead::Desktop(WindowHandle(1)), "no object Plain"),
+        (
+            FocusWindowRead::Ghost {
+                window: WindowHandle(2),
+                stands_for: WindowHandle(9),
+            },
+            "no object Plain",
+        ),
+        (FocusWindowRead::Hung(WindowHandle(9)), "no object Hung"),
+    ] {
+        let (mut rig, did) = started();
+        assert_eq!(did, [READS]);
+        answered(&mut rig, read).nothing();
+        assert_eq!(rig.decided(), [why]);
+    }
+}
+
+/// The listener's tell of a switch to the user's desktop.
+fn back() -> Tell {
+    Tell {
+        object: Told::Msaa(super::drain::ids(9, 0, 0)),
+        window: Ok(Some(under_top(9))),
+        payload: Payload::DesktopSwitch {
+            input_desktop_open: true,
+        },
+        ..fixtures::tell(EventKind::DesktopSwitch, 2)
+    }
+}
+
+/// Core, listening, with the return's switch drained: what Core did.
+fn returned() -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(rig.heard_pumped(back()), [super::drain::reads(&[9])]);
+    super::drain::accepts(&mut rig, &[9]).nothing();
+    rig
+}
+
+/// The return to the user's desktop reads the focus 200 ms later, as
+/// NVDA's `callLater(200, _handleUserDesktop)`, and not before.
+#[test]
+fn the_return_reads_the_focus_200_ms_later() {
+    let mut rig = returned();
+    rig.pass(SHORT).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
+    let read = answered(&mut rig, program("RAIL_WINDOW"));
+    assert_eq!(read, ["ask 40 Read Ancestors"]);
+    rig.read.take().expect("a read was asked");
+    let ids = super::drain::ids(9, -4, 0);
+    assert_eq!(answers_object(&mut rig, 20, ids), super::msaa::COMMITTED);
+    assert!(rig.read(|core| core.queue.last_focus.is_set()));
+}
+
+/// A focus committed within the 200 ms leaves the due, which reads the
+/// focus again, as NVDA's `_handleUserDesktop` queues it with no test.
+#[test]
+fn a_focus_committed_within_the_200_ms_leaves_the_due() {
+    let mut rig = returned();
+    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
+    rig.change(commit).nothing();
+    assert_eq!(rig.pass(RETURN), [READS]);
+}
+
+/// A second return within the 200 ms replaces the first's due: the focus is
+/// read once, 200 ms after the second.
+#[test]
+fn a_second_return_replaces_the_first_due() {
+    let mut rig = returned();
+    rig.pass(Duration::from_millis(100)).nothing();
+    assert_eq!(rig.heard_pumped(back()), [super::drain::reads(&[9])]);
+    super::drain::accepts(&mut rig, &[9]).nothing();
+    rig.pass(SHORT).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
+    finds_none(&mut rig);
+    rig.pass(Duration::from_secs(1)).nothing();
+}
+
+/// The switch away cuts speech and says "Secure Desktop", NVDA's
+/// `_handleSecureDesktopChange`.
+#[test]
+fn the_switch_away_cuts_speech_and_says_secure_desktop() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let away = super::drain::switch();
+    assert_eq!(rig.heard_pumped(away), [super::drain::reads(&[9])]);
+    assert_eq!(super::drain::accepts(&mut rig, &[9]), SWITCHED);
+}

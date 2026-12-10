@@ -315,6 +315,8 @@ pub enum Decision {
     /// An event was refused, at its arrival or at the drain, so: no entry
     /// was made of it.
     Refused(Refusal),
+    /// The object with the focus was not found, so.
+    NoObject(NoObject),
     /// An event was dropped, so, with no entry made of it.
     Dropped(Dropped),
     /// An event was beyond the limiter's caps at the drain.
@@ -325,6 +327,20 @@ pub enum Decision {
     Skipped,
     /// A defect of Core's own.
     Defect(Defect),
+}
+
+/// Why NVDA's `objectWithFocus` gave no object to queue
+/// (`docs/design/live-focus.md`, section 6.9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoObject {
+    /// A plain window, the desktop window or a ghost, which no reader reads.
+    Plain,
+    /// A hung window, which is not asked (ADR 0003, "A frozen window").
+    Hung,
+    /// The window went, or Core's shell could not read it.
+    Gone,
+    /// The program's read had no answer, so.
+    Unread(NotRead),
 }
 
 /// Why an event was refused (`docs/design/jobs-and-pump.md`, "Each
@@ -509,6 +525,10 @@ enum Readiness {
     /// listener has answered its first filters. Its other facts are read
     /// from Core's records as it is checked.
     Waiting { hooked: bool, filtered: bool },
+    /// Every fact but the committed focus has held, so the startup focus
+    /// job was queued, once (`docs/design/live-focus.md`, section 6.9).
+    /// Its other facts are read from Core's records as it is checked.
+    Focusing,
     /// It has.
     Said,
 }
@@ -972,6 +992,7 @@ impl Shared {
             self.fired(timer, timed);
             self.take_notices();
         }
+        self.queue_initial_focus();
     }
 
     /// Logs a decision about a peer or the reducer's own records.
@@ -2043,18 +2064,31 @@ impl Shared {
     /// Says Core is ready, once, when every fact of its readiness holds;
     /// checked at the end of every step, since children come up out of turn.
     fn say_ready(&mut self) {
-        let Readiness::Waiting {
-            hooked: true,
-            filtered: true,
-        } = self.readiness
-        else {
-            return;
-        };
-        let links = &self.core.links;
-        let up = links.is_up(Peer::Outpost(self.own)) && links.pool().1 >= POOL;
-        if up && self.core.focus.committed() {
+        if self.readiness == Readiness::Focusing && self.up() && self.core.focus.committed() {
             self.readiness = Readiness::Said;
             self.effects.push(Effect::Ready);
+        }
+    }
+
+    /// Whether Core's own outpost and two of the pool are up.
+    fn up(&self) -> bool {
+        let links = &self.core.links;
+        links.is_up(Peer::Outpost(self.own)) && links.pool().1 >= POOL
+    }
+
+    /// Queues the startup focus job once every fact of readiness but the
+    /// committed focus holds, as NVDA queues `_setInitialFocus` once its
+    /// handlers are up, behind any focus already queued (`core.py` 983).
+    /// Checked as each step's input is taken, since those facts change only
+    /// by inputs, so the job runs in that step.
+    fn queue_initial_focus(&mut self) {
+        let waiting = Readiness::Waiting {
+            hooked: true,
+            filtered: true,
+        };
+        if self.readiness == waiting && self.up() {
+            self.readiness = Readiness::Focusing;
+            self.queue(focus::Job::initial().into());
         }
     }
 

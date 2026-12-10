@@ -2013,3 +2013,66 @@ fn read_text(subject: Subject, at: Point) -> Op {
         char_offset: false,
     }))
 }
+
+/// NVDA's `objectWithFocus` in an MSAA window: the client object's
+/// `accFocus` is followed to the object that names itself, which is read
+/// (`NVDAObjects/IAccessible/__init__.py` 549 to 557); and a chain that
+/// comes back to an object already taken stops at the last new one.
+#[test]
+fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
+    let client = MsaaIds {
+        window: WindowHandle(52),
+        object: -4,
+        child: 0,
+    };
+    let subject = || Subject::Msaa {
+        ids: client,
+        redirect: Redirect::FocusChain,
+    };
+    let at = |child| HeldIds {
+        event: Some(MsaaIds { child, ..client }),
+        held_child: child,
+    };
+    let in_window = (WindowHandle(52), "Edit", NOTEPAD);
+    let chain = |reader: &mut Reader, back_to: &'static str| {
+        let script = reader.script();
+        script.then("object(52, -4, 0)", Ok::<_, CallError>(Named("client")));
+        let taken = |script: &mut Scripted, object: &str, child| {
+            script.then(format!("object_ids({object})"), at(child));
+            script.then(format!("object_identity({object})"), None::<Vec<u8>>);
+        };
+        let focus = |script: &mut Scripted, object: &str, focused: &'static str| {
+            let named = Ok::<_, CallError>(Some(Named(focused)));
+            script.then(format!("object_focus({object})"), named);
+        };
+        taken(script, "client", 0);
+        focus(script, "client", "pane");
+        taken(script, "pane", 1);
+        focus(script, "pane", back_to);
+        let ended = if back_to == "client" {
+            taken(script, "client", 0);
+            "pane"
+        } else {
+            taken(script, back_to, 2);
+            focus(script, back_to, back_to);
+            taken(script, back_to, 2);
+            back_to
+        };
+        script.then(
+            format!("object_window({ended})"),
+            Ok::<_, CallError>(WindowHandle(52)),
+        );
+        place(script, in_window, true);
+        let name = Value::Text(ended.to_owned());
+        script.then(format!("field({ended}, Name)"), Ok::<_, CallError>(name));
+        let read = reader.ask(vec![read(subject(), vec![PropertyId::Name])]);
+        values(&read)
+    };
+    let mut reader = Reader::new();
+    let named = |name: &str| {
+        format!("PropertyReads([PropertyRead {{ id: Name, value: Ok(Some(Text({name:?}))) }}])")
+    };
+    assert_eq!(chain(&mut reader, "edit"), named("edit"));
+    let mut reader = Reader::new();
+    assert_eq!(chain(&mut reader, "client"), named("pane"));
+}

@@ -3,6 +3,7 @@
 //! Core's shell runs it on a worker.
 
 use verbatim_model::WindowHandle;
+use verbatim_model::peer::ProcessKey;
 use verbatim_model::peer::window::WindowFacts;
 
 /// Work a job waits for with [`Cx::blocking`](crate::Cx::blocking).
@@ -37,6 +38,39 @@ pub enum ShellWork {
     /// Read the acceptance facts of these windows
     /// (`docs/design/live-focus.md`, section 6.1).
     Acceptance(Vec<WindowHandle>),
+    /// Find the window NVDA's `objectWithFocus` starts from.
+    FocusWindow,
+}
+
+/// The window NVDA's `objectWithFocus` starts from, as Core's shell read
+/// it by calls to Windows alone (`NVDAObjects/window/__init__.py` 165 to
+/// 173): the foreground window, or the desktop window when there is none;
+/// then its thread's focus window when that names one. What it is decides
+/// which API reads it (84 to 98): the desktop window, a ghost and a hung
+/// window are plain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FocusWindowRead {
+    /// The desktop window.
+    Desktop(WindowHandle),
+    /// A ghost window, which stands for the hung window `stands_for`.
+    Ghost {
+        /// The ghost.
+        window: WindowHandle,
+        /// The hung window it stands for.
+        stands_for: WindowHandle,
+    },
+    /// A window Windows reports hung, or one a ghost stands for.
+    Hung(WindowHandle),
+    /// A window of a program, with its facts and the program that serves
+    /// it.
+    Program {
+        /// Its facts.
+        facts: Box<WindowFacts>,
+        /// The program serving it.
+        program: ProcessKey,
+    },
+    /// The window found went before its facts were read.
+    Gone,
 }
 
 /// A window's acceptance facts as Core's shell read them: its facts, with
@@ -178,6 +212,8 @@ pub enum WorkDone {
     Pointer(PointerMoved),
     /// Each window's acceptance facts, in the order asked.
     Acceptance(Vec<(WindowHandle, WindowRead)>),
+    /// The window NVDA's `objectWithFocus` starts from.
+    FocusWindow(FocusWindowRead),
 }
 
 /// The clipboard's work.
@@ -257,6 +293,8 @@ works! {
     Shell move_pointer(PointerMove) => MovePointer, Pointer, PointerMoved;
     /// Reads the acceptance facts of these windows, each found or gone.
     Shell acceptance(Vec<WindowHandle>) => Acceptance, Acceptance, Vec<(WindowHandle, WindowRead)>;
+    /// Finds the window NVDA's `objectWithFocus` starts from.
+    Shell focus_window => FocusWindow, FocusWindow, FocusWindowRead;
 }
 
 #[cfg(test)]

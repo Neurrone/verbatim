@@ -51,7 +51,8 @@ pub(crate) const fn of_work(work: &ShellWork) -> Option<Act> {
         | ShellWork::ForegroundWindow
         | ShellWork::KeyState(_)
         | ShellWork::Hung(_)
-        | ShellWork::Acceptance(_) => None,
+        | ShellWork::Acceptance(_)
+        | ShellWork::FocusWindow => None,
     }
 }
 

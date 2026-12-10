@@ -120,6 +120,7 @@ fn each_navigation_and_review_message_is_worded() {
         (Message::StartMarked, "Start marked"),
         (Message::NotSupported, "Not supported in this document"),
         (Message::NoCaret, "No caret"),
+        (Message::SecureDesktop, "Secure Desktop"),
         (Message::ReportNewOutputOn, "report new output on"),
     ];
     for (message, text) in cases {

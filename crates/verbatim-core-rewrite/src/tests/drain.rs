@@ -14,7 +14,7 @@ use verbatim_model::request::MsaaIds;
 use verbatim_model::tell::Relation;
 
 use super::msaa::{COMMITTED, answers, client, object};
-use super::{APP, Did, Rig, activated, ask};
+use super::{APP, Did, Rig, activated, ask, says};
 use crate::commands::Pressed;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
@@ -25,7 +25,7 @@ const TOP: u64 = 8;
 
 /// The facts of window `handle`, of the MSAA class `Edit`, under the
 /// top-level window [`TOP`], which is in front and active.
-fn under_top(handle: u64) -> Box<WindowFacts> {
+pub(super) fn under_top(handle: u64) -> Box<WindowFacts> {
     window(handle, TOP, TOP)
 }
 
@@ -62,7 +62,7 @@ fn window(handle: u64, root: u64, front: u64) -> Box<WindowFacts> {
 }
 
 /// The ids of window `window`'s object `object`, child `child`.
-const fn ids(window: u64, object: i32, child: i32) -> MsaaIds {
+pub(super) const fn ids(window: u64, object: i32, child: i32) -> MsaaIds {
     MsaaIds {
         window: WindowHandle(window),
         object,
@@ -121,7 +121,7 @@ fn reads_node(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
 /// The application answers a read with the object of `ids`, focused, as
 /// node `number`, with no ancestors walked: what Core did.
 #[track_caller]
-fn answers_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
+pub(super) fn answers_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
     let read = vec![
         Done::Read(object(number, ids, true)),
         super::walk(Vec::new(), WalkEnd::Top),
@@ -135,11 +135,15 @@ pub(super) fn switch() -> Tell {
         object: Told::Msaa(ids(9, 0, 0)),
         window: Ok(Some(under_top(9))),
         payload: Payload::DesktopSwitch {
-            input_desktop_open: true,
+            input_desktop_open: false,
         },
         ..fixtures::tell(EventKind::DesktopSwitch, 2)
     }
 }
+
+/// What the switch's job does: the switch away from the user's desktop
+/// cuts speech and says so.
+pub(super) const SWITCHED: [&str; 2] = ["stop all speech", "say SecureDesktop"];
 
 /// A job that holds the front until the application answers it.
 fn holding() -> Job {
@@ -468,10 +472,8 @@ fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
     assert_eq!(accepts(&mut rig, &[9]), [READ]);
     // The switch ran at the front, then F's job commits, and F2's job,
     // its line read before that commit, reads it again.
-    let then = [COMMITTED.as_slice(), &[READ]].concat();
+    let then = [SWITCHED.as_slice(), &COMMITTED, &[READ]].concat();
     assert_eq!(reads_object(&mut rig, 21, client(3)), then);
-    let ran = format!("{:?}", rig.reducer.core().features.probe.told());
-    assert_eq!(ran, "[Happened { kind: DesktopSwitch, to: None }]");
     let again = [COMMITTED.as_slice(), &["cancel 40 Withdrawn"]].concat();
     assert_eq!(reads_node(&mut rig, 21, client(3)), again);
     assert_eq!(rig.decided(), ["not focused Walk"]);
@@ -632,15 +634,6 @@ fn a_drained_focus_whose_walk_read_no_line_commits_it_alone() {
     assert_eq!(super::focus::held(&mut rig).line.len(), 1);
 }
 
-/// A job that says how many events the probe was told of, after `what`.
-fn counts(what: &'static str) -> Job {
-    Job::new(what, move |mut cx: Cx| async move {
-        let told = cx.read(|core| core.features.probe.told().len());
-        cx.say(format!("{what} {told}"));
-        Ok(())
-    })
-}
-
 /// A desktop switch drained in a job's flush joins at the front and runs
 /// first in that flush, ahead of the entries that waited for it, as NVDA
 /// handles it inside the drain, before the queue (`docs/design/jobs-and-pump.md`,
@@ -651,15 +644,15 @@ fn a_switch_drained_in_a_flush_runs_ahead_of_what_waited() {
     let command = Job::new("command", |mut cx: Cx| async move {
         drop(cx.ask(&super::at(APP, 1), super::plan().0).await);
         cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
-        let told = cx.read(|core| core.features.probe.told().len());
-        cx.say(format!("command {told}"));
+        cx.say("command");
         Ok(())
     });
     assert_eq!(super::unheld(&mut rig, command), ["ask 40 Activate"]);
-    super::unheld(&mut rig, counts("later")).nothing();
+    super::unheld(&mut rig, says("later")).nothing();
     rig.heard(switch()).nothing();
     assert_eq!(rig.answer(APP, activated()), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), ["say later 1", "say command 1"]);
+    let then = [SWITCHED.as_slice(), &["say later", "say command"]].concat();
+    assert_eq!(accepts(&mut rig, &[9]), then);
 }
 
 /// A desktop switch drained by a job's nested drain joins at the front and
@@ -679,17 +672,12 @@ fn a_switch_drained_in_a_nested_drain_runs_next_and_begins_no_round() {
     rig.tell(EventKind::Show, 3).nothing();
     rig.heard(switch()).nothing();
     assert_eq!(rig.answer(APP, activated()), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), ["say drained"]);
-    let kinds = |rig: &Rig| {
-        let core = rig.reducer.core();
-        let told = core.features.probe.told().iter();
-        told.map(|happened| format!("{happened:?}"))
-            .collect::<Vec<_>>()
-    };
-    let switched = "Happened { kind: DesktopSwitch, to: None }";
-    assert_eq!(kinds(&rig), [switched]);
+    let then = [["say drained"].as_slice(), &SWITCHED].concat();
+    assert_eq!(accepts(&mut rig, &[9]), then);
+    let told = |rig: &Rig| rig.reducer.core().features.probe.told().len();
+    assert_eq!(told(&rig), 0);
     rig.pass(PUMP_MAX_DELAY).nothing();
-    assert_eq!(kinds(&rig).len(), 2);
+    assert_eq!(told(&rig), 1);
 }
 
 /// A drain with nothing unsorted and no deferral makes no work: a job's

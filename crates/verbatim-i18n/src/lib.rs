@@ -36,7 +36,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use i18n_embed::fluent::{FluentLanguageLoader, fluent_language_loader};
+pub use i18n_embed::fluent::FluentLanguageLoader;
+use i18n_embed::fluent::fluent_language_loader;
 use i18n_embed::{AssetsMultiplexor, I18nAssets, I18nEmbedError, LanguageLoader};
 use rust_embed::RustEmbed;
 use unic_langid::LanguageIdentifier;
@@ -476,6 +477,7 @@ pub fn message_text(message: verbatim_model::Message) -> String {
         Message::NotSupported => i18n_embed_fl::fl!(loader, "message-not-supported"),
         Message::CannotSelect => i18n_embed_fl::fl!(loader, "message-cannot-select"),
         Message::NoCaret => i18n_embed_fl::fl!(loader, "message-no-caret"),
+        Message::SecureDesktop => i18n_embed_fl::fl!(loader, "message-secure-desktop"),
         Message::ReportNewOutputOn => i18n_embed_fl::fl!(loader, "message-report-new-output-on"),
         Message::ReportNewOutputOff => {
             i18n_embed_fl::fl!(loader, "message-report-new-output-off")

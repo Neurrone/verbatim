@@ -106,6 +106,11 @@ pub enum Redirect {
     /// (`docs/nvda/msaa.md`, "Pump-time processing"). The object read is
     /// held by the event's window and object with that child.
     ListChild,
+    /// NVDA's `objectWithFocus` in an MSAA window: the client object's
+    /// `accFocus` followed until it names nothing, or the object it was
+    /// asked of (`NVDAObjects/IAccessible/__init__.py` 542 to 560). The
+    /// object read is the last one named, held by its own ids.
+    FocusChain,
 }
 
 /// Core's standing verdict on the API a window is read through, sent with

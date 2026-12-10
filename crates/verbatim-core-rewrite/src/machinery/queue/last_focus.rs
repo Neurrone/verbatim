@@ -21,9 +21,11 @@ pub(crate) enum LastQueuedFocus {
         token: IdRef<Token>,
         root: RootWindow,
     },
-    /// An MSAA focus or a foreground the drain queued: its identity as the
-    /// drain's read gave it, after the list redirect, `None` when nothing
-    /// tells it from another; and its role, `None` when not read.
+    /// An MSAA focus or a foreground the drain queued, or the object with
+    /// the focus of either API that the startup or the desktop's return
+    /// queued: its identity as its read gave it, after the list redirect,
+    /// `None` when nothing tells it from another; and its role, `None` when
+    /// not read.
     Object {
         identity: Option<Identity>,
         root: RootWindow,
@@ -39,7 +41,8 @@ pub(crate) enum QueuedFocus {
         token: IdRef<Token>,
         root: RootWindow,
     },
-    /// An MSAA object.
+    /// An object an outpost read: an MSAA focus or foreground, or the
+    /// object with the focus.
     Object {
         identity: Option<Identity>,
         root: RootWindow,

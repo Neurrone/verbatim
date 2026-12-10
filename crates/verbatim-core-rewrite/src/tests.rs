@@ -28,6 +28,7 @@ mod say_all;
 mod settings;
 mod sleep;
 mod stale_speech;
+mod startup;
 mod status;
 mod things;
 
@@ -454,6 +455,7 @@ impl Rig {
                     | Decision::ManyHeld(..)
                     | Decision::Unusable(_)
                     | Decision::Refused(_)
+                    | Decision::NoObject(_)
                     | Decision::Dropped(_)
                     | Decision::Capped
                     | Decision::Repeat
@@ -1235,6 +1237,7 @@ fn decision(decision: &Decision) -> String {
         Decision::ManyHeld(by, count) => format!("many held {} {count}", generation(by)),
         Decision::Unusable(property) => format!("unusable {property:?}"),
         Decision::Refused(why) => format!("refused {why:?}"),
+        Decision::NoObject(why) => format!("no object {why:?}"),
         Decision::Dropped(why) => format!("dropped {why:?}"),
         Decision::Capped => "capped".to_owned(),
         Decision::Repeat => "repeat".to_owned(),
@@ -1284,6 +1287,7 @@ fn text(speech: &Speech) -> String {
         .map(|segment| match &segment.content {
             SegmentContent::Text(text) => text.clone(),
             SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
+            SegmentContent::Message(message) => format!("{message:?}"),
             SegmentContent::Label(_)
             | SegmentContent::Value(_)
             | SegmentContent::Description(_)
@@ -1295,7 +1299,6 @@ fn text(speech: &Speech) -> String {
             | SegmentContent::Level(_)
             | SegmentContent::Row(_)
             | SegmentContent::Column(_)
-            | SegmentContent::Message(_)
             | SegmentContent::SpelledCapital(_)
             | SegmentContent::Character(_)
             | SegmentContent::CharacterDescription(_)

@@ -797,6 +797,6 @@ pub use machinery::what::{
     SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
 };
 pub use machinery::work::{
-    Blocking, Clipboard, PointerMove, PointerMoved, ScreenPoint, ScreenRect, Shell, ShellWork,
-    WindowRead, WorkDone,
+    Blocking, Clipboard, FocusWindowRead, PointerMove, PointerMoved, ScreenPoint, ScreenRect,
+    Shell, ShellWork, WindowRead, WorkDone,
 };

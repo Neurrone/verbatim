@@ -260,6 +260,7 @@ message-caret-does-not-move-review = caret moves review cursor off
 message-not-supported = Not supported in this document
 message-cannot-select = Can't select text, press twice to copy
 message-no-caret = No caret
+message-secure-desktop = Secure Desktop
 message-report-new-output-on = report new output on
 message-report-new-output-off = report new output off
 message-terminal-line-cut = line cut

@@ -10,6 +10,9 @@
 //! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
 
 mod record;
+mod with_focus;
+
+pub(in crate::machinery) use with_focus::queue_object_with_focus;
 
 use std::convert::Infallible;
 use std::marker::PhantomData;
@@ -631,6 +634,7 @@ enum Kind {
     Gain(Box<Event<EventElement>>),
     Drawn(Box<Drawn>),
     Reattach(ProcessRun),
+    Initial,
 }
 
 impl KeptElement for EventElement {
@@ -676,6 +680,12 @@ impl Job {
     pub(in crate::machinery) fn drawn(drawn: Drawn) -> Self {
         Self(Kind::Drawn(Box::new(drawn)))
     }
+
+    /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
+    /// queues once as it starts (`docs/design/live-focus.md`, section 6.9).
+    pub(in crate::machinery) const fn initial() -> Self {
+        Self(Kind::Initial)
+    }
 }
 
 impl From<Job> for features::Job {
@@ -689,6 +699,7 @@ impl Entry for Job {
         match self.0 {
             Kind::Gain(_) | Kind::Drawn(_) => "focus",
             Kind::Reattach(_) => "reattach",
+            Kind::Initial => "initial focus",
         }
     }
 
@@ -697,6 +708,7 @@ impl Entry for Job {
             Kind::Gain(event) => Box::pin(gain_element(cx, *event)),
             Kind::Drawn(drawn) => Box::pin(gain_drawn(cx, *drawn)),
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
+            Kind::Initial => Box::pin(with_focus::initial(cx)),
         }
     }
 }
@@ -891,38 +903,10 @@ pub(in crate::machinery) async fn candidate(
     tests: Tests,
     redirect: Redirect,
 ) -> Candidate {
-    let api = class_backend(window)
-        .or_else(|| cx.with(false, |shared| shared.core.verdict_on(ids.window)));
-    if api == Some(Backend::Uia) {
-        return Candidate::Refused(Refusal::UiaWindow);
-    }
-    if api.is_none() {
-        // The probe is the window's own fact, read by its handle with no
-        // MSAA object, as NVDA's `isUIAWindow` reads it (577). The outpost
-        // answers it for every window and fails the read of one gone: an
-        // answer without it is malformed. A probe that timed out answers
-        // "no provider", as NVDA's cancelled check does
-        // (`docs/parity/backends.md`, "The UIA provider probe").
-        let subject = Subject::Window {
-            which: WindowOf::Handle(ids.window),
-            backend: Backend::Msaa,
-            visible: false,
-        };
-        let read = cx
-            .ask(about.clone(), ReadStep::<ProviderRead>::of(subject))
-            .await;
-        let read = match read {
-            Ok(read) => read,
-            Err(why) => return Candidate::Refused(Refusal::Unread(why)),
-        };
-        let Ok(Some(&probe)) = read.provider() else {
-            return Candidate::Refused(Refusal::Unread(NotRead::Unanswered(Unanswered::Malformed)));
-        };
-        // The reducer wrote it as the answer arrived; the candidate is
-        // judged by its own probe, as NVDA's check answers its own.
-        if probe.answer.backend() == Backend::Uia {
-            return Candidate::Refused(Refusal::UiaWindow);
-        }
+    match window_api(cx, &about, (ids.window, window)).await {
+        Ok(Backend::Uia) => return Candidate::Refused(Refusal::UiaWindow),
+        Ok(Backend::Msaa) => {}
+        Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     }
     let held = cx.with(false, |shared| shared.core.focus.held());
     let asked = of_msaa_event::<ControlRead>(ids, redirect, held.until.clone(), MAX_DEPTH);
@@ -979,6 +963,42 @@ pub(in crate::machinery) async fn candidate(
         held: held.held,
     });
     Candidate::Valid(drawn, queued)
+}
+
+/// The API that reads `handle`, whose facts are `window`, as NVDA's
+/// `isUIAWindow` judges it (`IAccessibleHandler/__init__.py` 577): by its
+/// class, else by the verdict standing, else by its probe, asked of the
+/// program `about` names.
+async fn window_api(
+    cx: &mut Cx,
+    about: &Thing,
+    (handle, window): (verbatim_model::WindowHandle, &TellWindow),
+) -> Result<Backend, NotRead> {
+    let api =
+        class_backend(window).or_else(|| cx.with(false, |shared| shared.core.verdict_on(handle)));
+    if let Some(api) = api {
+        return Ok(api);
+    }
+    // The probe is the window's own fact, read by its handle with no MSAA
+    // object, as NVDA's `isUIAWindow` reads it. The outpost answers it for
+    // every window and fails the read of one gone: an answer without it is
+    // malformed. A probe that timed out answers "no provider", as NVDA's
+    // cancelled check does (`docs/parity/backends.md`, "The UIA provider
+    // probe").
+    let subject = Subject::Window {
+        which: WindowOf::Handle(handle),
+        backend: Backend::Msaa,
+        visible: false,
+    };
+    let read = cx
+        .ask(about.clone(), ReadStep::<ProviderRead>::of(subject))
+        .await?;
+    let Ok(Some(&probe)) = read.provider() else {
+        return Err(NotRead::Unanswered(Unanswered::Malformed));
+    };
+    // The reducer wrote it as the answer arrived; the caller is judged by
+    // its own probe, as NVDA's check answers its own.
+    Ok(probe.answer.backend())
 }
 
 /// An object the drain chose, committed with the ancestors its read walked

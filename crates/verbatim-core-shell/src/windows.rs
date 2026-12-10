@@ -2,17 +2,19 @@
 //! the moment the reducer asks (`docs/design/rewrite/design.md`, "The front
 //! window"): whether a request's window is hung, before it is sent, what
 //! is in use, at a check, and the facts acceptance judges a window by
-//! (`docs/design/live-focus.md`, section 6.1). Every read is a local call that sends no
+//! (`docs/design/live-focus.md`, section 6.1), and the window NVDA's
+//! `objectWithFocus` starts from (section 6.9). Every read is a local call that sends no
 //! application a message, so a hung application cannot hold Core's thread.
 //! A ghost window, which Windows shows in place of a hung one and which
 //! belongs to another process, is judged as the hung window it stands for.
 //! Tests replace the reads, as a reader's tests replace its judge of a hung
 //! window.
 
-use verbatim_core_rewrite::{InUse, WindowRead};
+use verbatim_core_rewrite::{FocusWindowRead, InUse, WindowRead};
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::ThreadId;
-use verbatim_win32::window;
+use verbatim_model::peer::{ProcessKey, ProcessRun, ThreadId};
+use verbatim_win32::process::ProcessRead;
+use verbatim_win32::window::{self, Readability};
 
 /// The reads.
 pub trait Windows {
@@ -29,6 +31,9 @@ pub trait Windows {
     /// The facts acceptance judges `window` by, with how it stands to the
     /// window in front and the active window, or that it has gone.
     fn acceptance(&self, window: WindowHandle) -> WindowRead;
+
+    /// The window NVDA's `objectWithFocus` starts from, and what it is.
+    fn focus_window(&self) -> FocusWindowRead;
 }
 
 /// Windows' own answers.
@@ -65,6 +70,45 @@ impl Windows for System {
             Some(facts) => WindowRead::Found(facts),
             None => WindowRead::Gone,
         }
+    }
+
+    /// NVDA's `kwargsFromSuper` for the focus (`NVDAObjects/window/__init__.py`
+    /// 165 to 173), then its plain arms (84 to 98): the desktop window, a
+    /// window a ghost stands in for, and a hung window. A ghost in front is
+    /// ADR 0003's plain window ("A frozen window").
+    fn focus_window(&self) -> FocusWindowRead {
+        let front = match window::foreground_window_handle() {
+            0 => window::desktop_window(),
+            front => front,
+        };
+        let focus = window::thread_focus_window(window::window_thread(front)).unwrap_or(front);
+        let of = |handle: isize| WindowHandle(u64::from_ne_bytes(handle.to_ne_bytes()));
+        if focus == window::desktop_window() {
+            return FocusWindowRead::Desktop(of(focus));
+        }
+        if let Some(hung) = window::hung_window_from_ghost(focus) {
+            return FocusWindowRead::Ghost {
+                window: of(focus),
+                stands_for: of(hung),
+            };
+        }
+        match window::readability(focus) {
+            Readability::Gone => return FocusWindowRead::Gone,
+            Readability::Ghosted | Readability::Hung => return FocusWindowRead::Hung(of(focus)),
+            Readability::Readable => {}
+        }
+        let WindowRead::Found(facts) = self.acceptance(of(focus)) else {
+            return FocusWindowRead::Gone;
+        };
+        let Some(pid) = facts.window.process else {
+            return FocusWindowRead::Gone;
+        };
+        let program = match verbatim_win32::process::read_process(pid.0) {
+            ProcessRead::Running { created, .. } => ProcessKey::Run(ProcessRun { pid, created }),
+            ProcessRead::Refused | ProcessRead::Failed(_) => ProcessKey::Unopenable(pid),
+            ProcessRead::Ended => return FocusWindowRead::Gone,
+        };
+        FocusWindowRead::Program { facts, program }
     }
 }
 

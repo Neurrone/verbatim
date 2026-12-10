@@ -414,6 +414,9 @@ pub enum Message {
     CannotSelect,
     /// A command that needs a caret found none — NVDA's "No caret".
     NoCaret,
+    /// The input desktop changed to one that is not the user's, such as
+    /// the secure desktop — NVDA's "Secure Desktop".
+    SecureDesktop,
     /// New terminal output is spoken again, after Verbatim+5 — "report new
     /// output on" (NVDA's toggle on the same key says "report dynamic
     /// content changes on").

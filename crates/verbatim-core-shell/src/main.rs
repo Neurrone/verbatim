@@ -188,6 +188,7 @@ fn main() -> ExitCode {
     let pipe = harness::control_pipe(std::env::var_os(harness::CONTROL_PIPE));
     let record = harness::record_audio(std::env::var_os(harness::RECORD_AUDIO));
     let ready = ReadyEvent::parse(std::env::var_os(harness::READY_EVENT));
+    verbatim_core_shell::locale::load(verbatim_i18n::loader(), &folder, settings.locale.as_deref());
     let speech = SpeechStart::new(&settings, &folder, (audio, record));
     // Both ends of the GUI's channel are made before Core's thread, which
     // uses the handle, so a command it posts before the GUI runs is taken

@@ -99,6 +99,7 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
         | Decision::Refocused(_)
         | Decision::Unusable(_)
         | Decision::Refused(_)
+        | Decision::NoObject(_)
         | Decision::Dropped(_)
         | Decision::Capped
         | Decision::Repeat
@@ -336,6 +337,7 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
             | Decision::Refocused(_)
             | Decision::Unusable(_)
             | Decision::Refused(_)
+            | Decision::NoObject(_)
             | Decision::Dropped(_)
             | Decision::Capped
             | Decision::Repeat
