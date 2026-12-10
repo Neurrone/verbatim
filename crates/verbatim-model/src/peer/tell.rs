@@ -82,16 +82,31 @@ pub enum Merged {
 }
 
 /// An element's runtime id, never empty: an element with an empty one is
-/// told from no other, so its events are never merged.
+/// told from no other, so it has no identity and its events are never
+/// merged. The one parse of the rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ElementKey(RuntimeId);
+
+impl ElementKey {
+    /// The key of `runtime_id`, `None` for an empty one.
+    #[must_use]
+    pub fn of(runtime_id: RuntimeId) -> Option<Self> {
+        (!runtime_id.0.is_empty()).then_some(Self(runtime_id))
+    }
+
+    /// Its runtime id.
+    #[must_use]
+    pub const fn runtime_id(&self) -> &RuntimeId {
+        &self.0
+    }
+}
 
 impl Merged {
     /// The element with `runtime_id`, `None` for an empty one, which nothing
     /// merges by.
     #[must_use]
     pub fn element(runtime_id: RuntimeId) -> Option<Self> {
-        (!runtime_id.0.is_empty()).then_some(Self::Element(ElementKey(runtime_id)))
+        ElementKey::of(runtime_id).map(Self::Element)
     }
 }
 

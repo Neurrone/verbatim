@@ -3,6 +3,7 @@
 use super::batch::{Known, Malformed};
 use super::failure::AppFailure;
 use super::read::PropertyReads;
+use super::tell::ElementKey;
 use crate::property::{PropertyId, PropertyValue, RuntimeId};
 use crate::request::{HeldIds, MsaaIds};
 
@@ -34,7 +35,7 @@ pub struct Identity(Which);
 #[derive(Clone, Debug)]
 enum Which {
     /// An element of UI Automation's.
-    Element(RuntimeId),
+    Element(ElementKey),
     /// An MSAA object.
     Object {
         ids: MsaaIds,
@@ -49,7 +50,7 @@ impl Identity {
 
     /// The element with this runtime id, `None` for an empty one.
     pub(super) fn element(runtime_id: RuntimeId) -> Option<Self> {
-        (!runtime_id.0.is_empty()).then_some(Self(Which::Element(runtime_id)))
+        ElementKey::of(runtime_id).map(|key| Self(Which::Element(key)))
     }
 
     /// The MSAA object an event names.
@@ -159,7 +160,7 @@ impl Identity {
     #[must_use]
     pub fn known(&self) -> Option<Known> {
         match &self.0 {
-            Which::Element(runtime_id) => Some(Known::Runtime(runtime_id.clone())),
+            Which::Element(key) => Some(Known::Runtime(key.runtime_id().clone())),
             Which::Object { .. } => None,
         }
     }
