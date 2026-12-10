@@ -241,8 +241,12 @@ impl Sink for Segments {
                 line.len()
             ));
         }
+        let asked = match self.next {
+            Next::Idle => false,
+            Next::Asked(_) => true,
+        };
         if self.current.written() >= HALF
-            && matches!(self.next, Next::Idle)
+            && !asked
             && let Err(why) = self.ask()
         {
             return Appended::Failed(why);

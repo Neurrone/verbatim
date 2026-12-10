@@ -671,7 +671,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
             // The `receive` line is the root's input, taken on this thread
             // with no hand-off, so its stamp names nothing more. A body
             // that is not JSON, which ends the reader, is kept as text.
-            let at = places.received.next();
+            let at = places.received.next_place();
             let recorder = verbatim_recording::recorder::get();
             match Json::parse(body) {
                 Ok(content) => drop(recorder.receive(at, content)),
@@ -728,7 +728,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
             Effect::Send(answer) => {
                 let frame = encode(&answer).map_err(Ending::WriteFailed)?;
                 if let Some(places) = &mut self.places {
-                    verbatim_recording::recorder::get().pipe_send(places.sent.next());
+                    verbatim_recording::recorder::get().pipe_send(places.sent.next_place());
                 }
                 match self.writer.send(frame) {
                     Ok(()) => {}

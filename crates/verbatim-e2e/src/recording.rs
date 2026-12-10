@@ -517,7 +517,7 @@ fn mux_args(
 /// frame interval, logging an error for two frames rounded onto one time.
 /// Runs `ffmpeg` with `args` on the agent's machine, its output in `log`,
 /// and waits up to `timeout` for it to exit with code 0.
-pub(crate) fn run_ffmpeg(
+fn run_ffmpeg(
     agent: &mut AgentClient,
     ffmpeg: &str,
     what: &str,
@@ -543,7 +543,7 @@ pub(crate) fn run_ffmpeg(
 
 /// The arguments that decode `recording` and list its video frames into
 /// `frames`, in ffmpeg's `framecrc` format.
-pub(crate) fn check_args(recording: &str, frames: &str) -> Vec<String> {
+fn check_args(recording: &str, frames: &str) -> Vec<String> {
     [
         "-hide_banner",
         "-nostats",
@@ -664,7 +664,7 @@ fn verify(logs: &Logs, video_start: f64, body_end: f64, framerate: u32) -> Resul
 /// The time in seconds of the last video frame `frames` lists, in ffmpeg's
 /// `framecrc` format, since its first frame, with the count of frames;
 /// `None` when it lists none.
-pub(crate) fn video_frames(frames: &str) -> Option<(f64, usize)> {
+fn video_frames(frames: &str) -> Option<(f64, usize)> {
     let mut time_base = None;
     let mut span: Option<(i64, i64)> = None;
     let mut count = 0;
@@ -730,7 +730,7 @@ fn video_start_seconds(log: &str) -> Option<f64> {
         .filter(|start| *start > 0.0)
 }
 
-pub(crate) fn tail(log: &str) -> String {
+fn tail(log: &str) -> String {
     let lines: Vec<&str> = log.lines().rev().take(5).collect();
     lines.into_iter().rev().collect::<Vec<_>>().join(" | ")
 }

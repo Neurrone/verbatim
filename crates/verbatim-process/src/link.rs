@@ -1051,7 +1051,7 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                         Ok(message) => Arrived::Message(
                             generation,
                             match places.as_mut() {
-                                Some(places) => recorder.receive(places.next(), message),
+                                Some(places) => recorder.receive(places.next_place(), message),
                                 None => recorder.send(message),
                             },
                         ),
@@ -1061,7 +1061,7 @@ impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
                             // `send` is matched; its body kept as text.
                             if let Some(places) = places.as_mut() {
                                 drop(recorder.receive(
-                                    places.next(),
+                                    places.next_place(),
                                     serde_json::json!({"undecoded": String::from_utf8_lossy(body)}),
                                 ));
                             }

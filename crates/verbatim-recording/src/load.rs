@@ -139,7 +139,10 @@ pub fn is_other_entry(name: &str) -> bool {
     name.strip_prefix("speech-")
         .and_then(|rest| rest.strip_suffix(".wav"))
         .and_then(|log| log.parse::<LogId>().ok())
-        .is_some_and(|log| matches!(log, LogId::Core { .. }))
+        .is_some_and(|log| match log {
+            LogId::Core { .. } => true,
+            LogId::Guardian | LogId::Reader { .. } => false,
+        })
 }
 
 /// Why a recording could not be loaded.

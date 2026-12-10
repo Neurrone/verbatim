@@ -244,7 +244,7 @@ impl Places {
     }
 
     /// The next message's place.
-    pub fn next(&mut self) -> PipePlace {
+    pub fn next_place(&mut self) -> PipePlace {
         let place = PipePlace {
             pipe: self.pipe,
             place: self.next,

@@ -1053,13 +1053,13 @@ impl Guardian<'_> {
                             created,
                         })
                     }),
-                    (pid, created) => {
-                        tracing::warn!(
-                            ?pid,
-                            ?created,
-                            "Core's id or creation time is unread; its generation's start is not recorded"
-                        );
-                    }
+                    (None, _) => tracing::warn!(
+                        "Core's process id reads as 0; its generation's start is not recorded"
+                    ),
+                    (Some(_), Err(error)) => tracing::warn!(
+                        %error,
+                        "Core's creation time is unread; its generation's start is not recorded"
+                    ),
                 }
                 let GenerationGone { .. } = gone;
                 Next::Go(Phase::Starting {

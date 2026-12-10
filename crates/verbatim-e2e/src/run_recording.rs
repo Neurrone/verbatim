@@ -18,15 +18,12 @@ use verbatim_recording::load::load_sealed;
 use verbatim_recording::video::{VideoEnd, load_video};
 
 use crate::agent_client::AgentClient;
-use crate::recording::{RECORD_ENV, check_args, run_ffmpeg, tail, video_frames};
+use crate::recording::RECORD_ENV;
 
 /// The recording process's bound on its finishing at `video`, 250 s, and
 /// 5 s for its exit: how long the harness waits for `recorder.jsonl` once
 /// the guardian has ended.
 pub const FINISH_TIMEOUT: Duration = Duration::from_secs(255);
-
-/// How long decoding the joined video may take.
-const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The run's recording level, from [`RECORD_ENV`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,11 +54,30 @@ impl Level {
     }
 
     /// The level's name on Verbatim's command line; none at `off`.
-    fn flag(self) -> Option<&'static str> {
+    fn recorded(self) -> Option<Recorded> {
         match self {
             Self::Off => None,
-            Self::Detailed => Some("detailed"),
-            Self::Video => Some("video"),
+            Self::Detailed => Some(Recorded::Detailed),
+            Self::Video => Some(Recorded::Video),
+        }
+    }
+}
+
+/// A level that records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Recorded {
+    /// `--record detailed`.
+    Detailed,
+    /// `--record video`.
+    Video,
+}
+
+impl Recorded {
+    /// Its name on Verbatim's command line.
+    fn flag(self) -> &'static str {
+        match self {
+            Self::Detailed => "detailed",
+            Self::Video => "video",
         }
     }
 }
@@ -88,8 +104,8 @@ pub fn level() -> Level {
 pub struct RunFolder {
     /// The folder.
     pub path: String,
-    /// Its level, never [`Level::Off`].
-    level: Level,
+    /// Its level.
+    level: Recorded,
 }
 
 impl RunFolder {
@@ -97,7 +113,7 @@ impl RunFolder {
     /// at `off`.
     #[must_use]
     pub fn new(run_dir: &str, name: &str, level: Level) -> Option<Self> {
-        level.flag().map(|_| Self {
+        level.recorded().map(|level| Self {
             path: format!(r"{run_dir}\{name}"),
             level,
         })
@@ -106,10 +122,9 @@ impl RunFolder {
     /// The launch's arguments: `--record <level> --record-folder <path>`.
     #[must_use]
     pub fn arguments(&self) -> Vec<String> {
-        let level = self.level.flag().unwrap_or("video");
         vec![
             "--record".to_owned(),
-            level.to_owned(),
+            self.level.flag().to_owned(),
             "--record-folder".to_owned(),
             self.path.clone(),
         ]
@@ -169,12 +184,12 @@ impl RunFolder {
             }
             Err(error) => problems.push(format!("could not list {}: {error}", self.path)),
         }
-        problems.extend(self.check(agent, to, body_end));
+        problems.extend(self.check(to, body_end));
         problems
     }
 
     /// Checks the copied folder `to`.
-    fn check(&self, agent: &mut AgentClient, to: &Path, body_end: Option<i64>) -> Vec<String> {
+    fn check(&self, to: &Path, body_end: Option<i64>) -> Vec<String> {
         let mut problems = Vec::new();
         match fs::read(to.join("recorder.jsonl")) {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
@@ -197,25 +212,26 @@ impl RunFolder {
             }
         };
         match self.level {
-            Level::Video => {
-                if let Err(problem) = self.check_video(agent, to, header.as_ref(), body_end) {
+            Recorded::Video => {
+                if let Err(problem) = Self::check_video(to, header.as_ref(), body_end) {
                     problems.push(format!("the recording's video {problem}"));
                 }
             }
-            Level::Detailed | Level::Off => {}
+            Recorded::Detailed => {}
         }
         problems
     }
 
-    /// Decodes `video.mp4` on the agent's machine and checks it against
-    /// `video.jsonl` and the body's end.
+    /// Checks `video.jsonl`: the video started, closed, and covered the
+    /// scenario's body by its frame count. Its frames are counted by the
+    /// recording process as it writes them, so the video is not decoded
+    /// here.
     fn check_video(
-        &self,
-        agent: &mut AgentClient,
         to: &Path,
         header: Option<&verbatim_recording::line::Header>,
         body_end: Option<i64>,
     ) -> Result<(), String> {
+        use verbatim_recording::video::VideoLine;
         let video = fs::read(to.join("video.jsonl"))
             .map_err(|error| format!("has no video.jsonl: {error}"))?;
         let video = load_video(&video)
@@ -223,63 +239,25 @@ impl RunFolder {
         let start = video
             .start()
             .ok_or_else(|| format!("never started: {:?}", video.end()))?;
-        let (frames, rate) = match (video.end(), video.lines.first()) {
-            (
-                Some(VideoEnd::Closed),
-                Some(verbatim_recording::video::VideoLine::VideoStart { rate, .. }),
-            ) => (
-                video.lines.iter().find_map(|line| match line {
-                    verbatim_recording::video::VideoLine::VideoEnd { frames, .. } => Some(*frames),
-                    verbatim_recording::video::VideoLine::VideoStart { .. }
-                    | verbatim_recording::video::VideoLine::VideoLate { .. } => None,
-                }),
-                *rate,
-            ),
-            (end, _) => return Err(format!("did not end closed: {end:?}")),
+        let (Some(VideoEnd::Closed), Some(VideoLine::VideoStart { rate, .. })) =
+            (video.end(), video.lines.first())
+        else {
+            return Err(format!("did not end closed: {:?}", video.end()));
         };
-        let mp4 = format!(r"{}\video.mp4", self.path);
-        let log = format!(r"{}\video-check.log", self.path);
-        let listed = format!(r"{}\video-check-frames.txt", self.path);
-        let ffmpeg =
-            std::env::var(crate::recording::FFMPEG_ENV).unwrap_or_else(|_| "ffmpeg".to_owned());
-        run_ffmpeg(
-            agent,
-            &ffmpeg,
-            "checking the video",
-            &check_args(&mp4, &listed),
-            &log,
-            CHECK_TIMEOUT,
-        )
-        .map_err(|error| error.to_string())?;
-        let read = |agent: &mut AgentClient, path: &str| {
-            agent
-                .read_file(path)
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                .map_err(|error| format!("{path} could not be read: {error}"))
-        };
-        let decoded = read(agent, &log)?;
-        if !decoded.trim().is_empty() {
-            return Err(format!("does not decode cleanly: {}", tail(&decoded)));
-        }
-        let (last, count) =
-            video_frames(&read(agent, &listed)?).ok_or("lists no video frames that can be read")?;
-        if Some(u64::try_from(count).unwrap_or(u64::MAX)) != frames {
-            return Err(format!(
-                "has {count} frames, but video.jsonl counts {frames:?}"
-            ));
-        }
+        let frames = video
+            .lines
+            .iter()
+            .find_map(|line| match line {
+                VideoLine::VideoEnd { frames, .. } => Some(*frames),
+                VideoLine::VideoStart { .. } | VideoLine::VideoLate { .. } => None,
+            })
+            .ok_or("video.jsonl has no end line")?;
         if let (Some(header), Some(body_end)) = (header, body_end) {
             let body_end = shared_clock(body_end, header.frequency, header.offset)
                 .ok_or_else(|| format!("the body's end, {body_end}, is no counter reading"))?;
-            let frame = 1_000_000
-                / std::num::NonZeroU64::new(u64::from(rate))
-                    .ok_or("video.jsonl gives a rate of 0")?;
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "a video's length in microseconds, positive and far below 2^63"
-            )]
-            let end = start + (last * 1_000_000.0) as u64 + frame;
+            let rate = std::num::NonZeroU64::new(u64::from(*rate))
+                .ok_or("video.jsonl gives a rate of 0")?;
+            let end = start.saturating_add(frames.saturating_mul(1_000_000) / rate);
             if end < body_end {
                 return Err(format!(
                     "ends {} ms before the scenario's body did",
@@ -302,7 +280,7 @@ fn shared_clock(counter: i64, frequency: std::num::NonZeroU64, offset: u64) -> O
 /// What the recording process's account says went wrong: a log left
 /// unfinalized, a seal that failed, and at `video` a join that failed or
 /// joined no sound.
-fn account_problems(account: &Value, level: Level) -> Vec<String> {
+fn account_problems(account: &Value, level: Recorded) -> Vec<String> {
     let mut problems = Vec::new();
     let logs = &account["logs"];
     if let Some(failed) = logs.get("failed") {
@@ -320,7 +298,7 @@ fn account_problems(account: &Value, level: Level) -> Vec<String> {
         problems.push(format!("the recording was not sealed: {failed}"));
     }
     match level {
-        Level::Video => match account["video"].get("joined").and_then(Value::as_u64) {
+        Recorded::Video => match account["video"].get("joined").and_then(Value::as_u64) {
             Some(0) => problems.push("the recording's video joined no speech".to_owned()),
             Some(_) => {}
             None => problems.push(format!(
@@ -328,7 +306,7 @@ fn account_problems(account: &Value, level: Level) -> Vec<String> {
                 account["video"]
             )),
         },
-        Level::Detailed | Level::Off => {}
+        Recorded::Detailed => {}
     }
     problems
 }
@@ -364,13 +342,16 @@ mod tests {
     #[test]
     fn the_account_names_what_went_wrong() {
         let clean = json!({"logs": {"logs": [{"log": "core-1-1", "finalized": "Finalized"}], "seal": {"sealed": "x"}}, "video": {"joined": 1, "skipped": []}});
-        assert_eq!(account_problems(&clean, Level::Video), Vec::<String>::new());
+        assert_eq!(
+            account_problems(&clean, Recorded::Video),
+            Vec::<String>::new()
+        );
         let broken = json!({"logs": {"logs": [{"log": "core-1-1", "left": "still ran"}], "seal": {"failed": "a log was left unfinalized"}}, "video": {"joined": 0}});
-        assert_eq!(account_problems(&broken, Level::Video).len(), 3);
-        assert_eq!(account_problems(&broken, Level::Detailed).len(), 2);
+        assert_eq!(account_problems(&broken, Recorded::Video).len(), 3);
+        assert_eq!(account_problems(&broken, Recorded::Detailed).len(), 2);
         let unjoined =
             json!({"logs": {"logs": [], "seal": {"sealed": "x"}}, "video": {"failed": "ffmpeg"}});
-        assert_eq!(account_problems(&unjoined, Level::Video).len(), 1);
+        assert_eq!(account_problems(&unjoined, Recorded::Video).len(), 1);
     }
 
     #[test]

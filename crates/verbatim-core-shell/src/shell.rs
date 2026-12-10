@@ -259,7 +259,7 @@ fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
         return;
     };
     if let Some(places) = places {
-        verbatim_recording::recorder::get().pipe_send(places.next());
+        verbatim_recording::recorder::get().pipe_send(places.next_place());
     }
     match pipe.send(frame) {
         // `Ended` is logged as a defect by the writer: the table gives no

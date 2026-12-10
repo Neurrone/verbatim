@@ -37,16 +37,17 @@ enum ProcessState {
 /// Parses the state of the process `pid`, created at `created`.
 fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
     match ProcessHandle::open(pid.get(), Access::Watch) {
-        Ok(process) => match (process.created(), process.exit()) {
-            (Ok(made), _) if made != created => ProcessState::Ended,
-            (Ok(_), ExitRead::Running) => ProcessState::Running(process),
-            (Ok(_), ExitRead::Exited(_)) => ProcessState::Ended,
-            (Ok(_), ExitRead::Unread(error)) => {
-                ProcessState::Unknown(format!("whether it has exited is unread: {error}"))
-            }
-            (Err(error), _) => {
-                ProcessState::Unknown(format!("its creation time is unread: {error}"))
-            }
+        Ok(process) => match process.created() {
+            Err(error) => ProcessState::Unknown(format!("its creation time is unread: {error}")),
+            // The id was reused by another process.
+            Ok(made) if made != created => ProcessState::Ended,
+            Ok(_) => match process.exit() {
+                ExitRead::Running => ProcessState::Running(process),
+                ExitRead::Exited(_) => ProcessState::Ended,
+                ExitRead::Unread(error) => {
+                    ProcessState::Unknown(format!("whether it has exited is unread: {error}"))
+                }
+            },
         },
         Err(error) if error.raw_os_error() == Some(INVALID_PARAMETER) => ProcessState::Ended,
         Err(error) => ProcessState::Unknown(error.to_string()),
