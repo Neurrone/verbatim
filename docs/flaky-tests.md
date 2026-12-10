@@ -20,12 +20,6 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: UI Automation never delivered the focus to the listener's desktop-wide handler. In run 44571401780 and run 44465917467 the frame's focus arrived and was spoken; about 1.6 s later the page's `Windows.UI.Core.CoreWindow` (`SystemSettings.exe`) raised MSAA focus events, which the outpost rightly left to UI Automation, as NVDA does, and the listener's UI Automation layer, upstream of every filter of the listener's, logged no focus event and no window-opened event for 75 s. The terminals' listener logs hold one or two UI Automation events, none on the new terminal. This is the fault "A new process's focus events reach the desktop-wide handler late or not at all" ([UIA faults](../books/dev/src/reference/uia-bugs.md)); a focus UI Automation never delivers is lost, as in NVDA ([ADR 0001](../books/dev/src/reference/adr/0001-focus.md), its limits; Dickson, 2026-11-07).
 - Fix: none in Verbatim; a recurrence on GitHub is matched to this entry.
 
-## Verbatim's hidden frame said or not as its menu opens
-
-- Scenarios: `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`, locally (2026-12-10, at the text box fixture's commit): after Verbatim+V their snapshots hold "Verbatim" cut off by "Verbatim menu", which 8 of 9 local runs said; in one run of `quit_with_the_verbatim_menu_open` "Verbatim" was never queued, so the step said "Verbatim menu" alone and failed.
-- Cause: Verbatim's own. Opening the menu raises its hidden frame, titled "Verbatim", and Core speaks the frame's focus; the menu's start comes about 35 ms later and cancels it. Whether the frame's focus is queued before the menu's start reaches Core is timing, so the step's speech is one of two sequences.
-- Fix: a ruling on whether Verbatim speaks its hidden frame's focus as its menu opens; once it does not, or always does, the step's speech is one sequence and the snapshots are set to it.
-
 ## NVDA repeats Notepad's title as it comes forward
 
 - Run: an NVDA run of `switching_windows` (`cargo xtask scenario nvda`, run token `mxbbslpk`, 2026-12-06); NVDA's other runs of it that day said the title once.

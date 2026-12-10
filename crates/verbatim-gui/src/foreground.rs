@@ -101,13 +101,35 @@ fn nudge_foreground_lock() {
 /// immediately — leaving it in place would tie our input state to another
 /// process. Only the thread that owns the window can attach its input so,
 /// so it takes the GUI thread's token.
-pub(crate) fn force_foreground(_gui: GuiThread, hwnd: HWND) {
+pub(crate) fn force_foreground(gui: GuiThread, hwnd: HWND) {
+    // A plain Win32 window call on a window this process created (one of
+    // its dialogs), its handle read fresh by the caller; a handle that has
+    // gone makes it fail, which is ignored.
+    // SAFETY: as above.
+    let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+    raise(gui, hwnd);
+}
+
+/// Whether the foreground window belongs to another process than this
+/// one, or there is none: NVDA's `prePopup` test before it raises its frame
+/// (`gui/__init__.py` 186 to 188).
+pub(crate) fn foreground_is_another_process() -> bool {
+    // SAFETY: no preconditions.
+    let foreground = unsafe { GetForegroundWindow() };
+    let mut process = 0;
+    // SAFETY: tolerates any handle, writing 0 for an invalid one.
+    let _ = unsafe { GetWindowThreadProcessId(foreground, Some(&raw mut process)) };
+    process != std::process::id()
+}
+
+/// Brings `hwnd` to the foreground without showing it, as NVDA's `Raise`
+/// of its hidden frame does, working around Windows' foreground lock as
+/// [`force_foreground`] says.
+pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
     nudge_foreground_lock();
     // Plain Win32 window calls on a window this process created (the
     // hidden frame or one of its dialogs), its handle read fresh by the
     // caller; a handle that has gone makes them fail, which is ignored.
-    // SAFETY: as above.
-    let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
     // SAFETY: as above.
     let _ = unsafe { BringWindowToTop(hwnd) };
     // SAFETY: as above.

@@ -1256,15 +1256,26 @@ impl<M: Programs> Platform for WinPlatform<M> {
     }
 
     fn object_child(&mut self, object: &Object, child: i32) -> Object {
-        let accessible = object.accessible.with_child(child);
-        match &object.acquired {
-            Acquired::ByEvent(ids) => Object {
-                accessible,
-                acquired: Acquired::ByEvent(MsaaIds { child, ..*ids }),
-                id: Rid::mint(),
+        // No call into the application: the same `IAccessible` read at
+        // another child id. It is written as a line all the same, so that
+        // the recording knows the new object it names, as every object of a
+        // recording comes from a line (`docs/design/recording.md`, 3.1).
+        verbatim_recording::recorder::get().call(
+            "msaa child",
+            || vec![object.id.raw(), Raw::Int(i64::from(child))],
+            || {
+                let accessible = object.accessible.with_child(child);
+                match &object.acquired {
+                    Acquired::ByEvent(ids) => Object {
+                        accessible,
+                        acquired: Acquired::ByEvent(MsaaIds { child, ..*ids }),
+                        id: Rid::mint(),
+                    },
+                    Acquired::Reached(_) => Object::reached(accessible),
+                }
             },
-            Acquired::Reached(_) => Object::reached(accessible),
-        }
+            |made| made.id.raw(),
+        )
     }
 }
 

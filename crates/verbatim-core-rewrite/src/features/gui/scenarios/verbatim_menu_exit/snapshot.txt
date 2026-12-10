@@ -4,7 +4,7 @@ step 1: start-reader
 sound start
 say verbatim-e2e-verbatim_menu_exit-text-box-{run} window
 say Text window
-say Text edit
+say Text edit multi line
 
 step 2: press verbatim+v
 cut Verbatim

@@ -690,18 +690,20 @@ impl GuiCore {
         }
     }
 
-    /// Prepares for a popup, NVDA's `prePopup`: make the frame visible and
-    /// take the foreground.
-    ///
-    /// A menu or dialog popped from a hidden, background window gets neither
-    /// the foreground nor keyboard focus — Windows raises no foreground
-    /// event, so Verbatim's own supervisor never targets our process and
-    /// never reads the popup. Showing the (1x1) frame and forcing it
-    /// foreground fixes both.
+    /// Prepares for a popup, NVDA's `prePopup`: take the foreground for the
+    /// frame, still hidden, when another process holds it. A menu or dialog
+    /// popped from a background window gets neither the foreground nor the
+    /// keyboard, so its owner, the frame, takes the foreground first.
     fn pre_popup(&self) {
-        self.gui.show_frame();
+        // NVDA raises its frame only when another process is in front, and
+        // never shows it (`gui/__init__.py` 186 to 188): a focus on it is
+        // then an invisible object of unknown role, which Verbatim, like
+        // NVDA's app module, does not say.
+        if !foreground::foreground_is_another_process() {
+            return;
+        }
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
-            foreground::force_foreground(self.gui, hwnd);
+            foreground::raise(self.gui, hwnd);
         }
     }
 
