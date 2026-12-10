@@ -523,6 +523,14 @@ impl Recorder {
         }
     }
 
+    /// Reads the clock with `read` for a reducer's time, writing the
+    /// reading as a `clock` line (section 3.1), and gives it.
+    pub fn now(&self, read: impl FnOnce() -> u64) -> u64 {
+        let us = read();
+        self.clock(us);
+        us
+    }
+
     /// Gives `item` to another thread, writing its content, as its own
     /// `Serialize` writes it ([`Json`]), in a `send` line whose number
     /// stamps it.

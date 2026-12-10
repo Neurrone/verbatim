@@ -1343,3 +1343,26 @@ fn finalizing_deletes_a_log_that_holds_nothing() {
     assert!(!path.exists());
     assert_eq!(load_folder(folder.path()).unwrap().logs, []);
 }
+
+/// A reducer's clock read is given as read and written as a `clock` line;
+/// a call writes its arguments before it and its answer after.
+#[test]
+fn a_clock_read_and_a_call_are_written() {
+    let memory = crate::memory::Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    assert_eq!(memory.recorder.now(|| 42), 42);
+    let dead = memory
+        .recorder
+        .call("gate", Vec::new, || true, |dead| crate::raw::Raw::Bool(*dead));
+    assert!(dead);
+    let written = memory.written().unwrap();
+    assert_eq!(written[0], ("clock", r#"{"us":42}"#.to_owned()));
+    assert_eq!(
+        written[1..].iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
+        ["call", "answer"]
+    );
+    assert!(written[2].1.contains(r#""result":{"bool":true}"#), "{written:?}");
+}

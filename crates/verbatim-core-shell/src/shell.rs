@@ -1164,7 +1164,7 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     type Woken = Woken;
 
     fn now(&self) -> Time {
-        Time(verbatim_process::clock::now_us())
+        Time(verbatim_recording::recorder::get().now(verbatim_process::clock::now_us))
     }
 
     fn apply(&mut self, effect: Effect, inline: &mut Vec<Input>) {
@@ -1206,7 +1206,9 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Effect::Exit(leaving) => self.exit(leaving),
             Effect::Say(id, key, speech, unsaid) => {
                 // Stamped as the shell applies it, after the step.
-                let path = unsaid.said(Time(verbatim_process::clock::now_us()));
+                let path = unsaid.said(Time(
+                    verbatim_recording::recorder::get().now(verbatim_process::clock::now_us),
+                ));
                 self.devices.speak(SpeechEffect::say(id, key, speech, path));
             }
             Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all()),

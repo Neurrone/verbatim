@@ -336,7 +336,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
     }
 
     fn now(&mut self) -> Time {
-        Time(verbatim_process::clock::now_us())
+        Time(verbatim_recording::recorder::get().now(verbatim_process::clock::now_us))
     }
 
     fn run_segment(&mut self, segment: Segment<'_, Self>) -> Result<(), Abandoned> {
@@ -830,13 +830,25 @@ pub(crate) fn failure(
     gone: fn(&windows::core::Error) -> bool,
     error: &windows::core::Error,
 ) -> CallError {
-    if verbatim_win32::calls::is_abandoned(error) && verbatim_win32::calls::abandoned() {
+    if verbatim_win32::calls::is_abandoned(error) && gate() {
         CallError::Refused
     } else if gone(error) {
         CallError::Gone
     } else {
         CallError::Failed(AppFailure::of_code(error.code().0))
     }
+}
+
+/// The calling thread's gate, read for an `E_ABORT` as a call of its own,
+/// so that the recording keeps the reading `failure` decides on
+/// (`docs/design/recording.md`, section 3.1).
+fn gate() -> bool {
+    verbatim_recording::recorder::get().call(
+        "gate",
+        Vec::new,
+        verbatim_win32::calls::abandoned,
+        |dead| verbatim_recording::raw::Raw::Bool(*dead),
+    )
 }
 
 /// The trait's value of what a call answered.

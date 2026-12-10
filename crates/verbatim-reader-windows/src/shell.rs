@@ -682,7 +682,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
             }
         }
         self.due_if_passed(root)?;
-        let now = Time(verbatim_process::clock::now_us());
+        let now = Time(verbatim_recording::recorder::get().now(verbatim_process::clock::now_us));
         let parts = Parts { body, raw: None };
         let effects = root
             .message(parts, now, &mut self.platform)
@@ -703,7 +703,7 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         if !matches!(input, ShellInput::Due) {
             self.due_if_passed(root)?;
         }
-        let now = Time(verbatim_process::clock::now_us());
+        let now = Time(verbatim_recording::recorder::get().now(verbatim_process::clock::now_us));
         let effects = root
             .step(input, now, &mut self.platform)
             .map_err(Ending::Root)?;
