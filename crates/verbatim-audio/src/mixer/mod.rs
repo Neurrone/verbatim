@@ -58,7 +58,7 @@ mod run;
 mod store;
 
 use std::ops::ControlFlow;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -95,6 +95,8 @@ const OUTBOUND: usize = 1_024;
 /// Why an utterance fails when the device comes back in another sample
 /// rate or channel count.
 const FORMAT_CHANGED: &str = "the audio device changed format";
+/// Why a sound or an utterance cannot play before any device has opened.
+const NO_DEVICE_YET: &str = "no audio device has opened yet";
 
 /// Something the mixer reports about one utterance.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,7 +175,7 @@ pub(crate) struct Shared {
     /// The format generation, sample rate and channels ([`pack_format`]).
     format: AtomicU64,
     /// The device's buffer, in frames.
-    buffer_frames: AtomicU64,
+    buffer_frames: AtomicU32,
     underruns: AtomicU64,
 }
 
@@ -237,17 +239,40 @@ pub(crate) fn source_capacity(format: DeviceFormat) -> u64 {
     ))
 }
 
+/// The device format the mixer renders in, as the audio thread published
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Published {
+    /// No device has opened yet: nothing is published.
+    Closed,
+    /// A device opened in `format`, its format generation `generation`.
+    Open {
+        /// The format generation.
+        generation: u64,
+        /// The format.
+        format: DeviceFormat,
+    },
+}
+
 impl Shared {
-    /// The published format generation and device format.
-    fn format(&self) -> (u64, DeviceFormat) {
+    /// The published format generation and device format: closed until
+    /// the audio thread first publishes one, which always has a rate and
+    /// channels.
+    fn format(&self) -> Published {
         let packed = self.format.load(Ordering::Acquire);
-        let buffer = self.buffer_frames.load(Ordering::Acquire);
+        let [r0, r1, r2, r3, c0, c1, ..] = packed.to_le_bytes();
         let format = DeviceFormat {
-            sample_rate: u32::try_from(packed & 0xFFFF_FFFF).unwrap_or(0),
-            channels: u16::try_from((packed >> 32) & 0xFFFF).unwrap_or(0),
-            buffer_frames: u32::try_from(buffer).unwrap_or(u32::MAX),
+            sample_rate: u32::from_le_bytes([r0, r1, r2, r3]),
+            channels: u16::from_le_bytes([c0, c1]),
+            buffer_frames: self.buffer_frames.load(Ordering::Acquire),
         };
-        (packed >> 48, format)
+        if format.sample_rate == 0 || format.channels == 0 {
+            return Published::Closed;
+        }
+        Published::Open {
+            generation: packed >> 48,
+            format,
+        }
     }
 
     fn stopped(&self) -> bool {
@@ -299,7 +324,7 @@ impl MixerBuilder {
             waker: events.waker(),
             shutdown: AtomicBool::new(false),
             format: AtomicU64::new(0),
-            buffer_frames: AtomicU64::new(0),
+            buffer_frames: AtomicU32::new(0),
             underruns: AtomicU64::new(0),
         });
         Self {
@@ -573,8 +598,8 @@ pub struct Mixer {
 impl Mixer {
     /// The device format the mixer renders in now.
     #[must_use]
-    pub fn format(&self) -> DeviceFormat {
-        self.shared.format().1
+    pub fn format(&self) -> Published {
+        self.shared.format()
     }
 
     /// How many times the device ran dry in the middle of an utterance: a
@@ -686,7 +711,9 @@ impl Lane {
     /// `sound` in the device format now, with the format generation to name
     /// it by.
     fn voice(&self, sound: &Sound, gain: f32) -> Result<NewVoice, AudioError> {
-        let (generation, format) = self.shared.format();
+        let Published::Open { generation, format } = self.shared.format() else {
+            return Err(AudioError::Device(NO_DEVICE_YET.to_owned()));
+        };
         Ok(NewVoice {
             frames: sound.frames_for(format)?,
             gain,
@@ -810,8 +837,13 @@ impl SpeechLane {
             registered == utterance
                 && self.lane.source.cancel_generation.load(Ordering::Acquire) <= cancel
         });
-        let format = generation
-            .is_none_or(|generation| record_generation(self.lane.shared.format().0) == generation);
+        let format = generation.is_none_or(|generation| match self.lane.shared.format() {
+            Published::Open {
+                generation: published,
+                ..
+            } => record_generation(published) == generation,
+            Published::Closed => false,
+        });
         registered && format && !self.lane.shared.stopped()
     }
 
@@ -826,7 +858,14 @@ impl SpeechLane {
         format: PcmFormat,
         samples: &[i16],
     ) -> ControlFlow<()> {
-        let (generation, device) = self.lane.shared.format();
+        let Published::Open {
+            generation,
+            format: device,
+        } = self.lane.shared.format()
+        else {
+            self.fail(utterance, NO_DEVICE_YET.to_owned());
+            return ControlFlow::Break(());
+        };
         let generation = record_generation(generation);
         let reusable = self.converter.take().filter(|active| {
             active.generation == generation && active.converter.source() == format
@@ -841,7 +880,7 @@ impl SpeechLane {
             active
         } else {
             // The published format is parsed here, where a lane first meets
-            // it: before the device opens it has no channels.
+            // it.
             let Some(framing) = Framing::of(device.channels) else {
                 let reason = format!("no device format to write to: {} channels", device.channels);
                 self.fail(utterance, reason);
@@ -984,11 +1023,13 @@ impl SpeechLane {
         }
         if let Some((generation, framing)) = format
             && !tail.is_empty()
+            && let Published::Open {
+                generation: published,
+                format: device,
+            } = self.lane.shared.format()
+            && record_generation(published) == generation
         {
-            let (published, device) = self.lane.shared.format();
-            if record_generation(published) == generation {
-                let _ = self.append(utterance, generation, device, framing, &tail);
-            }
+            let _ = self.append(utterance, generation, device, framing, &tail);
         }
         let _ = self.lane.push_waiting(Record::Finish { utterance });
     }

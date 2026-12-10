@@ -83,10 +83,7 @@ fn the_audio_pass_fits_a_device_period_at_its_worst() {
     let mut device = Fallback::new(Box::new(Drained));
     recover::open(&mut audio, &mut device, &tap_signal);
 
-    let pcm = PcmFormat {
-        sample_rate: WORST.sample_rate,
-        channels: WORST.channels,
-    };
+    let pcm = PcmFormat::parse(WORST.sample_rate, WORST.channels).unwrap();
     let capacity = source_capacity(WORST);
     let channels = usize::from(WORST.channels);
     let full = vec![1_000_i16; usize::try_from(capacity).unwrap() * channels];

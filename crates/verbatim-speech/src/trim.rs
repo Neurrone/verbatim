@@ -28,7 +28,7 @@ impl Trimmer {
         if self.started {
             return samples;
         }
-        let channels = usize::from(format.channels.max(1));
+        let channels = usize::from(format.channels.get());
         let first = samples
             .chunks_exact(channels)
             .position(|frame| frame.iter().any(|sample| sample.unsigned_abs() > QUIET));
@@ -46,10 +46,7 @@ impl Trimmer {
 mod tests {
     use super::*;
 
-    const MONO: PcmFormat = PcmFormat {
-        sample_rate: 22_050,
-        channels: 1,
-    };
+    const MONO: PcmFormat = PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());
 
     #[test]
     fn only_leading_silence_goes() {

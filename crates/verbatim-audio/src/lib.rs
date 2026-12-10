@@ -47,25 +47,56 @@ mod sound;
 mod wav;
 
 use std::fmt;
+use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 pub use mixer::{
-    AudioTap, Lane, Mixer, MixerBuilder, PlaybackEvent, PlaybackListener, SourceControl, SourceKey,
-    SpeechLane,
+    AudioTap, Lane, Mixer, MixerBuilder, PlaybackEvent, PlaybackListener, Published, SourceControl,
+    SourceKey, SpeechLane,
 };
 pub use notices::{DeviceNotice, DeviceNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::Sound;
 pub use wav::WavRecorder;
 
-/// The PCM format a synthesizer produces: signed 16-bit, interleaved.
+/// The PCM format a synthesizer produces: signed 16-bit, interleaved, with
+/// a sample rate and at least one channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PcmFormat {
     /// Samples per second per channel, e.g. 22050 or 48000.
-    pub sample_rate: u32,
+    pub sample_rate: NonZeroU32,
     /// Interleaved channel count.
-    pub channels: u16,
+    pub channels: NonZeroU16,
+}
+
+impl PcmFormat {
+    /// The format a synthesizer or a file names, parsed where it is read.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AudioError::Stream`] for a format with no sample rate or
+    /// no channels.
+    pub fn parse(sample_rate: u32, channels: u16) -> Result<Self, AudioError> {
+        match (NonZeroU32::new(sample_rate), NonZeroU16::new(channels)) {
+            (Some(sample_rate), Some(channels)) => Ok(Self {
+                sample_rate,
+                channels,
+            }),
+            (None, _) | (_, None) => Err(AudioError::Stream(format!(
+                "unusable PCM format: {sample_rate} Hz, {channels} channels"
+            ))),
+        }
+    }
+
+    /// Mono at `sample_rate`.
+    #[must_use]
+    pub const fn mono(sample_rate: NonZeroU32) -> Self {
+        Self {
+            sample_rate,
+            channels: NonZeroU16::MIN,
+        }
+    }
 }
 
 /// The format a device renders: 32-bit float, interleaved, plus how many
@@ -272,5 +303,23 @@ pub trait AudioDevice {
     /// ([`PlaybackEvent::Started`](crate::PlaybackEvent::Started)).
     fn has_clock(&self) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PcmFormat;
+
+    /// A format with no rate or no channels is refused where it is read,
+    /// and one with both is kept as named.
+    #[test]
+    fn a_pcm_format_is_parsed_only_with_a_rate_and_channels() {
+        assert!(PcmFormat::parse(0, 1).is_err());
+        assert!(PcmFormat::parse(22_050, 0).is_err());
+        let format = PcmFormat::parse(22_050, 2).expect("a usable format");
+        assert_eq!(
+            (format.sample_rate.get(), format.channels.get()),
+            (22_050, 2)
+        );
     }
 }

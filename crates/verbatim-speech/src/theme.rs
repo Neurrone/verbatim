@@ -1152,10 +1152,7 @@ mod tests {
         assert!((cue.gain - 0.4).abs() < 1e-6, "{}", cue.gain);
         assert_eq!(
             cue.sound.format(),
-            PcmFormat {
-                sample_rate: 8_000,
-                channels: 1
-            }
+            PcmFormat::parse(8_000, 1).expect("a usable format")
         );
         assert_eq!(cue.sound.samples(), [1_000]);
 

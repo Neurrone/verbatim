@@ -29,8 +29,8 @@ use std::time::Duration;
 
 use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, DeviceFormat, DeviceNotice,
-    DeviceNotices, Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, Sound, SourceControl,
-    SpeechLane, Waker, WavRecorder,
+    DeviceNotices, Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, Published, Sound,
+    SourceControl, SpeechLane, Waker, WavRecorder,
 };
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 
@@ -91,10 +91,7 @@ const FORMAT: DeviceFormat = DeviceFormat {
     buffer_frames: 10,
 };
 
-const PCM: PcmFormat = PcmFormat {
-    sample_rate: 1_000,
-    channels: 1,
-};
+const PCM: PcmFormat = PcmFormat::mono(std::num::NonZeroU32::new(1_000).unwrap());
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -439,6 +436,15 @@ fn listener() -> (verbatim_audio::PlaybackListener, Receiver<PlaybackEvent>) {
 
 fn harness() -> Harness {
     harness_on(ManualDevice::default(), None)
+}
+
+/// The format of a device that has opened.
+#[track_caller]
+fn opened(published: Published) -> DeviceFormat {
+    let Published::Open { format, .. } = published else {
+        panic!("no device has opened: {published:?}");
+    };
+    format
 }
 
 fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -> Harness {
@@ -1202,7 +1208,7 @@ fn a_device_that_fails_to_open_is_replaced_by_silence_until_a_notice_and_then_op
     // Real-time silence plays in the device's place, in its own format, so
     // an utterance still takes its time and completes.
     assert_eq!(
-        harness.mixer.format(),
+        opened(harness.mixer.format()),
         DeviceFormat {
             sample_rate: 48_000,
             channels: 2,
@@ -1247,7 +1253,7 @@ fn a_device_that_fails_to_open_is_replaced_by_silence_until_a_notice_and_then_op
         .device
         .wait_opened(2, "the device is opened again on the notice");
     harness.device.settle();
-    assert_eq!(harness.mixer.format(), FORMAT);
+    assert_eq!(opened(harness.mixer.format()), FORMAT);
     let trace = harness.speak(2, 10);
     harness.play(1);
     assert_eq!(harness.next(), started(2, trace));
@@ -1272,7 +1278,7 @@ fn a_device_refused_for_its_format_is_opened_again_when_its_properties_change() 
     });
     let mut harness = harness_on(device, None);
     assert_eq!(
-        harness.mixer.format(),
+        opened(harness.mixer.format()),
         DeviceFormat {
             sample_rate: 48_000,
             channels: 2,
@@ -1287,7 +1293,7 @@ fn a_device_refused_for_its_format_is_opened_again_when_its_properties_change() 
         .device
         .wait_opened(2, "the refused device is opened again on the notice");
     harness.device.settle();
-    assert_eq!(harness.mixer.format(), FORMAT);
+    assert_eq!(opened(harness.mixer.format()), FORMAT);
     let trace = harness.speak(1, 10);
     harness.play(1);
     assert_eq!(harness.next(), started(1, trace));
@@ -1685,4 +1691,22 @@ fn the_audio_thread_allocates_and_frees_nothing_while_it_plays() {
     assert_eq!(harness.device.allocations(), before);
 
     drop(harness);
+}
+
+/// A sound played on a lane before any device has opened says so, rather
+/// than failing as a conversion to a format of no rate.
+#[test]
+fn a_sound_played_before_any_device_opens_says_none_has() {
+    let device = ManualDevice::default();
+    let made = device.clone();
+    let mut builder = MixerBuilder::new(Box::new(device), move || Box::new(made));
+    let (listener, _events) = listener();
+    let source = builder.source(listener).expect("a source");
+    let mut lane = builder.lane(source);
+    let sound = Sound::from_pcm(PCM, samples(16, 1)).expect("a usable sound");
+    let error = lane.play(&sound, 1.0).expect_err("no device has opened");
+    assert_eq!(
+        error.to_string(),
+        "audio device error: no audio device has opened yet"
+    );
 }

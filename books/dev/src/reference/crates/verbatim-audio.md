@@ -9,8 +9,14 @@ this crate has no Windows dependency.
 
 Public API:
 
-- `PcmFormat` — what a synthesizer produces: sample rate and channel
-  count of interleaved signed 16-bit samples.
+- `PcmFormat` — what a synthesizer produces: a non-zero sample rate and
+  channel count of interleaved signed 16-bit samples, parsed where a
+  synthesizer, a file or the synthesizer host's wire names them
+  (`PcmFormat::parse`), so no later code checks either for zero.
+- `Published` — the device format the mixer renders in, as
+  `Mixer::format` answers it: `Closed` until the audio thread first opens a
+  device, then `Open { generation, format }`. A sound or an utterance
+  given before then fails as "no audio device has opened yet".
 - `DeviceFormat` — what a device renders: sample rate and channel count
   of interleaved 32-bit float samples, plus `buffer_frames`, how many
   frames the device can hold queued.

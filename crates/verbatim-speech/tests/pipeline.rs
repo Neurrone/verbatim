@@ -42,10 +42,7 @@ use verbatim_synth_capture::{CaptureLog, CaptureSynth};
 
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 
-const FORMAT: PcmFormat = PcmFormat {
-    sample_rate: 22_050,
-    channels: 1,
-};
+const FORMAT: PcmFormat = PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());
 
 /// What the pipeline reported: every ending and every mark, in order.
 #[derive(Default)]
@@ -1272,7 +1269,8 @@ fn a_pause_holds_speech_until_resumed_and_new_speech_cancels_it() {
 fn play_to_the_end(probe: &mut SpeechLane, ended: &Receiver<UtteranceEnding>, length: Duration) {
     let utterance = UtteranceId(u64::MAX);
     probe.register(utterance, TraceId::mint(), 0);
-    let frames = usize::try_from(length.as_millis()).unwrap() * FORMAT.sample_rate as usize / 1_000;
+    let frames =
+        usize::try_from(length.as_millis()).unwrap() * FORMAT.sample_rate.get() as usize / 1_000;
     assert!(
         probe
             .write(utterance, FORMAT, &vec![1_000i16; frames])

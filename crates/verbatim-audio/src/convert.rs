@@ -8,7 +8,7 @@
 //! [`Converter::finish`] flushes the resampler's tail and resets it, so one
 //! utterance's audio never bleeds into the next.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU16, NonZeroUsize};
 
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Async, FixedAsync, Indexing, Resampler, SincInterpolationParameters, WindowFunction};
@@ -56,19 +56,13 @@ impl Converter {
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Stream`] for a format with no channels or no
-    /// sample rate, or when the resampler cannot be built for the ratio.
+    /// Returns [`AudioError::Stream`] when the resampler cannot be built
+    /// for the ratio.
     pub(crate) fn new(source: PcmFormat, device: DeviceFormat) -> Result<Self, AudioError> {
-        if source.channels == 0 || source.sample_rate == 0 {
-            return Err(AudioError::Stream(format!(
-                "unusable source format: {} Hz, {} channels",
-                source.sample_rate, source.channels
-            )));
-        }
-        let resampling = if source.sample_rate == device.sample_rate {
+        let resampling = if source.sample_rate.get() == device.sample_rate {
             None
         } else {
-            let ratio = f64::from(device.sample_rate) / f64::from(source.sample_rate);
+            let ratio = f64::from(device.sample_rate) / f64::from(source.sample_rate.get());
             let parameters =
                 SincInterpolationParameters::new(SINC_LEN, WindowFunction::BlackmanHarris2);
             let resampler = Async::<f32>::new_sinc(
@@ -76,7 +70,7 @@ impl Converter {
                 1.0,
                 &parameters,
                 CHUNK_FRAMES,
-                usize::from(source.channels),
+                usize::from(source.channels.get()),
                 FixedAsync::Input,
             )
             .map_err(|error| AudioError::Stream(format!("build resampler: {error}")))?;
@@ -84,7 +78,7 @@ impl Converter {
                 0.0;
                 resampler
                     .output_frames_max()
-                    .saturating_mul(usize::from(source.channels))
+                    .saturating_mul(usize::from(source.channels.get()))
             ];
             let delay_left = resampler.output_delay();
             Some(Resampling {
@@ -112,8 +106,7 @@ impl Converter {
     /// Converts `samples` (interleaved, in the source format) and appends
     /// the device frames available so far to `out`.
     pub(crate) fn push(&mut self, samples: &[i16], out: &mut Vec<f32>) {
-        let channels =
-            NonZeroUsize::new(usize::from(self.source.channels)).unwrap_or(NonZeroUsize::MIN);
+        let channels = NonZeroUsize::from(self.source.channels);
         // Whole frames only: a partial last frame is left out.
         let frames = samples.len() / channels;
         let input = samples
@@ -132,7 +125,8 @@ impl Converter {
                 while resampling.pending.len() >= chunk {
                     let frames = resampling.process(channels, CHUNK_FRAMES);
                     resampling.pending.drain(..chunk);
-                    resampling.emit(frames, channels, None, self.device.channels, out);
+                    let source = self.source.channels;
+                    resampling.emit(frames, source, None, self.device.channels, out);
                 }
             }
         }
@@ -145,8 +139,7 @@ impl Converter {
         let Some(resampling) = &mut self.resampling else {
             return;
         };
-        let channels =
-            NonZeroUsize::new(usize::from(self.source.channels)).unwrap_or(NonZeroUsize::MIN);
+        let channels = NonZeroUsize::from(self.source.channels);
         let expected = float_to_u64((u64_to_f64(resampling.frames_in) * resampling.ratio).round());
         // The partial chunk left over, then silence, until every output
         // frame the input implies has come out of the filter. A pass that
@@ -167,7 +160,8 @@ impl Converter {
                 );
                 break;
             }
-            resampling.emit(frames, channels, Some(expected), self.device.channels, out);
+            let source = self.source.channels;
+            resampling.emit(frames, source, Some(expected), self.device.channels, out);
         }
         resampling.resampler.reset();
         resampling.pending.clear();
@@ -231,11 +225,12 @@ impl Resampling {
     fn emit(
         &mut self,
         frames: usize,
-        channels: NonZeroUsize,
+        source_channels: NonZeroU16,
         limit: Option<u64>,
         device_channels: u16,
         out: &mut Vec<f32>,
     ) {
+        let channels = NonZeroUsize::from(source_channels);
         let skip = self.delay_left.min(frames);
         self.delay_left = self.delay_left.saturating_sub(skip);
         let mut keep = frames.saturating_sub(skip);
@@ -246,7 +241,6 @@ impl Resampling {
         self.frames_out = self.frames_out.saturating_add(count_u64(keep));
         let start = skip.saturating_mul(channels.get());
         let end = keep.saturating_mul(channels.get()).saturating_add(start);
-        let source_channels = u16::try_from(channels.get()).unwrap_or(u16::MAX);
         // The resampler writes at most the output buffer's frames.
         let Some(kept) = self.output.get(start..end) else {
             tracing::debug!(
@@ -265,9 +259,9 @@ impl Resampling {
 /// frames with `to` channels: mono is copied to every output channel, any
 /// layout is averaged down to mono, and otherwise output channel `c` takes
 /// input channel `c` modulo `from`.
-fn map_channels(input: &[f32], from: u16, to: u16, out: &mut Vec<f32>) {
-    let scale = 1.0 / f32::from(from);
-    let from = usize::from(from);
+fn map_channels(input: &[f32], from: NonZeroU16, to: u16, out: &mut Vec<f32>) {
+    let scale = 1.0 / f32::from(from.get());
+    let from = usize::from(from.get());
     let to = usize::from(to);
     if from == to {
         out.extend_from_slice(input);
@@ -297,10 +291,7 @@ mod tests {
 
     #[test]
     fn same_rate_maps_mono_to_every_device_channel() {
-        let source = PcmFormat {
-            sample_rate: 48_000,
-            channels: 1,
-        };
+        let source = PcmFormat::parse(48_000, 1).expect("a usable format");
         let mut converter = Converter::new(source, device(48_000, 2)).expect("builds");
         let mut out = Vec::new();
         converter.push(&[16_384, -16_384], &mut out);
@@ -310,10 +301,7 @@ mod tests {
 
     #[test]
     fn resampling_keeps_an_utterance_length_and_starts_without_delay() {
-        let source = PcmFormat {
-            sample_rate: 22_050,
-            channels: 1,
-        };
+        let source = PcmFormat::parse(22_050, 1).expect("a usable format");
         let mut converter = Converter::new(source, device(48_000, 1)).expect("builds");
         // 100 ms of a constant level: the output must be 100 ms long at the
         // new rate, and its first frames must already carry the level
@@ -346,10 +334,7 @@ mod tests {
 
     #[test]
     fn finish_ends_when_the_resampler_makes_no_frames() {
-        let source = PcmFormat {
-            sample_rate: 22_050,
-            channels: 1,
-        };
+        let source = PcmFormat::parse(22_050, 1).expect("a usable format");
         let mut converter = Converter::new(source, device(48_000, 1)).expect("builds");
         let mut out = Vec::new();
         converter.push(&[16_384; 32], &mut out);

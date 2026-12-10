@@ -12,7 +12,7 @@ use verbatim_model::UtteranceEnding;
 
 use super::run::AudioLoop;
 use super::store::{MARGIN_MS, SAMPLES};
-use super::{FORMAT_CHANGED, pack_format, record_generation, source_capacity};
+use super::{FORMAT_CHANGED, Published, pack_format, record_generation, source_capacity};
 use crate::fallback::Fallback;
 use crate::{AudioDevice, AudioError, DeviceFormat, Signal};
 
@@ -45,7 +45,7 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
         tap.opened(format, tap_signal);
     }
     if (format.sample_rate, format.channels) != (audio.format.sample_rate, audio.format.channels) {
-        if audio.format.channels != 0 {
+        if let Published::Open { .. } = audio.shared.format() {
             // A device that comes back in a different format cannot play
             // the frames already converted for the old one, so every
             // utterance not yet ended fails.
@@ -68,7 +68,7 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
     audio
         .shared
         .buffer_frames
-        .store(u64::from(format.buffer_frames), Ordering::Release);
+        .store(format.buffer_frames, Ordering::Release);
 }
 
 /// Recovers from a device error, or a request to reopen when `error` is

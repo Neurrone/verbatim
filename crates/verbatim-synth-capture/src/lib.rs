@@ -188,10 +188,8 @@ impl SynthDriver for CaptureSynth {
                 at: Instant::now(),
             });
         }
-        let format = PcmFormat {
-            sample_rate: CAPTURE_SAMPLE_RATE,
-            channels: 1,
-        };
+        let format = PcmFormat::parse(CAPTURE_SAMPLE_RATE, 1)
+            .map_err(|error| SynthError::Synthesis(error.to_string()))?;
         let tone: Vec<i16> = (0..TONE_SAMPLE_COUNT)
             .map(|index| {
                 if index % 2 == 0 {

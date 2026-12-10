@@ -243,8 +243,8 @@ impl Record {
         let format = self.format.expect("speech was produced");
         let count = |n: usize| u32::try_from(n).expect("fits").to_le_bytes();
         let mut bytes = Vec::new();
-        bytes.extend(format.sample_rate.to_le_bytes());
-        bytes.extend(u32::from(format.channels).to_le_bytes());
+        bytes.extend(format.sample_rate.get().to_le_bytes());
+        bytes.extend(u32::from(format.channels.get()).to_le_bytes());
         bytes.extend(count(self.pushes.len()));
         for push in &self.pushes {
             bytes.extend(count(push.len()));
@@ -293,10 +293,7 @@ impl Record {
         Self {
             pushes,
             marks,
-            format: Some(PcmFormat {
-                sample_rate,
-                channels,
-            }),
+            format: Some(PcmFormat::parse(sample_rate, channels).expect("a usable format")),
             stop_after: usize::MAX,
         }
     }
@@ -411,10 +408,7 @@ fn speech_comes_at_22050_hz_mono_in_60_millisecond_chunks() {
     let whole = spoken(Case::Sentence);
     assert_eq!(
         whole.format,
-        Some(PcmFormat {
-            sample_rate: 22_050,
-            channels: 1
-        })
+        Some(PcmFormat::parse(22_050, 1).expect("a usable format"))
     );
     let (last, full) = whole.pushes.split_last().expect("speech was produced");
     let lengths: Vec<usize> = whole.pushes.iter().map(Vec::len).collect();

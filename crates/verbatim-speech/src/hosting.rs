@@ -140,8 +140,10 @@ enum Wire {
     Unavailable(String),
     Pcm {
         utterance: UtteranceId,
-        sample_rate: u32,
-        channels: u16,
+        /// Parsed at the decode: a frame naming no rate or no channels is
+        /// malformed.
+        sample_rate: std::num::NonZeroU32,
+        channels: std::num::NonZeroU16,
         /// Where the samples start in the raw section, in bytes, and how
         /// many bytes they take: always the whole section.
         samples: (usize, usize),
@@ -359,10 +361,7 @@ mod tests {
             }),
             FromHost::Pcm(
                 UtteranceId(u64::MAX - 1),
-                PcmFormat {
-                    sample_rate: 22_050,
-                    channels: 1,
-                },
+                PcmFormat::parse(22_050, 1).expect("a usable format"),
                 vec![1, -2, i16::MAX, i16::MIN],
             ),
             FromHost::FirstAudio(
@@ -423,10 +422,7 @@ mod tests {
     #[test]
     fn a_pcm_frames_body_names_its_samples_place_and_they_follow_as_little_endian() {
         let mut frame = Parts::default();
-        let format = PcmFormat {
-            sample_rate: 22_050,
-            channels: 1,
-        };
+        let format = PcmFormat::parse(22_050, 1).expect("a usable format");
         put_pcm(UtteranceId(7), format, &[1, -2], &mut frame).unwrap();
         assert_eq!(
             String::from_utf8(frame.body).unwrap(),

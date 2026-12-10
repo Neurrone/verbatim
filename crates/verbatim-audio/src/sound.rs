@@ -56,17 +56,10 @@ impl Sound {
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Stream`] for a format with no channels or no
-    /// sample rate, or a sound longer than a minute.
+    /// Returns [`AudioError::Stream`] for a sound longer than a minute.
     pub fn from_pcm(format: PcmFormat, samples: Vec<i16>) -> Result<Self, AudioError> {
-        if format.channels == 0 || format.sample_rate == 0 {
-            return Err(AudioError::Stream(format!(
-                "unusable sound format: {} Hz, {} channels",
-                format.sample_rate, format.channels
-            )));
-        }
-        let limit = u64::from(format.sample_rate)
-            .saturating_mul(u64::from(format.channels))
+        let limit = u64::from(format.sample_rate.get())
+            .saturating_mul(u64::from(format.channels.get()))
             .saturating_mul(u64::from(MAX_SECONDS));
         if count_u64(samples.len()) > limit {
             return Err(AudioError::Stream(format!(
@@ -93,10 +86,7 @@ impl Sound {
             |error: hound::Error| AudioError::Stream(format!("not a usable WAV: {error}"));
         let mut wav = hound::WavReader::new(reader).map_err(invalid)?;
         let spec = wav.spec();
-        let format = PcmFormat {
-            sample_rate: spec.sample_rate,
-            channels: spec.channels,
-        };
+        let format = PcmFormat::parse(spec.sample_rate, spec.channels)?;
         let limit = u64::from(spec.sample_rate)
             .saturating_mul(u64::from(spec.channels))
             .saturating_mul(u64::from(MAX_SECONDS));
@@ -166,13 +156,7 @@ impl Sound {
                 numbers::float_to_i16((value * f64::from(i16::MAX)).round())
             })
             .collect();
-        Self::from_pcm(
-            PcmFormat {
-                sample_rate: TONE_RATE,
-                channels: 1,
-            },
-            samples,
-        )
+        Self::from_pcm(PcmFormat::parse(TONE_RATE, 1)?, samples)
     }
 
     /// The sound's own format.
@@ -190,9 +174,8 @@ impl Sound {
     /// How long the sound plays.
     #[must_use]
     pub fn duration(&self) -> Duration {
-        // A sound has at least one channel and a sample rate (`from_pcm`).
-        let channels = NonZeroU64::new(u64::from(self.format.channels)).unwrap_or(NonZeroU64::MIN);
-        let rate = NonZeroU64::new(u64::from(self.format.sample_rate)).unwrap_or(NonZeroU64::MIN);
+        let channels = NonZeroU64::from(self.format.channels);
+        let rate = NonZeroU64::from(self.format.sample_rate);
         let frames = count_u64(self.samples.len()) / channels;
         Duration::from_micros(frames.saturating_mul(1_000_000) / rate)
     }
@@ -285,10 +268,7 @@ mod tests {
         let sound = Sound::from_wav(data.as_slice()).expect("decodes");
         assert_eq!(
             sound.format(),
-            PcmFormat {
-                sample_rate: 22_050,
-                channels: 2
-            }
+            PcmFormat::parse(22_050, 2).expect("a usable format")
         );
         assert_eq!(&*sound.samples, &[1, -2, 300, -400]);
     }
@@ -356,10 +336,7 @@ mod tests {
     #[test]
     fn a_sound_is_converted_to_the_device_format_once() {
         let sound = Sound::from_pcm(
-            PcmFormat {
-                sample_rate: 1_000,
-                channels: 1,
-            },
+            PcmFormat::parse(1_000, 1).expect("a usable format"),
             vec![16_384; 4],
         )
         .expect("sound");

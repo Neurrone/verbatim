@@ -406,15 +406,14 @@ impl SynthDriver for OneCoreSynth {
         let wav = read_stream(&stream)?;
         let (format, samples) = parse_wav(&wav)?;
 
-        let channels = usize::from(format.channels.max(1));
-        // At least one channel, so the division cannot fail.
+        let channels = usize::from(format.channels.get());
         let frames = samples.len().div_euclid(channels);
         // The samples not yet pushed, which begin at frame `pushed`.
         let mut rest = samples.as_slice();
         let mut pushed = 0;
         for (ticks, mark) in marks {
             let at = usize::try_from(
-                ticks.saturating_mul(u64::from(format.sample_rate)) / TICKS_PER_SECOND,
+                ticks.saturating_mul(u64::from(format.sample_rate.get())) / TICKS_PER_SECOND,
             )
             .unwrap_or(usize::MAX)
             .clamp(pushed, frames);
@@ -491,7 +490,7 @@ fn event() -> Result<Event, SynthError> {
 /// Pushes `samples` to the sink in chunks, so cancellation is seen between
 /// them.
 fn push_frames(sink: &mut dyn SynthSink, format: PcmFormat, samples: &[i16]) -> ControlFlow<()> {
-    for chunk in samples.chunks(CHUNK_SAMPLES * usize::from(format.channels.max(1))) {
+    for chunk in samples.chunks(CHUNK_SAMPLES * usize::from(format.channels.get())) {
         sink.push_pcm(format, chunk)?;
     }
     ControlFlow::Continue(())
@@ -669,13 +668,9 @@ fn parse_wav(bytes: &[u8]) -> Result<(PcmFormat, Vec<i16>), SynthError> {
         .iter()
         .map(|pair| i16::from_le_bytes(*pair))
         .collect();
-    Ok((
-        PcmFormat {
-            sample_rate,
-            channels,
-        },
-        samples,
-    ))
+    let format = PcmFormat::parse(sample_rate, channels)
+        .map_err(|error| SynthError::Synthesis(error.to_string()))?;
+    Ok((format, samples))
 }
 
 #[cfg(test)]
@@ -734,10 +729,7 @@ mod tests {
         let (format, samples) = parse_wav(&wav).expect("valid wav");
         assert_eq!(
             format,
-            PcmFormat {
-                sample_rate: 22_050,
-                channels: 1
-            }
+            PcmFormat::parse(22_050, 1).expect("a usable format")
         );
         assert_eq!(samples, vec![100, -100]);
     }

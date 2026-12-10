@@ -78,10 +78,7 @@ use windows::Win32::System::Threading::{
 use windows::core::HSTRING;
 
 /// The audio format the scripted driver speaks in.
-const FORMAT: PcmFormat = PcmFormat {
-    sample_rate: 22_050,
-    channels: 1,
-};
+const FORMAT: PcmFormat = PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());
 
 /// The longest the test waits for the scripted driver to begin waiting;
 /// it only bounds a hang.

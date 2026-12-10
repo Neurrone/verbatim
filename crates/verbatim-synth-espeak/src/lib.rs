@@ -484,7 +484,7 @@ impl EspeakSynth {
         };
         let sample_rate = u32::try_from(sample_rate)
             .ok()
-            .filter(|rate| *rate > 0)
+            .and_then(std::num::NonZeroU32::new)
             .ok_or_else(|| {
                 unavailable(format!(
                     "eSpeak NG could not start with its data at {}",
@@ -527,10 +527,7 @@ impl EspeakSynth {
             }
         }));
         let mut synth = Self {
-            format: PcmFormat {
-                sample_rate,
-                channels: 1,
-            },
+            format: PcmFormat::mono(sample_rate),
             voices: list(None),
             variants,
             voice: DEFAULT_VOICE.to_owned(),
