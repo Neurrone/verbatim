@@ -1693,6 +1693,47 @@ fn a_typed_lines_wrap_shown_over_two_reads_says_nothing_for_the_empty_row() {
 }
 
 #[test]
+fn a_caret_counted_past_the_reads_text_is_no_caret() {
+    // "The read": a program writes a line break between the read's text and
+    // its caret, so the caret's rows are counted from a document end one row
+    // lower than the text's, and the counted row, "status: done", is another
+    // row than the caret's, "footer gone". The read has no caret, so the row
+    // above is not taken for the caret's line and only the new row is
+    // spoken (conhost_status_bar, GitHub run 48433468310).
+    let screen = |rows: &[&str], caret: usize, column: usize, at_ms: u64| Read {
+        text: ReadText::unpadded(&rows.join("\r\n")),
+        screen: (0..3)
+            .map(|row| format!("{:20}", rows.get(row).unwrap_or(&"")))
+            .collect::<Vec<_>>()
+            .join("\r\n"),
+        ..screen_read(rows, 20, caret, column, at_ms)
+    };
+    let mut reader = TerminalReader::new(Settings::default());
+    reader.read(&screen(&["output", "status: done"], 0, 6, 100), false, None);
+    reader.key(Key {
+        kind: KeyKind::Typed("n".to_owned()),
+        at_ms: 1000,
+        tag: KeyTag::default(),
+    });
+    let torn = Read {
+        caret_rows_to_end: 2,
+        ..screen(&["output", "status: done", "footer gone"], 2, 11, 1002)
+    };
+    let step = reader.read(&torn, false, None);
+    assert_eq!(
+        step.outcome.as_ref().and_then(|outcome| outcome.caret),
+        None
+    );
+    assert_eq!(
+        Step {
+            outcome: None,
+            ..step
+        },
+        says(vec![line(2, "footer gone")])
+    );
+}
+
+#[test]
 fn a_read_inside_a_programs_redraw_speaks_the_line_its_cursor_passes() {
     // A key the program reads unshown rewrites row 2, and a read lands
     // before the program parks its cursor back on the status row: within
