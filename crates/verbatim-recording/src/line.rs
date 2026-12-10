@@ -515,6 +515,20 @@ pub struct Recorded {
     pub item: Json,
 }
 
+impl Recorded {
+    /// `what`, with `item` written by its own `Serialize`.
+    ///
+    /// # Errors
+    ///
+    /// `item`'s `Serialize` failed.
+    pub fn of<T: Serialize + ?Sized>(what: &str, item: &T) -> Result<Self, serde_json::Error> {
+        Json::of(item).map(|item| Self {
+            what: what.to_owned(),
+            item,
+        })
+    }
+}
+
 /// The synthesizer link, recorded by Core's speech side (section 3.6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

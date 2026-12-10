@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use serde::Serialize;
+use serde_json::json;
 use verbatim_audio::{MixerBuilder, WavRecorder};
 use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
@@ -22,6 +24,8 @@ use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
 use verbatim_model::peer::Time;
 use verbatim_process::clock;
+use verbatim_recording::line::Recorded;
+use verbatim_recording::recorder::{Observed, Recorder};
 
 use verbatim_model::{
     CallerUtteranceId, DEFECT_TARGET, Earcon, Indication, KeySeq, TraceId, UtteranceEnding,
@@ -206,6 +210,7 @@ impl Speech {
             settings: Box::new(ReadOnly(section)),
             mixer,
             events: Arc::new(ToCoreEvents {
+                recorder: verbatim_recording::recorder::get(),
                 sink: Shell { core, plane },
                 ledger: Arc::clone(&ledger),
             }),
@@ -354,6 +359,9 @@ struct ToCoreEvents<S = Shell> {
     sink: S,
     /// The latency ledger, which keeps only Core's utterances.
     ledger: Arc<Ledger>,
+    /// The process's recorder, which writes each utterance's queueing,
+    /// start, marks and end (`docs/design/recording.md`, section 3.6).
+    recorder: &'static Recorder,
 }
 
 /// Where speech's progress goes: what is told, to Core, and what is
@@ -396,6 +404,13 @@ impl<S: Sink> ToCoreEvents<S> {
     fn report(&self, broadcast: Broadcast) {
         self.sink.report(broadcast);
     }
+
+    /// Writes a `speech` line: `what` happened to an utterance, with
+    /// `item` as its content.
+    fn record<T: Serialize>(&self, what: &str, item: &T) {
+        self.recorder
+            .observe_json(|| Recorded::of(what, item).map(Observed::Speech));
+    }
 }
 
 /// Now, in milliseconds on the run's clock.
@@ -422,6 +437,10 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
     /// The frame's and the ledger's time are the callback's own.
     fn utterance_queued(&self, utterance: UtteranceId, trace_id: TraceId, text: &str, at: Instant) {
         let queued = placed(at, "queued");
+        self.record(
+            "queued",
+            &json!({"utterance": utterance, "text": text, "at": queued.0}),
+        );
         let observed = if utterance.caller().is_some() {
             self.ledger.queued(utterance, text, queued)
         } else {
@@ -434,6 +453,10 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
 
     fn audio_started(&self, utterance: UtteranceId, _: TraceId, clocked: bool, at: Instant) {
         let played = placed(at, "audio started");
+        self.record(
+            "start",
+            &json!({"utterance": utterance, "clocked": clocked, "at": played.0}),
+        );
         self.ledger.audio_started(utterance, clocked, played);
         self.report(Broadcast::speech_started(utterance, played.0 / 1_000));
     }
@@ -473,6 +496,10 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
             return;
         };
         let reached = placed(at, "mark reached");
+        self.record(
+            "mark",
+            &json!({"utterance": utterance, "mark": mark, "at": reached.0}),
+        );
         self.tell(
             utterance,
             SpeechProgress::Mark {
@@ -499,8 +526,18 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
         utterance: UtteranceId,
         _: TraceId,
         ending: &UtteranceEnding,
-        _: Instant,
+        at: Instant,
     ) {
+        let what = match ending {
+            UtteranceEnding::Completed => "end",
+            UtteranceEnding::Cancelled => "cut",
+            UtteranceEnding::Failed(_) => "failed",
+        };
+        let ended = placed(at, "ended");
+        self.record(
+            what,
+            &json!({"utterance": utterance, "ending": ending, "at": ended.0}),
+        );
         self.ledger.ended(utterance);
         self.report(Broadcast::speech_ended(utterance, ending.clone()));
         self.tell(utterance, SpeechProgress::Ended { utterance });

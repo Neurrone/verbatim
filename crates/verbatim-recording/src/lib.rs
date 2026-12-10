@@ -35,6 +35,7 @@ pub mod finalize;
 pub mod ids;
 pub mod line;
 pub mod load;
+pub mod memory;
 pub mod raw;
 pub mod recorder;
 pub mod seal;

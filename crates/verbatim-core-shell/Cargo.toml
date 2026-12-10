@@ -14,6 +14,8 @@ name = "verbatim-core-rewrite"
 path = "src/main.rs"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 verbatim-audio.workspace = true
 verbatim-audio-wasapi.workspace = true

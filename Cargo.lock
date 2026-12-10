@@ -2033,6 +2033,8 @@ dependencies = [
 name = "verbatim-core-shell"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
  "verbatim-audio",

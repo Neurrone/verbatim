@@ -44,6 +44,7 @@ fn told() -> ToCoreEvents<Heard> {
     ToCoreEvents {
         sink: Heard::default(),
         ledger: std::sync::Arc::new(crate::latency::Ledger::new(last_key)),
+        recorder: verbatim_recording::recorder::get(),
     }
 }
 
@@ -232,5 +233,65 @@ fn a_saved_number_out_of_range_is_left_out() {
     assert_eq!(
         read.saved(&SynthId::new("espeak")),
         [(SettingId::new("rate"), SettingValue::Number(i32::MIN))]
+    );
+}
+
+/// Each utterance's queueing, start, mark and end is written as a
+/// `speech` line while the process records, its time aside, and a cut
+/// is written as one (`docs/design/recording.md`, section 3.6).
+#[test]
+fn an_utterances_progress_is_written_as_speech_lines() {
+    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    })
+    .expect("a recorder");
+    let mut events = told();
+    events.recorder = memory.recorder;
+    let now = Instant::now();
+    let next = UtteranceId(CORES.0 + 1);
+    events.utterance_queued(CORES, TraceId::mint(), "hello", now);
+    events.audio_started(CORES, TraceId::mint(), true, now);
+    events.mark_reached(CORES, TraceId::mint(), IndexMark(3), now);
+    events.utterance_ended(CORES, TraceId::mint(), &UtteranceEnding::Completed, now);
+    events.utterance_ended(next, TraceId::mint(), &UtteranceEnding::Cancelled, now);
+    let written: Vec<(&str, serde_json::Value)> = memory
+        .written()
+        .expect("a log")
+        .into_iter()
+        .map(|(kind, content)| {
+            let mut content: serde_json::Value = serde_json::from_str(&content).expect("JSON");
+            content["item"]
+                .as_object_mut()
+                .expect("an item")
+                .remove("at")
+                .expect("a time");
+            (kind, content)
+        })
+        .collect();
+    assert_eq!(
+        written,
+        [
+            (
+                "speech",
+                serde_json::json!({"what": "queued", "item": {"utterance": 1, "text": "hello"}})
+            ),
+            (
+                "speech",
+                serde_json::json!({"what": "start", "item": {"utterance": 1, "clocked": true}})
+            ),
+            (
+                "speech",
+                serde_json::json!({"what": "mark", "item": {"utterance": 1, "mark": 3}})
+            ),
+            (
+                "speech",
+                serde_json::json!({"what": "end", "item": {"utterance": 1, "ending": "Completed"}})
+            ),
+            (
+                "speech",
+                serde_json::json!({"what": "cut", "item": {"utterance": 2, "ending": "Cancelled"}})
+            ),
+        ]
     );
 }

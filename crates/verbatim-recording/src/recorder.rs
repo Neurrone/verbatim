@@ -473,6 +473,22 @@ impl Recorder {
         }
     }
 
+    /// Writes an observation whose content is written by its own
+    /// `Serialize`, built only when the process records; content that
+    /// cannot be written stops recording, as a hand-off's does.
+    pub fn observe_json(&self, line: impl FnOnce() -> Result<Observed, serde_json::Error>) {
+        if let Self::On(log) = self {
+            match line() {
+                Ok(line) => {
+                    log.write(&line.into_kind());
+                }
+                Err(error) => log.stop(StopWhy::Failed(format!(
+                    "an observation cannot be written as JSON: {error}"
+                ))),
+            }
+        }
+    }
+
     /// Writes a clock read `us` given to a reducer.
     pub fn clock(&self, us: u64) {
         if let Self::On(log) = self {
