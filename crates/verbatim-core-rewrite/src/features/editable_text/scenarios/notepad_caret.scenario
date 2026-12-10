@@ -1,6 +1,6 @@
 # A caret key of each unit in Notepad, and one that changes the line.
 reader rewrite
-local-only its snapshot awaits its first NVDA runs and live run
+local-only its caret steps await the rewrite's caret speech, the text build's (docs/roadmap/product.md, UIATextInfo)
 fixture notepad text=two-lines.txt
 
 body

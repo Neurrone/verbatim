@@ -2,7 +2,7 @@
 # forward, a key held there, and Notepad brought forward.
 parity docs/parity/focus-context.md#window-announcement-on-switching-applications
 reader rewrite
-local-only its snapshot awaits its first NVDA runs and live run
+local-only its caret steps await the rewrite's caret speech, the text build's (docs/roadmap/product.md, UIATextInfo)
 fixture notepad text="alpha beta"
 fixture explorer-folder files=items
 fixture text-box text=long-line.txt
