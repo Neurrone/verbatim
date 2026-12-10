@@ -13,8 +13,6 @@
 use verbatim_core_rewrite::{FocusWindowRead, InUse, Relation, WindowRead};
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::window::ServingProcess;
-use verbatim_model::peer::{ProcessKey, ProcessRun};
-use verbatim_win32::process::ProcessRead;
 use verbatim_win32::window::{self, GuiOf, Readability};
 
 /// The reads.
@@ -120,11 +118,10 @@ impl Windows for System {
             ServingProcess::Process(pid) => pid,
             ServingProcess::UnreadConsole => return FocusWindowRead::ConsoleHostUnread(of(focus)),
         };
-        let program = match verbatim_win32::process::read_process(pid.0) {
-            ProcessRead::Running { created, .. } => ProcessKey::Run(ProcessRun { pid, created }),
-            ProcessRead::Refused | ProcessRead::Failed(_) => ProcessKey::Unopenable(pid),
-            ProcessRead::Ended => return FocusWindowRead::Gone,
+        let Some(program) = verbatim_win32::process::program(pid) else {
+            return FocusWindowRead::Gone;
         };
+        let program = program.key;
         FocusWindowRead::Program { facts, program }
     }
 }

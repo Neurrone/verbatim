@@ -197,7 +197,10 @@ Public API:
 - `process` — `read_process(pid)`: whether a process runs, with its
   creation time and executable, refuses this one, or has ended, or
   `Failed` with the error of a call that says nothing of whether it runs;
-  and `identity(image)`, an application's name by its executable; and the
+  `program(pid)`, the one read of the program a process runs as Core and
+  the readers name it, one refused or failed told as unopenable and an
+  ended one as none; `identity(image)`, an application's name by its
+  executable; and the
   wait for exits: `open_to_wait(pid, created)`, the process opened to wait
   on if it is the one created then, or `Exited`, `Refused`, or `Failed`
   with a call's error; `open_run(pid, created)`, which opens the process

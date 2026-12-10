@@ -38,6 +38,31 @@ pub enum ProcessRead {
     Failed(windows::core::Error),
 }
 
+/// The program process `pid` runs, as Core and the readers name it: its
+/// run and name; one Windows will not let this process open, or whose read
+/// failed, is told as one whose facts are not read, never as ended
+/// (Claude, 2026-12-07). `None` for a process that has ended.
+#[must_use]
+pub fn program(pid: verbatim_model::Pid) -> Option<verbatim_model::peer::Program> {
+    use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program};
+    let unopenable = Program {
+        key: ProcessKey::Unopenable(pid),
+        name: AppName::NotRead,
+    };
+    match read_process(pid.0) {
+        ProcessRead::Running { created, image } => Some(Program {
+            key: ProcessKey::Run(ProcessRun { pid, created }),
+            name: AppName::of(&identity(&image)),
+        }),
+        ProcessRead::Refused => Some(unopenable),
+        ProcessRead::Failed(error) => {
+            tracing::warn!(pid = pid.0, %error, "a process could not be read");
+            Some(unopenable)
+        }
+        ProcessRead::Ended => None,
+    }
+}
+
 /// What opening a process came to.
 #[derive(Debug)]
 enum Open {
