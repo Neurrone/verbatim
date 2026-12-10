@@ -1369,7 +1369,13 @@ fn serve(
                     }
                     if let Some(follower) = followers.iter_mut().find(|follower| follower.id == id)
                     {
-                        follower.move_to(&client, &target);
+                        // No one waits on a move: what it failed is logged
+                        // where it failed, and the follow's own events end
+                        // it as NVDA's do.
+                        if let Err(error) = follower.move_to(&client, &target) {
+                            tracing::warn!(registration = id, %error,
+                                "a UIA subscription's move registered on no element");
+                        }
                     }
                 }
                 Command::Settle { done, .. } => {
@@ -1508,11 +1514,19 @@ fn start(
     (followers, unremoved): (&mut Vec<Follower>, &mut Vec<Follower>),
 ) -> windows::core::Result<()> {
     match Follower::set_up(client, id, parts, target, failed_reads) {
-        Ok(mut follower) => {
-            follower.move_to(client, target);
-            followers.push(follower);
-            Ok(())
-        }
+        Ok(mut follower) => match follower.move_to(client, target) {
+            Ok(()) => {
+                followers.push(follower);
+                Ok(())
+            }
+            // Nothing wanted holds the group, so the registration is not
+            // made: its focus handlers are removed as a closed one's are.
+            Err(error) => {
+                unremoved.extend(follower.close(client));
+                note_kept(unremoved.len());
+                Err(error)
+            }
+        },
         Err((error, live)) => {
             unremoved.extend(live.map(|live| *live));
             note_kept(unremoved.len());
@@ -1744,12 +1758,27 @@ impl Follower {
     /// of its elements that does not already have it, then removes from
     /// every element that is no longer in the target the group added there
     /// (module doc).
-    fn move_to(&mut self, client: &Client, target: &Target) {
-        let (elements, tree_scope) = self.resolve(client, &target.scope);
-        let also = target
+    ///
+    /// # Errors
+    ///
+    /// The first failure, to resolve an element or to add the group to
+    /// one, when something was wanted and no wanted element holds the
+    /// group after the move. A move that holds some of what it wanted
+    /// answers `Ok`, each failure logged, as NVDA logs and goes on.
+    fn move_to(&mut self, client: &Client, target: &Target) -> windows::core::Result<()> {
+        let mut failures = Vec::new();
+        let (elements, tree_scope) = self.resolve(client, &target.scope, &mut failures);
+        let also: Vec<_> = target
             .also
             .iter()
-            .filter_map(|(agile, group)| Some((agile.resolve().ok()?, *group, TreeScope_Element)));
+            .filter_map(|(agile, group)| match agile.resolve() {
+                Ok(element) => Some((element, *group, TreeScope_Element)),
+                Err(error) => {
+                    failures.push(error);
+                    None
+                }
+            })
+            .collect();
         let wanted: Vec<(IUIAutomationElement, Group, TreeScope)> = elements
             .into_iter()
             .map(|element| (element, target.group, tree_scope))
@@ -1776,6 +1805,7 @@ impl Follower {
                 Ok(handlers) => built.push((element, group, tree_scope, handlers)),
                 Err(error) => {
                     tracing::warn!(%error, "a UIA event handler group could not be built");
+                    failures.push(error);
                 }
             }
         }
@@ -1809,18 +1839,23 @@ impl Follower {
             );
             // On an error, as NVDA logs it and goes on: the element has
             // most likely gone, and nothing is registered on it.
-            if added.is_ok() {
-                now.push(Registered {
+            match added {
+                Ok(()) => now.push(Registered {
                     element,
                     group,
                     tree_scope,
                     handlers,
-                });
+                }),
+                Err(error) => failures.push(error),
             }
         }
         let unremoved = self.remove(client, previous);
         self.unremoved.extend(unremoved);
         self.registered = now;
+        match (self.registered.is_empty(), failures.into_iter().next()) {
+            (true, Some(first)) => Err(first),
+            (false, Some(_) | None) | (true, None) => Ok(()),
+        }
     }
 
     /// Removes from each of `registered` the group added there, once each,
@@ -1942,17 +1977,26 @@ impl Follower {
     /// subtrees are the caller's, resolved here, a local call. The
     /// desktop's root is fetched with the first part's cache request, and
     /// UIA serves it in this process.
-    fn resolve(&self, client: &Client, scope: &Scope) -> (Vec<IUIAutomationElement>, TreeScope) {
+    fn resolve(
+        &self,
+        client: &Client,
+        scope: &Scope,
+        failures: &mut Vec<windows::core::Error>,
+    ) -> (Vec<IUIAutomationElement>, TreeScope) {
+        let mut resolved = |agile: &AgileReference<IUIAutomationElement>| match agile.resolve() {
+            Ok(element) => Some(element),
+            Err(error) => {
+                failures.push(error);
+                None
+            }
+        };
         let Some(cache) = self.built.first().map(|built| &built.cache) else {
             return (Vec::new(), TreeScope_Element);
         };
         match scope {
             Scope::Nothing => (Vec::new(), TreeScope_Element),
             Scope::Subtrees(elements) => (
-                elements
-                    .iter()
-                    .filter_map(|agile| agile.resolve().ok())
-                    .collect(),
+                elements.iter().filter_map(&mut resolved).collect(),
                 TreeScope_Subtree,
             ),
             Scope::Desktop => (
@@ -1960,18 +2004,18 @@ impl Follower {
                     Some(root) => vec![root.clone()],
                     // SAFETY: `cache` is a live cache request owned by this
                     // thread.
-                    None => unsafe { client.uia.client().GetRootElementBuildCache(cache) }
-                        .ok()
-                        .into_iter()
-                        .collect(),
+                    None => match unsafe { client.uia.client().GetRootElementBuildCache(cache) } {
+                        Ok(root) => vec![root],
+                        Err(error) => {
+                            failures.push(error);
+                            Vec::new()
+                        }
+                    },
                 },
                 TreeScope_Subtree,
             ),
             Scope::Elements(elements) => (
-                elements
-                    .iter()
-                    .filter_map(|agile| agile.resolve().ok())
-                    .collect(),
+                elements.iter().filter_map(&mut resolved).collect(),
                 TreeScope_Element,
             ),
         }

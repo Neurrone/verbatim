@@ -409,6 +409,37 @@ fn a_process_still_there_at_the_bound_is_left_and_logged() {
     assert_eq!(script.calls(), ["left 11"]);
 }
 
+/// After the job is ended, a list that cannot be read once a watched
+/// process exits leaves the bound to decide, rather than the emptied
+/// watch counting as the job gone.
+#[test]
+fn an_ended_jobs_unread_list_waits_the_bound() {
+    let script = Script::new(vec![Some(vec![11]), Some(vec![11]), Some(vec![11])]);
+    let wait = waiting(GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
+    let wait = waiting(wait.step(
+        &script,
+        GenerationEvent::Time,
+        SHUTDOWN_LIMIT,
+        SHUTDOWN_LIMIT,
+    ));
+    let index = index_of(&wait, 11);
+    let unread = Script::new(vec![None]);
+    let wait = waiting(wait.step(
+        &unread,
+        GenerationEvent::Exited(index),
+        SHUTDOWN_LIMIT + at(1),
+        SHUTDOWN_LIMIT,
+    ));
+    assert_eq!(wait.due(), SHUTDOWN_LIMIT + TERMINATED_BOUND);
+    gone(&wait.step(
+        &unread,
+        GenerationEvent::Time,
+        SHUTDOWN_LIMIT + TERMINATED_BOUND,
+        SHUTDOWN_LIMIT,
+    ));
+    assert_eq!(unread.calls(), ["exited 11", "list None"]);
+}
+
 #[test]
 fn an_unread_list_ends_the_job_and_waits_the_bound() {
     let script = Script::new(vec![None]);

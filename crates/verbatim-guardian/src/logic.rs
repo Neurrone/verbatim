@@ -566,11 +566,12 @@ impl<P> GenerationWait<P> {
                     (Remaining::Watched(mut watched), GenerationEvent::Exited(index)) => {
                         watched.exited(index, generation);
                         // An unread list leaves the bound to decide.
-                        let _ = watched.refill(generation);
-                        if watched.is_empty() {
-                            return Progress::Gone(GenerationGone { _private: () });
+                        match watched.refill(generation) {
+                            Listed::Read if watched.is_empty() => {
+                                return Progress::Gone(GenerationGone { _private: () });
+                            }
+                            Listed::Read | Listed::Unread => Remaining::Watched(watched),
                         }
-                        Remaining::Watched(watched)
                     }
                     (remaining, _) => remaining,
                 };

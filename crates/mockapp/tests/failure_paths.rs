@@ -244,6 +244,27 @@ fn a_group_whose_removals_all_failed_is_removed_when_the_registering_thread_ends
     }
 }
 
+/// A registration on the subtree of a window whose application has ended
+/// registers on no element, so it is answered with the failure, not made.
+fn a_registration_on_an_ended_applications_window_is_not_made() {
+    common::init_com();
+    let title = common::unique_title("mockapp-registration-ended");
+    let app = common::spawn("small.json", "uia", &title);
+    let scope = common::window_subtree(common::find_window(&title).0 as isize);
+    app.quit();
+    let registration = Registration::with_parts(
+        vec![Part::shaped::<PropertyEvent>(Subscription::Properties {
+            properties: vec![UIA_NamePropertyId],
+            callback: Arc::new(|_, _| {}),
+        })],
+        scope,
+    );
+    assert!(
+        registration.is_err(),
+        "a registration on no element is answered with its failure"
+    );
+}
+
 /// A part listening for focus changes, which hears nothing the test reads.
 fn focus_part() -> Part {
     Part::shaped::<PropertyEvent>(Subscription::Focus {
@@ -610,6 +631,10 @@ fn main() {
         (
             "a_failed_controller_for_read_is_a_failed_step",
             a_failed_controller_for_read_is_a_failed_step,
+        ),
+        (
+            "a_registration_on_an_ended_applications_window_is_not_made",
+            a_registration_on_an_ended_applications_window_is_not_made,
         ),
     ]);
 }
