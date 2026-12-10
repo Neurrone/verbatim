@@ -534,7 +534,9 @@ impl Accessible {
     /// The call's error.
     pub fn first_child_reached(&self) -> windows::core::Result<Reached> {
         let children = self.children_from(0, 1)?;
-        children.first().map_or(Ok(Reached::Nothing), Related::reached)
+        children
+            .first()
+            .map_or(Ok(Reached::Nothing), Related::reached)
     }
 
     /// The last child, NVDA's `accChildCount` then `accessibleChildren`
@@ -545,12 +547,15 @@ impl Accessible {
     ///
     /// The error of `AccessibleChildren`.
     pub fn last_child_reached(&self) -> windows::core::Result<Reached> {
+        // A failed count is none, as NVDA's `COMError` gives 0.
         let count = self.child_count().unwrap_or(0);
-        if count <= 0 {
+        let Some(last) = count.checked_sub(1).filter(|last| *last >= 0) else {
             return Ok(Reached::Nothing);
-        }
-        let children = self.children_from(count - 1, 1)?;
-        children.last().map_or(Ok(Reached::Nothing), Related::reached)
+        };
+        let children = self.children_from(last, 1)?;
+        children
+            .last()
+            .map_or(Ok(Reached::Nothing), Related::reached)
     }
 
     /// The window that owns the object (`WindowFromAccessibleObject`),
