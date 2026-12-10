@@ -73,7 +73,9 @@ pub(in crate::machinery) async fn queue_object_with_focus(cx: &mut Cx) {
 /// that API.
 // TODO(port): `PlainAnswerer`'s desktop and ghost arms, answered in Core
 // from the window's facts (`docs/design/rewrite/design.md`, "Peers"; ADR
-// 0003, "A frozen window"), and the object's `focusRedirect`.
+// 0003, "A frozen window"), in the focus speech build after a short design
+// of their own (`docs/design/live-focus.md`, section 6.9); and the object's
+// `focusRedirect`.
 async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus, Backend), NoObject> {
     let (facts, program) = match cx.blocking(Shell::focus_window()).await {
         Ok(FocusWindowRead::Program { facts, program }) => (facts, program),
