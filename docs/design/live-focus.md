@@ -1797,6 +1797,6 @@ Each Claude's (2026-12-10), for Dickson to reverse:
 - The window's style word replaces `system_menu` in the reader's `WindowFacts` (section 13.3).
 - An entered list's shortcut is read in the walk's own ask by a role-dependent property, `ListShortcut` (section 13.6).
 - The hidden-frame marker goes with the old app, not in this build (section 13.7).
-- The end-to-end bound is per reader, the old app's kept until its deletion, and the rewrite's is 40 s, not the 30 s of the agreed scope, since a step's worst holds three chains of asks (section 13.8).
+- The end-to-end bound is per reader, the old app's kept until its deletion, and the rewrite's is 40 s, not the 30 s of the agreed scope, since a step's worst holds three chains of asks (section 13.8) (Dickson, 2026-12-10).
 
 No item of "Who decides" comes up: the work stays in the processes and threads that run it today, the one change to Core's protocol is a field, and every speech change matches NVDA. Should the live runs show Escape's repeated title in the narrower window more often than NVDA's live reference does, the remedy, judging the foreground's rules again as its focus joins, is a difference from NVDA; it is reported with the counts rather than built.
