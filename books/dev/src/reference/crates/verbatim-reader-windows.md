@@ -186,11 +186,13 @@ reducer, and `shell::run_listener` serves one with the listener's hooks
 installed first, on the main thread at high priority under the refusing gate. It
 makes the reducer's `start` effects, then
 waits on one completion port for Core's frames, its writes' completions,
-the inbox's items (workers' outcomes, callbacks' events, exits) and the
-reducer's due time; steps the reducer once per input in order, decoding each of
+the inbox's items (workers' outcomes, callbacks' events, exits), each
+written in a `send` line by its sender and taken by the main thread's
+`take` (`Posts`), and the reducer's due time; steps the reducer once per input in order, decoding each of
 Core's frames by the reducer's state as its turn comes (`Root::message`), with `Due` first
 whenever the reducer's due has passed, so that no stream of other input holds
-it back; and makes its effects in order. A job, end or abandonment of a
+it back; and makes its effects in order, each job and end it sends a
+worker stamped the same way (`Jobs`). A job, end or abandonment of a
 worker it has no channel for is a defect that ends the process; whether a
 worker is abandoned is the crew's alone, and a job names only a worker the
 crew posts (reader-rules' `Posted`). At

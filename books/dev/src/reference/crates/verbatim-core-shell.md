@@ -49,11 +49,18 @@ executable's start, which changes the environment before any thread runs.
   the `video` level names its sound file, `speech-core-<pid>-<generation>.wav`,
   which speech's tap writes with its start on the run's clock; makes both
   ends of the GUI's channel (`verbatim_gui::menu`), the handle going to
-  Core's thread in its `Start`; spawns Core's thread; waits once for
+  Core's thread in its `Start`, whose reducer's part, the reader settings,
+  Core's own process and the announcement's words, `Start::new` writes in
+  a `send` line that Core's thread takes before it makes the reducer;
+  spawns Core's thread; waits once for
   Core's inbox, which the shell publishes as it starts
   (`core_exit::inbox`); and then runs the GUI, Verbatim's tray icon and
   exit-only menu ([verbatim-gui](verbatim-gui.md)), on this thread for the
-  process's life, its Exit posting `Item::Quit` to Core's inbox. A loop
+  process's life, its Exit posting `Item::Quit` to Core's inbox. Every
+  `Item` but `Arrived` crosses to Core's thread as `ToCore::Item`,
+  stamped by a `send` line on its sender's thread (`From<Item> for
+  ToCore`); a message the I/O thread read crosses as `ToCore::Arrived`,
+  stamped by its `receive` line. A loop
   ended by Core's exit (`LoopEnd::Asked`) parks the thread while Core's
   thread ends the process; a loop that ended unasked restarts Core
   through the panic path's `ReleaseHeldKeys`, carrying

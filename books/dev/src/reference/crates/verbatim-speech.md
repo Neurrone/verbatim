@@ -141,7 +141,10 @@ Public API:
   inbox (`books/dev/src/explanation/design/ownership.md`):
   every event the queue thread takes, from the manager, `SpeechControl`,
   the settings host, the synth thread and the playback listener, is an
-  opaque `QueueItem` posted to one `Arc<dyn SpeechInbox>`
+  opaque `QueueItem`, stamped by its poster's `send` line or, from the
+  keyboard hook, by its key's number and place
+  (`QueueItem::cancel_through`, `QueueItem::toggle_pause`), posted to one
+  `Arc<dyn SpeechInbox>`
   (`post(item) -> Result<(), QueueItem>`, never waiting) and taken in
   order by the queue thread's `SpeechInboxTaker` (`take`, waiting). The
   inbox is first in, first out across posters, so a key's cancel and

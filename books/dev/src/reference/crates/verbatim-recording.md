@@ -11,7 +11,10 @@ Every process of a recorded run writes its own log through its one recorder, `re
 - A reader: its pipe's `send` and `receive` lines, its clock reads, the gate's reading as a `gate` call, and a `callback` for each WinEvent and UI Automation handler call as it arrives.
 - The guardian: `generation` and `exit` for each Core generation.
 
-Not yet written: the `call`, `answer` and `release` lines of each call into Windows or an application, the recording ids of the objects they give, and `Stamped` on the in-process channels other than the pipes' (the design's section 3.3). The extension kinds, `guest`, `import`, `limit` and `guest_end`, come with the extensions phase's hosts, as does the loader's reading of a host's subfolder. Sealing does not yet merge the runner's `markers.jsonl`; that comes with the replay build, which rewrites the runner.
+- Calls into Windows and applications: the rewrite's Windows platform writes a `call` and `answer` line for each of its calls, with raw arguments and answers, an object by its recording id and a failure by its `HRESULT`; each object's last reference writes its `release`; a UI Automation handler's `callback` line gives its sender its recording id, which the reader's element takes; a remote program's run writes its bytecode and imports and its answer with every operand read raw; the event registrations write theirs on the registering thread.
+- In-process hand-offs: a reader's main-thread inbox and each worker's jobs, Core's inbox (every item but a message the I/O thread read, which its `receive` stamps), Core's start, which the reducer takes before its first step, and the speech queue's inputs are `Stamped` by a `send` line; the keyboard hook's posts to Core's ring and the speech queue by `Stamp::Key`, a key's number and its post's place among that key's posts, Core's `take` writing a key by its number since its `key` line holds the rest.
+
+Not yet written: calls made inside `verbatim-ia2` and `verbatim-win32` below the platform's own methods, which are written as the platform's one call each with the facts read. The extension kinds, `guest`, `import`, `limit` and `guest_end`, come with the extensions phase's hosts, as does the loader's reading of a host's subfolder. Sealing does not yet merge the runner's `markers.jsonl`; that comes with the replay build, which rewrites the runner.
 
 `memory::Memory` is a recorder over a log in memory, for a writer's unit test: `Memory::written` gives each line's kind and content after the log's first lines, as the loader reads them back.
 
@@ -74,6 +77,7 @@ An item crossing between threads is a `Stamped<T>`, which only this crate makes:
 - `Recorder::send` writes the item's content in a `send` line, whose number is its stamp, `Stamp::Line(n)`; the receiver's `Recorder::take` writes a `take` naming it.
 - `Recorder::pipe_send` writes a pipe message's place before it is written to the pipe; the receiving end's `Recorder::receive` writes the message's content in a `receive` line, whose number stamps it for its reducer, so the content is written once in the process.
 - The keyboard hook's and the audio thread's items, which take no lock, are stamped by their own numbering, `Stamp::Key` and `Stamp::Pass`, and the receiver writes their content in its `take`.
+- An item a channel refuses goes back to its sender with `Stamped::refused`; its `send` line stays, with no `take`.
 - With recording off the stamp is `Stamp::Off`. A recording receiver that takes an item stamped `Off` writes its content, so no item is taken unrecorded.
 
 ## Loading

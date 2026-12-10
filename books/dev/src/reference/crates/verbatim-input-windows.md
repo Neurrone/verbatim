@@ -116,7 +116,10 @@ cancel. One whose port has closed is dropped. While posts succeed this
 adds one check of each empty queue, and no timer, lock or message. A
 kept post waits for the hook's next post, at the next key: the hook
 thread takes no work from another thread (the hook rule), so nothing
-tells it a port has room again. Unit tests refuse a post through the `KeyPostRefused` fault
+tells it a port has room again. Each post is given its `Place` as it is
+made, its key's number and its number among that key's posts, a report
+of no key taking the last key's, and crosses stamped by it, since the
+hook writes no line (`docs/design/recording.md`, section 3.3). Unit tests refuse a post through the `KeyPostRefused` fault
 point ([verbatim-faults](verbatim-faults.md)). The one piece of the
 shell's code the hook thread runs is its command type's `From<KeyCommand>`
 conversion, a variant wrap, in a module of its own that the hook rule
