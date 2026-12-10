@@ -225,7 +225,8 @@ xtask measure` (2026-11-08): key or action to speech queued median 0.8
 ms and 99th percentile 11.6 ms; the listener's handling median 14.0 ms.
 
 On the rewrite, a window brought forward has its foreground object's line
-read at its job's turn, about 54 MSAA calls for a Windows Forms text box's
+read at its job's turn, NVDA's order, kept at its cost of about 25 ms at the
+median over reading it before the queue (Dickson, 2026-12-11), about 54 MSAA calls for a Windows Forms text box's
 window, in the reader's ask that the job waits on. From the foreground
 event to the first sound, release, `cargo xtask measure --reader rewrite`
 over `measure_focus_text_box`, 23 announcements (2026-12-11): median 90.8
