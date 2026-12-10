@@ -2,7 +2,6 @@
 # and back.
 parity docs/parity/focus-announcement.md#focus-announcement-content-and-property-order
 reader rewrite
-local-only its snapshot awaits its first NVDA runs and live run
 fixture explorer-folder files=items
 
 body

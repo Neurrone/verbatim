@@ -1,0 +1,18 @@
+# Verbatim's expected speech for mockapp_dialog.
+
+opening
+world 1
+say NVDA
+say OK button
+world 2
+cut NVDA
+say OK button
+
+step 1: press tab
+say Cancel button
+
+step 2: press shift+tab
+say OK button
+
+step 3: press tab
+say Cancel button
