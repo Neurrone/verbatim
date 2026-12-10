@@ -829,6 +829,7 @@ pub fn state_name(state: verbatim_model::State) -> Option<String> {
         State::Selected => i18n_embed_fl::fl!(loader, "state-selected"),
         State::Checked => i18n_embed_fl::fl!(loader, "state-checked"),
         State::Mixed => i18n_embed_fl::fl!(loader, "state-mixed"),
+        State::HalfPressed => i18n_embed_fl::fl!(loader, "state-half-pressed"),
         State::Disabled => i18n_embed_fl::fl!(loader, "state-disabled"),
         State::ReadOnly => i18n_embed_fl::fl!(loader, "state-read-only"),
         State::Multiline => i18n_embed_fl::fl!(loader, "state-multi-line"),
@@ -876,7 +877,8 @@ pub fn negated_state_name(state: verbatim_model::State) -> Option<String> {
         | State::Multiline
         | State::Visited
         | State::Linked
-        | State::Invisible => return None,
+        | State::Invisible
+        | State::HalfPressed => return None,
     })
 }
 

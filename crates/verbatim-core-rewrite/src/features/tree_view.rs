@@ -4,9 +4,8 @@
 use verbatim_model::peer::property_set;
 use verbatim_model::peer::props;
 use verbatim_model::peer::step::Read;
-use verbatim_model::{Phrase, Role, State};
+use verbatim_model::{Phrase, State};
 
-use super::announcement::Presented;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::failure::OrEmpty as _;
@@ -18,16 +17,12 @@ property_set! {
     pub struct ChildCount, ChildCountFields { child_count: props::ChildCount }
 }
 
-/// `_get_role` and `_get_value`, 47 to 48 and 84 to 85: an item is a tree
-/// view item, with no value, whatever MSAA says.
+// Its role and value (47 to 48, 84 to 85) are the reader's, as it reads
+// the item.
 // TODO(port): its check states, by `TVM_GETITEMSTATE` (66 to 82).
 // TODO(port): `_get_positionInfo`, its level and place among its siblings
 // (`NVDAObjects/IAccessible/sysTreeView32.py` 189 onwards;
 // `docs/parity/focus-announcement.md`, "The place and level of an MSAA item").
-pub fn present(presented: &mut Presented) {
-    presented.set_role(Some(Role::TreeItem));
-    presented.set_value(None);
-}
 
 /// `event_stateChange`, 216 to 226, written after the default: when the
 /// focused item has just expanded, say how many items it holds. `gained` is

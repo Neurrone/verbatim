@@ -22,7 +22,7 @@ use crate::platform::{
 use crate::values::{Object, own_window, uia};
 
 /// `OBJID_CLIENT`.
-const CLIENT: i32 = -4;
+pub(crate) const CLIENT: i32 = -4;
 
 /// The ids of `window`'s client object, which a window subject read
 /// through MSAA names.
@@ -35,10 +35,10 @@ pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
 }
 
 /// `OBJID_WINDOW`.
-const WINDOW: i32 = 0;
+pub(crate) const WINDOW: i32 = 0;
 
 /// `ROLE_SYSTEM_WINDOW`.
-const ROLE_WINDOW: i32 = 9;
+pub(crate) const ROLE_WINDOW: i32 = 9;
 
 /// `ROLE_SYSTEM_LIST`.
 const ROLE_LIST: i32 = 33;
@@ -751,6 +751,23 @@ impl<P: Platform> Finder<'_, P> {
                     Relation::Parent => return Ok(Vec::new()),
                 };
                 let to = self.platform.walk(element, walk, &Condition::Raw, cache)?;
+                // A sibling or child that is its own window's root changes
+                // API as the parent does: NVDA's `correctAPIForRelation`
+                // (`NVDAObjects/UIA/__init__.py` 2130 to 2134, on 2156 to
+                // 2233).
+                if let Some(to) = &to
+                    && let Some(window) = own_window(self.platform, to)
+                    && window != node.window.handle
+                {
+                    let reached = Some(Object::Uia(to.clone()));
+                    return Ok(match self.in_window(window, reached, crossing, cache)? {
+                        Parent::Node(node) => vec![node],
+                        // TODO(port): a plain or MSAA window reached by a
+                        // relation (NVDA's `Window` or `IAccessible` of it),
+                        // once a relation answers one; none is read here.
+                        Parent::Top | Parent::Msaa(_) | Parent::Plain(_) => Vec::new(),
+                    });
+                }
                 to.map(Object::Uia)
             }
             Object::Msaa(object) => self.msaa_related(object, relation)?.map(Object::Msaa),
@@ -827,15 +844,29 @@ impl<P: Platform> Finder<'_, P> {
                 }
             }
             Object::Msaa(object) => {
-                if self.is_window_object(object) {
+                // A simple child's parent is its object at child 0, made
+                // with no call (`NVDAObjects/IAccessible/__init__.py` 1230
+                // to 1240).
+                if self.platform.object_ids(object).held_child > 0 {
+                    let whole = self.platform.object_child(object, 0);
+                    return Ok(Parent::Node(
+                        self.node_in(Object::Msaa(whole), node.window.handle)?,
+                    ));
+                }
+                // A window's object, and an object whose `accParent` gives
+                // none, go up by window: NVDA's `super().parent` (1260 and
+                // 1261, `NVDAObjects/window/__init__.py` 287 to 293).
+                let above = if self.is_window_object(object) {
+                    None
+                } else {
+                    self.platform.object_parent(object)?
+                };
+                let Some(above) = above else {
                     let parent = self.platform.ancestor(node.window.handle, Ancestor::Parent);
                     let Some(parent) = parent else {
                         return Ok(Parent::Top);
                     };
                     return self.in_window(parent, None, crossing, cache);
-                }
-                let Some(above) = self.platform.object_parent(object)? else {
-                    return Ok(Parent::Top);
                 };
                 let window = self.platform.object_window(&above)?;
                 if window == node.window.handle {

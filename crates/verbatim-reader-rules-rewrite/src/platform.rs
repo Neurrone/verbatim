@@ -247,8 +247,38 @@ pub struct WindowFacts {
     pub visible: bool,
     /// Whether it is topmost.
     pub topmost: bool,
-    /// Whether it has a system menu (`WS_SYSMENU`).
-    pub system_menu: bool,
+    /// Its style word (`GWL_STYLE`).
+    pub style: Style,
+}
+
+/// A window's style word, as `GetWindowLongW(GWL_STYLE)` answers it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Style(pub u32);
+
+impl Style {
+    /// `WS_SYSMENU`.
+    const SYSTEM_MENU: u32 = 0x0008_0000;
+    /// `ES_MULTILINE`.
+    const MULTILINE: u32 = 0x0004;
+
+    /// The style of a window's 64-bit style word, its low 32 bits.
+    #[must_use]
+    pub const fn of(word: isize) -> Self {
+        let bytes = word.to_le_bytes();
+        Self(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    /// Whether it has a system menu.
+    #[must_use]
+    pub const fn system_menu(self) -> bool {
+        self.0 & Self::SYSTEM_MENU != 0
+    }
+
+    /// Whether an edit control of this style takes several lines.
+    #[must_use]
+    pub const fn multiline(self) -> bool {
+        self.0 & Self::MULTILINE != 0
+    }
 }
 
 /// A window as NVDA's plain `Window` reads it, with calls to Windows that

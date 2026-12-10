@@ -148,8 +148,11 @@ is not fetched until a step needs it (`Reached::Window`, kept as
 `Finder::parent` is every parent step, NVDA's `parent` with
 `correctAPIForRelation`: from an element, the API changes only where the
 parent is its own window's root and that window is not the element's; from
-an MSAA object, a window's own object goes up by window and any other by
-`accParent`, its API changed where its window differs. A program's focus
+an MSAA object, a simple child goes to its object at child 0 with no call,
+a window's own object and one whose `accParent` gives none go up by window,
+and any other by `accParent`, its API changed where its window differs. A
+UI Automation child or sibling that is its own window's root changes API
+as a parent does. A program's focus
 (`Finder::focus`) is UI Automation's focused element, with no choice of
 API: only a UI Automation focus job asks for it, once Core has judged the
 focus's window by its own verdict. A focus event's redirect to a list's
@@ -229,7 +232,16 @@ where a step or a read takes it, and `CallError::into_message` where a
 callback or an event's check sends it as a `NoAnswer`, which logs a refusal
 there as a defect, since only a worker's gate refuses. A read's property
 whose call failed is sent as `Err(kind)`; a gone object, a refusal or a
-defect fails the whole read (`values::answers`). A text step on an element
+defect fails the whole read (`values::answers`). The values carry NVDA's
+class rules where they change what is read: an MSAA name or value of white
+space alone is none; an edit inside a named combo box has no name; the
+client object at child 0 of a standard edit window whose style word
+(`WindowFacts::style`, a `Style`) has `ES_MULTILINE` is multi-line; a tree
+view's item is a tree item with no value and an outline item's whole-number
+value is dropped; a UI Automation combo box or looping selector with no
+`Value` pattern has its first selected element's name; a progress bar's
+value is its range as a percentage, rounded half to even; and a toggle
+button's indeterminate state is half pressed. A text step on an element
 with no text pattern is refused `NoText`: the pattern reads give `Option`.
 `Platform::cached` answers only from the element's cache, which its request
 filled, with no call into the application, so its failure, a property the

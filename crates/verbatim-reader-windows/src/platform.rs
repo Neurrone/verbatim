@@ -1339,8 +1339,8 @@ impl<M: Programs> Windows for WinPlatform<M> {
 }
 
 /// A window's facts as read, raw: its class, the process serving it, its
-/// program's process, its thread, and its visible, topmost and system menu
-/// bits.
+/// program's process, its thread, its visible and topmost bits, and its
+/// style word.
 fn window_facts_raw(facts: &WindowFacts) -> Raw {
     Raw::List(vec![
         text_raw(&facts.class),
@@ -1349,7 +1349,7 @@ fn window_facts_raw(facts: &WindowFacts) -> Raw {
         text_raw(&format!("{:?}", facts.thread)),
         Raw::Bool(facts.visible),
         Raw::Bool(facts.topmost),
-        Raw::Bool(facts.system_menu),
+        Raw::Uint(u64::from(facts.style.0)),
     ])
 }
 

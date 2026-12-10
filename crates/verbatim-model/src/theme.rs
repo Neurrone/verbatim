@@ -66,7 +66,7 @@ impl IndicationCategory {
 /// they have none. Focused, offscreen and invisible are spoken only on a
 /// query, and always then, so they deliberately have no entry either
 /// (Dickson, 2026-11-28).
-const SPOKEN_STATES: [State; 16] = [
+const SPOKEN_STATES: [State; 17] = [
     State::Selected,
     State::Checked,
     State::Mixed,
@@ -76,6 +76,7 @@ const SPOKEN_STATES: [State; 16] = [
     State::Expanded,
     State::Collapsed,
     State::Pressed,
+    State::HalfPressed,
     State::HasPopup,
     State::Busy,
     State::Protected,

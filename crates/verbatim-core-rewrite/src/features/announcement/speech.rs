@@ -274,7 +274,7 @@ const fn silent_value(role: Role) -> bool {
 /// in NVDA's order of states.
 // TODO(port): NVDA's states Verbatim's `State` lacks have no rule here:
 // `EDITABLE`, `DEFUNCT`, `MODAL`, `INDETERMINATE`, `DRAGGING`, `DRAGGABLE`,
-// `CLICKABLE`, `HALF_PRESSED`, `ON`, `SORTED`, `DROPTARGET`,
+// `CLICKABLE`, `ON`, `SORTED`, `DROPTARGET`,
 // `INTERNAL_LINK` and `MULTISELECTABLE`, until the state set grows.
 pub(super) fn label_states(
     role: Role,
@@ -368,7 +368,7 @@ fn negative_states(
     {
         said.insert(State::Checked);
     }
-    if role == Role::ToggleButton {
+    if role == Role::ToggleButton && !states.contains(State::HalfPressed) {
         said.insert(State::Pressed);
     }
     if let Some(lost) = lost {
@@ -416,6 +416,7 @@ const fn nvda_order(state: State) -> u8 {
         State::Selectable => 23,
         State::Focusable => 24,
         State::Checkable => 27,
+        State::HalfPressed => 45,
     }
 }
 

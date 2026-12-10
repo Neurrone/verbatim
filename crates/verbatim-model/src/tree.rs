@@ -321,11 +321,14 @@ pub enum State {
     /// entered container (`docs/nvda/events.md`, "What a focus event actually does (doPreGainFocus)"). UI Automation's `IsOffscreen` is [`State::Offscreen`],
     /// not this.
     Invisible,
+    /// A toggle button in its indeterminate state, spoken "half pressed"
+    /// as NVDA speaks it.
+    HalfPressed,
 }
 
 impl State {
     /// Every state, in declaration order; the basis for [`StateSet::iter`].
-    pub const ALL: [State; 22] = [
+    pub const ALL: [State; 23] = [
         State::Focused,
         State::Focusable,
         State::Selected,
@@ -348,6 +351,7 @@ impl State {
         State::Visited,
         State::Linked,
         State::Invisible,
+        State::HalfPressed,
     ];
 
     /// The state's position in declaration order, which is its bit in a
@@ -377,6 +381,7 @@ impl State {
             Self::Visited => 19,
             Self::Linked => 20,
             Self::Invisible => 21,
+            Self::HalfPressed => 22,
         }
     }
 
@@ -771,7 +776,7 @@ mod tests {
             .map(|&state| (state, u32::from(state as u8)))
             .collect();
         assert_eq!(indexes, declared);
-        let positions: Vec<u32> = (0..22).collect();
+        let positions: Vec<u32> = (0..23).collect();
         assert_eq!(
             indexes
                 .iter()

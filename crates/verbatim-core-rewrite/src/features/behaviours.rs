@@ -402,10 +402,7 @@ pub type Override = fn(&mut Presented);
 /// that has the behaviour, so a later entry wins: the more specific class is
 /// written lower, as it shadows the general one in NVDA's order
 /// (`NVDAObjects/__init__.py` 180 to 185).
-pub const PRESENT: &[(Is, Override)] = &[
-    (Is::TreeViewItem, super::tree_view::present),
-    (Is::Desktop, desktop),
-];
+pub const PRESENT: &[(Is, Override)] = &[(Is::Desktop, desktop)];
 
 /// NVDA's `Desktop._get_name` (`NVDAObjects/window/__init__.py` 412 to
 /// 413), its translated "Desktop".
@@ -656,19 +653,20 @@ mod tests {
         let mut presented = Presented::read(&read);
         present_by(&mut presented, set(&[Is::TreeViewItem]), list);
         assert_eq!(presented.value(), Some("second"));
-        // The tree view item's own override makes it a tree item with no
-        // value; a node rule, applied after it, sets the value again.
-        let item = Judged::chosen(set(&[Is::TreeViewItem]));
-        let presented = Presented::of(&read, item, &Rules::NONE);
+        // The desktop's own override names it; a node rule, applied after
+        // it, sets the value.
+        let desktop = Judged::chosen(set(&[Is::Desktop]));
+        let presented = Presented::of(&read, desktop, &Rules::NONE);
+        let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
         assert_eq!(
-            (presented.role(), presented.value()),
-            (Some(Role::TreeItem), None)
+            (presented.name(), presented.value()),
+            (Some(&name), Some("2"))
         );
         let named = Change::To(Some("level 2".to_owned()));
         let rule = Rewrite::new(Change::Keep, named, Change::Keep, Change::Keep);
         let rules = [rule];
-        let presented = Presented::of(&read, item, &Rules::new(&[], &rules));
-        assert_eq!(presented.role(), Some(Role::TreeItem));
+        let presented = Presented::of(&read, desktop, &Rules::new(&[], &rules));
+        assert_eq!(presented.name(), Some(&name));
         assert_eq!(presented.value(), Some("level 2"));
         // A control whose behaviours are unread is presented as read.
         let presented = Presented::of(&read, Judged::UNREAD, &Rules::NONE);

@@ -423,6 +423,7 @@ state-not-selected = not selected
 state-checked = checked
 state-not-checked = not checked
 state-mixed = half checked
+state-half-pressed = half pressed
 state-disabled = unavailable
 state-read-only = read only
 state-multi-line = multi line

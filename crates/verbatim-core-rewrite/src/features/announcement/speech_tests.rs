@@ -226,6 +226,11 @@ fn the_state_rules_drop_and_negate_as_nvda() {
         None,
     );
     assert_eq!(said, [Span::lacks(State::Pressed)]);
+    // A toggle button half pressed says that, and not "not pressed"
+    // (`controlTypes/processAndLabelStates.py` 147).
+    let half = set(&[State::HalfPressed]);
+    let said = label_states(Role::ToggleButton, half, focus, half, None);
+    assert_eq!(said, [Span::state(State::HalfPressed)]);
     // Linked is said only for a change.
     let linked = set(&[State::Linked]);
     assert_eq!(

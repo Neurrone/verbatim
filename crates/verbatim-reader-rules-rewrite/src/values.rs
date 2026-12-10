@@ -33,7 +33,13 @@ pub mod uia {
     pub const IS_REQUIRED: i32 = 30025;
     pub const HAS_TEXT: i32 = 30040;
     pub const VALUE_IS_READ_ONLY: i32 = 30046;
+    pub const IS_VALUE_PATTERN_AVAILABLE: i32 = 30043;
     pub const RANGE_VALUE: i32 = 30047;
+    pub const RANGE_MINIMUM: i32 = 30049;
+    pub const RANGE_MAXIMUM: i32 = 30050;
+    pub const COMBO_BOX_TYPE: i32 = 50003;
+    pub const LIST_TYPE: i32 = 50008;
+    pub const PROGRESS_BAR_TYPE: i32 = 50012;
     pub const SELECTED_ITEMS: i32 = 30059;
     pub const EXPAND_STATE: i32 = 30070;
     pub const IS_SELECTED: i32 = 30079;
@@ -84,7 +90,14 @@ const STATES: &[i32] = &[
 ];
 
 /// What the value rule (`Uia::value`) reads beyond its entry's id.
-const VALUE: &[i32] = &[uia::RANGE_VALUE, uia::CLASS_NAME];
+const VALUE: &[i32] = &[
+    uia::RANGE_VALUE,
+    uia::RANGE_MINIMUM,
+    uia::RANGE_MAXIMUM,
+    uia::CLASS_NAME,
+    uia::CONTROL_TYPE,
+    uia::IS_VALUE_PATTERN_AVAILABLE,
+];
 
 /// What the code of property `id`'s conversion reads beyond its entry's
 /// own cached ids: the one list the cache is made from and the rule reads,
@@ -696,7 +709,16 @@ impl<P: Platform> Uia<'_, P> {
                 },
                 toggle == 1,
             );
-            set(State::Mixed, toggle == 2);
+            // NVDA's half pressed for a toggle button, half checked
+            // otherwise (`NVDAObjects/UIA/__init__.py` 2073 to 2077).
+            set(
+                if button {
+                    State::HalfPressed
+                } else {
+                    State::Mixed
+                },
+                toggle == 2,
+            );
         }
         let expand = self.number(uia::EXPAND_STATE)?;
         set(State::Collapsed, expand == Some(0));
@@ -732,17 +754,68 @@ impl<P: Platform> Uia<'_, P> {
     }
 
     /// The `Value` pattern's value, else the `RangeValue` pattern's as a
-    /// whole number; none for File Explorer's items, whose value is their
-    /// name again (NVDA's `UIItem`).
+    /// whole number (`NVDAObjects/UIA/__init__.py` 2370 to 2375); none for
+    /// File Explorer's items, whose value is their name again (NVDA's
+    /// `UIItem`). A combo box, or a looping selector's list, with no
+    /// `Value` pattern has its first selected element's name
+    /// (`ComboBoxWithoutValuePattern`, 1377 to 1386 and 2746 to 2766); a
+    /// progress bar its range value as a percentage of its range
+    /// (`ProgressBar`, 2933 to 2952).
     fn value(&mut self, value: i32) -> Call<Option<String>> {
-        if self.text(uia::CLASS_NAME)?.as_deref() == Some("UIItem") {
+        let class = self.text(uia::CLASS_NAME)?;
+        if class.as_deref() == Some("UIItem") {
             return Ok(None);
+        }
+        let control_type = self.number(uia::CONTROL_TYPE)?;
+        let looping = class.is_some_and(|class| class.contains("LoopingSelector"));
+        let selector = control_type == Some(uia::COMBO_BOX_TYPE)
+            || (control_type == Some(uia::LIST_TYPE) && looping);
+        if selector && !self.set(uia::IS_VALUE_PATTERN_AVAILABLE)? {
+            let selected = self.platform.elements(self.element, uia::SELECTED_ITEMS)?;
+            let Some(first) = selected.into_iter().next() else {
+                return Ok(None);
+            };
+            return Ok(
+                match self.platform.current(&first, uia::NAME, Access::Plain)? {
+                    Value::Text(name) => Some(name),
+                    Value::Absent
+                    | Value::Bool(_)
+                    | Value::I4(_)
+                    | Value::R8(_)
+                    | Value::I4s(_)
+                    | Value::R8s(_)
+                    | Value::Mixed => None,
+                },
+            );
+        }
+        let range = self.real(uia::RANGE_VALUE)?;
+        if control_type == Some(uia::PROGRESS_BAR_TYPE) {
+            let Some(range) = range else {
+                return self.text(value);
+            };
+            let low = self.real(uia::RANGE_MINIMUM)?;
+            let high = self.real(uia::RANGE_MAXIMUM)?;
+            let percent = match (low, high) {
+                (Some(low), Some(high))
+                    if low.partial_cmp(&high) != Some(std::cmp::Ordering::Equal) =>
+                {
+                    (range - low) / (high - low) * 100.0
+                }
+                // No range: the raw value, as NVDA says it.
+                (Some(_) | None, Some(_) | None) => range,
+            };
+            return Ok(Some(format!("{}%", percent.round_ties_even())));
         }
         if let Some(text) = self.text(value)? {
             return Ok(Some(text));
         }
-        Ok(match self.cached(uia::RANGE_VALUE)? {
-            Value::R8(number) => Some(format!("{}", number.round())),
+        Ok(range.map(|number| format!("{}", number.round_ties_even())))
+    }
+
+    /// A cached property that is a real number, none otherwise.
+    fn real(&mut self, property: i32) -> Call<Option<f64>> {
+        Ok(match self.cached(property)? {
+            Value::R8(number) => Some(number),
             Value::Absent
             | Value::Bool(_)
             | Value::I4(_)
@@ -876,7 +949,9 @@ fn read_window<P: Platform>(
         },
         WindowRead::Class => Some(PropertyValue::Text(facts(platform, window)?.class)),
         WindowRead::Shown => Some(PropertyValue::Flag(facts(platform, window)?.visible)),
-        WindowRead::SystemMenu => Some(PropertyValue::Flag(facts(platform, window)?.system_menu)),
+        WindowRead::SystemMenu => Some(PropertyValue::Flag(
+            facts(platform, window)?.style.system_menu(),
+        )),
         // A window gone has no probe, and fails the read.
         WindowRead::Provider => Some(PropertyValue::Probe(crate::node::probe(platform, window)?)),
     })
@@ -895,6 +970,101 @@ impl<P: Platform> Msaa<'_, P> {
             | Value::R8s(_)
             | Value::Mixed => None,
         })
+    }
+
+    /// The value: none for a tree view's item, NVDA's `TreeViewItem`
+    /// (`NVDAObjects/IAccessible/sysTreeView32.py` 84 and 85), and none
+    /// that is a whole number for an outline item, its `OutlineItem`
+    /// (`NVDAObjects/IAccessible/__init__.py` 2437 to 2443).
+    fn value(&mut self) -> Call<Option<PropertyValue>> {
+        if self.tree_view_item()? {
+            return Ok(None);
+        }
+        let value = self.spoken_text(Field::Value)?;
+        if beside(self.role_field())? == Some(ROLE_OUTLINE_ITEM)
+            && let Some(PropertyValue::Text(text)) = &value
+            && text.trim().parse::<i128>().is_ok()
+        {
+            return Ok(None);
+        }
+        Ok(value)
+    }
+
+    /// Whether NVDA's `_staticMap` chooses `TreeViewItem` for this object:
+    /// an outline item or menu item in a `SysTreeView32` window
+    /// (`NVDAObjects/IAccessible/__init__.py` 2867 and 2868). Its role is
+    /// judged beside, as the class choice reads it.
+    fn tree_view_item(&mut self) -> Call<bool> {
+        let role = beside(self.role_field())?;
+        if !matches!(role, Some(ROLE_OUTLINE_ITEM | ROLE_MENU_ITEM)) {
+            return Ok(false);
+        }
+        let facts = facts(self.platform, self.window)?;
+        Ok(verbatim_model::class::normalize(&facts.class) == "SysTreeView32")
+    }
+
+    /// `field`, a name or a value, none when it is only white space
+    /// (`NVDAObjects/IAccessible/__init__.py` 973 to 983).
+    fn spoken_text(&mut self, field: Field) -> Call<Option<PropertyValue>> {
+        Ok(match self.platform.field(self.object, field)? {
+            Value::Text(text) if !text.chars().all(char::is_whitespace) => {
+                Some(PropertyValue::Text(text))
+            }
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::I4s(_)
+            | Value::R8s(_)
+            | Value::Mixed => None,
+        })
+    }
+
+    /// Whether this object is the edit field of a combo box with a name,
+    /// whose own name NVDA drops (`NVDAObjects/IAccessible/__init__.py`
+    /// 962 to 970): its parent, or that parent's parent when the parent is
+    /// a window, is a combo box whose name is not blank.
+    fn in_named_combo_box(&mut self) -> Call<bool> {
+        if self.role_beside()? != Some(Role::EditableText) {
+            return Ok(false);
+        }
+        let Some((mut parent, mut window)) = msaa_parent(self.platform, self.object, self.window)?
+        else {
+            return Ok(false);
+        };
+        let mut role = self.other(&parent, window).role_beside()?;
+        if role == Some(Role::Window) {
+            let Some(above) = msaa_parent(self.platform, &parent, window)? else {
+                return Ok(false);
+            };
+            (parent, window) = above;
+            role = self.other(&parent, window).role_beside()?;
+        }
+        if role != Some(Role::ComboBox) {
+            return Ok(false);
+        }
+        Ok(self
+            .other(&parent, window)
+            .spoken_text(Field::Name)?
+            .is_some())
+    }
+
+    /// The role judged beside another field: a failed `accRole` is none,
+    /// as NVDA reads it as 0 there.
+    fn role_beside(&mut self) -> Call<Option<Role>> {
+        Ok(beside(self.role_field())?.map(role_of_msaa))
+    }
+
+    /// `object` in `window`, read by the same platform.
+    fn other<'b>(&'b mut self, object: &'b P::Object, window: WindowHandle) -> Msaa<'b, P> {
+        Msaa {
+            platform: self.platform,
+            object,
+            window,
+            role_field: None,
+            state_field: None,
+        }
     }
 
     fn number(&mut self, field: Field) -> Call<Option<i32>> {
@@ -941,7 +1111,39 @@ impl<P: Platform> Msaa<'_, P> {
     fn states(&mut self) -> Call<StateSet> {
         let states = self.state_field()?.map_or(StateSet::new(), states_of_msaa);
         let role = beside(self.role_field())?.map_or(Role::Unknown, role_of_msaa);
-        Ok(transform_role_states(role, states).1)
+        let mut states = transform_role_states(role, states).1;
+        if self.multiline_edit()? {
+            states.insert(State::Multiline);
+        }
+        Ok(states)
+    }
+
+    /// Whether this is the client object, at child 0, of a standard edit
+    /// window whose style takes several lines: NVDA applies its window
+    /// classes to that object alone (`NVDAObjects/IAccessible/__init__.py`
+    /// 761 to 769), and `EditBase` adds the state by `ES_MULTILINE`
+    /// (`NVDAObjects/window/edit.py` 1030 to 1034, its classes at
+    /// `NVDAObjects/window/__init__.py` 128 to 135). No call into the
+    /// application.
+    fn multiline_edit(&mut self) -> Call<bool> {
+        const EDITS: [&str; 5] = [
+            "Edit",
+            "RichEdit",
+            "RichEdit20",
+            "REComboBox20W",
+            "RICHEDIT50W",
+        ];
+        let ids = self.platform.object_ids(self.object);
+        let client = ids.held_child == 0
+            && ids
+                .event
+                .is_some_and(|event| event.object == crate::node::CLIENT && event.child == 0);
+        if !client {
+            return Ok(false);
+        }
+        let facts = facts(self.platform, self.window)?;
+        let class = verbatim_model::class::normalize(&facts.class);
+        Ok(EDITS.contains(&class) && facts.style.multiline())
     }
 
     fn read(&mut self, id: PropertyId) -> Call<Option<PropertyValue>> {
@@ -950,11 +1152,22 @@ impl<P: Platform> Msaa<'_, P> {
         };
         Ok(match read {
             MsaaRead::OfWindow(fact) => read_window(self.platform, self.window, fact)?,
-            MsaaRead::Name => self.text(Field::Name)?,
-            MsaaRead::Value => self.text(Field::Value)?,
+            MsaaRead::Name => {
+                if self.in_named_combo_box()? {
+                    None
+                } else {
+                    self.spoken_text(Field::Name)?
+                }
+            }
+            MsaaRead::Value => self.value()?,
             MsaaRead::Description => self.text(Field::Description)?,
             MsaaRead::KeyboardShortcut => self.text(Field::Shortcut)?,
-            MsaaRead::Role => Some(PropertyValue::Role(self.role()?)),
+            MsaaRead::Role => Some(PropertyValue::Role(if self.tree_view_item()? {
+                // `TreeViewItem._get_role` (`sysTreeView32.py` 47 and 48).
+                Role::TreeItem
+            } else {
+                self.role()?
+            })),
             MsaaRead::State => Some(PropertyValue::States(self.states()?)),
             MsaaRead::Location => match self.platform.field(self.object, Field::Location)? {
                 Value::I4s(sides) => {
@@ -1020,10 +1233,62 @@ impl<P: Platform> Msaa<'_, P> {
             {
                 return Ok(true);
             }
-            at = self.platform.object_parent(&object)?;
+            // A simple child's parent is its object at child 0, as the
+            // walk's (`node.rs`, `parent`).
+            at = if self.platform.object_ids(&object).held_child > 0 {
+                Some(self.platform.object_child(&object, 0))
+            } else {
+                self.platform.object_parent(&object)?
+            };
         }
         Ok(false)
     }
+}
+
+/// `ROLE_SYSTEM_OUTLINEITEM`.
+const ROLE_OUTLINE_ITEM: i32 = 36;
+/// `ROLE_SYSTEM_MENUITEM`.
+const ROLE_MENU_ITEM: i32 = 12;
+
+/// The object above `object`, in `window`, by NVDA's parent rules for MSAA,
+/// read as MSAA: a simple child's object at child 0, a window object's
+/// parent window's client, else `accParent`, or the parent window's client
+/// when that gives none (`NVDAObjects/IAccessible/__init__.py` 1229 to
+/// 1261). None at the top.
+fn msaa_parent<P: Platform>(
+    platform: &mut P,
+    object: &P::Object,
+    window: WindowHandle,
+) -> Call<Option<(P::Object, WindowHandle)>> {
+    if platform.object_ids(object).held_child > 0 {
+        return Ok(Some((platform.object_child(object, 0), window)));
+    }
+    // A window's own object, NVDA's `WindowRoot`, as the walk judges it.
+    let at_window = platform
+        .object_address(object)
+        .is_some_and(|ids| ids.object == crate::node::WINDOW && ids.child == 0);
+    let window_object = at_window
+        && crate::platform::or_none(
+            platform.field(object, Field::Role),
+            "a window object's role read",
+        ) == Some(Value::I4(crate::node::ROLE_WINDOW));
+    let above = if window_object {
+        None
+    } else {
+        platform.object_parent(object)?
+    };
+    if let Some(above) = above {
+        let window = platform.object_window(&above)?;
+        return Ok(Some((above, window)));
+    }
+    let Some(parent) = platform.ancestor(window, crate::platform::Ancestor::Parent) else {
+        return Ok(None);
+    };
+    if platform.desktop() == Some(parent) {
+        return Ok(None);
+    }
+    let client = platform.object(crate::node::client_ids(parent))?;
+    Ok(Some((client, parent)))
 }
 
 /// A field a role or a state set is judged beside: NVDA reads a failed

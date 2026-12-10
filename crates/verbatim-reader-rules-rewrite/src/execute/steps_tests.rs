@@ -415,6 +415,53 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     assert_eq!(format!("{:?}", opened.opened), opened_save);
 }
 
+/// A UI Automation child that is its own window's root, in another window,
+/// is read in that window's API, as NVDA's `correctAPIForRelation` gives it
+/// (`nvda/source/NVDAObjects/UIA/__init__.py` 2130 to 2134): here an edit
+/// window read through MSAA, so its client object.
+#[test]
+fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let pane = (WindowHandle(34), "Fruit", NOTEPAD);
+    script.then("window(34)", facts("Fruit", NOTEPAD));
+    script.then(
+        "window_element(34, [30020])",
+        Ok::<_, CallError>(Named("pane")),
+    );
+    place(script, pane, true);
+    script.then(
+        "walk(pane, FirstChild, Raw, [30020])",
+        Ok::<_, CallError>(Some(Named("inner"))),
+    );
+    script.caches("inner", 30020, Value::I4(35));
+    script.then("desktop()", Some(DESKTOP));
+    script.then("hung(35)", false);
+    script.then("window(35)", facts("Edit", NOTEPAD));
+    script.then("ancestor(35, Root)", Some(WindowHandle(35)));
+    script.then("window(35)", facts("Edit", NOTEPAD));
+    script.then("object(35, -4, 0)", Ok::<_, CallError>(Named("client")));
+    place(script, (WindowHandle(35), "Edit", NOTEPAD), false);
+    let first_child = Op::Related(BatchStep::boxed(Related {
+        subject: Subject::Window {
+            which: WindowOf::Handle(WindowHandle(34)),
+            backend: Backend::Uia,
+            visible: false,
+        },
+        relation: Relation::FirstChild,
+        set: Vec::new(),
+    }));
+    let outcomes = reader.ask(vec![first_child]);
+    let [StepOutcome::Done(Done::Related(reached))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let [client] = reached.as_slice() else {
+        panic!("{reached:?}");
+    };
+    assert_eq!(client.window.handle, WindowHandle(35));
+    assert!(reader.worker.platform.done());
+}
+
 /// A reference to what another reader keeps, or to what this one released,
 /// is not there, with no call. A kept thing named as the wrong sort, a
 /// place in a text named as a node or a node named as a place, is a defect
@@ -592,6 +639,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.then("object_window(bin)", Ok::<_, CallError>(WindowHandle(52)));
     place(script, in_list, true);
     let name = Value::Text("Recycle Bin".to_owned());
+    script.then("field(bin, Role)", Ok::<_, CallError>(Value::I4(34)));
     script.then("field(bin, Name)", Ok::<_, CallError>(name));
     let at = |child| HeldIds {
         event: Some(MsaaIds { child, ..list }),
@@ -604,6 +652,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     script.then("object_window(list)", Ok::<_, CallError>(WindowHandle(52)));
     place(script, in_list, true);
     let name = Value::Text("Desktop".to_owned());
+    script.then("field(list, Role)", Ok::<_, CallError>(Value::I4(33)));
     script.then("field(list, Name)", Ok::<_, CallError>(name));
     script.then("object_ids(list)", at(0));
     let plain = reader.ask(vec![read(subject(Redirect::No), set())]);
@@ -785,16 +834,25 @@ fn walks_from_box(script: &mut Scripted, probes: bool) {
     }
     script.then("object(50, -4, 0)", Ok::<_, CallError>(Named("form")));
     place_in(script, FORM, 50);
+    script.then("object_ids(form)", WHOLE);
     script.then("object_address(form)", msaa_ids(50, -4, 0));
     let parent = Ok::<_, CallError>(Some(Named("form_window")));
     script.then("object_parent(form)", parent);
     script.then("object_window(form_window)", Ok::<_, CallError>(FORM.0));
     place_in(script, FORM, 50);
+    script.then("object_ids(form_window)", WHOLE);
     script.then("object_address(form_window)", msaa_ids(50, 0, 0));
     script.then("field(form_window, Role)", Ok::<_, CallError>(Value::I4(9)));
     script.then("ancestor(50, Parent)", Some(DESKTOP));
     script.then("desktop()", Some(DESKTOP));
 }
+
+/// The ids of an object held at child 0, which a walk asks before its
+/// parent, a simple child's being its object at child 0.
+const WHOLE: HeldIds = HeldIds {
+    event: None,
+    held_child: 0,
+};
 
 /// MSAA ids, as an object's address answers them.
 #[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
@@ -817,11 +875,13 @@ fn walks_to_form(script: &mut Scripted) {
     script.then("ancestor(51, RootOwner)", Some(FORM.0));
     script.then("program(8120)", notepad());
     script.then("desktop()", Some(DESKTOP));
+    script.then("object_ids(box)", WHOLE);
     script.then("object_address(box)", ids(51, -4, 0));
     let parent = Ok::<_, CallError>(Some(Named("box_window")));
     script.then("object_parent(box)", parent);
     script.then("object_window(box_window)", Ok::<_, CallError>(BOX.0));
     place_in(script, BOX, 50);
+    script.then("object_ids(box_window)", WHOLE);
     script.then("object_address(box_window)", ids(51, 0, 0));
     script.then("field(box_window, Role)", Ok::<_, CallError>(Value::I4(9)));
     script.then("ancestor(51, Parent)", Some(FORM.0));
@@ -848,6 +908,34 @@ fn a_walk_into_a_hung_window_reads_no_class() {
     assert_eq!(windows, [BOX.0]);
     assert_eq!(walked.end, WalkEnd::PlainFrom(FORM.0));
     assert_eq!(walked.probes, []);
+}
+
+/// An object whose `accParent` answers none goes on from its window's
+/// parent window, as NVDA's `super().parent` does
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1260 and 1261): from
+/// the edit box's client object straight to the form's window, here hung.
+#[test]
+fn an_empty_parent_goes_on_from_the_window_above() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.then("object(51, -4, 0)", Ok::<_, CallError>(Named("box")));
+    script.then("object_window(box)", Ok::<_, CallError>(BOX.0));
+    script.then("window(51)", facts(BOX.1, NOTEPAD));
+    script.then("ancestor(51, Root)", Some(FORM.0));
+    script.then("ancestor(51, RootOwner)", Some(FORM.0));
+    script.then("program(8120)", notepad());
+    script.then("desktop()", Some(DESKTOP));
+    script.then("object_ids(box)", WHOLE);
+    script.then("object_address(box)", msaa_ids(51, -4, 0));
+    script.then("object_parent(box)", Ok::<_, CallError>(None::<Named>));
+    script.then("ancestor(51, Parent)", Some(FORM.0));
+    script.then("desktop()", Some(DESKTOP));
+    script.then("hung(50)", true);
+    script.then("window(50)", facts(FORM.1, NOTEPAD));
+    let outcomes = reader.ask(vec![walk_from_box(Vec::new(), Vec::new())]);
+    let walked = walked(&outcomes);
+    assert_eq!(walked.ancestors.len(), 0);
+    assert_eq!(walked.end, WalkEnd::PlainFrom(FORM.0));
 }
 
 /// A walk up from the edit box's client object, reading `set`, with Core's
@@ -892,6 +980,11 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
         ];
         for (object, name) in names {
             let name = Ok::<_, CallError>(Value::Text(name.to_owned()));
+            let role = if object.ends_with("window") { 9 } else { 10 };
+            script.then(
+                format!("field({object}, Role)"),
+                Ok::<_, CallError>(Value::I4(role)),
+            );
             script.then(format!("field({object}, Name)"), name);
         }
     };
@@ -1412,7 +1505,7 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
         thread: ThreadId::new(9004).expect("a thread"),
         visible: true,
         topmost: false,
-        system_menu: false,
+        style: crate::platform::Style(0),
     });
     let program = Some(Program {
         key: ProcessKey::Run(ProcessRun {
@@ -2115,6 +2208,10 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
         );
         place(script, in_window, true);
         let name = Value::Text(ended.to_owned());
+        script.then(
+            format!("field({ended}, Role)"),
+            Ok::<_, CallError>(Value::I4(10)),
+        );
         script.then(format!("field({ended}, Name)"), Ok::<_, CallError>(name));
         let read = reader.ask(vec![read(subject(), vec![PropertyId::Name])]);
         values(&read)

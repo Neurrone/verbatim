@@ -9,7 +9,7 @@ use verbatim_model::peer::ThreadId;
 use verbatim_model::peer::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{
-    Ancestor, PlainFacts, PlainRead, ThreadWindows, WindowFacts, Windows,
+    Ancestor, PlainFacts, PlainRead, Style, ThreadWindows, WindowFacts, Windows,
 };
 
 use crate::window_facts::{ReadOnce, Serving, SystemReads, WindowReads as _};
@@ -19,8 +19,6 @@ use crate::window_facts::{ReadOnce, Serving, SystemReads, WindowReads as _};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemWindows;
 
-/// `WS_SYSMENU`.
-const SYSTEM_MENU: isize = 0x0008_0000;
 /// `WS_VISIBLE`.
 const VISIBLE: isize = 0x1000_0000;
 /// `WS_DISABLED`.
@@ -52,7 +50,7 @@ impl Windows for SystemWindows {
             thread,
             visible: crate::window::window_is_visible(handle),
             topmost: reads.topmost(handle),
-            system_menu: crate::window::style(handle) & SYSTEM_MENU != 0,
+            style: Style::of(crate::window::style(handle)),
         })
     }
 

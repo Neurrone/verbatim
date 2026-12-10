@@ -116,7 +116,7 @@ fn facts(class: &str, visible: bool) -> WindowFacts {
         thread: ThreadId::new(9004).expect("a thread"),
         visible,
         topmost: false,
-        system_menu: false,
+        style: crate::platform::Style(0),
     }
 }
 
@@ -126,11 +126,15 @@ fn a_cache_holds_the_native_window_and_what_each_property_reads() {
     assert_eq!(
         cache_for(&[PropertyId::Name, PropertyId::Value]),
         [
+            uia::CONTROL_TYPE,
             uia::NAME,
             uia::CLASS_NAME,
             uia::NATIVE_WINDOW,
+            uia::IS_VALUE_PATTERN_AVAILABLE,
             VALUE_VALUE,
-            uia::RANGE_VALUE
+            uia::RANGE_VALUE,
+            uia::RANGE_MINIMUM,
+            uia::RANGE_MAXIMUM
         ]
     );
     let mut states = cache_for(&[PropertyId::States]);
@@ -172,6 +176,19 @@ fn a_button_with_a_toggle_state_is_a_toggle_button() {
         ),
         Some(PropertyValue::Role(Role::ToggleButton))
     );
+    // Its indeterminate state is half pressed, a check box's half checked
+    // (`NVDAObjects/UIA/__init__.py` 2073 to 2077).
+    let indeterminate = |control_type| {
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(control_type)),
+                (uia::TOGGLE_STATE, Value::I4(2)),
+            ],
+            PropertyId::States,
+        )
+    };
+    assert_eq!(indeterminate(BUTTON), Some(states(&[State::HalfPressed])));
+    assert_eq!(indeterminate(CHECK_BOX), Some(states(&[State::Mixed])));
 }
 
 #[test]
@@ -725,7 +742,8 @@ fn an_msaa_role_and_states_are_read_by_nvdas_tables() {
         .then(
             "field(o, State)",
             Ok::<_, CallError>(Value::I4(0x4 | 0x10 | 0x10_0000)),
-        );
+        )
+        .then("object_ids(o)", WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
@@ -755,7 +773,8 @@ fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
         .then(
             "field(o, State)",
             Ok::<_, CallError>(Value::I4(0x20 | 0x800)),
-        );
+        )
+        .then("object_ids(o)", WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
@@ -790,7 +809,8 @@ fn a_failed_msaa_state_read_fails_only_the_states() {
             "field(o, Role)",
             Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
         )
-        .then("field(o, State)", Ok::<_, CallError>(Value::I4(0x10)));
+        .then("field(o, State)", Ok::<_, CallError>(Value::I4(0x10)))
+        .then("object_ids(o)", WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
@@ -804,6 +824,7 @@ fn a_failed_msaa_state_read_fails_only_the_states() {
 fn an_msaa_objects_texts_and_location_are_its_fields() {
     let mut script = Scripted::new();
     script
+        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(43)))
         .then("field(o, Name)", Ok::<_, CallError>(text("OK")))
         .then("field(o, Value)", Ok::<_, CallError>(text("")))
         .then("field(o, Description)", Ok::<_, CallError>(Value::Absent))
@@ -892,9 +913,14 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
 
 #[test]
 fn focus_within_is_a_focused_state_on_the_object_or_an_ancestor() {
+    let whole = HeldIds {
+        event: None,
+        held_child: 0,
+    };
     let mut script = Scripted::new();
     script
         .then("field(o, State)", Ok::<_, CallError>(Value::I4(0)))
+        .then("object_ids(o)", whole)
         .then("object_parent(o)", Ok::<_, CallError>(Some(Named("p"))))
         .then("field(p, State)", Ok::<_, CallError>(Value::I4(0x4)));
     assert_eq!(
@@ -904,10 +930,26 @@ fn focus_within_is_a_focused_state_on_the_object_or_an_ancestor() {
     let mut script = Scripted::new();
     script
         .then("field(o, State)", Ok::<_, CallError>(Value::Absent))
+        .then("object_ids(o)", whole)
         .then("object_parent(o)", Ok::<Option<Named>, CallError>(None));
     assert_eq!(
         msaa(&mut script, &[PropertyId::FocusedWithin]),
         [Ok(Some(PropertyValue::Flag(false)))]
+    );
+    // A simple child goes up to its object at child 0, with no call.
+    let simple = HeldIds {
+        event: None,
+        held_child: 3,
+    };
+    let mut script = Scripted::new();
+    script
+        .then("field(o, State)", Ok::<_, CallError>(Value::I4(0)))
+        .then("object_ids(o)", simple)
+        .then("object_child(o, 0)", Named("p"))
+        .then("field(p, State)", Ok::<_, CallError>(Value::I4(0x4)));
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::FocusedWithin]),
+        [Ok(Some(PropertyValue::Flag(true)))]
     );
 }
 
@@ -1006,4 +1048,239 @@ fn a_propertys_cache_holds_what_its_rule_reads() {
         assert!(cache.contains(read), "{read} in {cache:?}");
         assert!(super::STATES.contains(read), "{read} in the states rule's");
     }
+}
+
+/// The ids of an object held at child 0.
+const WHOLE: HeldIds = HeldIds {
+    event: None,
+    held_child: 0,
+};
+
+/// NVDA's edit field in a combo box (`NVDAObjects/IAccessible/__init__.py`
+/// 962 to 970): an edit whose parent, or whose parent window's parent, is
+/// a combo box with a name has none of its own; under an unnamed combo box,
+/// or one named only white space, it keeps its own.
+#[test]
+fn the_edit_of_a_named_combo_box_has_no_name() {
+    let edit = |script: &mut Scripted| {
+        script
+            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(42)))
+            .then("object_ids(o)", WHOLE)
+            .then("object_address(o)", None::<MsaaIds>);
+    };
+    let combo = |script: &mut Scripted, name: &str| {
+        script
+            .then("field(c, Role)", Ok::<_, CallError>(Value::I4(46)))
+            .then("field(c, Name)", Ok::<_, CallError>(text(name)));
+    };
+    // Directly under the combo box.
+    let mut script = Scripted::new();
+    edit(&mut script);
+    script
+        .then("object_parent(o)", Ok::<_, CallError>(Some(Named("c"))))
+        .then("object_window(c)", Ok::<_, CallError>(WINDOW));
+    combo(&mut script, "File name:");
+    assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
+    // Through its window's object.
+    let mut script = Scripted::new();
+    edit(&mut script);
+    let window_object = MsaaIds {
+        window: WINDOW,
+        object: 0,
+        child: 0,
+    };
+    script
+        .then("object_parent(o)", Ok::<_, CallError>(Some(Named("w"))))
+        .then("object_window(w)", Ok::<_, CallError>(WINDOW))
+        .then("field(w, Role)", Ok::<_, CallError>(Value::I4(9)))
+        .then("object_ids(w)", WHOLE)
+        .then("object_address(w)", Some(window_object))
+        .then("field(w, Role)", Ok::<_, CallError>(Value::I4(9)))
+        .then("ancestor(256, Parent)", Some(WindowHandle(300)))
+        .then("desktop()", Some(WindowHandle(1)))
+        .then("object(300, -4, 0)", Ok::<_, CallError>(Named("c")));
+    combo(&mut script, "File name:");
+    assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
+    // Under a combo box named only white space, its own name.
+    let mut script = Scripted::new();
+    edit(&mut script);
+    script
+        .then("object_parent(o)", Ok::<_, CallError>(Some(Named("c"))))
+        .then("object_window(c)", Ok::<_, CallError>(WINDOW));
+    combo(&mut script, " ");
+    script.then("field(o, Name)", Ok::<_, CallError>(text("Search")));
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::Name]),
+        [Ok(Some(shown("Search")))]
+    );
+    // A name of white space alone is none.
+    let mut script = Scripted::new();
+    script
+        .then("field(o, Role)", Ok::<_, CallError>(Value::I4(43)))
+        .then("field(o, Name)", Ok::<_, CallError>(text(" \t")));
+    assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
+}
+
+/// NVDA's "multi line" on a standard edit (`NVDAObjects/window/edit.py`
+/// 1030 to 1034): the client object at child 0 of each edit class, by
+/// `ES_MULTILINE`; another object of the window, another class, or a
+/// single-line style gets none.
+#[test]
+fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
+    let client = HeldIds {
+        event: Some(MsaaIds {
+            window: WINDOW,
+            object: -4,
+            child: 0,
+        }),
+        held_child: 0,
+    };
+    let styled = |class: &str, style: u32| {
+        let mut facts = facts(class, false);
+        facts.style = crate::platform::Style(style);
+        Some(facts)
+    };
+    for (class, style, ids, multiline) in [
+        ("Edit", 0x4, client, true),
+        ("RichEdit", 0x4, client, true),
+        ("RichEdit20W", 0x4, client, true),
+        ("REComboBox20W", 0x4, client, true),
+        ("RICHEDIT50W", 0x4, client, true),
+        ("WindowsForms10.EDIT.app.0.1", 0x4, client, true),
+        ("Edit", 0, client, false),
+        ("Button", 0x4, client, false),
+        ("Edit", 0x4, WHOLE, false),
+    ] {
+        let mut script = Scripted::new();
+        script
+            .then("field(o, State)", Ok::<_, CallError>(Value::I4(0)))
+            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(42)))
+            .then("object_ids(o)", ids);
+        if ids == client {
+            script.then("window(256)", styled(class, style));
+        }
+        let expected = if multiline {
+            states(&[State::Multiline])
+        } else {
+            states(&[])
+        };
+        assert_eq!(
+            msaa(&mut script, &[PropertyId::States]),
+            [Ok(Some(expected))],
+            "{class} {style}"
+        );
+    }
+}
+
+/// NVDA's `ComboBoxWithoutValuePattern` (`NVDAObjects/UIA/__init__.py`
+/// 1377 to 1386, 2762 to 2766): a combo box, or a looping selector's list,
+/// with no `Value` pattern has its first selected element's name as its
+/// value; one with the pattern, or another list, keeps the pattern's.
+#[test]
+fn a_combo_box_with_no_value_pattern_has_its_selected_items_name() {
+    let selector = |control_type, class: &str, value_pattern, selected: Option<&str>| {
+        let mut script = element(&[
+            (uia::CONTROL_TYPE, Value::I4(control_type)),
+            (uia::CLASS_NAME, text(class)),
+            (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(value_pattern)),
+            (VALUE_VALUE, text("typed")),
+            (uia::RANGE_VALUE, Value::Absent),
+        ]);
+        let chooses =
+            !value_pattern && (control_type == COMBO_BOX || class.contains("LoopingSelector"));
+        if chooses {
+            let items = selected.map_or_else(Vec::new, |_| vec![Named("item")]);
+            script.then(
+                format!("elements(e, {})", uia::SELECTED_ITEMS),
+                Ok::<_, CallError>(items),
+            );
+            if let Some(name) = selected {
+                script.then(
+                    format!("current(item, {}, Plain)", uia::NAME),
+                    Ok::<_, CallError>(text(name)),
+                );
+            }
+        }
+        let [reading] = readings(&mut script, &[PropertyId::Value])
+            .try_into()
+            .expect("one reading");
+        reading.expect("a reading")
+    };
+    assert_eq!(
+        selector(COMBO_BOX, "", false, Some("Dark")),
+        Some(shown("Dark"))
+    );
+    assert_eq!(selector(COMBO_BOX, "", false, None), None);
+    assert_eq!(selector(COMBO_BOX, "", true, None), Some(shown("typed")));
+    assert_eq!(
+        selector(LIST, "LoopingSelector", false, Some("10")),
+        Some(shown("10"))
+    );
+    assert_eq!(selector(LIST, "ListBox", false, None), Some(shown("typed")));
+}
+
+/// NVDA's UI Automation `ProgressBar` (`NVDAObjects/UIA/__init__.py` 2933 to
+/// 2952): its range value as a percentage of its range, rounded half to
+/// even as Python's `round`, then "%"; with no range the raw value; with no
+/// range value the `Value` pattern's text.
+#[test]
+fn a_progress_bars_value_is_its_range_as_a_percentage() {
+    let bar = |range: Value, low: Value, high: Value| {
+        one(
+            &[
+                (uia::CONTROL_TYPE, Value::I4(uia::PROGRESS_BAR_TYPE)),
+                (VALUE_VALUE, text("busy")),
+                (uia::RANGE_VALUE, range),
+                (uia::RANGE_MINIMUM, low),
+                (uia::RANGE_MAXIMUM, high),
+            ],
+            PropertyId::Value,
+        )
+    };
+    let r = Value::R8;
+    assert_eq!(bar(r(45.0), r(0.0), r(100.0)), Some(shown("45%")));
+    assert_eq!(bar(r(1.0), r(0.0), r(8.0)), Some(shown("12%")));
+    assert_eq!(bar(r(2.5), r(0.0), r(100.0)), Some(shown("2%")));
+    assert_eq!(bar(r(3.5), r(0.0), r(100.0)), Some(shown("4%")));
+    assert_eq!(bar(r(7.0), r(5.0), r(5.0)), Some(shown("7%")));
+    assert_eq!(bar(Value::Absent, r(0.0), r(100.0)), Some(shown("busy")));
+}
+
+/// NVDA's `TreeViewItem` (`NVDAObjects/IAccessible/sysTreeView32.py` 47,
+/// 48, 84 and 85), chosen for an outline item or menu item in a
+/// `SysTreeView32` window: a tree item with no value. An outline item
+/// elsewhere, NVDA's `OutlineItem` (`NVDAObjects/IAccessible/__init__.py`
+/// 2437 to 2443), drops a value that is a whole number and keeps another.
+#[test]
+fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
+    let read = |class: &str, role: i32, value: &str| {
+        let mut script = Scripted::new();
+        script
+            .then("field(o, Role)", Ok::<_, CallError>(Value::I4(role)))
+            .then("window(256)", Some(facts(class, false)));
+        let tree = class == "SysTreeView32" && matches!(role, 36 | 12);
+        if tree {
+            script.then("window(256)", Some(facts(class, false)));
+        } else {
+            script
+                .then("field(o, State)", Ok::<_, CallError>(Value::I4(0)))
+                .then("window(256)", Some(facts(class, false)))
+                .then("field(o, Value)", Ok::<_, CallError>(text(value)));
+        }
+        msaa(&mut script, &[PropertyId::Role, PropertyId::Value])
+    };
+    let role = |role| Ok(Some(PropertyValue::Role(role)));
+    assert_eq!(
+        read("SysTreeView32", 36, "2"),
+        [role(Role::TreeItem), Ok(None)]
+    );
+    assert_eq!(
+        read("SysTreeView32", 12, "Fruit"),
+        [role(Role::TreeItem), Ok(None)]
+    );
+    assert_eq!(read("Other", 36, " 2 "), [role(Role::TreeItem), Ok(None)]);
+    assert_eq!(
+        read("Other", 36, "two"),
+        [role(Role::TreeItem), Ok(Some(shown("two")))]
+    );
 }

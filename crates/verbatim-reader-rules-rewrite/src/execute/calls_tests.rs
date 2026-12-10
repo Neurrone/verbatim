@@ -47,7 +47,7 @@ pub(super) fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
         thread: ThreadId::new(8124).expect("a thread"),
         visible: true,
         topmost: false,
-        system_menu: false,
+        style: crate::platform::Style(0),
     })
 }
 
@@ -358,6 +358,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     replaces_tree(script, NOTEPAD);
     script.then("object(33, -4, 0)", Ok::<_, CallError>(Named("folders")));
     let name = Value::Text("Folders".to_owned());
+    script.then("field(folders, Role)", Ok::<_, CallError>(Value::I4(35)));
     script.then("field(folders, Name)", Ok::<_, CallError>(name));
     script.then("object_ids(folders)", CLIENT);
     let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
@@ -428,6 +429,11 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
         }
         if entry.msaa.is_some_and(MsaaRead::calls_the_object) {
             place(reader.script(), IN_TREE, true);
+            // A name or a value reads the role first, judged beside it.
+            if matches!(entry.msaa, Some(MsaaRead::Name | MsaaRead::Value)) {
+                let role = Ok::<_, CallError>(Value::I4(10));
+                reader.script().then("field(fruit, Role)", role);
+            }
             let call = format!("field(fruit, {:?})", first_field(entry.msaa));
             reader.script().then(call, Err::<Value, _>(CallError::Gone));
             let outcomes = reader.ask(vec![read(Subject::from(&fruit), vec![entry.id])]);
@@ -568,12 +574,13 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
         object: -4,
         child: 5,
     });
-    script.then("object_address(fruit)", at);
-    script.then(
-        "object_parent(fruit)",
-        Ok::<_, CallError>(Some(Named("parent"))),
-    );
-    script.then("object_window(parent)", Ok::<_, CallError>(TREE));
+    let held = HeldIds {
+        event: at,
+        held_child: 5,
+    };
+    // A simple child's parent is its object at child 0, with no call.
+    script.then("object_ids(fruit)", held);
+    script.then("object_child(fruit, 0)", Named("parent"));
     replaces_tree(script, NOTEPAD);
     let unaddressed = HeldIds {
         event: None,
@@ -615,6 +622,7 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
 fn reads_fruit(reader: &mut Reader, name: Result<Value, CallError>) -> Vec<Op> {
     reader.fetches_fruit(true);
     let script = reader.script();
+    script.then("field(fruit, Role)", Ok::<_, CallError>(Value::I4(36)));
     script.then("field(fruit, Name)", name);
     vec![read(
         fruit(),
