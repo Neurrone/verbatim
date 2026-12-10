@@ -215,6 +215,44 @@ pub const REWRITE: Images = Images {
 /// Which reader a scenario launches.
 pub use verbatim_scenario::scenario::Reader as ReaderChoice;
 
+/// The reader `cargo xtask measure` and `cargo xtask trace scenario` ask
+/// every scenario of their run to launch, `old` or `rewrite`, in place of
+/// the one it declares (`docs/design/live-focus.md`, step 7): the explicit
+/// ask by which the same scenario measures both.
+pub const READER_ENV: &str = "VERBATIM_E2E_READER";
+
+/// The reader `asked` names, as [`READER_ENV`] and `--reader` give it, or
+/// `None` when it names neither.
+#[must_use]
+pub fn reader_asked(asked: &str) -> Option<ReaderChoice> {
+    match asked {
+        "old" => Some(ReaderChoice::OldApp),
+        "rewrite" => Some(ReaderChoice::Rewrite),
+        _ => None,
+    }
+}
+
+/// The reader a scenario declaring `declared` launches: the one
+/// [`READER_ENV`] asks for when it is set, else `declared`.
+///
+/// # Panics
+///
+/// When [`READER_ENV`] names no reader.
+#[must_use]
+pub fn reader_of(declared: ReaderChoice) -> ReaderChoice {
+    match std::env::var(READER_ENV) {
+        Err(std::env::VarError::NotPresent) => declared,
+        Ok(asked) => reader_asked(&asked)
+            .unwrap_or_else(|| panic!("{READER_ENV}={asked:?} names no reader: old or rewrite")),
+        Err(std::env::VarError::NotUnicode(asked)) => {
+            panic!(
+                "{READER_ENV}={} names no reader: old or rewrite",
+                asked.display()
+            )
+        }
+    }
+}
+
 /// The images of `reader`.
 #[must_use]
 pub const fn images(reader: ReaderChoice) -> &'static Images {
@@ -243,7 +281,7 @@ impl Images {
 
     /// The executables a run stages side by side: its own, which find each
     /// other beside themselves, and [`SHARED_STAGED`].
-    fn staged(&self) -> impl Iterator<Item = &'static str> {
+    pub fn staged(&self) -> impl Iterator<Item = &'static str> {
         std::iter::once(self.launched)
             .chain(self.children.iter().copied())
             .chain(SHARED_STAGED)

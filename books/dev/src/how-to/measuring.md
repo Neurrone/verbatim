@@ -37,7 +37,7 @@ figure exists. No per-process energy estimates: they are impractical.
 
 ### Latency: cargo xtask measure
 
-`cargo xtask measure [--release | --verbatim-exe <path>] [--audible]
+`cargo xtask measure [--release | --verbatim-exe <path>] [--reader old|rewrite] [--audible]
 [--scenario <name>]... [--label <label>]` runs the measure set (every `measure_` scenario but
 `measure_speech_real`, which is named with `--scenario` in an audible
 run), fails naming each scenario that failed, keeps each run's logs (Core's `stderr.log` and every child's), and writes `stages.txt`: for
@@ -68,11 +68,16 @@ already holds the change: run there, or built there and named with
 scenario` does, below: this tree's debug build, its release build with
 `--release`, or another with `--verbatim-exe <path>`, under the same
 checks, and it refuses to start while `VERBATIM_E2E_VERBATIM_EXE` is set.
+Both take `--reader old|rewrite`, which every scenario of the run then
+launches in place of the reader it declares, so that one scenario measures
+the old app and the rewrite alike; `--release` then stages that reader's
+release build, and `--verbatim-exe` names its launched program,
+`verbatim.exe` or `verbatim-guardian.exe`.
 
 ### Wake-ups and processor time: cargo xtask trace scenario
 
 `cargo xtask trace scenario <name> --after <seconds> --seconds <seconds>
-[--release | --verbatim-exe <path>] [--audible] [--wakers <thread>]...
+[--release | --verbatim-exe <path>] [--reader old|rewrite] [--audible] [--wakers <thread>]...
 [--stacks <thread>]... [--samples <thread>]... [--symbol-server] [--keep]
 [--label <label>]` runs one scenario,
 starts a CPU trace `--after` seconds in, stops it `--seconds` later, and

@@ -24,6 +24,15 @@ use std::thread;
 use crate::agent::{Agent, ENDPOINT, PORT};
 use std::time::Duration;
 use verbatim_e2e::registry::{self, Group};
+use verbatim_e2e::scenario::{READER_ENV, ReaderChoice, images, reader_asked};
+
+/// `reader` as `--reader` and [`READER_ENV`] name it.
+const fn reader_flag(reader: ReaderChoice) -> &'static str {
+    match reader {
+        ReaderChoice::OldApp => "old",
+        ReaderChoice::Rewrite => "rewrite",
+    }
+}
 
 /// The scenario a silent run leaves out of the measure set: it needs a
 /// real device and an audible run, so it is asked for by name.
@@ -53,8 +62,12 @@ struct RunOptions {
     release: bool,
     audible: bool,
     /// Another build's `verbatim.exe` to stage instead of this tree's
-    /// (`--verbatim-exe`).
+    /// (`--verbatim-exe`), or its `verbatim-guardian.exe` with
+    /// `--reader rewrite`.
     verbatim_exe: Option<PathBuf>,
+    /// The reader every scenario launches (`--reader old|rewrite`), or
+    /// each its own when not given.
+    reader: Option<ReaderChoice>,
 }
 
 /// The executables and folders a run stages from the folder of the
@@ -72,11 +85,18 @@ const STAGED: &[&str] = &[
     "sounds",
 ];
 
-/// What a run stages that is missing from `folder`, in [`STAGED`]'s order.
-fn missing_from(folder: &Path) -> Vec<&'static str> {
-    STAGED
-        .iter()
-        .copied()
+/// What a run of `reader` stages that is missing from `folder`: the old
+/// app's in [`STAGED`]'s order, or the rewrite's images with the folders.
+fn missing_from(folder: &Path, reader: Option<ReaderChoice>) -> Vec<&'static str> {
+    let staged: Vec<&'static str> = match reader {
+        None | Some(ReaderChoice::OldApp) => STAGED.to_vec(),
+        Some(ReaderChoice::Rewrite) => images(ReaderChoice::Rewrite)
+            .staged()
+            .chain(["espeak-ng-data", "sounds"])
+            .collect(),
+    };
+    staged
+        .into_iter()
         .filter(|name| !folder.join(name).exists())
         .collect()
 }
@@ -103,12 +123,17 @@ fn scenario(name: &str, options: &RunOptions, folder: &Path) -> Result<Child, St
     if options.audible {
         command.env("VERBATIM_E2E_AUDIBLE", "1");
     }
+    command.env_remove(READER_ENV);
+    if let Some(reader) = options.reader {
+        command.env(READER_ENV, reader_flag(reader));
+    }
     if let Some(exe) = &options.verbatim_exe {
         command.env("VERBATIM_E2E_VERBATIM_EXE", exe);
     } else if options.release {
+        let launched = images(options.reader.unwrap_or(ReaderChoice::OldApp)).launched;
         command.env(
             "VERBATIM_E2E_VERBATIM_EXE",
-            workspace().join(r"target\release\verbatim.exe"),
+            workspace().join(r"target\release").join(launched),
         );
     }
     command
@@ -167,8 +192,8 @@ pub(crate) fn measure(args: &[String]) -> ExitCode {
 fn run_measure(args: &[String]) -> Result<(), String> {
     if args.iter().any(|arg| arg == "--help") {
         println!(
-            "usage: cargo xtask measure [--release | --verbatim-exe <path>] [--audible] \
-             [--scenario <name>]... [--label <label>]"
+            "usage: cargo xtask measure [--release | --verbatim-exe <path>] [--reader old|rewrite] \
+             [--audible] [--scenario <name>]... [--label <label>]"
         );
         return Ok(());
     }
@@ -460,7 +485,7 @@ pub(crate) fn trace_scenario(args: &[String]) -> ExitCode {
 }
 
 const TRACE_SCENARIO_USAGE: &str = "usage: cargo xtask trace scenario <name> --after <seconds> --seconds <seconds> \
-     [--release | --verbatim-exe <path>] [--audible] [--wakers <thread>]... [--stacks <thread>]... \
+     [--release | --verbatim-exe <path>] [--reader old|rewrite] [--audible] [--wakers <thread>]... [--stacks <thread>]... \
      [--samples <thread>]... [--symbol-server] [--keep] [--label <label>]";
 
 fn run_trace_scenario(args: &[String]) -> Result<(), String> {
@@ -553,6 +578,11 @@ fn run_options(args: &[String], variable_set: bool) -> Result<RunOptions, String
         return Err(VARIABLE_SET.to_owned());
     }
     let release = args.iter().any(|arg| arg == "--release");
+    let reader = value(args, "--reader")
+        .map(|asked| {
+            reader_asked(&asked).ok_or_else(|| format!("--reader {asked}: name old or rewrite"))
+        })
+        .transpose()?;
     // Absolute, because the scenarios run in `crates/verbatim-e2e`, not
     // where the command was given.
     let verbatim_exe = value(args, "--verbatim-exe")
@@ -564,7 +594,7 @@ fn run_options(args: &[String], variable_set: bool) -> Result<RunOptions, String
             return Err("--verbatim-exe and --release cannot be combined".to_owned());
         }
         let folder = exe.parent().unwrap_or(Path::new(""));
-        let missing = missing_from(folder);
+        let missing = missing_from(folder, reader);
         if !missing.is_empty() {
             return Err(format!(
                 "{} lacks what a run stages: {}",
@@ -577,6 +607,7 @@ fn run_options(args: &[String], variable_set: bool) -> Result<RunOptions, String
         release,
         audible: args.iter().any(|arg| arg == "--audible"),
         verbatim_exe,
+        reader,
     })
 }
 
@@ -735,6 +766,36 @@ mod tests {
                 folder.display()
             ))
         );
+    }
+
+    /// `--reader rewrite` with another build checks that build's folder
+    /// for the rewrite's images, and a reader that is neither is refused.
+    #[test]
+    fn the_reader_asked_decides_what_a_build_folder_must_hold() {
+        let folder = verbatim_test_temp::TempFolder::new("xtask-perf-reader");
+        let exe = folder.join("verbatim-guardian.exe").display().to_string();
+        let args = arguments(&[
+            "measure_keys_text_box",
+            "--verbatim-exe",
+            &exe,
+            "--reader",
+            "rewrite",
+        ]);
+        assert_eq!(
+            run_options(&args, false).err(),
+            Some(format!(
+                "{} lacks what a run stages: verbatim-guardian.exe, verbatim-core-rewrite.exe, verbatim-outpost-rewrite.exe, verbatim-listener-rewrite.exe, verbatim-synth-host.exe, mockapp.exe, text_box_form.exe, forms_password.exe, wpf_password.exe, espeak-ng-data, sounds",
+                folder.display()
+            ))
+        );
+        let args = arguments(&["measure_keys_text_box", "--reader", "nvda"]);
+        assert_eq!(
+            run_options(&args, false).err(),
+            Some("--reader nvda: name old or rewrite".to_owned())
+        );
+        let args = arguments(&["measure_keys_text_box", "--release", "--reader", "rewrite"]);
+        let options = run_options(&args, false).expect("the options");
+        assert_eq!(options.reader, Some(ReaderChoice::Rewrite));
     }
 
     /// `entries` with each label owned, in the shape `latency_entries`

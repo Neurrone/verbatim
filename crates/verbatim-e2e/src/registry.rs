@@ -96,7 +96,7 @@ use verbatim_scenario::scenario::Start;
 use crate::artifacts::{self, OutpostCrash, ScenarioSummary};
 use crate::compare::{self, ReportHeader};
 use crate::scenario::{
-    Document, ReaderChoice, Scenario, launch_evidence_of, write_launch_evidence,
+    Document, ReaderChoice, Scenario, launch_evidence_of, reader_of, write_launch_evidence,
     write_start_failure,
 };
 use crate::scenarios::{
@@ -782,8 +782,8 @@ fn run(def: &ScenarioDef, mode: Mode) {
     }
 
     let started = def.opened().and_then(|document| match mode {
-        Mode::Verbatim => Scenario::launch_with(def.settings, document, def.reader),
-        Mode::Compare => Scenario::compare_with(def.settings, document, def.reader),
+        Mode::Verbatim => Scenario::launch_with(def.settings, document, reader_of(def.reader)),
+        Mode::Compare => Scenario::compare_with(def.settings, document, reader_of(def.reader)),
     });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
