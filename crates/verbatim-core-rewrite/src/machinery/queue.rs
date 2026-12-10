@@ -187,9 +187,9 @@ pub(super) enum Waits {
     Nothing { chain: Option<Time> },
     /// The answer of this request.
     Answer { number: RequestNumber, began: Time },
-    /// The answer of this request, which watches the caret: a command or a
-    /// focus that waits ends it.
-    CaretWatch { number: RequestNumber, began: Time },
+    /// The answer of this request, a caret key's pass's read: a command
+    /// that joins ends it (Dickson, 2026-12-09).
+    CaretPass { number: RequestNumber, began: Time },
     /// Blocking work, begun at `began`, the work's own start.
     Work {
         number: RequestNumber,
@@ -218,7 +218,7 @@ impl Waits {
     /// nothing, its chain kept for its next request.
     pub(super) const fn answered(&self) -> Option<Self> {
         match *self {
-            Self::Answer { began, .. } | Self::CaretWatch { began, .. } => {
+            Self::Answer { began, .. } | Self::CaretPass { began, .. } => {
                 Some(Self::Nothing { chain: Some(began) })
             }
             Self::Nothing { .. } | Self::Work { .. } | Self::Sleep { .. } | Self::Paused { .. } => {
@@ -240,7 +240,7 @@ impl Waits {
             waits @ (Self::Sleep { .. }
             | Self::Nothing { .. }
             | Self::Answer { .. }
-            | Self::CaretWatch { .. }
+            | Self::CaretPass { .. }
             | Self::Work { .. }
             | Self::Paused { .. }) => {
                 *self = waits;
@@ -266,7 +266,7 @@ impl Waits {
             waits @ (Self::Work { .. }
             | Self::Nothing { .. }
             | Self::Answer { .. }
-            | Self::CaretWatch { .. }
+            | Self::CaretPass { .. }
             | Self::Sleep { .. }
             | Self::Paused { .. }) => {
                 *self = waits;
@@ -280,7 +280,7 @@ impl std::fmt::Debug for Run {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self.waits {
             Waits::Nothing { .. } => "Run",
-            Waits::Answer { .. } | Waits::CaretWatch { .. } => "Run(awaits an answer)",
+            Waits::Answer { .. } | Waits::CaretPass { .. } => "Run(awaits an answer)",
             Waits::Work { .. } => "Run(awaits blocking work)",
             Waits::Sleep { .. } => "Run(sleeps)",
             Waits::Paused { .. } => "Run(pauses)",
@@ -1042,9 +1042,22 @@ impl Queue {
     /// 97).
     pub(super) fn ends_watch(&self) -> Option<AbortedBy> {
         let waiting = self.waiting.iter();
-        let waiting = waiting.filter_map(|entry| entry.kind.ends_watch());
-        let pumping = self.focus_pumps().then_some(AbortedBy::Focus);
-        waiting.chain(pumping).min()
+        waiting.filter_map(|entry| entry.kind.ends_watch()).min()
+    }
+
+    /// Whether an event of one of `kinds` waits, as NVDA's
+    /// `isPendingEvents(name)` asks of its queue (`eventHandler.py` 77 to
+    /// 87).
+    pub(crate) fn events_waiting(&self, kinds: &[EventKind]) -> bool {
+        let mut waiting = self.waiting.iter();
+        waiting.any(|entry| matches!(entry.kind, Kind::Event(_, kind, _) if kinds.contains(&kind)))
+    }
+
+    /// Whether a desktop switch waits, the one entry the drain places at
+    /// the front.
+    pub(crate) fn switch_waits(&self) -> bool {
+        let mut waiting = self.waiting.iter();
+        waiting.any(|entry| entry.placed == Placed::Front)
     }
 
     /// Whether a focus waits: one queued, or the focus job paused while it

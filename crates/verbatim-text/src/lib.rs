@@ -71,6 +71,24 @@ use jieba_rs::Jieba;
 pub mod terminal_reading;
 pub mod terminal_rows;
 
+/// The characters just before and at the byte offset `offset` of `line`,
+/// each a grapheme cluster: what a caret key's wait compares before and
+/// after the key, so that a key that changes only the characters beside the
+/// caret counts as its effect (`docs/parity/text.md`).
+#[must_use]
+pub fn beside(line: &str, offset: u32) -> (Option<&str>, Option<&str>) {
+    // An offset past what a string can hold is past the line's end.
+    let offset = usize::try_from(offset).unwrap_or(usize::MAX);
+    let offset = floor_boundary(line, offset);
+    let (before, after) = line.split_at(offset);
+    let last = graphemes(before).pop();
+    let next = graphemes(after).into_iter().next();
+    (
+        last.and_then(|range| before.get(range)),
+        next.and_then(|range| after.get(range)),
+    )
+}
+
 /// The grapheme clusters of `text`, each as its byte range, in order.
 #[must_use]
 pub fn graphemes(text: &str) -> Vec<Range<usize>> {

@@ -25,7 +25,7 @@ use super::commands::{Chord, Emulated};
 use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
-use super::focus::{FocusAfterKey, FocusHandle, FocusNode, FocusPlan};
+use super::focus::{FocusHandle, FocusNode, FocusPlan};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
@@ -440,22 +440,31 @@ impl Cx {
         })
     }
 
-    /// Sends the job's key as [`Cx::send_key`] does, and asks `question` of
-    /// the focus it was made from, whose watch Core writes about the focus's
-    /// node. An error says why there is no answer: nothing is asked of a key
-    /// that was already sent or never held, since the question's starting point
-    /// was then read too late. A question made from an older commit than the
-    /// one committed watches a node no longer followed, so it detects the
-    /// key's effect by polling alone.
+    /// Sends the job's key for a caret key's wait, as NVDA's
+    /// `_caretMovementScriptHelper` sends it before `_hasCaretMoved`
+    /// (`editableText.py` 181 to 192).
+    ///
+    /// # Errors
+    ///
+    /// Why the key's effect is not to be waited for: the hook had sent it
+    /// already, as its 150 ms release does, so the starting read came too
+    /// late, or it will never be sent.
+    pub fn send_caret_key(&mut self) -> Result<(), KeyEffect> {
+        self.with_turn(true, Shared::send_caret_key)
+    }
+
+    /// Asks `question` of the focus for one pass of a caret key's wait: a
+    /// command that joins while it is out ends it at once, as the next pass
+    /// would end the wait.
     #[track_caller]
-    pub fn send_key_then_ask(
+    pub(crate) fn caret_pass(
         &mut self,
-        question: FocusAfterKey,
+        question: FocusPlan,
     ) -> impl Future<Output = Result<Answers, KeyEffect>> {
         let at = Location::caller();
-        let (about, question) = question.prepare();
+        let (about, _of, question) = question.prepare();
         self.wait(true, move |shared, turn, answer| {
-            shared.send_key_then_ask(turn, at, about, question, answer);
+            shared.caret_pass(turn, at, about, question, answer);
         })
     }
 

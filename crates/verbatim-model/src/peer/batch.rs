@@ -267,6 +267,25 @@ pub enum Point {
     },
     /// A point of an earlier step's answer.
     Of(StepPlace, PointOf),
+    /// An end of a selection held as a baseline by an earlier request, so
+    /// that a caret key's later reads compare with the one before the key,
+    /// as NVDA compares a bookmark (`editableText.py` 127 to 137; Claude,
+    /// 2026-12-10).
+    Baseline {
+        /// The baseline.
+        baseline: IdRef<Baseline>,
+        /// Which end.
+        end: SelectionEdge,
+    },
+}
+
+/// An end of a selection, its start or its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SelectionEdge {
+    /// Its start, the caret when nothing is selected.
+    Start,
+    /// Its end.
+    End,
 }
 
 /// The points just past the characters at a range's two ends, so that it
@@ -1394,7 +1413,7 @@ impl Op {
         holds
             && points.into_iter().all(|point| match point {
                 Point::Of(place, of) => kind(*place) == Some(of.kind()),
-                Point::Start | Point::End | Point::Held { .. } => true,
+                Point::Start | Point::End | Point::Held { .. } | Point::Baseline { .. } => true,
             })
     }
 }
@@ -1526,6 +1545,7 @@ impl NodeRead {
 names_no_ids!(
     Check,
     Condition,
+    SelectionEdge,
     StepHolds,
     Filters,
     FoundText,

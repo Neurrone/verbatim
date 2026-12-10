@@ -23,8 +23,8 @@ pub(crate) enum Kind {
     Command,
     /// A focus event's.
     Focus,
-    /// Another event's, of this teller, with what it is merged by.
-    Event(Teller, Option<MergeKey>),
+    /// Another event's, of this teller and kind, with what it is merged by.
+    Event(Teller, EventKind, Option<MergeKey>),
     /// Any other.
     Other,
 }
@@ -71,24 +71,25 @@ impl Kind {
             | EventKind::ConsoleUpdateScroll
             | EventKind::ConsoleLayout
             | EventKind::TerminalChanged
-            | EventKind::HungWindow => Self::Event(teller, tell.merge_key()),
+            | EventKind::HungWindow => Self::Event(teller, tell.kind, tell.merge_key()),
         }
     }
 
     /// Whether a job of this kind replaces a waiting one of kind `waiting`.
     pub(crate) fn replaces(&self, waiting: &Self) -> bool {
         match self {
-            Self::Event(_, Some(_)) => self == waiting,
-            Self::Event(_, None) | Self::Command | Self::Focus | Self::Other => false,
+            Self::Event(_, _, Some(_)) => self == waiting,
+            Self::Event(_, _, None) | Self::Command | Self::Focus | Self::Other => false,
         }
     }
 
-    /// What a waiting job of this kind ends a caret watch as.
+    /// What a waiting job of this kind ends a caret pass's ask as: only a
+    /// command, at once (Dickson, 2026-12-09); a focus is seen at the next
+    /// pass, as NVDA's caret wait sees it (`editableText.py` 97).
     pub(crate) const fn ends_watch(&self) -> Option<AbortedBy> {
         match self {
             Self::Command => Some(AbortedBy::Command),
-            Self::Focus => Some(AbortedBy::Focus),
-            Self::Event(..) | Self::Other => None,
+            Self::Focus | Self::Event(..) | Self::Other => None,
         }
     }
 }

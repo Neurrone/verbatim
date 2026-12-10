@@ -42,8 +42,8 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Activate, Ancestry, CaretAt, CaretWait, Done, EffectTest, MIN_POLL_US, NodeRead, Op, Results,
-    Sealed, StepOutcome, Subject, Vitals, WalkEnd,
+    Activate, Ancestry, CaretAt, Done, NodeRead, Op, Results, Sealed, StepOutcome, Subject, Vitals,
+    WalkEnd,
 };
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::fixtures::{Of, Side};
@@ -1738,32 +1738,30 @@ fn caret_read() -> Outcome<Results> {
     answered(vec![StepOutcome::Done(Done::Caret(caret))])
 }
 
-/// The watch of the application's caret as it moves from `from`.
-fn caret_watch(from: IdRef<Baseline>) -> CaretWait {
-    CaretWait {
-        from,
-        line: String::new(),
-        offset: 0,
-        word: None,
-        effect: EffectTest {
-            unit: true,
-            line: true,
-        },
-        poll_us: MIN_POLL_US,
-        bound_us: 0,
-        events: false,
+/// A read of the caret of `subject`.
+const fn caret_step(subject: Subject) -> step::Caret {
+    step::Caret {
+        subject,
+        adopt: None,
+        char_offset: false,
     }
 }
 
-/// Sends its key, watches the caret of the focus move from `from`, and says
-/// how that ended.
-async fn watch(cx: &mut Cx, from: IdRef<Baseline>) {
-    let focus = cx
-        .read(|core| core.focus().node())
-        .expect("a focus is committed");
-    let (question, watched) = focus.after_key(caret_watch(from));
-    let said = match cx.send_key_then_ask(question).await {
-        Ok(mut got) => format!("{:?}", got.get(watched)),
+/// Sends its key and asks one pass's read of the caret of the focus, and
+/// says how that ended; `_from` is the read before the key.
+async fn watch(cx: &mut Cx, _from: IdRef<Baseline>) {
+    let said = match cx.send_caret_key() {
+        Ok(()) => {
+            let focus = cx
+                .read(|core| core.focus().node())
+                .expect("a focus is committed");
+            let mut question = focus.plan();
+            let caret = question.about(caret_step);
+            match cx.caret_pass(question).await {
+                Ok(mut got) => format!("{:?}", got.get(caret).map(|_at| ())),
+                Err(why) => format!("{why:?}"),
+            }
+        }
         Err(why) => format!("{why:?}"),
     };
     cx.say(said);

@@ -5,7 +5,9 @@
 //! request's and the step's own types are the model's. [`OrEmpty`] is the
 //! one way a property read that failed in its application is used.
 
-use verbatim_model::peer::{AbortedBy, AppFailure, NoPlace, NotRead, StepFailed, Unanswered};
+use verbatim_model::peer::{
+    AbortedBy, AppFailure, Backwards, NoPlace, NotRead, StepFailed, Unanswered,
+};
 
 /// A property's read as the reader sent it: its value, none, or why its
 /// call failed in the application, read as empty where it is used.
@@ -91,6 +93,7 @@ enum Why {
     Work(WorkFailed),
     TooDeep,
     NoPlace(NoPlace),
+    Clock(Backwards),
 }
 
 impl GaveUp {
@@ -108,7 +111,8 @@ impl GaveUp {
             | Why::NeverSent
             | Why::Key(_)
             | Why::Work(_)
-            | Why::TooDeep => None,
+            | Why::TooDeep
+            | Why::Clock(_) => None,
         }
     }
 }
@@ -143,6 +147,13 @@ impl From<NotRead> for GaveUp {
 impl From<NeverSent> for GaveUp {
     fn from(_why: NeverSent) -> Self {
         Self(Why::NeverSent)
+    }
+}
+
+impl From<Backwards> for GaveUp {
+    /// The job's clock went back between two of its reads of it.
+    fn from(backwards: Backwards) -> Self {
+        Self(Why::Clock(backwards))
     }
 }
 

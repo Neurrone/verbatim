@@ -78,6 +78,7 @@ pub(in crate::machinery) enum Drained {
     Event {
         job: features::Job,
         teller: Teller,
+        kind: EventKind,
         cause: Cause,
     },
 }
@@ -91,8 +92,13 @@ impl Shared {
                 self.arrive(Kind::Focus, job.into(), (None, None), cause);
             }
             Drained::DesktopSwitch { job, cause } => self.arrive_front(job, cause),
-            Drained::Event { job, teller, cause } => {
-                self.arrive(Kind::Event(teller, None), job, (None, None), cause);
+            Drained::Event {
+                job,
+                teller,
+                kind,
+                cause,
+            } => {
+                self.arrive(Kind::Event(teller, kind, None), job, (None, None), cause);
             }
         }
     }
@@ -497,7 +503,12 @@ fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Hea
     let drained = if kind == EventKind::DesktopSwitch {
         Drained::DesktopSwitch { job, cause }
     } else {
-        Drained::Event { job, teller, cause }
+        Drained::Event {
+            job,
+            teller,
+            kind,
+            cause,
+        }
     };
     cx.queued_event(drained);
 }

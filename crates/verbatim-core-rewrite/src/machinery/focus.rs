@@ -20,14 +20,13 @@ use verbatim_model::peer::NoAnswer;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::PropertySet;
 use verbatim_model::peer::Tell;
-use verbatim_model::peer::batch::{CaretWait, Point, PointOf, StepPlace};
 use verbatim_model::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd, WindowOf};
+use verbatim_model::peer::batch::{Point, PointOf, StepPlace};
 use verbatim_model::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
-use verbatim_model::peer::step::CaretWatch;
 use verbatim_model::peer::step::{Ancestors, Found, Line, Read as ReadStep, Step};
 use verbatim_model::peer::window::TellWindow;
 use verbatim_model::peer::{
-    AfterKey, Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Plan, Unanswered,
+    Answers, Asks, Handle, IdRef, Identity, NoPlace, Node, NotRead, Plan, Unanswered,
 };
 use verbatim_model::peer::{Failure, StepFailed};
 use verbatim_model::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
@@ -88,14 +87,6 @@ pub struct KeptPlan {
 pub struct FocusPlan {
     focus: FocusNode,
     plan: Plan,
-}
-
-/// A caret key's question about the focus, made only by
-/// [`FocusNode::after_key`]: Core writes its watch about the focus's node.
-#[derive(Debug)]
-pub struct FocusAfterKey {
-    focus: FocusNode,
-    question: AfterKey,
 }
 
 /// What the program's focus read found of the focus a job commits.
@@ -557,7 +548,6 @@ macro_rules! about_focus {
 }
 
 about_focus!(FocusPlan, plan);
-about_focus!(FocusAfterKey, question);
 
 impl FocusNode {
     /// A question about the focus.
@@ -567,18 +557,6 @@ impl FocusNode {
             focus: self.clone(),
             plan: Plan::new(),
         }
-    }
-
-    /// A caret key's question about the focus, whose watch waits as `wait`
-    /// says. Core writes the watch's step, about the focus's node, at place 0.
-    #[must_use]
-    pub fn after_key(&self, wait: CaretWait) -> (FocusAfterKey, Handle<CaretWatch>) {
-        let (question, watch) = AfterKey::new(wait);
-        let question = FocusAfterKey {
-            focus: self.clone(),
-            question,
-        };
-        (question, watch)
     }
 }
 
@@ -639,15 +617,6 @@ impl KeptPlan {
     #[must_use]
     pub fn asked(self) -> (Thing, Plan) {
         (Thing::from(&self.node), self.plan)
-    }
-}
-
-impl FocusAfterKey {
-    /// The request, its watch about the focus's node, and what it is about.
-    pub(in crate::machinery) fn prepare(self) -> (Thing, Prepared<Answers>) {
-        let about = self.focus.thing();
-        let subject = self.focus.subject();
-        (about, self.question.prepare(subject))
     }
 }
 
@@ -1214,7 +1183,6 @@ const _: () = {
     sent::<FocusNode>();
     sent::<AncestorNode>();
     sent::<FocusPlan>();
-    sent::<FocusAfterKey>();
     sent::<KeptNode>();
     sent::<KeptPlan>();
     sent::<Review>();

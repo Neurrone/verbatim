@@ -6,9 +6,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{
-    CaretAt, Chunk, Chunks, Done, NodeRead, StepOutcome, Waited, WalkEnd,
-};
+use verbatim_model::peer::batch::{CaretAt, Chunk, Chunks, Done, NodeRead, StepOutcome, WalkEnd};
 use verbatim_model::peer::{
     FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy, fixtures,
 };
@@ -728,12 +726,16 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
         let steps = vec![caret(), line("alpha")];
         assert_eq!(
             rig.answer(APP, super::answered(steps)),
-            ["keys held 1", "ask 40 WaitForCaret Caret ReadText"]
+            ["keys held 1", super::caret::PASS]
         );
-        let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
-        let steps = vec![moved, caret(), line("beta")];
-        let moved = rig.answer(APP, super::answered(steps));
-        assert_eq!(moved, Vec::from_iter(said), "{skim:?}");
+        let moved = rig.answer(APP, super::caret::moved());
+        if let Some(said) = said {
+            assert_eq!(moved, ["ask 40 ReadText"], "{skim:?}");
+            let steps = vec![line("beta")];
+            assert_eq!(rig.answer(APP, super::answered(steps)), [said]);
+        } else {
+            moved.nothing();
+        }
         assert!(rig.idle());
     }
 }

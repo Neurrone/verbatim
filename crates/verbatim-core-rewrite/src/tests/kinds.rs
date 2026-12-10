@@ -4,12 +4,12 @@ use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::Payload;
-use verbatim_model::peer::{AbortedBy, Outcome, PeerGeneration, Tell, Told, fixtures, step};
+use verbatim_model::peer::{AbortedBy, PeerGeneration, Tell, Told, fixtures, step};
 use verbatim_model::property::{PropertyId, RuntimeId};
 
 use super::Did;
 use super::{
-    APP, Rig, activated, ask, baseline, caret_key, caret_read, caret_watch, says, unheld, watch,
+    APP, Rig, activated, ask, baseline, caret_key, caret_read, caret_step, says, unheld, watch,
     watches,
 };
 use crate::machinery::kinds::{Kind, Teller};
@@ -83,7 +83,7 @@ fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
 #[test]
 fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
     type Waits = fn(&mut Rig) -> Did;
-    let watched: &[&str] = &["ask 40 Caret", "keys held 1", "ask 40 WaitForCaret"];
+    let watched: &[&str] = &["ask 40 Caret", "keys held 1", "ask 40 Caret"];
     let waits: [(&str, Waits, &[&str]); 4] = [
         (
             "caret watch",
@@ -100,10 +100,11 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             rig.focus_app();
             assert_eq!(wait(&mut rig), waited, "{name}");
             let kind = &kinds(Teller::Listener(rig.generation(Peer::Listener)))[kind];
+            // Only a command ends a caret pass's ask: a focus waits for the
+            // next pass (Dickson, 2026-12-09).
             let by = match kind {
                 Kind::Command => Some(AbortedBy::Command),
-                Kind::Focus => Some(AbortedBy::Focus),
-                Kind::Event(..) | Kind::Other => None,
+                Kind::Focus | Kind::Event(..) | Kind::Other => None,
             };
             let before = rig.reducer.dump();
             let arrived = arrives(&mut rig, kind);
@@ -111,22 +112,8 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             if let Some(by) = by.filter(|_| name == "caret watch") {
                 let ended = before.awaited().expect("it awaits the watch");
                 assert_eq!(rig.decided(), super::lines(&[Decision::Aborted(ended, by)]));
-                let then = match by {
-                    AbortedBy::Command => "say command",
-                    AbortedBy::Focus => "ask Listener Read Ancestors",
-                };
-                let did = [
-                    format!("say Ended({by:?})"),
-                    then.to_owned(),
-                    "cancel 40 Withdrawn".to_owned(),
-                ];
+                let did = ["say Ended(Command)", "say command", "cancel 40 Withdrawn"];
                 assert_eq!(arrived, did, "{name}, {kind:?}");
-                if by == AbortedBy::Focus {
-                    // The focus job reads the focus's element, which is gone.
-                    rig.answer(Peer::Listener, Outcome::NotThere).nothing();
-                    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotThere))";
-                    assert_eq!(rig.decided(), [gave_up], "{name}, {kind:?}");
-                }
                 assert!(rig.idle());
             } else {
                 assert_eq!(arrived, [""; 0], "{name}, {kind:?}");
@@ -150,9 +137,12 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
             let focus = cx
                 .read(|core| core.focus().node())
                 .expect("a focus is committed");
-            let (mut question, _watched) = focus.after_key(caret_watch(from));
+            let _ = from;
+            cx.send_caret_key()?;
+            let mut question = focus.plan();
+            question.about(caret_step);
             question.about(|subject| step::Visible { subject });
-            let ended = cx.send_key_then_ask(question).await;
+            let ended = cx.caret_pass(question).await;
             cx.say(format!("{:?}", ended.map(|_answers| ())));
             Ok(())
         }),
@@ -160,7 +150,7 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
     );
     assert_eq!(
         rig.answer(APP, caret_read()),
-        ["keys held 1", "ask 40 WaitForCaret Visible"]
+        ["keys held 1", "ask 40 Caret Visible"]
     );
     let did = [
         "say Err(Ended(Command))",

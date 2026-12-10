@@ -109,7 +109,7 @@ fn a_stuck_caret_watch_ends_after_the_user_leaves() {
     assert_eq!(caret_key(&mut rig, watches), ["ask 40 Caret"]);
     assert_eq!(
         rig.answer(APP, caret_read()),
-        ["keys held 1", "ask 40 WaitForCaret"]
+        ["keys held 1", "ask 40 Caret"]
     );
     rig.pass(CHECK * 2).nothing();
     rig.goes_to(&[3]);

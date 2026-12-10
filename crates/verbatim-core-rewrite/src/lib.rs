@@ -607,17 +607,19 @@
 //! }
 //! ```
 //!
-//! What the job's key does is asked by the call that sends it, of the focus
-//! the key was pressed on (Dickson, 2026-11-13), whose watch Core writes. The
-//! caret is read even when the watch saw no effect. This follows the caret in
-//! Notepad, as `_caretMovementScriptHelper` does (`editableText.py` 181):
+//! A caret key's job reads the caret, sends its key and waits for the key's
+//! effect in passes of NVDA's `_hasCaretMoved` (`editableText.py` 70 to
+//! 162), each pass one read of the focus the key was pressed on (Dickson,
+//! 2026-11-13 and 2026-12-09); the unit at the caret is said even when no
+//! pass saw an effect. This follows the caret in Notepad, as
+//! `_caretMovementScriptHelper` does (`editableText.py` 181):
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, FocusNode, GaveUp, Span};
-//! use verbatim_model::peer::batch::{CaretWait, EffectTest, Point, PointOf};
-//! use verbatim_model::peer::batch::Subject;
+//! use verbatim_core_rewrite::{CaretStart, Cx, FocusNode, GaveUp, Silent, Span};
+//! use verbatim_core_rewrite::{has_caret_moved, read_caret};
+//! use verbatim_model::peer::batch::{EffectTest, Point, PointOf, Subject};
 //! use verbatim_model::peer::step::{Caret, ReadText};
-//! use verbatim_model::{Message, TextDetails, TextUnit};
+//! use verbatim_model::{TextDetails, TextUnit};
 //!
 //! fn caret(subject: Subject) -> Caret {
 //!     Caret { subject, adopt: None, char_offset: false }
@@ -637,19 +639,6 @@
 //!     }
 //! }
 //!
-//! /// `speech.py` 1755 to 1762, and `isBlank`. A line break alone is "carriage
-//! /// return".
-//! fn spoken(text: &str, unit: TextUnit) -> Span {
-//!     let one = if text.trim().is_empty() { text } else { text.trim() };
-//!     if matches!(unit, TextUnit::Character | TextUnit::Word) && one.chars().count() == 1 {
-//!         Span::character(one)
-//!     } else if text.chars().all(|each| " \n\r\0\u{a0}".contains(each)) {
-//!         Span::message(Message::Blank)
-//!     } else {
-//!         Span::text(text)
-//!     }
-//! }
-//!
 //! async fn arrow(mut cx: Cx, on: FocusNode, unit: TextUnit) -> Result<(), GaveUp> {
 //!     let mut start = on.plan();
 //!     let from = start.about(caret);
@@ -658,118 +647,57 @@
 //!     let mut got = cx.ask_focus(start).await?;
 //!     let (from, mut lines) = (got.get(from)?, got.get(line)?);
 //!     let line = lines.chunks.into_last();
-//!     let wait = CaretWait {
-//!         from: from.held,
+//!     let start = CaretStart {
+//!         baseline: from.held,
 //!         line: line.text,
 //!         offset: line.offset,
-//!         word: None,
 //!         effect: EffectTest { unit: false, line: false }, // a deleting key: below
-//!         poll_us: 10_000,
-//!         bound_us: 100_000, // NVDA's; 300 ms in Windows Terminal
-//!         events: true,      // false in a terminal
 //!     };
-//!     let (mut question, _) = on.after_key(wait);
-//!     let now = question.about(caret);
-//!     let at = Point::Of(question.place(&now)?, PointOf::Caret);
-//!     let text = question.about(|subject| read(subject, at, unit));
-//!     let mut got = cx.send_key_then_ask(question).await?;
-//!     got.get(now)?;
-//!     // NVDA forgets the typed word and moves the review cursor here, before it
-//!     // looks at the text (`editableText.py` 174 to 175), as the edit field's
-//!     // own job does with `cx.review_to`; the typed word is not built yet.
-//!     let chunk = got.get(text)?.chunks.into_last();
-//!     cx.say([spoken(&chunk.text, unit)]);
+//!     cx.send_caret_key()?;
+//!     // NVDA's timeout multiplier, 3 in Windows Terminal, and whether caret
+//!     // events count, which they do not in a terminal.
+//!     let waited = match has_caret_moved(&mut cx, &on, &start, (1, true)).await {
+//!         Ok(waited) => waited,
+//!         Err(Silent::GaveUp(why)) => return Err(why),
+//!         Err(Silent::DesktopSwitch) => return Ok(()),
+//!     };
+//!     let Some(at) = (match waited.at {
+//!         Some(at) => Some(at),
+//!         None => read_caret(&mut cx, &on).await?,
+//!     }) else {
+//!         return Ok(());
+//!     };
+//!     let mut question = on.plan();
+//!     let text = question.about(|subject| read(subject, at.point(), unit));
+//!     let chunk = cx.ask_focus(question).await?.get(text)?.chunks.into_last();
+//!     cx.say([Span::text(&chunk.text)]);
 //!     Ok(())
 //! }
 //! ```
 //!
-//! Delete and Control+Delete give `word` and set `unit` and `line`; Backspace
-//! sets `line` (`docs/parity/text.md`, "What counts as a caret key's evidence").
+//! Delete and Control+Delete set `unit` and `line`; Backspace sets `line`
+//! (`docs/parity/text.md`, "What counts as a caret key's evidence").
 //!
-//! A key's question names no node of the job's choosing, and is asked of no
-//! thing but the focus it was made from:
+//! The wait reads only the focus it was given, never a node of the job's
+//! choosing:
 //!
-//! ```compile_fail,E0061
-//! use verbatim_core_rewrite::{Cx, GaveUp};
-//! use verbatim_model::peer::batch::CaretWait;
-//! use verbatim_model::peer::{AfterKey, IdRef, Node};
-//!
-//! async fn job(mut cx: Cx, node: IdRef<Node>, wait: CaretWait) -> Result<(), GaveUp> {
-//!     let (question, _watch) = AfterKey::new(wait);
-//!     cx.send_key_then_ask(&node, question).await?;
-//!     Ok(())
-//! }
-//! ```
-//!
-//! No other call takes the question:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{Cx, FocusAfterKey, GaveUp};
+//! ```compile_fail,E0308
+//! use verbatim_core_rewrite::{CaretStart, Cx, GaveUp, has_caret_moved};
 //! use verbatim_model::peer::{IdRef, Node};
 //!
-//! async fn job(mut cx: Cx, node: IdRef<Node>, question: FocusAfterKey) -> Result<(), GaveUp> {
-//!     cx.ask(&node, question).await?;
+//! async fn job(mut cx: Cx, node: IdRef<Node>, start: CaretStart) -> Result<(), GaveUp> {
+//!     let _ = has_caret_moved(&mut cx, &node, &start, (1, true)).await;
 //!     Ok(())
 //! }
 //! ```
 //!
-//! Nor does the one that does not wait:
+//! and only the wait asks a pass, whose ask a command ends:
 //!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{Cx, FocusAfterKey, probe};
-//! use verbatim_model::peer::NodeWindow;
+//! ```compile_fail,E0624
+//! use verbatim_core_rewrite::{Cx, FocusNode};
 //!
-//! fn job(cx: &mut Cx, window: &NodeWindow, question: FocusAfterKey) {
-//!     let _ = cx.call(window, question, probe::answered);
-//! }
-//! ```
-//!
-//! It takes a plan, so it is the question the compiler refuses above:
-//!
-//! ```
-//! use verbatim_core_rewrite::{Cx, probe};
-//! use verbatim_model::peer::{NodeWindow, Plan};
-//!
-//! fn job(cx: &mut Cx, window: &NodeWindow, question: Plan) {
-//!     let _ = cx.call(window, question, probe::answered);
-//! }
-//! ```
-//!
-//! Its watch stays in it, and more steps may be added behind:
-//!
-//! ```
-//! use verbatim_model::peer::{AfterKey, step::Caret};
-//!
-//! fn add(mut question: AfterKey, step: Caret) -> AfterKey {
-//!     question.add(step);
-//!     question
-//! }
-//! ```
-//!
-//! ```compile_fail,E0609
-//! use verbatim_model::peer::{AfterKey, Plan, step::Caret};
-//!
-//! fn add(mut question: AfterKey, step: Caret) -> Plan {
-//!     question.add(step);
-//!     question.plan
-//! }
-//! ```
-//!
-//! An ordinary plan takes no caret watch, as it takes any other step:
-//!
-//! ```compile_fail
-//! use verbatim_model::peer::{Plan, step::WaitForCaret};
-//!
-//! fn add(plan: &mut Plan, step: WaitForCaret) {
-//!     plan.add(step);
-//! }
-//! ```
-//!
-//! ```
-//! use verbatim_model::peer::{Plan, step::Caret};
-//!
-//! fn add(plan: &mut Plan, step: Caret) {
-//!     plan.add(step);
+//! async fn job(mut cx: Cx, on: FocusNode) {
+//!     let _ = cx.caret_pass(on.plan()).await;
 //! }
 //! ```
 //!
@@ -826,6 +754,7 @@ pub use features::announcement::{Change, Rewrite};
 #[cfg(any(test, feature = "sim"))]
 pub use features::probe;
 pub use machinery::commands::{self, Emulated, Pressed};
+pub use machinery::caret::{CaretAt, CaretStart, Silent, Waited, has_caret_moved, read_caret};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::drain::{Drain, MayFlush};
 pub use machinery::dump::{DumpAnswer, DumpFailed, Dumped, DumpedNode};
@@ -836,8 +765,7 @@ pub use machinery::events::{
 };
 pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
 pub use machinery::focus::{
-    AncestorNode, Focus, FocusAfterKey, FocusHandle, FocusNode, FocusPlan, KeptNode, KeptPlan,
-    Review,
+    AncestorNode, Focus, FocusHandle, FocusNode, FocusPlan, KeptNode, KeptPlan, Review,
 };
 pub use machinery::focus::{Committed, ReportedEntry, ReportedLine};
 pub use machinery::harness::{

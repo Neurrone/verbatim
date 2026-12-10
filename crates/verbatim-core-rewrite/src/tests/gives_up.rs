@@ -4,13 +4,13 @@ use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Missing, StepOutcome, StepRefusal, Waited};
+use verbatim_model::peer::batch::{Missing, StepOutcome, StepRefusal};
 use verbatim_model::peer::{AbortedBy, Outcome, StepFailed, Unanswered};
 
 use super::TIMED_OUT;
 
 use super::{
-    APP, Did, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_watch, plan,
+    APP, Did, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_step, plan,
     says, unheld, watches,
 };
 use crate::machinery::keys::RELEASE_AFTER;
@@ -28,9 +28,11 @@ async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
     let focus = cx
         .read(|core| core.focus().node())
         .expect("a focus is committed");
-    let (question, watched) = focus.after_key(caret_watch(from));
-    let mut got = cx.send_key_then_ask(question).await?;
-    got.get(watched)?;
+    let _ = from;
+    cx.send_caret_key()?;
+    let mut question = focus.plan();
+    let caret = question.about(caret_step);
+    cx.caret_pass(question).await?.get(caret)?;
     cx.blocking(Clipboard::read()).await?;
     cx.say("went on");
     Ok(())
@@ -55,12 +57,11 @@ fn waiting(on: On) -> Rig {
         assert_eq!(rig.answer(APP, activated()), ["ask 40 Caret"]);
     }
     if on > On::Baseline {
-        let watched = ["keys held 1", "ask 40 WaitForCaret"];
+        let watched = ["keys held 1", "ask 40 Caret"];
         assert_eq!(rig.answer(APP, caret_read()), watched);
     }
     if on > On::Watch {
-        let effect = Done::WaitForCaret(Waited::Effect);
-        let worked = step(&mut rig, StepOutcome::Done(effect));
+        let worked = rig.answer(APP, caret_read());
         assert_eq!(worked, ["work ReadClipboard"]);
     }
     rig
@@ -185,38 +186,19 @@ const UNANSWERED: [(Fails, End, Said); 14] = [
 ];
 
 /// The other ways a caret watch does, while it is out.
-const WATCH_ENDS: [(KeyEffect, End, Said); 2] = [
-    (
-        KeyEffect::Ended(AbortedBy::Command),
-        |rig| unheld(rig, says("command")),
-        &["say command", "cancel 40 Withdrawn", "say next"],
-    ),
-    (
-        KeyEffect::Ended(AbortedBy::Focus),
-        |rig| rig.tell(EventKind::UiaFocus, 1).and(focus_gone(rig)),
-        &[
-            "ask Listener Read Ancestors",
-            "cancel 40 Withdrawn",
-            "say next",
-        ],
-    ),
-];
+const WATCH_ENDS: [(KeyEffect, End, Said); 1] = [(
+    KeyEffect::Ended(AbortedBy::Command),
+    |rig| unheld(rig, says("command")),
+    &["say command", "cancel 40 Withdrawn", "say next"],
+)];
 
 /// And the ways it does unasked, from the read before it, whose key is
 /// released by the ending.
-const NEVER_ASKED: [(KeyEffect, End, Said); 4] = [
+const NEVER_ASKED: [(KeyEffect, End, Said); 3] = [
     (
         KeyEffect::Ended(AbortedBy::Command),
         |rig| unheld(rig, says("command")).and(rig.answer(APP, caret_read())),
         &["keys held 1", "say command", "say next"],
-    ),
-    (
-        KeyEffect::Ended(AbortedBy::Focus),
-        |rig| {
-            let told = rig.tell(EventKind::UiaFocus, 1);
-            told.and(rig.answer(APP, caret_read())).and(focus_gone(rig))
-        },
-        &["keys held 1", "ask Listener Read Ancestors", "say next"],
     ),
     (
         KeyEffect::KeySent,
@@ -300,12 +282,11 @@ fn endings() -> [(On, On, Endings); 5] {
 
 /// What an ending logs before and after its job gives up, by the place of
 /// its group in `endings` and its place in the group: a request the user
-/// left, answered malformed or whose reader ended, and a caret watch a
-/// command or focus aborted, whose focus job then gives up too.
+/// left, answered malformed or whose reader ended, and a caret pass a
+/// command aborted.
 fn logged(group: usize, place: usize) -> (&'static [&'static str], &'static [&'static str]) {
     const READER_ENDED: &[&str] = &["ended 40 6", "watch 9 ended Unanswered(ReaderEnded)"];
     const EXITED: &[&str] = &["exited 6 Deliberate(PipeClosed)"];
-    const FOCUS_GONE: &[&str] = &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"];
     match (group, place) {
         (0, 5) => (&["left 10"], &[]),
         (1, 5) => (&["left 12"], &[]),
@@ -314,7 +295,6 @@ fn logged(group: usize, place: usize) -> (&'static [&'static str], &'static [&'s
         (0 | 1, 11) => (&["malformed 6 Some(StepCount)"], &[]),
         (0 | 1, 12) => (READER_ENDED, EXITED),
         (2 | 3, 0) => (&["aborted 12 by Command"], &[]),
-        (2 | 3, 1) => (&["aborted 12 by Focus"], FOCUS_GONE),
         _ => (&[], &[]),
     }
 }
@@ -466,12 +446,16 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             assert_eq!(becomes(&mut rig, key), late, "{label}");
             let mut took = rig.answer(APP, caret_read());
             let mut did = match (key, command, focus) {
-                (Key::Held, false, false) => vec!["keys held 1", "ask 40 WaitForCaret"],
+                (Key::Held, false, false) => vec!["keys held 1", "ask 40 Caret"],
                 (Key::Held, true, _) => vec!["keys held 1", "say Ended(Command)"],
-                (Key::Held, false, true) => vec!["keys held 1", "say Ended(Focus)"],
+                // A focus waits for the pass's answer (Dickson, 2026-12-09).
+                (Key::Held, false, true) => vec!["keys held 1", "ask 40 Caret", "say Ok(())"],
                 (Key::Late | Key::NeverHeld, ..) => vec!["say KeySent"],
                 (Key::Dropped, ..) => vec!["say NeverSent"],
             };
+            if (key, command, focus) == (Key::Held, false, true) {
+                took.push(rig.answer(APP, caret_read()));
+            }
             if focus {
                 // The focus job, which came first, reads the focus's element,
                 // which is gone.
@@ -482,12 +466,11 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
                 did.push("say command");
             }
             assert_eq!(took, did, "{label}");
-            // A held key's watch is aborted, by the command when there is
-            // one, as the command is taken before the queued focus job; that
-            // job gives up on the gone element.
+            // A held key's pass is aborted by a command, which is taken
+            // before the queued focus job; that job gives up on the gone
+            // element.
             let aborted = match (key, command, focus) {
                 (Key::Held, true, _) => Some("aborted 11 by Command"),
-                (Key::Held, false, true) => Some("aborted 11 by Focus"),
                 _ => None,
             };
             let gave_up =

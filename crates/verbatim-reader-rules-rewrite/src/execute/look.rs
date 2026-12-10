@@ -115,24 +115,11 @@ fn compare<P: Platform>(
     Ok(Compared {
         caret_moved,
         selection_moved,
-        beside_changed: beside(&line.text, line.offset) != beside(&wait.line, wait.offset),
+        beside_changed: verbatim_text::beside(&line.text, line.offset)
+            != verbatim_text::beside(&wait.line, wait.offset),
         unit_changed: word.is_some() && word != wait.word,
         line_changed: line.text != wait.line,
     })
-}
-
-/// The characters just before and at an offset of a line.
-fn beside(line: &str, offset: u32) -> (Option<&str>, Option<&str>) {
-    // An offset past what a string can hold is past the line's end.
-    let offset = usize::try_from(offset).unwrap_or(usize::MAX);
-    let offset = verbatim_text::floor_boundary(line, offset);
-    let (before, after) = line.split_at(offset);
-    let last = verbatim_text::graphemes(before).pop();
-    let next = verbatim_text::graphemes(after).into_iter().next();
-    (
-        last.and_then(|range| before.get(range)),
-        next.and_then(|range| after.get(range)),
-    )
 }
 
 #[cfg(test)]

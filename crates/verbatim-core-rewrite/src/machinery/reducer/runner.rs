@@ -209,7 +209,7 @@ impl Shared {
                 Some(front)
             }
             waits @ (Waits::Answer { .. }
-            | Waits::CaretWatch { .. }
+            | Waits::CaretPass { .. }
             | Waits::Work { .. }
             | Waits::Sleep { .. }) => {
                 front.turn.borrow_mut().run.waits = waits;
@@ -267,7 +267,7 @@ impl Shared {
                 Waits::Nothing { chain: Some(began) } => began,
                 Waits::Nothing { .. }
                 | Waits::Answer { .. }
-                | Waits::CaretWatch { .. }
+                | Waits::CaretPass { .. }
                 | Waits::Work { .. }
                 | Waits::Sleep { .. }
                 | Waits::Paused { .. } => self.core.now,
@@ -278,9 +278,22 @@ impl Shared {
         self.ask_at(turn, about.reader, posed, after(began, HANDLING_DEADLINE));
     }
 
-    /// Sends the key of the job of `turn`, and asks `question` about
-    /// `about`, unless the program had the key already or never will.
-    pub(in crate::machinery) fn send_key_then_ask(
+    /// Sends the key of the job of `turn` for a caret key's wait, unless
+    /// the program had the key already or never will, which is why not.
+    pub(in crate::machinery) fn send_caret_key(
+        &mut self,
+        turn: &SharedTurn,
+    ) -> Result<(), KeyEffect> {
+        match self.pass_key(turn.borrow().key()) {
+            Some(KeyState::Held) => Ok(()),
+            Some(KeyState::Sent) | None => Err(KeyEffect::KeySent),
+            Some(KeyState::Dropped) => Err(KeyEffect::NeverSent),
+        }
+    }
+
+    /// Asks `question` about `about` for a pass of a caret key's wait, a
+    /// wait a command that joins ends at once (Dickson, 2026-12-09).
+    pub(in crate::machinery) fn caret_pass(
         &mut self,
         turn: &SharedTurn,
         at: &'static Location<'static>,
@@ -288,21 +301,12 @@ impl Shared {
         question: Prepared<Answers>,
         answer: Sender<Result<Answers, KeyEffect>>,
     ) {
-        let key = turn.borrow().key();
-        let why = match self.pass_key(key) {
-            Some(KeyState::Held) => {
-                let question = question.map_failure::<KeyEffect>();
-                let waits: WaitsFor<KeyEffect> = (
-                    |number, began| Waits::CaretWatch { number, began },
-                    |by| Some(KeyEffect::Ended(by)),
-                );
-                return self.ask_front(turn, at, about, question, answer, waits);
-            }
-            Some(KeyState::Sent) | None => KeyEffect::KeySent,
-            Some(KeyState::Dropped) => KeyEffect::NeverSent,
-        };
-        turn.borrow_mut().at = Some(at);
-        let _ = answer.send(Err(why));
+        let question = question.map_failure::<KeyEffect>();
+        let waits: WaitsFor<KeyEffect> = (
+            |number, began| Waits::CaretPass { number, began },
+            |by| Some(KeyEffect::Ended(by)),
+        );
+        self.ask_front(turn, at, about, question, answer, waits);
     }
 
     /// Begins `work` for the job of `turn`, which waits at `at` for what
@@ -359,7 +363,7 @@ impl Shared {
     /// The caret watch a job whose wait is `waits` waits for, with what
     /// ends it.
     fn ends_watch(&self, waits: &Waits) -> Option<(RequestNumber, AbortedBy)> {
-        let Waits::CaretWatch { number, .. } = *waits else {
+        let Waits::CaretPass { number, .. } = *waits else {
             return None;
         };
         Some((number, self.core.queue.ends_watch()?))

@@ -2024,6 +2024,7 @@ dependencies = [
  "verbatim-core-rewrite",
  "verbatim-input",
  "verbatim-model",
+ "verbatim-text",
  "workspace-hack",
 ]
 

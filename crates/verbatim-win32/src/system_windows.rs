@@ -73,4 +73,3 @@ impl Windows for SystemWindows {
 fn handle(window: isize) -> Option<WindowHandle> {
     (window != 0).then_some(WindowHandle::from(window))
 }
-

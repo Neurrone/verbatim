@@ -884,7 +884,7 @@ impl Reducer {
         Dump {
             front: front.and_then(Front::point),
             awaited: front.and_then(|front| match front.turn.borrow().run.waits {
-                Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
+                Waits::Answer { number, .. } | Waits::CaretPass { number, .. } => Some(number),
                 Waits::Nothing { .. }
                 | Waits::Work { .. }
                 | Waits::Sleep { .. }
@@ -913,7 +913,7 @@ impl Reducer {
             .queue
             .front()
             .and_then(|front| match front.turn.borrow().run.waits {
-                Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
+                Waits::Answer { number, .. } | Waits::CaretPass { number, .. } => Some(number),
                 Waits::Nothing { .. }
                 | Waits::Work { .. }
                 | Waits::Sleep { .. }
@@ -1522,7 +1522,7 @@ impl Shared {
         self.ask_pump(asks);
         let replaced = self.core.queue.replace(&kind);
         match kind {
-            Kind::Event(teller, _) => {
+            Kind::Event(teller, ..) => {
                 for trace in replaced {
                     self.log_of(trace, Decision::Replaced(teller));
                 }

@@ -161,7 +161,7 @@ impl Shared {
             self.log(Decision::Left(number));
             self.effects.push(Effect::AbandonWork(number));
             deliver(Err(WorkFailed::Left));
-        } else if let Waits::Answer { number, began } | Waits::CaretWatch { number, began } =
+        } else if let Waits::Answer { number, began } | Waits::CaretPass { number, began } =
             turn.run.waits
         {
             drop(turn);

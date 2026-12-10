@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 
 use verbatim_model::peer::batch::{
     CaretAt, Chunk, Chunks, Done, HeldSelection, Missing, Moved, Op, Order, Point, PointOf,
-    RangeText, StepOutcome, StepRefusal, Through, VisibleText,
+    RangeText, SelectionEdge, StepOutcome, StepRefusal, Through, VisibleText,
 };
 use verbatim_model::peer::{Id, IdRef, Time};
 use verbatim_model::peer::{NodeWindow, NonEmpty};
@@ -501,6 +501,17 @@ impl<P: Platform> Segment<'_, P> {
             // An offset past what a string can hold is outside the text.
             Point::Held { anchor, offset } => {
                 (anchor.id(), usize::try_from(*offset).unwrap_or(usize::MAX))
+            }
+            Point::Baseline { baseline, end } => {
+                let Some(Held::Selection(range)) = self.held(baseline.id()) else {
+                    return Err(GONE);
+                };
+                let range = range.clone();
+                let end = match end {
+                    SelectionEdge::Start => End::Start,
+                    SelectionEdge::End => End::Finish,
+                };
+                return Ok(text_of(platform, node)?.at(&range, end)?);
             }
             Point::Of(step, of) => {
                 let mut points = self.earlier(*step)?.points.iter();

@@ -86,7 +86,7 @@ fn told(rig: &mut Rig, kind: EventKind, ids: MsaaIds) -> Did {
 }
 
 /// The acceptance work asked for the windows `windows`.
-fn reads(windows: &[u64]) -> String {
+pub(super) fn reads(windows: &[u64]) -> String {
     let windows: Vec<WindowHandle> = windows.iter().copied().map(WindowHandle).collect();
     format!("work Acceptance({windows:?})")
 }
@@ -94,7 +94,7 @@ fn reads(windows: &[u64]) -> String {
 /// The shell answers the acceptance work of `windows`, each under [`TOP`]:
 /// what Core did.
 #[track_caller]
-fn accepts(rig: &mut Rig, windows: &[u64]) -> Did {
+pub(super) fn accepts(rig: &mut Rig, windows: &[u64]) -> Did {
     rig.accepts(windows.iter().map(|window| under_top(*window)))
 }
 
@@ -130,7 +130,7 @@ fn answers_object(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
 }
 
 /// The listener's tell of a switch to the input desktop.
-fn switch() -> Tell {
+pub(super) fn switch() -> Tell {
     Tell {
         object: Told::Msaa(ids(9, 0, 0)),
         window: Ok(Some(under_top(9))),

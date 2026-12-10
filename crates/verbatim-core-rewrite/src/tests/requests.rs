@@ -262,24 +262,18 @@ fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
 }
 
 #[test]
-fn a_command_or_focus_ends_a_caret_watch_alone() {
+fn a_command_alone_ends_a_caret_pass() {
     type Arrives = fn(&mut Rig) -> Did;
     // What each pass logs, in order.
-    let mut each_logged = [
-        &["aborted 11 by Command"] as &[&str],
-        &["aborted 11 by Focus"] as &[&str],
-        &[],
-    ]
-    .into_iter();
+    let mut each_logged = [&["aborted 11 by Command"] as &[&str], &[], &[]].into_iter();
     let arrivals: [(Arrives, _); 3] = [
         (
             |rig| unheld(rig, says("later")),
             Some(("Command", "say later")),
         ),
-        (
-            |rig| rig.tell(EventKind::UiaFocus, 1),
-            Some(("Focus", "ask Listener Read Ancestors")),
-        ),
+        // A focus waits for the next pass, which sees it
+        // (`editableText.py` 97).
+        (|rig| rig.tell(EventKind::UiaFocus, 1), None),
         (|rig| rig.tell(EventKind::NameChange, 1), None),
     ];
     for (arrives, by) in arrivals {
@@ -287,7 +281,7 @@ fn a_command_or_focus_ends_a_caret_watch_alone() {
         assert_eq!(arrives(&mut rig), [""; 0], "a read goes on");
 
         let mut rig = reading(watches);
-        let did = ["keys held 1", "ask 40 WaitForCaret"];
+        let did = ["keys held 1", "ask 40 Caret"];
         assert_eq!(rig.answer(APP, caret_read()), did);
         let took = arrives(&mut rig);
         match by {
@@ -303,12 +297,12 @@ fn a_command_or_focus_ends_a_caret_watch_alone() {
 
 /// NVDA drops a UI Automation focus whose element has no keyboard focus as
 /// it arrives, before it is queued (`UIAHandler/__init__.py` 902 to 917), so
-/// `isPendingEvents("gainFocus")`, which ends a caret wait
-/// (`editableText.py` 97), never counts it: the caret watch goes on.
+/// `isPendingEvents("gainFocus")`, which ends a caret wait at its next pass
+/// (`editableText.py` 97), never counts it: it never waits.
 #[test]
 fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
     let mut rig = reading(watches);
-    let did = ["keys held 1", "ask 40 WaitForCaret"];
+    let did = ["keys held 1", "ask 40 Caret"];
     assert_eq!(rig.answer(APP, caret_read()), did);
     let mut tell = fixtures::tell(EventKind::UiaFocus, 1);
     tell.checked = Some(Checked {
@@ -319,6 +313,7 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
     });
     rig.heard(tell).nothing();
     assert_eq!(rig.decided(), ["refused NoKeyboardFocus"]);
+    assert!(!rig.reducer.core().focus_waits());
 }
 
 #[test]
@@ -342,7 +337,7 @@ fn a_job_may_ask_again_after_its_caret_watch_ended() {
     });
     assert_eq!(
         rig.answer(APP, caret_read()),
-        ["keys held 1", "ask 40 WaitForCaret"]
+        ["keys held 1", "ask 40 Caret"]
     );
     assert_eq!(
         unheld(&mut rig, says("later")),

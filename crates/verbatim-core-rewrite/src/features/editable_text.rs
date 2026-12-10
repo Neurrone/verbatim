@@ -2,13 +2,14 @@
 //! the key, wait for the caret to move and speak the unit it moved by
 //! (`editableText.py` 165 to 192 and 267 to 276, its gestures 388 to 403).
 
-use verbatim_model::peer::batch::{CaretWait, EffectTest, Point, PointOf, Subject};
+use verbatim_model::peer::batch::{EffectTest, Point, PointOf, Subject};
 use verbatim_model::peer::step::{Caret, ReadText};
 use verbatim_model::{Message, TextDetails, TextUnit};
 
 use super::CommandName;
 use super::behaviours::Is;
 use crate::core::Core;
+use crate::machinery::caret::{CaretAt, CaretStart, Silent, has_caret_moved, read_caret};
 use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, Scope};
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
@@ -126,49 +127,64 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     let mut got = cx.ask_focus(start).await?;
     let (from, lines) = (got.get(from)?, got.get(line)?);
     let line = lines.chunks.into_last();
-    // `_hasCaretMoved` (70 to 147): `caretMoveTimeoutMs`, polled every 10 ms,
-    // with caret and text events trusted.
-    // TODO(port): the multiplier and events of the controls that change them,
-    // and the word of the deleting keys.
-    let wait = CaretWait {
-        from: from.held,
+    let start = CaretStart {
+        baseline: from.held,
         line: line.text,
         offset: line.offset,
-        word: None,
         effect: EffectTest {
             unit: false,
             line: false,
         },
-        poll_us: 10_000,
-        // TODO(port): the setting `caretMoveTimeoutMs`, whose default this
-        // is (`editableText.py` 87, `config/configSpec.py` 364).
-        bound_us: 100_000,
-        events: true,
     };
-    let (mut question, _watched) = on.after_key(wait);
-    let now = question.about(caret_of);
-    let at = Point::Of(question.place(&now)?, PointOf::Caret);
-    let text = question.about(|subject| read(subject, at, unit));
-    let mut got = cx.send_key_then_ask(question).await?;
-    got.get(now)?;
+    cx.send_caret_key()?;
+    // TODO(port): the multiplier and events of the controls that change
+    // them (`winConsoleUIA.py` 374 to 376; `NVDAObjects/behaviors.py` 527 to
+    // 530), and the word of the deleting keys, which no edit field here has.
+    let waited = match has_caret_moved(&mut cx, &on, &start, (1, true)).await {
+        Ok(waited) => waited,
+        Err(Silent::GaveUp(why)) => return Err(why),
+        Err(Silent::DesktopSwitch) => return Ok(()),
+    };
     // TODO(port): `caretMovementFailed` (`editableText.py` 190 to 191), which
     // every edit field fires (`NVDAObjects/behaviors.py` 245) and only
     // browse mode handles (`browseMode.py` 2017), not built.
+    let _ = waited.moved;
+    post_moved(&mut cx, &on, (unit, &press), waited.at).await
+}
+
+/// `_caretScriptPostMovedHelper` (165 to 179): says `unit` at `at`, or at
+/// the caret read now when the wait found none, unless a command waits.
+async fn post_moved(
+    cx: &mut Cx,
+    on: &FocusNode,
+    (unit, press): (TextUnit, &Pressed),
+    at: Option<CaretAt>,
+) -> Result<(), GaveUp> {
     if cx.read(Core::command_waits) {
         return Ok(());
     }
+    let at = match at {
+        Some(at) => at,
+        None => match read_caret(cx, on).await? {
+            Some(at) => at,
+            None => return Ok(()),
+        },
+    };
     // TODO(port): forgetting the typed word (174).
     // `review.handleCaretMove` (175; `review.py` 159 to 176): while the
     // review cursor follows the caret, the focus's review position goes, and
     // the next review press makes it from the caret. A focus committed since
     // is not the navigator this followed, and is left.
     if cx.read(Core::setting::<FollowCaret>) {
-        cx.review_to(&on, Review::Unset);
+        cx.review_to(on, Review::Unset);
     }
     let skim = cx.read(Core::setting::<AllowSkimReadingInSayAll>);
     if press.will_say_all_resume(skim) {
         return Ok(());
     }
+    let mut question = on.plan();
+    let text = question.about(|subject| read(subject, at.point(), unit));
+    let mut got = cx.ask_focus(question).await?;
     let chunk = got.get(text)?.chunks.into_last();
     cx.say([spoken(&chunk.text, unit)]);
     Ok(())

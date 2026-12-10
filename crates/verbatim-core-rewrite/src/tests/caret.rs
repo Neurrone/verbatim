@@ -2,13 +2,14 @@
 //! way it ends, as NVDA's `_caretMovementScriptHelper` and
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
+use std::time::Duration;
 use verbatim_model::TextUnit;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Missing, StepOutcome, Waited};
-use verbatim_model::peer::{AbortedBy, AppFailure, NoAnswer, Outcome, Tell, fixtures};
+
+use verbatim_model::peer::batch::{Done, Missing, Order, Results, StepOutcome};
+use verbatim_model::peer::{AppFailure, NoAnswer, Outcome, Tell, fixtures};
 use verbatim_model::request::ProviderAnswer;
 
-use super::Did;
 use super::settings::{caret, line};
 use super::{APP, Rig, says, unheld};
 use crate::Input;
@@ -34,26 +35,113 @@ fn pressed() -> Rig {
     rig
 }
 
-/// The caret and its line answered: the key goes, and the wait is asked.
+/// One pass's read: the caret, where its selection's ends lie against the
+/// read before the key, and its line.
+pub(super) const PASS: &str = "ask 40 Caret ComparePoints ComparePoints ReadText";
+
+/// The caret and its line answered: the key goes, and the first pass's read
+/// is asked.
 fn waiting() -> Rig {
     let mut rig = pressed();
-    let sent = ["keys held 1", "ask 40 WaitForCaret Caret ReadText"];
     assert_eq!(
-        rig.answer(APP, super::answered(vec![caret(), line("alpha")]),),
-        sent
+        rig.answer(APP, super::answered(vec![caret(), line("alpha")])),
+        ["keys held 1", PASS]
     );
     rig
 }
 
+/// A pass's answer: the selection's start and end against the read before
+/// the key, and the caret's line.
+fn pass(start: Order, end: Order, text: &str) -> Outcome<Results> {
+    let compared = |order| StepOutcome::Done(Done::ComparePoints(order));
+    super::answered(vec![caret(), compared(start), compared(end), line(text)])
+}
+
+/// A pass that found the caret moved to the line "beta".
+pub(super) fn moved() -> Outcome<Results> {
+    pass(Order::After, Order::After, "beta")
+}
+
+/// A pass that found nothing changed.
+fn unmoved() -> Outcome<Results> {
+    pass(Order::Same, Order::Same, "alpha")
+}
+
+/// `_hasCaretMoved` returns at a moved bookmark (127 to 137), and
+/// `_caretScriptPostMovedHelper` reads the unit at that caret and says it.
 #[test]
 fn a_caret_that_moved_says_the_new_line() {
     let mut rig = waiting();
-    let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
     assert_eq!(
-        rig.answer(APP, super::answered(vec![moved, caret(), line("beta")]),),
+        rig.answer(APP, pass(Order::After, Order::After, "beta")),
+        ["ask 40 ReadText"]
+    );
+    assert_eq!(
+        rig.answer(APP, super::answered(vec![line("beta")])),
         ["say beta"]
     );
     assert_eq!(rig.decided(), [""; 0]);
+    assert!(rig.idle());
+}
+
+/// Each kind of evidence ends the wait alone: the caret's move, the
+/// selection's far end, and the characters beside the caret, which a line
+/// that changed elsewhere does not change (`docs/parity/text.md`).
+#[test]
+fn each_kind_of_evidence_ends_the_wait() {
+    for (answer, ends) in [
+        (pass(Order::After, Order::Same, "alpha"), true),
+        (pass(Order::Same, Order::After, "alpha"), true),
+        (pass(Order::Same, Order::Same, "xalpha"), true),
+        (pass(Order::Same, Order::Same, "alphax"), false),
+    ] {
+        let mut rig = waiting();
+        let name = format!("{answer:?}");
+        let then: &[&str] = if ends { &["ask 40 ReadText"] } else { &[PASS] };
+        assert_eq!(rig.answer(APP, answer), then, "{name}");
+    }
+}
+
+/// The loop's bound (`editableText.py` 141 to 162): three passes at once,
+/// then a pass after each 10 ms sleep, until the timeout of 100 ms has
+/// passed; the last read's line is then said.
+#[test]
+fn a_caret_that_never_moves_is_read_until_the_timeout_and_its_line_said() {
+    let mut rig = waiting();
+    let mut passes = 1;
+    let began = rig.now;
+    loop {
+        let did = rig.answer(APP, unmoved());
+        if did == [PASS] {
+            passes += 1;
+            continue;
+        }
+        if did == ["ask 40 ReadText"] {
+            break;
+        }
+        did.nothing();
+        assert_eq!(rig.pass(Duration::from_millis(10)), [PASS]);
+        passes += 1;
+    }
+    assert_eq!(passes, 14);
+    assert_eq!(rig.now.since(began), Ok(100_000));
+    assert_eq!(
+        rig.answer(APP, super::answered(vec![line("alpha")])),
+        ["say alpha"]
+    );
+    assert!(rig.idle());
+}
+
+/// A read that finds the element gone or the user away finds nothing, and
+/// the next pass reads again (121 to 126); a read the application cannot
+/// answer ends the wait with nothing said.
+#[test]
+fn a_pass_that_finds_nothing_goes_on_and_one_unanswered_ends_the_wait() {
+    let mut rig = waiting();
+    assert_eq!(rig.answer(APP, Outcome::NotThere), [PASS]);
+    rig.answer(APP, Outcome::NotResponding).nothing();
+    let why = "gave up caret after waiting: GaveUp(Key(Unanswered(NotResponding)))";
+    assert_eq!(rig.decided(), [why]);
     assert!(rig.idle());
 }
 
@@ -73,39 +161,100 @@ fn a_caret_that_cannot_be_read_sends_the_key_and_says_nothing() {
     assert!(rig.idle());
 }
 
-/// A command or a focus that arrives while the caret is awaited ends the
-/// wait, as `_hasCaretMoved` returns on `isScriptWaiting()` or a pending
-/// focus (`editableText.py` 95 to 98), and the key's line is not said.
+/// A command that joins while a pass's read is out ends the wait at once,
+/// as the next pass would on `isScriptWaiting()` (`editableText.py` 95 to
+/// 96), and the key's line is not said.
 #[test]
-fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
-    type Arrives = fn(&mut Rig) -> Did;
-    let arrivals: [(Arrives, AbortedBy, &[&str]); 2] = [
-        (
-            |rig| unheld(rig, says("command")),
-            AbortedBy::Command,
-            &["say command", "cancel 40 Withdrawn"],
-        ),
-        (
-            |rig| rig.tell(EventKind::UiaFocus, 1),
-            AbortedBy::Focus,
-            &["ask Listener Read Ancestors", "cancel 40 Withdrawn"],
-        ),
-    ];
-    for (arrives, by, did) in arrivals {
+fn a_command_during_a_passs_read_ends_the_wait_silently() {
+    let mut rig = waiting();
+    let read = rig.last(APP);
+    assert_eq!(
+        unheld(&mut rig, says("command")),
+        ["say command", "cancel 40 Withdrawn"]
+    );
+    let aborted = format!("aborted {} by Command", read.0.get());
+    let gave_up = "gave up caret after waiting: GaveUp(Key(Ended(Command)))";
+    assert_eq!(rig.decided(), [aborted.as_str(), gave_up]);
+    assert!(rig.idle());
+}
+
+/// Four passes that found nothing, the last followed by the first sleep.
+fn sleeping() -> Rig {
+    let mut rig = waiting();
+    for _ in 0..3 {
+        assert_eq!(rig.answer(APP, unmoved()), [PASS]);
+    }
+    rig.answer(APP, unmoved()).nothing();
+    rig
+}
+
+/// A command that joins during a sleep is seen at the next pass, which ends
+/// the wait, and `_caretScriptPostMovedHelper` says nothing as it waits
+/// (166 to 167).
+#[test]
+fn a_command_during_a_sleep_ends_the_wait_at_the_next_pass() {
+    let mut rig = sleeping();
+    unheld(&mut rig, says("command")).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(10)), ["say command"]);
+    assert_eq!(rig.decided(), [""; 0]);
+    assert!(rig.idle());
+}
+
+/// A focus that joins while a pass's read is out leaves the read; the next
+/// pass sees it waiting and ends the wait as a move with no caret
+/// (`editableText.py` 97 to 98), so the caret is read again and its line
+/// said before the focus runs.
+#[test]
+fn a_focus_during_the_wait_is_seen_at_the_next_pass_and_the_line_said() {
+    let mut rig = waiting();
+    rig.tell(EventKind::UiaFocus, 1).nothing();
+    assert_eq!(rig.answer(APP, unmoved()), ["ask 40 Caret"]);
+    assert_eq!(
+        rig.answer(APP, super::answered(vec![caret()])),
+        ["ask 40 ReadText"]
+    );
+    assert_eq!(
+        rig.answer(APP, super::answered(vec![line("beta")])),
+        ["say beta", "ask Listener Read Ancestors"]
+    );
+}
+
+/// A desktop switch drained in a pass ends the wait, and nothing is said of
+/// the key (Dickson, 2026-12-09).
+#[test]
+fn a_desktop_switch_drained_in_a_pass_ends_the_wait_silently() {
+    let mut rig = waiting();
+    rig.heard(super::drain::switch()).nothing();
+    let read = super::drain::reads(&[9]);
+    assert_eq!(rig.answer(APP, unmoved()), [read]);
+    super::drain::accepts(&mut rig, &[9]).nothing();
+    assert_eq!(rig.decided(), [""; 0]);
+    let told = rig.read(|core| core.features.probe.told().len());
+    assert_eq!(told, 1);
+    assert!(rig.idle());
+}
+
+/// A caret event waiting within 60 ms of the key ends the wait as a move,
+/// read after the test (`editableText.py` 104 to 111); one waiting later is
+/// left to the reads.
+#[test]
+fn a_caret_event_counts_only_within_60_ms() {
+    for (late, then) in [
+        (Duration::ZERO, "ask 40 Caret"),
+        (Duration::from_millis(61), PASS),
+    ] {
         let mut rig = waiting();
-        let watch = rig.last(APP);
-        assert_eq!(arrives(&mut rig), did, "{by:?}");
-        let aborted = format!("aborted {} by {by:?}", watch.0.get());
-        let gave_up = format!("gave up caret after waiting: GaveUp(Key(Ended({by:?})))");
-        assert_eq!(rig.decided(), [aborted, gave_up], "{by:?}");
+        rig.tell(EventKind::UiaTextSelectionChanged, 1).nothing();
+        rig.pass(late).nothing();
+        assert_eq!(rig.answer(APP, unmoved()), [then], "{late:?}");
     }
 }
 
 /// Sequences A and A2: a UI Automation focus that is not native, told while
-/// the caret is awaited, is dropped as it arrives, so the wait goes on and
-/// the key's line is said, as NVDA never queues it (`UIAHandler/__init__.py`
-/// 887): its window's class decides nothing and its probe found no
-/// provider, or it has no found window.
+/// the caret is awaited, is dropped as it arrives, so the wait goes on, as
+/// NVDA never queues it (`UIAHandler/__init__.py` 887): its window's class
+/// decides nothing and its probe found no provider, or it has no found
+/// window.
 #[test]
 fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
     let undecided = || Ok(Some(fixtures::window_of_class(9, "Undecided")));
@@ -125,23 +274,8 @@ fn a_ui_automation_focus_that_is_not_native_leaves_the_wait_running() {
             ..fixtures::tell(EventKind::UiaFocus, 7)
         };
         rig.heard(tell).nothing();
-        let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
-        assert_eq!(
-            rig.answer(APP, super::answered(vec![moved, caret(), line("beta")]),),
-            ["say beta"],
-            "{name}"
-        );
         // It is refused as not native, on the tell's own trace.
         assert_eq!(rig.decided(), ["refused NotNative"], "{name}");
+        assert_eq!(rig.answer(APP, unmoved()), [PASS], "{name}");
     }
-}
-
-/// A wait the application cannot answer ends the job, the key already sent.
-#[test]
-fn a_wait_the_application_cannot_answer_says_nothing() {
-    let mut rig = waiting();
-    rig.answer(APP, Outcome::NotThere).nothing();
-    let why = "gave up caret after waiting: GaveUp(Key(Unanswered(NotThere)))";
-    assert_eq!(rig.decided(), [why]);
-    assert!(rig.idle());
 }

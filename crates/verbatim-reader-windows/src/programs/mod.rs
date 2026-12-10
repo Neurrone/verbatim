@@ -505,7 +505,7 @@ impl Plan {
                     return Some(Spot::Step(index, Of::from(*point_of)));
                 }
             }
-            Point::Held { .. } => {}
+            Point::Held { .. } | Point::Baseline { .. } => {}
         }
         let range = segment.import_point(platform, of, point).ok()?;
         let index = self.ranges.len();
