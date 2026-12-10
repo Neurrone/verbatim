@@ -38,7 +38,11 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
         let bytes: [u8; 4] = field(at, 4)?.try_into().map_err(|_| "a short field")?;
         Ok(u32::from_le_bytes(bytes))
     };
-    if field(0, 4)? != b"RIFF" || field(8, 4)? != b"WAVE" || field(12, 4)? != b"fmt " || word(16)? != 16 {
+    if field(0, 4)? != b"RIFF"
+        || field(8, 4)? != b"WAVE"
+        || field(12, 4)? != b"fmt "
+        || word(16)? != 16
+    {
         return Err("its header is not a sound file's".to_owned());
     }
     if field(36, 4)? != b"vbst" || word(40)? != 8 || field(52, 4)? != b"data" {
@@ -66,9 +70,13 @@ pub fn join(folder: &Path) -> Value {
         Ok(bytes) => match load_video(&bytes) {
             Ok(video) => match video.start() {
                 Some(at) => at,
-                None => return json!({"none": format!("the video never started: {:?}", video.end())}),
+                None => {
+                    return json!({"none": format!("the video never started: {:?}", video.end())});
+                }
             },
-            Err(error) => return json!({"failed": format!("video.jsonl: {} at line {}", error.why, error.place)}),
+            Err(error) => {
+                return json!({"failed": format!("video.jsonl: {} at line {}", error.why, error.place)});
+            }
         },
         Err(error) => return json!({"none": format!("no video.jsonl: {error}")}),
     };
@@ -85,7 +93,10 @@ pub fn join(folder: &Path) -> Value {
         if !(name.starts_with("speech-core-") && name.ends_with(".wav")) {
             continue;
         }
-        match std::fs::read(&path).map_err(|error| error.to_string()).and_then(|bytes| sound(&path, &bytes)) {
+        match std::fs::read(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| sound(&path, &bytes))
+        {
             Ok(found) => sounds.push(found),
             Err(why) => skipped.push(json!({"file": name, "skipped": why})),
         }
@@ -113,10 +124,18 @@ pub fn join(folder: &Path) -> Value {
 
 /// Runs ffmpeg's join into `part` within its bound.
 fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> Result<(), String> {
-    let log = File::create(folder.join("video-join.log")).map_err(|error| format!("video-join.log: {error}"))?;
+    let log = File::create(folder.join("video-join.log"))
+        .map_err(|error| format!("video-join.log: {error}"))?;
     let mut command = Command::new("ffmpeg");
     command
-        .args(["-hide_banner", "-nostats", "-loglevel", "level+info", "-y", "-i"])
+        .args([
+            "-hide_banner",
+            "-nostats",
+            "-loglevel",
+            "level+info",
+            "-y",
+            "-i",
+        ])
         .arg(folder.join("video-capture.mp4"));
     for sound in sounds {
         command.arg("-i").arg(&sound.path);
@@ -125,7 +144,10 @@ fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> R
     for (index, sound) in sounds.iter().enumerate() {
         let after = sound.start.saturating_sub(video_start);
         let samples = u128::from(after) * u128::from(sound.rate) / 1_000_000;
-        filters.push(format!("[{}:a]adelay=delays={samples}S:all=1[a{index}]", index + 1));
+        filters.push(format!(
+            "[{}:a]adelay=delays={samples}S:all=1[a{index}]",
+            index + 1
+        ));
     }
     command.args(["-map", "0:v"]);
     match sounds.len() {
@@ -135,7 +157,9 @@ fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> R
         }
         count => {
             let inputs: String = (0..count).map(|index| format!("[a{index}]")).collect();
-            filters.push(format!("{inputs}amix=inputs={count}:normalize=0:duration=longest[mixed]"));
+            filters.push(format!(
+                "{inputs}amix=inputs={count}:normalize=0:duration=longest[mixed]"
+            ));
             command.args(["-filter_complex", &filters.join(";"), "-map", "[mixed]"]);
         }
     }
@@ -149,19 +173,27 @@ fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> R
         .stdout(Stdio::null())
         .stderr(log);
     let job = KillOnClose::new().map_err(|error| format!("the join's job: {error}"))?;
-    let mut child = command.spawn().map_err(|error| format!("ffmpeg could not be started: {error}"))?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("ffmpeg could not be started: {error}"))?;
     if let Err(error) = job.assign(&child) {
         let _ = child.kill();
         return Err(format!("ffmpeg could not be put in its job: {error}"));
     }
-    let process = ProcessHandle::open(child.id(), Access::WatchAndEnd).map_err(|error| error.to_string())?;
-    if !process.wait_exit(JOIN_LIMIT).map_err(|error| error.to_string())? {
+    let process =
+        ProcessHandle::open(child.id(), Access::WatchAndEnd).map_err(|error| error.to_string())?;
+    if !process
+        .wait_exit(JOIN_LIMIT)
+        .map_err(|error| error.to_string())?
+    {
         let _ = child.kill();
         return Err("the join passed its bound of 120 s".to_owned());
     }
     match child.wait() {
         Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(format!("ffmpeg's join exited with {status}; video-join.log holds why")),
+        Ok(status) => Err(format!(
+            "ffmpeg's join exited with {status}; video-join.log holds why"
+        )),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -206,6 +238,9 @@ mod tests {
         assert_eq!(sound(path, &silent), Err("it holds no audio".to_owned()));
         let mut startless = bytes;
         startless[36..40].copy_from_slice(b"LIST");
-        assert_eq!(sound(path, &startless), Err("its header holds no start".to_owned()));
+        assert_eq!(
+            sound(path, &startless),
+            Err("its header holds no start".to_owned())
+        );
     }
 }

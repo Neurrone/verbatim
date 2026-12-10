@@ -64,7 +64,10 @@ impl Token {
             options.create(true);
         }
         options.open(path).map(Self).map_err(|error| {
-            match error.raw_os_error().and_then(|code| u32::try_from(code).ok()) {
+            match error
+                .raw_os_error()
+                .and_then(|code| u32::try_from(code).ok())
+            {
                 Some(code) if code == ERROR_SHARING_VIOLATION.0 => NotTaken::Held,
                 Some(_) | None if error.kind() == io::ErrorKind::AlreadyExists => NotTaken::Exists,
                 Some(_) | None => NotTaken::Failed(error),
@@ -129,9 +132,14 @@ mod tests {
         let part = dir.join("recorder.jsonl.part");
         let token = Token::take(&part, true).unwrap();
         assert!(matches!(Token::take(&part, false), Err(NotTaken::Held)));
-        token.finish(b"{\"done\":true}\n", &dir.join("recorder.jsonl")).unwrap();
+        token
+            .finish(b"{\"done\":true}\n", &dir.join("recorder.jsonl"))
+            .unwrap();
         assert!(!part.exists());
-        assert_eq!(std::fs::read(dir.join("recorder.jsonl")).unwrap(), b"{\"done\":true}\n");
+        assert_eq!(
+            std::fs::read(dir.join("recorder.jsonl")).unwrap(),
+            b"{\"done\":true}\n"
+        );
         assert!(matches!(
             Token::take(&dir.join("recorder.jsonl"), true),
             Err(NotTaken::Exists)

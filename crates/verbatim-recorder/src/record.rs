@@ -59,21 +59,31 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         },
         None => None,
     };
-    ready.set().map_err(|error| format!("ready could not be set: {error}"))?;
+    ready
+        .set()
+        .map_err(|error| format!("ready could not be set: {error}"))?;
     tracing::info!(?level, "the recording process is ready");
     loop {
         match guardian.wait_exit(Duration::from_secs(3600)) {
             Ok(true) => break,
             Ok(false) => {}
-            Err(error) => return Err(format!("the guardian's end could not be waited on: {error}")),
+            Err(error) => {
+                return Err(format!(
+                    "the guardian's end could not be waited on: {error}"
+                ));
+            }
         }
     }
     let ended = Instant::now();
     let finish_by = left(ended, bound(level));
     tracing::info!("the guardian has ended; the recording is finished");
     let video_end = capture.map(|capture| capture.stop());
-    let logs = finalize_logs(&folder, &GuardianExit::Held(&guardian), Some(left(ended, PROCESSES_LIMIT)))
-        .unwrap_or_else(|why| json!({"failed": why}));
+    let logs = finalize_logs(
+        &folder,
+        &GuardianExit::Held(&guardian),
+        Some(left(ended, PROCESSES_LIMIT)),
+    )
+    .unwrap_or_else(|why| json!({"failed": why}));
     let join = match level {
         Level::Video if Instant::now() < finish_by => crate::join::join(&folder),
         Level::Video => json!({"failed": "the recording process's bound passed before the join"}),

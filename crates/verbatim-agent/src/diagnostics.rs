@@ -300,7 +300,7 @@ mod tests {
         let dir = TempFolder::new("agent-dump");
         let path = dir.join("running.dmp");
         let read = diagnostics(pid, path.to_str().expect("a UTF-8 temporary path"));
-        process::kill(pid).expect("ends PowerShell");
+        process::kill(pid, crate::protocol::KillReach::Job).expect("ends PowerShell");
         let dump = std::fs::read(&path).expect("reads the minidump");
         drop(dir);
         let exe = std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
@@ -366,7 +366,7 @@ mod tests {
         let path = dir.join("blocked.dmp");
         let written = write_dump(pid, path.to_str().expect("a UTF-8 temporary path"));
         let state = process::status(pid).expect("reads the state");
-        process::kill(pid).expect("ends PowerShell");
+        process::kill(pid, crate::protocol::KillReach::Job).expect("ends PowerShell");
         let dump = std::fs::read(&path).expect("reads the minidump");
         drop(dir);
         assert_eq!(began, crate::protocol::EventOutcome::Signalled);

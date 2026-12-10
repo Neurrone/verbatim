@@ -115,7 +115,7 @@ fn scenario(name: &str, options: &RunOptions, folder: &Path) -> Result<Child, St
         .args(["test", "-p", "verbatim-e2e", "--test", "e2e", "--"])
         .args(["--ignored", "--exact", name, "--test-threads=1"])
         .env("VERBATIM_E2E_ENDPOINT", ENDPOINT)
-        .env("VERBATIM_E2E_RECORD", "0")
+        .env("VERBATIM_E2E_RECORD", "off")
         .env_remove("VERBATIM_E2E_AUDIBLE")
         .env_remove("VERBATIM_E2E_VERBATIM_EXE")
         .stdout(log)

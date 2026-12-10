@@ -103,10 +103,13 @@ use serde::{Deserialize, Serialize};
 /// run started it; version 41 added [`Request::CloseEmptyUntitledTabs`],
 /// so cleanup closes an empty Notepad tab as a tab; version 42 added
 /// [`WindowCondition::ForegroundImage`], so a scenario of the reader's own
-/// windows sends its input only once one of them is in front. A test run
+/// windows sends its input only once one of them is in front; version 43
+/// added [`Request::KillProcess`]'s [`KillReach`], so the harness ends a
+/// recorded run's guardian alone and lets its recording process finish
+/// (`docs/design/recording.md`, section 7.5). A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 42;
+pub const AGENT_PROTOCOL_VERSION: u32 = 43;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`]), in milliseconds.
@@ -242,6 +245,8 @@ pub enum Request {
         /// The OS process id, as returned by a prior
         /// [`ReplyPayload::Launched`].
         pid: u32,
+        /// Whether its launch's job ends with it.
+        reach: KillReach,
     },
     /// Terminates every process this agent launched that is still running,
     /// with everything each one started (its job object), and reports how
@@ -1097,6 +1102,16 @@ pub enum ReplyPayload {
     /// A failure to open that pipe is reported as a [`Frame::Error`]
     /// instead, before any tunneling begins.
     TunnelReady,
+}
+
+/// What [`Request::KillProcess`] ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KillReach {
+    /// A launch's process with everything in its job; any other process
+    /// alone.
+    Job,
+    /// The process alone, a launch's job left running.
+    ProcessAlone,
 }
 
 /// Outcome of [`Request::KillProcess`], distinguishing "terminated it" from

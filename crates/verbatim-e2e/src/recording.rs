@@ -40,7 +40,9 @@
 //! shows the scenario's own windows; recording itself changes nothing on
 //! the desktop.
 //!
-//! Recording is on unless [`RECORD_ENV`] is `0`. When it is on, a
+//! This capture films a run on the old app; a run on the rewrite is filmed
+//! by Verbatim's own recording ([`crate::run_recording`]). Recording is on
+//! unless [`RECORD_ENV`] is `off`. When it is on, a
 //! recording that cannot start or finish, or that fails the check, fails
 //! the scenario.
 
@@ -52,7 +54,8 @@ use verbatim_agent::protocol::{AGENT_SELF, ProcessState};
 
 use crate::agent_client::AgentClient;
 
-/// Set to `0` (or `false`) to run without recording.
+/// The run's recording level: unset or `video`, `detailed`, or `off`
+/// ([`crate::run_recording::level`]).
 pub const RECORD_ENV: &str = "VERBATIM_E2E_RECORD";
 
 /// The ffmpeg executable on the agent's machine; `ffmpeg`, found on its
@@ -102,12 +105,14 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a killed ffmpeg may take to exit.
 const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Whether this run records, from [`RECORD_ENV`].
+/// Whether a run on the old app records, from [`RECORD_ENV`]: at either
+/// level of [`crate::run_recording::Level`].
 #[must_use]
 pub fn enabled() -> bool {
-    std::env::var(RECORD_ENV).map_or(true, |value| {
-        !(value == "0" || value.eq_ignore_ascii_case("false"))
-    })
+    match crate::run_recording::level() {
+        crate::run_recording::Level::Off => false,
+        crate::run_recording::Level::Detailed | crate::run_recording::Level::Video => true,
+    }
 }
 
 /// A capture in progress, its files in one directory on the agent's machine.
@@ -334,25 +339,12 @@ impl Recording {
         args: &[String],
         log: &str,
     ) -> io::Result<()> {
-        let pid = agent
-            .launch_process(&self.ffmpeg, args, None, &[], Some(log))?
-            .pid;
         let timeout = if self.demo {
             DEMO_MUX_TIMEOUT
         } else {
             MUX_TIMEOUT
         };
-        match agent.wait_for_exit(pid, timeout)? {
-            ProcessState::Exited { exit_code: Some(0) } => Ok(()),
-            state @ (ProcessState::Running | ProcessState::Exited { .. }) => {
-                let killed = agent.kill_process(pid);
-                let log = agent.read_file(log)?;
-                Err(io::Error::other(format!(
-                    "{what} failed ({state:?}, ended: {killed:?}): {}",
-                    tail(&String::from_utf8_lossy(&log))
-                )))
-            }
-        }
+        run_ffmpeg(agent, &self.ffmpeg, what, args, log, timeout)
     }
 
     /// Stops the capture, if it is still running: tells it to stop with `q`
@@ -523,7 +515,35 @@ fn mux_args(
 /// time and duration in `frames` (ffmpeg's `framecrc` format). The decoded
 /// frames keep their times, which ffmpeg's default would round to the
 /// frame interval, logging an error for two frames rounded onto one time.
-fn check_args(recording: &str, frames: &str) -> Vec<String> {
+/// Runs `ffmpeg` with `args` on the agent's machine, its output in `log`,
+/// and waits up to `timeout` for it to exit with code 0.
+pub(crate) fn run_ffmpeg(
+    agent: &mut AgentClient,
+    ffmpeg: &str,
+    what: &str,
+    args: &[String],
+    log: &str,
+    timeout: Duration,
+) -> io::Result<()> {
+    let pid = agent
+        .launch_process(ffmpeg, args, None, &[], Some(log))?
+        .pid;
+    match agent.wait_for_exit(pid, timeout)? {
+        ProcessState::Exited { exit_code: Some(0) } => Ok(()),
+        state @ (ProcessState::Running | ProcessState::Exited { .. }) => {
+            let killed = agent.kill_process(pid);
+            let log = agent.read_file(log)?;
+            Err(io::Error::other(format!(
+                "{what} failed ({state:?}, ended: {killed:?}): {}",
+                tail(&String::from_utf8_lossy(&log))
+            )))
+        }
+    }
+}
+
+/// The arguments that decode `recording` and list its video frames into
+/// `frames`, in ffmpeg's `framecrc` format.
+pub(crate) fn check_args(recording: &str, frames: &str) -> Vec<String> {
     [
         "-hide_banner",
         "-nostats",
@@ -644,7 +664,7 @@ fn verify(logs: &Logs, video_start: f64, body_end: f64, framerate: u32) -> Resul
 /// The time in seconds of the last video frame `frames` lists, in ffmpeg's
 /// `framecrc` format, since its first frame, with the count of frames;
 /// `None` when it lists none.
-fn video_frames(frames: &str) -> Option<(f64, usize)> {
+pub(crate) fn video_frames(frames: &str) -> Option<(f64, usize)> {
     let mut time_base = None;
     let mut span: Option<(i64, i64)> = None;
     let mut count = 0;
@@ -710,7 +730,7 @@ fn video_start_seconds(log: &str) -> Option<f64> {
         .filter(|start| *start > 0.0)
 }
 
-fn tail(log: &str) -> String {
+pub(crate) fn tail(log: &str) -> String {
     let lines: Vec<&str> = log.lines().rev().take(5).collect();
     lines.into_iter().rev().collect::<Vec<_>>().join(" | ")
 }

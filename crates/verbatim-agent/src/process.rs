@@ -58,7 +58,7 @@ use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{PCWSTR, PWSTR};
 
 use crate::protocol::{
-    KillOutcome, LaunchEnd, LaunchedProcessEnd, ProcessExit, ProcessInfo, ProcessState,
+    KillOutcome, KillReach, LaunchEnd, LaunchedProcessEnd, ProcessExit, ProcessInfo, ProcessState,
 };
 
 /// Spawns `command` with `args`, and environment (extended, not replaced,
@@ -709,15 +709,36 @@ pub(crate) fn status(pid: u32) -> io::Result<ProcessState> {
 /// Returns an error if the process can be opened, is still running, but
 /// `TerminateProcess` itself fails for a reason other than the exit race
 /// above.
-pub fn kill(pid: u32) -> io::Result<KillOutcome> {
+pub fn kill(pid: u32, reach: KillReach) -> io::Result<KillOutcome> {
     {
         let launched = LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner);
         // The entry's held handle keeps the pid from being reused, so the
         // entry is certainly this process's, and the pid is never opened
         // afresh while it exists.
         if let Some(entry) = launched.get(&pid) {
+            let child = HANDLE(entry.child.as_raw_handle());
+            let running = !already_exited(child);
+            match reach {
+                KillReach::Job => {}
+                // The child alone, through the entry's own handle.
+                KillReach::ProcessAlone => {
+                    if running {
+                        // SAFETY: the entry's handle stays open while the
+                        // lock is held.
+                        if let Err(error) = unsafe { TerminateProcess(child, 1) } {
+                            if !already_exited(child) {
+                                return Err(io::Error::other(error));
+                            }
+                        }
+                    }
+                    return Ok(if running {
+                        KillOutcome::Terminated
+                    } else {
+                        KillOutcome::AlreadyExited
+                    });
+                }
+            }
             // A child this agent launched: end it and everything it started.
-            let running = !already_exited(HANDLE(entry.child.as_raw_handle()));
             if job_has_processes(&entry.job) {
                 // SAFETY: the job handle stays open while the lock is held.
                 unsafe { TerminateJobObject(HANDLE(entry.job.as_raw_handle()), 1) }
@@ -1177,7 +1198,7 @@ mod tests {
         let pid = long_running();
         assert_eq!(status(pid).expect("queries status"), ProcessState::Running);
         assert_eq!(
-            kill(pid).expect("kills the process"),
+            kill(pid, KillReach::Job).expect("kills the process"),
             KillOutcome::Terminated
         );
         assert_eq!(
@@ -1185,7 +1206,10 @@ mod tests {
             KILLED,
             "the process exits once killed"
         );
-        assert_eq!(kill(pid).expect("kills again"), KillOutcome::AlreadyExited);
+        assert_eq!(
+            kill(pid, KillReach::Job).expect("kills again"),
+            KillOutcome::AlreadyExited
+        );
     }
 
     #[test]
@@ -1300,7 +1324,10 @@ mod tests {
             .set_read_timeout(Some(WAIT))
             .expect("bounds the read");
         let read = client.read(&mut [0u8; 1]).map_err(|error| error.kind());
-        assert_eq!(kill(pid).expect("kills the child"), KillOutcome::Terminated);
+        assert_eq!(
+            kill(pid, KillReach::Job).expect("kills the child"),
+            KillOutcome::Terminated
+        );
         assert_eq!(wait_for_exit(pid, WAIT).expect("waits"), KILLED);
         drop(folder);
         assert_eq!(
@@ -1308,6 +1335,48 @@ mod tests {
             Ok(0),
             "the peer reads the end of the stream while the child runs"
         );
+    }
+
+    /// Killed alone, a launch's process ends and what it started runs on
+    /// in its job, which a kill of the job then ends.
+    #[test]
+    fn a_kill_of_the_process_alone_leaves_its_job_running() {
+        let _launching = crate::process::LAUNCHING
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        // ping in a hidden console of its own, so that its parent's end
+        // closes no console it shares.
+        let (pid, _) = launch(
+            "powershell",
+            &[
+                "-NoProfile".to_owned(),
+                "-Command".to_owned(),
+                "Start-Process ping -ArgumentList '-n','60','127.0.0.1' -WindowStyle Hidden; Wait-Event".to_owned(),
+            ],
+            None,
+            &[],
+            None,
+            None,
+            (false, false, false),
+        )
+        .expect("spawns powershell");
+        let ping = crate::jobs::wait_for_joined(pid, "PING.EXE", &[], WAIT).expect("ping starts");
+        assert_eq!(
+            kill(pid, KillReach::ProcessAlone).expect("kills powershell"),
+            KillOutcome::Terminated
+        );
+        assert_eq!(wait_for_exit(pid, WAIT).expect("waits"), KILLED);
+        assert_eq!(
+            wait_for_exit(ping, Duration::ZERO).expect("reads ping"),
+            ProcessState::Running,
+            "ping runs on in the job"
+        );
+        assert_eq!(
+            kill(pid, KillReach::Job).expect("ends the job"),
+            KillOutcome::AlreadyExited
+        );
+        let exits = wait_until_job_empty(pid, WAIT).expect("the job empties");
+        assert!(exits.iter().any(|exit| exit.pid == ping), "{exits:?}");
     }
 
     #[test]
@@ -1358,7 +1427,10 @@ mod tests {
             .find(|child| child.image.eq_ignore_ascii_case("powershell.exe"))
             .map(|child| child.pid)
             .expect("cmd started powershell");
-        assert_eq!(kill(pid).expect("kills"), KillOutcome::Terminated);
+        assert_eq!(
+            kill(pid, KillReach::Job).expect("kills"),
+            KillOutcome::Terminated
+        );
         assert_eq!(wait_for_exit(grandchild, WAIT).expect("waits"), KILLED);
         wait_for_job(pid, |job| job.exits.len() == 3);
         let exits = crate::jobs::exits(pid).expect("the job is known");
@@ -1519,7 +1591,10 @@ mod tests {
         ));
         // The launch itself is not ended with it.
         assert_eq!(status(pid).expect("reads"), ProcessState::Running);
-        assert_eq!(kill(pid).expect("kills"), KillOutcome::Terminated);
+        assert_eq!(
+            kill(pid, KillReach::Job).expect("kills"),
+            KillOutcome::Terminated
+        );
     }
 
     #[test]
@@ -1569,7 +1644,8 @@ mod tests {
 
     #[test]
     fn kill_of_a_pid_that_never_existed_is_already_exited() {
-        let outcome = kill(0xFFFF_FFF0).expect("killing an invalid pid is not an error");
+        let outcome =
+            kill(0xFFFF_FFF0, KillReach::Job).expect("killing an invalid pid is not an error");
         assert_eq!(outcome, KillOutcome::AlreadyExited);
     }
 }

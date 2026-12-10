@@ -6,9 +6,12 @@
 //!
 //! It builds and starts its own agent on a port of its own, from the
 //! target directory cargo builds into (`CARGO_TARGET_DIR` when set), runs the
-//! scenario the way the end-to-end suite does, with the recording's demo
-//! quality (`verbatim_e2e::recording::QUALITY_ENV`), and copies the
-//! scenario's video to `<folder>/<name>.mp4`. The name defaults to the
+//! scenario the way the end-to-end suite does, at the recording's `video`
+//! level, the same live encoding as every run, and copies the scenario's
+//! video to `<folder>/<name>.mp4`: a run on the rewrite's
+//! `recording/video.mp4`, which Verbatim's own recording joined
+//! (`docs/design/recording.md`, section 7.5), or a run on the old app's
+//! `<scenario>.mp4`, which the harness's capture made. The name defaults to the
 //! scenario's with hyphens for underscores, without a demonstration's
 //! `demo_` prefix. Demonstrations' tests are ignored, so the suite never
 //! runs them; this runs the scenario with `--include-ignored`. A scenario
@@ -142,8 +145,7 @@ fn record(def: &ScenarioDef, name: &str) -> Result<PathBuf, String> {
             "--test-threads=1",
         ])
         .env("VERBATIM_E2E_ENDPOINT", format!("127.0.0.1:{AGENT_PORT}"))
-        .env(recording::RECORD_ENV, "1")
-        .env(recording::QUALITY_ENV, "demo")
+        .env(recording::RECORD_ENV, "video")
         .current_dir(&repo_root);
     let status = command
         .status()
@@ -153,8 +155,13 @@ fn record(def: &ScenarioDef, name: &str) -> Result<PathBuf, String> {
         return Err(format!("{scenario} failed ({status}); videos is unchanged"));
     }
 
-    let video = artifacts::scenario_dir(&artifacts::artifacts_root(), scenario)
-        .join(format!("{scenario}.mp4"));
+    let artifacts = artifacts::scenario_dir(&artifacts::artifacts_root(), scenario);
+    let joined = artifacts.join("recording").join("video.mp4");
+    let video = if joined.is_file() {
+        joined
+    } else {
+        artifacts.join(format!("{scenario}.mp4"))
+    };
     if !video.is_file() {
         return Err(format!(
             "{scenario} passed but made no video at {}; is ffmpeg on PATH?",

@@ -54,8 +54,12 @@ impl Capture {
             .recv_timeout(FFMPEG_CLOSE + FFMPEG_KILLED + Duration::from_secs(5))
         {
             Ok(end) => Ok(end),
-            Err(RecvTimeoutError::Timeout) => Err("the frame thread did not end in time".to_owned()),
-            Err(RecvTimeoutError::Disconnected) => Err("the frame thread ended with no end".to_owned()),
+            Err(RecvTimeoutError::Timeout) => {
+                Err("the frame thread did not end in time".to_owned())
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                Err("the frame thread ended with no end".to_owned())
+            }
         }
     }
 }
@@ -106,7 +110,12 @@ struct Encoder {
 }
 
 /// The frame thread: its end, written as `video.jsonl`'s last line.
-fn frames(folder: &Path, running: &Signal, started: &Sender<Started>, stop: &Receiver<()>) -> VideoEnd {
+fn frames(
+    folder: &Path,
+    running: &Signal,
+    started: &Sender<Started>,
+    stop: &Receiver<()>,
+) -> VideoEnd {
     let lines = OpenOptions::new()
         .create_new(true)
         .append(true)
@@ -150,7 +159,8 @@ fn capture(
     let mut duplication = Duplication::new().map_err(|error| not_started(error.to_string()))?;
     let (width, height) = duplication.size;
     let mut frame = vec![0_u8; width.saturating_mul(height).saturating_mul(4)];
-    let timer = HighResolution::new().map_err(|error| not_started(format!("the slot timer: {error}")))?;
+    let timer =
+        HighResolution::new().map_err(|error| not_started(format!("the slot timer: {error}")))?;
     let interval = 1_000_000 / u64::from(RATE);
     // The first frame with a present time is the video start.
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -194,7 +204,12 @@ fn capture(
         let due = at.saturating_add(slot.saturating_mul(1_000_000) / u64::from(RATE));
         let now = verbatim_process::clock::now_us();
         if let Err(error) = timer.wait(Duration::from_micros(due.saturating_sub(now))) {
-            return Err(close(encoder, written, Some(format!("the slot timer: {error}")), running));
+            return Err(close(
+                encoder,
+                written,
+                Some(format!("the slot timer: {error}")),
+                running,
+            ));
         }
         match stop.try_recv() {
             Ok(()) | Err(TryRecvError::Disconnected) => break,
@@ -218,7 +233,12 @@ fn capture(
 
 /// Resets `video_running`, closes ffmpeg's input, waits for its exit
 /// within its bound and ends it past that: how the video ended.
-fn close(mut encoder: Encoder, frames: u64, failed: Option<String>, running: &Signal) -> (VideoEnd, u64) {
+fn close(
+    mut encoder: Encoder,
+    frames: u64,
+    failed: Option<String>,
+    running: &Signal,
+) -> (VideoEnd, u64) {
     if let Err(error) = running.reset() {
         tracing::warn!(%error, "video_running could not be reset");
     }
@@ -273,9 +293,19 @@ fn encoder(folder: &Path, (width, height): (usize, usize)) -> Result<Encoder, St
         .map_err(|error| format!("video-capture.log could not be created: {error}"))?;
     let output: PathBuf = folder.join("video-capture.mp4");
     let rate = RATE.to_string();
-    let job = KillOnClose::new().map_err(|error| format!("ffmpeg's job could not be made: {error}"))?;
+    let job =
+        KillOnClose::new().map_err(|error| format!("ffmpeg's job could not be made: {error}"))?;
     let mut child = Command::new("ffmpeg")
-        .args(["-hide_banner", "-nostats", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-video_size"])
+        .args([
+            "-hide_banner",
+            "-nostats",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "bgra",
+            "-video_size",
+        ])
         .arg(format!("{width}x{height}"))
         .args(["-framerate", &rate, "-i", "pipe:0"])
         // libx264's 4:2:0 output needs even dimensions; a fragment at each

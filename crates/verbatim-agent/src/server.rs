@@ -333,7 +333,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
             },
         },
         request @ Request::LaunchProcess { .. } => launch(id, request),
-        Request::KillProcess { pid } => match process::kill(pid) {
+        Request::KillProcess { pid, reach } => match process::kill(pid, reach) {
             Ok(outcome) => Frame::Reply {
                 to: id,
                 payload: ReplyPayload::Killed(outcome),
@@ -1293,7 +1293,7 @@ mod tests {
     use verbatim_model::Pid;
 
     use super::*;
-    use crate::protocol::{KillOutcome, ProcessState};
+    use crate::protocol::{KillOutcome, KillReach, ProcessState};
 
     /// Starts an agent listening on an ephemeral loopback port, pointed at
     /// `pipe_name`, and returns its address. The accept loop runs on a
@@ -1482,7 +1482,10 @@ mod tests {
             panic!("expected a Launched reply, got {launch_reply:?}");
         };
 
-        let kill_reply = client.request(Request::KillProcess { pid });
+        let kill_reply = client.request(Request::KillProcess {
+            pid,
+            reach: KillReach::Job,
+        });
         assert_eq!(
             kill_reply,
             Frame::Reply {

@@ -521,7 +521,11 @@ mod tests {
         };
         assert_eq!(std::fs::read(&path).unwrap(), header(0));
         let started = writer.started;
-        writer.played(&[0.5; 10], format, started + std::time::Duration::from_millis(10));
+        writer.played(
+            &[0.5; 10],
+            format,
+            started + std::time::Duration::from_millis(10),
+        );
         drop(writer);
         let mut expected = header(20);
         for _ in 0..10 {

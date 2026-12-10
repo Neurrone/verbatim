@@ -23,10 +23,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use verbatim_agent::protocol::{
     AGENT_PROTOCOL_VERSION, EventOutcome, FocusedElement, ForegroundInfo, ForegroundOutcome, Frame,
-    KillOutcome, LaunchEnd, LaunchedProcessEnd, MinimizeOutcome, ProcessDiagnostics, ProcessExit,
-    ProcessInfo, ProcessState, ReplyPayload, Request, RequestEnvelope, RunnerLoad, SessionInfo,
-    SwitcherItem, TaskbarCommand, UiaRootAnswer, WaitChain, WindowCondition, WindowInfo,
-    minimize_all_limit,
+    KillOutcome, KillReach, LaunchEnd, LaunchedProcessEnd, MinimizeOutcome, ProcessDiagnostics,
+    ProcessExit, ProcessInfo, ProcessState, ReplyPayload, Request, RequestEnvelope, RunnerLoad,
+    SessionInfo, SwitcherItem, TaskbarCommand, UiaRootAnswer, WaitChain, WindowCondition,
+    WindowInfo, minimize_all_limit,
 };
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{MessageReader, write_message};
@@ -319,13 +319,14 @@ impl AgentClient {
     pub fn launch_verbatim(
         &mut self,
         command: &str,
+        args: &[String],
         working_dir: &str,
         env: &[(String, String)],
         stderr_to: &str,
     ) -> io::Result<(Launched, Vec<u32>)> {
         self.launch_answer(Request::LaunchProcess {
             command: command.to_owned(),
-            args: Vec::new(),
+            args: args.to_vec(),
             working_dir: Some(working_dir.to_owned()),
             env: env.to_vec(),
             stderr_to: Some(stderr_to.to_owned()),
@@ -459,7 +460,21 @@ impl AgentClient {
     ///
     /// Returns an error if the request fails.
     pub fn kill_process(&mut self, pid: u32) -> io::Result<KillOutcome> {
-        match self.request(Request::KillProcess { pid })? {
+        self.kill(pid, KillReach::Job)
+    }
+
+    /// Ends process `pid` alone: a launch's job is left running, for the
+    /// harness to wait on what the process's end lets finish.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn kill_process_alone(&mut self, pid: u32) -> io::Result<KillOutcome> {
+        self.kill(pid, KillReach::ProcessAlone)
+    }
+
+    fn kill(&mut self, pid: u32, reach: KillReach) -> io::Result<KillOutcome> {
+        match self.request(Request::KillProcess { pid, reach })? {
             Frame::Reply {
                 payload: ReplyPayload::Killed(outcome),
                 ..

@@ -32,6 +32,7 @@ verbatim-model.workspace = true
 # The exit code Verbatim's supervisor kills a child with, which the check
 # that every outpost shut down cleanly names.
 verbatim-process.workspace = true
+verbatim-recording.workspace = true
 # The recorder's clock, which its ready line gives (recorder.rs), and its
 # own parser, which a recording run's lines are held to (nvda_run.rs).
 verbatim-capture.workspace = true

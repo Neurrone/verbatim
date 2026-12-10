@@ -41,7 +41,9 @@ fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
             (Ok(made), _) if made != created => ProcessState::Ended,
             (Ok(_), ExitRead::Running) => ProcessState::Running(process),
             (Ok(_), ExitRead::Exited(_) | ExitRead::Unread(_)) => ProcessState::Ended,
-            (Err(error), _) => ProcessState::Unknown(format!("its creation time is unread: {error}")),
+            (Err(error), _) => {
+                ProcessState::Unknown(format!("its creation time is unread: {error}"))
+            }
         },
         Err(error) if error.raw_os_error() == Some(INVALID_PARAMETER) => ProcessState::Ended,
         Err(error) => ProcessState::Unknown(error.to_string()),
@@ -74,11 +76,27 @@ fn exits(folder: &Folder) -> BTreeMap<(NonZeroU32, u64), u32> {
         .flat_map(|log| &log.lines)
         .filter_map(|numbered| match &numbered.line.kind {
             Kind::Exit(ExitLine { pid, created, code }) => Some(((*pid, *created), *code)),
-            Kind::Process(_) | Kind::Thread(_) | Kind::Call(_) | Kind::Answer(_)
-            | Kind::Release(_) | Kind::Callback(_) | Kind::Send(_) | Kind::Take(_)
-            | Kind::Receive(_) | Kind::Clock(_) | Kind::Panic(_) | Kind::Gap(_)
-            | Kind::Stopped(_) | Kind::Cut(_) | Kind::End(_) | Kind::Key(_) | Kind::Speech(_)
-            | Kind::Synth(_) | Kind::Device(_) | Kind::Pass(_) | Kind::Generation(_) => None,
+            Kind::Process(_)
+            | Kind::Thread(_)
+            | Kind::Call(_)
+            | Kind::Answer(_)
+            | Kind::Release(_)
+            | Kind::Callback(_)
+            | Kind::Send(_)
+            | Kind::Take(_)
+            | Kind::Receive(_)
+            | Kind::Clock(_)
+            | Kind::Panic(_)
+            | Kind::Gap(_)
+            | Kind::Stopped(_)
+            | Kind::Cut(_)
+            | Kind::End(_)
+            | Kind::Key(_)
+            | Kind::Speech(_)
+            | Kind::Synth(_)
+            | Kind::Device(_)
+            | Kind::Pass(_)
+            | Kind::Generation(_) => None,
         })
         .collect()
 }
@@ -101,18 +119,20 @@ pub fn finalize_logs(
     guardian: &GuardianExit<'_>,
     processes_by: Option<Instant>,
 ) -> Result<Value, String> {
-    let loaded = load_folder(folder).map_err(|error| format!("the folder could not be loaded: {error}"))?;
+    let loaded =
+        load_folder(folder).map_err(|error| format!("the folder could not be loaded: {error}"))?;
     let codes = exits(&loaded);
-    let mut states: Vec<(LogId, Result<(NonZeroU32, u64), String>, ProcessState)> = processes(&loaded)
-        .into_iter()
-        .map(|(id, process)| {
-            let state = match &process {
-                Ok((pid, created)) => probe(*pid, *created),
-                Err(why) => ProcessState::Unknown(why.clone()),
-            };
-            (id, process, state)
-        })
-        .collect();
+    let mut states: Vec<(LogId, Result<(NonZeroU32, u64), String>, ProcessState)> =
+        processes(&loaded)
+            .into_iter()
+            .map(|(id, process)| {
+                let state = match &process {
+                    Ok((pid, created)) => probe(*pid, *created),
+                    Err(why) => ProcessState::Unknown(why.clone()),
+                };
+                (id, process, state)
+            })
+            .collect();
     match processes_by {
         Some(deadline) => {
             for (_, _, state) in &mut states {
@@ -134,7 +154,10 @@ pub fn finalize_logs(
                 })
                 .collect();
             if !busy.is_empty() {
-                return Err(format!("the folder is still being written: {}", busy.join("; ")));
+                return Err(format!(
+                    "the folder is still being written: {}",
+                    busy.join("; ")
+                ));
             }
         }
     }
@@ -145,7 +168,9 @@ pub fn finalize_logs(
             ProcessState::Ended => {
                 let exit = exit_of(id, process.as_ref().ok(), &codes, guardian);
                 match finalize(folder, id, exit, verbatim_process::clock::now_us()) {
-                    Ok(done) => json!({"log": id.to_string(), "finalized": format!("{done:?}"), "exit": format!("{exit:?}")}),
+                    Ok(done) => {
+                        json!({"log": id.to_string(), "finalized": format!("{done:?}"), "exit": format!("{exit:?}")})
+                    }
                     Err(error) => {
                         all = false;
                         json!({"log": id.to_string(), "left": error.to_string()})
@@ -187,7 +212,8 @@ fn exit_of(
             ExitRead::Exited(code) => Exit::Code(code),
             ExitRead::Running | ExitRead::Unread(_) => Exit::Unknown,
         },
-        (LogId::Guardian, GuardianExit::NotHeld) | (LogId::Core { .. } | LogId::Reader { .. }, _) => process
+        (LogId::Guardian, GuardianExit::NotHeld)
+        | (LogId::Core { .. } | LogId::Reader { .. }, _) => process
             .and_then(|key| codes.get(key))
             .map_or(Exit::Unknown, |&code| Exit::Code(code)),
     }

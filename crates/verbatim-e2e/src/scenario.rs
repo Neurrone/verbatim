@@ -63,6 +63,7 @@ use verbatim_control::protocol::{Frame, ReplyPayload, Request, SnapshotFocus, St
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
 use crate::artifacts::OutpostCrash;
 use crate::recording::Recording;
+use crate::run_recording::RunFolder;
 use crate::speech::{Expected, SpeechCollector};
 use crate::timeline::Timeline;
 use crate::{ENDPOINT_ENV, endpoint};
@@ -150,6 +151,19 @@ const MINIMIZE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long [`Scenario::launch`] waits for Verbatim to say it is ready.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long it waits for a recorded run on the rewrite, whose guardian
+/// waits up to 35 s for its recording process before it starts Core
+/// (`docs/design/recording.md`, section 7.3).
+const RECORDED_READY_TIMEOUT: Duration = Duration::from_secs(65);
+
+/// The wait for Verbatim's readiness, with `folder` recorded or not.
+fn ready_timeout(folder: Option<&RunFolder>) -> Duration {
+    match folder {
+        Some(_) => RECORDED_READY_TIMEOUT,
+        None => READY_TIMEOUT,
+    }
+}
+
 /// How long [`Scenario::quit_verbatim`] waits for the process to exit: a
 /// bound on a hang, longer than the 21 seconds Verbatim gives an outpost to
 /// shut down before it kills it, which it waits for before it exits.
@@ -208,6 +222,7 @@ pub const REWRITE: Images = Images {
         "verbatim-guardian",
         "verbatim-core-shell",
         "verbatim-reader-windows",
+        "verbatim-recorder",
     ],
     filter: "info",
 };
@@ -458,6 +473,10 @@ pub struct Scenario {
     stderr_log_path: String,
     run_dir: String,
     recording: Option<Recording>,
+    /// Each recorded launch on the rewrite's folder, by the guardian's
+    /// process id, in launch order: the recording's own, in place of
+    /// [`Scenario::recording`] (`docs/design/recording.md`, section 7.5).
+    run_folders: Vec<(u32, RunFolder)>,
     /// The number of the last key or character the scenario injected.
     last_input: Option<u64>,
     /// Processes of Verbatim's own that the scenario expects to exit, such
@@ -525,6 +544,8 @@ struct VerbatimRun {
     /// The environment it was launched with, but for its readiness event,
     /// for a second start.
     env: Vec<(String, String)>,
+    /// The level its recording was asked at, for a second start's folder.
+    level: crate::run_recording::Level,
 }
 
 /// Where the scenario's Verbatim is in its life.
@@ -628,6 +649,7 @@ struct Started {
     timeline: Timeline,
     stderr_log_path: String,
     recording: Option<Recording>,
+    run_folder: Option<(u32, RunFolder)>,
     dumps_before: Option<Vec<String>>,
 }
 
@@ -835,6 +857,7 @@ impl Scenario {
                     timeline,
                     stderr_log_path: String::new(),
                     recording: None,
+                    run_folder: None,
                     dumps_before: None,
                 });
             }
@@ -842,7 +865,23 @@ impl Scenario {
 
             let ready_event = ready_event_name();
             agent.create_event(&ready_event)?;
-            let mut recording = if crate::recording::enabled() {
+            // A run on the rewrite is recorded by Verbatim, in a folder the
+            // launch names; a run on the old app by the harness's capture.
+            let rewrite = *images == REWRITE;
+            let level = crate::run_recording::level();
+            let folder = if rewrite {
+                RunFolder::new(&run_dir, "recording", level)
+            } else {
+                None
+            };
+            if let Some(folder) = &folder {
+                folder.empty(&mut agent)?;
+            }
+            let arguments = folder
+                .as_ref()
+                .map(RunFolder::arguments)
+                .unwrap_or_default();
+            let mut recording = if !rewrite && crate::recording::enabled() {
                 Some(Recording::start(&mut agent, &run_dir).map_err(|error| {
                     io::Error::other(format!("the recording could not start: {error}"))
                 })?)
@@ -850,10 +889,11 @@ impl Scenario {
                 None
             };
 
-            let mut env: Vec<(String, String)> = vec![
-                (READY_EVENT_ENV.to_owned(), ready_event.clone()),
-                crate::recording::audio_env(&run_dir),
-            ];
+            let mut env: Vec<(String, String)> =
+                vec![(READY_EVENT_ENV.to_owned(), ready_event.clone())];
+            if !rewrite {
+                env.push(crate::recording::audio_env(&run_dir));
+            }
             if !is_audible() {
                 env.push(("VERBATIM_TEST_AUDIO".to_owned(), "null".to_owned()));
             }
@@ -862,7 +902,8 @@ impl Scenario {
                 env.push(("RUST_LOG".to_owned(), filter));
             }
             let launch_env = env[1..].to_vec();
-            let launched = agent.launch_verbatim(&exe_str, &run_dir, &env, &stderr_path);
+            let launched =
+                agent.launch_verbatim(&exe_str, &arguments, &run_dir, &env, &stderr_path);
             let (verbatim_pid, ignored) = match launched {
                 Ok((launched, ignored)) => (launched.pid, ignored),
                 Err(mut error) => {
@@ -873,7 +914,8 @@ impl Scenario {
                     return Err(error);
                 }
             };
-            let ready = agent.wait_for_event(&ready_event, verbatim_pid, READY_TIMEOUT);
+            let waited = ready_timeout(folder.as_ref());
+            let ready = agent.wait_for_event(&ready_event, verbatim_pid, waited);
             let connected = match ready {
                 // The status check is part of connecting, so that its failure
                 // takes the cleanup below as every other start failure does.
@@ -886,7 +928,7 @@ impl Scenario {
                      {STDERR_FILE_NAME} in the scenario's artifacts"
                 ))),
                 Ok(EventOutcome::TimedOut) => Err(io::Error::other(format!(
-                    "Verbatim did not say it was ready within {READY_TIMEOUT:?}, and was still \
+                    "Verbatim did not say it was ready within {waited:?}, and was still \
                      running when the wait ended; see {stderr_path}, {STDERR_FILE_NAME} in the \
                      scenario's artifacts"
                 ))),
@@ -922,12 +964,14 @@ impl Scenario {
                     state: VerbatimState::Connected(control),
                     exe: exe_str,
                     env: launch_env,
+                    level,
                 }),
                 ignored,
                 speech,
                 timeline,
                 stderr_log_path: stderr_path,
                 recording,
+                run_folder: folder.map(|folder| (verbatim_pid, folder)),
                 dumps_before,
             })
         })();
@@ -952,6 +996,7 @@ impl Scenario {
             stderr_log_path: started.stderr_log_path,
             run_dir,
             recording: started.recording,
+            run_folders: started.run_folder.into_iter().collect(),
             last_input: None,
             expected_exits: Vec::new(),
             dumps_before: started.dumps_before,
@@ -2611,9 +2656,31 @@ impl Scenario {
         let mut env = vec![(READY_EVENT_ENV.to_owned(), ready_event.clone())];
         env.extend(run.env.iter().cloned());
         let stderr_path = replacement_stderr_path(&self.stderr_log_path);
+        // Its own empty folder, which its guardian checks before it asks
+        // the first to replace itself (`docs/design/recording.md`, 3.10).
+        let folder = if self.run_folders.is_empty() {
+            None
+        } else {
+            RunFolder::new(
+                &self.run_dir,
+                &format!("recording-{}", self.run_folders.len() + 1),
+                run.level,
+            )
+        };
+        if let Some(folder) = &folder {
+            folder.empty(&mut self.agent)?;
+        }
+        let arguments = folder
+            .as_ref()
+            .map(RunFolder::arguments)
+            .unwrap_or_default();
+        let waited = ready_timeout(folder.as_ref());
         let (launched, ignored) =
             self.agent
-                .launch_verbatim(&run.exe, &self.run_dir, &env, &stderr_path)?;
+                .launch_verbatim(&run.exe, &arguments, &self.run_dir, &env, &stderr_path)?;
+        if let Some(folder) = folder {
+            self.run_folders.push((launched.pid, folder));
+        }
         // From here the second is the scenario's Verbatim, for cleanup to
         // end whatever happens next; the first's artifacts are kept.
         let replaced_stderr = std::mem::replace(&mut self.stderr_log_path, stderr_path);
@@ -2647,7 +2714,7 @@ impl Scenario {
             .require_all_asserted("after the replaced Verbatim exited");
         match self
             .agent
-            .wait_for_event(&ready_event, launched.pid, READY_TIMEOUT)?
+            .wait_for_event(&ready_event, launched.pid, waited)?
         {
             EventOutcome::Signalled => {}
             EventOutcome::Exited { exit_code } => {
@@ -2658,7 +2725,7 @@ impl Scenario {
             }
             EventOutcome::TimedOut => {
                 return Err(io::Error::other(format!(
-                    "the second Verbatim did not say it was ready within {READY_TIMEOUT:?}"
+                    "the second Verbatim did not say it was ready within {waited:?}"
                 )));
             }
         }
@@ -2687,6 +2754,22 @@ impl Scenario {
             .collect();
         let mut problems = Vec::new();
         for pid in pids {
+            // A recorded run's guardian is ended alone first, so its
+            // generation ends with its own job and its recording process,
+            // in the launch's job, finishes the folder before the job ends
+            // (`docs/design/recording.md`, section 7.5).
+            if let Some(folder) = self.run_folder(pid) {
+                match self.agent.kill_process_alone(pid) {
+                    Ok(_) => {
+                        if let Err(error) = folder.await_finished(&mut self.agent) {
+                            problems.push(format!("Verbatim (pid {pid}): {error}"));
+                        }
+                    }
+                    Err(error) => problems.push(format!(
+                        "could not end Verbatim's guardian (pid {pid}) alone: {error}"
+                    )),
+                }
+            }
             if let Err(error) = self.agent.kill_process(pid) {
                 problems.push(format!("could not end Verbatim (pid {pid}): {error}"));
                 continue;
@@ -2892,13 +2975,38 @@ impl Scenario {
     /// [`Scenario::outposts_shut_down_cleanly`] for the Verbatim `pid`,
     /// once it has exited.
     fn children_shut_down_cleanly(&mut self, pid: u32) -> io::Result<Vec<String>> {
+        // A recorded run's recording process is in the launch's job and
+        // outlives the guardian until it has finished the folder.
+        let mut problems = Vec::new();
+        if let Some(folder) = self.run_folder(pid) {
+            if let Err(error) = folder.await_finished(&mut self.agent) {
+                problems.push(error.to_string());
+            }
+        }
         let exits = self.agent.wait_for_job_empty(pid, JOB_EMPTY_TIMEOUT)?;
-        Ok(shut_down_problems(
+        problems.extend(shut_down_problems(
             &exits,
             pid,
             &self.expected_exits,
             self.images,
-        ))
+        ));
+        Ok(problems)
+    }
+
+    /// The recording folder of the launch `pid`, if it was recorded on the
+    /// rewrite.
+    fn run_folder(&self, pid: u32) -> Option<RunFolder> {
+        self.run_folders
+            .iter()
+            .find(|(launched, _)| *launched == pid)
+            .map(|(_, folder)| folder.clone())
+    }
+
+    /// Whether the run writes `focus.txt`: a run on the old app only, since
+    /// a run on the rewrite is recorded instead (Dickson, 2026-12-10).
+    #[must_use]
+    pub fn writes_focus_report(&self) -> bool {
+        *self.images == OLD_APP
     }
 
     /// The Windows Terminal windows shown during the run by a process the
@@ -3198,9 +3306,13 @@ impl Scenario {
                 self.stderr_log_path
             )),
         }
-        let audio = crate::recording::audio_path(&self.run_dir);
-        if let Err(error) = self.agent.copy_file(&audio, &dir.join(AUDIO_FILE_NAME)) {
-            problems.push(format!("could not copy Verbatim's audio {audio}: {error}"));
+        // A run on the rewrite records no tap of its own beside the
+        // recording's folder (`docs/design/recording.md`, section 7.5).
+        if *self.images == OLD_APP {
+            let audio = crate::recording::audio_path(&self.run_dir);
+            if let Err(error) = self.agent.copy_file(&audio, &dir.join(AUDIO_FILE_NAME)) {
+                problems.push(format!("could not copy Verbatim's audio {audio}: {error}"));
+            }
         }
         match self.pid("collect the logs of") {
             Ok(pid) => problems.extend(self.collect_outpost_logs(pid, dir, expected_fallback)),
@@ -3382,7 +3494,24 @@ impl Scenario {
     ///
     /// Returns an error if the video cannot be finished or saved, or fails
     /// its check.
-    pub fn finish_recording(&mut self, to: &Path, body_end_ms: u64) -> io::Result<()> {
+    pub fn finish_recording(
+        &mut self,
+        to: &Path,
+        body_end_ms: u64,
+        body_end_counter: i64,
+    ) -> io::Result<()> {
+        let folders = std::mem::take(&mut self.run_folders);
+        let current = self.verbatim_pid();
+        let artifacts = to.parent().unwrap_or_else(|| Path::new("."));
+        let mut problems = Vec::new();
+        for (pid, folder) in &folders {
+            let name = folder.path.rsplit('\\').next().unwrap_or("recording");
+            let body_end = (Some(*pid) == current).then_some(body_end_counter);
+            problems.extend(folder.collect(&mut self.agent, &artifacts.join(name), body_end));
+        }
+        if !problems.is_empty() {
+            return Err(io::Error::other(problems.join("; ")));
+        }
         let Some(mut recording) = self.recording.take() else {
             return Ok(());
         };

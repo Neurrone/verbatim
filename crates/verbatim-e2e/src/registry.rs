@@ -829,6 +829,9 @@ fn run(def: &ScenarioDef, mode: Mode) {
     // first frame with, so the recording's check can tell that the video
     // reaches it.
     let body_end_ms = crate::timeline::unix_ms();
+    // And on the performance counter, which a run on the rewrite's own
+    // recording places on its clock (`docs/design/recording.md`, 7.5).
+    let body_end_counter = verbatim_process::clock::counter();
     // Where the body failed, with what it failed with: a failed speech
     // assertion records its own point, and any other failure's is the
     // step under way now, before the teardown adds to the timeline.
@@ -893,7 +896,13 @@ fn run(def: &ScenarioDef, mode: Mode) {
         problems.extend(write_comparison(def, &scenario, &dir, steps));
         None
     } else {
-        verbatim_artifacts(def, &mut scenario, &dir, body_end_ms, &mut problems)
+        verbatim_artifacts(
+            def,
+            &mut scenario,
+            &dir,
+            (body_end_ms, body_end_counter),
+            &mut problems,
+        )
     };
     foreground.push(format!("after cleanup: {}", scenario.cleanup_report()));
     let optional_utterances: Vec<String> = scenario
@@ -980,7 +989,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
 /// what has arrived. Returns the problems it met.
 fn check_and_quit(scenario: &mut Scenario, dir: &std::path::Path) -> Vec<String> {
     let mut problems = Vec::new();
-    if !scenario.exited() {
+    if !scenario.exited() && scenario.writes_focus_report() {
         if let Err(error) = scenario.collect_focus(dir) {
             problems.push(format!("could not save Core's focus: {error}"));
         }
@@ -1032,7 +1041,7 @@ fn verbatim_artifacts(
     def: &ScenarioDef,
     scenario: &mut Scenario,
     dir: &std::path::Path,
-    body_end_ms: u64,
+    (body_end_ms, body_end_counter): (u64, i64),
     problems: &mut Vec<String>,
 ) -> Option<Vec<OutpostCrash>> {
     let outpost_crashes = match scenario.outpost_crashes(dir) {
@@ -1042,9 +1051,11 @@ fn verbatim_artifacts(
             None
         }
     };
-    if let Err(error) =
-        scenario.finish_recording(&dir.join(format!("{}.mp4", def.name)), body_end_ms)
-    {
+    if let Err(error) = scenario.finish_recording(
+        &dir.join(format!("{}.mp4", def.name)),
+        body_end_ms,
+        body_end_counter,
+    ) {
         problems.push(format!("the recording could not be saved: {error}"));
     }
     match scenario.foreign_terminal_windows() {

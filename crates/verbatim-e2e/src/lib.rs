@@ -67,6 +67,7 @@ pub mod nvda_run;
 mod recorder;
 pub mod recording;
 pub mod registry;
+pub mod run_recording;
 pub mod run_summary;
 pub mod scenario;
 pub mod scenario_file;
