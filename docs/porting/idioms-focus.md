@@ -173,7 +173,7 @@ cx.change(move |core| core.features.say_all.commit_line_reached(mark));
 ### Speech switched off around an action
 
 - NVDA: sets the speech mode off, executes a focus or speaks to prime a cache, then restores it. `NVDAHelper/__init__.py:366` to 390, 425 and 465; `browseMode.py:2313` (`ONLYCACHE`).
-- Verbatim: a commit transition that emits no `Say`; for a synthetic object, the commit of its pseudo-node. No flag (Claude, 2026-12-03: silence is the absence of a `Say`).
+- Verbatim: a commit transition that emits no `Say`; for a synthetic object, the commit of its node. No flag (Claude, 2026-12-03: silence is the absence of a `Say`).
 - Trap: a global speech-off flag silences unrelated speech queued meanwhile, and a restore lost on an error leaves speech off.
 - Trap: another commit for silence. It is the same commit, its follow included, with no `cx.say(..)` after it.
 
@@ -302,9 +302,9 @@ kind = "speech-text-stage"   # module.toml
 ### Fake object committed as the focus
 
 - NVDA: creates an NVDA-side object (an OCR result, maths interaction, an input composition, a candidate list) and executes a gain focus on it. `contentRecog/recogUi.py:95`; `mathPres/__init__.py:130`; `NVDAHelper/__init__.py:425` and 465; `NVDAObjects/inputComposition.py:154`.
-- Verbatim: a Core-issued pseudo-node, served by Core's plain answerer and committed as the focus, while the feature's own mode record keeps the real focus to return to (Claude, 2026-12-03: ADR 0003 lets Core commit a focus no reader read, and a fake node a reader does not know would be answered by no one).
+- Verbatim: a node a reader makes, committed as the focus, while the feature's own mode record keeps the real focus to return to. An object whose facts are NVDA's own, as the recognition result and the maths interaction, is the plain node of the focus's window, which the focus listener makes, with a Core behaviour holding Core's facts; an object NVDA shapes over an application's data is a node kind of the outpost that reads that application (`docs/design/live-focus.md`, section 8.5, the survey of objects) (Claude, 2026-12-10).
 - Trap: a fake focus that replaces the real one loses the real focus for the return.
-- Example: recognition's record. Entering `Showing` commits the result's pseudo-node, and leaving it restores the focus the record kept.
+- Example: recognition's record. Entering `Showing` commits the result's node, and leaving it restores the focus the record kept.
 
 ### Synthetic child objects from a parent and an index
 

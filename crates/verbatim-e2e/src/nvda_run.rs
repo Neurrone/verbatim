@@ -370,7 +370,12 @@ fn recorded(
     }
     run.tell_reader(ReaderEvent::Ready)?;
     run.record(&found.scenario, dir, |run| {
-        let windows = scenario_file::open(found, scenario, &mut |_, text| run.hear(text))?;
+        let windows = scenario_file::open(
+            found,
+            scenario_file::Opener::Nvda,
+            scenario,
+            &mut |_, text| run.hear(text),
+        )?;
         Ok(move |step: &Step, nvda: &mut Nvda| {
             let mut from = nvda.log.0.len();
             windows.step(step, scenario, &mut |_| {

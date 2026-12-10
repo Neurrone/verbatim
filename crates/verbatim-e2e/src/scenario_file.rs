@@ -18,6 +18,7 @@ use verbatim_scenario::speech::{self, Both, Expected, Line, OPENING, Steps, list
 
 use crate::artifacts;
 use crate::registry::ScenarioState;
+use crate::scenario::ReaderChoice;
 use crate::scenario::{
     Document, Scenario, WINDOW_TIMEOUT, harness_marker, run_token, workspace_root,
 };
@@ -87,6 +88,20 @@ pub(crate) fn document(found: &'static Found) -> io::Result<Option<Document>> {
     .transpose()
 }
 
+/// Which reader the fixtures are opened for, which decides what is heard
+/// once Notepad's document is in front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Opener {
+    /// NVDA, in its reference runs.
+    Nvda,
+    /// Verbatim, the old app or the rewrite.
+    Verbatim(ReaderChoice),
+}
+
+/// The rewrite's speech of Notepad's text editor until the text build says
+/// its caret line.
+const NOTEPAD_FOCUS: &str = "Text editor document";
+
 /// The line the caret starts on, as a reader says it.
 fn first_line(text: &str) -> &str {
     text.lines()
@@ -100,6 +115,7 @@ fn first_line(text: &str) -> &str {
 /// since.
 pub(crate) fn open(
     found: &Found,
+    opener: Opener,
     scenario: &mut Scenario,
     hear: &mut dyn FnMut(&mut Scenario, &str) -> io::Result<()>,
 ) -> io::Result<Windows> {
@@ -113,7 +129,7 @@ pub(crate) fn open(
             | Fixture::ExplorerFolder(_)
             | Fixture::Mockapp(_) => format!("{}-{}", found.scenario.name, fixture.name()),
         };
-        open_one(found, fixture, &name, scenario, hear)?;
+        open_one(found, opener, fixture, &name, scenario, hear)?;
         windows.add(scenario, fixture.name(), harness_marker(&name))?;
     }
     Ok(windows)
@@ -121,6 +137,7 @@ pub(crate) fn open(
 
 fn open_one(
     found: &Found,
+    opener: Opener,
     fixture: &Fixture,
     name: &str,
     scenario: &mut Scenario,
@@ -129,9 +146,17 @@ fn open_one(
     match fixture {
         Fixture::Notepad(text) => {
             scenario.bring_document_forward(name)?;
-            // NVDA says a text's name, role and caret line in one utterance
-            // (`speech/speech.py`, `getObjectSpeech`).
-            hear(scenario, first_line(&text_of(found, text)?))
+            match opener {
+                // NVDA says a text's name, role and caret line in one
+                // utterance (`speech/speech.py`, `getObjectSpeech`).
+                Opener::Nvda | Opener::Verbatim(ReaderChoice::OldApp) => {
+                    hear(scenario, first_line(&text_of(found, text)?))
+                }
+                // The rewrite says the focus as `docs/design/live-focus.md`,
+                // section 7, expects, without the caret line, which the
+                // text build adds and with it removes this arm.
+                Opener::Verbatim(ReaderChoice::Rewrite) => hear(scenario, NOTEPAD_FOCUS),
+            }
         }
         Fixture::TextBox(text) => {
             let text = text_of(found, text)?.replace('\n', "\r\n");
@@ -396,7 +421,8 @@ impl Live {
         // open; everything said on the way is the opening's speech, held
         // whole to the snapshot as a step is.
         let mut opening = Vec::new();
-        let windows = open(found, scenario, &mut |scenario, text| {
+        let opener = Opener::Verbatim(crate::scenario::reader_of(found.scenario.reader));
+        let windows = open(found, opener, scenario, &mut |scenario, text| {
             loop {
                 opening.extend(scenario.speech().take_collected());
                 let said = scenario.speech().take_next(STEP_TIMEOUT);

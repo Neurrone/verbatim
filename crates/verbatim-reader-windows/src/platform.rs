@@ -5,6 +5,7 @@
 //! function's 0 or empty answer for "none" into the trait's `None`
 //! (`books/dev/src/reference/crates/verbatim-reader-windows.md`).
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 use windows::Win32::System::Variant::VARIANT;
@@ -123,6 +124,10 @@ impl Element {
 pub struct Object {
     accessible: Accessible,
     acquired: Acquired,
+    /// Its identity string, read once when first asked, as NVDA reads it
+    /// once as it builds the object: the `accFocus` chain's key and a
+    /// reached object's event ids both take it from here.
+    identity: OnceCell<Option<Vec<u8>>>,
 }
 
 /// How an MSAA object was acquired, which gives its event ids.
@@ -312,10 +317,12 @@ impl<M: Programs> WinPlatform<M> {
             Reached::Child(child) => Some(Object {
                 accessible: object.accessible.with_child(child),
                 acquired: Acquired::Reached,
+                identity: OnceCell::new(),
             }),
             Reached::Object(accessible) => Some(Object {
                 accessible,
                 acquired: Acquired::Reached,
+                identity: OnceCell::new(),
             }),
         }
     }
@@ -647,6 +654,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
         Ok(Object {
             accessible: made.map_err(|error| failure(MSAA, &error))?,
             acquired: Acquired::ByEvent(ids),
+            identity: OnceCell::new(),
         })
     }
 
@@ -734,6 +742,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
         Ok(parent.map(|accessible| Object {
             accessible,
             acquired: Acquired::Reached,
+            identity: OnceCell::new(),
         }))
     }
 
@@ -765,6 +774,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
                 Acquired::ByEvent(ids) => Acquired::ByEvent(MsaaIds { child, ..ids }),
                 Acquired::Reached => Acquired::Reached,
             },
+            identity: OnceCell::new(),
         }
     }
 }
@@ -800,13 +810,14 @@ impl<M: Programs> Windows for WinPlatform<M> {
 /// takes a failure as none (`nvda/source/NVDAObjects/IAccessible/__init__.py`
 /// 798 to 801).
 fn identity(object: &Object) -> Option<Vec<u8>> {
-    match object.accessible.identity_string() {
+    let read = || match object.accessible.identity_string() {
         Ok(identity) => identity,
         Err(error) => {
             failure(MSAA, &error).log_taken("an MSAA identity read is no identity");
             None
         }
-    }
+    };
+    object.identity.get_or_init(read).clone()
 }
 
 /// Whether a failed UI Automation call's element is gone.

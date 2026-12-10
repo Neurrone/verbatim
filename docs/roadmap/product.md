@@ -195,7 +195,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 
 #### UI Automation objects
 
-- [ ] Class `UIATextInfo`: text read through UI Automation's text pattern. `nvda/source/NVDAObjects/UIA/__init__.py:92`. Core: UI Automation backend. Verbatim has it: test-coverage "Caret keys".
+- [ ] Class `UIATextInfo`: text read through UI Automation's text pattern. `nvda/source/NVDAObjects/UIA/__init__.py:92`. Core: UI Automation backend. Verbatim has it: test-coverage "Caret keys". The rewrite's line a focus with text says (`nvda/source/speech/speech.py:905`) comes with it, and removes the end-to-end Notepad fixture's wait for the rewrite's focus speech alone (`crates/verbatim-e2e/src/scenario_file.rs`, `Opener`) (Claude, 2026-12-10).
 - [ ] Class `UIA`: the UI Automation object: its properties, events and position. `nvda/source/NVDAObjects/UIA/__init__.py:1142`. Core: UI Automation backend. Verbatim has it: test-coverage "Focus announcement".
 - [ ] Class `XamlEditableText`: XAML editable text. `nvda/source/NVDAObjects/UIA/__init__.py:2597`. Core: UI Automation backend. Not in Verbatim yet.
 - [ ] Class `TreeviewItem`: a UI Automation tree item, its level and expanded state. `nvda/source/NVDAObjects/UIA/__init__.py:2601`. Core: UI Automation backend. Verbatim has it: test-coverage "State changes".

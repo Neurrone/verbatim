@@ -362,3 +362,22 @@ fn a_reached_object_is_named_by_its_identitys_address() {
         assert_eq!(platform.object_ids(child).event, Some(address));
     });
 }
+
+/// The `accFocus` chain's key reads a reached object's identity string, and
+/// its event ids then take the address from that read: one identity read
+/// per object, not two.
+#[test]
+fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
+    on_a_platform(|platform| {
+        let desktop = platform.object(desktop_client()).expect("the desktop");
+        let children = platform.object_children(&desktop).expect("its children");
+        let child = children.first().expect("a top-level window");
+        let _ = calls::take();
+        let identity = platform.object_identity(child);
+        assert!(identity.is_some(), "a window object's identity");
+        // Its `QueryInterface` for `IAccIdentity` and `GetIdentityString`.
+        assert_eq!(calls::take().msaa, 2, "the identity read");
+        assert!(platform.object_ids(child).event.is_some());
+        assert_eq!(calls::take().msaa, 0, "its ids, from the read already made");
+    });
+}
