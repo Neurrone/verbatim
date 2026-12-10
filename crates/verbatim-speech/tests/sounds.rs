@@ -127,7 +127,7 @@ struct Tap {
 
 impl AudioTap for Tap {
     fn played(&mut self, samples: &[f32], format: DeviceFormat) {
-        let channels = usize::from(format.channels);
+        let channels = usize::from(format.channels.get());
         self.frames
             .update(|frames| frames.extend(samples.iter().step_by(channels)));
     }

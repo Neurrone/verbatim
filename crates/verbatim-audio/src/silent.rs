@@ -9,6 +9,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::numbers::{count_u64, float_to_u32, u64_to_f64};
+use std::num::{NonZeroU16, NonZeroU32};
+
 use crate::{AudioDevice, AudioError, DeviceEvents, DeviceFormat, Waker};
 
 /// The silent device's rate and layout: the usual shared-mode mix format.
@@ -108,9 +110,9 @@ impl SilentDevice {
         self.queued = 0.0;
         self.state = Silent::Stopped;
         DeviceFormat {
-            sample_rate: SAMPLE_RATE,
-            channels: CHANNELS,
-            buffer_frames: BUFFER_FRAMES,
+            sample_rate: NonZeroU32::MIN.saturating_add(SAMPLE_RATE - 1),
+            channels: NonZeroU16::MIN.saturating_add(CHANNELS - 1),
+            buffer_frames: NonZeroU32::MIN.saturating_add(BUFFER_FRAMES - 1),
         }
     }
 }

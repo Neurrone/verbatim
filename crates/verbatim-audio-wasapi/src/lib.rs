@@ -446,8 +446,10 @@ impl WasapiDevice {
         // SAFETY: `mix` points to the format the call allocated, at least a
         // WAVEFORMATEX, which is packed, so any alignment will do.
         let header = unsafe { mix.read_unaligned() };
-        let sample_rate = header.nSamplesPerSec;
-        let channels = header.nChannels;
+        // Parsed once, where Windows gives it: a format with no rate or no
+        // channels is no device's.
+        let pcm = verbatim_audio::PcmFormat::parse(header.nSamplesPerSec, header.nChannels)?;
+        let (sample_rate, channels) = (pcm.sample_rate.get(), pcm.channels.get());
         let channel_mask = if header.wFormatTag == WAVE_FORMAT_EXTENSIBLE {
             // SAFETY: the tag says the allocation is a WAVEFORMATEXTENSIBLE,
             // also packed.
@@ -510,6 +512,8 @@ impl WasapiDevice {
         // SAFETY: as above.
         let buffer_frames = unsafe { client.GetBufferSize() }
             .map_err(|error| open_error("read the buffer size", &error))?;
+        let buffer_frames = std::num::NonZeroU32::new(buffer_frames)
+            .ok_or_else(|| AudioError::Device("the stream's buffer holds no frames".to_owned()))?;
         // SAFETY: as above.
         let render: IAudioRenderClient = unsafe { client.GetService() }
             .map_err(|error| open_error("get the render client", &error))?;
@@ -531,8 +535,8 @@ impl WasapiDevice {
                 running: false,
             },
             DeviceFormat {
-                sample_rate,
-                channels,
+                sample_rate: pcm.sample_rate,
+                channels: pcm.channels,
                 buffer_frames,
             },
         ))

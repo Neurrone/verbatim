@@ -57,6 +57,7 @@ mod room_waits;
 mod run;
 mod store;
 
+use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
@@ -222,8 +223,8 @@ const GENERATION_MASK: u64 = 0xFFFF;
 /// into one word, so a producer reads them together.
 pub(crate) fn pack_format(generation: u64, format: DeviceFormat) -> u64 {
     ((generation & GENERATION_MASK) << 48)
-        | (u64::from(format.channels) << 32)
-        | u64::from(format.sample_rate)
+        | (u64::from(format.channels.get()) << 32)
+        | u64::from(format.sample_rate.get())
 }
 
 /// The format generation, as records name it: its low bits.
@@ -234,8 +235,8 @@ fn record_generation(generation: u64) -> u64 {
 /// How many frames a source may hold unplayed: the device's queue and
 /// [`AHEAD_MS`] beyond it.
 pub(crate) fn source_capacity(format: DeviceFormat) -> u64 {
-    u64::from(format.buffer_frames).saturating_add(u64::from(
-        format.sample_rate.saturating_mul(AHEAD_MS) / 1_000,
+    u64::from(format.buffer_frames.get()).saturating_add(u64::from(
+        format.sample_rate.get().saturating_mul(AHEAD_MS) / 1_000,
     ))
 }
 
@@ -261,14 +262,20 @@ impl Shared {
     fn format(&self) -> Published {
         let packed = self.format.load(Ordering::Acquire);
         let [r0, r1, r2, r3, c0, c1, ..] = packed.to_le_bytes();
-        let format = DeviceFormat {
-            sample_rate: u32::from_le_bytes([r0, r1, r2, r3]),
-            channels: u16::from_le_bytes([c0, c1]),
-            buffer_frames: self.buffer_frames.load(Ordering::Acquire),
-        };
-        if format.sample_rate == 0 || format.channels == 0 {
+        // The packed word is 0 until the first open publishes a format,
+        // whose rate, channels and buffer are never 0.
+        let (Some(sample_rate), Some(channels), Some(buffer_frames)) = (
+            NonZeroU32::new(u32::from_le_bytes([r0, r1, r2, r3])),
+            NonZeroU16::new(u16::from_le_bytes([c0, c1])),
+            NonZeroU32::new(self.buffer_frames.load(Ordering::Acquire)),
+        ) else {
             return Published::Closed;
-        }
+        };
+        let format = DeviceFormat {
+            sample_rate,
+            channels,
+            buffer_frames,
+        };
         Published::Open {
             generation: packed >> 48,
             format,
@@ -540,11 +547,7 @@ fn audio_loop(
             .collect(),
         out,
         delivery: Arc::clone(delivery),
-        format: DeviceFormat {
-            sample_rate: 0,
-            channels: 0,
-            buffer_frames: 0,
-        },
+        format: None,
         generation: 0,
         queue: Queue {
             device: Device::Stopped { ran_dry: false },
@@ -881,7 +884,7 @@ impl SpeechLane {
         } else {
             // The published format is parsed here, where a lane first meets
             // it.
-            let Some(framing) = Framing::of(device.channels) else {
+            let Some(framing) = Framing::of(device.channels.get()) else {
                 let reason = format!("no device format to write to: {} channels", device.channels);
                 self.fail(utterance, reason);
                 return ControlFlow::Break(());

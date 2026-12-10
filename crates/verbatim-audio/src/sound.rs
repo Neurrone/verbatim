@@ -188,8 +188,8 @@ impl Sound {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if let Some(converted) = cache.as_ref()
-            && converted.sample_rate == device.sample_rate
-            && converted.channels == device.channels
+            && converted.sample_rate == device.sample_rate.get()
+            && converted.channels == device.channels.get()
         {
             return Ok(Arc::clone(&converted.frames));
         }
@@ -199,8 +199,8 @@ impl Sound {
         converter.finish(&mut frames);
         let frames: Arc<[f32]> = frames.into();
         *cache = Some(Converted {
-            sample_rate: device.sample_rate,
-            channels: device.channels,
+            sample_rate: device.sample_rate.get(),
+            channels: device.channels.get(),
             frames: Arc::clone(&frames),
         });
         Ok(frames)
@@ -341,9 +341,9 @@ mod tests {
         )
         .expect("sound");
         let device = DeviceFormat {
-            sample_rate: 1_000,
-            channels: 2,
-            buffer_frames: 10,
+            sample_rate: std::num::NonZeroU32::new(1_000).unwrap(),
+            channels: std::num::NonZeroU16::new(2).unwrap(),
+            buffer_frames: std::num::NonZeroU32::new(10).unwrap(),
         };
         let first = sound.frames_for(device).expect("converts");
         assert_eq!(&*first, &[0.5; 8]);

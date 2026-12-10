@@ -59,10 +59,10 @@ impl Converter {
     /// Returns [`AudioError::Stream`] when the resampler cannot be built
     /// for the ratio.
     pub(crate) fn new(source: PcmFormat, device: DeviceFormat) -> Result<Self, AudioError> {
-        let resampling = if source.sample_rate.get() == device.sample_rate {
+        let resampling = if source.sample_rate.get() == device.sample_rate.get() {
             None
         } else {
-            let ratio = f64::from(device.sample_rate) / f64::from(source.sample_rate.get());
+            let ratio = f64::from(device.sample_rate.get()) / f64::from(source.sample_rate.get());
             let parameters =
                 SincInterpolationParameters::new(SINC_LEN, WindowFunction::BlackmanHarris2);
             let resampler = Async::<f32>::new_sinc(
@@ -116,7 +116,12 @@ impl Converter {
         match &mut self.resampling {
             None => {
                 let converted: Vec<f32> = input.collect();
-                map_channels(&converted, self.source.channels, self.device.channels, out);
+                map_channels(
+                    &converted,
+                    self.source.channels,
+                    self.device.channels.get(),
+                    out,
+                );
             }
             Some(resampling) => {
                 resampling.pending.extend(input);
@@ -126,7 +131,7 @@ impl Converter {
                     let frames = resampling.process(channels, CHUNK_FRAMES);
                     resampling.pending.drain(..chunk);
                     let source = self.source.channels;
-                    resampling.emit(frames, source, None, self.device.channels, out);
+                    resampling.emit(frames, source, None, self.device.channels.get(), out);
                 }
             }
         }
@@ -161,7 +166,13 @@ impl Converter {
                 break;
             }
             let source = self.source.channels;
-            resampling.emit(frames, source, Some(expected), self.device.channels, out);
+            resampling.emit(
+                frames,
+                source,
+                Some(expected),
+                self.device.channels.get(),
+                out,
+            );
         }
         resampling.resampler.reset();
         resampling.pending.clear();
@@ -283,9 +294,9 @@ mod tests {
 
     fn device(sample_rate: u32, channels: u16) -> DeviceFormat {
         DeviceFormat {
-            sample_rate,
-            channels,
-            buffer_frames: 1_920,
+            sample_rate: std::num::NonZeroU32::new(sample_rate).unwrap(),
+            channels: NonZeroU16::new(channels).unwrap(),
+            buffer_frames: std::num::NonZeroU32::new(1_920).unwrap(),
         }
     }
 

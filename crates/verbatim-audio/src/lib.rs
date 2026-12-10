@@ -104,11 +104,22 @@ impl PcmFormat {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceFormat {
     /// Frames per second.
-    pub sample_rate: u32,
+    pub sample_rate: NonZeroU32,
     /// Interleaved channel count.
-    pub channels: u16,
+    pub channels: NonZeroU16,
     /// Frames the device can hold queued at once.
-    pub buffer_frames: u32,
+    pub buffer_frames: NonZeroU32,
+}
+
+impl DeviceFormat {
+    /// Its sample rate and channels as a PCM format.
+    #[must_use]
+    pub const fn pcm(self) -> PcmFormat {
+        PcmFormat {
+            sample_rate: self.sample_rate,
+            channels: self.channels,
+        }
+    }
 }
 
 /// Error from audio output.

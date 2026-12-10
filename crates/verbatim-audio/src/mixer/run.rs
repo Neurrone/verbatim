@@ -143,7 +143,8 @@ pub(crate) struct AudioLoop {
     pub(crate) out: Producer<Outbound>,
     /// The delivery thread's event.
     pub(crate) delivery: Arc<dyn Signal>,
-    pub(crate) format: DeviceFormat,
+    /// The device's format, `None` until it first opens.
+    pub(crate) format: Option<DeviceFormat>,
     /// The format generation, as records name it.
     pub(crate) generation: u64,
     pub(crate) queue: Queue,
@@ -239,17 +240,17 @@ impl AudioLoop {
 
     /// Gives the tap the frames that have played since it was last fed.
     fn feed_tap(&mut self) {
-        let Some(tap) = self.tap.as_mut() else {
+        let (Some(tap), Some(format)) = (self.tap.as_mut(), self.format) else {
             return;
         };
         let queue = &mut self.queue;
         if queue.played > self.tapped {
             let count = usize::try_from(queue.played.saturating_sub(self.tapped))
                 .unwrap_or(usize::MAX)
-                .saturating_mul(usize::from(self.format.channels));
+                .saturating_mul(usize::from(format.channels.get()));
             let count = count.min(queue.tap_pending.len());
             if let Some(played) = queue.tap_pending.make_contiguous().get(..count) {
-                tap.played(played, self.format);
+                tap.played(played, format);
             }
             queue.tap_pending.drain(..count);
             self.tapped = queue.played;
@@ -405,10 +406,11 @@ impl AudioLoop {
         {
             return;
         }
-        let Some(reading) = device.clock_position() else {
+        // A running device has opened, so has a format.
+        let (Some(reading), Some(format)) = (device.clock_position(), self.format) else {
             return;
         };
-        let rate = f64::from(self.format.sample_rate.max(1));
+        let rate = f64::from(format.sample_rate.get());
         let clock = self.clock_base.saturating_add(reading.frames);
         for (index, run) in self.sources.iter_mut().enumerate() {
             self.sent |=
@@ -422,7 +424,11 @@ impl AudioLoop {
     /// least half its room free: a level, so a producer that waits after
     /// this still finds it set.
     fn publish_room(&mut self) {
-        let capacity = source_capacity(self.format);
+        // No source lets go of frames before the device first opens.
+        let Some(format) = self.format else {
+            return;
+        };
+        let capacity = source_capacity(format);
         for SourceRun { store, control, .. } in &mut self.sources {
             let Some(released) = store.take_release() else {
                 continue;
@@ -447,7 +453,11 @@ impl AudioLoop {
     /// complete (zero then
     /// means wait; each record wakes the audio thread).
     fn frames_to_mix(&self, queued: u64) -> u64 {
-        let room = u64::from(self.format.buffer_frames).saturating_sub(queued);
+        // Nothing is mixed for a device not yet opened.
+        let Some(format) = self.format else {
+            return 0;
+        };
+        let room = u64::from(format.buffer_frames.get()).saturating_sub(queued);
         let written = self.queue.written;
         let available = self
             .sources
@@ -456,7 +466,7 @@ impl AudioLoop {
             .max()
             .unwrap_or(0);
         let frames = room.min(available);
-        let start_frames = u64::from(self.format.sample_rate.saturating_mul(START_MS) / 1_000);
+        let start_frames = u64::from(format.sample_rate.get().saturating_mul(START_MS) / 1_000);
         let still_writing = self
             .sources
             .iter()
@@ -488,7 +498,11 @@ impl AudioLoop {
 
     /// Sums the next `frames` frames of every source into the mix.
     fn mix_sources(&mut self, frames: u64) {
-        let channels = usize::from(self.format.channels);
+        // Frames are mixed only for an opened device (`frames_to_mix`).
+        let Some(format) = self.format else {
+            return;
+        };
+        let channels = usize::from(format.channels.get());
         let samples = usize::try_from(frames)
             .unwrap_or(usize::MAX)
             .saturating_mul(channels);

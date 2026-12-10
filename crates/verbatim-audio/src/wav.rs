@@ -179,7 +179,7 @@ impl Writer {
         played_at: Instant,
     ) -> io::Result<()> {
         let format = *self.format.get_or_insert(format);
-        let channels = NonZeroU64::new(u64::from(format.channels)).unwrap_or(NonZeroU64::MIN);
+        let channels = NonZeroU64::from(format.channels);
         let block = count_u64(samples.len()) / channels;
         // Where this block belongs: it had just finished playing when the
         // tap received it.
@@ -189,9 +189,9 @@ impl Writer {
                 .as_millis(),
         )
         .unwrap_or(u64::MAX);
-        let ends_at = now.saturating_mul(u64::from(format.sample_rate)) / 1_000;
+        let ends_at = now.saturating_mul(u64::from(format.sample_rate.get())) / 1_000;
         let starts_at = ends_at.saturating_sub(block);
-        let slack = SLACK_MS.saturating_mul(u64::from(format.sample_rate)) / 1_000;
+        let slack = SLACK_MS.saturating_mul(u64::from(format.sample_rate.get())) / 1_000;
         let mut bytes = Vec::with_capacity(samples.len().saturating_mul(2));
         if starts_at > self.frames.saturating_add(slack) {
             let silence = starts_at
@@ -214,7 +214,7 @@ impl Writer {
     fn write_header(&mut self, format: DeviceFormat) -> io::Result<()> {
         let data_bytes =
             u32::try_from(self.file.seek(SeekFrom::End(0))?.saturating_sub(44)).unwrap_or(u32::MAX);
-        let channels = format.channels.max(1);
+        let channels = format.channels.get();
         let block_align = channels.saturating_mul(2);
         let mut header = Vec::with_capacity(44);
         header.extend_from_slice(b"RIFF");
@@ -223,10 +223,11 @@ impl Writer {
         header.extend_from_slice(&16u32.to_le_bytes());
         header.extend_from_slice(&1u16.to_le_bytes());
         header.extend_from_slice(&channels.to_le_bytes());
-        header.extend_from_slice(&format.sample_rate.to_le_bytes());
+        header.extend_from_slice(&format.sample_rate.get().to_le_bytes());
         header.extend_from_slice(
             &format
                 .sample_rate
+                .get()
                 .saturating_mul(u32::from(block_align))
                 .to_le_bytes(),
         );
@@ -247,9 +248,9 @@ impl AudioTap for WavRecorder {
         let Some(start) = self.start.take() else {
             return;
         };
-        let second = usize::try_from(format.sample_rate)
+        let second = usize::try_from(format.sample_rate.get())
             .unwrap_or(usize::MAX)
-            .saturating_mul(usize::from(format.channels.max(1)));
+            .saturating_mul(usize::from(format.channels.get()));
         let (sample_tap, samples) = RingBuffer::new(second);
         let (block_tap, blocks) = RingBuffer::new(BLOCKS);
         if start
@@ -325,9 +326,9 @@ mod tests {
         let dir = verbatim_test_temp::TempFolder::new("audio-wav-silence-where-nothing-played");
         let path = dir.join("audio.wav");
         let format = DeviceFormat {
-            sample_rate: 1_000,
-            channels: 1,
-            buffer_frames: 10,
+            sample_rate: std::num::NonZeroU32::new(1_000).unwrap(),
+            channels: std::num::NonZeroU16::new(1).unwrap(),
+            buffer_frames: std::num::NonZeroU32::new(10).unwrap(),
         };
         let unix_ms = || {
             SystemTime::now()

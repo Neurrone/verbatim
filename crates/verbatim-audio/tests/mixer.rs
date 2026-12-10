@@ -86,9 +86,9 @@ static ALLOCATOR: Counting = Counting;
 /// that make positions easy to follow. A source may then run 50 frames
 /// ahead of playback (the queue plus the mixer's 40 ms).
 const FORMAT: DeviceFormat = DeviceFormat {
-    sample_rate: 1_000,
-    channels: 1,
-    buffer_frames: 10,
+    sample_rate: std::num::NonZeroU32::new(1_000).unwrap(),
+    channels: std::num::NonZeroU16::new(1).unwrap(),
+    buffer_frames: std::num::NonZeroU32::new(10).unwrap(),
 };
 
 const PCM: PcmFormat = PcmFormat::mono(std::num::NonZeroU32::new(1_000).unwrap());
@@ -1153,7 +1153,7 @@ fn a_device_that_comes_back_in_another_format_fails_the_unheard_utterance() {
     assert_eq!(harness.next(), started(1, trace));
 
     *harness.device.reopened_format.lock().unwrap() = Some(DeviceFormat {
-        sample_rate: 2_000,
+        sample_rate: std::num::NonZeroU32::new(2_000).unwrap(),
         ..FORMAT
     });
     harness.device.reopen.store(true, Ordering::SeqCst);
@@ -1182,7 +1182,7 @@ fn an_utterance_whose_frames_were_converted_for_a_format_the_device_left_fails()
     assert!(harness.write(1, 10).is_continue());
     harness.lane.finish(utterance(1));
     *harness.device.reopened_format.lock().unwrap() = Some(DeviceFormat {
-        sample_rate: 2_000,
+        sample_rate: std::num::NonZeroU32::new(2_000).unwrap(),
         ..FORMAT
     });
     harness.device.reopen.store(true, Ordering::SeqCst);
@@ -1210,9 +1210,9 @@ fn a_device_that_fails_to_open_is_replaced_by_silence_until_a_notice_and_then_op
     assert_eq!(
         opened(harness.mixer.format()),
         DeviceFormat {
-            sample_rate: 48_000,
-            channels: 2,
-            buffer_frames: 1_920,
+            sample_rate: std::num::NonZeroU32::new(48_000).unwrap(),
+            channels: std::num::NonZeroU16::new(2).unwrap(),
+            buffer_frames: std::num::NonZeroU32::new(1_920).unwrap(),
         }
     );
     // A whole idle pass first, so the waits below begin with an idle one.
@@ -1272,17 +1272,17 @@ fn a_device_that_fails_to_open_is_replaced_by_silence_until_a_notice_and_then_op
 fn a_device_refused_for_its_format_is_opened_again_when_its_properties_change() {
     let device = ManualDevice::default();
     *device.reopened_format.lock().unwrap() = Some(DeviceFormat {
-        sample_rate: 768_000,
-        channels: 32,
-        buffer_frames: 76_800,
+        sample_rate: std::num::NonZeroU32::new(768_000).unwrap(),
+        channels: std::num::NonZeroU16::new(32).unwrap(),
+        buffer_frames: std::num::NonZeroU32::new(76_800).unwrap(),
     });
     let mut harness = harness_on(device, None);
     assert_eq!(
         opened(harness.mixer.format()),
         DeviceFormat {
-            sample_rate: 48_000,
-            channels: 2,
-            buffer_frames: 1_920,
+            sample_rate: std::num::NonZeroU32::new(48_000).unwrap(),
+            channels: std::num::NonZeroU16::new(2).unwrap(),
+            buffer_frames: std::num::NonZeroU32::new(1_920).unwrap(),
         },
         "silence plays in the refused device's place"
     );
@@ -1569,7 +1569,7 @@ fn a_sound_played_to_its_end_for_an_older_format_ends_at_once_with_nothing_writt
     let mut harness = harness();
     harness.device.settle();
     *harness.device.reopened_format.lock().unwrap() = Some(DeviceFormat {
-        sample_rate: 2_000,
+        sample_rate: std::num::NonZeroU32::new(2_000).unwrap(),
         ..FORMAT
     });
     // The device asks to be reopened, and the mixer, idle with no time

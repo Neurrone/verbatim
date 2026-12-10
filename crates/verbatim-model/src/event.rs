@@ -17,6 +17,10 @@ use crate::{KeySeq, NodeId, TraceId};
 
 /// A Windows process identifier, used to name the application an outpost
 /// watches and to key supervisor state.
+// TODO(old crates): non-zero, with `Pid::known` as the one parse, once today's
+// Core and reader crates are deleted (`docs/roadmap/skeleton.md`, "Today's
+// Core and reader crates deleted from main"), since their sites take 0 for
+// none (Claude, 2026-12-10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Pid(pub u32);
 
@@ -40,6 +44,10 @@ impl std::fmt::Display for Pid {
 /// Window handles are the one identity that means the same thing in every
 /// process, so they are how windows are compared across outposts (node ids
 /// are per outpost).
+// TODO(old crates): non-zero, with `WindowHandle::new(isize)` as the one parse, once today's
+// Core and reader crates are deleted (`docs/roadmap/skeleton.md`, "Today's
+// Core and reader crates deleted from main"), since their sites take 0 for
+// none (Claude, 2026-12-10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct WindowHandle(pub u64);
 

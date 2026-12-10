@@ -17,13 +17,15 @@ use verbatim_model::{TraceId, UtteranceId};
 use super::run::Pass;
 use super::{MixerBuilder, OUTBOUND, audio_loop, recover, source_capacity};
 use crate::fallback::Fallback;
-use crate::{AudioDevice, AudioError, DeviceEvents, DeviceFormat, PcmFormat, SilentWake};
+use std::num::{NonZeroU16, NonZeroU32};
+
+use crate::{AudioDevice, AudioError, DeviceEvents, DeviceFormat, SilentWake};
 
 /// The largest format the mixer accepts, with a 40 ms queue.
 const WORST: DeviceFormat = DeviceFormat {
-    sample_rate: 192_000,
-    channels: 8,
-    buffer_frames: 7_680,
+    sample_rate: NonZeroU32::new(192_000).unwrap(),
+    channels: NonZeroU16::new(8).unwrap(),
+    buffer_frames: NonZeroU32::new(7_680).unwrap(),
 };
 
 /// What a pass must fit: one device period of 10 ms, the period the
@@ -83,9 +85,9 @@ fn the_audio_pass_fits_a_device_period_at_its_worst() {
     let mut device = Fallback::new(Box::new(Drained));
     recover::open(&mut audio, &mut device, &tap_signal);
 
-    let pcm = PcmFormat::parse(WORST.sample_rate, WORST.channels).unwrap();
+    let pcm = WORST.pcm();
     let capacity = source_capacity(WORST);
-    let channels = usize::from(WORST.channels);
+    let channels = usize::from(WORST.channels.get());
     let full = vec![1_000_i16; usize::try_from(capacity).unwrap() * channels];
     let mut times = Vec::with_capacity(usize::try_from(PASSES).unwrap());
     for id in 0..=PASSES {
@@ -113,7 +115,7 @@ fn the_audio_pass_fits_a_device_period_at_its_worst() {
     // Every pass mixed and wrote a whole device queue.
     assert_eq!(
         audio.queue.written,
-        (PASSES + 1) * u64::from(WORST.buffer_frames)
+        (PASSES + 1) * u64::from(WORST.buffer_frames.get())
     );
 
     times.sort_unstable();

@@ -20,12 +20,12 @@ use crate::{AudioDevice, AudioError, DeviceFormat, Signal};
 /// device period's margin, fits the samples each source reserves. A
 /// format that does not is played as silence until the device reopens.
 fn fits(format: DeviceFormat) -> bool {
-    let margin = u64::from(format.sample_rate)
+    let margin = u64::from(format.sample_rate.get())
         .saturating_mul(u64::try_from(MARGIN_MS).unwrap_or(u64::MAX))
         / 1_000;
     source_capacity(format)
         .saturating_add(margin)
-        .saturating_mul(u64::from(format.channels))
+        .saturating_mul(u64::from(format.channels.get()))
         <= u64::try_from(SAMPLES).unwrap_or(u64::MAX)
 }
 
@@ -34,9 +34,9 @@ fn fits(format: DeviceFormat) -> bool {
 /// the tap is told, and the format is published.
 pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Arc<dyn Signal>) {
     let format = device.open_or_silence(fits);
-    let samples = usize::try_from(format.buffer_frames)
+    let samples = usize::try_from(format.buffer_frames.get())
         .unwrap_or(usize::MAX)
-        .saturating_mul(usize::from(format.channels));
+        .saturating_mul(usize::from(format.channels.get()));
     audio.mix.clear();
     audio.mix.reserve(samples);
     audio.queue.tap_pending.clear();
@@ -44,7 +44,10 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
     if let Some(tap) = audio.tap.as_mut() {
         tap.opened(format, tap_signal);
     }
-    if (format.sample_rate, format.channels) != (audio.format.sample_rate, audio.format.channels) {
+    let same = audio.format.is_some_and(|was| {
+        (format.sample_rate, format.channels) == (was.sample_rate, was.channels)
+    });
+    if !same {
         if let Published::Open { .. } = audio.shared.format() {
             // A device that comes back in a different format cannot play
             // the frames already converted for the old one, so every
@@ -57,10 +60,10 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
         // Modular: records name only the generation's low bits.
         audio.generation = record_generation(audio.generation.wrapping_add(1));
         for run in &mut audio.sources {
-            run.store.set_channels(usize::from(format.channels));
+            run.store.set_channels(usize::from(format.channels.get()));
         }
     }
-    audio.format = format;
+    audio.format = Some(format);
     audio
         .shared
         .format
@@ -68,7 +71,7 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
     audio
         .shared
         .buffer_frames
-        .store(format.buffer_frames, Ordering::Release);
+        .store(format.buffer_frames.get(), Ordering::Release);
 }
 
 /// Recovers from a device error, or a request to reopen when `error` is

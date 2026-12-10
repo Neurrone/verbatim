@@ -96,9 +96,7 @@ fn station() -> Station {
     };
     match result {
         Err(error) => Station::Unread(error),
-        Ok(()) if flags.dwFlags & u32::try_from(WSF_VISIBLE).unwrap_or(0) != 0 => {
-            Station::Interactive
-        }
+        Ok(()) if flags.dwFlags & WSF_VISIBLE.cast_unsigned() != 0 => Station::Interactive,
         Ok(()) => Station::NotInteractive,
     }
 }
