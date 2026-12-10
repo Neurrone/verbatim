@@ -1008,7 +1008,7 @@ account names no log left unfinalized, no failed seal and, at `video`, a
 join of at least one sound file; `recording.jsonl` loads; and at `video`,
 `video.jsonl` started and closed, and the frames it counts reach the end
 of the scenario's body, read on the performance counter and placed on the
-run's clock by the recording's header. `docs/design/recording.md` (sections 7.3 and 7.5) gives the
+run's clock by the recording's header, or the guardian's last line where the body ends with Verbatim's own exit, since the video stops only after the guardian ends. `docs/design/recording.md` (sections 7.3 and 7.5) gives the
 recording process's own rules.
 
 **How a run on the old app is recorded** (`crates/verbatim-e2e/src/recording.rs`).

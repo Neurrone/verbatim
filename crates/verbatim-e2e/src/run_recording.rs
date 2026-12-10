@@ -199,7 +199,10 @@ impl RunFolder {
         }
         let header = match fs::read(to.join("recording.jsonl")) {
             Ok(bytes) => match load_sealed(&bytes) {
-                Ok(folder) => folder.logs.first().map(|log| log.header.clone()),
+                Ok(folder) => folder
+                    .logs
+                    .first()
+                    .map(|log| (log.header.clone(), guardian_last(&folder.logs))),
                 Err(error) => {
                     problems.push(format!("recording.jsonl does not load: {error}"));
                     None
@@ -227,7 +230,7 @@ impl RunFolder {
     /// here.
     fn check_video(
         to: &Path,
-        header: Option<&verbatim_recording::line::Header>,
+        header: Option<&(verbatim_recording::line::Header, Option<u64>)>,
         body_end: Option<i64>,
     ) -> Result<(), String> {
         use verbatim_recording::video::VideoLine;
@@ -251,9 +254,13 @@ impl RunFolder {
                 VideoLine::VideoStart { .. } | VideoLine::VideoLate { .. } => None,
             })
             .ok_or("video.jsonl has no end line")?;
-        if let (Some(header), Some(body_end)) = (header, body_end) {
+        if let (Some((header, guardian_last)), Some(body_end)) = (header, body_end) {
             let body_end = shared_clock(body_end, header.frequency, header.offset)
                 .ok_or_else(|| format!("the body's end, {body_end}, is no counter reading"))?;
+            // A body that ends with Verbatim's own exit ends after the
+            // guardian's last line, and the video stops only after the
+            // guardian's end, so it is held to that line instead.
+            let body_end = guardian_last.map_or(body_end, |last| body_end.min(last));
             let rate = std::num::NonZeroU64::new(u64::from(*rate))
                 .ok_or("video.jsonl gives a rate of 0")?;
             let end = start.saturating_add(frames.saturating_mul(1_000_000) / rate);
@@ -266,6 +273,21 @@ impl RunFolder {
         }
         Ok(())
     }
+}
+
+/// The time of the guardian's last line of its own, before finalizing's.
+fn guardian_last(logs: &[verbatim_recording::load::Log]) -> Option<u64> {
+    use verbatim_recording::ids::LogId;
+    use verbatim_recording::line::Origin;
+    let guardian = logs.iter().find(|log| log.id == LogId::Guardian)?;
+    guardian
+        .lines
+        .iter()
+        .rev()
+        .find_map(|numbered| match numbered.line.th {
+            Origin::Thread(_) => Some(numbered.line.t),
+            Origin::Finalizer => None,
+        })
 }
 
 /// A performance counter reading on the run's clock, in microseconds; none
