@@ -1,0 +1,23 @@
+# NVDA's speech for dialog_in_notepad.
+
+step 1: press control+o
+say Open dialog File name:
+say File name: combo box collapsed
+say edit Alt+ n blank
+
+step 2: hold tab 4
+cut Files of type: combo box Text documents (*.txt) collapsed Alt+ t
+cut Encoding: combo box Auto-Detect collapsed
+cut Open button Alt+ o
+say Cancel button
+
+step 3: press alt+n
+say File name: combo box collapsed
+say edit Alt+ n blank
+
+step 4: press leftarrow
+say blank
+
+step 5: press escape
+say verbatim-e2e-dialog_in_notepad-{run}.txt - Notepad
+say Text editor document alpha beta

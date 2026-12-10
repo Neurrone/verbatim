@@ -1,5 +1,6 @@
 # Notepad's Open dialog: the focus held through its controls, a caret key in
-# its file name, and its closing.
+# its file name, and its closing. The held Tab stops at Cancel: past it, which of
+# the address bar's controls report focus varies from run to run, in NVDA too.
 parity docs/parity/focus-announcement.md#text-on-focus
 parity docs/parity/focus-context.md#a-dialogs-text
 reader rewrite
@@ -9,7 +10,7 @@ fixture notepad text="alpha beta"
 body
 press control+o
   until focus File name:
-hold tab 8
+hold tab 4
   until handled
 press alt+n
   until focus File name:
