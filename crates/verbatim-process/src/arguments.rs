@@ -39,6 +39,15 @@ const GENERATION_ARG: &str = "--generation";
 /// processes Verbatim ignores ([`crate::held::IgnoredProcesses`]).
 pub const IGNORE_PIDS_ARG: &str = "--ignore-pids";
 
+/// The pids `value` lists, `None` for a list that names something other
+/// than a process, which is written to standard error, the one place a
+/// process whose command line does not parse reports to, before its usage.
+fn ignored(value: &str) -> Option<Vec<Pid>> {
+    crate::held::parse_pids(value)
+        .map_err(|bad| crate::report_error!("{IGNORE_PIDS_ARG}: {bad}"))
+        .ok()
+}
+
 /// The values of the two pipe ends a child inherits, passed on its command
 /// line as decimal: the one it reads commands from, then the one it writes
 /// messages to.
@@ -182,7 +191,7 @@ impl ListenerArguments {
                 "--pipe-in" => pipe_in = value.parse().ok(),
                 "--pipe-out" => pipe_out = value.parse().ok(),
                 GENERATION_ARG => generation = value.parse().ok(),
-                IGNORE_PIDS_ARG => arguments.ignored = crate::held::parse_pids(value).ok()?,
+                IGNORE_PIDS_ARG => arguments.ignored = ignored(value)?,
                 "--target-pid" | "--spare" | "--classic-uia" | "--attach" => return None,
                 _ => {}
             }
@@ -247,7 +256,7 @@ pub mod rewrite {
             let mut line = Self::default();
             let pipes = parse(args, |argument, value| match argument {
                 IGNORE_PIDS_ARG => {
-                    line.ignored = crate::held::parse_pids(value?).ok()?;
+                    line.ignored = super::ignored(value?)?;
                     Some(true)
                 }
                 _ => None,

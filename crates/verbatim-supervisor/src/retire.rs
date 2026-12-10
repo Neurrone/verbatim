@@ -99,8 +99,16 @@ pub(super) fn retire<M: ToChild>(
                 tracing::info!(label, %process_id, why, elapsed_ms, "shut down cleanly");
                 return Ending::Clean;
             }
-            ExitRead::Exited(_) | ExitRead::Unread(_) | ExitRead::Running => {
+            ExitRead::Exited(_) => {
                 tracing::warn!(label, %process_id, why, elapsed_ms, ?exit, "exited with an error while shutting down");
+            }
+            ExitRead::Unread(_) => {
+                tracing::warn!(label, %process_id, why, elapsed_ms, ?exit, "ended while shutting down, its exit code unread");
+            }
+            // The wait on this handle said it exited, and the read of its
+            // exit waits on the same handle, so it never reads as running.
+            ExitRead::Running => {
+                tracing::error!(target: verbatim_model::DEFECT_TARGET, label, %process_id, why, elapsed_ms, "a process the wait saw exit reads as running");
             }
         }
         return Ending::Exited;

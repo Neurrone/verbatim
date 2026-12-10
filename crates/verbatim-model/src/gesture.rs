@@ -166,6 +166,21 @@ impl std::error::Error for GestureParseError {}
 mod tests {
     use super::*;
 
+    /// A chord made from its parts is the gesture its identifier names,
+    /// whatever the parts' order or the identifier's case.
+    #[test]
+    fn a_chord_from_its_parts_is_the_gesture_its_identifier_names() {
+        let [verbatim, shift, v] = ["verbatim", "shift", "v"].map(KeyPart::new);
+        let parsed = GestureId::parse("kb:Shift+V+Verbatim").expect("parses");
+        assert_eq!(GestureId::keyboard([verbatim, shift, v]), parsed);
+        assert_eq!(GestureId::keyboard([v, verbatim, shift]), parsed);
+        assert_eq!(
+            GestureId::keyboard([v]),
+            GestureId::parse("kb:v").expect("parses")
+        );
+        assert_ne!(GestureId::keyboard([v, shift]), parsed);
+    }
+
     #[test]
     fn normalization_is_case_and_order_insensitive() {
         let one = GestureId::parse("kb:Verbatim+V").expect("parses");

@@ -286,7 +286,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_list_of_pids_parses_and_skips_what_is_not_one() {
+    fn a_list_of_pids_parses_and_refuses_one_that_names_no_process() {
         assert_eq!(parse_pids(" 12, 345 "), Ok(vec![Pid(12), Pid(345)]));
         assert_eq!(parse_pids(""), Ok(Vec::new()));
         assert_eq!(parse_pids("12,x"), Err(BadPids("x".to_owned())));
