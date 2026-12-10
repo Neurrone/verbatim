@@ -581,9 +581,11 @@ struct Logs<'a> {
 /// fragments fails this.
 ///
 /// That the recording covers the scenario is checked on the wall clock:
-/// `video_start`, the time ffmpeg logged for the first frame, plus the
-/// last frame's time must be at or after `body_end`, when the scenario's
-/// body ended, both in seconds since the Unix epoch.
+/// `video_start`, the time ffmpeg logged for the first frame, plus the end
+/// of the last frame, its time plus one frame as above, must be at or after
+/// `body_end`, when the scenario's body ended, both in seconds since the
+/// Unix epoch. A body that ends with the reader's exit has little teardown,
+/// so the capture can stop within the frame that was showing as it ended.
 fn verify(logs: &Logs, video_start: f64, body_end: f64, framerate: u32) -> Result<(), String> {
     let mux_problems: Vec<&str> = logs
         .mux
@@ -629,7 +631,7 @@ fn verify(logs: &Logs, video_start: f64, body_end: f64, framerate: u32) -> Resul
             "ends with a frame at {last:.3} s, but ffmpeg's last encoded frame ended at {encoded_last:.2} s"
         ));
     }
-    let end = video_start + last;
+    let end = video_start + last + frame;
     if end < body_end {
         return Err(format!(
             "ends {:.3} s before the scenario's body did",
@@ -811,6 +813,8 @@ mod tests {
             "[info] Output #0, mp4, to 'recording.mp4':\n[info] [out#0/mp4 @ 0] video:1954KiB\n";
         // The last frame, at 4.133 s, is after the body ended at 4.1 s.
         assert_eq!(verify_frames(VIDEO_LOG, mux_log, "", START + 4.1), Ok(()));
+        // The body ended at 4.15 s, as the last frame showed, until 4.2 s.
+        assert_eq!(verify_frames(VIDEO_LOG, mux_log, "", START + 4.15), Ok(()));
     }
 
     #[test]
@@ -839,7 +843,7 @@ mod tests {
     fn fails_a_recording_that_ends_before_the_body() {
         assert_eq!(
             verify_frames(VIDEO_LOG, "", "", START + 4.25),
-            Err("ends 0.117 s before the scenario's body did".to_owned())
+            Err("ends 0.050 s before the scenario's body did".to_owned())
         );
     }
 

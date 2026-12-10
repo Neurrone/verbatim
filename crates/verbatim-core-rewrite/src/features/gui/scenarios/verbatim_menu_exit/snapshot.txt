@@ -1,0 +1,13 @@
+# Verbatim's expected speech for verbatim_menu_exit.
+
+step 1: start-reader
+sound start
+
+step 2: press verbatim+v
+nothing
+
+step 3: press downarrow
+nothing
+
+step 4: press enter
+sound exit

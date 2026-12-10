@@ -1117,7 +1117,7 @@ Live focus is built before the recording's writers (section 2), so nothing here 
   press verbatim+v
     until handled
   press downarrow
-    until focus Exit
+    until handled
   press enter
     until exit
   check exit-code 0
