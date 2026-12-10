@@ -25,7 +25,7 @@ use super::tickets::{Due, Timed, after};
 /// The number the harness puts on a key it injects, which the keyboard
 /// hook reads back once Core has the key: they start at 1 and only grow
 /// within a run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub struct HarnessNumber(u64);
 
 impl HarnessNumber {

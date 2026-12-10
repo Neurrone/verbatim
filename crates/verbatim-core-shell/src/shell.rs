@@ -26,6 +26,7 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
+use verbatim_recording::recorder::Stamped;
 
 use verbatim_model::peer::end::CoreEnd;
 use verbatim_process::guardian::page::{
@@ -103,10 +104,14 @@ impl FromChild {
     }
 }
 
-/// What other threads send Core's thread.
-#[derive(Debug)]
+/// What other threads send Core's thread. Each but `Arrived` crosses
+/// stamped by the `send` line its sender writes, which Core's `take` names
+/// (`docs/design/recording.md`, section 3.3); a message the I/O thread read
+/// is stamped by its `receive` line instead.
+#[derive(Debug, serde::Serialize)]
 pub enum Item {
     /// What the I/O thread read from a child, decoded as its pair's.
+    #[serde(skip)]
     Arrived(Arrived<FromChild>),
     /// A launch's child started, with its resources.
     Launched(LaunchTicket, Resources),
@@ -140,7 +145,7 @@ pub enum Item {
 }
 
 /// Which of the guardian's stop events was set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stop {
     /// `stop_quit`: Verbatim quits.
     Quit,
@@ -150,15 +155,17 @@ pub enum Stop {
 
 /// A closing child's exit, as its exit wait posts it: only the close that
 /// starts the wait makes one, so no other path tells an exit.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct Exit(PeerGeneration);
 
 /// What arrives in Core's inbox: an item to take, or the end of the shell
 /// I/O thread.
 #[derive(Debug)]
 pub enum ToCore {
-    /// An item Core's thread takes in turn.
-    Item(Item),
+    /// An item Core's thread takes in turn, stamped.
+    Item(Stamped<Item>),
+    /// What the I/O thread read, stamped by its `receive` line.
+    Arrived(Arrived<FromChild>),
     /// The shell I/O thread's wait failed, and nothing reads the children's
     /// pipes: Core's wait fails with it, so that both failed waits end the
     /// process on one path (`docs/design/guardian.md`).
@@ -169,14 +176,29 @@ pub enum ToCore {
 }
 
 impl From<Item> for ToCore {
+    /// The item, written in a `send` line on the sending thread and
+    /// stamped by it.
     fn from(item: Item) -> Self {
-        Self::Item(item)
+        match item {
+            Item::Arrived(arrived) => Self::Arrived(arrived),
+            item @ (Item::Launched(..)
+            | Item::LaunchFailed(_)
+            | Item::Exited(_)
+            | Item::Strayed(_)
+            | Item::Spoke(_)
+            | Item::Hooked
+            | Item::Control(_)
+            | Item::Stop(_)
+            | Item::ReleaseHeldKeys(_)
+            | Item::Quit
+            | Item::ErrorLogged) => Self::Item(verbatim_recording::recorder::get().send(item)),
+        }
     }
 }
 
 impl From<Arrived<FromChild>> for ToCore {
     fn from(arrived: Arrived<FromChild>) -> Self {
-        Self::Item(Item::Arrived(arrived))
+        Self::Arrived(arrived)
     }
 }
 
@@ -274,17 +296,31 @@ fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
     }
 }
 
+/// What Core's reducer starts from: the `[reader]` settings, Core's own
+/// process and the recording's announcement. It is a hand-off like any
+/// other, written in a `send` line by the thread that builds Core's start
+/// and named by Core's thread's `take` before the reducer's first step
+/// (`docs/design/recording.md`, section 3.5).
+#[derive(Debug, serde::Serialize)]
+struct Reducing {
+    /// The `[reader]` settings.
+    settings: ReaderSettings,
+    /// Core's own process, whose outpost the reducer opens.
+    own: ProcessRun,
+    /// The words the recording's level is announced with, owed to the
+    /// first focus, or none when the generation records nothing.
+    announcement: Option<verbatim_model::Message>,
+}
+
 /// Everything Core's run takes at its start, by value.
 #[derive(Debug)]
 pub struct Start {
-    /// The `[reader]` settings, given to the reducer.
-    settings: ReaderSettings,
+    /// What the reducer starts from, stamped by its `send` line.
+    reducing: Stamped<Reducing>,
     /// What each launch is given.
     launcher: Launcher,
     /// The processes Verbatim ignores, held open.
     ignored: IgnoredProcesses,
-    /// Core's own process, whose outpost the reducer opens.
-    own: ProcessRun,
     /// The keyboard hook's settings.
     keys: KeysStart,
     /// Speech's settings.
@@ -306,7 +342,8 @@ impl Start {
     /// given, the processes Verbatim ignores, Core's own process, what the
     /// keyboard hook and speech start with, the event set at readiness, the
     /// handle on the GUI, Core's side of its guardian's link, the control
-    /// pipe it serves and a test's fault.
+    /// pipe it serves and a test's fault. The reducer's part is written in
+    /// a `send` line here, on the thread that builds it.
     #[must_use]
     pub fn new(
         settings: ReaderSettings,
@@ -316,11 +353,15 @@ impl Start {
         (keys, speech, ready, menu): (KeysStart, SpeechStart, ReadyEvent, MenuHandle),
         (link, pipe, fault): (GuardianLink, String, Fault),
     ) -> Self {
-        Self {
+        let reducing = verbatim_recording::recorder::get().send(Reducing {
             settings,
+            own,
+            announcement: launcher.announcement(),
+        });
+        Self {
+            reducing,
             launcher,
             ignored,
-            own,
             keys,
             speech,
             ready,
@@ -544,7 +585,7 @@ impl Attached {
         let (ring, taker) = port.ring(RING_KEYS)?;
         let (hook, records) = crate::keys::start(keys, ring, cuts, last_key)?;
         // Taken at Core's first wait, after its first `Time`.
-        core.send(ToCore::Item(Item::Hooked)).map_err(|unposted| {
+        core.send(Item::Hooked.into()).map_err(|unposted| {
             std::io::Error::other(format!(
                 "Core could not be told its hook is installed: {unposted:?}"
             ))
@@ -709,10 +750,9 @@ impl<W, D> std::fmt::Debug for CoreShell<W, D> {
 pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unstarted> {
     prioritize_role(crate::core_exit::CORE_THREAD, PRIORITY);
     let Start {
-        settings,
+        reducing,
         launcher,
         ignored,
-        own,
         keys,
         speech,
         ready,
@@ -722,7 +762,6 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
         fault,
     } = start;
     fault.hold_start();
-    let announcement = launcher.announcement();
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
     let control = (pipe.as_str(), ready);
@@ -746,6 +785,11 @@ pub fn run_core(start: Start, windows: impl Windows) -> Result<Infallible, Unsta
     // start plays it, a restart's included (`docs/design/guardian.md`,
     // section 2.5).
     shell.devices.play(Earcon::Start);
+    let Reducing {
+        settings,
+        own,
+        announcement,
+    } = verbatim_recording::recorder::get().take(reducing);
     let mut reducer = Reducer::new(crate::Shell::now(&shell), &settings, own);
     if let Some(said) = announcement {
         reducer.announce_recording(said);
@@ -1264,7 +1308,10 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
             Woke::Inbox(items) => items
                 .into_iter()
                 .map(|item| match item {
-                    ToCore::Item(item) => Ok(Woken(Waking::Item(item))),
+                    ToCore::Item(item) => Ok(Woken(Waking::Item(
+                        verbatim_recording::recorder::get().take(item),
+                    ))),
+                    ToCore::Arrived(arrived) => Ok(Woken(Waking::Item(Item::Arrived(arrived)))),
                     ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
                 })
                 .collect::<std::io::Result<_>>()?,
@@ -1412,7 +1459,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
 fn forward_to(core: Inbox<ToCore>) -> CoreSink {
     Box::new(move |forwarded| {
         let item = match Control::of(forwarded) {
-            Ok(control) => ToCore::Item(Item::Control(control)),
+            Ok(control) => Item::Control(control).into(),
             Err(error) => ToCore::PlaneFailed(error),
         };
         let _ = core.send(item);

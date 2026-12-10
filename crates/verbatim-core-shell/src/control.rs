@@ -18,8 +18,9 @@ use verbatim_gui::Posted;
 use verbatim_model::Pid;
 use verbatim_model::peer::{AppName, ProcessKey};
 
-/// A request the plane forwarded, as Core's thread takes it.
-#[derive(Debug)]
+/// A request the plane forwarded, as Core's thread takes it; its reply
+/// token is no content of its hand-off.
+#[derive(Debug, serde::Serialize)]
 pub enum Control {
     /// A read of Core's records between two steps.
     Read(Read),
@@ -30,6 +31,7 @@ pub enum Control {
         /// How long Core waits, on its own clock.
         within: Duration,
         /// Its answer.
+        #[serde(skip)]
         reply: Responder,
     },
     /// `DumpTree`, stepped.
@@ -37,22 +39,23 @@ pub enum Control {
         /// Whether each node's location is read.
         locations: bool,
         /// Its answer.
+        #[serde(skip)]
         reply: Responder,
     },
     /// `Quit`, stepped once the keyboard hook is stopped.
     Quit,
     /// `OpenMenu`, taken between turns without stepping, as a click on
     /// the tray icon: the menu is asked to open at the pointer.
-    OpenMenu(Responder),
+    OpenMenu(#[serde(skip)] Responder),
 }
 
 /// A read of Core's records, answered between two steps.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub enum Read {
     /// `Status`.
-    Status(Responder),
+    Status(#[serde(skip)] Responder),
     /// `DumpFocus`.
-    Focus(Responder),
+    Focus(#[serde(skip)] Responder),
 }
 
 impl Control {

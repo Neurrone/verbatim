@@ -176,7 +176,7 @@ pub enum Unopened {
 }
 
 /// What speech reached, in order with the utterances Core said.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum SpeechProgress {
     /// Speech reached a mark.
     Mark {

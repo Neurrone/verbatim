@@ -100,7 +100,7 @@ pub fn restart(lost: Lost) -> ! {
     match INBOX.get() {
         Some(inbox) => {
             // Refused only as the process ends.
-            let _ = inbox.send(ToCore::Item(Item::ReleaseHeldKeys(lost)));
+            let _ = inbox.send(Item::ReleaseHeldKeys(lost).into());
             crash::park_forever()
         }
         None => end_without_detach(CoreEnd::Panicked.code()),

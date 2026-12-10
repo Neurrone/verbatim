@@ -385,7 +385,7 @@ struct Shell {
 impl Sink for Shell {
     /// Core gone means the process is ending.
     fn tell(&self, progress: SpeechProgress) {
-        let _ = self.core.send(ToCore::Item(Item::Spoke(progress)));
+        let _ = self.core.send(Item::Spoke(progress).into());
     }
 
     /// A plane gone means the process is ending, and the plane logs a

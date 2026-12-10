@@ -146,6 +146,13 @@ impl ThreadName {
     }
 }
 
+/// A thread in a hand-off's line, as its name is shown.
+impl serde::Serialize for ThreadName {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
 impl std::fmt::Display for ThreadName {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -158,7 +165,7 @@ impl std::fmt::Display for ThreadName {
 /// A thread of Core's that Core cannot trust any more, as its
 /// `ReleaseHeldKeys` carries it: Core ends on the restart path
 /// (`docs/design/containment.md`, section 1.1).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Lost {
     /// This thread panicked.
     Panicked {

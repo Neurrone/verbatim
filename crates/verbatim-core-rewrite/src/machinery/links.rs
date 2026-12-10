@@ -109,7 +109,7 @@ impl From<AppOutpost> for Peer {
 }
 
 /// What kind of process a launch starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum ChildKind {
     /// The focus listener.
     Listener,
@@ -121,7 +121,7 @@ pub enum ChildKind {
 /// once: as the [`Open`] pipe of its child, or in its failure. Only the
 /// reducer makes one, for a generation it has just minted, so no
 /// generation is launched twice.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct LaunchTicket(PeerGeneration);
 
 impl LaunchTicket {

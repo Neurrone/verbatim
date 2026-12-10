@@ -39,6 +39,14 @@ pub struct Resources {
     kind: ChildKind,
 }
 
+/// A launch's resources in its hand-off: the child's process id and its
+/// kind; the handles are no content.
+impl serde::Serialize for Resources {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (self.child.pid, self.kind).serialize(serializer)
+    }
+}
+
 impl Resources {
     /// Its parts, taken by Core's thread: the commands' end, the messages'
     /// end, the child and its kind.
