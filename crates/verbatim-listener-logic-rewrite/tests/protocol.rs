@@ -24,7 +24,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 
-use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener, StartFailed};
+use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
     Batch, BatchStep, Done, Filters, ListenerBatch, Missing, NodeRead, Op, Read, Results, Sealed,
@@ -69,8 +69,6 @@ const NOTEPAD: WindowHandle = WindowHandle(30);
 /// Notepad's document, a child of its window.
 const EDIT: WindowHandle = WindowHandle(31);
 const TERMINAL: WindowHandle = WindowHandle(40);
-/// A child of the terminal's window.
-const TERMINAL_CHILD: WindowHandle = WindowHandle(41);
 const PROCESS: Pid = Pid(8120);
 const RUN: ProcessRun = ProcessRun {
     pid: PROCESS,
@@ -337,11 +335,6 @@ impl Listening {
     fn watch(&mut self, runs: &[ProcessRun]) {
         let runs = NonEmpty::new(runs.to_vec()).expect("a run");
         self.input(Input::Core(ToListener::Watch(runs)));
-    }
-
-    /// What is due is, with `front` in front.
-    fn due(&mut self, front: Front) {
-        self.input(Input::Due(front));
     }
 
     /// What an event of `kind` says, from the test's process, heard now.
@@ -1385,72 +1378,35 @@ fn a_request_ends_when_its_process_does() {
     assert_eq!(listening.did(), [Did::Ended(READING)]);
 }
 
-/// MSAA events wait for their foreground window, and are told once it is in
-/// front, each judged by what is in front then; a `Barrier` waits for them
-/// and a `Ping` for nothing.
+/// MSAA events are told as they are heard, a foreground whose window is
+/// not yet in front among them, each judged by what was in front then:
+/// Core defers that foreground in its drain, as NVDA does
+/// (`docs/design/jobs-and-pump.md`, "#3831's deferral"). A `Barrier` waits
+/// for none of them.
 #[test]
-fn msaa_events_wait_for_their_foreground() {
+fn a_foreground_not_yet_in_front_is_told_at_once() {
     let mut listening = Listening::started(&[]);
     let notepad = front_of(NOTEPAD);
+    let behind_notepad = || Ok(Some(behind(TERMINAL, notepad.clone())));
     let foreground = listening.msaa(
         EventKind::Foreground,
         (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad.clone()))),
+        behind_notepad(),
         notepad.clone(),
     );
-    assert_eq!(listening.did(), [process(KEY)]);
-    let outside = [Relation::Outside; 3];
-    let child = Ok(Some(facts(
-        (TERMINAL_CHILD, TERMINAL),
-        PROCESS,
-        notepad.clone(),
-        outside,
-        false,
-    )));
-    let focus = listening.msaa(EventKind::MsaaFocus, (TERMINAL_CHILD, -4), child, notepad);
-    assert_eq!(listening.did(), []);
-    listening.barrier(2);
-    listening.ping(3);
-    assert_eq!(listening.did(), [pong(3, 0)]);
-    assert_eq!(
-        listening.listener.next_due(),
-        Some(Time(FOREGROUND_HOLD_US))
-    );
-    let terminal = front_of(TERMINAL);
-    let alert = listening.msaa(
-        EventKind::Alert,
+    let told = msaa_told(&foreground, KEY, (TERMINAL, -4), behind_notepad());
+    assert_eq!(listening.did(), [process(KEY), event(told)]);
+    let nothing = Ok(Some(behind(TERMINAL, NOTHING_IN_FRONT)));
+    let focus = listening.msaa(
+        EventKind::MsaaFocus,
         (TERMINAL, -4),
-        Ok(Some(in_front(TERMINAL))),
-        terminal.clone(),
+        nothing.clone(),
+        NOTHING_IN_FRONT,
     );
-    let under = [Relation::Under, Relation::Equal, Relation::Under];
-    let child = Ok(Some(facts(
-        (TERMINAL_CHILD, TERMINAL),
-        PROCESS,
-        terminal,
-        under,
-        true,
-    )));
-    assert_eq!(
-        listening.did(),
-        [
-            event(msaa_told(
-                &foreground,
-                KEY,
-                (TERMINAL, -4),
-                Ok(Some(in_front(TERMINAL)))
-            )),
-            event(msaa_told(&focus, KEY, (TERMINAL_CHILD, -4), child)),
-            event(msaa_told(
-                &alert,
-                KEY,
-                (TERMINAL, -4),
-                Ok(Some(in_front(TERMINAL)))
-            )),
-            idle(2),
-        ]
-    );
-    assert_eq!(listening.listener.next_due(), None);
+    let told = msaa_told(&focus, KEY, (TERMINAL, -4), nothing);
+    assert_eq!(listening.did(), [event(told)]);
+    listening.barrier(2);
+    assert_eq!(listening.did(), [idle(2)]);
 }
 
 #[test]
@@ -1510,124 +1466,6 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
             }
         }
     }
-}
-
-#[test]
-fn a_foreground_that_never_comes_is_told_after_its_wait() {
-    let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
-    let behind_notepad = Ok(Some(behind(TERMINAL, notepad.clone())));
-    let foreground = listening.msaa(
-        EventKind::Foreground,
-        (TERMINAL, -4),
-        behind_notepad,
-        notepad.clone(),
-    );
-    assert_eq!(listening.did(), [process(KEY)]);
-    listening.now = FOREGROUND_HOLD_US - 1;
-    listening.due(notepad.clone());
-    assert_eq!(listening.did(), []);
-    listening.now = FOREGROUND_HOLD_US;
-    listening.due(notepad.clone());
-    let told = msaa_told(
-        &foreground,
-        KEY,
-        (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad))),
-    );
-    assert_eq!(listening.did(), [event(told)]);
-    assert_eq!(listening.listener.next_due(), None);
-}
-
-/// Events held whose wait ends are told with what is in front as they are
-/// released, not as they arrived. Their release by an event is
-/// `msaa_events_wait_for_their_foreground`.
-#[test]
-fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
-    let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
-    let foreground = listening.msaa(
-        EventKind::Foreground,
-        (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad.clone()))),
-        notepad.clone(),
-    );
-    let focus = listening.msaa(
-        EventKind::MsaaFocus,
-        (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad.clone()))),
-        notepad,
-    );
-    assert_eq!(listening.did(), [process(KEY)]);
-    listening.now = FOREGROUND_HOLD_US;
-    listening.due(front_of(TERMINAL));
-    assert_eq!(
-        listening.did(),
-        [
-            event(msaa_told(
-                &foreground,
-                KEY,
-                (TERMINAL, -4),
-                Ok(Some(in_front(TERMINAL)))
-            )),
-            event(msaa_told(
-                &focus,
-                KEY,
-                (TERMINAL, -4),
-                Ok(Some(in_front(TERMINAL)))
-            )),
-        ]
-    );
-}
-
-/// Nothing but an event or the timer says what is in front.
-#[test]
-fn no_other_input_ends_a_hold_by_time() {
-    let mut listening = Listening::started(&[]);
-    let notepad = front_of(NOTEPAD);
-    let behind_notepad = Ok(Some(behind(TERMINAL, notepad.clone())));
-    let foreground = listening.msaa(
-        EventKind::Foreground,
-        (TERMINAL, -4),
-        behind_notepad,
-        notepad.clone(),
-    );
-    listening.now = FOREGROUND_HOLD_US;
-    listening.ping(2);
-    assert_eq!(listening.did(), [process(KEY), pong(2, 0)]);
-    listening.due(notepad.clone());
-    let told = msaa_told(
-        &foreground,
-        KEY,
-        (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad))),
-    );
-    assert_eq!(listening.did(), [event(told)]);
-}
-
-/// With nothing in front, a foreground event waits for its window, as NVDA
-/// defers while `getForegroundWindow` gives 0, which is not the window
-/// (`IAccessibleHandler/internalWinEventHandler.py` 234 to 240), and no
-/// window stands to what is in front.
-#[test]
-fn a_foreground_waits_while_nothing_is_in_front() {
-    let mut listening = Listening::started(&[]);
-    let nothing = Ok(Some(behind(TERMINAL, NOTHING_IN_FRONT)));
-    let foreground = listening.msaa(
-        EventKind::Foreground,
-        (TERMINAL, -4),
-        nothing,
-        NOTHING_IN_FRONT,
-    );
-    assert_eq!(listening.did(), [process(KEY)]);
-    listening.now = FOREGROUND_HOLD_US - 1;
-    listening.due(NOTHING_IN_FRONT);
-    assert_eq!(listening.did(), []);
-    listening.now = FOREGROUND_HOLD_US;
-    listening.due(NOTHING_IN_FRONT);
-    let nothing = Ok(Some(behind(TERMINAL, NOTHING_IN_FRONT)));
-    let told = msaa_told(&foreground, KEY, (TERMINAL, -4), nothing);
-    assert_eq!(listening.did(), [event(told)]);
 }
 
 /// With nothing in front, a window's own show is of no window in front: no
@@ -1729,7 +1567,7 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
 }
 
 /// Once a process exits, nothing of it is told: its reading worker ends, its
-/// held MSAA events are dropped, its running check's answer is released
+/// running check's answer is released
 /// where it ran, and an event that arrives as it has ended makes it no
 /// application again.
 #[test]
@@ -1737,26 +1575,11 @@ fn nothing_of_a_process_is_told_after_its_exit() {
     let mut listening = Listening::started(&[]);
     let about = listening.uia(EventKind::UiaFocus, "focus");
     let notepad = front_of(NOTEPAD);
-    listening.msaa(
-        EventKind::Foreground,
-        (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad.clone()))),
-        notepad.clone(),
-    );
-    listening.msaa(
-        EventKind::MsaaFocus,
-        (TERMINAL, -4),
-        Ok(Some(behind(TERMINAL, notepad.clone()))),
-        notepad.clone(),
-    );
     assert_eq!(listening.did(), first_event(KEY));
     listening.watch(&[RUN]);
     assert_eq!(listening.did(), [Did::Awaits(RUN)]);
     listening.exited(RUN);
     assert_eq!(listening.did(), [exit(RUN), Did::Ended(READING)]);
-    listening.now = FOREGROUND_HOLD_US;
-    listening.due(notepad.clone());
-    assert_eq!(listening.did(), []);
     listening.check(CHECK, (&about, "focus"), &[], &[]);
     listening.checked(CHECK, focus_found(&about, "focus"));
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Release(0, 1))]);

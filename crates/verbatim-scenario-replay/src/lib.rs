@@ -358,12 +358,9 @@ impl Replay {
     /// What comes next, and when.
     fn next(&self) -> (SimTime, Next) {
         let coming = self.coming.first_key_value();
-        let listeners = self.listeners.iter();
-        let listeners = listeners.map(|(id, reader)| (reader.next_due(), *id));
         let outposts = self.outposts.iter();
         let outposts = outposts.map(|(id, reader)| (reader.next_due(), *id));
-        let readers = listeners.chain(outposts);
-        let reader = readers.filter_map(|(due, id)| Some((due?, id))).min();
+        let reader = outposts.filter_map(|(due, id)| Some((due?, id))).min();
         let release = self.server.borrow_mut().next_due(self.now);
         // While it has more to release, it goes on.
         let last = match release {
@@ -478,13 +475,10 @@ impl Replay {
         }
     }
 
-    /// Steps the reader whose due it is.
+    /// Steps the outpost whose due it is: a listener has none, as it tells
+    /// a foreground's events at once.
     fn due(&mut self, id: PeerGeneration) {
-        if self.listeners.contains_key(&id) {
-            self.listener(id, ListenerGiven::Due);
-        } else {
-            self.outpost(id, OutpostGiven::Due);
-        }
+        self.outpost(id, OutpostGiven::Due);
     }
 
     /// Steps the listener, and does what it asks for.
@@ -783,7 +777,6 @@ impl Replay {
             ChildKind::Listener => {
                 let listener = Listening::new(&self.server);
                 self.listeners.insert(generation, listener);
-                self.listener(generation, ListenerGiven::Due);
             }
             ChildKind::Outpost => {
                 let outpost = Outposting::new(&self.server);

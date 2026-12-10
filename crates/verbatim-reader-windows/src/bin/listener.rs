@@ -33,7 +33,6 @@ use verbatim_process::arguments::rewrite::ListenerLine;
 use verbatim_process::link::decode;
 use verbatim_process::report_error;
 use verbatim_process::transport::Parts;
-use verbatim_reader_rules_rewrite::event::Front;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
@@ -68,9 +67,13 @@ impl Root for ListenerRoot {
         &mut self,
         input: ShellInput<FromListener>,
         now: Time,
-        platform: &mut WinPlatform<CallsOnly>,
+        _: &mut WinPlatform<CallsOnly>,
     ) -> Result<Vec<Effect<Element, FromListener>>, ReaderEnd> {
         let input = match input {
+            // It asks for no due (`next_due`), as a foreground's events pass
+            // at once (`docs/design/live-focus.md`, step 4), so a due is the
+            // shell's defect.
+            ShellInput::Due => return Err(ReaderEnd::Defect),
             ShellInput::Completed(worker, outcome, figures) => {
                 Input::Completed(worker, outcome, figures)
             }
@@ -78,7 +81,6 @@ impl Root for ListenerRoot {
             ShellInput::Answered(ListenerAnswer::Exited(process)) => Input::Exited(process),
             ShellInput::Answered(ListenerAnswer::Unopenable(run)) => Input::Unopenable(run),
             ShellInput::Delivered(heard) => Input::Heard(heard),
-            ShellInput::Due => Input::Due(Front::read(platform)),
         };
         // Only the desktop's registration, made at its start, fails it.
         self.listener
@@ -87,7 +89,7 @@ impl Root for ListenerRoot {
     }
 
     fn next_due(&self) -> Option<Time> {
-        self.listener.next_due()
+        None
     }
 }
 

@@ -16,7 +16,6 @@ use verbatim_model::peer::{
 use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::Front;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
@@ -45,8 +44,6 @@ pub(crate) enum ListenerGiven {
     Message(ToListener),
     /// What its own threads gave back.
     Back(Back<FromListener>),
-    /// What was due is.
-    Due,
 }
 
 /// What an outpost is given.
@@ -118,11 +115,6 @@ impl Listening {
         self.kinds.clone_from(to);
     }
 
-    /// When it is next to be given `Due`.
-    pub(crate) fn next_due(&self) -> Option<Time> {
-        self.root.next_due()
-    }
-
     /// Steps its root, whose effects its bench takes.
     ///
     /// # Errors
@@ -142,9 +134,6 @@ impl Listening {
             }
             ListenerGiven::Back(Back::Answered(ListenerAnswer::Unopenable(run))) => {
                 listener::Input::Unopenable(run)
-            }
-            ListenerGiven::Due => {
-                listener::Input::Due(Front::read(&mut self.bench.platform(now.0)))
             }
         };
         let effects = stepping(|| self.root.step(input, Time(now.0)));

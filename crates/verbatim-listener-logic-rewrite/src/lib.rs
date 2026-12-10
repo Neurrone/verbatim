@@ -22,8 +22,6 @@
     )
 )]
 
-mod foreground;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 
@@ -37,20 +35,17 @@ use verbatim_model::peer::{
     Worked,
 };
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{MsaaIds, Probe, probe_stands};
+use verbatim_model::request::{Probe, probe_stands};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
-    About, CheckedElement, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
+    About, CheckedElement, CheckedEvent, EventCheck, Heard, Msaa, Object, Programs,
 };
 use verbatim_reader_rules_rewrite::platform::{Call, CallError, UnopenedElement};
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::role::ListenerAsks;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Completed, Job, Outcome};
-
-pub use self::foreground::FOREGROUND_HOLD_US;
-use self::foreground::Pending;
 
 /// How many of an application's reading workers may be abandoned to calls
 /// that never return.
@@ -76,8 +71,6 @@ pub enum Input<E: Debug> {
     Unopenable(ProcessRun),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
-    /// What was due is, with what is in front.
-    Due(Front),
 }
 
 /// The listener's desktop registration, made at its start
@@ -120,9 +113,6 @@ struct ListenedApp {
     workers: Option<Workers>,
 }
 
-/// An MSAA event that waits for its foreground, with the program it names.
-type HeldEvent = (About, ProcessKey, MsaaIds, TellWindow);
-
 /// How a batch ends that names no element a worker keeps: the listener
 /// reads what it heard, and nothing else.
 fn unreachable(run: &Run) -> Ending<verbatim_model::peer::batch::Results> {
@@ -152,7 +142,6 @@ pub struct Listener<E: Debug> {
     apps: BTreeMap<Pid, ListenedApp>,
     /// The runs Core has it watch, each until it reports the run's exit.
     watched: BTreeSet<ProcessRun>,
-    pending: Pending<HeldEvent>,
 }
 
 /// Whether NVDA takes a `WinEvent`, by what came with it
@@ -275,7 +264,6 @@ impl<E: Clone + Debug> Listener<E> {
             barriers: BTreeSet::new(),
             apps: BTreeMap::new(),
             watched: BTreeSet::new(),
-            pending: Pending::Clear,
         };
         let started = listener.reader.finish();
         (listener, started)
@@ -304,25 +292,15 @@ impl<E: Clone + Debug> Listener<E> {
             )) => {
                 return Err(StartFailed);
             }
-            Input::Heard(heard) => self.heard(heard, now),
+            Input::Heard(heard) => self.heard(heard),
             Input::Exited(process) => self.exited(process),
             Input::Unopenable(run) => {
                 self.watched.remove(&run);
             }
             Input::Stalled(stalled) => self.reader.stalled = stalled,
-            Input::Due(front) => {
-                let due = self.pending.due(now);
-                self.tell_held(due, &front);
-            }
         }
         self.go_on();
         Ok(self.reader.finish())
-    }
-
-    /// When it is next to be stepped with no other input.
-    #[must_use]
-    pub const fn next_due(&self) -> Option<Time> {
-        self.pending.until()
     }
 
     /// Its state.
@@ -402,7 +380,7 @@ impl<E: Clone + Debug> Listener<E> {
     /// worker's job but a release, and the desktop registered.
     fn go_on(&mut self) {
         let registering = matches!(self.desktop, Desktop::Registering(_));
-        let works = registering || self.pending.until().is_some() || self.reader.crew.unfinished();
+        let works = registering || self.reader.crew.unfinished();
         if works {
             return;
         }
@@ -545,7 +523,7 @@ impl<E: Clone + Debug> Listener<E> {
         Some(read)
     }
 
-    fn heard(&mut self, heard: Heard<E>, now: Time) {
+    fn heard(&mut self, heard: Heard<E>) {
         let Heard { about, mut object } = heard;
         let taken = match &mut object {
             Object::Uia { .. } => true,
@@ -563,12 +541,15 @@ impl<E: Clone + Debug> Listener<E> {
                 None,
                 Some(_),
             ) => self.check(about, element, runtime_id),
+            // Told at once, judged by what was in front as it was heard:
+            // Core defers a foreground whose window is not in front yet
+            // (`docs/design/jobs-and-pump.md`, "#3831's deferral").
             (Object::Msaa(msaa), None, Some(key)) => {
-                let event = (about.kind, msaa.ids.window);
-                let front = msaa.front;
-                let held = (about, key, msaa.ids, msaa.window);
-                let told = self.pending.place(event, front.window(), now, held);
-                self.tell_held(told, &front);
+                let mut window = msaa.window;
+                if let Ok(Some(facts)) = &mut window {
+                    msaa.front.judge(facts);
+                }
+                self.tell(about.tell(key, Told::Msaa(msaa.ids), window));
             }
             (object, hang, _) => {
                 if let Some(hang) = hang {
@@ -692,17 +673,6 @@ impl<E: Clone + Debug> Listener<E> {
                 .process
                 .is_some_and(|root| self.ignored.contains(&root)),
             Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => false,
-        }
-    }
-
-    /// Tells Core the MSAA events whose foreground has come, or whose wait
-    /// is over, judged by what is in front now.
-    fn tell_held(&mut self, held: Vec<HeldEvent>, front: &Front) {
-        for (about, key, ids, mut window) in held {
-            if let Ok(Some(facts)) = &mut window {
-                front.judge(facts);
-            }
-            self.tell(about.tell(key, Told::Msaa(ids), window));
         }
     }
 

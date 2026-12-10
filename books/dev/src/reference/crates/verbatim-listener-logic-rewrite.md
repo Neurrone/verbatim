@@ -37,9 +37,10 @@ checks.
   key under the record rules above.
 - An event from a hung window is dropped and reported, as an event of the kind
   `HungWindow`, except those that end something.
-- A foreground event whose window is not in front yet holds the MSAA events
-  after it until the window is, for 20 ms at most (`Pending`). Each is then told
-  with what is in front as it is released. UI Automation events are not held.
+- Every MSAA event is told as it is heard, with what was in front then, a
+  foreground whose window is not in front yet among them: Core's drain defers
+  that foreground, as NVDA does ([Core's drain](verbatim-core-rewrite.md)).
+  The listener sets no timer.
 - It listens from its start: `Listener::new` asks the registration thread
   for the desktop's registration (`ListenerAsks::RegisterDesktop`), and takes the
   processes it ignores, from its launch line. A `SetFilters` is answered

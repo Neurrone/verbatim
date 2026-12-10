@@ -756,3 +756,27 @@ fn a_candidate_is_judged_against_the_last_focus_as_it_stands_at_its_turn() {
     assert_eq!(reads_object(&mut rig, 20, client(0)), again);
     assert_eq!(rig.decided(), ["refused NotFocused"]);
 }
+
+/// With no window in front, a foreground's window is not in front, so the
+/// drain defers it, as NVDA defers while `getForegroundWindow` gives 0
+/// (`internalWinEventHandler.py` 234 to 240); the listener's hold tested
+/// this case before Core's deferral replaced it.
+#[test]
+fn a_foreground_is_deferred_while_no_window_is_in_front() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let nothing = |rig: &mut Rig| {
+        let work = rig.work.expect("a work was begun");
+        let done = crate::WorkDone::Foreground(None);
+        rig.step(Input::Worked(work, Some(done)))
+    };
+    told(&mut rig, EventKind::Foreground, FRONT).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    nothing(&mut rig).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    nothing(&mut rig).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    assert_eq!(nothing(&mut rig), [reads(&[TOP])]);
+    assert_eq!(accepts(&mut rig, &[TOP]), [READ]);
+    assert_eq!(reads_object(&mut rig, 30, FRONT), COMMITTED);
+    assert_eq!(rig.decided(), ["skipped"]);
+}

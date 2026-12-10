@@ -362,7 +362,7 @@ async fn try_run(
                     runs.due = true;
                 }
                 cx.with(false, |shared| {
-                    shared.fate(heard.cause, Decision::Refused(why))
+                    shared.fate(heard.cause, Decision::Refused(why));
                 });
                 continue;
             }
@@ -488,7 +488,7 @@ fn other(cx: &mut Cx, heard: Rc<Heard>, teller: Teller, fake: &mut Option<Rc<Hea
     let Ok(heard) = Rc::try_unwrap(heard) else {
         // Only a foreground is held twice, and it is never this one.
         cx.with(false, |shared| {
-            shared.fate(cause, Decision::Defect(Defect::AcceptanceMissed))
+            shared.fate(cause, Decision::Defect(Defect::AcceptanceMissed));
         });
         return;
     };
@@ -526,7 +526,7 @@ async fn menu_start(cx: &mut Cx, fake: &Heard, valid: bool) {
         }
         Candidate::Refused(why) => {
             cx.with(false, |shared| {
-                shared.fate(fake.cause, Decision::Refused(why))
+                shared.fate(fake.cause, Decision::Refused(why));
             });
         }
     }
