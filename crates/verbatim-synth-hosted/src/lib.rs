@@ -783,7 +783,10 @@ mod tests {
             }})
         );
         assert_eq!(
-            answer(&FromHost::Mark(UtteranceId(4), verbatim_speech::IndexMark(2))),
+            answer(&FromHost::Mark(
+                UtteranceId(4),
+                verbatim_speech::IndexMark(2)
+            )),
             json!({"mark": {"utterance": 4, "mark": 2}})
         );
         assert_eq!(answer(&FromHost::Done(UtteranceId(4))), json!({"done": 4}));

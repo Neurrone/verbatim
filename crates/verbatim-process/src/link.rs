@@ -22,6 +22,8 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
+use verbatim_recording::ids::Places;
+use verbatim_recording::recorder::{Recorder, Stamped};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -858,8 +860,10 @@ pub type Decode<M> = fn(Parts<'_>) -> Result<M, Undecoded>;
 #[derive(Debug)]
 pub enum ReadControl<M> {
     /// Read this peer's message pipe, Core's end, opened for overlapped
-    /// I/O, decoding each frame by its peer's pair, where it is read.
-    Open(PeerGeneration, OwnedHandle, Decode<M>),
+    /// I/O, decoding each frame by its peer's pair, where it is read, and
+    /// writing each message's `receive` line at its place while Core
+    /// records (`docs/design/recording.md`, section 3.3).
+    Open(PeerGeneration, OwnedHandle, Decode<M>, Option<Places>),
     /// Stop reading this peer's pipe: its read in flight is cancelled and
     /// its handle dropped.
     Close(PeerGeneration),
@@ -869,8 +873,8 @@ pub enum ReadControl<M> {
 /// order read.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Arrived<M> {
-    /// A message.
-    Message(PeerGeneration, M),
+    /// A message, stamped by its `receive` line.
+    Message(PeerGeneration, Stamped<M>),
     /// A frame that did not decode as a message.
     Undecoded(PeerGeneration),
     /// The pipe ended, after every frame the peer wrote before its end.
@@ -890,6 +894,8 @@ pub struct ReadSet<M, T> {
     /// By port key, which is never used twice.
     pipes: BTreeMap<usize, Pipe<M>>,
     out: Inbox<T>,
+    /// Core's recorder, which writes each message's `receive` line.
+    recorder: &'static Recorder,
 }
 
 /// A pipe of a [`ReadSet`].
@@ -899,19 +905,23 @@ enum Pipe<M> {
         generation: PeerGeneration,
         reader: PortReader,
         decode: Decode<M>,
+        /// The pipe's places, while Core records.
+        places: Option<Places>,
     },
     /// Closed with a read in flight, kept until the read's completion
     /// comes; nothing it brings is handed on.
     Cancelled { reader: PortReader },
 }
 
-impl<M, T: From<Arrived<M>>> ReadSet<M, T> {
-    /// An empty set, handing what it reads to `out`, Core's inbox.
+impl<M: Serialize, T: From<Arrived<M>>> ReadSet<M, T> {
+    /// An empty set, handing what it reads to `out`, Core's inbox, and
+    /// recording to `recorder`.
     #[must_use]
-    pub const fn new(out: Inbox<T>) -> Self {
+    pub const fn new(out: Inbox<T>, recorder: &'static Recorder) -> Self {
         Self {
             pipes: BTreeMap::new(),
             out,
+            recorder,
         }
     }
 
@@ -954,7 +964,7 @@ impl<M, T: From<Arrived<M>>> ReadSet<M, T> {
         item: ReadControl<M>,
     ) -> Result<(), CoreGone> {
         match item {
-            ReadControl::Open(generation, pipe, decode) => match port.associate(pipe) {
+            ReadControl::Open(generation, pipe, decode, places) => match port.associate(pipe) {
                 Ok(file) => {
                     let key = file.key();
                     self.pipes.insert(
@@ -963,6 +973,7 @@ impl<M, T: From<Arrived<M>>> ReadSet<M, T> {
                             generation,
                             reader: PortReader::new(file),
                             decode,
+                            places,
                         },
                     );
                     if let Err(error) = port.port().post(key) {
@@ -1026,15 +1037,34 @@ impl<M, T: From<Arrived<M>>> ReadSet<M, T> {
                 generation,
                 reader,
                 decode,
+                places,
             } => {
                 let (generation, decode) = (*generation, *decode);
                 let out = &self.out;
                 let mut gone = false;
+                let recorder = self.recorder;
                 let reading = reader.take(completion, port.port(), |parts| {
+                    let body = parts.body;
                     let arrived = match decode(parts) {
-                        Ok(message) => Arrived::Message(generation, message),
+                        // A pipe with no places is read while Core does not
+                        // record, so the send writes nothing.
+                        Ok(message) => Arrived::Message(
+                            generation,
+                            match places.as_mut() {
+                                Some(places) => recorder.receive(places.next(), message),
+                                None => recorder.send(message),
+                            },
+                        ),
                         Err(Undecoded(error)) => {
                             tracing::warn!(?generation, %error, "a peer's frame did not decode");
+                            // Its place is counted, so that the sender's
+                            // `send` is matched; its body kept as text.
+                            if let Some(places) = places.as_mut() {
+                                drop(recorder.receive(
+                                    places.next(),
+                                    serde_json::json!({"undecoded": String::from_utf8_lossy(body)}),
+                                ));
+                            }
                             Arrived::Undecoded(generation)
                         }
                     };

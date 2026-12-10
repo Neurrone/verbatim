@@ -224,6 +224,36 @@ pub struct PipePlace {
     pub place: NonZeroU32,
 }
 
+/// The places of one direction of a pipe, counted from 1 by its one
+/// writer or its one reader as each message is written or read
+/// (section 3.10).
+#[derive(Debug)]
+pub struct Places {
+    pipe: PipeId,
+    next: NonZeroU32,
+}
+
+impl Places {
+    /// The count of `pipe`, before its first message.
+    #[must_use]
+    pub const fn new(pipe: PipeId) -> Self {
+        Self {
+            pipe,
+            next: NonZeroU32::MIN,
+        }
+    }
+
+    /// The next message's place.
+    pub fn next(&mut self) -> PipePlace {
+        let place = PipePlace {
+            pipe: self.pipe,
+            place: self.next,
+        };
+        self.next = self.next.saturating_add(1);
+        place
+    }
+}
+
 /// Serializes `value` as its text.
 fn as_text<T: fmt::Display, S: Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(value)

@@ -1,6 +1,7 @@
 use std::io::BufReader;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::thread;
+use verbatim_recording::recorder::{Recorder, Stamped};
 
 use serde::Deserialize;
 use verbatim_model::peer::RequestNumber;
@@ -21,10 +22,16 @@ struct Note(u32);
 struct Word(String);
 
 /// What Core's inbox takes of either pair.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 enum Either {
     Note(Note),
     Word(Word),
+}
+
+/// A message as Core's I/O thread hands it on while Core does not record.
+fn unrecorded<M: Serialize>(message: M) -> Stamped<M> {
+    Recorder::off().send(message)
 }
 
 fn generation(number: u64) -> PeerGeneration {
@@ -352,12 +359,16 @@ struct CoreEnd<M> {
     core: RootPort<Arrived<M>>,
 }
 
-impl<M: std::fmt::Debug + PartialEq> CoreEnd<M> {
+impl<M: std::fmt::Debug + PartialEq + Serialize> CoreEnd<M> {
     fn new() -> Self {
+        Self::recorded(Box::leak(Box::new(Recorder::off())))
+    }
+
+    fn recorded(recorder: &'static Recorder) -> Self {
         let core = RootPort::new().expect("Core's port");
         Self {
             io: RootPort::new().expect("the I/O thread's port"),
-            set: ReadSet::new(core.inbox()),
+            set: ReadSet::new(core.inbox(), recorder),
             core,
         }
     }
@@ -402,6 +413,86 @@ impl<M: std::fmt::Debug + PartialEq> CoreEnd<M> {
     }
 }
 
+/// While Core records, each frame read is written as a `receive` line at
+/// its place, an undecodable one's body as text, and each message handed
+/// on is stamped by its line (`docs/design/recording.md`, section 3.3).
+#[test]
+fn each_frame_read_is_received_at_its_place() {
+    use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
+    use verbatim_recording::memory::Memory;
+    use verbatim_recording::recorder::Stamp;
+    let one = NonZeroU32::MIN;
+    let memory = Memory::start(LogId::Core {
+        pid: one,
+        generation: one,
+    })
+    .expect("a log in memory");
+    let mut end = CoreEnd::recorded(memory.recorder);
+    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+    let peer = thread::spawn(move || -> io::Result<()> {
+        let mut writer = BlockingWriter::new(theirs)?;
+        std::io::Write::write_all(&mut writer, &encode(&Note(1))?)?;
+        std::io::Write::write_all(&mut writer, &framed(b"\"not a note\""))?;
+        std::io::Write::write_all(&mut writer, &encode(&Note(2))?)?;
+        Ok(())
+    });
+    let peer_one = generation(5);
+    let child = LogId::Reader {
+        role: ReaderRole::Outpost,
+        pid: one,
+        generation: one,
+        peer: NonZeroU64::MIN,
+    };
+    let places = Places::new(PipeId {
+        child,
+        dir: Dir::ToCore,
+    });
+    end.control(ReadControl::Open(
+        peer_one,
+        ours,
+        decode::<Note>,
+        Some(places),
+    ));
+    let arrived = end.until_ended(peer_one);
+    peer.join().expect("the peer ends").expect("written");
+    let stamps: Vec<_> = arrived
+        .iter()
+        .filter_map(|arrived| match arrived {
+            Arrived::Message(_, message) => Some(message.stamp()),
+            Arrived::Undecoded(_) | Arrived::Ended(_) => None,
+        })
+        .collect();
+    let received: Vec<_> = memory
+        .log()
+        .expect("loads")
+        .lines
+        .iter()
+        .filter(|numbered| numbered.line.kind.name() == "receive")
+        .map(|numbered| Stamp::Line(numbered.n))
+        .collect();
+    assert_eq!(stamps, [received[0], received[2]]);
+    let pipe = r#"{"child":"outpost-1-1-1","dir":"to_core"}"#;
+    assert_eq!(
+        memory.written().expect("read back"),
+        [
+            (
+                "receive",
+                format!(r#"{{"at":{{"pipe":{pipe},"place":1}},"item":1}}"#)
+            ),
+            (
+                "receive",
+                format!(
+                    r#"{{"at":{{"pipe":{pipe},"place":2}},"item":{{"undecoded":"\"not a note\""}}}}"#
+                )
+            ),
+            (
+                "receive",
+                format!(r#"{{"at":{{"pipe":{pipe},"place":3}},"item":2}}"#)
+            ),
+        ]
+    );
+}
+
 #[test]
 fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
     let mut end = CoreEnd::new();
@@ -414,16 +505,16 @@ fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
         Ok(())
     });
     let peer_one = generation(5);
-    end.control(ReadControl::Open(peer_one, ours, decode::<Note>));
+    end.control(ReadControl::Open(peer_one, ours, decode::<Note>, None));
     assert!(end.set.holds(peer_one));
     let arrived = end.until_ended(peer_one);
     peer.join().expect("the peer ends").expect("written");
     assert_eq!(
         arrived,
         [
-            Arrived::Message(peer_one, Note(1)),
+            Arrived::Message(peer_one, unrecorded(Note(1))),
             Arrived::Undecoded(peer_one),
-            Arrived::Message(peer_one, Note(2)),
+            Arrived::Message(peer_one, unrecorded(Note(2))),
             Arrived::Ended(peer_one),
         ]
     );
@@ -452,7 +543,7 @@ fn each_pipe_decodes_its_frames_as_its_own_pairs() {
         .expect("the peer ends")
         .expect("written");
         let peer = generation(number);
-        end.control(ReadControl::Open(peer, ours, decode));
+        end.control(ReadControl::Open(peer, ours, decode, None));
         opened.push(end.until_ended(peer));
     }
     let (notes, words) = (generation(8), generation(9));
@@ -460,13 +551,13 @@ fn each_pipe_decodes_its_frames_as_its_own_pairs() {
         opened,
         [
             vec![
-                Arrived::Message(notes, Either::Note(Note(1))),
+                Arrived::Message(notes, unrecorded(Either::Note(Note(1)))),
                 Arrived::Undecoded(notes),
                 Arrived::Ended(notes),
             ],
             vec![
                 Arrived::Undecoded(words),
-                Arrived::Message(words, Either::Word(Word("one".to_owned()))),
+                Arrived::Message(words, unrecorded(Either::Word(Word("one".to_owned())))),
                 Arrived::Ended(words),
             ],
         ]
@@ -488,11 +579,11 @@ fn a_frame_cut_by_the_pipes_end_is_the_end() {
     .expect("the peer ends")
     .expect("written");
     let peer_one = generation(6);
-    end.control(ReadControl::Open(peer_one, ours, decode::<Note>));
+    end.control(ReadControl::Open(peer_one, ours, decode::<Note>, None));
     assert_eq!(
         end.until_ended(peer_one),
         [
-            Arrived::Message(peer_one, Note(1)),
+            Arrived::Message(peer_one, unrecorded(Note(1))),
             Arrived::Ended(peer_one)
         ]
     );
@@ -503,7 +594,7 @@ fn close_cancels_the_read_in_flight_and_the_set_no_longer_holds_the_pipe() {
     let mut end = CoreEnd::new();
     let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
     let peer_one = generation(7);
-    end.control(ReadControl::Open(peer_one, ours, decode::<Note>));
+    end.control(ReadControl::Open(peer_one, ours, decode::<Note>, None));
     // The posted wake starts the read, which waits: the peer has written
     // nothing.
     end.turn();

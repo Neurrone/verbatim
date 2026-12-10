@@ -282,6 +282,16 @@ impl Json {
         serde_json::value::to_raw_value(item).map(Self)
     }
 
+    /// The JSON text `bytes`, such as a pipe message's frame body, checked
+    /// as JSON but kept as it is.
+    ///
+    /// # Errors
+    ///
+    /// The bytes are not JSON.
+    pub fn parse(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        serde_json::from_slice(bytes).map(Self)
+    }
+
     /// The text.
     #[must_use]
     pub fn text(&self) -> &str {

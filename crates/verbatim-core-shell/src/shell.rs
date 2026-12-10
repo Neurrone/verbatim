@@ -25,6 +25,7 @@ use std::num::NonZeroU32;
 use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
 
 use verbatim_model::peer::end::CoreEnd;
 use verbatim_process::guardian::page::{
@@ -72,8 +73,10 @@ use crate::{Ended, Lost, Taken};
 /// and 2026-11-14).
 pub const PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
-/// A child's message, of its pair's.
-#[derive(Debug)]
+/// A child's message, of its pair's, written in a recording as the pair
+/// writes it.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
 pub enum FromChild {
     /// The listener's.
     Listener(FromListener),
@@ -199,8 +202,9 @@ enum Waking {
 /// A child's writer, as its entry holds it.
 #[derive(Debug)]
 enum Writer {
-    /// Its pipe, on Core's port.
-    Pipe(PipeWriter),
+    /// Its pipe, on Core's port, with the places of Core's messages on it
+    /// while Core records.
+    Pipe(PipeWriter, Option<Places>),
     /// No pipe to write: its end could not join Core's port, and the
     /// child's pipe was taken as ended, or a write to it failed, and its
     /// failed writer, which holds no write, was dropped. Each later
@@ -212,26 +216,51 @@ enum Writer {
 impl Settles for Writer {
     fn close(&mut self) {
         match self {
-            Self::Pipe(writer) => writer.close(),
+            Self::Pipe(writer, _) => writer.close(),
             Self::Broken => {}
         }
     }
 
     fn settled(&self) -> bool {
         match self {
-            Self::Pipe(writer) => writer.state().ended(),
+            Self::Pipe(writer, _) => writer.state().ended(),
             Self::Broken => true,
         }
     }
+}
+
+/// The places of each direction of the pipe of the child of `generation`,
+/// a `kind` with process `pid`, Core's own then the child's, while Core
+/// records (`docs/design/recording.md`, section 3.12).
+fn pipe_places(kind: ChildKind, pid: u32, generation: PeerGeneration) -> Option<(Places, Places)> {
+    let core = verbatim_recording::recorder::get().id()?.generation()?;
+    let Some(pid) = NonZeroU32::new(pid) else {
+        tracing::error!(target: DEFECT_TARGET, ?generation, "a launched child has process id 0");
+        return None;
+    };
+    let child = LogId::Reader {
+        role: match kind {
+            ChildKind::Listener => ReaderRole::Listener,
+            ChildKind::Outpost => ReaderRole::Outpost,
+        },
+        pid,
+        generation: core,
+        peer: generation.0.0,
+    };
+    let place = |dir| Places::new(PipeId { child, dir });
+    Some((place(Dir::ToChild), place(Dir::ToCore)))
 }
 
 /// Writes `frame` to a child's writer. A write that fails leaves it
 /// `Broken`, so that no message is given to a failed writer, which would
 /// take it for a defect of Core's.
 fn write(writer: &mut Writer, generation: PeerGeneration, frame: Vec<u8>) {
-    let Writer::Pipe(pipe) = writer else {
+    let Writer::Pipe(pipe, places) = writer else {
         return;
     };
+    if let Some(places) = places {
+        verbatim_recording::recorder::get().pipe_send(places.next());
+    }
     match pipe.send(frame) {
         // `Ended` is logged as a defect by the writer: the table gives no
         // closed writer.
@@ -1023,14 +1052,15 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
         let generation = open.generation();
         let (commands, messages, child, kind) = resources.into_parts();
         let pid = Pid(child.pid);
+        let (to_child, to_core) = pipe_places(kind, child.pid, generation).unzip();
         let writer = match self.port.associate(commands) {
-            Ok(file) => Writer::Pipe(PipeWriter::new(file)),
+            Ok(file) => Writer::Pipe(PipeWriter::new(file), to_child),
             Err(error) => {
                 tracing::warn!(?generation, %error, "a child's pipe could not join Core's port");
                 Writer::Broken
             }
         };
-        let joined = matches!(writer, Writer::Pipe(_));
+        let joined = matches!(writer, Writer::Pipe(..));
         self.table.insert(generation, writer, child);
         if !joined {
             drop::<OwnedHandle>(messages);
@@ -1042,6 +1072,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 generation,
                 messages,
                 FromChild::decode(kind),
+                to_core,
             ))
             .is_err()
         {
@@ -1067,7 +1098,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
     /// Takes a write's completion.
     fn complete(&mut self, completion: &Completion) {
         let owner = self.table.owner(|writer| match writer {
-            Writer::Pipe(writer) => writer.owns(completion),
+            Writer::Pipe(writer, _) => writer.owns(completion),
             Writer::Broken => false,
         });
         let Some((generation, slot)) = owner else {
@@ -1075,7 +1106,7 @@ impl<W: Windows, D: Devices> CoreShell<W, D> {
                 "a completion for no child's pipe");
             return;
         };
-        if let Writer::Pipe(writer) = slot
+        if let Writer::Pipe(writer, _) = slot
             && let Err(error) = writer.complete(completion)
         {
             tracing::debug!(?generation, %error, "a write to a child failed");
@@ -1249,7 +1280,11 @@ impl<W: Windows, D: Devices> crate::Shell for CoreShell<W, D> {
     fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S) -> Taken {
         Taken::Inputs(match woken.0 {
             Waking::Item(Item::Arrived(Arrived::Message(generation, message))) => {
-                vec![message.input(generation)]
+                vec![
+                    verbatim_recording::recorder::get()
+                        .take(message)
+                        .input(generation),
+                ]
             }
             Waking::Item(Item::Arrived(Arrived::Undecoded(generation))) => {
                 vec![Input::Undecoded(generation)]
@@ -1400,7 +1435,7 @@ fn start_io(core: Inbox<ToCore>) -> std::io::Result<Inbox<ReadControl<FromChild>
             if made.send(Ok(io.inbox())).is_err() {
                 return;
             }
-            let read = ReadSet::<FromChild, ToCore>::new(core.clone());
+            let read = ReadSet::<FromChild, ToCore>::new(core.clone(), verbatim_recording::recorder::get());
             if let Err(error) = read.serve(&mut io) {
                 tracing::error!(target: DEFECT_TARGET, %error, "the shell I/O thread's wait failed");
                 // Core gone too means the process is already ending.
@@ -1446,7 +1481,7 @@ mod tests {
         use verbatim_process::overlapped::{End, Flow, pipe};
         let mut port = RootPort::<()>::new().expect("a port");
         let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let mut writer = Writer::Pipe(PipeWriter::new(port.associate(ours).expect("joined")));
+        let mut writer = Writer::Pipe(PipeWriter::new(port.associate(ours).expect("joined")), None);
         drop(theirs);
         let generation = PeerGeneration(verbatim_model::peer::fixtures::request(1));
         let defects = crate::tests::defects_logged(|| {

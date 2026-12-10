@@ -47,8 +47,8 @@ use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
 use crate::worker::{self, Done, Lease, ToWorker};
 use verbatim_process::recording::args::ChildRecording;
 use verbatim_process::recording::start::{Build, Starting};
-use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::Apartment;
+use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
+use verbatim_recording::line::{Apartment, Json};
 
 /// What a root takes besides Core's messages ([`Root::message`]).
 #[derive(Debug)]
@@ -453,6 +453,9 @@ struct Shell<S: Served, M, F> {
     process: Process<S>,
     reader: PortReader,
     writer: PipeWriter,
+    /// The places of Core's messages and of the reader's own, while it
+    /// records (`docs/design/recording.md`, section 3.12).
+    places: Option<PipePlaces>,
     workers: BTreeMap<WorkerId, Live<S>>,
     /// The threads of workers sent their end and not yet joined.
     ended: Vec<JoinHandle<()>>,
@@ -460,6 +463,14 @@ struct Shell<S: Served, M, F> {
     platform: WinPlatform<CallsOnly>,
     programs: F,
     _programs: std::marker::PhantomData<fn() -> M>,
+}
+
+/// The places of a reader's pipe, counted by its main thread.
+struct PipePlaces {
+    /// Of Core's messages, as each is read.
+    received: Places,
+    /// Of the reader's own, as each is written.
+    sent: Places,
 }
 
 /// The inbox's items not stepped, and the root's effects not made, when
@@ -494,10 +505,23 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         port.port().post(reader.key())?;
         let writer = PipeWriter::new(port.associate(messages)?);
         let platform = WinPlatform::shared(mta, &hearing, CallsOnly);
+        let places = verbatim_recording::recorder::get()
+            .id()
+            .map(|child| PipePlaces {
+                received: Places::new(PipeId {
+                    child,
+                    dir: Dir::ToChild,
+                }),
+                sent: Places::new(PipeId {
+                    child,
+                    dir: Dir::ToCore,
+                }),
+            });
         Ok(Self {
             port,
             reader,
             writer,
+            places,
             workers: BTreeMap::new(),
             ended: Vec::new(),
             left: Left {
@@ -643,6 +667,20 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
     /// Steps the root with a frame of Core's, after its due if that has
     /// passed, and makes its effects in order.
     fn message<R: Root<Sent = S>>(&mut self, root: &mut R, body: &[u8]) -> Result<(), Ending> {
+        if let Some(places) = &mut self.places {
+            // The `receive` line is the root's input, taken on this thread
+            // with no hand-off, so its stamp names nothing more. A body
+            // that is not JSON, which ends the reader, is kept as text.
+            let at = places.received.next();
+            let recorder = verbatim_recording::recorder::get();
+            match Json::parse(body) {
+                Ok(content) => drop(recorder.receive(at, content)),
+                Err(_) => drop(recorder.receive(
+                    at,
+                    serde_json::json!({"undecoded": String::from_utf8_lossy(body)}),
+                )),
+            }
+        }
         self.due_if_passed(root)?;
         let now = Time(verbatim_process::clock::now_us());
         let parts = Parts { body, raw: None };
@@ -689,6 +727,9 @@ impl<S: Served, M: Programs + Send + 'static, F: Fn() -> M> Shell<S, M, F> {
         match effect {
             Effect::Send(answer) => {
                 let frame = encode(&answer).map_err(Ending::WriteFailed)?;
+                if let Some(places) = &mut self.places {
+                    verbatim_recording::recorder::get().pipe_send(places.sent.next());
+                }
                 match self.writer.send(frame) {
                     Ok(()) => {}
                     Err(Unsent::Failed(error)) => return Err(Ending::WriteFailed(error)),

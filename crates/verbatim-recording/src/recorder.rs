@@ -111,7 +111,7 @@ pub enum Stamp {
 /// An item crossing between threads with its stamp. Only this crate makes
 /// one, by writing the line that holds its content or by the numbering of
 /// the one thread that mints it, so no item crosses unrecorded.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Stamped<T> {
     /// Its stamp.
     stamp: Stamp,
@@ -290,6 +290,15 @@ impl Recorder {
     #[must_use]
     pub fn off() -> Self {
         Self::Off
+    }
+
+    /// The log it writes, while it records.
+    #[must_use]
+    pub fn id(&self) -> Option<LogId> {
+        match self {
+            Self::Off => None,
+            Self::On(log) => Some(log.id),
+        }
     }
 
     /// A recorder writing `id`'s log into `sink`, with `header`, the
