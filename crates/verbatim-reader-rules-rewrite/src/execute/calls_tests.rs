@@ -46,6 +46,7 @@ pub(super) fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
         thread: ThreadId::new(8124).expect("a thread"),
         visible: true,
         topmost: false,
+        system_menu: false,
     })
 }
 

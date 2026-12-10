@@ -94,7 +94,8 @@ impl Shared {
     pub(in crate::machinery) fn drained(&mut self, drained: Drained) {
         match drained {
             Drained::Focus { job, queued, cause } => {
-                self.core.queue.last_focus.queue(queued);
+                let after = self.core.focus.this_commit();
+                self.core.queue.last_focus.queue(queued, after);
                 self.arrive(Kind::Focus, job.into(), (None, None), cause);
             }
             Drained::DesktopSwitch { job, cause } => self.arrive_front(job, cause),
@@ -272,12 +273,12 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
 /// NVDA's `processFakeFocusWinEvent` (`IAccessibleHandler/__init__.py`
 /// 976 to 988): a menu or switch end with no valid focus may mean a focus
 /// that moved with no event, so the object with the focus is read 50 ms
-/// later, unless another control is committed first. With no focus
-/// committed, or one whose node is not found, nothing compares, and none is
-/// read (`docs/design/live-focus.md`, "Limits").
+/// later, unless a focus is committed first, judged by the commit held now
+/// (Dickson, 2026-12-10). Only before the first commit, or while the focus
+/// is detached, does nothing compare, and none is read.
 fn fake_focus(cx: &mut Cx, heard: &Heard) {
     cx.with(false, |shared| shared.fate(heard.cause, Decision::Faked));
-    let Some(focus) = cx.with(false, |shared| shared.core.focus.node()) else {
+    let Some(focus) = cx.with(false, |shared| shared.core.focus.live_commit()) else {
         cx.with(false, |shared| {
             shared.log(Decision::NotFocused(NotKept::Late(FocusSlot::FakeFocus)));
         });
@@ -525,10 +526,14 @@ async fn other(
     let caret = ids.object == CARET && matches!(kind, EventKind::SystemCaret | EventKind::Show);
     // `winEventToNVDAEvent` makes no other object in a UI Automation window
     // (576 to 582), judged as the focus's candidate judges it.
+    let mut queued_after = None;
     let refused = if caret {
         match cx.with(false, |shared| shared.core.queue.last_focus.caret_target()) {
-            Some(CaretTarget::Takes) => None,
-            Some(CaretTarget::IgnoresWordDocument) => Some(Refusal::WordDocument),
+            Some((CaretTarget::Takes, after)) => {
+                queued_after = Some(after);
+                None
+            }
+            Some((CaretTarget::IgnoresWordDocument, _)) => Some(Refusal::WordDocument),
             None => Some(Refusal::NoQueuedFocus),
         }
     } else {
@@ -554,11 +559,11 @@ async fn other(
         return;
     };
     let mut tell = heard.tell;
-    let job = if caret {
+    let job = if let Some(after) = queued_after {
         // NVDA queues either as `caret` on the focus, which its pending
         // test for a caret event counts, a show included (634 to 664).
         tell.kind = EventKind::SystemCaret;
-        lists::Job::on_focus(Event::about(*tell, ())).into()
+        lists::Job::on_focus(Event::about(*tell, ()), after).into()
     } else {
         let event = Event::about(*tell, EventObject::Msaa(ids));
         lists::Job::new(event.map(On::Element)).into()

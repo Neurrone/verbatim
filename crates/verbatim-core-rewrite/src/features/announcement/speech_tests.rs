@@ -1,0 +1,289 @@
+//! NVDA's object speech rules, each at its boundary, from
+//! `speech/speech.py` and `controlTypes/processAndLabelStates.py`.
+
+use std::num::NonZeroU32;
+
+use verbatim_model::{Role, State, StateSet};
+
+use super::{Allowed, Position, Values, allowed, label_states, properties_speech};
+use crate::features::announcement::{Presented, Reason, Said, TextContent};
+use crate::machinery::speech::Span;
+
+fn set(states: &[State]) -> StateSet {
+    states.iter().copied().collect()
+}
+
+fn named(name: &str, role: Role, states: &[State]) -> Presented {
+    Presented {
+        name: Some(name.to_owned()),
+        role: Some(role),
+        states: set(states),
+        ..Presented::default()
+    }
+}
+
+/// What a whole object says for `reason`, with nothing cached and no level
+/// put first.
+fn says(presented: &Presented, reason: Reason) -> Vec<Span> {
+    let allowed = allowed(reason, TextContent::NotRead, presented.role);
+    let values = Values::fetch(presented, allowed, reason);
+    properties_speech(reason, &values, None).0
+}
+
+fn level(level: u32) -> NonZeroU32 {
+    NonZeroU32::new(level).expect("a level above 0")
+}
+
+#[test]
+fn a_button_says_its_name_then_its_role_without_focusable_or_focused() {
+    let cancel = named("Cancel", Role::Button, &[State::Focusable, State::Focused]);
+    let said = [Span::label("Cancel"), Span::role(Role::Button)];
+    assert_eq!(says(&cancel, Reason::Focus), said);
+}
+
+/// `silentRolesOnFocus`: a list item with a name says no role; with no name
+/// and no value its role is said.
+#[test]
+fn a_silent_role_is_said_on_focus_only_with_no_name_or_value() {
+    let item = named("alpha", Role::ListItem, &[]);
+    assert_eq!(says(&item, Reason::Focus), [Span::label("alpha")]);
+    let nameless = Presented {
+        role: Some(Role::ListItem),
+        ..Presented::default()
+    };
+    assert_eq!(says(&nameless, Reason::Focus), [Span::role(Role::ListItem)]);
+}
+
+/// `silentValuesForRoles`: a check box's value is not said; a combo box's is.
+#[test]
+fn a_silent_values_role_says_no_value() {
+    let mut check = named("Wrap", Role::CheckBox, &[State::Checked]);
+    check.value = Some("on".to_owned());
+    let said = [
+        Span::label("Wrap"),
+        Span::role(Role::CheckBox),
+        Span::state(State::Checked),
+    ];
+    assert_eq!(says(&check, Reason::Focus), said);
+    let mut combo = named("Font", Role::ComboBox, &[]);
+    combo.value = Some("Arial".to_owned());
+    let said = [
+        Span::label("Font"),
+        Span::role(Role::ComboBox),
+        Span::value("Arial"),
+    ];
+    assert_eq!(says(&combo, Reason::Focus), said);
+}
+
+/// The order: name, role, value, states, description, shortcut, position.
+#[test]
+fn the_properties_are_said_in_nvdas_order() {
+    let mut item = named("Open", Role::Button, &[State::Disabled]);
+    item.value = Some("v".to_owned());
+    item.description = Some("Opens it".to_owned());
+    item.shortcut = Some("Alt+O".to_owned());
+    item.position = Position::of(Some(2), Some(5));
+    let said = [
+        Span::label("Open"),
+        Span::role(Role::Button),
+        Span::value("v"),
+        Span::state(State::Disabled),
+        Span::description("Opens it"),
+        Span::shortcut("Alt+O"),
+        Span::position(2, Some(5)),
+    ];
+    assert_eq!(says(&item, Reason::Focus), said);
+}
+
+/// "N of M" only when `0 < index <= total` (`speech/speech.py` 2183 to
+/// 2192).
+#[test]
+fn a_position_is_said_only_within_its_set() {
+    let mut item = named("a", Role::ListItem, &[]);
+    item.position = Position::of(Some(3), Some(3));
+    assert_eq!(
+        says(&item, Reason::Focus).last(),
+        Some(&Span::position(3, Some(3)))
+    );
+    item.position = Position::of(Some(4), Some(3));
+    assert_eq!(says(&item, Reason::Focus), [Span::label("a")]);
+    item.position = Position::of(Some(1), None);
+    assert_eq!(says(&item, Reason::Focus), [Span::label("a")]);
+    assert_eq!(Position::of(Some(0), Some(3)), None);
+}
+
+/// A tree item's level is put first once, then appended while it stays.
+#[test]
+fn a_tree_items_level_is_put_first_only_when_it_changes() {
+    let mut item = named("leaf", Role::TreeItem, &[]);
+    item.level = Some(level(2));
+    let allowed = allowed(Reason::Focus, TextContent::NotRead, item.role);
+    let values = Values::fetch(&item, allowed, Reason::Focus);
+    let (said, first) = properties_speech(Reason::Focus, &values, None);
+    assert_eq!(said, [Span::level(2), Span::label("leaf")]);
+    assert_eq!(first, Some(level(2)));
+    let (said, first) = properties_speech(Reason::Focus, &values, Some(level(2)));
+    assert_eq!(said, [Span::label("leaf"), Span::level(2)]);
+    assert_eq!(first, None);
+}
+
+/// `FOCUSENTERED` leaves out the value, the shortcut but for a list, and the
+/// level (`speech/speech.py` 969 to 975).
+#[test]
+fn focus_entered_leaves_out_the_value_the_shortcut_and_the_level() {
+    let mut group = named("Options", Role::Group, &[]);
+    group.value = Some("v".to_owned());
+    group.shortcut = Some("Alt+P".to_owned());
+    group.level = Some(level(1));
+    let said = [Span::label("Options"), Span::role(Role::Group)];
+    assert_eq!(says(&group, Reason::FocusEntered), said);
+    let mut list = named("Items", Role::List, &[]);
+    list.shortcut = Some("Alt+I".to_owned());
+    let said = [
+        Span::label("Items"),
+        Span::role(Role::List),
+        Span::shortcut("Alt+I"),
+    ];
+    assert_eq!(says(&list, Reason::FocusEntered), said);
+}
+
+/// A focus whose text is read says no value.
+#[test]
+fn a_focus_whose_text_is_read_says_no_value() {
+    let mut field = named("Name", Role::EditableText, &[]);
+    field.value = Some("typed".to_owned());
+    let allowed = allowed(Reason::Focus, TextContent::Read, field.role);
+    let values = Values::fetch(&field, allowed, Reason::Focus);
+    let said = [Span::label("Name"), Span::role(Role::EditableText)];
+    assert_eq!(properties_speech(Reason::Focus, &values, None).0, said);
+}
+
+/// A description equal to the name is left out but for a change.
+#[test]
+fn a_description_that_is_the_name_is_said_only_for_a_change() {
+    let mut save = named("Save", Role::Button, &[]);
+    save.description = Some("Save".to_owned());
+    assert_eq!(
+        says(&save, Reason::Focus),
+        [Span::label("Save"), Span::role(Role::Button)]
+    );
+    let change = Values::fetch(&save, Allowed::only(Said::Description), Reason::Change);
+    let said = properties_speech(Reason::Change, &change, None).0;
+    assert_eq!(said, [Span::description("Save")]);
+}
+
+/// Each state rule Verbatim's states can hold.
+#[test]
+fn the_state_rules_drop_and_negate_as_nvda() {
+    let focus = Reason::Focus;
+    // A selectable list item drops "selected" on a focus, and an unselected
+    // one says "not selected".
+    let item = set(&[State::Selectable, State::Focusable, State::Selected]);
+    assert!(label_states(Role::ListItem, item, focus, item, None).is_empty());
+    let unselected = set(&[State::Selectable, State::Focusable]);
+    let said = label_states(Role::ListItem, unselected, focus, unselected, None);
+    assert_eq!(said, [Span::lacks(State::Selected)]);
+    // A check box says "not checked", and not with a half-checked state.
+    let said = label_states(
+        Role::CheckBox,
+        StateSet::new(),
+        focus,
+        StateSet::new(),
+        None,
+    );
+    assert_eq!(said, [Span::lacks(State::Checked)]);
+    let mixed = set(&[State::Mixed]);
+    assert_eq!(
+        label_states(Role::CheckBox, mixed, focus, mixed, None),
+        [Span::state(State::Mixed)]
+    );
+    // A combo box's popup, read-only off an edit, a link's visit elsewhere.
+    let combo = set(&[State::HasPopup, State::ReadOnly, State::Visited]);
+    assert!(label_states(Role::ComboBox, combo, focus, combo, None).is_empty());
+    let field = set(&[State::ReadOnly]);
+    assert_eq!(
+        label_states(Role::EditableText, field, focus, field, None),
+        [Span::state(State::ReadOnly)]
+    );
+    // A menu item with a submenu says neither expanded nor collapsed.
+    let menu = set(&[State::HasPopup, State::Collapsed]);
+    assert_eq!(
+        label_states(Role::MenuItem, menu, focus, menu, None),
+        [Span::state(State::HasPopup)]
+    );
+    // A toggle button not pressed says so.
+    let said = label_states(
+        Role::ToggleButton,
+        StateSet::new(),
+        focus,
+        StateSet::new(),
+        None,
+    );
+    assert_eq!(said, [Span::lacks(State::Pressed)]);
+    // Linked is said only for a change.
+    let linked = set(&[State::Linked]);
+    assert!(label_states(Role::Button, linked, focus, linked, None).is_empty());
+    let said = label_states(
+        Role::Button,
+        linked,
+        Reason::Change,
+        linked,
+        Some(StateSet::new()),
+    );
+    assert_eq!(said, [Span::state(State::Linked)]);
+}
+
+/// A change says the states gained and, of those lost, only the negatives a
+/// focused control's role says.
+#[test]
+fn a_change_says_the_states_gained_and_the_negatives_lost() {
+    let now = set(&[State::Focused, State::Focusable]);
+    let lost = set(&[State::Checked]);
+    let said = label_states(
+        Role::CheckBox,
+        now,
+        Reason::Change,
+        StateSet::new(),
+        Some(lost),
+    );
+    assert_eq!(said, [Span::lacks(State::Checked)]);
+    // Not focused: nothing.
+    let said = label_states(
+        Role::CheckBox,
+        StateSet::new(),
+        Reason::Change,
+        StateSet::new(),
+        Some(lost),
+    );
+    assert!(said.is_empty());
+}
+
+/// Labels are sorted by NVDA's order of states, not Verbatim's.
+#[test]
+fn the_states_are_said_in_nvdas_order() {
+    let states = set(&[
+        State::Expanded,
+        State::Disabled,
+        State::Busy,
+        State::Required,
+    ]);
+    let said = label_states(Role::TreeItem, states, Reason::Focus, states, None);
+    let order = [
+        State::Disabled,
+        State::Busy,
+        State::Expanded,
+        State::Required,
+    ];
+    assert_eq!(said, order.map(Span::state));
+}
+
+/// A read of the shortcut, position, set size or level that failed is
+/// absent, and nothing is said of it.
+#[test]
+fn an_absent_shortcut_position_or_level_says_nothing() {
+    let item = named("a", Role::Button, &[]);
+    assert_eq!(
+        says(&item, Reason::Focus),
+        [Span::label("a"), Span::role(Role::Button)]
+    );
+}

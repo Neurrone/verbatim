@@ -16,7 +16,7 @@ use verbatim_model::{Role, UtteranceId};
 
 use super::{Commit, KeptNode, Lent, Unnamed, WatchPump};
 use crate::core::{Core, NotSend};
-use crate::features::announcement::{Presented, Reported};
+use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::behaviours::{self, Behaviours, Composed, Judged, Rules};
 use crate::features::{FocusRead, FocusSlot};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation, JudgesIs, JudgesStill};
@@ -292,6 +292,17 @@ pub type FocusHandle = AsOf<Focus, Handled>;
 /// the line of one commit. Only Core makes one.
 pub type AncestorNode = AsOf<Focus, Place>;
 
+/// One commit of the focus, with nothing of it: what a result about the
+/// focus is kept for, dropped by the next commit. Only Core makes one.
+pub type FocusCommit = AsOf<Focus, ()>;
+
+impl<T> AsOf<Focus, T> {
+    /// The commit it is of.
+    pub(in crate::machinery) const fn commit(&self) -> FocusCommit {
+        self.restamp((), &SEAL)
+    }
+}
+
 /// The proof of a commit's bump of the generation, made only by
 /// [`Focus::next`] as it bumps, and spent by [`Focus::commit`] in the same
 /// step: what the commit hands out is stamped with it.
@@ -386,6 +397,19 @@ impl Focus {
         self.current(&subject, None).then_some(subject)
     }
 
+    /// The subject of an announcement of the line entry `at`, an ancestor
+    /// the focus entered, said now: marked by its identity, `None` when its
+    /// commit is no longer held or it is already stale.
+    pub(in crate::machinery) fn mark_entry(
+        &self,
+        at: &AsOf<Self, Place>,
+    ) -> Option<AsOf<Self, Announced>> {
+        let identity = self.entry(at)?.identity.clone();
+        let subject = identity.map_or(Announced::Unidentified, Announced::Control);
+        let subject = at.restamp(subject, &SEAL);
+        self.current(&subject, None).then_some(subject)
+    }
+
     /// The focus utterances whose subject the line just committed no longer
     /// holds, NVDA's `_checkIfValid` (`eventHandler.py` 208 to 218): one is
     /// current while its control is the focus or one of its ancestors, or is
@@ -474,6 +498,12 @@ impl Focus {
     fn place(&self, at: &AsOf<Self, Place>) -> Option<usize> {
         let still = self.generation.still(at, &SEAL);
         still.then_some(at.open(&SEAL).0)
+    }
+
+    /// What the presentability rules read of the line entry `at`, while
+    /// its commit is held.
+    pub(crate) fn shape_at(&self, at: &AsOf<Self, Place>) -> Option<Shape> {
+        self.entry(at).map(LineEntry::shape)
     }
 
     /// What the line entry `at` names is presented as, from what was last
@@ -801,7 +831,8 @@ impl Focus {
                     Reach::Unfound => Kept::Unkept,
                 };
                 let entries = iter::once((line.focus, node)).chain(line.ancestors);
-                let late = if same { late } else { BTreeMap::new() };
+                let mut late = if same { late } else { BTreeMap::new() };
+                late.retain(|slot, _| slot.outlives_a_repeat());
                 (Some(entries.collect::<Vec<_>>()), late)
             }
             Now::Detached(line) => {
@@ -818,7 +849,11 @@ impl Focus {
             .map(|(nearest, (entry, _))| {
                 let at = self.stamp(Place(nearest.saturating_add(1)));
                 let behaviours = entry.composed.behaviours();
-                (at, Entered::new(entry.presented()), behaviours)
+                (
+                    at,
+                    Entered::new(entry.presented(), entry.shape()),
+                    behaviours,
+                )
             });
         let entered = entered.collect();
         let node = match &reach {
@@ -844,11 +879,24 @@ impl Focus {
         Lent { gained, entered }
     }
 
+    /// The commit held now, or the record's start before the first.
+    pub(crate) const fn this_commit(&self) -> FocusCommit {
+        self.stamp(())
+    }
+
+    /// The commit held live, `None` before the first and while detached.
+    pub(in crate::machinery) fn live_commit(&self) -> Option<FocusCommit> {
+        match &self.now {
+            Now::Live(_) => Some(self.stamp(())),
+            Now::Starting | Now::Detached(_) => None,
+        }
+    }
+
     /// Keeps `ticket` in `slot` of the committed focus, if `of` is still
-    /// its node, in the step of the ask; otherwise gives it back.
+    /// its commit, in the step of the ask; otherwise gives it back.
     pub(in crate::machinery) fn keep(
         &mut self,
-        of: &FocusNode,
+        of: &FocusCommit,
         slot: FocusSlot,
         ticket: Ticket,
     ) -> Result<(), Ticket> {
@@ -1027,7 +1075,7 @@ macro_rules! judges_still {
     )*};
 }
 
-judges_still!(Handled, Located, Place, WatchPump);
+judges_still!((), Handled, Located, Place, WatchPump);
 
 impl AsOf<Focus, Held> {
     /// The place in the held line of the entry a walk that ended at `end`
@@ -1206,6 +1254,23 @@ impl LineEntry {
     /// Its identity, for the commit to watch its node by.
     pub(in crate::machinery) fn identity(&self) -> Option<Identity> {
         self.identity.clone()
+    }
+
+    /// What the presentability rules read of it: by its identity, the API
+    /// that read it, with UI Automation's content flag or MSAA's address and
+    /// its window's system menu, a failed read of either taken as absent.
+    fn shape(&self) -> Shape {
+        let flag = |read: Result<Option<&bool>, _>| read.or_empty() == Some(&true);
+        match self.identity.as_ref().map(|identity| identity.msaa_ids()) {
+            Some(Some(at)) => Shape::Object {
+                at,
+                system_menu: flag(self.read.system_menu()),
+            },
+            Some(None) => Shape::Element {
+                content: flag(self.read.is_content()),
+            },
+            None => Shape::Unknown,
+        }
     }
 
     /// What it is presented as.

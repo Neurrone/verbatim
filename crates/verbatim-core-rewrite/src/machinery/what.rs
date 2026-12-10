@@ -20,7 +20,7 @@ use super::failure::{GaveUp, OrEmpty as _};
 use super::focus::{AncestorNode, Focus, FocusHandle, Place};
 use super::reducer::Decision;
 use crate::core::Core;
-use crate::features::announcement::{self, Heard, Presented, Reported};
+use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
 use crate::features::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
 use crate::features::{ControlRead, FocusRead, FocusReadFields};
 
@@ -126,6 +126,7 @@ pub struct Gained {
 #[derive(Debug)]
 pub struct Entered {
     presented: Presented,
+    shape: Shape,
 }
 
 /// A change of states.
@@ -244,8 +245,14 @@ impl Gained {
 }
 
 impl Entered {
-    pub(crate) const fn new(presented: Presented) -> Self {
-        Self { presented }
+    pub(crate) const fn new(presented: Presented, shape: Shape) -> Self {
+        Self { presented, shape }
+    }
+
+    /// What the presentability rules read of it beyond what it presents.
+    #[must_use]
+    pub const fn shape(&self) -> Shape {
+        self.shape
     }
 
     /// What the ancestor is presented as.
@@ -662,7 +669,19 @@ fn bare<'a, E: 'static>(cx: &'a Cx, on: &'a On, made: fn(MadeByCore) -> E) -> Ma
 
 impl Runnable for Entered {
     fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
-        with_values(cx, on, |presented, _| Self::new(presented))
+        Box::pin(async move {
+            let (presented, behaviours) = presented(cx, on).await?;
+            // A control outside the focus line has no kept identity to
+            // tell its API by.
+            let shape = match on.line_entry() {
+                Some(at) => {
+                    let shape = cx.read_for(|core, at| core.focus.shape_at(at), at);
+                    shape.ok_or(Unanswered::NotThere)?
+                }
+                None => Shape::Unknown,
+            };
+            Ok((behaviours, Self::new(presented, shape)))
+        })
     }
 }
 impl Runnable for StateChange {
@@ -954,7 +973,8 @@ const fn changed(property: PropertyId) -> Becomes {
         | PropertyId::MsaaAddress
         | PropertyId::WindowShown
         | PropertyId::UiaProvider
-        | PropertyId::IsContent => Becomes::Nothing,
+        | PropertyId::IsContent
+        | PropertyId::SystemMenu => Becomes::Nothing,
     }
 }
 
@@ -987,6 +1007,12 @@ const fn nothing_read() -> FocusRead {
         value: Ok(None),
         states: Ok(None),
         description: Ok(None),
+        keyboard_shortcut: Ok(None),
+        position_in_set: Ok(None),
+        set_size: Ok(None),
+        level: Ok(None),
+        is_content: Ok(None),
+        system_menu: Ok(None),
     })
 }
 
@@ -1038,6 +1064,12 @@ impl Carries {
             value: carried(&self.value, read.value()),
             states: carried(&self.states, read.states()),
             description: carried(&self.description, read.description()),
+            keyboard_shortcut: read.keyboard_shortcut().map(<Option<&_>>::cloned),
+            position_in_set: read.position_in_set().map(<Option<&_>>::copied),
+            set_size: read.set_size().map(<Option<&_>>::copied),
+            level: read.level().map(<Option<&_>>::copied),
+            is_content: read.is_content().map(<Option<&_>>::copied),
+            system_menu: read.system_menu().map(<Option<&_>>::copied),
         })
     }
 }

@@ -191,6 +191,7 @@ fn a_windows_facts_are_its_record_and_a_window_not_recorded_has_none() {
             thread: ThreadId::new(8124).expect("a thread"),
             visible: true,
             topmost: false,
+            system_menu: false,
         })
     );
     assert_eq!(platform.window(WindowHandle(99)), None);

@@ -454,6 +454,12 @@ mod tests {
             value: Ok(Some("2".to_owned())),
             states: Ok(None),
             description: Ok(None),
+            keyboard_shortcut: Ok(None),
+            position_in_set: Ok(None),
+            set_size: Ok(None),
+            level: Ok(None),
+            is_content: Ok(None),
+            system_menu: Ok(None),
         })
     }
 

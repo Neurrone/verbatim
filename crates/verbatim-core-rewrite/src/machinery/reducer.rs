@@ -36,7 +36,7 @@ use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{GaveUp, NeverSent};
 use super::focus::Arrival;
-use super::focus::{self, Committed, FocusHandle};
+use super::focus::{self, AncestorNode, Committed, FocusHandle};
 use super::harness::{self, ControlInput, Harness, HarnessNumber, IdleAnswer};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::{Kind, Teller};
@@ -367,6 +367,9 @@ pub enum Refusal {
     Acceptance(WhyNot),
     /// A UI Automation focus whose element has no keyboard focus.
     NoKeyboardFocus,
+    /// A UI Automation focus whose tell lacks a value its kind caches,
+    /// which the listener's rule gives every one.
+    Uncached,
     /// A focus on a child window of an SDM window.
     Sdm,
     /// An MSAA event of a UI Automation window.
@@ -397,6 +400,9 @@ pub enum Refusal {
 /// Why an event was dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dropped {
+    /// An MSAA caret event sent to the last queued focus, which was never
+    /// committed.
+    NeverCommitted,
     /// Its window had gone when the drain read it.
     WindowGone,
     /// The drain's read of its window had not started in time.
@@ -1482,7 +1488,8 @@ impl Shared {
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
                     return;
                 };
-                self.core.queue.last_focus.queue(queued);
+                let after = self.core.focus.this_commit();
+                self.core.queue.last_focus.queue(queued, after);
                 self.arrive(Kind::Focus, job.into(), (None, None), cause);
             }
             Arrival::Event => {
@@ -1498,11 +1505,6 @@ impl Shared {
             }
             Arrival::Unsorted(ids) => {
                 let kind = tell.kind;
-                // D2: a foreground empties an unrelated last queued focus
-                // as it arrives (Dickson, 2026-12-09).
-                if kind == EventKind::Foreground {
-                    self.core.queue.last_focus.foreground_arrived(ids.window);
-                }
                 // NVDA's callback asks at once only for a focus
                 // (`internalWinEventHandler.py` 193).
                 let asks = if kind == EventKind::MsaaFocus {
@@ -2545,6 +2547,22 @@ impl Shared {
     /// (`Focus::mark`).
     pub(super) fn say_about(&mut self, turn: &Turn, focus: &FocusHandle, speech: Speech) {
         let Some(subject) = self.core.focus.mark(focus) else {
+            self.log(Decision::NotFocused(NotKept::Speech));
+            return;
+        };
+        let utterance = self.say(turn, speech);
+        self.core.utterances.about(utterance, subject);
+    }
+
+    /// Speaks `speech` about the focus's ancestor `ancestor`, as
+    /// [`Shared::say_about`] does about the focus.
+    pub(super) fn say_about_ancestor(
+        &mut self,
+        turn: &Turn,
+        ancestor: &AncestorNode,
+        speech: Speech,
+    ) {
+        let Some(subject) = self.core.focus.mark_entry(ancestor) else {
             self.log(Decision::NotFocused(NotKept::Speech));
             return;
         };

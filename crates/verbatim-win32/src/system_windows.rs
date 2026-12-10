@@ -17,6 +17,9 @@ use crate::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemWindows;
 
+/// `WS_SYSMENU`.
+const SYSTEM_MENU: isize = 0x0008_0000;
+
 impl Windows for SystemWindows {
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
         let handle = isize::from(window);
@@ -42,6 +45,7 @@ impl Windows for SystemWindows {
             thread,
             visible: crate::window::window_is_visible(handle),
             topmost: reads.topmost(handle),
+            system_menu: crate::window::style(handle) & SYSTEM_MENU != 0,
         })
     }
 

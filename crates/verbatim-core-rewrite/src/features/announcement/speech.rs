@@ -1,0 +1,470 @@
+//! What an object's announcement says: NVDA's `getObjectPropertiesSpeech`
+//! (`speech/speech.py` 693 to 841), `_objectSpeech_calculateAllowedProps`
+//! (937 to 1022), `getPropertiesSpeech` (2013 to 2223) and
+//! `processAndLabelStates` (`controlTypes/processAndLabelStates.py`), in
+//! their order and names. Only the properties Verbatim reads are spoken.
+// TODO(port): `roleText`, `errorMessage`, `current`, `hasDetails`,
+// `detailsRoles`, `descriptionFrom`, the placeholder, the cell's coordinates
+// and headers, and the row and column counts, once a read carries them.
+// TODO(port): needs a design for the selection container's count: the
+// "only one item selected" rule (`speech/speech.py` 797 to 816).
+
+use std::num::NonZeroU32;
+
+use verbatim_model::{Role, State, StateSet};
+
+use super::{Presented, Reason, Said, TextContent};
+use crate::machinery::speech::Span;
+
+/// The properties an announcement fetches, each an independent permission
+/// as NVDA's dict of allowed properties is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "NVDA's allowed properties are independent flags"
+)]
+pub(super) struct Allowed {
+    pub(super) name: bool,
+    pub(super) role: bool,
+    pub(super) value: bool,
+    pub(super) states: bool,
+    pub(super) description: bool,
+    pub(super) shortcut: bool,
+    pub(super) position: bool,
+    pub(super) level: bool,
+}
+
+impl Allowed {
+    /// Only the one property a change says, as NVDA's change handlers call
+    /// `speakObjectProperties` with that property alone
+    /// (`NVDAObjects/__init__.py` 1341 to 1419). A whole object allows what
+    /// [`allowed`] gives.
+    pub(super) const fn only(said: Said) -> Self {
+        let none = Self {
+            name: false,
+            role: false,
+            value: false,
+            states: false,
+            description: false,
+            shortcut: false,
+            position: false,
+            level: false,
+        };
+        match said {
+            Said::Object => none,
+            Said::Name => Self { name: true, ..none },
+            Said::Value => Self {
+                value: true,
+                ..none
+            },
+            Said::States => Self {
+                states: true,
+                ..none
+            },
+            Said::Description => Self {
+                description: true,
+                ..none
+            },
+        }
+    }
+}
+
+/// NVDA's `_objectSpeech_calculateAllowedProps` for an object of `role`
+/// spoken for `reason`, whose text is or is not read. The settings it reads
+/// are at their schema defaults, all true (`config/configSpec.py`).
+// TODO(port): `reportObjectDescriptions`, `reportKeyboardShortcuts` and
+// `reportObjectPositionInformation` (983 to 991) once the settings file's
+// format carries them.
+pub(super) fn allowed(reason: Reason, text: TextContent, role: Option<Role>) -> Allowed {
+    let mut allowed = Allowed {
+        name: true,
+        role: true,
+        value: true,
+        states: true,
+        description: true,
+        shortcut: true,
+        position: true,
+        level: true,
+    };
+    if reason == Reason::FocusEntered {
+        allowed.value = false;
+        // #15826: a container's shortcut is kept only for a list.
+        if role != Some(Role::List) {
+            allowed.shortcut = false;
+        }
+        allowed.level = false;
+    }
+    // Focus entered never reads text content (`speech/speech.py` 878).
+    if text == TextContent::Read && reason != Reason::FocusEntered {
+        allowed.value = false;
+    }
+    allowed
+}
+
+/// An object's place in its set, as NVDA's `positionInfo` holds it
+/// (`NVDAObjects/UIA/__init__.py` 2417 to 2438): an index above 0, with
+/// the set's size when one above 0 is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Position {
+    index: NonZeroU32,
+    of: Option<NonZeroU32>,
+}
+
+impl Position {
+    /// The position read as `index` in a set of `size`, `None` for an index
+    /// that is absent or 0, as NVDA keeps no index then.
+    #[must_use]
+    pub fn of(index: Option<u32>, size: Option<u32>) -> Option<Self> {
+        let index = NonZeroU32::new(index?)?;
+        let of = size.and_then(NonZeroU32::new);
+        Some(Self { index, of })
+    }
+}
+
+/// A property fetched for an announcement, or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Fetched<T> {
+    /// Not allowed, or dropped as unchanged.
+    Not,
+    /// Fetched, with this value.
+    Got(T),
+}
+
+impl<T> Fetched<T> {
+    fn when(allowed: bool, value: impl FnOnce() -> T) -> Self {
+        if allowed {
+            Self::Got(value())
+        } else {
+            Self::Not
+        }
+    }
+
+    pub(super) const fn got(&self) -> Option<&T> {
+        match self {
+            Self::Got(value) => Some(value),
+            Self::Not => None,
+        }
+    }
+}
+
+/// The values an announcement fetched, NVDA's `newPropertyValues`, with the
+/// role and states the speech needs whatever was fetched (`_role`,
+/// `_states`) and, for a change, the states lost.
+#[derive(Clone, Debug)]
+pub(super) struct Values {
+    pub(super) name: Fetched<Option<String>>,
+    pub(super) role: Fetched<Option<Role>>,
+    pub(super) value: Fetched<Option<String>>,
+    pub(super) states: Fetched<StateSet>,
+    pub(super) lost: StateSet,
+    pub(super) description: Fetched<Option<String>>,
+    pub(super) shortcut: Fetched<Option<String>>,
+    pub(super) position: Fetched<Option<Position>>,
+    pub(super) level: Fetched<Option<NonZeroU32>>,
+    /// The role the speech judges by, `_role`.
+    pub(super) real_role: Option<Role>,
+    /// The states the control has, `_states`.
+    pub(super) real_states: StateSet,
+}
+
+impl Values {
+    /// The values `allowed` fetches of `presented`, with the description
+    /// left out when it is the name, but for a change
+    /// (`speech/speech.py` 752 to 757).
+    pub(super) fn fetch(presented: &Presented, allowed: Allowed, reason: Reason) -> Self {
+        let mut values = Self {
+            name: Fetched::when(allowed.name, || presented.name.clone()),
+            role: Fetched::when(allowed.role, || presented.role),
+            value: Fetched::when(allowed.value, || presented.value.clone()),
+            states: Fetched::when(allowed.states, || presented.states),
+            lost: StateSet::new(),
+            description: Fetched::when(allowed.description, || presented.description.clone()),
+            shortcut: Fetched::when(allowed.shortcut, || presented.shortcut.clone()),
+            position: Fetched::when(allowed.position, || presented.position),
+            level: Fetched::when(allowed.level, || presented.level),
+            real_role: presented.role,
+            real_states: presented.states,
+        };
+        let description = values.description.got().cloned().flatten();
+        let named_alike = description.as_deref().is_some_and(|it| !it.is_empty())
+            && values.name.got().is_some_and(|name| *name == description);
+        if named_alike && reason != Reason::Change {
+            values.description = Fetched::Not;
+        }
+        values
+    }
+}
+
+/// NVDA's `getPropertiesSpeech` over `values`, for `reason`, with the tree
+/// level last put first `level_first`: the spans, and the level now put
+/// first when one is.
+pub(super) fn properties_speech(
+    reason: Reason,
+    values: &Values,
+    level_first: Option<NonZeroU32>,
+) -> (Vec<Span>, Option<NonZeroU32>) {
+    let mut spans = Vec::new();
+    let name = values
+        .name
+        .got()
+        .cloned()
+        .flatten()
+        .filter(|it| !it.is_empty());
+    if let Some(name) = &name {
+        spans.push(Span::label(name.clone()));
+    }
+    // The role spoken, and the one judged: `_role`, or the unknown role.
+    let (spoken, role) = match values.role.got() {
+        Some(role) => (true, *role),
+        None => (false, values.real_role),
+    };
+    let judged = role.unwrap_or(Role::Unknown);
+    let value = values.value.got().cloned().flatten();
+    let value = value.filter(|it| !it.is_empty() && !silent_value(judged));
+    let on_focus = matches!(reason, Reason::Focus | Reason::FocusEntered);
+    if spoken
+        && let Some(role) = role
+        && (!on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role))
+    {
+        spans.push(Span::role(role));
+    }
+    if let Some(value) = value {
+        spans.push(Span::value(value));
+    }
+    if let Some(states) = values.states.got() {
+        let lost = (reason == Reason::Change).then_some(values.lost);
+        spans.extend(label_states(
+            judged,
+            values.real_states,
+            reason,
+            *states,
+            lost,
+        ));
+    } else if !values.lost.is_empty() {
+        let lost = Some(values.lost);
+        spans.extend(label_states(
+            judged,
+            values.real_states,
+            reason,
+            StateSet::new(),
+            lost,
+        ));
+    }
+    let description = values.description.got().cloned().flatten();
+    if let Some(description) = description.filter(|it| !it.is_empty()) {
+        spans.push(Span::description(description));
+    }
+    // TODO(port): `getKeyboardShortcutsSpeech`'s spelling of each shortcut
+    // (`speech/shortcutKeys.py` 25 to 54); the speech process says it whole.
+    let shortcut = values.shortcut.got().cloned().flatten();
+    if let Some(shortcut) = shortcut.filter(|it| !it.is_empty()) {
+        spans.push(Span::shortcut(shortcut));
+    }
+    if let Some(Some(Position {
+        index,
+        of: Some(total),
+    })) = values.position.got()
+        && index <= total
+    {
+        spans.push(Span::position(index.get(), Some(total.get())));
+    }
+    let mut first = None;
+    if let Some(Some(level)) = values.level.got() {
+        let level = *level;
+        let tree = matches!(
+            values.role.got(),
+            Some(Some(Role::TreeItem | Role::ListItem))
+        );
+        if tree && Some(level) != level_first {
+            spans.insert(0, Span::level(level.get()));
+            first = Some(level);
+        } else {
+            spans.push(Span::level(level.get()));
+        }
+    }
+    (spans, first)
+}
+
+/// NVDA's `silentRolesOnFocus` (`controlTypes/role.py` 538 to 551), of the
+/// roles Verbatim reads.
+const fn silent_on_focus(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Pane
+            | Role::Unknown
+            | Role::Application
+            | Role::Cell
+            | Role::ListItem
+            | Role::MenuItem
+            | Role::TreeItem
+            | Role::StaticText
+            | Role::Border
+    )
+}
+
+/// NVDA's `silentValuesForRoles` (`controlTypes/role.py` 554 to 561), of
+/// the roles Verbatim reads.
+const fn silent_value(role: Role) -> bool {
+    matches!(
+        role,
+        Role::CheckBox | Role::RadioButton | Role::Link | Role::MenuItem | Role::Application
+    )
+}
+
+/// NVDA's `processAndLabelStates`: the states said of an object of `role`
+/// with the states `states`, for `reason`: those gained, `positive`, for a
+/// change or all for any other, and for a change those `lost`; each label
+/// in NVDA's order of states.
+// TODO(port): NVDA's states Verbatim's `State` lacks have no rule here:
+// `EDITABLE`, `DEFUNCT`, `MODAL`, `INDETERMINATE`, `DRAGGING`, `DRAGGABLE`,
+// `CLICKABLE`, `HALF_PRESSED`, `ON`, `SORTED`, `DROPTARGET`,
+// `INTERNAL_LINK` and `MULTISELECTABLE`, until the state set grows.
+pub(super) fn label_states(
+    role: Role,
+    states: StateSet,
+    reason: Reason,
+    positive: StateSet,
+    lost: Option<StateSet>,
+) -> Vec<Span> {
+    let positive = positive_states(role, states, reason, positive);
+    let negative = negative_states(role, states, reason, lost);
+    let mut labelled: Vec<(u8, Span)> = Vec::new();
+    for state in State::ALL {
+        if positive.contains(state) {
+            labelled.push((nvda_order(state), Span::state(state)));
+        } else if negative.contains(state) {
+            labelled.push((nvda_order(state), Span::lacks(state)));
+        }
+    }
+    labelled.sort_by_key(|(order, _)| *order);
+    labelled.into_iter().map(|(_, span)| span).collect()
+}
+
+/// `_processPositiveStates` (`controlTypes/processAndLabelStates.py` 14 to
+/// 88).
+fn positive_states(role: Role, states: StateSet, reason: Reason, positive: StateSet) -> StateSet {
+    let mut said = positive;
+    if role != Role::Link {
+        said.remove(State::Visited);
+    }
+    said.remove(State::Selectable);
+    said.remove(State::Focusable);
+    said.remove(State::Checkable);
+    if role == Role::ComboBox {
+        said.remove(State::HasPopup);
+    }
+    said.remove(State::Offscreen);
+    said.remove(State::Invisible);
+    said.remove(State::Focused);
+    if reason != Reason::Change {
+        said.remove(State::Linked);
+        let selectable_roles = matches!(
+            role,
+            Role::ListItem | Role::TreeItem | Role::MenuItem | Role::Row | Role::CheckBox
+        );
+        if selectable_roles && states.contains(State::Selectable) {
+            said.remove(State::Selected);
+        }
+    }
+    if !matches!(role, Role::EditableText | Role::CheckBox) {
+        said.remove(State::ReadOnly);
+    }
+    if role == Role::CheckBox {
+        said.remove(State::Pressed);
+    }
+    if role == Role::MenuItem && said.contains(State::HasPopup) {
+        said.remove(State::Collapsed);
+        said.remove(State::Expanded);
+    }
+    said
+}
+
+/// `_processNegativeStates` (91 to 158): for a change, of those `lost`.
+fn negative_states(
+    role: Role,
+    states: StateSet,
+    reason: Reason,
+    lost: Option<StateSet>,
+) -> StateSet {
+    let mut said = StateSet::new();
+    let focused = states.contains(State::Focused);
+    let on_focus = matches!(reason, Reason::Focus | Reason::FocusEntered);
+    if states.contains(State::Selectable)
+        && states.contains(State::Focusable)
+        && (on_focus || (reason == Reason::Change && focused))
+        && matches!(
+            role,
+            Role::ListItem
+                | Role::TreeItem
+                | Role::Row
+                | Role::Cell
+                | Role::ColumnHeader
+                | Role::RowHeader
+                | Role::CheckBox
+        )
+    {
+        said.insert(State::Selected);
+    }
+    if (matches!(role, Role::CheckBox | Role::RadioButton) || states.contains(State::Checkable))
+        && !states.contains(State::Mixed)
+        && (reason != Reason::Change || focused)
+    {
+        said.insert(State::Checked);
+    }
+    if role == Role::ToggleButton {
+        said.insert(State::Pressed);
+    }
+    match lost {
+        Some(lost) => {
+            let mut kept = StateSet::new();
+            for state in said.iter() {
+                if lost.contains(state) {
+                    kept.insert(state);
+                }
+            }
+            if lost.contains(State::Mixed) && !states.contains(State::Checked) {
+                kept.insert(State::Checked);
+            }
+            kept
+        }
+        None => {
+            for state in states.iter() {
+                said.remove(state);
+            }
+            said
+        }
+    }
+}
+
+/// The place of `state` in NVDA's `State` (`controlTypes/state.py` 48 to
+/// 105), by which its labels are sorted.
+const fn nvda_order(state: State) -> u8 {
+    match state {
+        State::Disabled => 0,
+        State::Focused => 1,
+        State::Selected => 2,
+        State::Busy => 3,
+        State::Pressed => 4,
+        State::Checked => 5,
+        State::Mixed => 6,
+        State::ReadOnly => 7,
+        State::Expanded => 8,
+        State::Collapsed => 9,
+        State::Invisible => 10,
+        State::Visited => 11,
+        State::Linked => 12,
+        State::HasPopup => 13,
+        State::Protected => 14,
+        State::Required => 15,
+        State::InvalidEntry => 17,
+        State::Multiline => 20,
+        State::Offscreen => 22,
+        State::Selectable => 23,
+        State::Focusable => 24,
+        State::Checkable => 27,
+    }
+}
+
+#[cfg(test)]
+#[path = "speech_tests.rs"]
+mod tests;

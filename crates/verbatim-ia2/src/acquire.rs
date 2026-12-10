@@ -398,6 +398,7 @@ impl EventObject {
             | PropertyId::MsaaAddress
             | PropertyId::WindowShown
             | PropertyId::IsContent
+            | PropertyId::SystemMenu
             | PropertyId::UiaProvider => None,
         }
     }
@@ -733,6 +734,7 @@ impl FocusCandidate {
             | PropertyId::MsaaAddress
             | PropertyId::WindowShown
             | PropertyId::IsContent
+            | PropertyId::SystemMenu
             | PropertyId::UiaProvider => self.object().property(id, role, registry),
         }
     }

@@ -12,6 +12,7 @@ use verbatim_model::peer::{IdRef, Node};
 use super::cx::Cx;
 use super::event::Event;
 use super::failure::GaveUp;
+use super::focus::FocusCommit;
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::what::{
@@ -733,7 +734,7 @@ pub struct Job(About);
 #[derive(Debug)]
 enum About {
     On(Box<Event<On>>),
-    Focus(Box<Event<()>>),
+    Focus(Box<Event<()>>, FocusCommit),
 }
 
 impl Job {
@@ -745,9 +746,13 @@ impl Job {
     /// NVDA's `processGenericWinEvent` queues `caret` on it
     /// (`IAccessibleHandler/__init__.py` 634 to 667): at its turn every
     /// focus queued before it has been committed or refused, so it runs on
-    /// the committed focus, which is that focus unless its commit failed.
-    pub(in crate::machinery) fn on_focus(event: Event<()>) -> Self {
-        Self(About::Focus(Box::new(event)))
+    /// the committed focus when a focus was committed since the commit
+    /// `after`, the one held as the last queued focus was written. When
+    /// none was, that focus was never committed, and it is dropped, as
+    /// NVDA's caret handlers act only on the focus object (Dickson,
+    /// 2026-12-10).
+    pub(in crate::machinery) fn on_focus(event: Event<()>, after: FocusCommit) -> Self {
+        Self(About::Focus(Box::new(event), after))
     }
 }
 
@@ -761,14 +766,20 @@ impl Queued for Job {
     fn name(&self) -> &'static str {
         match &self.0 {
             About::On(event) => event.kind().entry().name,
-            About::Focus(event) => event.kind().entry().name,
+            About::Focus(event, _) => event.kind().entry().name,
         }
     }
 
     fn run(self, cx: Cx) -> Running {
         match self.0 {
             About::On(event) => Box::pin(told(cx, *event)),
-            About::Focus(event) => {
+            About::Focus(event, after) => {
+                if cx.still(&after) {
+                    cx.with(false, |shared| {
+                        shared.log(Decision::Dropped(Dropped::NeverCommitted));
+                    });
+                    return Box::pin(async { Ok(()) });
+                }
                 let Some(focus) = cx.with(false, |shared| shared.core.focus.handle()) else {
                     cx.with(false, |shared| {
                         shared.log(Decision::Dropped(Dropped::NoFocus));

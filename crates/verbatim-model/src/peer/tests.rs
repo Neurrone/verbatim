@@ -791,6 +791,7 @@ fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> 
             | PropertyId::FocusedWithin
             | PropertyId::WindowShown
             | PropertyId::IsContent
+            | PropertyId::SystemMenu
             | PropertyId::UiaProvider => {}
         }
     }

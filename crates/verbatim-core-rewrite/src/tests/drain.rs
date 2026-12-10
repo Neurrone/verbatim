@@ -16,6 +16,7 @@ use verbatim_model::{Role, WindowHandle};
 use super::msaa::{COMMITTED, answers, client, object};
 use super::{APP, Did, Rig, activated, ask, says};
 use crate::commands::Pressed;
+use crate::features::{CaretRead, CaretReadFields};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::last_focus::{CaretTarget, QueuedFocus, RootWindow};
 use crate::probe::Job;
@@ -871,13 +872,21 @@ fn an_msaa_caret_event_with_no_queued_focus_is_refused() {
 fn a_word_document_focus_ignores_msaa_caret_events() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.change(|core| {
-        let word = CaretTarget::of_element(true, Some(Role::Document), [Some("_WwG"), None, None]);
-        core.queue.last_focus_mut().queue(QueuedFocus::Object {
-            identity: None,
-            root: RootWindow::Unknown,
-            role: Some(Role::Document),
-            caret: word,
-        });
+        let word = CaretTarget::of_element(&caret_read(
+            true,
+            Some(Role::Document),
+            [Some("_WwG"), None, None],
+        ));
+        let after = core.focus.this_commit();
+        core.queue.last_focus_mut().queue(
+            QueuedFocus::Object {
+                identity: None,
+                root: RootWindow::Unknown,
+                role: Some(Role::Document),
+                caret: word,
+            },
+            after,
+        );
     })
     .nothing();
     caret_drained(&mut rig).nothing();
@@ -892,28 +901,30 @@ fn a_word_document_is_chosen_as_nvda_chooses_it() {
     let ignores = CaretTarget::IgnoresWordDocument;
     let word = Some("_WwG");
     let content = Some("UIA_AutomationId_Word_Content_1");
-    assert_eq!(
-        CaretTarget::of_element(true, doc, [word, None, None]),
-        ignores
-    );
-    assert_eq!(
-        CaretTarget::of_element(true, doc, [None, word, None]),
-        ignores
-    );
-    assert_eq!(
-        CaretTarget::of_element(true, doc, [None, None, content]),
-        ignores
-    );
+    let of = |text, role, names| CaretTarget::of_element(&caret_read(text, role, names));
+    assert_eq!(of(true, doc, [word, None, None]), ignores);
+    assert_eq!(of(true, doc, [None, word, None]), ignores);
+    assert_eq!(of(true, doc, [None, None, content]), ignores);
     for (text, role, names) in [
         (false, doc, [word, None, None]),
         (true, Some(Role::EditableText), [word, None, None]),
         (true, doc, [Some("Edit"), Some("Edit"), Some("Word")]),
     ] {
-        assert_eq!(
-            CaretTarget::of_element(text, role, names),
-            CaretTarget::Takes
-        );
+        assert_eq!(of(text, role, names), CaretTarget::Takes);
     }
+}
+
+/// What a caret target is judged from: the text pattern, the role, and the
+/// class name, the window's class and the automation id.
+fn caret_read(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> CaretRead {
+    let [class_name, window_class, automation_id] = names.map(|name| Ok(name.map(str::to_owned)));
+    CaretRead::new(CaretReadFields {
+        role: Ok(role),
+        class_name,
+        automation_id,
+        text_pattern: Ok(Some(text)),
+        window_class,
+    })
 }
 
 /// A generic MSAA event in a window neither its class nor a verdict

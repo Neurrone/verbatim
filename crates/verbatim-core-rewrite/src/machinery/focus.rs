@@ -20,7 +20,6 @@ use std::marker::PhantomData;
 use verbatim_model::class::by_classes;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::NoAnswer;
-#[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::PropertySet;
 use verbatim_model::peer::Tell;
 use verbatim_model::peer::batch::{MAX_DEPTH, Redirect, Subject, WalkEnd, WindowOf};
@@ -33,8 +32,7 @@ use verbatim_model::peer::{
 };
 use verbatim_model::peer::{Failure, StepFailed};
 use verbatim_model::peer::{NodeWindow, ProcessRun, ProgramOf, Told};
-#[cfg(any(test, feature = "sim"))]
-use verbatim_model::peer::{PropertyRead, PropertyReads};
+use verbatim_model::peer::{PropertyRead, PropertyReads, SetMismatch};
 use verbatim_model::peer::{property_set, props};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, MsaaIds};
@@ -44,7 +42,7 @@ use verbatim_model::{Backend, Role, State, UtteranceId};
 pub(crate) use record::EntryFields;
 
 pub(crate) use record::Place;
-pub use record::{AncestorNode, Committed, Focus, FocusHandle, FocusNode, Review};
+pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
 use record::{Held, Kept, LineEntry, Next, Reach};
 pub use record::{ReportedEntry, ReportedLine};
 
@@ -65,7 +63,7 @@ use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
 use crate::core::Core;
 use crate::features::behaviours::{Behaviours, Judged};
-use crate::features::{self, ControlRead, FocusSlot};
+use crate::features::{self, CaretRead, ControlRead, FocusSlot};
 
 /// Say-all's node: the node of a committed focus without the number of its
 /// commit, so that no code judges the focus by it. Only
@@ -233,40 +231,34 @@ pub(in crate::machinery) fn judge_arrival(
     let root = facts.map_or(RootWindow::Unknown, |facts| {
         RootWindow::Known(facts.root.handle)
     });
-    Arrival::Focus(QueuedFocus::Element {
-        token: token.clone(),
-        root,
-        caret: caret_target(tell, facts),
-    })
+    match caret_target(tell, facts) {
+        Ok(caret) => Arrival::Focus(QueuedFocus::Element {
+            token: token.clone(),
+            root,
+            caret,
+        }),
+        Err(_) => Arrival::Dropped(Refusal::Uncached),
+    }
 }
 
 /// The caret target of a UI Automation focus, judged from what its tell
-/// cached and its window's facts.
-fn caret_target(tell: &Tell, facts: Option<&WindowFacts>) -> CaretTarget {
-    // A value the tell has not, or whose read failed, matches nothing.
-    let value = |id| {
-        let read = tell.cached.answer(id)?;
-        read.value.as_ref().ok()?.as_ref()
-    };
-    let text = |id| match value(id) {
-        Some(PropertyValue::Text(text)) => Some(text.as_str()),
-        _ => None,
-    };
-    let text_pattern = matches!(
-        value(PropertyId::HasTextPattern),
-        Some(PropertyValue::Flag(true))
-    );
-    let role = match value(PropertyId::Role) {
-        Some(PropertyValue::Role(role)) => Some(*role),
-        _ => None,
-    };
-    let window_class = facts.and_then(|facts| facts.window.class.name());
-    let names = [
-        text(PropertyId::ClassName),
-        window_class,
-        text(PropertyId::AutomationId),
-    ];
-    CaretTarget::of_element(text_pattern, role, names)
+/// cached and its window's class; a tell that lacks a value its kind
+/// caches broke the listener's rule.
+fn caret_target(tell: &Tell, facts: Option<&WindowFacts>) -> Result<CaretTarget, SetMismatch> {
+    let cached = <CaretRead as PropertySet>::PROPERTIES[..4]
+        .iter()
+        .map(|id| {
+            let answer = tell.cached.answer(*id);
+            answer.cloned().ok_or(SetMismatch::Missing(*id))
+        });
+    let mut reads = cached.collect::<Result<Vec<_>, _>>()?;
+    let class = facts.and_then(|facts| facts.window.class.name());
+    reads.push(PropertyRead {
+        id: PropertyId::WindowClass,
+        value: Ok(class.map(|class| PropertyValue::Text(class.to_owned()))),
+    });
+    let read = CaretRead::parse(PropertyReads(reads))?;
+    Ok(CaretTarget::of_element(&read))
 }
 
 /// Whether the element of a UI Automation focus told as `tell` is native,
@@ -419,7 +411,7 @@ impl Shared {
     /// Keeps a late result about the focus `of` in `slot`, or drops it.
     pub(in crate::machinery) fn keep_for(
         &mut self,
-        of: &FocusNode,
+        of: &FocusCommit,
         slot: FocusSlot,
         ticket: Ticket,
     ) {

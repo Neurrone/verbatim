@@ -1286,28 +1286,30 @@ fn text(speech: &Speech) -> String {
     let texts = speech
         .segments()
         .iter()
-        .map(|segment| match &segment.content {
-            SegmentContent::Text(text) => text.clone(),
-            SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
-            SegmentContent::Message(message) => format!("{message:?}"),
-            SegmentContent::Label(_)
-            | SegmentContent::Value(_)
-            | SegmentContent::Description(_)
-            | SegmentContent::Shortcut(_)
-            | SegmentContent::Role(_)
-            | SegmentContent::State(_)
-            | SegmentContent::NegatedState(_)
-            | SegmentContent::Position { .. }
-            | SegmentContent::Level(_)
-            | SegmentContent::Row(_)
-            | SegmentContent::Column(_)
-            | SegmentContent::SpelledCapital(_)
-            | SegmentContent::Character(_)
-            | SegmentContent::CharacterDescription(_)
-            | SegmentContent::Mark(_)
-            | SegmentContent::Format(_) => String::new(),
+        .filter_map(|segment| match &segment.content {
+            SegmentContent::Text(text)
+            | SegmentContent::Label(text)
+            | SegmentContent::Value(text)
+            | SegmentContent::Description(text)
+            | SegmentContent::Shortcut(text)
+            | SegmentContent::SpelledCapital(text)
+            | SegmentContent::Character(text)
+            | SegmentContent::CharacterDescription(text) => Some(text.clone()),
+            SegmentContent::Phrase(phrase) => Some(format!("{phrase:?}")),
+            SegmentContent::Message(message) => Some(format!("{message:?}")),
+            SegmentContent::Role(role) => Some(format!("{role:?}")),
+            SegmentContent::State(state) => Some(format!("{state:?}")),
+            SegmentContent::NegatedState(state) => Some(format!("not {state:?}")),
+            SegmentContent::Position { position, set_size } => Some(match set_size {
+                Some(size) => format!("{position} of {size}"),
+                None => format!("{position}"),
+            }),
+            SegmentContent::Level(level) => Some(format!("level {level}")),
+            SegmentContent::Row(row) => Some(format!("row {row}")),
+            SegmentContent::Column(column) => Some(format!("column {column}")),
+            SegmentContent::Mark(_) | SegmentContent::Format(_) => None,
         });
-    texts.collect()
+    texts.collect::<Vec<_>>().join(" ")
 }
 
 /// Window `handle` of `app`'s application.

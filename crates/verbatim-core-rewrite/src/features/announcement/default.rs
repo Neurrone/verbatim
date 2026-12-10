@@ -4,6 +4,9 @@
 //! always runs once that call returns. None fails: each answers `Ok`, and
 //! its `Result` is the shape of a list's handler.
 
+use verbatim_model::Role;
+
+use super::presentation::presentable;
 use super::{Reason, Said, speak};
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Verdict};
@@ -12,24 +15,28 @@ use crate::machinery::what::{
 };
 
 /// `event_gainFocus` and `reportFocus`, 1365 to 1370 and 1204 to 1206.
-// TODO(port): the line that `speakObject` reads of a focus with text
-// (`speech/speech.py` 850 to 934).
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
 pub async fn gain_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict, Ended> {
     speak(cx, on, focus.presented(), Reason::Focus, Said::Object);
     Ok(Verdict::Pass)
 }
 
-/// `event_focusEntered`, 1358 to 1363.
-// TODO(port): the cut for a menu, and the presentable ancestor spoken for
-// `FOCUSENTERED`, which also caches its name, role, states and description
-// (`speech/speech.py` 969 to 970); until then a later change of an ancestor
-// is diffed against nothing cached. It needs `isPresentableFocusAncestor`
-// and `presentationType` (`NVDAObjects/__init__.py` 1164 to 1178 and 910 to
-// 979, with the UIA and MSAA overrides), which read more than a line entry
-// keeps.
+/// `event_focusEntered`, 1358 to 1363: a menu bar, popup menu or menu item
+/// entered cuts speech and says nothing; any other ancestor is said when
+/// it is presentable, for the reason of a focus entered.
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
-pub async fn focus_entered(_cx: &mut Cx, _on: &On, _ancestor: &Entered) -> Result<Verdict, Ended> {
+pub async fn focus_entered(cx: &mut Cx, on: &On, ancestor: &Entered) -> Result<Verdict, Ended> {
+    let presented = ancestor.presented();
+    if matches!(
+        presented.role(),
+        Some(Role::MenuBar | Role::Menu | Role::MenuItem)
+    ) {
+        cx.stop_all_speech();
+        return Ok(Verdict::Pass);
+    }
+    if presentable(presented, ancestor.shape()) {
+        speak(cx, on, presented, Reason::FocusEntered, Said::Object);
+    }
     Ok(Verdict::Pass)
 }
 

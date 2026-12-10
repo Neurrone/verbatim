@@ -29,8 +29,8 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
-/// NVDA's `_fakeFocus`: run only while the focus committed when it was
-/// queued stays, since a commit of another control drops it; the object
+/// NVDA's `_fakeFocus`: run only while the commit held when it was queued
+/// stays, since any commit drops it; the object
 /// with the focus queued as a focus, tested as an MSAA focus with no force
 /// is (`processFocusNVDAEvent`), and a UI Automation one with none.
 pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
@@ -113,14 +113,7 @@ async fn object_with_focus(cx: &mut Cx) -> Result<(Drawn, QueuedFocus, Backend),
         .map_err(NoObject::Unread)?;
     let role = reached.object.read.role().or_empty().copied();
     let caret = match api {
-        // The read holds no UI Automation class name or automation id, so
-        // only the window's class names Word.
-        Backend::Uia => {
-            let read = &reached.object.read;
-            let text_pattern = read.text_pattern().or_empty().copied() == Some(true);
-            let class = read.window_class().or_empty().map(String::as_str);
-            CaretTarget::of_element(text_pattern, role, [None, class, None])
-        }
+        Backend::Uia => CaretTarget::of_element(&reached.object.read.caret()),
         Backend::Msaa => CaretTarget::Takes,
     };
     let queued = QueuedFocus::Object {

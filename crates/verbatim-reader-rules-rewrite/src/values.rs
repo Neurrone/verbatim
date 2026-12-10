@@ -113,6 +113,7 @@ pub fn cache_for(set: &[PropertyId]) -> Vec<i32> {
             | PropertyId::MsaaAddress
             | PropertyId::WindowShown
             | PropertyId::IsContent
+            | PropertyId::SystemMenu
             | PropertyId::UiaProvider => &[],
         });
     }
@@ -737,6 +738,10 @@ fn read_window<P: Platform>(
         WindowRead::Shown => {
             let facts = platform.window(window);
             facts.map(|facts| PropertyValue::Flag(facts.visible))
+        }
+        WindowRead::SystemMenu => {
+            let facts = platform.window(window);
+            facts.map(|facts| PropertyValue::Flag(facts.system_menu))
         }
         // A window gone has no probe, and fails the read.
         WindowRead::Provider => Some(PropertyValue::Probe(crate::node::probe(platform, window)?)),

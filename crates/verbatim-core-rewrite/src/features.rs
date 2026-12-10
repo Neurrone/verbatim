@@ -35,6 +35,12 @@ property_set! {
         value: props::Value,
         states: props::States,
         description: props::Description,
+        keyboard_shortcut: props::KeyboardShortcut,
+        position_in_set: props::PositionInSet,
+        set_size: props::SetSize,
+        level: props::Level,
+        is_content: props::IsContent,
+        system_menu: props::SystemMenu,
     }
 }
 
@@ -49,12 +55,46 @@ property_set! {
         value: props::Value,
         states: props::States,
         description: props::Description,
+        keyboard_shortcut: props::KeyboardShortcut,
+        position_in_set: props::PositionInSet,
+        set_size: props::SetSize,
+        level: props::Level,
+        is_content: props::IsContent,
+        system_menu: props::SystemMenu,
         window_class: props::WindowClass,
         text_pattern: props::HasTextPattern,
+        class_name: props::ClassName,
+        automation_id: props::AutomationId,
+    }
+}
+
+property_set! {
+    /// What a UI Automation focus's caret target is judged from, which
+    /// every path that queues one reads: a focus's tell caches all but the
+    /// window's class, which its window's facts give, and the object with
+    /// the focus reads them as part of its [`ControlRead`].
+    pub struct CaretRead, CaretReadFields {
+        role: props::Role,
+        class_name: props::ClassName,
+        automation_id: props::AutomationId,
+        text_pattern: props::HasTextPattern,
+        window_class: props::WindowClass,
     }
 }
 
 impl ControlRead {
+    /// What its caret target is judged from.
+    #[must_use]
+    pub fn caret(&self) -> CaretRead {
+        CaretRead::new(CaretReadFields {
+            role: self.role().map(<Option<&_>>::copied),
+            class_name: self.class_name().map(<Option<&_>>::cloned),
+            automation_id: self.automation_id().map(<Option<&_>>::cloned),
+            text_pattern: self.text_pattern().map(<Option<&_>>::copied),
+            window_class: self.window_class().map(<Option<&_>>::cloned),
+        })
+    }
+
     /// What is kept of it, and what its behaviours are chosen from, with
     /// the `identity` it was read with.
     #[must_use]
@@ -67,6 +107,12 @@ impl ControlRead {
             value: self.value().map(<Option<&_>>::cloned),
             states: self.states().map(<Option<&_>>::copied),
             description: self.description().map(<Option<&_>>::cloned),
+            keyboard_shortcut: self.keyboard_shortcut().map(<Option<&_>>::cloned),
+            position_in_set: self.position_in_set().map(<Option<&_>>::copied),
+            set_size: self.set_size().map(<Option<&_>>::copied),
+            level: self.level().map(<Option<&_>>::copied),
+            is_content: self.is_content().map(<Option<&_>>::copied),
+            system_menu: self.system_menu().map(<Option<&_>>::copied),
         });
         let class = behaviours::ClassRead::new(
             self.role().or_empty().copied(),
@@ -85,10 +131,23 @@ pub enum FocusSlot {
     /// The probe's.
     #[cfg(any(test, feature = "sim"))]
     Probe,
-    /// The fake focus's read of the object with the focus, which a commit
-    /// of another control makes needless, as NVDA's `_fakeFocus` returns
-    /// when the focus object changed.
+    /// The fake focus's read of the object with the focus, which any commit
+    /// makes needless, as NVDA's `_fakeFocus` returns when the focus object
+    /// is another (`IAccessibleHandler/__init__.py` 992 to 994; Dickson,
+    /// 2026-12-10).
     FakeFocus,
+}
+
+impl FocusSlot {
+    /// Whether a commit of the same control keeps it.
+    #[must_use]
+    pub const fn outlives_a_repeat(self) -> bool {
+        match self {
+            #[cfg(any(test, feature = "sim"))]
+            Self::Probe => true,
+            Self::FakeFocus => false,
+        }
+    }
 }
 
 /// A job to queue.
@@ -177,6 +236,8 @@ pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS, gui::COMMANDS];
 /// The features' records.
 #[derive(Debug, Default)]
 pub struct Features {
+    /// The announcement's record.
+    pub announcement: announcement::Announcement,
     /// Say-all's record.
     pub say_all: say_all::SayAll,
     /// The probe's record.

@@ -236,6 +236,8 @@ pub struct WindowFacts {
     pub visible: bool,
     /// Whether it is topmost.
     pub topmost: bool,
+    /// Whether it has a system menu (`WS_SYSMENU`).
+    pub system_menu: bool,
 }
 
 /// Which ancestor of a window.

@@ -284,6 +284,7 @@ pub(crate) fn window_property(
         | PropertyId::FocusedWithin
         | PropertyId::MsaaAddress
         | PropertyId::IsContent
+        | PropertyId::SystemMenu
         | PropertyId::UiaProvider => None,
     }
 }
@@ -364,6 +365,7 @@ fn read(
                     | PropertyId::ParentAutomationId
                     | PropertyId::FocusedWithin
                     | PropertyId::IsContent
+                    | PropertyId::SystemMenu
                     | PropertyId::UiaProvider => values
                         .as_ref()
                         .and_then(|values| values.0.get(place))
@@ -385,6 +387,7 @@ fn tested_without_read(id: PropertyId) -> bool {
             | PropertyId::MsaaAddress
             | PropertyId::WindowShown
             | PropertyId::IsContent
+            | PropertyId::SystemMenu
     )
 }
 
@@ -428,6 +431,7 @@ fn test(resolver: &dyn Resolve, node: NodeId, matcher: &Matcher) -> Result<Found
                 | PropertyId::ChildCount
                 | PropertyId::FocusedWithin
                 | PropertyId::IsContent
+                | PropertyId::SystemMenu
                 | PropertyId::UiaProvider => None,
             });
         }
@@ -520,6 +524,7 @@ fn candidate_property(
         | PropertyId::ParentAutomationId
         | PropertyId::ChildCount
         | PropertyId::IsContent
+        | PropertyId::SystemMenu
         | PropertyId::UiaProvider) => candidate.property(id, resolver.registry()),
     }
 }
@@ -921,6 +926,7 @@ pub fn test_focus(
             | PropertyId::MsaaAddress
             | PropertyId::WindowShown
             | PropertyId::IsContent
+            | PropertyId::SystemMenu
             | PropertyId::UiaProvider) => values
                 .and_then(|values| values.answer(id))
                 .and_then(|answer| answer.value.clone()),

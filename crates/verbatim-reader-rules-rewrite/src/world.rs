@@ -624,6 +624,7 @@ impl Platform for WorldPlatform {
 impl crate::platform::Windows for WorldPlatform {
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
         const TOPMOST: u32 = 0x8;
+        const SYSTEM_MENU: u32 = 0x0008_0000;
         let facts = self
             .read(|server, now| server.window(now, Hwnd(window.0)))
             .ok()?;
@@ -636,6 +637,7 @@ impl crate::platform::Windows for WorldPlatform {
             thread: ThreadId::new(facts.tid)?,
             visible: facts.visible,
             topmost: facts.exstyle & TOPMOST != 0,
+            system_menu: facts.style & SYSTEM_MENU != 0,
         })
     }
 

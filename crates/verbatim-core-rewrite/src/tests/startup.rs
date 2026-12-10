@@ -96,6 +96,7 @@ fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
     let mut rig = Rig::pooled();
     rig.listening();
     rig.change(|core| {
+        let after = core.focus.this_commit();
         core.queue.last_focus_mut().queue(
             crate::machinery::queue::last_focus::QueuedFocus::Object {
                 identity: None,
@@ -103,6 +104,7 @@ fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
                 role: None,
                 caret: crate::machinery::queue::last_focus::CaretTarget::Takes,
             },
+            after,
         );
     })
     .nothing();

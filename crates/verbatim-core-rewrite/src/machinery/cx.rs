@@ -26,7 +26,7 @@ use super::drain::{Drain, drain_unsorted};
 use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
-use super::focus::{FocusHandle, FocusNode, FocusPlan};
+use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusPlan};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
@@ -126,7 +126,7 @@ impl fmt::Debug for Unkept<'_> {
 pub struct UnkeptFocus<'a> {
     cx: Lent<'a>,
     ticket: Ticket,
-    of: FocusNode,
+    of: FocusCommit,
 }
 
 impl UnkeptFocus<'_> {
@@ -384,6 +384,24 @@ impl Cx {
         });
     }
 
+    /// Speaks `speech` about the ancestor `ancestor` of the focus, as
+    /// [`Cx::say_about`] speaks about the focus: dropped as stale by a later
+    /// commit whose line no longer holds it.
+    pub fn say_about_ancestor(&mut self, ancestor: &AncestorNode, speech: impl Into<Speech>) {
+        let speech = speech.into();
+        self.with_turn(true, |shared, turn| {
+            if !speech.is_empty() {
+                shared.say_about_ancestor(&turn.borrow(), ancestor, speech);
+            }
+        });
+    }
+
+    /// Stops all speech, and say-all, NVDA's `speech.cancelSpeech()`
+    /// (`speech/speech.py` 217 to 233).
+    pub fn stop_all_speech(&mut self) {
+        self.with(true, Shared::stop_all_speech);
+    }
+
     /// Changes Core's records and speaks in one call, for a test of the
     /// order in which the stack and the speech are told.
     #[cfg(test)]
@@ -534,6 +552,7 @@ impl Cx {
             shared.call(traced, about, asked, then)
         });
         let cx = Lent(self);
+        let of = of.commit();
         UnkeptFocus { cx, ticket, of }
     }
 
@@ -598,13 +617,13 @@ impl Cx {
     }
 
     /// Queues the job that `job` gives once `delay` has passed, as
-    /// [`Cx::queue_after`] does, about the committed focus `of`: only
+    /// [`Cx::queue_after`] does, about the commit `of`: only
     /// [`UnkeptFocus::keep_for`] keeps its ticket, so that the next commit
-    /// of another control drops it and its job.
+    /// drops it and its job.
     pub fn queue_after_focus<J: Into<Job>>(
         &mut self,
         delay: Duration,
-        of: FocusNode,
+        of: FocusCommit,
         job: fn() -> J,
     ) -> UnkeptFocus<'_> {
         let job = job().into();

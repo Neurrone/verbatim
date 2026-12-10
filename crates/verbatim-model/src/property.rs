@@ -116,6 +116,12 @@ pub enum PropertyId {
     /// Whether UI Automation counts the object both a control and a
     /// content element.
     IsContent,
+    /// Whether the object's own window, or its nearest ancestor's, has a
+    /// system menu (`WS_SYSMENU`), read from Windows with no call into the
+    /// application; absent for a UI Automation object. NVDA's MSAA
+    /// top-level client is presentable by it
+    /// (`docs/design/live-focus.md`, section 6.7).
+    SystemMenu,
     /// The provider probe of the object's window, timed from its start:
     /// whether the window has a UI Automation provider NVDA uses
     /// (`docs/parity/backends.md`, "The UIA provider probe"); absent for a
@@ -162,6 +168,7 @@ impl PropertyId {
             Self::MsaaAddress => &MSAA_ADDRESS,
             Self::WindowShown => &WINDOW_SHOWN,
             Self::IsContent => &IS_CONTENT,
+            Self::SystemMenu => &SYSTEM_MENU,
             Self::UiaProvider => &UIA_PROVIDER,
         }
     }
@@ -388,6 +395,8 @@ pub enum WindowRead {
     Class,
     /// Whether the window is visible, by `IsWindowVisible`.
     Shown,
+    /// Whether the window has a system menu, by its style's `WS_SYSMENU`.
+    SystemMenu,
     /// The window's provider probe, with its start.
     Provider,
 }
@@ -407,7 +416,9 @@ impl MsaaRead {
             Self::Location => ValueKind::Rect,
             Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
             Self::OfWindow(WindowRead::Process) => ValueKind::Process,
-            Self::OfWindow(WindowRead::Shown) | Self::FocusedWithin => ValueKind::Flag,
+            Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu) | Self::FocusedWithin => {
+                ValueKind::Flag
+            }
             Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
             Self::TextSummary => ValueKind::TextSummary,
             Self::TreeViewChildCount => ValueKind::Count,
@@ -425,8 +436,12 @@ impl MsaaRead {
     pub const fn can_miss(self) -> bool {
         !matches!(
             self,
-            Self::OfWindow(WindowRead::Handle | WindowRead::Class | WindowRead::Shown)
-                | Self::Address
+            Self::OfWindow(
+                WindowRead::Handle
+                    | WindowRead::Class
+                    | WindowRead::Shown
+                    | WindowRead::SystemMenu
+            ) | Self::Address
         )
     }
 
@@ -1061,6 +1076,17 @@ const WINDOW_SHOWN: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+const SYSTEM_MENU: PropertyEntry = PropertyEntry {
+    id: PropertyId::SystemMenu,
+    name: "system menu",
+    kind: ValueKind::Flag,
+    uia: None,
+    msaa: Some(MsaaRead::OfWindow(WindowRead::SystemMenu)),
+    ia2: None,
+    cost: Cost::Cheap,
+    detail: None,
+};
+
 const IS_CONTENT: PropertyEntry = PropertyEntry {
     id: PropertyId::IsContent,
     name: "is content",
@@ -1120,6 +1146,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     MSAA_ADDRESS,
     WINDOW_SHOWN,
     IS_CONTENT,
+    SYSTEM_MENU,
     UIA_PROVIDER,
 ];
 
@@ -1538,6 +1565,12 @@ pub mod props {
     marker!(
         /// [`PropertyId::IsContent`].
         IsContent,
+        bool,
+        Flag
+    );
+    marker!(
+        /// [`PropertyId::SystemMenu`].
+        SystemMenu,
         bool,
         Flag
     );

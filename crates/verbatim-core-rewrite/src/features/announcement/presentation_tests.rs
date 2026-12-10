@@ -1,0 +1,96 @@
+//! NVDA's presentability of an entered ancestor, each rule at its
+//! boundary (`NVDAObjects/__init__.py` 909 to 979 and 1164 to 1178).
+
+use verbatim_model::request::MsaaIds;
+use verbatim_model::{Role, State, StateSet, WindowHandle};
+
+use super::{Presentation, Shape, presentable, presentation};
+use crate::features::announcement::Presented;
+
+fn of(name: Option<&str>, role: Role) -> Presented {
+    Presented {
+        name: name.map(str::to_owned),
+        role: Some(role),
+        ..Presented::default()
+    }
+}
+
+const CONTENT: Shape = Shape::Element { content: true };
+
+fn msaa(object: i32, child: i32, system_menu: bool) -> Shape {
+    let at = MsaaIds {
+        window: WindowHandle(7),
+        object,
+        child,
+    };
+    Shape::Object { at, system_menu }
+}
+
+#[test]
+fn an_invisible_ancestor_is_unavailable() {
+    let mut group = of(Some("Options"), Role::Group);
+    group.states = [State::Invisible].into_iter().collect::<StateSet>();
+    assert_eq!(presentation(&group, CONTENT), Presentation::Unavailable);
+    assert!(!presentable(&group, CONTENT));
+}
+
+#[test]
+fn a_pane_is_layout_and_a_named_group_is_content() {
+    assert_eq!(
+        presentation(&of(Some("p"), Role::Pane), CONTENT),
+        Presentation::Layout
+    );
+    assert!(presentable(&of(Some("Options"), Role::Group), CONTENT));
+    assert!(!presentable(&of(None, Role::Group), CONTENT));
+    assert!(!presentable(&of(Some("  "), Role::Group), CONTENT));
+    // A nameless dialog is still content: only the container roles are not.
+    assert!(presentable(&of(None, Role::Dialog), CONTENT));
+}
+
+#[test]
+fn a_static_text_is_content_only_with_text() {
+    assert!(presentable(&of(Some("Label"), Role::StaticText), CONTENT));
+    assert!(!presentable(&of(Some(" "), Role::StaticText), CONTENT));
+}
+
+#[test]
+fn items_progress_bars_and_edits_are_never_presentable() {
+    for role in [
+        Role::TreeItem,
+        Role::ListItem,
+        Role::ProgressBar,
+        Role::EditableText,
+    ] {
+        assert!(!presentable(&of(Some("x"), role), CONTENT), "{role:?}");
+    }
+}
+
+/// UI Automation's override: content only for an element both a control and
+/// a content element.
+#[test]
+fn a_ui_automation_element_not_content_is_layout() {
+    let list = of(Some("Items View"), Role::List);
+    assert!(presentable(&list, CONTENT));
+    assert!(!presentable(&list, Shape::Element { content: false }));
+}
+
+/// MSAA's top-level client, with a system menu, is presentable whatever its
+/// presentation; without one, or at another place, it is a pane.
+#[test]
+fn an_msaa_top_level_client_with_a_system_menu_is_presentable() {
+    let client = of(Some("Untitled - Notepad"), Role::Pane);
+    assert!(presentable(&client, msaa(-4, 0, true)));
+    assert!(!presentable(&client, msaa(-4, 0, false)));
+    assert!(!presentable(&client, msaa(-4, 3, true)));
+    assert!(!presentable(&client, msaa(0, 0, true)));
+}
+
+/// An MSAA object of the window role at child 0 is a `GenericWindow` or a
+/// `WindowRoot`, never presentable.
+#[test]
+fn an_msaa_window_object_is_never_presentable() {
+    let window = of(Some("Untitled - Notepad"), Role::Window);
+    assert!(!presentable(&window, msaa(0, 0, true)));
+    assert!(presentable(&window, msaa(0, 2, true)));
+    assert!(presentable(&window, CONTENT));
+}
