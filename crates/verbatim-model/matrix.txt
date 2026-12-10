@@ -34,7 +34,7 @@ step Test
 step Related
   uia: planned product
   uia-remote: planned product
-  msaa: planned product
+  msaa: supported msaa::step_related
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
@@ -260,7 +260,7 @@ read KeyboardShortcut
 read PositionInSet
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: supported msaa::read_position_in_set
   messages: planned product
   ia2: planned browse
   java: planned java
@@ -269,7 +269,7 @@ read PositionInSet
 read SetSize
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: supported msaa::read_set_size
   messages: planned product
   ia2: planned browse
   java: planned java
@@ -278,7 +278,7 @@ read SetSize
 read Level
   uia: planned product
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned product
+  msaa: supported msaa::read_level
   messages: planned product
   ia2: planned browse
   java: planned java

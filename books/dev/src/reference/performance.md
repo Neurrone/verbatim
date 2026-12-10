@@ -226,14 +226,19 @@ ms and 99th percentile 11.6 ms; the listener's handling median 14.0 ms.
 
 On the rewrite, a window brought forward has its foreground object's line
 read at its job's turn, NVDA's order, kept at its cost of about 25 ms at the
-median over reading it before the queue (Dickson, 2026-12-11), about 54 MSAA calls for a Windows Forms text box's
-window, in the reader's ask that the job waits on. From the foreground
-event to the first sound, release, `cargo xtask measure --reader rewrite`
-over `measure_focus_text_box`, 23 announcements (2026-12-11): median 90.8
-ms and maximum 115.5 ms, of which the job's reads are a median 10.3 ms;
-to speech queued, median 74.6 ms and maximum 95.5 ms. The same
-measurement before the line moved to the job's turn gave 72.5 ms and
-111.8 ms to the first sound and 49.6 ms and 90.4 ms to speech queued.
+median over reading it before the queue (Dickson, 2026-12-11), a median of
+51 MSAA calls for a Windows Forms text box's window, in the reader's ask
+that the job waits on; its ancestors are read without a shortcut or a
+level, a list's shortcut aside. From the foreground event to the first
+sound, release, `cargo xtask measure --reader rewrite` over
+`measure_focus_text_box`, 23 announcements (2026-12-11): median 93.1 ms and
+maximum 114.2 ms, of which the job's reads are a median 8.3 ms; to speech
+queued, median 63.2 ms and maximum 89.4 ms. The same measurement with the
+ancestors read as the focus gave 54 calls, 85.2 ms and 151.0 ms to the
+first sound, and 64.6 ms and 88.7 ms to speech queued; the time from speech
+queued to the first sound is the speech process's, which this read does not
+touch. Before the line moved to the job's turn it gave 72.5 ms and 111.8 ms
+to the first sound and 49.6 ms and 90.4 ms to speech queued.
 
 ### A value change anywhere on the desktop, in the listener
 

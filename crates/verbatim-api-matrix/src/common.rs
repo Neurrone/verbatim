@@ -83,9 +83,23 @@ impl MockApp {
     ///
     /// When mockapp is not built beside this test, or does not start.
     pub fn start(api: Api) -> Self {
+        Self::start_over(api, "focus.json")
+    }
+
+    /// The same over the fixture of real Win32 controls
+    /// (`fixtures/native.json`): a list view of three items and a tree
+    /// view whose first item is expanded, read by MSAA through comctl32's
+    /// own implementation and the controls' messages.
+    pub fn start_native() -> Self {
+        Self::start_over(Api::Msaa, "native.json")
+    }
+
+    fn start_over(api: Api, fixture: &str) -> Self {
         let turn = turn();
         let exe = mockapp_exe();
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/focus.json");
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join(fixture);
         let mut child = Command::new(&exe)
             .arg("--fixture")
             .arg(fixture)
@@ -142,6 +156,21 @@ impl MockApp {
     /// Its window.
     pub const fn window(&self) -> WindowHandle {
         self.window
+    }
+
+    /// The child window of the class `class` in its window, among its
+    /// children from the top of their order.
+    pub fn native(&self, class: &str) -> WindowHandle {
+        use verbatim_win32::window::{related, top_child, window_class_name};
+        use windows::Win32::UI::WindowsAndMessaging::GW_HWNDNEXT;
+        let mut child = top_child(isize::from(self.window));
+        while let Some(window) = child {
+            if window_class_name(window) == class {
+                return WindowHandle::from(window);
+            }
+            child = related(window, GW_HWNDNEXT);
+        }
+        panic!("mockapp made no {class} window");
     }
 
     /// Applies a stdin command, which mockapp must acknowledge as applied.
@@ -545,6 +574,42 @@ pub fn read(subject: Subject, set: &[PropertyId]) -> Op {
     })
 }
 
+/// The step to `subject`'s `relation`, reading each node's name.
+pub fn related(subject: Subject, relation: Relation) -> Op {
+    Op::from(Related {
+        subject,
+        relation,
+        set: vec![PropertyId::Name],
+    })
+}
+
+/// The names of the nodes a relation's step answered.
+///
+/// # Panics
+///
+/// When the step did not answer a relation, or a name's read failed.
+pub fn related_names(outcome: &StepOutcome) -> Vec<Option<PropertyValue>> {
+    match outcome {
+        StepOutcome::Done(StepDone::Related(nodes)) => nodes
+            .iter()
+            .flat_map(|node| node.values.0.iter().map(read_value))
+            .collect(),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed(_)
+        | StepOutcome::Skipped) => panic!("not a relation's answer: {other:?}"),
+    }
+}
+
+/// What `op` answers on its own, the worker's arena empty after.
+pub fn answer_alone(op: Op) -> StepOutcome {
+    let mut reader = Reader::new();
+    let mut outcomes = reader.keep(vec![op]);
+    reader.release(&mut outcomes);
+    outcomes.pop().expect("the step's outcome")
+}
+
 /// A walk up from `subject` to the top, reading each ancestor's name and
 /// role.
 pub fn ancestors(subject: Subject) -> Op {
@@ -596,8 +661,29 @@ pub fn answer(app: &MockApp, child: Child, op: impl FnOnce(Subject) -> Op) -> St
 /// The value `child`'s read of `id` gives; a failed read is no value
 /// the matrix expects, so it panics.
 pub fn property(app: &MockApp, child: Child, id: PropertyId) -> Option<PropertyValue> {
+    let (steps, subject) = reach(app, child);
+    property_after(steps, subject, id)
+}
+
+/// The MSAA object of child id `child` of `window`'s client area.
+pub const fn msaa_child(window: WindowHandle, child: i32) -> Subject {
+    Subject::Msaa {
+        ids: MsaaIds {
+            window,
+            object: CLIENT,
+            child,
+        },
+        redirect: Redirect::No,
+    }
+}
+
+/// The value the read of `id` of `subject` gives, after `steps`.
+pub fn property_after(
+    mut steps: Vec<Op>,
+    subject: Subject,
+    id: PropertyId,
+) -> Option<PropertyValue> {
     let mut reader = Reader::new();
-    let (mut steps, subject) = reach(app, child);
     steps.push(read(subject, &[id]));
     let mut outcomes = reader.keep(steps);
     let node = match outcomes.last() {
@@ -918,6 +1004,15 @@ pub fn ancestry(outcome: &StepOutcome) -> (Vec<Vec<Option<PropertyValue>>>, Walk
         | StepOutcome::Failed(_)
         | StepOutcome::Skipped) => panic!("not a walk's answer: {other:?}"),
     }
+}
+
+/// A count's value.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with a read's answer, which may be none"
+)]
+pub const fn count(count: u32) -> Option<PropertyValue> {
+    Some(PropertyValue::Count(count))
 }
 
 /// A string's value.
