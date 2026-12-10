@@ -20,7 +20,7 @@ use crate::artifacts;
 use crate::registry::ScenarioState;
 use crate::scenario::ReaderChoice;
 use crate::scenario::{
-    Document, Scenario, WINDOW_TIMEOUT, harness_marker, run_token, workspace_root,
+    Document, Opened, Scenario, TextBox, WINDOW_TIMEOUT, harness_marker, run_token, workspace_root,
 };
 use crate::scenarios::measure::{REPEAT_DELAY_MS, REPEAT_INTERVAL_MS};
 use crate::scenarios::{self, terminal, text_box};
@@ -65,27 +65,59 @@ fn text_of(found: &Found, text: &Text) -> io::Result<String> {
     }
 }
 
-/// The document the scenario's Notepad fixture opens before the reader
-/// starts.
-pub(crate) fn document(found: &'static Found) -> io::Result<Option<Document>> {
-    let text = found
-        .scenario
-        .fixtures
-        .iter()
-        .find_map(|fixture| match fixture {
-            Fixture::Notepad(text) => Some(text),
-            Fixture::TextBox(_)
-            | Fixture::WindowsTerminal
-            | Fixture::ExplorerFolder(_)
-            | Fixture::Mockapp(_) => None,
-        });
+/// What the scenario's fixtures open before the reader starts: its Notepad
+/// fixture's document, which the start minimizes and the fixture brings
+/// forward once the reader has started; or, in a `start body` scenario, its
+/// one fixture, a text box, brought to the front for the reader to start
+/// on (`docs/design/rewrite/scenarios.md`, "Header fields").
+pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
+    let fixtures = &found.scenario.fixtures;
+    if found.scenario.start == Start::InBody {
+        return fixtures
+            .first()
+            .map(|fixture| match fixture {
+                Fixture::TextBox(text) => Ok(Opened::InFront(TextBox {
+                    name: window_name(found, fixture),
+                    box_name: text_box::BOX_NAME,
+                    text: text_of(found, text)?.replace('\n', "\r\n"),
+                })),
+                Fixture::Notepad(_)
+                | Fixture::WindowsTerminal
+                | Fixture::ExplorerFolder(_)
+                | Fixture::Mockapp(_) => Err(io::Error::other(format!(
+                    "a start body scenario's fixture is a text box, which the parser holds it to, not {}",
+                    fixture.name()
+                ))),
+            })
+            .transpose();
+    }
+    let text = fixtures.iter().find_map(|fixture| match fixture {
+        Fixture::Notepad(text) => Some(text),
+        Fixture::TextBox(_)
+        | Fixture::WindowsTerminal
+        | Fixture::ExplorerFolder(_)
+        | Fixture::Mockapp(_) => None,
+    });
     text.map(|text| {
-        Ok(Document {
+        Ok(Opened::Document(Document {
             name: &found.scenario.name,
             contents: text_of(found, text)?,
-        })
+        }))
     })
     .transpose()
+}
+
+/// The name `fixture`'s window is titled with ([`harness_marker`]): the
+/// scenario's for its Notepad document, and with the fixture's after it for
+/// the others, so no two windows share a title.
+fn window_name(found: &Found, fixture: &Fixture) -> String {
+    match fixture {
+        Fixture::Notepad(_) => found.scenario.name.clone(),
+        Fixture::TextBox(_)
+        | Fixture::WindowsTerminal
+        | Fixture::ExplorerFolder(_)
+        | Fixture::Mockapp(_) => format!("{}-{}", found.scenario.name, fixture.name()),
+    }
 }
 
 /// Which reader the fixtures are opened for, which decides what is heard
@@ -121,14 +153,7 @@ pub(crate) fn open(
 ) -> io::Result<Windows> {
     let mut windows = Windows::default();
     for fixture in &found.scenario.fixtures {
-        let name = match fixture {
-            Fixture::Notepad(_) => found.scenario.name.clone(),
-            // No two windows share a title.
-            Fixture::TextBox(_)
-            | Fixture::WindowsTerminal
-            | Fixture::ExplorerFolder(_)
-            | Fixture::Mockapp(_) => format!("{}-{}", found.scenario.name, fixture.name()),
-        };
+        let name = window_name(found, fixture);
         open_one(found, opener, fixture, &name, scenario, hear)?;
         windows.add(scenario, fixture.name(), harness_marker(&name))?;
     }
@@ -413,8 +438,11 @@ impl Live {
             None
         };
         scenario.speech().collect_only();
-        // The reader's start is the body's first step, whose speech it is,
-        // and such a scenario opens no fixture.
+        // The reader's start is the body's first step, whose speech it is.
+        // Such a scenario's fixture opened before the reader started
+        // ([`opened`]), for the startup focus alone: its input goes to the
+        // reader's own windows ([`Windows::may_send`]), as in a scenario
+        // that opens none.
         if found.scenario.start == Start::InBody {
             return Ok(Self {
                 found,

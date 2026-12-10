@@ -239,7 +239,7 @@ pub fn record(found: &'static Found, run: &str) -> io::Result<()> {
     }
     fs::create_dir_all(&dir)?;
     let mut scenario =
-        Scenario::recording_with(scenario_file::document(found)?, found.scenario.reader)?;
+        Scenario::recording_with(scenario_file::opened(found)?, found.scenario.reader)?;
     let recorded = recorded(found, &mut scenario, run, &dir);
     // Whatever happened, what shows why is kept and the desktop is cleared.
     let mut problems = scenario.clean_up();

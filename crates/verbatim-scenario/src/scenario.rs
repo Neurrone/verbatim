@@ -465,13 +465,16 @@ impl Scenario {
     /// Refuses the reader's own verbs and evidence out of their place: a
     /// `start body` scenario's first step, and its only, is `start-reader`,
     /// which sends no input and so ends `until handled` alone; `quit-reader`
-    /// is only in such a scenario, which opens no fixture, since the run
-    /// opens fixtures once the reader has started, and has no NVDA run;
-    /// and `until exit` ends only the last step.
+    /// is only in such a scenario, which has no NVDA run and opens at most
+    /// one fixture, a text box, before the reader starts, in front for the
+    /// reader to start on, since the text box is the one target whose
+    /// startup speech is the same on every machine; and `until exit` ends
+    /// only the last step.
     fn starts_and_quits_in_its_place(&self) -> Result<(), String> {
-        if self.start == Start::InBody && !self.fixtures.is_empty() {
+        let in_front_alone = matches!(self.fixtures.as_slice(), [] | [Fixture::TextBox(_)]);
+        if self.start == Start::InBody && !in_front_alone {
             return Err(
-                "a start body scenario opens no fixture, which would open after the reader's start"
+                "a start body scenario opens at most one fixture, a text box, the one the reader starts on"
                     .to_owned(),
             );
         }
@@ -732,6 +735,13 @@ check exit-code 0
         assert_eq!(scenario.steps[2].action, Action::QuitReader);
         assert_eq!(scenario.steps[2].until, Evidence::Exit);
         assert_eq!(scenario.check, Some(Check::ExitCode(0)));
+        // A text box the reader starts on is its one fixture.
+        let boxed = MENU.replace("start body\n", "start body\nfixture text-box text=\"a\"\n");
+        let boxed = Scenario::parse("menu", &boxed).expect("parses");
+        assert_eq!(
+            boxed.fixtures,
+            [Fixture::TextBox(Text::Inline("a".to_owned()))]
+        );
         let plain = Scenario::parse("plain", "body\npress a\n  until handled").expect("parses");
         assert_eq!(
             (plain.reference, plain.reader, plain.start, plain.check),
@@ -776,7 +786,11 @@ check exit-code 0
             ),
             (
                 "reference none r\nstart body\nfixture windows-terminal\nbody\nstart-reader\n  until handled",
-                "a start body scenario opens no fixture, which would open after the reader's start",
+                "a start body scenario opens at most one fixture, a text box, the one the reader starts on",
+            ),
+            (
+                "reference none r\nstart body\nfixture text-box text=a\nfixture windows-terminal\nbody\nstart-reader\n  until handled",
+                "a start body scenario opens at most one fixture, a text box, the one the reader starts on",
             ),
             (
                 "start body\nbody\nstart-reader\n  until handled",

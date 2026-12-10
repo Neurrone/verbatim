@@ -2,6 +2,7 @@
 # and back.
 parity docs/parity/focus-announcement.md#focus-announcement-content-and-property-order
 reader rewrite
+local-only on GitHub's runner File Explorer's list item focus never reached Verbatim's speech as the folder window opened (run 48535634044), as explorer_folder_window's never reaches the listener there; it runs there again with explorer_folder_window (docs/flaky-tests.md)
 fixture explorer-folder files=items
 
 body

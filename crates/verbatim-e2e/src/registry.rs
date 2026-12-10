@@ -96,7 +96,7 @@ use verbatim_scenario::scenario::Start;
 use crate::artifacts::{self, OutpostCrash, ScenarioSummary};
 use crate::compare::{self, ReportHeader};
 use crate::scenario::{
-    Document, ReaderChoice, Scenario, launch_evidence_of, reader_of, write_launch_evidence,
+    Document, Opened, ReaderChoice, Scenario, launch_evidence_of, reader_of, write_launch_evidence,
     write_start_failure,
 };
 use crate::scenarios::{
@@ -324,11 +324,12 @@ impl ScenarioDef {
         }
     }
 
-    /// The document it edits in Notepad.
-    fn opened(&self) -> io::Result<Option<Document>> {
+    /// What its start opens before the reader starts: the document it
+    /// edits in Notepad, or a `start body` scenario's text box.
+    fn opened(&self) -> io::Result<Option<Opened>> {
         match self.steps {
-            Steps::Code(..) => Ok(self.document.map(|document| document())),
-            Steps::File(found) => scenario_file::document(found),
+            Steps::Code(..) => Ok(self.document.map(|document| Opened::Document(document()))),
+            Steps::File(found) => scenario_file::opened(found),
         }
     }
 
@@ -781,9 +782,9 @@ fn run(def: &ScenarioDef, mode: Mode) {
         });
     }
 
-    let started = def.opened().and_then(|document| match mode {
-        Mode::Verbatim => Scenario::launch_with(def.settings, document, reader_of(def.reader)),
-        Mode::Compare => Scenario::compare_with(def.settings, document, reader_of(def.reader)),
+    let started = def.opened().and_then(|before| match mode {
+        Mode::Verbatim => Scenario::launch_with(def.settings, before, reader_of(def.reader)),
+        Mode::Compare => Scenario::compare_with(def.settings, before, reader_of(def.reader)),
     });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);

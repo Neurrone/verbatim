@@ -1,10 +1,12 @@
 # Verbatim's own menu, opened by Verbatim+V, and Exit chosen in it: the start
-# sound first, the menu's one item, and the exit sound last. The step on Exit
+# sound first with the text box the reader starts on, the menu's one item,
+# and the exit sound last. The step on Exit
 # ends on Core's report: UI Automation gives a popup menu's owner's menu bar,
 # "Application", as the focus, never the item.
 reference none Verbatim's own menu, which NVDA has no counterpart of
 reader rewrite
 start body
+fixture text-box text="alpha"
 
 body
 start-reader

@@ -641,8 +641,8 @@ struct NvdaRun {
 
 impl Scenario {
     /// Launches a fresh Verbatim with `configure` applied to the fixed
-    /// settings, from the desktop every scenario starts from, with
-    /// `document` open in Windows 11 Notepad when there is one.
+    /// settings, from the desktop every scenario starts from, with what
+    /// `before` opens ([`Opened`]) when there is one.
     ///
     /// In order: closes the Notepad harness tabs an earlier run left, as
     /// tabs, and ends every process the agent launched for an earlier run
@@ -651,10 +651,12 @@ impl Scenario {
     /// earlier run left open: those of a scenario abandoned before its
     /// cleanup by handle, the rest by their harness title (a Notepad harness
     /// tab as a tab), and deletes the harness files it left; records the
-    /// windows the scenario starts with, for its cleanup; opens `document`
-    /// ([`Document`]), and closes it again if the launch fails after; minimizes every
+    /// windows the scenario starts with, for its cleanup; opens a document
+    /// ([`Opened::Document`]), and closes it again if the launch fails after; minimizes every
     /// window, as Show Desktop does, and waits until they are and the
-    /// desktop is in front; starts the recording, when recording; creates the
+    /// desktop is in front; brings a text box to the front, its box focused
+    /// ([`Opened::InFront`]), closed again if the launch fails after; starts
+    /// the recording, when recording; creates the
     /// event Verbatim sets when it is ready, launches it, and waits for the
     /// event; then opens the command connection and the speech connection.
     /// The first speech subscription receives the speech Verbatim queued
@@ -668,10 +670,10 @@ impl Scenario {
     /// the recording cannot start, or Verbatim does not become ready.
     pub fn launch_with(
         configure: Option<fn(&mut Settings)>,
-        document: Option<Document>,
+        before: Option<Opened>,
         reader: ReaderChoice,
     ) -> io::Result<Self> {
-        Self::start(configure, document, images(reader), None)
+        Self::start(configure, before, images(reader), None)
     }
 
     /// [`Scenario::launch_with`] in compare mode ([`crate::compare`]): the
@@ -689,10 +691,10 @@ impl Scenario {
     /// agent's session.
     pub fn compare_with(
         configure: Option<fn(&mut Settings)>,
-        document: Option<Document>,
+        before: Option<Opened>,
         reader: ReaderChoice,
     ) -> io::Result<Self> {
-        Self::start(configure, document, images(reader), Some(connect_nvda))
+        Self::start(configure, before, images(reader), Some(connect_nvda))
     }
 
     /// [`Scenario::compare_with`] for a recording run ([`crate::nvda_run`]),
@@ -702,11 +704,8 @@ impl Scenario {
     /// # Errors
     ///
     /// As [`Scenario::launch_with`], before Verbatim's launch.
-    pub(crate) fn recording_with(
-        document: Option<Document>,
-        reader: ReaderChoice,
-    ) -> io::Result<Self> {
-        Self::start(None, document, images(reader), Some(connect_nothing))
+    pub(crate) fn recording_with(before: Option<Opened>, reader: ReaderChoice) -> io::Result<Self> {
+        Self::start(None, before, images(reader), Some(connect_nothing))
     }
 
     /// The agent, for what only a scenario file's run asks of it.
@@ -722,7 +721,7 @@ impl Scenario {
     )]
     fn start(
         configure: Option<fn(&mut Settings)>,
-        document: Option<Document>,
+        before: Option<Opened>,
         images: &'static Images,
         other: Option<fn(&mut AgentClient) -> io::Result<OtherReader>>,
     ) -> io::Result<Self> {
@@ -798,6 +797,17 @@ impl Scenario {
         // window it opened has gone whatever the window's title has become.
         // Minimizing, which comes after, changes no window's identity.
         agent.record_windows()?;
+        let (document, in_front) = match before {
+            Some(Opened::Document(document)) => (Some(document), None),
+            Some(Opened::InFront(text_box)) => (None, Some(text_box)),
+            None => (None, None),
+        };
+        // The text box's files, which cleanup deletes with the scenario's
+        // other harness folders.
+        let in_front = in_front.map(|text_box| {
+            let folder = format!(r"{run_dir}\{}", harness_marker(&text_box.name));
+            (text_box, folder)
+        });
         // What the start opens, its document's Notepad first, is closed by
         // one path when a later step fails ([`close_opened`]), so a failed
         // start leaves nothing it launched running.
@@ -810,6 +820,9 @@ impl Scenario {
             let (taskbar, outcome, desktop) = agent.minimize_all(MINIMIZE_TIMEOUT)?;
             if let Some(failure) = minimize_failure(&taskbar, outcome, &desktop) {
                 return Err(io::Error::other(failure));
+            }
+            if let Some((text_box, folder)) = &in_front {
+                open_in_front(&mut agent, &run_dir, folder, text_box, &mut opened)?;
             }
             if let Some((speech, timeline, nvda)) = nvda {
                 if crate::recording::enabled() {
@@ -934,7 +947,7 @@ impl Scenario {
             timeline: started.timeline,
             launched: opened,
             started: Vec::new(),
-            folders: Vec::new(),
+            folders: in_front.into_iter().map(|(_, folder)| folder).collect(),
             files: Vec::new(),
             stderr_log_path: started.stderr_log_path,
             run_dir,
@@ -4045,6 +4058,31 @@ pub struct Document {
     pub contents: String,
 }
 
+/// What a run's start opens before the reader starts.
+#[derive(Clone, Debug)]
+pub enum Opened {
+    /// A harness document in Notepad, which the starting state minimizes
+    /// with every other window ([`Document`]).
+    Document(Document),
+    /// The harness's text box, brought to the front once the starting state
+    /// has minimized every window, its box focused, so the reader starts
+    /// with its focus there: a `start body` scenario's fixture, so that the
+    /// startup speech it asserts is the same on every machine
+    /// (`books/dev/src/reference/testing.md`, "Exact assertions").
+    InFront(TextBox),
+}
+
+/// The harness's text box a start brings to the front ([`Opened::InFront`]).
+#[derive(Clone, Debug)]
+pub struct TextBox {
+    /// The name its window's title is marked with ([`harness_marker`]).
+    pub name: String,
+    /// The box's accessible name.
+    pub box_name: &'static str,
+    /// Its text, with Windows line endings.
+    pub text: String,
+}
+
 /// Opens `document` in Windows 11 Notepad and waits on window events until
 /// it is in the foreground titled with the document. Notepad opens
 /// minimized and inactive and is brought forward once its window is
@@ -4095,18 +4133,80 @@ fn open_document(
         document: Some(path),
         also_exit: Vec::new(),
     });
+    // Notepad writes no file once it is shown.
+    bring_launched_forward(agent, run_dir, &marker, launch.pid, None, opened)
+}
+
+/// Opens the harness's text box `text_box` minimized and brings it to the
+/// front once the starting state has minimized every window, and waits for
+/// its box to have the keyboard focus, so the reader starts with its focus
+/// there ([`Opened::InFront`]). Its text and the file it writes once shown
+/// are in `folder`, which cleanup deletes; its process must exit at cleanup.
+fn open_in_front(
+    agent: &mut AgentClient,
+    run_dir: &str,
+    folder: &str,
+    text_box: &TextBox,
+    opened: &mut Vec<Launched>,
+) -> io::Result<()> {
+    let marker = harness_marker(&text_box.name);
+    let text_path = format!(r"{folder}\text.txt");
+    let ready = format!(r"{folder}\shown");
+    agent.write_file(&text_path, text_box.text.as_bytes())?;
+    let program = format!(r"{run_dir}\text_box_form.exe");
+    let args = [
+        marker.clone(),
+        ready.clone(),
+        text_box.box_name.to_owned(),
+        text_path,
+    ];
+    let launch = agent.launch_minimized(&program, &args)?;
+    // Recorded at once, as Notepad's document is.
+    opened.push(Launched {
+        pid: launch.pid,
+        title: Some(marker.clone()),
+        window: None,
+        owners: Vec::new(),
+        closing: Closing::ByOwner,
+        document: None,
+        also_exit: Vec::new(),
+    });
+    bring_launched_forward(agent, run_dir, &marker, launch.pid, Some(&ready), opened)?;
+    let focused = agent.focus_named(text_box.box_name, WINDOW_TIMEOUT)?;
+    if focused == text_box.box_name {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "the text box {:?} did not take the focus within {WINDOW_TIMEOUT:?}: {focused:?} had it",
+            text_box.box_name
+        )))
+    }
+}
+
+/// Waits for the window titled with `marker` that the start's launch `pid`,
+/// the last of `opened`, opens minimized and inactive, records its owner,
+/// and, once the file `ready` is written when there is one, restores it,
+/// sets it as the foreground and waits for it to take the foreground.
+fn bring_launched_forward(
+    agent: &mut AgentClient,
+    run_dir: &str,
+    marker: &str,
+    pid: u32,
+    ready: Option<&str>,
+    opened: &mut [Launched],
+) -> io::Result<()> {
     let (present, desktop) = agent.wait_for_window(
         WindowCondition::Present {
-            title_contains: marker.clone(),
+            title_contains: marker.to_owned(),
         },
         WINDOW_TIMEOUT,
     )?;
     let Some(window) = desktop
         .windows
         .iter()
-        .find(|window| present && window.title.contains(&marker))
+        .find(|window| present && window.title.contains(marker))
     else {
-        let evidence = LaunchEvidence::record(agent, run_dir, &desktop, None, launch.pid);
+        let evidence = LaunchEvidence::record(agent, run_dir, &desktop, None, pid);
         return Err(WindowWaitFailure::error(
             format!(
                 "no window titled {marker:?} opened within {WINDOW_TIMEOUT:?}: {}",
@@ -4116,15 +4216,22 @@ fn open_document(
         ));
     };
     // Its owner, recorded once the window is present, so that a window that
-    // never comes forward is still closed by Notepad's own path
-    // ([`end_notepad`]).
+    // never comes forward is still closed by its own path, Notepad's
+    // ([`end_notepad`]) or its owner's.
     if let Some(launched) = opened.last_mut() {
         launched.owners.push(window.pid);
+    }
+    if let Some(ready) = ready
+        && !agent.wait_for_file(ready, WINDOW_TIMEOUT)?
+    {
+        return Err(io::Error::other(format!(
+            "{ready} was not written within {WINDOW_TIMEOUT:?}, so the window titled {marker:?} was not brought forward"
+        )));
     }
     let outcome = agent.set_foreground(window.window)?;
     if !outcome.in_front() {
         return Err(io::Error::other(format!(
-            "Notepad's window {:?} could not be brought to the foreground: {}",
+            "the window {:?} could not be brought to the foreground: {}",
             window.title,
             not_brought_forward(agent, outcome)
         )));
@@ -4132,13 +4239,13 @@ fn open_document(
     let shown = window.window;
     let (met, desktop) = agent.wait_for_window(
         WindowCondition::Foreground {
-            title_contains: marker.clone(),
+            title_contains: marker.to_owned(),
             unsaved: None,
         },
         WINDOW_TIMEOUT,
     )?;
     if !met || desktop.foreground.is_none() {
-        let evidence = LaunchEvidence::record(agent, run_dir, &desktop, Some(shown), launch.pid);
+        let evidence = LaunchEvidence::record(agent, run_dir, &desktop, Some(shown), pid);
         return Err(WindowWaitFailure::error(
             format!(
                 "the window titled {marker:?} did not take the foreground within {WINDOW_TIMEOUT:?}: {}",

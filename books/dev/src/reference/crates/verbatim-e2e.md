@@ -91,7 +91,8 @@ scenario, recorded or not, and recording changes nothing else:
    scenario's starting windows (`RecordWindows`), before the scenario
    opens anything.
 3. Opens the scenario's Windows 11 Notepad document, when its definition
-   names one (`ScenarioDef::document`, a `Document`), and waits on window
+   names one (`ScenarioDef::document`, or a scenario file's Notepad
+   fixture: `Opened::Document`), and waits on window
    events until it is in the foreground titled with the document; it
    fails if a Notepad window is already open, so the window and the
    process are the scenario's own. Opened before Verbatim starts, the
@@ -114,7 +115,11 @@ scenario, recorded or not, and recording changes nothing else:
    the foreground, so it passes. A failure names the step the agent
    reported (`MinimizeOutcome`), with what became of the taskbar's command
    when the windows were not all minimized, and the window that kept the
-   foreground when the desktop did not take it.
+   foreground when the desktop did not take it. A `start body` scenario's
+   text box (`Opened::InFront`) is then opened minimized, brought to the
+   front once it has written its shown file, and waited for until its box
+   has the focus, so Verbatim starts on it; it is recorded and closed as
+   the Notepad document is.
 5. Starts the recording, when recording, and waits for ffmpeg to capture
    its first frame; then creates a named event through the agent,
    launches Verbatim with its name in `VERBATIM_READY_EVENT`, and waits for
@@ -724,7 +729,7 @@ Verbatim's run.
 
 `registry::every` gives the registered scenarios and then those of the scenario files ([verbatim-scenario](verbatim-scenario.md)), each a `ScenarioDef` whose `steps` is its file, so a file's live run is an ordinary run. Three modules run them:
 
-- `scenario_file`: the fixtures, the steps and their evidence, the same for both readers, and the live run. `Windows::act` alone sends input, after checking that a window the fixtures opened, or a dialog of one, is in front; in a scenario with no fixture, a reader gesture is sent whatever is in front and other input once a window of the reader's own process is (`Scenario::await_own_window`, on the agent's `WindowCondition::ForegroundImage`). `start-reader` is the run's start, which comes just before it; `quit-reader` sends `Quit` (`Scenario::send_quit`); `until exit` waits for the reader's process (`Scenario::reader_exit`), and that step's speech is taken to the connection's end (`Scenario::take_to_the_end`); `check exit-code` compares the code. In a live run each fixture's evidence and then Core's idle are waited for, and what was said on the way is discarded, so nothing before the first step is compared; each step takes speech until some world's snapshot is met or none can be (`more_to_come`), then until Verbatim is idle, and keeps the worlds whose snapshot it said whole (`kept_worlds`). The worlds that a step does not meet are out for the steps after it. What Verbatim said is kept as `said.txt`, and a scenario with no snapshot fails at its end.
+- `scenario_file`: the fixtures, the steps and their evidence, the same for both readers, and the live run. `Windows::act` alone sends input, after checking that a window the fixtures opened, or a dialog of one, is in front; in a scenario with no fixture, or a `start body` one, a reader gesture is sent whatever is in front and other input once a window of the reader's own process is (`Scenario::await_own_window`, on the agent's `WindowCondition::ForegroundImage`). `start-reader` is the run's start, which comes just before it; a `start body` scenario's text box is opened by that start (`Opened::InFront`, `Scenario::launch_with`), in front with its box focused before the reader is launched, so the step asserts the startup focus; `quit-reader` sends `Quit` (`Scenario::send_quit`); `until exit` waits for the reader's process (`Scenario::reader_exit`), and that step's speech is taken to the connection's end (`Scenario::take_to_the_end`); `check exit-code` compares the code. In a live run each fixture's evidence and then Core's idle are waited for, and what was said on the way is discarded, so nothing before the first step is compared; each step takes speech until some world's snapshot is met or none can be (`more_to_come`), then until Verbatim is idle, and keeps the worlds whose snapshot it said whole (`kept_worlds`). The worlds that a step does not meet are out for the steps after it. What Verbatim said is kept as `said.txt`, and a scenario with no snapshot fails at its end.
 - `nvda_run`: one of NVDA's runs, two with the recorder and two without, chosen by `VERBATIM_E2E_NVDA_RUN`. A step has ended when its evidence holds, NVDA has been given its keys and its event, NVDA has done everything then queued and has no speech left, and it has said nothing for the step's settle time (`SETTLE`). Speech after that end fails the run. `Run` owns NVDA and the recorder, so dropping it, on any path, asks NVDA to exit and ends the recorder within a bound; the run's cleanup ends NVDA if it has not exited.
 - `nvda_capture`: `Nvda` is NVDA on a new configuration folder, with the plugin `nvda/verbatimCapture.py` in its scratchpad, which sends what NVDA does as JSON Lines. Each utterance NVDA's synthesizer is given is told to the recorder as a `speech` line once it ends: heard to its end when the synthesizer reaches its last index, or cut off when the synthesizer is cancelled first (`Utterances`). NVDA is started through the scenario's agent (`Scenario::launch_unwindowed`): its slave is a launch of the run's, and the shell starts NVDA as the slave's child, in the slave's job, which the run checks as it starts NVDA (`nvda.exe` must join it), so the run's cleanup ends NVDA with that job whether it started, exited or not, and never finds it by its window. NVDA exits when the runner closes its half of the connection; one that does not, as with a message box open, is an error, and is ended with the job at cleanup.
 

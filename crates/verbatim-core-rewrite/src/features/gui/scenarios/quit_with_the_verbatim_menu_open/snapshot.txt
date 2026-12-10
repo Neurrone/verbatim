@@ -2,9 +2,13 @@
 
 step 1: start-reader
 sound start
+say verbatim-e2e-quit_with_the_verbatim_menu_open-text-box-{run} window
+say Text window
+say Text edit
 
 step 2: press verbatim+v
-nothing
+cut Verbatim
+say Verbatim menu
 
 step 3: quit-reader
 sound exit
