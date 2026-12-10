@@ -363,9 +363,8 @@ fn a_reached_object_is_named_by_its_identitys_address() {
     });
 }
 
-/// The `accFocus` chain's key reads a reached object's identity string, and
-/// its event ids then take the address from that read: one identity read
-/// per object, not two.
+/// A reached object's identity string is read once, as it is reached:
+/// the `accFocus` chain's key and its event ids both take that read.
 #[test]
 fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
     on_a_platform(|platform| {
@@ -373,11 +372,13 @@ fn a_reached_objects_identity_is_read_once_for_its_key_and_its_ids() {
         let children = platform.object_children(&desktop).expect("its children");
         let child = children.first().expect("a top-level window");
         let _ = calls::take();
-        let identity = platform.object_identity(child);
-        assert!(identity.is_some(), "a window object's identity");
-        // Its `QueryInterface` for `IAccIdentity` and `GetIdentityString`.
-        assert_eq!(calls::take().msaa, 2, "the identity read");
-        assert!(platform.object_ids(child).event.is_some());
-        assert_eq!(calls::take().msaa, 0, "its ids, from the read already made");
+        let parent = platform.object_parent(child).expect("its parent");
+        let parent = parent.expect("a top-level window has a parent");
+        // `accParent` and its `QueryInterface`, then `QueryInterface` for
+        // `IAccIdentity` and `GetIdentityString`.
+        assert_eq!(calls::take().msaa, 4, "the parent read with its identity");
+        assert!(platform.object_identity(&parent).is_some(), "an identity");
+        assert!(platform.object_ids(&parent).event.is_some());
+        assert_eq!(calls::take().msaa, 0, "its key and its ids, from that read");
     });
 }

@@ -92,7 +92,11 @@ pub enum Reason {
 /// `Desktop._get_name` gives `_("Desktop")` (`NVDAObjects/window/__init__.py`
 /// 412 to 413).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Name {
+pub struct Name(Named);
+
+/// What a name is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Named {
     /// As read.
     Read(String),
     /// This phrase.
@@ -100,27 +104,56 @@ pub enum Name {
 }
 
 impl Name {
+    /// A name as read.
+    #[must_use]
+    pub const fn read(text: String) -> Self {
+        Self(Named::Read(text))
+    }
+
+    /// A phrase of Verbatim's own.
+    #[must_use]
+    pub const fn message(message: Message) -> Self {
+        Self(Named::Message(message))
+    }
+
+    /// Its text as read, `None` for a phrase.
+    #[must_use]
+    pub fn text(&self) -> Option<&str> {
+        match &self.0 {
+            Named::Read(text) => Some(text),
+            Named::Message(_) => None,
+        }
+    }
+
+    /// Its phrase, `None` for a name read.
+    #[must_use]
+    pub const fn phrase(&self) -> Option<Message> {
+        match &self.0 {
+            Named::Read(_) => None,
+            Named::Message(message) => Some(*message),
+        }
+    }
+
     /// Whether it says nothing: read empty, or only spaces.
     pub(crate) fn is_blank(&self) -> bool {
-        match self {
-            Self::Read(text) => text.trim().is_empty(),
-            Self::Message(_) => false,
-        }
+        self.text().is_some_and(|text| text.trim().is_empty())
+    }
+
+    /// Whether it was read empty.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.text().is_some_and(str::is_empty)
     }
 
     /// Whether it is `text` as read.
     pub(crate) fn is_read(&self, text: &str) -> bool {
-        match self {
-            Self::Read(read) => read == text,
-            Self::Message(_) => false,
-        }
+        self.text() == Some(text)
     }
 
     /// It said as a name.
     pub(crate) fn span(&self) -> Span {
-        match self {
-            Self::Read(text) => Span::label(text.clone()),
-            Self::Message(message) => Span::message(*message),
+        match &self.0 {
+            Named::Read(text) => Span::label(text.clone()),
+            Named::Message(message) => Span::message(*message),
         }
     }
 }
@@ -158,7 +191,7 @@ impl Presented {
     /// What `read` says, with nothing overridden.
     pub(crate) fn read(read: &FocusRead) -> Self {
         Self {
-            name: read.name().or_empty().cloned().map(Name::Read),
+            name: read.name().or_empty().cloned().map(Name::read),
             role: read.role().or_empty().copied(),
             value: read.value().or_empty().cloned(),
             states: read.states().or_empty().copied().unwrap_or_default(),
@@ -227,7 +260,7 @@ impl Presented {
         } = rewrite;
         self.name = match name {
             Change::Keep => self.name.take(),
-            Change::To(name) => name.map(Name::Read),
+            Change::To(name) => name.map(Name::read),
         };
         self.value = value.or(self.value.take());
         self.states = states.or(self.states);

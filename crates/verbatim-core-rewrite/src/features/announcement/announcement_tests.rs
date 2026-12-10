@@ -35,7 +35,7 @@ fn a_control_never_reported_gains_every_state_and_hears_every_value() {
     assert_eq!(states_changed(Some(&never), now), gained);
     assert_eq!(states_changed(None, now), gained);
     let save = Presented {
-        name: Some(Name::Read("Save".to_owned())),
+        name: Some(Name::read("Save".to_owned())),
         ..Presented::default()
     };
     assert_eq!(name_heard(Some(&never), &save), Heard::New);
@@ -51,7 +51,7 @@ fn a_control_never_reported_gains_every_state_and_hears_every_value() {
 /// A button named and described "Save", with the value "on".
 fn save() -> Presented {
     Presented {
-        name: Some(Name::Read("Save".to_owned())),
+        name: Some(Name::read("Save".to_owned())),
         value: Some("on".to_owned()),
         description: Some("Save".to_owned()),
         ..Presented::default()

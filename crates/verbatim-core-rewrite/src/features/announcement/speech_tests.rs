@@ -15,7 +15,7 @@ fn set(states: &[State]) -> StateSet {
 
 fn named(name: &str, role: Role, states: &[State]) -> Presented {
     Presented {
-        name: Some(crate::features::announcement::Name::Read(name.to_owned())),
+        name: Some(crate::features::announcement::Name::read(name.to_owned())),
         role: Some(role),
         states: set(states),
         ..Presented::default()

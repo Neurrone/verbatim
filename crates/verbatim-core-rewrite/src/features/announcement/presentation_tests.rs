@@ -9,7 +9,7 @@ use crate::features::announcement::{Name, Presented};
 
 fn of(name: Option<&str>, role: Role) -> Presented {
     Presented {
-        name: name.map(|name| Name::Read(name.to_owned())),
+        name: name.map(|name| Name::read(name.to_owned())),
         role: Some(role),
         ..Presented::default()
     }

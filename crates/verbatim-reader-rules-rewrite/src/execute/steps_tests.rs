@@ -2213,7 +2213,11 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
             StepOutcome::Done(Done::Ancestors(walked)) => {
                 format!("walk {} {:?}", walked.ancestors.len(), walked.end)
             }
-            other => format!("{other:?}"),
+            other @ (StepOutcome::Done(_)
+            | StepOutcome::Refused(_)
+            | StepOutcome::NotThere(_)
+            | StepOutcome::Failed(_)
+            | StepOutcome::Skipped) => format!("{other:?}"),
         })
         .collect();
     let read = |name: &str, states: u32| {

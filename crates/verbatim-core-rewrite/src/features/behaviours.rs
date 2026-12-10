@@ -410,7 +410,7 @@ pub const PRESENT: &[(Is, Override)] = &[
 /// NVDA's `Desktop._get_name` (`NVDAObjects/window/__init__.py` 412 to
 /// 413), its translated "Desktop".
 fn desktop(presented: &mut Presented) {
-    let name = super::announcement::Name::Message(verbatim_model::Message::Desktop);
+    let name = super::announcement::Name::message(verbatim_model::Message::Desktop);
     presented.set_name(Some(name));
 }
 
@@ -684,7 +684,7 @@ mod tests {
     fn the_desktop_is_named_in_the_users_language() {
         let mut presented = Presented::default();
         present_by(&mut presented, set(&[Is::Desktop]), super::PRESENT);
-        let name = crate::features::announcement::Name::Message(verbatim_model::Message::Desktop);
+        let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
         assert_eq!(presented.name(), Some(&name));
     }
 }

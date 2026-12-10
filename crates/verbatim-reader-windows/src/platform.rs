@@ -5,7 +5,6 @@
 //! function's 0 or empty answer for "none" into the trait's `None`
 //! (`books/dev/src/reference/crates/verbatim-reader-windows.md`).
 
-use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 use windows::Win32::System::Variant::VARIANT;
@@ -124,22 +123,20 @@ impl Element {
 pub struct Object {
     accessible: Accessible,
     acquired: Acquired,
-    /// Its identity string, read once when first asked, as NVDA reads it
-    /// once as it builds the object: the `accFocus` chain's key and a
-    /// reached object's event ids both take it from here.
-    identity: OnceCell<Option<Vec<u8>>>,
 }
 
 /// How an MSAA object was acquired, which gives its event ids.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Acquired {
     /// By an event's ids, which are its own.
     ByEvent(MsaaIds),
-    /// From another object, by `accFocus`, `accParent`, or a child: its
-    /// event ids are those its identity string names, read when asked, as
-    /// NVDA's object built with no event takes them from `IAccIdentity`
-    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 799 to 808).
-    Reached,
+    /// From another object, by `accFocus`, `accParent`, or a child, with
+    /// its identity string, read once as it is reached, as NVDA's object
+    /// built with no event reads it as it is built and takes its event ids
+    /// from it (`nvda/source/NVDAObjects/IAccessible/__init__.py` 798 to
+    /// 808): the `accFocus` chain's key and its event ids both take it from
+    /// here.
+    Reached(Option<Vec<u8>>),
 }
 
 /// The calls a reader makes on Windows. One is made on the thread that
@@ -314,16 +311,8 @@ impl<M: Programs> WinPlatform<M> {
     fn reached(object: &Object, reached: Reached) -> Option<Object> {
         match reached {
             Reached::Nothing | Reached::Other => None,
-            Reached::Child(child) => Some(Object {
-                accessible: object.accessible.with_child(child),
-                acquired: Acquired::Reached,
-                identity: OnceCell::new(),
-            }),
-            Reached::Object(accessible) => Some(Object {
-                accessible,
-                acquired: Acquired::Reached,
-                identity: OnceCell::new(),
-            }),
+            Reached::Child(child) => Some(Object::reached(object.accessible.with_child(child))),
+            Reached::Object(accessible) => Some(Object::reached(accessible)),
         }
     }
 }
@@ -654,7 +643,6 @@ impl<M: Programs> Platform for WinPlatform<M> {
         Ok(Object {
             accessible: made.map_err(|error| failure(MSAA, &error))?,
             acquired: Acquired::ByEvent(ids),
-            identity: OnceCell::new(),
         })
     }
 
@@ -668,9 +656,9 @@ impl<M: Programs> Platform for WinPlatform<M> {
     }
 
     fn object_ids(&mut self, object: &Object) -> HeldIds {
-        let event = match object.acquired {
-            Acquired::ByEvent(ids) => Some(ids),
-            Acquired::Reached => self.object_address(object),
+        let event = match &object.acquired {
+            Acquired::ByEvent(ids) => Some(*ids),
+            Acquired::Reached(_) => self.object_address(object),
         };
         HeldIds {
             event,
@@ -739,11 +727,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
             .accessible
             .parent()
             .map_err(|error| failure(MSAA, &error))?;
-        Ok(parent.map(|accessible| Object {
-            accessible,
-            acquired: Acquired::Reached,
-            identity: OnceCell::new(),
-        }))
+        Ok(parent.map(Object::reached))
     }
 
     fn object_children(&mut self, object: &Object) -> Call<Vec<Object>> {
@@ -768,13 +752,13 @@ impl<M: Programs> Platform for WinPlatform<M> {
     }
 
     fn object_child(&mut self, object: &Object, child: i32) -> Object {
-        Object {
-            accessible: object.accessible.with_child(child),
-            acquired: match object.acquired {
-                Acquired::ByEvent(ids) => Acquired::ByEvent(MsaaIds { child, ..ids }),
-                Acquired::Reached => Acquired::Reached,
+        let accessible = object.accessible.with_child(child);
+        match &object.acquired {
+            Acquired::ByEvent(ids) => Object {
+                accessible,
+                acquired: Acquired::ByEvent(MsaaIds { child, ..*ids }),
             },
-            identity: OnceCell::new(),
+            Acquired::Reached(_) => Object::reached(accessible),
         }
     }
 }
@@ -810,14 +794,32 @@ impl<M: Programs> Windows for WinPlatform<M> {
 /// takes a failure as none (`nvda/source/NVDAObjects/IAccessible/__init__.py`
 /// 798 to 801).
 fn identity(object: &Object) -> Option<Vec<u8>> {
-    let read = || match object.accessible.identity_string() {
+    match &object.acquired {
+        Acquired::ByEvent(_) => read_identity(&object.accessible),
+        Acquired::Reached(identity) => identity.clone(),
+    }
+}
+
+/// The identity string `accessible` gives, read now.
+fn read_identity(accessible: &Accessible) -> Option<Vec<u8>> {
+    match accessible.identity_string() {
         Ok(identity) => identity,
         Err(error) => {
             failure(MSAA, &error).log_taken("an MSAA identity read is no identity");
             None
         }
-    };
-    object.identity.get_or_init(read).clone()
+    }
+}
+
+impl Object {
+    /// `accessible`, reached from another object, its identity read once.
+    fn reached(accessible: Accessible) -> Self {
+        let identity = read_identity(&accessible);
+        Self {
+            accessible,
+            acquired: Acquired::Reached(identity),
+        }
+    }
 }
 
 /// Whether a failed UI Automation call's element is gone.

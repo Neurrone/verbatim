@@ -166,7 +166,7 @@ pub(super) fn properties_speech(
         .got()
         .cloned()
         .flatten()
-        .filter(|it| !matches!(it, Name::Read(text) if text.is_empty()));
+        .filter(|it| !it.is_empty());
     if let Some(name) = &name {
         spans.push(name.span());
     }

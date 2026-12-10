@@ -500,8 +500,8 @@ impl Probe {
 /// A presented name as the probe's record keeps it.
 #[cfg(any(test, feature = "sim"))]
 fn shown(name: &crate::features::announcement::Name) -> String {
-    match name {
-        crate::features::announcement::Name::Read(text) => text.clone(),
-        crate::features::announcement::Name::Message(message) => format!("{message:?}"),
+    match (name.text(), name.phrase()) {
+        (Some(text), _) => text.to_owned(),
+        (None, phrase) => format!("{phrase:?}"),
     }
 }
