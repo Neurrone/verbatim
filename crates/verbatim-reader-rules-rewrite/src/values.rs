@@ -160,20 +160,28 @@ pub fn read<P: Platform>(
     source: Source<'_, P>,
 ) -> Call<PropertyReads> {
     let read = match source {
-        Source::Object(object, set) => answers(set.iter().map(|&id| (id, id)), |id| match object {
-            Object::Uia(element) => Uia {
-                platform,
-                element,
-                nearest: Nearest::Known(window),
-            }
-            .read(id),
-            Object::Msaa(object) => Msaa {
+        Source::Object(Object::Uia(element), set) => {
+            answers(set.iter().map(|&id| (id, id)), |id| {
+                Uia {
+                    platform: &mut *platform,
+                    element,
+                    nearest: Nearest::Known(window),
+                }
+                .read(id)
+            })
+        }
+        // One reader for the whole set, so that a field two of its
+        // properties judge is read once.
+        Source::Object(Object::Msaa(object), set) => {
+            let mut msaa = Msaa {
                 platform,
                 object,
                 window,
-            }
-            .read(id),
-        }),
+                role_field: None,
+                state_field: None,
+            };
+            answers(set.iter().map(|&id| (id, id)), |id| msaa.read(id))
+        }
         Source::Window(set) => answers(set.0.iter().copied(), |fact| {
             fact.map_or(Ok(None), |fact| match fact {
                 WindowAnswer::Fact(fact) => read_window(platform, window, fact),
@@ -834,6 +842,11 @@ struct Msaa<'a, P: Platform> {
     platform: &'a mut P,
     object: &'a P::Object,
     window: WindowHandle,
+    /// `accRole` as this read of the object made it, once: the role and
+    /// the states are each judged beside the other.
+    role_field: Option<Call<Option<i32>>>,
+    /// `accState` as this read made it, once, likewise.
+    state_field: Option<Call<Option<i32>>>,
 }
 
 /// What Windows says of `window`.
@@ -897,40 +910,37 @@ impl<P: Platform> Msaa<'_, P> {
         })
     }
 
-    /// The field a role or a state set is judged beside: NVDA reads a
-    /// failed `accRole` or `accState` as 0 there
-    /// (`IAccessibleHandler.calculateNvdaRole`, `calculateNvdaStates`), so
-    /// only a refusal or a defect fails the property being read.
-    fn beside(&mut self, field: Field) -> Call<Option<i32>> {
-        match self.number(field) {
-            Ok(number) => Ok(number),
-            Err(error @ (CallError::Refused | CallError::Defect)) => Err(error),
-            Err(error @ (CallError::Gone | CallError::Failed(_))) => {
-                error.log_taken("read as 0 beside another MSAA field");
-                Ok(None)
-            }
+    /// `accRole`, read once per read of the object.
+    fn role_field(&mut self) -> Call<Option<i32>> {
+        if let Some(read) = self.role_field {
+            return read;
         }
+        let read = self.number(Field::Role);
+        self.role_field = Some(read);
+        read
+    }
+
+    /// `accState`, read once per read of the object.
+    fn state_field(&mut self) -> Call<Option<i32>> {
+        if let Some(read) = self.state_field {
+            return read;
+        }
+        let read = self.number(Field::State);
+        self.state_field = Some(read);
+        read
     }
 
     /// The role, failed only by its own `accRole` read.
     fn role(&mut self) -> Call<Role> {
-        let role = self
-            .number(Field::Role)?
-            .map_or(Role::Unknown, role_of_msaa);
-        let states = self
-            .beside(Field::State)?
-            .map_or(StateSet::new(), states_of_msaa);
+        let role = self.role_field()?.map_or(Role::Unknown, role_of_msaa);
+        let states = beside(self.state_field())?.map_or(StateSet::new(), states_of_msaa);
         Ok(transform_role_states(role, states).0)
     }
 
     /// The states, failed only by their own `accState` read.
     fn states(&mut self) -> Call<StateSet> {
-        let states = self
-            .number(Field::State)?
-            .map_or(StateSet::new(), states_of_msaa);
-        let role = self
-            .beside(Field::Role)?
-            .map_or(Role::Unknown, role_of_msaa);
+        let states = self.state_field()?.map_or(StateSet::new(), states_of_msaa);
+        let role = beside(self.role_field())?.map_or(Role::Unknown, role_of_msaa);
         Ok(transform_role_states(role, states).1)
     }
 
@@ -1016,6 +1026,21 @@ impl<P: Platform> Msaa<'_, P> {
     }
 }
 
+/// A field a role or a state set is judged beside: NVDA reads a failed
+/// `accRole` or `accState` as 0 there
+/// (`IAccessibleHandler.calculateNvdaRole`, `calculateNvdaStates`), so only
+/// a refusal or a defect fails the property being read.
+fn beside(read: Call<Option<i32>>) -> Call<Option<i32>> {
+    match read {
+        Ok(number) => Ok(number),
+        Err(error @ (CallError::Refused | CallError::Defect)) => Err(error),
+        Err(error @ (CallError::Gone | CallError::Failed(_))) => {
+            error.log_taken("read as 0 beside another MSAA field");
+            Ok(None)
+        }
+    }
+}
+
 /// A screen coordinate in whole pixels: `side` rounded, saturating at
 /// `i32`'s bounds, and 0 for a value that is not a number.
 #[expect(
@@ -1092,7 +1117,6 @@ fn role_of_type(control_type: i32) -> Role {
         .unwrap_or(Role::Unknown)
 }
 
-/// NVDA's `IAccessibleRolesToNVDARoles`, from role 1 up.
 /// `transformRoleStates`: a half-checked progress bar shows activity.
 fn transform_role_states(role: Role, mut states: StateSet) -> (Role, StateSet) {
     if role == Role::ProgressBar && states.contains(State::Mixed) {
@@ -1102,6 +1126,7 @@ fn transform_role_states(role: Role, mut states: StateSet) -> (Role, StateSet) {
     (role, states)
 }
 
+/// NVDA's `IAccessibleRolesToNVDARoles`, from role 1 up.
 fn role_of_msaa(role: i32) -> Role {
     const ROLES: [Role; 64] = [
         Role::TitleBar,
