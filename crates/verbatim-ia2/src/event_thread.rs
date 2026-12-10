@@ -18,11 +18,13 @@
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
+
 use std::sync::Arc;
 #[cfg(feature = "sync-marker")]
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+use verbatim_model::peer::ThreadId;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -145,7 +147,7 @@ impl EventThread {
         kinds: &'static [WinEventKind],
         make_handlers: MakeHandlers,
     ) -> std::io::Result<Self> {
-        let (id_tx, id_rx) = unbounded::<u32>();
+        let (id_tx, id_rx) = unbounded::<ThreadId>();
         let (hooked_tx, hooked) = unbounded();
         #[cfg(feature = "sync-marker")]
         let thread_syncs = Syncs::default();
@@ -158,7 +160,14 @@ impl EventThread {
             .spawn(move || {
                 event_thread_main(kinds, (&id_tx, &hooked_tx), &make_handlers, &thread_syncs);
             })?;
-        let thread_id = id_rx.recv().unwrap_or(0);
+        // The thread reports its id before anything that can end it, so it
+        // ends unreported only when it panicked first.
+        let Ok(thread_id) = id_rx.recv() else {
+            let ended = join.join();
+            return Err(std::io::Error::other(format!(
+                "the event thread ended before reporting its id: {ended:?}"
+            )));
+        };
         Ok(Self {
             nudger: Nudger {
                 thread_id,
@@ -190,7 +199,7 @@ impl EventThread {
 /// nudge handler on the event thread, in the order nudges were sent.
 #[derive(Clone)]
 pub struct Nudger {
-    thread_id: u32,
+    thread_id: ThreadId,
     /// What the syncs share with the thread.
     #[cfg(feature = "sync-marker")]
     syncs: Syncs,
@@ -315,7 +324,7 @@ impl Nudger {
         let word = usize::try_from(target_pid).map_err(|error| error.to_string())?;
         // SAFETY: posting a message with no pointer parameters; the call
         // fails safely for a thread that has ended.
-        unsafe { PostThreadMessageW(self.thread_id, WM_HOOK, WPARAM(word), LPARAM(0)) }
+        unsafe { PostThreadMessageW(self.thread_id.get(), WM_HOOK, WPARAM(word), LPARAM(0)) }
             .map_err(|error| format!("the event thread could not be asked to hook: {error}"))?;
         self.hooked
             .recv()
@@ -332,7 +341,8 @@ impl Nudger {
     pub fn nudge(&self, (word, hwnd): (usize, isize)) -> bool {
         // SAFETY: posting a message with no pointer parameters; the call
         // fails safely for a thread that has ended.
-        unsafe { PostThreadMessageW(self.thread_id, WM_NUDGE, WPARAM(word), LPARAM(hwnd)) }.is_ok()
+        unsafe { PostThreadMessageW(self.thread_id.get(), WM_NUDGE, WPARAM(word), LPARAM(hwnd)) }
+            .is_ok()
     }
 
     /// Returns once the event thread has handled every nudge sent before
@@ -361,7 +371,8 @@ impl Nudger {
             return;
         };
         // SAFETY: as in `nudge`.
-        if unsafe { PostThreadMessageW(self.thread_id, WM_SYNC, WPARAM(word), LPARAM(0)) }.is_err()
+        if unsafe { PostThreadMessageW(self.thread_id.get(), WM_SYNC, WPARAM(word), LPARAM(0)) }
+            .is_err()
         {
             return;
         }
@@ -376,8 +387,9 @@ impl Drop for EventThread {
     fn drop(&mut self) {
         // SAFETY: posting a message with no pointer parameters; the call
         // fails safely for a thread that has ended or has no queue.
-        let posted =
-            unsafe { PostThreadMessageW(self.nudger.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
+        let posted = unsafe {
+            PostThreadMessageW(self.nudger.thread_id.get(), WM_QUIT, WPARAM(0), LPARAM(0))
+        };
         let Some(join) = self.join.take() else {
             return;
         };
@@ -395,13 +407,13 @@ impl Drop for EventThread {
 
 fn event_thread_main(
     kinds: &'static [WinEventKind],
-    (id_tx, hooked_tx): (&Sender<u32>, &Sender<Result<(), String>>),
+    (id_tx, hooked_tx): (&Sender<ThreadId>, &Sender<Result<(), String>>),
     make_handlers: &MakeHandlers,
     syncs: &Syncs,
 ) {
     prioritize_role("WinEvent", EVENT_THREAD_PRIORITY);
     // SAFETY: GetCurrentThreadId is always sound.
-    let thread_id = unsafe { GetCurrentThreadId() };
+    let thread_id = ThreadId::new(unsafe { GetCurrentThreadId() });
     // Makes this thread's message queue now, before its id is reported, so
     // the WM_QUIT that `Drop` posts always has a queue to land in.
     let mut message = MSG::default();
@@ -416,6 +428,11 @@ fn event_thread_main(
     // The callback, until the hooks are installed with it.
     let mut win_event = Some(win_event);
     let mut hook = None;
+    // A thread always has an id; with none reported, the spawn fails.
+    let Some(thread_id) = thread_id else {
+        tracing::error!(target: verbatim_model::DEFECT_TARGET, "the event thread has no thread id");
+        return;
+    };
     let _ = id_tx.send(thread_id);
     loop {
         // SAFETY: standard message loop; `message` is fully owned here.
