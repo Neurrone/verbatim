@@ -12,7 +12,7 @@ use verbatim_model::UtteranceEnding;
 
 use super::run::AudioLoop;
 use super::store::{MARGIN_MS, SAMPLES};
-use super::{FORMAT_CHANGED, Published, pack_format, record_generation, source_capacity};
+use super::{FORMAT_CHANGED, pack_format, record_generation, source_capacity};
 use crate::fallback::Fallback;
 use crate::{AudioDevice, AudioError, DeviceFormat, Signal};
 
@@ -44,11 +44,13 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
     if let Some(tap) = audio.tap.as_mut() {
         tap.opened(format, tap_signal);
     }
-    let same = audio.format.is_some_and(|was| {
-        (format.sample_rate, format.channels) == (was.sample_rate, was.channels)
-    });
-    if !same {
-        if let Published::Open { .. } = audio.shared.format() {
+    let changed = match audio.format {
+        // The first open: nothing was converted for another format.
+        None => true,
+        Some(was) if (was.sample_rate, was.channels) == (format.sample_rate, format.channels) => {
+            false
+        }
+        Some(_) => {
             // A device that comes back in a different format cannot play
             // the frames already converted for the old one, so every
             // utterance not yet ended fails.
@@ -56,7 +58,10 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
             for run in &mut audio.sources {
                 run.store.end_all(&ending);
             }
+            true
         }
+    };
+    if changed {
         // Modular: records name only the generation's low bits.
         audio.generation = record_generation(audio.generation.wrapping_add(1));
         for run in &mut audio.sources {
