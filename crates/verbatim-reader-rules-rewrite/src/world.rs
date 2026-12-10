@@ -573,10 +573,11 @@ impl Platform for WorldPlatform {
         Some(ids(object.id))
     }
 
-    /// A world records no COM object, and an application may make one for
-    /// each call.
-    fn same_object(&mut self, _: &Object, _: &Object) -> bool {
-        false
+    /// A world records each object by the address its identity gives, and
+    /// an answer naming the address of the object asked is that object, as
+    /// a live `CHILDID_SELF` answer is.
+    fn same_object(&mut self, one: &Object, other: &Object) -> bool {
+        one.id == other.id
     }
 
     fn field(&mut self, object: &Object, field: Field) -> Call<Value> {

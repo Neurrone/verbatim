@@ -2058,8 +2058,10 @@ fn read_text(subject: Subject, at: Point) -> Op {
 
 /// NVDA's `objectWithFocus` in an MSAA window: the client object's
 /// `accFocus` is followed to the object that names itself, which is read
-/// (`NVDAObjects/IAccessible/__init__.py` 549 to 557); and a chain that
-/// comes back to an object already taken stops at the last new one.
+/// (`NVDAObjects/IAccessible/__init__.py` 549 to 557), each compared by its
+/// COM object, so two objects held by the same ids with no identity string
+/// are two; and a chain that comes back to an object already taken stops
+/// at the last new one.
 #[test]
 fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
     let client = MsaaIds {
@@ -2071,33 +2073,40 @@ fn a_focus_chain_follows_acc_focus_to_its_end_and_stops_on_a_repeat() {
         ids: client,
         redirect: Redirect::FocusChain,
     };
-    let at = |child| HeldIds {
-        event: Some(MsaaIds { child, ..client }),
-        held_child: child,
+    // Every object here is held by the client's ids, with no identity.
+    let held = HeldIds {
+        event: Some(client),
+        held_child: 0,
     };
     let in_window = (WindowHandle(52), "Edit", NOTEPAD);
     let chain = |reader: &mut Reader, back_to: &'static str| {
         let script = reader.script();
         script.then("object(52, -4, 0)", Ok::<_, CallError>(Named("client")));
-        let taken = |script: &mut Scripted, object: &str, child| {
-            script.then(format!("object_ids({object})"), at(child));
-            script.then(format!("object_identity({object})"), None::<Vec<u8>>);
-        };
         let focus = |script: &mut Scripted, object: &str, focused: &'static str| {
             let named = Ok::<_, CallError>(Some(Named(focused)));
             script.then(format!("object_focus({object})"), named);
         };
-        taken(script, "client", 0);
+        let compared = |script: &mut Scripted, taken: &[&str], focus: &str, same: Option<&str>| {
+            for was in taken {
+                let is = same == Some(*was);
+                script.then(format!("same_object({was}, {focus})"), is);
+                if is {
+                    script.then(format!("object_ids({was})"), held);
+                    script.then(format!("object_ids({focus})"), held);
+                    return;
+                }
+            }
+        };
         focus(script, "client", "pane");
-        taken(script, "pane", 1);
+        compared(script, &["client"], "pane", None);
         focus(script, "pane", back_to);
         let ended = if back_to == "client" {
-            taken(script, "client", 0);
+            compared(script, &["client"], "client", Some("client"));
             "pane"
         } else {
-            taken(script, back_to, 2);
+            compared(script, &["client", "pane"], back_to, None);
             focus(script, back_to, back_to);
-            taken(script, back_to, 2);
+            compared(script, &["client", "pane", back_to], back_to, Some(back_to));
             back_to
         };
         script.then(

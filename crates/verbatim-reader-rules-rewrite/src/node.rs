@@ -570,30 +570,32 @@ impl<P: Platform> Finder<'_, P> {
 
     /// NVDA's `accFocus` loop of `objectWithFocus`
     /// (`NVDAObjects/IAccessible/__init__.py` 549 to 557): each object's
-    /// focused object is taken until one names nothing, itself or one
-    /// already taken, which NVDA's loop compares by its COM object and this
-    /// one by the ids and identity string the object is held by. A failed
-    /// read ends the chain, as NVDA's `accFocus` answers nothing.
+    /// focused object is taken until one names nothing or itself, compared
+    /// as NVDA compares its `(IAccessible, childID)` pairs: the same COM
+    /// object with the same child id. One already taken earlier also ends
+    /// it, where NVDA's loop, comparing only with the last, would not end.
+    /// A failed read ends the chain, as NVDA's `accFocus` answers nothing.
     fn focus_chain(&mut self, mut object: P::Object) -> P::Object {
-        let key = |platform: &mut P, object: &P::Object| {
-            (
-                platform.object_ids(object),
-                platform.object_identity(object),
-            )
-        };
-        let mut taken = vec![key(self.platform, &object)];
+        let mut taken = vec![object.clone()];
         loop {
             let focus = or_none(self.platform.object_focus(&object), "an accFocus read").flatten();
             let Some(focus) = focus else {
                 return object;
             };
-            let focused = key(self.platform, &focus);
-            if taken.contains(&focused) {
+            if taken.iter().any(|was| self.is_pair(was, &focus)) {
                 return object;
             }
-            taken.push(focused);
+            taken.push(focus.clone());
             object = focus;
         }
+    }
+
+    /// Whether two objects are one `(IAccessible, childID)` pair, as
+    /// comtypes compares NVDA's: one COM object, held by one child id.
+    fn is_pair(&mut self, one: &P::Object, other: &P::Object) -> bool {
+        self.platform.same_object(one, other)
+            && self.platform.object_ids(one).held_child
+                == self.platform.object_ids(other).held_child
     }
 
     /// The focused child a focus event on a list is taken to be about

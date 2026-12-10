@@ -297,7 +297,7 @@ fn an_msaa_objects_fields_and_relatives_are_its_record() {
     assert_eq!(platform.object_window(&client), Ok(WindowHandle(32)));
     assert_eq!(platform.object_address(&client), Some(ids));
     assert_eq!(platform.object_identity(&client), None);
-    assert!(!platform.same_object(&client, &client));
+    assert!(platform.same_object(&client, &client));
     let parent = platform
         .object_parent(&client)
         .expect("a read")
